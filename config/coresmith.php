@@ -90,7 +90,6 @@ return [
     ],
 
     'app_domains' => [
-        'cloud_domain' => (string) env('CORESMITH_APP_DOMAIN', ''),
         'cloud_token' => (string) env('CORESMITH_APP_DOMAIN_TOKEN', ''),
     ],
 

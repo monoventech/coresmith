@@ -33,12 +33,12 @@ final readonly class DomainAvailable implements ValidationRule
         }
 
         $claims = app(DomainClaims::class);
-        $cloudDomain = Edition::current()->isCloud() ? app(DefaultDomains::class)->for(null) : null;
+        $cloud = Edition::current()->isCloud();
 
         if ($claims->byCoresmith([$value]) !== []) {
             $fail("Coresmith uses {$value} for its own address. Pick another domain.");
-        } elseif ($cloudDomain !== null && ($value === $cloudDomain || DefaultAddress::under($value, $cloudDomain))) {
-            $fail("Addresses on {$cloudDomain} come from the app's name, and every app gets one. Add a domain you own instead.");
+        } elseif ($cloud && ($value === DefaultDomains::CLOUD || DefaultAddress::under($value, DefaultDomains::CLOUD))) {
+            $fail('Addresses on ' . DefaultDomains::CLOUD . " come from the app's name. Add a domain you own instead.");
         } elseif ($claims->byApps($this->application, [$value]) !== [] || $this->heldElsewhere($value)) {
             $fail("Another app already uses {$value}. Remove it from that app first, or pick another domain.");
         }

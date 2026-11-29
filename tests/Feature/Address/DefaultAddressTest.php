@@ -11,6 +11,7 @@ use App\Models\Team;
 use App\Services\Address\CloudflareConnection;
 use App\Services\Address\CloudflareDns;
 use App\Services\Address\DefaultAddress;
+use App\Services\Address\DefaultDomains;
 use App\Services\Network\AddressResolver;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -220,8 +221,8 @@ test('queuing a deploy gives an app that has no address yet its default address'
     expect($application->fresh()->default_domain)->toBe('blog.apps.example.com');
 });
 
-test('on Cloud, every app gets its name under the Cloud domain, with records Coresmith makes', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_domain' => 'coresmith.app', 'coresmith.app_domains.cloud_token' => 'cloud-token']);
+test('on Cloud, every app gets its name under coresmith.app, with records Coresmith makes', function () {
+    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_token' => 'cloud-token']);
     Http::fake(fn(Request $request) => match (true) {
         str_contains($request->url(), '/zones?') => Http::response(['success' => true, 'errors' => [], 'result' => str_contains($request->url(), 'name=coresmith.app') ? [['id' => 'zone-app', 'name' => 'coresmith.app', 'account' => ['id' => 'acc']]] : []]),
         default => Http::response(['success' => true, 'errors' => [], 'result' => []]),
@@ -234,9 +235,16 @@ test('on Cloud, every app gets its name under the Cloud domain, with records Cor
     Queue::assertPushed(PointDefaultAddress::class);
 });
 
-test('on Cloud without its domain and token set, no app gets an address', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_domain' => 'coresmith.app', 'coresmith.app_domains.cloud_token' => '']);
+test('on Cloud without its token, no app gets an address', function () {
+    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_token' => '']);
     defaultAddressDns(['coresmith.app' => ['203.0.113.7']]);
 
     expect(defaultAddressEnsure(defaultAddressApp([], defaultAddressTeam(domain: 'apps.example.com'))))->toBeNull();
+});
+
+test("on Cloud, the domain is always coresmith.app, whatever a team's own setting or the environment says", function () {
+    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_token' => 'cloud-token', 'coresmith.app_domains.cloud_domain' => 'apps.example.org']);
+
+    expect(app(DefaultDomains::class)->for(defaultAddressTeam(domain: 'apps.example.com')))->toBe('coresmith.app')
+        ->and(app(DefaultDomains::class)->for(null))->toBe('coresmith.app');
 });

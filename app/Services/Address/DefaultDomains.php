@@ -16,6 +16,8 @@ use Throwable;
 
 final readonly class DefaultDomains
 {
+    public const CLOUD = 'coresmith.app';
+
     private const ZONE_MINUTES = 10;
 
     public function __construct(private CloudflareDns $dns) {}
@@ -23,9 +25,7 @@ final readonly class DefaultDomains
     public function for(?Team $team): ?string
     {
         if (Edition::current()->isCloud()) {
-            $domain = self::normalize((string) config('coresmith.app_domains.cloud_domain'));
-
-            return $domain !== null && $this->token() !== null ? $domain : null;
+            return $this->token() !== null ? self::CLOUD : null;
         }
 
         return $team === null ? null : self::normalize((string) $team->app_domain);

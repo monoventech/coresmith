@@ -94,9 +94,12 @@ test('Coresmith Cloud has no default domain setting, since its apps always get c
     config(['coresmith.edition' => 'cloud']);
     $team = Team::factory()->create(['trial_ends_at' => now()->addDays(10)]);
 
-    $response = $this->actingAs(defaultDomainSettingsMember($team, TeamRole::Owner))->put(route('settings.default-domain.update'), ['domain' => 'apps.example.com']);
+    $owner = defaultDomainSettingsMember($team, TeamRole::Owner);
+    $update = $this->actingAs($owner)->put(route('settings.default-domain.update'), ['domain' => 'apps.example.com']);
+    $check = $this->actingAs($owner)->post(route('settings.default-domain.check'));
 
-    expect($response->status())->toBe(404, (string) $response->headers->get('Location'))
+    expect($update->status())->toBe(404, (string) $update->headers->get('Location'))
+        ->and($check->status())->toBe(404, (string) $check->headers->get('Location'))
         ->and($team->fresh()->app_domain)->toBeNull();
 });
 
