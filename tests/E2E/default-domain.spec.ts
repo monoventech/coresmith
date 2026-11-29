@@ -4,6 +4,7 @@ import {
     blockingViolations,
     dialog,
     expect,
+    isMobile,
     main,
     noSidewaysScroll,
     test,
@@ -96,13 +97,32 @@ test.describe('the default domain for apps', () => {
         await expect(rows).toHaveCount(2)
     })
 
-    test('an app without its default address is offered it', async ({ page }) => {
+    test('an app without its default address is offered its own name on the domain', async ({ page }) => {
         await openHarborApp(page, 'quay')
 
         const offer = page.getByTestId('default-address-offer')
 
-        await expect(offer).toContainText('This app can answer at its name under apps.harbor.invalid.')
+        await expect(offer).toContainText('This app can answer at quay.apps.harbor.invalid.')
         await expect(offer.getByRole('button', { name: 'Add the address' })).toBeVisible()
+    })
+
+    test('renaming says where the address moves, and refuses a name whose address another app has', async ({
+        page
+    }, testInfo) => {
+        test.skip(isMobile(testInfo), "Phones keep the prototype's compact app page, which leaves out Rename")
+
+        await openHarborApp(page, 'ledger')
+        await main(page).getByRole('button', { name: 'Rename', exact: true }).click()
+        await dialog(page).getByLabel('App name').fill('Dock')
+        await expect(dialog(page)).toContainText(
+            'Its address moves to dock.apps.harbor.invalid, and ledger.apps.harbor.invalid stops working.'
+        )
+
+        await dialog(page).getByLabel('App name').fill('Wharf')
+        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await expect(dialog(page)).toContainText('wharf.apps.harbor.invalid is taken. Pick another name.')
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await expect(page.getByRole('heading', { level: 1, name: 'ledger', exact: true })).toBeVisible()
     })
 
     test('Add an app marks the domain optional and says what the app gets without one', async ({ page }) => {

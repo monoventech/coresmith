@@ -37,26 +37,11 @@ final class AppAddressNames
         return str_contains("-{$label}-", "-{$name}-");
     }
 
-    /**
-     * @return list<string>
-     */
-    public function candidates(Application $application): array
+    public function for(Application $application): ?string
     {
-        $handle = self::label((string) ($application->handle ?: $application->name));
-        $team = self::label((string) $application->team?->slug);
-        $labels = [$handle];
+        $label = self::label((string) $application->name);
 
-        if ($team !== '' && $handle !== '') {
-            $labels[] = self::fit($handle, '-' . $team);
-
-            for ($n = 2; $n <= 9; $n++) {
-                $labels[] = self::fit($handle, "-{$team}-{$n}");
-            }
-        }
-
-        $labels[] = 'app-' . substr(strtolower((string) $application->getKey()), -8);
-
-        return array_values(array_unique(array_filter($labels, fn(string $label): bool => $label !== '' && !$this->refused($label))));
+        return $label === '' || $this->refused($label) ? null : $label;
     }
 
     public function refused(string $label): bool
@@ -86,11 +71,6 @@ final class AppAddressNames
         }
 
         return false;
-    }
-
-    private static function fit(string $base, string $suffix): string
-    {
-        return rtrim(Str::substr($base, 0, self::MAX - strlen($suffix)), '-') . $suffix;
     }
 
     /**

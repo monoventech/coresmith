@@ -39,7 +39,7 @@ final readonly class DefaultAddress
         $domain = $this->domains->for($application->team);
         $current = $application->default_domain;
 
-        if ($current !== null && $domain !== null && self::under($current, $domain)) {
+        if ($current !== null && $domain !== null && $current === AppAddressNames::label((string) $application->name) . '.' . $domain) {
             return null;
         }
 
@@ -51,7 +51,13 @@ final readonly class DefaultAddress
             return null;
         }
 
-        return $this->give($application, $domain);
+        $given = $this->give($application, $domain);
+
+        if ($given !== null && $current !== null) {
+            self::followUrl($application, $current, $given);
+        }
+
+        return $given;
     }
 
     public function give(Application $application, string $domain): ?string
@@ -68,30 +74,55 @@ final readonly class DefaultAddress
             return null;
         }
 
+        $label = $this->names->for($application);
+
+        if ($label === null) {
+            return null;
+        }
+
+        $host = "{$label}.{$domain}";
         $zone = $reading->managed() ? $this->domains->zone($domain) : null;
         $token = $zone === null ? null : $this->domains->token();
 
-        foreach ($this->names->candidates($application) as $label) {
-            $host = "{$label}.{$domain}";
-
-            if (strlen($host) > 253 || $this->taken($application, $host, $reading, $zone['id'] ?? null, $token)) {
-                continue;
-            }
-
-            if (!$this->claim($application, $host)) {
-                continue;
-            }
-
-            activity()->performedOn($application)->withProperties(['domain' => $host])->log('default_domain_given');
-
-            if ($reading->via === DefaultDomainReading::RECORDS) {
-                PointDefaultAddress::dispatch($application);
-            }
-
-            return $host;
+        if (strlen($host) > 253 || $this->taken($application, $host, $reading, $zone['id'] ?? null, $token) || !$this->claim($application, $host)) {
+            return null;
         }
 
-        return null;
+        activity()->performedOn($application)->withProperties(['domain' => $host])->log('default_domain_given');
+
+        if ($reading->via === DefaultDomainReading::RECORDS) {
+            PointDefaultAddress::dispatch($application);
+        }
+
+        return $host;
+    }
+
+    public function holds(string $host, ?string $teamId, ?string $applicationId = null): bool
+    {
+        $holder = Application::withTrashed()->where('default_domain', $host)->when($applicationId !== null, fn($query) => $query->whereKeyNot($applicationId))->first();
+
+        if ($holder !== null && !self::released($holder, $teamId)) {
+            return true;
+        }
+
+        $claiming = $this->claims->claiming([$host]);
+
+        return ($applicationId === null ? $claiming : $claiming->whereKeyNot($applicationId))->exists() || $this->claims->byCoresmith([$host]) !== [];
+    }
+
+    private static function released(Application $holder, ?string $teamId): bool
+    {
+        return $holder->trashed() && ($holder->team_id === $teamId || (bool) $holder->deleted_at?->lt(now()->subDays(self::HOLD_DAYS)));
+    }
+
+    private static function followUrl(Application $application, string $from, string $to): void
+    {
+        $raw = (string) $application->env_variables;
+        $next = preg_replace('/^(APP_URL=)(["\']?)https:\/\/' . preg_quote($from, '/') . '\/?\2$/m', '${1}${2}https://' . $to . '${2}', $raw);
+
+        if (is_string($next) && $next !== $raw) {
+            $application->forceFill(['env_variables' => $next])->save();
+        }
     }
 
     public function drop(Application $application): void
@@ -142,21 +173,11 @@ final readonly class DefaultAddress
 
     private function taken(Application $application, string $host, DefaultDomainReading $reading, ?string $zone, ?string $token): bool
     {
-        $holder = Application::withTrashed()->where('default_domain', $host)->whereKeyNot($application->getKey())->first();
-
-        if ($holder !== null) {
-            $released = $holder->trashed() && ($holder->team_id === $application->team_id || $holder->deleted_at?->lt(now()->subDays(self::HOLD_DAYS)));
-
-            if (!$released) {
-                return true;
-            }
-
-            $holder->forceFill(['default_domain' => null])->saveQuietly();
-        }
-
-        if ($this->claims->claiming([$host])->whereKeyNot($application->getKey())->exists() || $this->claims->byCoresmith([$host]) !== []) {
+        if ($this->holds($host, $application->team_id, $application->getKey())) {
             return true;
         }
+
+        Application::onlyTrashed()->where('default_domain', $host)->whereKeyNot($application->getKey())->each(fn(Application $released) => $released->forceFill(['default_domain' => null])->saveQuietly());
 
         try {
             if ($zone !== null && $token !== null) {

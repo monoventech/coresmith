@@ -164,10 +164,11 @@
     let branchEdited = $state(false)
     let name = $state('')
     let nameEdited = $state(false)
+    const defaultDomain = $derived(
+        server.default_domain?.usable && server.default_domain.domain ? server.default_domain.domain : null
+    )
     const defaultAddress = $derived(
-        server.default_domain?.usable && server.default_domain.domain
-            ? `${addressLabel(name) || 'app'}.${server.default_domain.domain}`
-            : null
+        defaultDomain && addressLabel(name) !== '' ? `${addressLabel(name)}.${defaultDomain}` : null
     )
     let branches = $state<string[]>([])
     let repositoryUrl = $state('')
@@ -845,14 +846,18 @@
                                     class="m-0 mb-2 text-[12px] text-muted-foreground"
                                     data-testid="add-app-default-domain"
                                 >
-                                    {#if defaultAddress && domainName.trim() !== ''}
-                                        The app also answers at <span class="font-mono text-foreground"
-                                            >{defaultAddress}</span
-                                        >.
-                                    {:else if defaultAddress}
-                                        Without one, the app answers at
-                                        <span class="font-mono text-foreground">{defaultAddress}</span>, with its
-                                        certificate ready when it goes live.
+                                    {#if defaultDomain && domainName.trim() !== ''}
+                                        The app also answers at {#if defaultAddress}<span
+                                                class="font-mono text-foreground">{defaultAddress}</span
+                                            >{:else}its name on <span class="font-mono text-foreground"
+                                                >{defaultDomain}</span
+                                            >{/if}.
+                                    {:else if defaultDomain}
+                                        Without one, the app answers at {#if defaultAddress}<span
+                                                class="font-mono text-foreground">{defaultAddress}</span
+                                            >{:else}its name on <span class="font-mono text-foreground"
+                                                >{defaultDomain}</span
+                                            >{/if}, with its certificate ready when it goes live.
                                     {:else}
                                         Without one, the app has no web address until you add a domain.
                                         {#if server.default_domain?.reason}{server.default_domain.reason}{/if}
