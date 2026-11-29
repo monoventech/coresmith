@@ -30,6 +30,7 @@ use App\Models\MonitorAlert;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Address\AppAddressNames;
 use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomains;
 use App\Services\Address\DomainRouting;
@@ -229,6 +230,7 @@ final class ApplicationController extends Controller
                 'domain' => $application->domain,
                 'additional_domains' => array_values((array) $application->additional_domains),
                 'default_domain' => $application->default_domain,
+                'address_domain' => $application->default_domain_off ? null : app(DefaultDomains::class)->for($application->team),
                 'default_address' => $this->defaultAddressOffer($user, $server, $application),
                 'domain_remove_href' => $user->can('update', $application) ? route('servers.applications.domains.destroy', [$server, $application]) : null,
                 'redirects' => array_map(fn(string $domain, string $to): array => ['domain' => $domain, 'to' => $to], array_keys($twins = app(DomainTwins::class)->for($application)), $twins),
@@ -429,6 +431,7 @@ final class ApplicationController extends Controller
 
         if ($application->name !== $name) {
             activity()->performedOn($application)->withProperties(['from' => $name, 'to' => $application->name])->log('application_renamed');
+            rescue(fn(): ?string => app(DefaultAddress::class)->ensure($application), null, report: true);
         }
 
         if ($application->wasChanged('run_migrations')) {
@@ -437,7 +440,7 @@ final class ApplicationController extends Controller
 
         $domains = $application->allDomains();
 
-        foreach (array_diff($domains, $before) as $domain) {
+        foreach (array_diff($domains, $before, [(string) $application->default_domain]) as $domain) {
             activity()->performedOn($application)->withProperties(['domain' => $domain])->log('domain_added');
         }
 
@@ -488,7 +491,7 @@ final class ApplicationController extends Controller
     }
 
     /**
-     * @return array{domain: string, href: string}|null
+     * @return array{domain: string, address: string|null, state: string, href: string}|null
      */
     private function defaultAddressOffer(User $user, Server $server, Application $application): ?array
     {
@@ -498,7 +501,16 @@ final class ApplicationController extends Controller
             return null;
         }
 
-        return ['domain' => $domain, 'href' => route('servers.applications.default-domain.restore', [$server, $application])];
+        $label = AppAddressNames::label((string) $application->name);
+        $address = $label === '' ? null : "{$label}.{$domain}";
+
+        $state = match (true) {
+            $address === null || app(AppAddressNames::class)->refused($label) => 'unavailable',
+            app(DefaultAddress::class)->holds($address, $application->team_id, $application->getKey()) => 'taken',
+            default => 'open',
+        };
+
+        return ['domain' => $domain, 'address' => $address, 'state' => $state, 'href' => route('servers.applications.default-domain.restore', [$server, $application])];
     }
 
     private function assertBelongsTo(Server $server, Application $application): void

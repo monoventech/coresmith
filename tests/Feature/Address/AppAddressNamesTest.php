@@ -49,25 +49,20 @@ test('a label never runs past 63 characters', function () {
     expect(strlen(AppAddressNames::label(str_repeat('long name ', 20))))->toBeLessThanOrEqual(63);
 });
 
-test("an app's candidates start with its handle, then add the team, then a number, then its id", function () {
-    $application = appAddressNamesApp('Blog');
+test("an app's label is its name, slugged, and nothing else", function (string $name, ?string $label) {
+    expect(app(AppAddressNames::class)->for(appAddressNamesApp($name)))->toBe($label);
+})->with([
+    'one word' => ['Blog', 'blog'],
+    'spaces and capitals' => ['Shop Front', 'shop-front'],
+    'dots' => ['app.coresmith.io', 'appcoresmithio'],
+    'no letters or numbers' => ['!!!', null],
+]);
 
-    $candidates = app(AppAddressNames::class)->candidates($application);
+test('a long name is cut to 63 characters without a trailing hyphen', function () {
+    $label = app(AppAddressNames::class)->for(appAddressNamesApp(str_repeat('a', 62) . ' b'));
 
-    expect($candidates[0])->toBe('blog')
-        ->and($candidates[1])->toBe('blog-monoven')
-        ->and($candidates[2])->toBe('blog-monoven-2')
-        ->and(end($candidates))->toBe('app-' . substr(strtolower((string) $application->getKey()), -8))
-        ->and($candidates)->toHaveCount(11);
-});
-
-test('a long handle is cut so the team still fits within 63 characters', function () {
-    $application = appAddressNamesApp(str_repeat('a', 60), str_repeat('t', 30));
-
-    foreach (app(AppAddressNames::class)->candidates($application) as $label) {
-        expect(strlen($label))->toBeLessThanOrEqual(63)
-            ->and($label)->not->toEndWith('-');
-    }
+    expect(strlen((string) $label))->toBeLessThanOrEqual(63)
+        ->and((string) $label)->not->toEndWith('-');
 });
 
 test('mail and the other service names are never handed out, in any edition', function (string $label) {
@@ -106,13 +101,12 @@ test('on Cloud, profanity from the word list is refused as a part, and the worst
         ->and($names->refused('assets'))->toBeFalse();
 });
 
-test('on Cloud, an app whose name is reserved falls back to an address made from its id', function () {
+test('on Cloud, an app whose name is reserved or kept out gets no label', function (string $name) {
     config(['coresmith.edition' => 'cloud']);
     appAddressNamesReserve(['jo']);
-    $application = appAddressNamesApp('Jo');
 
-    expect(app(AppAddressNames::class)->candidates($application))->toBe(['app-' . substr(strtolower((string) $application->getKey()), -8)]);
-});
+    expect(app(AppAddressNames::class)->for(appAddressNamesApp($name)))->toBeNull();
+})->with(['Jo', 'Jo Blog', 'Admin', 'Monoven Tools']);
 
 test('self-hosted ignores reserved names', function () {
     appAddressNamesReserve(['jo']);
