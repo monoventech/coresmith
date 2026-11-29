@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.43 (2026-11-29)
+
+### Changed
+- Every app gets an address under a default domain, and Coresmith gets every certificate without anyone opening the domain (#204)
+
 ## v0.8.42 (2026-11-29)
 
 ### Changed
