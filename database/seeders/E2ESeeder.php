@@ -19,6 +19,7 @@ use App\Enums\TeamRole;
 use App\Enums\TerminalMode;
 use App\Enums\TerminalStatus;
 use App\Exceptions\ProcessDidNotStart;
+use App\Jobs\CheckDefaultDomain;
 use App\Jobs\InstallRuntimes;
 use App\Jobs\ReadSchedulerLog;
 use App\Models\Application;
@@ -832,6 +833,29 @@ final class E2ESeeder extends Seeder
             SourceProvider::factory()->for($team)->create(['name' => "{$slug}-works", 'access_token' => "ghs_{$slug}_never_sent"]);
             Server::factory()->for($team)->create(['name' => "{$slug}-01", 'status' => ServerStatus::Pending, 'host_key_fingerprint' => null, 'last_connected_at' => $connectedAt]);
         }
+
+        $this->harbor($owner);
+    }
+
+    private function harbor(User $owner): void
+    {
+        $harbor = Team::factory()->create(['name' => 'Harbor', 'slug' => 'harbor', 'owner_id' => $owner->id, 'app_domain' => 'apps.harbor.invalid']);
+        $harbor->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+        $read = now()->toIso8601String();
+        $dock = Server::factory()->active()->for($harbor)->create(['name' => 'harbor-01', 'host_key_fingerprint' => null, 'public_addresses' => ['ipv4' => '203.0.113.40', 'ipv4_open' => true, 'ipv6' => ['2001:db8::40'], 'private' => [], 'checked_at' => $read]]);
+        $pier = Server::factory()->active()->for($harbor)->create(['name' => 'harbor-02', 'host_key_fingerprint' => null, 'public_addresses' => ['ipv4' => '198.51.100.41', 'ipv4_open' => true, 'ipv6' => [], 'private' => [], 'checked_at' => $read]]);
+
+        Application::factory()->for($harbor)->for($dock)->create(['name' => 'ledger', 'slug' => 'harbor-ledger', 'domain' => 'ledger.example.invalid', 'additional_domains' => ['ledger.apps.harbor.invalid'], 'default_domain' => 'ledger.apps.harbor.invalid', 'current_release' => '20261129-091500', 'status' => ApplicationStatus::Active]);
+        Application::factory()->for($harbor)->for($dock)->create(['name' => 'quay', 'slug' => 'harbor-quay', 'domain' => 'quay.example.invalid', 'default_domain_off' => true, 'current_release' => '20261129-091600', 'status' => ApplicationStatus::Active]);
+
+        Cache::put(CheckDefaultDomain::cacheKey($harbor), [
+            'domain' => 'apps.harbor.invalid',
+            'checked_at' => $read,
+            'servers' => [
+                ['id' => (string) $dock->getKey(), 'name' => 'harbor-01', 'usable' => true, 'via' => 'wildcard', 'lines' => ['*.apps.harbor.invalid points here.'], 'records' => []],
+                ['id' => (string) $pier->getKey(), 'name' => 'harbor-02', 'usable' => false, 'via' => null, 'lines' => ["*.apps.harbor.invalid points at harbor-01, so apps on harbor-02 can't use it. Give them a domain of their own, or connect Cloudflare in Settings so Coresmith adds each app's record."], 'records' => [['type' => 'A', 'name' => '*.apps.harbor.invalid', 'value' => '198.51.100.41', 'note' => null]]],
+            ],
+        ], now()->addDays(CheckDefaultDomain::KEEP_DAYS));
     }
 
     private function registeredApp(Team $team, User $owner, string $login, string $appId): GitHubApp

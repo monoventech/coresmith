@@ -5,7 +5,7 @@
 <script lang="ts">
     import type { RepositoryCheck } from '@/lib/detection'
     import { Form, Link, page, router } from '@inertiajs/svelte'
-    import { ChevronRight, CircleArrowUp, ExternalLink, OctagonAlert, Pin, TriangleAlert } from '@lucide/svelte'
+    import { ChevronRight, CircleArrowUp, ExternalLink, OctagonAlert, Pin, TriangleAlert, X } from '@lucide/svelte'
     import { onDestroy, onMount } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import CronJobsCard from '@/components/applications/CronJobsCard.svelte'
@@ -101,13 +101,16 @@
             runtime: string
             domain: string | null
             additional_domains: string[]
+            default_domain: string | null
+            default_address: { domain: string; href: string } | null
+            domain_remove_href: string | null
             redirects: { domain: string; to: string }[]
             certificates: {
                 checked_at: string
                 domains: Record<
                     string,
                     {
-                        state: 'valid' | 'expiring' | 'expired' | 'none'
+                        state: 'valid' | 'expiring' | 'expired' | 'none' | 'pending' | 'waiting'
                         expires_at: string | null
                         days: number | null
                         label: string
@@ -217,10 +220,18 @@
 
     const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9-]+)+$/i
 
-    const certificateTones = { valid: 'success', expiring: 'warning', expired: 'destructive', none: 'warning' } as const
+    const certificateTones = {
+        valid: 'success',
+        expiring: 'warning',
+        expired: 'destructive',
+        none: 'warning',
+        pending: 'accent',
+        waiting: 'outline'
+    } as const
 
     let busy = $state<Record<string, boolean>>({})
-    let dialog = $state<'env' | 'domain' | 'remove' | 'runtime' | 'rename' | null>(null)
+    let dialog = $state<'env' | 'domain' | 'remove' | 'runtime' | 'rename' | 'drop-domain' | null>(null)
+    let droppingDomain = $state<string | null>(null)
     let envText = $state('')
     let envError = $state<string | null>(null)
     let domainInput = $state('')
@@ -255,10 +266,48 @@
     )
 
     function waitingForDns(domain: string) {
+        const state = application.certificates?.domains[domain]?.state
+
         return (
-            application.certificates?.domains[domain]?.state === 'none' &&
-            application.domain_reach.find((reading) => reading.domain === domain)?.ready !== true
+            state === 'waiting' ||
+            (state === 'none' && application.domain_reach.find((reading) => reading.domain === domain)?.ready !== true)
         )
+    }
+
+    function domainRole(domain: string, index: number) {
+        if (index === 0) {
+            return 'primary'
+        }
+
+        return domain === application.default_domain ? 'default' : 'alias'
+    }
+
+    function askToDrop(domain: string) {
+        droppingDomain = domain
+        dialog = 'drop-domain'
+    }
+
+    function dropDomain() {
+        if (!application.domain_remove_href || !droppingDomain) {
+            return
+        }
+
+        working = true
+        router.delete(application.domain_remove_href, {
+            data: { domain: droppingDomain },
+            preserveScroll: true,
+            onSuccess: () => (dialog = null),
+            onFinish: () => (working = false)
+        })
+    }
+
+    function useDefaultAddress() {
+        if (!application.default_address) {
+            return
+        }
+
+        working = true
+        router.post(application.default_address.href, {}, { preserveScroll: true, onFinish: () => (working = false) })
     }
     const reachWhen = $derived(reachChecked[0]?.checked === 'now' ? 'just now' : (reachChecked[0]?.checked ?? ''))
     const reachSummary = $derived(
@@ -450,9 +499,11 @@
         }
 
         working = true
-        const payload = application.domain
-            ? { additional_domains: [...application.additional_domains, value] }
-            : { domain: value }
+        const payload = !application.domain
+            ? { domain: value }
+            : application.domain === application.default_domain
+              ? { domain: value, additional_domains: [application.domain, ...application.additional_domains] }
+              : { additional_domains: [...application.additional_domains, value] }
 
         router.put(route('servers.applications.update', [server.id, application.id]), payload, {
             preserveScroll: true,
@@ -1031,13 +1082,40 @@
                             >{certificate.label}</Badge
                         >
                     {/if}
-                    <span class="text-[12px] text-muted-foreground">{index === 0 ? 'primary' : 'alias'}</span>
+                    <span class="text-[12px] text-muted-foreground" data-testid="domain-role"
+                        >{domainRole(domain, index)}</span
+                    >
+                    {#if application.domain_remove_href}
+                        <button
+                            type="button"
+                            class="focus-ring -mr-2 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+                            aria-label="Remove {domain}"
+                            title="Remove {domain}"
+                            onclick={() => askToDrop(domain)}
+                            data-testid="domain-remove"><X class="size-4" aria-hidden="true" /></button
+                        >
+                    {/if}
                 </div>
             {:else}
                 <p class="m-0 border-t border-border px-5.5 py-3.5 text-[12.5px] text-muted-foreground max-sm:px-4">
-                    No domain yet. Add one and its certificate is requested for you.
+                    No domain yet. Add one, and Coresmith gets its certificate.
                 </p>
             {/each}
+            {#if application.default_address}
+                <div
+                    class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-3 text-[12.5px] text-muted-foreground max-sm:px-4"
+                    data-testid="default-address-offer"
+                >
+                    <span class="min-w-0 flex-1 basis-56"
+                        >This app can answer at its name under <span class="font-mono text-[12px] text-foreground"
+                            >{application.default_address.domain}</span
+                        >.</span
+                    >
+                    <Button variant="outline" size="sm" disabled={working} onclick={useDefaultAddress}
+                        >Add the address</Button
+                    >
+                </div>
+            {/if}
             {#each application.redirects as redirect (redirect.domain)}
                 {@const certificate = application.certificates?.domains[redirect.domain]}
                 <div
@@ -1307,6 +1385,27 @@
                 <Button type="submit" disabled={working}>Save</Button>
             </Dialog.Footer>
         </form>
+    </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={dialog === 'drop-domain'} onOpenChange={(open) => !open && (dialog = null)}>
+    <Dialog.Content>
+        <Dialog.Header>
+            <Dialog.Title>Remove {droppingDomain}?</Dialog.Title>
+            <Dialog.Description>
+                {#if domains.length === 1}
+                    {application.name} has no other domain, so it stops answering on the web until you add one.
+                {:else if droppingDomain === application.default_domain}
+                    {application.name} stops answering at {droppingDomain}. You can add the address back from this card.
+                {:else}
+                    Visitors to {droppingDomain} get an error once it's gone. Its DNS records stay where you made them.
+                {/if}
+            </Dialog.Description>
+        </Dialog.Header>
+        <Dialog.Footer>
+            <Button variant="ghost" onclick={() => (dialog = null)}>Keep it</Button>
+            <Button variant="destructive" disabled={working} onclick={dropDomain}>Remove</Button>
+        </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
 

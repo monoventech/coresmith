@@ -20,7 +20,7 @@
     import type { Detection, DetectionRequest } from '@/lib/detection'
     import { detectionId, detectStack } from '@/lib/detection'
     import type { DnsTarget } from '@/lib/dns'
-    import { namedTargets } from '@/lib/dns'
+    import { addressLabel, namedTargets } from '@/lib/dns'
     import type { GitHubPick, GitHubSource } from '@/lib/github'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { pickerRuntime } from '@/lib/runtimes'
@@ -49,6 +49,12 @@
             href: string
             dns_targets: DnsTarget[]
             network?: { text: string; action: string; href: string } | null
+            default_domain?: {
+                domain: string | null
+                usable: boolean
+                reason: string | null
+                settings: string | null
+            } | null
         }
         runtimes: Record<string, RuntimeChoices>
         github: { connections: GitHubSource[]; settings_href: string }
@@ -158,6 +164,11 @@
     let branchEdited = $state(false)
     let name = $state('')
     let nameEdited = $state(false)
+    const defaultAddress = $derived(
+        server.default_domain?.usable && server.default_domain.domain
+            ? `${addressLabel(name) || 'app'}.${server.default_domain.domain}`
+            : null
+    )
     let branches = $state<string[]>([])
     let repositoryUrl = $state('')
     let pickedRepository = $state<GitHubPick | null>(null)
@@ -801,7 +812,9 @@
                     <div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
                         {#if !editing}
                             <div>
-                                <Label for="domain" class="mb-1.5">Domain</Label>
+                                <Label for="domain" class="mb-1.5"
+                                    >Domain <span class="font-normal text-muted-foreground">(optional)</span></Label
+                                >
                                 <Input
                                     id="domain"
                                     name="domain"
@@ -828,6 +841,35 @@
                         </div>
                         {#if !editing}
                             <div class="col-span-full max-sm:order-1">
+                                <p
+                                    class="m-0 mb-2 text-[12px] text-muted-foreground"
+                                    data-testid="add-app-default-domain"
+                                >
+                                    {#if defaultAddress && domainName.trim() !== ''}
+                                        The app also answers at <span class="font-mono text-foreground"
+                                            >{defaultAddress}</span
+                                        >.
+                                    {:else if defaultAddress}
+                                        Without one, the app answers at
+                                        <span class="font-mono text-foreground">{defaultAddress}</span>, with its
+                                        certificate ready when it goes live.
+                                    {:else}
+                                        Without one, the app has no web address until you add a domain.
+                                        {#if server.default_domain?.reason}{server.default_domain.reason}{/if}
+                                        {#if server.default_domain?.settings}
+                                            <TextLink
+                                                href={server.default_domain.settings}
+                                                target="_blank"
+                                                rel="noopener"
+                                                >{server.default_domain.domain
+                                                    ? 'See the default domain'
+                                                    : 'Set a default domain'}<span class="sr-only">
+                                                    (opens in a new tab)</span
+                                                ></TextLink
+                                            >
+                                        {/if}
+                                    {/if}
+                                </p>
                                 {#if server.dns_targets.length > 0}
                                     <p class="m-0 mb-1 text-[12px] text-muted-foreground">
                                         Point the domain at this server with {server.dns_targets.length === 1

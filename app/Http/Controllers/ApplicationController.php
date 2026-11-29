@@ -20,7 +20,6 @@ use App\Http\Requests\Application\StoreApplicationRequest;
 use App\Http\Requests\Application\UpdateApplicationRequest;
 use App\Http\Responses\BackAfterRename;
 use App\Jobs\CheckCertificates;
-use App\Jobs\CheckDomainReach;
 use App\Jobs\DetachApplication;
 use App\Jobs\ReservePortBlock;
 use App\Jobs\SyncApplicationRoute;
@@ -30,6 +29,10 @@ use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\User;
+use App\Services\Address\DefaultAddress;
+use App\Services\Address\DefaultDomains;
+use App\Services\Address\DomainRouting;
 use App\Services\Address\DomainTwins;
 use App\Services\Billing\SubscriptionCheck;
 use App\Services\Cron\CronRunLine;
@@ -152,6 +155,13 @@ final class ApplicationController extends Controller
 
         activity()->performedOn($application)->log('application_created');
 
+        $given = rescue(fn(): ?string => app(DefaultAddress::class)->ensure($application), null, report: true);
+
+        if ($given !== null && blank($request->validated('domain'))) {
+            $initial = app(StartingEnvironment::class)->variables($checked?->facts, $type, $request->input('framework'), $given, $request->string('name')->value());
+            $application->forceFill(['env_variables' => $initial === [] ? null : app(EnvironmentFile::class)->render($initial)])->save();
+        }
+
         $horizon = $type === ApplicationType::Php && strtolower((string) $request->input('framework')) === 'laravel' && AppDatabaseChoice::horizon($checked?->facts);
         app(AppDatabaseChoice::class)->apply($application, $request->validated('database'), $request->validated('redis'), $horizon);
 
@@ -218,6 +228,9 @@ final class ApplicationController extends Controller
                 'runtime' => ApplicationPresenter::runtime($application),
                 'domain' => $application->domain,
                 'additional_domains' => array_values((array) $application->additional_domains),
+                'default_domain' => $application->default_domain,
+                'default_address' => $this->defaultAddressOffer($user, $server, $application),
+                'domain_remove_href' => $user->can('update', $application) ? route('servers.applications.domains.destroy', [$server, $application]) : null,
                 'redirects' => array_map(fn(string $domain, string $to): array => ['domain' => $domain, 'to' => $to], array_keys($twins = app(DomainTwins::class)->for($application)), $twins),
                 'certificates' => $certificates->forApplication($application),
                 'domain_reach' => $this->domainReach($application),
@@ -429,7 +442,7 @@ final class ApplicationController extends Controller
         }
 
         if ($domains !== $before) {
-            $this->route($application, $before, $domains);
+            app(DomainRouting::class)->changed($application, $before, $domains);
         }
 
         return ($application->wasChanged('handle') ? app(BackAfterRename::class)->to($request, 'application', $application) : back())->with('success', 'Saved.');
@@ -475,28 +488,17 @@ final class ApplicationController extends Controller
     }
 
     /**
-     * @param  list<string>  $before
-     * @param  list<string>  $after
+     * @return array{domain: string, href: string}|null
      */
-    private function route(Application $application, array $before, array $after): void
+    private function defaultAddressOffer(User $user, Server $server, Application $application): ?array
     {
-        $twins = app(DomainTwins::class);
-        $taking = $twins->owners(array_values(array_diff($after, $before)), $application);
-        $freeing = $twins->owners(array_values(array_diff($before, $after)), $application);
-        $here = fn(Application $other): bool => $other->server_id === $application->server_id;
-        $sync = fn(Application $other): SyncApplicationRoute => new SyncApplicationRoute($other);
-        $own = $application->current_release === null ? [] : [
-            new SyncApplicationRoute($application, unroute: $after === []),
-            ...(array_diff($after, $before) === [] ? [] : [new CheckDomainReach($application)]),
-        ];
+        $domain = app(DefaultDomains::class)->for($application->team);
 
-        $chain = [...$taking->filter($here)->map($sync)->values()->all(), ...$own, ...$freeing->filter($here)->map($sync)->values()->all()];
-
-        if ($chain !== []) {
-            Bus::chain($chain)->dispatch();
+        if ($domain === null || $application->default_domain !== null || !$user->can('update', $application)) {
+            return null;
         }
 
-        $taking->merge($freeing)->reject($here)->each(fn(Application $other) => SyncApplicationRoute::dispatch($other));
+        return ['domain' => $domain, 'href' => route('servers.applications.default-domain.restore', [$server, $application])];
     }
 
     private function assertBelongsTo(Server $server, Application $application): void

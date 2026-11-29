@@ -9,3 +9,17 @@ export function namedTargets(targets: DnsTarget[], domain: string): DnsRow[] {
 
     return targets.map((target) => ({ ...target, name }))
 }
+
+export function addressLabel(name: string): string {
+    return name
+        .normalize('NFKD')
+        .replace(/[̀-ͯ]/g, '')
+        .replace(/_/g, '-')
+        .replace(/@/g, '-at-')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s-]+/g, '')
+        .replace(/[\s-]+/g, '-')
+        .replace(/^-+|-+$/g, '')
+        .slice(0, 60)
+        .replace(/-+$/g, '')
+}

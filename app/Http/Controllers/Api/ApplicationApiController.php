@@ -104,6 +104,7 @@ final class ApplicationApiController extends ApiController
             'framework' => $application->framework,
             'domain' => $application->domain,
             'additional_domains' => $application->allDomains(),
+            'default_domain' => $application->default_domain,
             'repository_url' => $application->repository_url,
             'repository_branch' => $application->repository_branch,
             'status' => $application->status?->value,

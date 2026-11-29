@@ -89,6 +89,12 @@ return [
         'cloudflare_api' => (string) env('CORESMITH_CLOUDFLARE_API', 'https://api.cloudflare.com/client/v4'),
     ],
 
+    'app_domains' => [
+        'cloud_domain' => (string) env('CORESMITH_APP_DOMAIN', ''),
+        'cloud_token' => (string) env('CORESMITH_APP_DOMAIN_TOKEN', ''),
+        'blocked' => (string) env('CORESMITH_BLOCKED_NAMES', ''),
+    ],
+
     'this_machine' => [
         'state_path' => env('CORESMITH_THIS_MACHINE_STATE_PATH', '/var/lib/coresmith-this-machine'),
     ],

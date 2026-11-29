@@ -13,6 +13,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Enums\SourceProviderType;
+use App\Jobs\ReleaseDefaultAddress;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
 use App\Models\Concerns\HasHandle;
@@ -89,7 +90,7 @@ class Application extends Model
         });
 
         static::updated(function (self $application): void {
-            if ($application->wasChanged(['domain', 'additional_domains'])) {
+            if ($application->wasChanged(['domain', 'additional_domains', 'default_domain'])) {
                 SyncServerTunnel::whenCarrying($application->server);
                 SyncServerFrontDoor::whenOpen($application->server);
             }
@@ -99,6 +100,10 @@ class Application extends Model
             MonitorAlert::closeAllFor($application);
             SyncServerTunnel::whenCarrying($application->server);
             SyncServerFrontDoor::whenOpen($application->server);
+
+            if ($application->default_domain !== null) {
+                ReleaseDefaultAddress::dispatch($application->default_domain);
+            }
         });
     }
 
@@ -245,6 +250,7 @@ class Application extends Model
         return [
             'tailnet' => 'boolean',
             'preview' => 'boolean',
+            'default_domain_off' => 'boolean',
             'env_variables' => Vaulted::class,
             'deploy_key_private' => Vaulted::class,
             'type' => ApplicationType::class,
