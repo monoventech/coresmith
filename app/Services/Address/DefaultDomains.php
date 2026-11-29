@@ -16,19 +16,29 @@ use Throwable;
 
 final readonly class DefaultDomains
 {
-    public const CLOUD = 'coresmith.app';
-
     private const ZONE_MINUTES = 10;
 
-    public function __construct(private CloudflareDns $dns) {}
+    public function __construct(private CloudflareDns $dns, private CloudAppDomain $cloud) {}
 
     public function for(?Team $team): ?string
     {
+        $domain = $this->configured($team);
+
+        return Edition::current()->isCloud() && $this->token() === null ? null : $domain;
+    }
+
+    public function configured(?Team $team): ?string
+    {
         if (Edition::current()->isCloud()) {
-            return $this->token() !== null ? self::CLOUD : null;
+            return $this->cloudDomain();
         }
 
         return $team === null ? null : self::normalize((string) $team->app_domain);
+    }
+
+    public function cloudDomain(): ?string
+    {
+        return Edition::current()->isCloud() ? self::normalize((string) $this->cloud->domain()) : null;
     }
 
     public static function normalize(string $domain): ?string
@@ -41,7 +51,7 @@ final readonly class DefaultDomains
     public function token(): ?string
     {
         if (Edition::current()->isCloud()) {
-            $token = trim((string) config('coresmith.app_domains.cloud_token'));
+            $token = trim((string) $this->cloud->token());
 
             return $token === '' ? null : $token;
         }

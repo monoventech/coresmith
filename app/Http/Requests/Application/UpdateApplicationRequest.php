@@ -10,6 +10,7 @@ namespace App\Http\Requests\Application;
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Rules\AppAddressName;
 use App\Rules\DomainAvailable;
 use App\Services\SafeName;
 use Illuminate\Foundation\Http\FormRequest;
@@ -39,7 +40,7 @@ final class UpdateApplicationRequest extends FormRequest
     public function rules(): array
     {
         $rules = [
-            'name' => ['sometimes', 'required', 'string', 'max:255'],
+            'name' => ['sometimes', 'required', 'string', 'max:255', new AppAddressName($this->route('application')?->team, $this->route('application'))],
             'type' => ['sometimes', 'required', Rule::enum(ApplicationType::class)],
             'js_runtime' => ['sometimes', 'nullable', Rule::in(['bun', 'node', 'deno'])],
             'framework' => ['sometimes', 'nullable', 'string', 'max:64'],
