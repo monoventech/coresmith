@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.42 (2026-11-29)
+
+### Changed
+- Add an app says how to bring IPv4 visitors in, and the 0.8.41 browser run's spec fixes (#202)
+
 ## v0.8.41 (2026-11-27)
 
 ### Fixed
