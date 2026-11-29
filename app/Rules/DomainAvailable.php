@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Rules;
 
-use App\Enums\Edition;
 use App\Models\Application;
 use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomains;
