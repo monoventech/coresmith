@@ -84,6 +84,11 @@ test.describe('the default domain for apps', () => {
         await expect(rows.nth(0).getByTestId('domain-role')).toHaveText('primary')
         await expect(rows.nth(1)).toContainText('ledger.apps.harbor.invalid')
         await expect(rows.nth(1).getByTestId('domain-role')).toHaveText('default')
+        await expect(rows.nth(0).locator('[data-slot="badge"]')).toHaveText('Waiting for DNS')
+        await expect(rows.nth(1).locator('[data-slot="badge"]')).toHaveText('TLS')
+        await expect(page.getByTestId('domain-reach-summary')).toContainText(
+            'Coresmith checks again on its own once a domain points here.'
+        )
 
         await rows.nth(1).getByRole('button', { name: 'Remove ledger.apps.harbor.invalid' }).click()
         await expect(dialog(page)).toContainText('ledger stops answering at ledger.apps.harbor.invalid.')

@@ -845,7 +845,21 @@ final class E2ESeeder extends Seeder
         $dock = Server::factory()->active()->for($harbor)->create(['name' => 'harbor-01', 'host_key_fingerprint' => null, 'public_addresses' => ['ipv4' => '203.0.113.40', 'ipv4_open' => true, 'ipv6' => ['2001:db8::40'], 'private' => [], 'checked_at' => $read]]);
         $pier = Server::factory()->active()->for($harbor)->create(['name' => 'harbor-02', 'host_key_fingerprint' => null, 'public_addresses' => ['ipv4' => '198.51.100.41', 'ipv4_open' => true, 'ipv6' => [], 'private' => [], 'checked_at' => $read]]);
 
-        Application::factory()->for($harbor)->for($dock)->create(['name' => 'ledger', 'slug' => 'harbor-ledger', 'domain' => 'ledger.example.invalid', 'additional_domains' => ['ledger.apps.harbor.invalid'], 'default_domain' => 'ledger.apps.harbor.invalid', 'current_release' => '20261129-091500', 'status' => ApplicationStatus::Active]);
+        $ledger = Application::factory()->for($harbor)->for($dock)->create(['name' => 'ledger', 'slug' => 'harbor-ledger', 'domain' => 'ledger.example.invalid', 'additional_domains' => ['ledger.apps.harbor.invalid'], 'default_domain' => 'ledger.apps.harbor.invalid', 'current_release' => '20261129-091500', 'status' => ApplicationStatus::Active]);
+        Cache::put(CertificateCheck::cacheKey($ledger), ['domains' => [
+            'ledger.example.invalid' => ['expires_at' => null, 'checked_at' => $read],
+            'ledger.apps.harbor.invalid' => ['expires_at' => now()->addDays(80)->toIso8601String(), 'checked_at' => $read],
+        ]], now()->addYear());
+        $ledger->forceFill(['domain_reach' => [
+            'ledger.example.invalid' => [
+                'ready' => false,
+                'problems' => ["ledger.example.invalid doesn't point anywhere yet. Add an A record pointing at 203.0.113.40, then check again."],
+                'notes' => [],
+                'records' => [['type' => 'A', 'name' => 'ledger.example.invalid', 'value' => '203.0.113.40', 'note' => null]],
+                'checked_at' => $read,
+            ],
+            'ledger.apps.harbor.invalid' => ['ready' => true, 'problems' => [], 'notes' => [], 'records' => [], 'checked_at' => $read],
+        ]])->save();
         Application::factory()->for($harbor)->for($dock)->create(['name' => 'quay', 'slug' => 'harbor-quay', 'domain' => 'quay.example.invalid', 'default_domain_off' => true, 'current_release' => '20261129-091600', 'status' => ApplicationStatus::Active]);
 
         Cache::put(CheckDefaultDomain::cacheKey($harbor), [
@@ -1157,8 +1171,12 @@ final class E2ESeeder extends Seeder
             'certs.monoven.io' => ['expires_at' => $now->addDays(60)->toIso8601String(), 'checked_at' => $checked],
             'soon.monoven.io' => ['expires_at' => $now->addDays(3)->addHours(12)->toIso8601String(), 'checked_at' => $checked],
             'gone.monoven.io' => ['expires_at' => $now->subDays(2)->toIso8601String(), 'checked_at' => $checked],
-            'dark.monoven.io' => ['expires_at' => null, 'checked_at' => $checked],
+            'dark.monoven.io' => ['expires_at' => null, 'checked_at' => $checked, 'missing_since' => $now->subHours(2)->toIso8601String()],
         ]], $now->addYear());
+
+        $application->forceFill(['domain_reach' => [
+            'dark.monoven.io' => ['ready' => true, 'problems' => [], 'notes' => [], 'records' => [], 'checked_at' => $checked],
+        ]])->save();
     }
 
     private function wwwRedirect(Application $application): void
