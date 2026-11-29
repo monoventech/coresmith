@@ -309,7 +309,7 @@ test.describe('Cloudflare DNS for the address', () => {
     }) => {
         await gotoSettings(page, 'General')
         await expect(page.getByTestId('address-dns')).toContainText(
-            "Coresmith can keep its domain's DNS records pointed here, with a Cloudflare API token."
+            "With a Cloudflare API token, Coresmith keeps its domain's records pointed here and adds the records apps need for their default addresses."
         )
         await page.getByTestId('address-dns').getByRole('button', { name: 'Connect Cloudflare' }).click()
         await dialog(page).getByLabel('API token').fill('not-a-token')

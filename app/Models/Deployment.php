@@ -10,6 +10,7 @@ namespace App\Models;
 
 use App\Enums\DeploymentStatus;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
+use App\Services\Address\DefaultAddress;
 use Database\Factories\DeploymentFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -94,6 +95,14 @@ class Deployment extends Model
 
                 return (int) Application::withTrashed()->whereKey($deployment->application_id)->value('deploy_count');
             });
+        });
+
+        static::created(function (Deployment $deployment): void {
+            $application = $deployment->application;
+
+            if ($application !== null && !$application->trashed()) {
+                rescue(fn() => app(DefaultAddress::class)->ensure($application), report: true);
+            }
         });
     }
 }

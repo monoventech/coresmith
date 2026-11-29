@@ -249,6 +249,18 @@ final class CloudflareDns
         }
     }
 
+    /**
+     * @param  list<string>  $types
+     */
+    public function forget(#[SensitiveParameter] string $token, string $zone, string $host, array $types = ['A', 'AAAA', 'CNAME']): void
+    {
+        foreach ($this->records($token, $zone, $host) as $record) {
+            if (($record['comment'] ?? null) === self::COMMENT && in_array($record['type'] ?? null, $types, true)) {
+                $this->api->send($token, 'delete', "/zones/{$zone}/dns_records/{$record['id']}");
+            }
+        }
+    }
+
     public function coveredByWildcard(#[SensitiveParameter] string $token, string $zone, string $apex, string $host): bool
     {
         $host = strtolower(trim($host, '.'));
@@ -276,7 +288,7 @@ final class CloudflareDns
     /**
      * @return list<array<string, mixed>>
      */
-    private function records(#[SensitiveParameter] string $token, string $zone, string $host, ?string $type = null): array
+    public function records(#[SensitiveParameter] string $token, string $zone, string $host, ?string $type = null): array
     {
         $query = [...($type === null ? [] : ['type' => $type]), 'name' => $host, 'per_page' => 100];
 

@@ -1,0 +1,75 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Jobs\ReleaseDefaultAddress;
+use App\Models\Application;
+use App\Models\Server;
+use App\Rules\DomainAvailable;
+use App\Services\Address\DefaultAddress;
+use App\Services\Address\DefaultDomains;
+use App\Services\Address\DomainRouting;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
+
+final class ApplicationDomainController extends Controller
+{
+    public function destroy(Request $request, Server $server, Application $application, DomainRouting $routing): RedirectResponse
+    {
+        $this->authorize('update', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        $domain = (string) DomainAvailable::normalize($request->validate(['domain' => ['required', 'string', 'max:253']])['domain']);
+        $before = $application->allDomains();
+
+        if (!in_array($domain, array_map(strtolower(...), $before), true)) {
+            throw ValidationException::withMessages(['domain' => "{$application->name} doesn't answer at {$domain}."]);
+        }
+
+        [$primary, $others] = DefaultAddress::without($application, $domain);
+        $default = strcasecmp($domain, (string) $application->default_domain) === 0;
+
+        $application->forceFill([
+            'domain' => $primary,
+            'additional_domains' => $others === [] ? null : $others,
+            ...($default ? ['default_domain' => null, 'default_domain_off' => true] : []),
+        ])->save();
+
+        if ($default) {
+            ReleaseDefaultAddress::dispatch($domain);
+        }
+
+        activity()->performedOn($application)->causedBy($request->user())->withProperties(['domain' => $domain])->log('domain_removed');
+        $routing->changed($application, $before, $application->allDomains());
+
+        return back()->with('success', "Removed {$domain}.");
+    }
+
+    public function restore(Request $request, Server $server, Application $application, DefaultAddress $addresses, DefaultDomains $domains, DomainRouting $routing): RedirectResponse
+    {
+        $this->authorize('update', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        $domain = $domains->for($application->team);
+        abort_if($domain === null || $application->default_domain !== null, 404);
+
+        $before = $application->allDomains();
+        $application->forceFill(['default_domain_off' => false])->save();
+        $given = $addresses->ensure($application);
+
+        if ($given === null) {
+            return back()->with('error', "Coresmith couldn't give {$application->name} an address on {$domain}. Settings, General shows what {$server->name} still needs.");
+        }
+
+        $routing->changed($application, $before, $application->allDomains());
+
+        return back()->with('success', "Added {$given}.");
+    }
+}

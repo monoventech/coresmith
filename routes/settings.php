@@ -7,6 +7,7 @@ use App\Http\Controllers\Settings\ApiTokenController;
 use App\Http\Controllers\Settings\BackupCopyController;
 use App\Http\Controllers\Settings\BillingController;
 use App\Http\Controllers\Settings\CloudProviderController;
+use App\Http\Controllers\Settings\DefaultDomainController;
 use App\Http\Controllers\Settings\GeneralSettingsController;
 use App\Http\Controllers\Settings\GitHubAppController;
 use App\Http\Controllers\Settings\MonitorController;
@@ -43,6 +44,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('settings/removal', [RemovalController::class, 'show'])->name('settings.removal.show');
     Route::get('settings/removal/status', [RemovalController::class, 'status'])->name('settings.removal.status');
     Route::put('settings/instance', [GeneralSettingsController::class, 'update'])->name('settings.instance.update');
+    Route::put('settings/default-domain', [DefaultDomainController::class, 'update'])
+        ->middleware(['self-hosted', 'throttle:12,1,default-domain'])
+        ->name('settings.default-domain.update');
+    Route::post('settings/default-domain/check', [DefaultDomainController::class, 'check'])
+        ->middleware(['self-hosted', 'throttle:6,1,default-domain-check'])
+        ->name('settings.default-domain.check');
     Route::put('settings/address', [AddressController::class, 'update'])
         ->middleware('throttle:6,1,settings-address')
         ->name('settings.address.update');

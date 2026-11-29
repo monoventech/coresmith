@@ -13,6 +13,8 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import { Textarea } from '@/components/ui/textarea'
     import AddressCard from '@/components/settings/AddressCard.svelte'
+    import DefaultDomainCard from '@/components/settings/DefaultDomainCard.svelte'
+    import type { DefaultDomain } from '@/components/settings/DefaultDomainCard.svelte'
     import MoveAwayCard from '@/components/settings/MoveAwayCard.svelte'
     import MoveTeamCard from '@/components/settings/MoveTeamCard.svelte'
     import PanelUpdatesCard from '@/components/settings/PanelUpdatesCard.svelte'
@@ -36,6 +38,7 @@
     let {
         instance,
         address = null,
+        default_domain: defaultDomain = null,
         backups,
         account,
         team_deletion: teamDeletion = null,
@@ -56,6 +59,7 @@
             notification_email: string | null
         }
         address?: Address | null
+        default_domain?: DefaultDomain | null
         backups: {
             last: { when: string; size: string; verified: boolean } | null
             keep: number
@@ -86,7 +90,13 @@
         }[key_reach]
     )
     const cardsBeforeDanger = $derived(
-        2 + (updates ? 1 : 0) + (moves ? 1 : 0) + (away ? 1 : 0) + (cloud ? 0 : 1) + (address ? 1 : 0)
+        2 +
+            (updates ? 1 : 0) +
+            (moves ? 1 : 0) +
+            (away ? 1 : 0) +
+            (cloud ? 0 : 1) +
+            (address ? 1 : 0) +
+            (defaultDomain ? 1 : 0)
     )
 
     let dialog = $state<'key' | 'delete' | 'team' | null>(null)
@@ -290,6 +300,10 @@
 
     {#if address}
         <AddressCard {address} canManage={can.manageInstance} />
+    {/if}
+
+    {#if defaultDomain}
+        <DefaultDomainCard settings={defaultDomain} />
     {/if}
 
     <div
