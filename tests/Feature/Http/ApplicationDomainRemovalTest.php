@@ -13,7 +13,9 @@ use App\Models\User;
 use App\Rules\DomainAvailable;
 use App\Services\Address\CloudAppDomain;
 use App\Services\Network\AddressResolver;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
@@ -199,6 +201,37 @@ test('on Cloud, nobody adds the domain admin sets, or a name under it, by hand, 
     'addresses off' => [null, 'shop.coresmith.app'],
     'the domain itself' => ['cloud-token', 'coresmith.app'],
     'two levels down' => [null, 'a.shop.coresmith.app'],
+]);
+
+test("on Cloud, bringing the address back names what's missing, since Cloud has no default domain card in Settings", function (bool $seesZone, bool $open, bool $held, string $error) {
+    domainRemovalCloud('coresmith.app', 'cloud-token');
+    config(['coresmith.address.cloudflare_api' => 'https://api.cloudflare.test/client/v4']);
+    Http::fake(fn(Request $request) => Http::response(['success' => true, 'errors' => [], 'result' => $seesZone && str_contains($request->url(), 'name=coresmith.app') ? [['id' => 'zone-1', 'name' => 'coresmith.app', 'account' => ['id' => 'acc']]] : []]));
+    app()->instance(AddressResolver::class, new class implements AddressResolver
+    {
+        public function addresses(string $host): array
+        {
+            return [];
+        }
+    });
+    $application = domainRemovalApp(['domain' => 'blog.example.com', 'default_domain_off' => true], null);
+    $application->team->forceFill(['trial_ends_at' => now()->addDays(14)])->save();
+    $application->server->forceFill(['public_addresses' => ['ipv4' => '203.0.113.7', 'ipv4_open' => $open, 'ipv6' => [], 'private' => [], 'checked_at' => now()->toIso8601String()]])->save();
+
+    if ($held) {
+        $other = Server::factory()->create();
+        Application::factory()->for($other->team)->for($other)->create(['name' => 'Blog', 'domain' => 'blog.coresmith.app', 'default_domain' => 'blog.coresmith.app']);
+    }
+
+    $this->actingAs(domainRemovalMember($application))
+        ->post(route('servers.applications.default-domain.restore', [$application->server, $application]))
+        ->assertSessionHas('error', $error);
+
+    expect($application->fresh()->default_domain)->toBeNull();
+})->with([
+    'the server is closed' => [true, false, false, "Coresmith couldn't give Blog an address on coresmith.app. Visitors can't reach beelink on any of its addresses yet, so its apps can't use this domain."],
+    "Cloud's token can't see the zone" => [false, true, false, "Coresmith couldn't give Blog an address on coresmith.app. Try again later."],
+    'another app took the name since the page loaded' => [true, true, true, "Coresmith couldn't give Blog an address on coresmith.app. Reload the page to see why."],
 ]);
 
 test('on Cloud with no domain set in admin, a coresmith.app name is just a domain', function () {

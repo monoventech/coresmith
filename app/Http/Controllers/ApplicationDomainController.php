@@ -8,11 +8,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\Edition;
 use App\Jobs\ReleaseDefaultAddress;
 use App\Models\Application;
 use App\Models\Server;
 use App\Rules\DomainAvailable;
 use App\Services\Address\DefaultAddress;
+use App\Services\Address\DefaultDomainCheck;
 use App\Services\Address\DefaultDomains;
 use App\Services\Address\DomainRouting;
 use Illuminate\Http\RedirectResponse;
@@ -52,7 +54,7 @@ final class ApplicationDomainController extends Controller
         return back()->with('success', "Removed {$domain}.");
     }
 
-    public function restore(Request $request, Server $server, Application $application, DefaultAddress $addresses, DefaultDomains $domains, DomainRouting $routing): RedirectResponse
+    public function restore(Request $request, Server $server, Application $application, DefaultAddress $addresses, DefaultDomains $domains, DefaultDomainCheck $check, DomainRouting $routing): RedirectResponse
     {
         $this->authorize('update', $application);
         abort_unless($application->server_id === $server->id, 404);
@@ -65,11 +67,26 @@ final class ApplicationDomainController extends Controller
         $given = $addresses->ensure($application);
 
         if ($given === null) {
-            return back()->with('error', "Coresmith couldn't give {$application->name} an address on {$domain}. Settings, General shows what {$server->name} still needs.");
+            return back()->with('error', "Coresmith couldn't give {$application->name} an address on {$domain}. " . self::stillNeeds($server, $domain, $domains, $check));
         }
 
         $routing->changed($application, $before, $application->allDomains());
 
         return back()->with('success', "Added {$given}.");
+    }
+
+    private static function stillNeeds(Server $server, string $domain, DefaultDomains $domains, DefaultDomainCheck $check): string
+    {
+        if (Edition::current()->isSelfHosted()) {
+            return "Settings, General shows what {$server->name} still needs.";
+        }
+
+        $reading = $domains->zone($domain) === null ? null : $check->server($server, $domain);
+
+        return match (true) {
+            $reading === null => 'Try again later.',
+            $reading->usable => 'Reload the page to see why.',
+            default => $reading->lines[0] ?? 'Try again later.',
+        };
     }
 }
