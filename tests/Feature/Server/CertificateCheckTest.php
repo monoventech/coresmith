@@ -181,7 +181,25 @@ test('each domain gets a state the page can show', function (?int $days, string 
     'five days' => [5, 'expiring', 5, 'Expires in 5 days', 'This should have renewed by now. Check a.example.com still points at 203.0.113.9.'],
     'one day' => [1, 'expiring', 1, 'Expires tomorrow', 'This should have renewed by now. Check a.example.com still points at 203.0.113.9.'],
     'expired' => [-1, 'expired', -1, 'Expired', 'This should have renewed by now. Check a.example.com still points at 203.0.113.9.'],
-    'none' => [null, 'none', null, 'No certificate', 'There\'s no certificate for this name yet. Point the name at this server, then press Check again and Coresmith asks for one.'],
+    'none yet' => [null, 'pending', null, 'Getting certificate', "Coresmith has asked for this name's certificate. It arrives once a.example.com points at this server."],
+]);
+
+test('a domain without a certificate reads as waiting for DNS, getting one, or missing, from its outside check and how long it has waited', function (?bool $ready, int $minutes, string $state, string $label, string $title) {
+    Notification::fake();
+    $application = certificateApp(['domain_reach' => ['a.example.com' => ['ready' => $ready, 'problems' => [], 'notes' => [], 'records' => [], 'checked_at' => now()->toIso8601String()]]]);
+
+    certificateRun($application->server, (new FakeSSHTransport)->respondTo('@@cert', certificateOutput(['@@cert a.example.com none'])));
+    $this->travel($minutes)->minutes();
+
+    $domain = app(CertificateCheck::class)->forApplication($application->fresh())['domains']['a.example.com'];
+
+    expect($domain['state'])->toBe($state)
+        ->and($domain['label'])->toBe($label)
+        ->and($domain['title'])->toBe($title);
+})->with([
+    'not pointed' => [false, 0, 'waiting', 'Waiting for DNS', 'Coresmith asks for the certificate as soon as a.example.com points at this server. It looks every few minutes.'],
+    'pointed, asked just now' => [true, 5, 'pending', 'Getting certificate', 'a.example.com points here, and Coresmith has asked for its certificate. It usually arrives within a minute.'],
+    'pointed, still nothing' => [true, 45, 'none', 'No certificate', 'a.example.com points here, but no certificate has arrived since today 12:00. Coresmith keeps asking.'],
 ]);
 
 test('the title says when the certificate was checked, as of now', function () {
@@ -353,7 +371,7 @@ test('the app page carries the states', function () {
         ->get(route('servers.applications.show', [$application->server, $application]))
         ->assertInertia(fn($page) => $page->where('application.certificates', fn($certificates): bool => $certificates['domains']['a.example.com']['state'] === 'expiring'
             && $certificates['domains']['a.example.com']['label'] === 'Expires in 3 days'
-            && $certificates['domains']['b.example.com']['state'] === 'none'
+            && $certificates['domains']['b.example.com']['state'] === 'pending'
             && array_keys($certificates['domains']) === ['a.example.com', 'b.example.com']));
 });
 
@@ -562,7 +580,7 @@ test('a retry caddy refuses is reported, and the check keeps what it found', fun
 
     expect(certificateLoads($transport))->toHaveCount(1)
         ->and(certificateProbes($transport))->toHaveCount(1)
-        ->and(app(CertificateCheck::class)->forApplication($application)['domains']['a.example.com']['state'])->toBe('none');
+        ->and(app(CertificateCheck::class)->forApplication($application)['domains']['a.example.com']['state'])->toBe('pending');
 });
 
 test('a name found without a certificate before this check kept its time counts as missing since it was checked', function () {

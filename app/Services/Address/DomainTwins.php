@@ -44,6 +44,10 @@ final readonly class DomainTwins
         $twins = [];
 
         foreach ($own as $domain) {
+            if (strcasecmp($domain, (string) $application->default_domain) === 0) {
+                continue;
+            }
+
             $twin = $this->twin($domain);
 
             if ($twin !== null && !isset($twins[$twin]) && array_intersect(self::covering($twin), $own) === []) {

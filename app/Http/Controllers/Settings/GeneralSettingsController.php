@@ -22,6 +22,7 @@ use App\Services\Cloud\Tasks\CreateServerTask;
 use App\Services\Moves\MovePresenter;
 use App\Services\Panel\AddressPresenter;
 use App\Services\Panel\BackupCopy;
+use App\Services\Panel\DefaultDomainPresenter;
 use App\Services\Panel\Formats;
 use App\Services\Panel\PanelBackup;
 use App\Services\Panel\PanelUpdatesPresenter;
@@ -63,6 +64,7 @@ final class GeneralSettingsController extends Controller
                 'notification_email' => $cloud ? null : InstanceSetting::get('notification_email'),
             ],
             'address' => $address->present(),
+            'default_domain' => app(DefaultDomainPresenter::class)->present($this->currentTeam(), $request->user()),
             'backups' => [
                 'last' => $latest === null ? null : [
                     'when' => $latest['at']->isToday() ? 'today ' . $latest['at']->format('H:i') : $latest['at']->format('M j, H:i'),

@@ -46,9 +46,15 @@
         <env name="SENTRY_BROWSER_DSN" value="" force="true"/>
         <env name="CORESMITH_REACH_URL" value="" force="true"/>
         <env name="CORESMITH_CLOUDFLARE_API" value="" force="true"/>
+        <env name="CORESMITH_APP_DOMAIN" value="" force="true"/>
+        <env name="CORESMITH_APP_DOMAIN_TOKEN" value="" force="true"/>
+        <env name="CORESMITH_BLOCKED_NAMES" value="" force="true"/>
         <server name="SENTRY_LARAVEL_DSN" value=""/>
         <server name="SENTRY_BROWSER_DSN" value=""/>
         <server name="CORESMITH_REACH_URL" value=""/>
         <server name="CORESMITH_CLOUDFLARE_API" value=""/>
+        <server name="CORESMITH_APP_DOMAIN" value=""/>
+        <server name="CORESMITH_APP_DOMAIN_TOKEN" value=""/>
+        <server name="CORESMITH_BLOCKED_NAMES" value=""/>
     </php>
 </phpunit>

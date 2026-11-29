@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Panel;
 
 use App\Enums\Ability;
+use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
 use App\Models\ManagedDatabase;
@@ -49,7 +50,7 @@ final class AddAppForm
     public function props(User $user, Server $server): array
     {
         return [
-            'server' => ['id' => $server->id, 'name' => $server->name, 'href' => route('servers.show', $server), 'dns_targets' => ServerAddresses::targetsFor($server), 'network' => app(ServerNetworkPresenter::class)->notice($server, $user)],
+            'server' => ['id' => $server->id, 'name' => $server->name, 'href' => route('servers.show', $server), 'dns_targets' => ServerAddresses::targetsFor($server), 'network' => app(ServerNetworkPresenter::class)->notice($server, $user), 'default_domain' => $this->defaultDomain($user, $server)],
             'js_frameworks' => app(JsPresets::class)->choices(),
             'python_frameworks' => app(PythonPresets::class)->choices(),
             'go_frameworks' => GoFrameworks::options(),
@@ -79,5 +80,21 @@ final class AddAppForm
                 'settings_href' => route('source-providers.index'),
             ],
         ];
+    }
+
+    /**
+     * @return array{domain: string|null, usable: bool, reason: string|null, settings: string|null}|null
+     */
+    private function defaultDomain(User $user, Server $server): ?array
+    {
+        $cloud = Edition::current()->isCloud();
+        $found = app(DefaultDomainPresenter::class)->forServer($server->team, $server);
+        $settings = !$cloud && $server->team !== null && $user->can('update', $server->team) ? route('settings.general') . '#default-domain' : null;
+
+        if ($found === null) {
+            return $cloud ? null : ['domain' => null, 'usable' => false, 'reason' => null, 'settings' => $settings];
+        }
+
+        return [...$found, 'settings' => $settings];
     }
 }

@@ -36,6 +36,8 @@ final class CertificateCheck
 
     public const RETRY_AFTER_MINUTES = 2;
 
+    public const GETTING_MINUTES = 30;
+
     public function __construct(private readonly CertificateProbe $probe) {}
 
     public static function cacheKey(Application $application): string
@@ -134,16 +136,25 @@ final class CertificateCheck
         }
 
         $ip = (string) $application->server?->ip_address;
+        $readings = (array) $application->domain_reach;
         $domains = [];
 
         foreach ($stored as $domain => $entry) {
-            $domains[$domain] = $this->describe($domain, $entry, $ip);
+            $domains[$domain] = $this->describe($domain, $entry, $ip, $readings[$domain] ?? null);
         }
 
         return [
             'checked_at' => collect($stored)->pluck('checked_at')->sort()->first(),
             'domains' => $domains,
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function missing(Application $application): array
+    {
+        return array_values(array_map(strval(...), array_keys(array_filter($this->stored($application), fn(array $entry): bool => $entry['expires_at'] === null))));
     }
 
     public function stale(Application $application): bool
@@ -240,19 +251,38 @@ final class CertificateCheck
      * @param  array{expires_at: ?string, checked_at: string, missing_since?: string}  $entry
      * @return array{state: string, expires_at: ?string, days: ?int, label: string, title: string}
      */
-    private function describe(string $domain, array $entry, string $ip): array
+    private function describe(string $domain, array $entry, string $ip, mixed $reading): array
     {
         $days = $this->days($entry['expires_at']);
         $renew = "This should have renewed by now. Check {$domain} still points at {$ip}.";
 
         [$state, $label, $title] = match (true) {
-            $days === null => ['none', 'No certificate', "There's no certificate for this name yet. Point the name at this server, then press Check again and Coresmith asks for one."],
+            $days === null => $this->none($domain, $entry, is_array($reading) ? ($reading['ready'] ?? null) : null),
             $days < 0 => ['expired', 'Expired', $renew],
             $days <= self::WARN_DAYS => ['expiring', ucfirst(self::expiry($days)), $renew],
             default => ['valid', 'TLS', 'Valid until ' . Formats::absolute($this->moment((string) $entry['expires_at'])) . ', checked ' . Formats::when($this->moment($entry['checked_at']))],
         };
 
         return ['state' => $state, 'expires_at' => $entry['expires_at'], 'days' => $days, 'label' => $label, 'title' => $title];
+    }
+
+    /**
+     * @param  array{expires_at: ?string, checked_at: string, missing_since?: string}  $entry
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function none(string $domain, array $entry, mixed $ready): array
+    {
+        $since = $this->moment($entry['missing_since'] ?? $entry['checked_at']);
+        $when = Formats::when($since);
+
+        return match (true) {
+            $ready === false => ['waiting', 'Waiting for DNS', "Coresmith asks for the certificate as soon as {$domain} points at this server. It looks every few minutes."],
+            $since->gt(now()->subMinutes(self::GETTING_MINUTES)) => ['pending', 'Getting certificate', $ready === true
+                ? "{$domain} points here, and Coresmith has asked for its certificate. It usually arrives within a minute."
+                : "Coresmith has asked for this name's certificate. It arrives once {$domain} points at this server."],
+            $ready === true => ['none', 'No certificate', "{$domain} points here, but no certificate has arrived since {$when}. Coresmith keeps asking."],
+            default => ['none', 'No certificate', "No certificate has arrived since {$when}. Coresmith asks again as soon as {$domain} points at this server."],
+        };
     }
 
     private function moment(string $value): CarbonImmutable
