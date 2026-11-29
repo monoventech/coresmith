@@ -33,7 +33,7 @@ final readonly class DefaultDomainCheck
 
         if ($zone !== null) {
             return match (true) {
-                $throughTunnel && $domain !== strtolower($zone['name']) => new DefaultDomainReading(false, null, ["Through this server's Cloudflare tunnel, Cloudflare's free certificate only covers names one level under {$zone['name']}, like blog.{$zone['name']}. Names under {$domain} would show visitors a certificate error. Use {$zone['name']} as the default domain, or turn on Total TLS for {$zone['name']} in Cloudflare."]),
+                $throughTunnel && $domain !== strtolower($zone['name']) => new DefaultDomainReading(false, null, ["Through this server's Cloudflare tunnel, Cloudflare's free certificate only covers names one level under {$zone['name']}, like blog.{$zone['name']}. Names under {$domain} would show visitors a certificate error. Use {$zone['name']} as the default domain."]),
                 $throughTunnel => new DefaultDomainReading(true, DefaultDomainReading::TUNNEL, ["Coresmith adds each app's record in Cloudflare, and visitors arrive through this server's tunnel."]),
                 $throughDoor => new DefaultDomainReading(true, DefaultDomainReading::DOOR, ["Coresmith points each app at {$frontDoor->door->name} in Cloudflare, and {$frontDoor->door->name} passes visitors on to this server."]),
                 self::open($server) === [] => new DefaultDomainReading(false, null, ["Visitors can't reach {$server->name} on any of its addresses yet, so its apps can't use this domain."]),

@@ -85,7 +85,7 @@ test('through a tunnel, a domain below the zone is refused, since its names woul
 
     expect($reading->usable)->toBeFalse()
         ->and($reading->lines[0])->toContain('only covers names one level under example.com')
-        ->and($reading->lines[0])->toContain('Use example.com as the default domain, or turn on Total TLS');
+        ->and($reading->lines[0])->toEndWith('Names under apps.example.com would show visitors a certificate error. Use example.com as the default domain.');
 });
 
 test('through a door, Coresmith points each app at the door', function () {
