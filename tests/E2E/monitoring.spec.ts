@@ -84,7 +84,7 @@ test.describe('monitoring', () => {
         await expect(badge('dark.monoven.io')).toHaveText('No certificate')
         await expect(badge('dark.monoven.io')).toHaveAttribute(
             'title',
-            "There's no certificate for this name yet. Point the name at this server, then press Check again and Coresmith asks for one."
+            /^dark\.monoven\.io points here, but no certificate has arrived since .+\. Coresmith keeps asking\.$/
         )
     })
 
