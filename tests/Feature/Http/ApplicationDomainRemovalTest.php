@@ -167,11 +167,24 @@ test("another app's default address cannot be added by hand, even after that app
         ->assertSessionHasErrors(['domain' => 'Another app already uses blog.apps.example.com. Remove it from that app first, or pick another domain.']);
 });
 
-test('on Cloud, nobody adds a name on the Cloud domain by hand', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_domain' => 'coresmith.app', 'coresmith.app_domains.cloud_token' => 'cloud-token']);
+test('on Cloud, nobody adds coresmith.app or a name under it by hand, even while Cloud gives no addresses', function (string $token, string $domain) {
+    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_token' => $token]);
     $application = domainRemovalApp(['domain' => null], null);
 
-    $validator = Validator::make(['domain' => 'shop.coresmith.app'], ['domain' => [new DomainAvailable($application)]]);
+    $validator = Validator::make(['domain' => $domain], ['domain' => [new DomainAvailable($application)]]);
 
-    expect($validator->errors()->first('domain'))->toBe("Addresses on coresmith.app come from the app's name, and every app gets one. Add a domain you own instead.");
+    expect($validator->errors()->first('domain'))->toBe("Addresses on coresmith.app come from the app's name. Add a domain you own instead.");
+})->with([
+    'addresses on' => ['cloud-token', 'shop.coresmith.app'],
+    'addresses off' => ['', 'shop.coresmith.app'],
+    'the domain itself' => ['cloud-token', 'coresmith.app'],
+    'two levels down' => ['', 'a.shop.coresmith.app'],
+]);
+
+test('self-hosted Coresmith can serve a name under coresmith.app, since only Cloud keeps that domain', function () {
+    $application = domainRemovalApp(['domain' => null], null);
+
+    $validator = Validator::make(['domain' => 'status.coresmith.app'], ['domain' => [new DomainAvailable($application)]]);
+
+    expect($validator->errors()->has('domain'))->toBeFalse();
 });

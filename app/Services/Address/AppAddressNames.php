@@ -25,9 +25,16 @@ final class AppAddressNames
     /** @var list<string>|null */
     private static ?array $words = null;
 
+    public function __construct(private readonly ReservedNames $reserved) {}
+
     public static function label(string $value): string
     {
         return trim(Str::substr(Str::slug($value), 0, self::MAX), '-');
+    }
+
+    public static function contains(string $label, string $name): bool
+    {
+        return str_contains("-{$label}-", "-{$name}-");
     }
 
     /**
@@ -72,10 +79,8 @@ final class AppAddressNames
             }
         }
 
-        $padded = "-{$label}-";
-
-        foreach ([...self::words(), ...self::named()] as $word) {
-            if (str_contains($padded, "-{$word}-")) {
+        foreach ([...self::words(), ...array_map(self::label(...), $this->reserved->names())] as $word) {
+            if ($word !== '' && self::contains($label, $word)) {
                 return true;
             }
         }
@@ -86,14 +91,6 @@ final class AppAddressNames
     private static function fit(string $base, string $suffix): string
     {
         return rtrim(Str::substr($base, 0, self::MAX - strlen($suffix)), '-') . $suffix;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function named(): array
-    {
-        return array_values(array_filter(array_map(self::label(...), explode(',', (string) config('coresmith.app_domains.blocked')))));
     }
 
     /**

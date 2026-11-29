@@ -6,6 +6,7 @@ use App\Models\Application;
 use App\Models\Server;
 use App\Models\Team;
 use App\Services\Address\AppAddressNames;
+use App\Services\Address\ReservedNames;
 
 function appAddressNamesApp(string $name, string $team = 'monoven'): Application
 {
@@ -13,6 +14,25 @@ function appAddressNamesApp(string $name, string $team = 'monoven'): Application
     $server = Server::factory()->for($owner)->create();
 
     return Application::factory()->for($owner)->for($server)->create(['name' => $name]);
+}
+
+/**
+ * @param  list<string>  $names
+ */
+function appAddressNamesReserve(array $names): void
+{
+    app()->instance(ReservedNames::class, new class($names) implements ReservedNames
+    {
+        /**
+         * @param  list<string>  $names
+         */
+        public function __construct(private readonly array $names) {}
+
+        public function names(): array
+        {
+            return $this->names;
+        }
+    });
 }
 
 test('a label is the name slugged, whatever the name holds', function (string $name, string $label) {
@@ -64,8 +84,9 @@ test("on Cloud, Coresmith's own names and team addresses' reserved words are ref
     expect(app(AppAddressNames::class)->refused($label))->toBeTrue();
 })->with(['app', 'admin', 'api', 'dev', 'staging', 'status', 'my-coresmith', 'monoven-tools']);
 
-test('on Cloud, a blocked word refuses a label when it is the whole label or one of its parts', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.blocked' => 'jo, Jane Doe']);
+test('on Cloud, a reserved name refuses a label when it is the whole label or one of its parts', function () {
+    config(['coresmith.edition' => 'cloud']);
+    appAddressNamesReserve(['jo', 'Jane Doe']);
     $names = app(AppAddressNames::class);
 
     expect($names->refused('jo'))->toBeTrue()
@@ -85,9 +106,30 @@ test('on Cloud, profanity from the word list is refused as a part, and the worst
         ->and($names->refused('assets'))->toBeFalse();
 });
 
-test('on Cloud, an app whose name is blocked falls back to an address made from its id', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.blocked' => 'jo']);
+test('on Cloud, an app whose name is reserved falls back to an address made from its id', function () {
+    config(['coresmith.edition' => 'cloud']);
+    appAddressNamesReserve(['jo']);
     $application = appAddressNamesApp('Jo');
 
     expect(app(AppAddressNames::class)->candidates($application))->toBe(['app-' . substr(strtolower((string) $application->getKey()), -8)]);
 });
+
+test('self-hosted ignores reserved names', function () {
+    appAddressNamesReserve(['jo']);
+
+    expect(app(AppAddressNames::class)->refused('jo'))->toBeFalse();
+});
+
+test('nothing beyond the shipped lists is reserved until something supplies names', function () {
+    expect(app(ReservedNames::class)->names())->toBe([]);
+});
+
+test('a name counts as part of a label only as whole words between hyphens', function (string $label, string $name, bool $contains) {
+    expect(AppAddressNames::contains($label, $name))->toBe($contains);
+})->with([
+    'the whole label' => ['orbit', 'orbit', true],
+    'one part' => ['my-orbit-shop', 'orbit', true],
+    'two words' => ['my-jane-doe-shop', 'jane-doe', true],
+    'inside a word' => ['orbitx', 'orbit', false],
+    'across a word' => ['jane-does', 'jane-doe', false],
+]);
