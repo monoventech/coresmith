@@ -316,7 +316,9 @@
             : reachChecked.length === application.domain_reach.length &&
                 application.domain_reach.every((reading) => reading.ready === true && reading.notes.length === 0)
               ? `Visitors reach every domain here from the internet. Checked ${reachWhen}.`
-              : `Checked ${reachWhen}.`
+              : application.current_release && reachChecked.some((reading) => reading.ready === false)
+                ? `Checked ${reachWhen}. Coresmith checks again on its own once a domain points here.`
+                : `Checked ${reachWhen}.`
     )
     const failedDeploy = $derived(
         application.last_failed_live
@@ -1051,6 +1053,9 @@
         </section>
     {/if}
 
+    {#snippet dotted(name: string)}{#each name.split('.') as part, index (index)}{#if index > 0}<wbr
+                />.{/if}{part}{/each}{/snippet}
+
     <section id="domains" aria-labelledby="app-domains" class="flex flex-col gap-4 max-sm:gap-3">
         <h2 id="app-domains" class="sr-only">Domains</h2>
         {#snippet domainsDescription()}
@@ -1076,7 +1081,10 @@
                     class="flex min-h-10 items-center gap-2.5 border-t border-border px-5.5 text-[13px] max-sm:min-h-11 max-sm:px-4"
                     data-testid="domain-row"
                 >
-                    <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={domain}>{domain}</span>
+                    <span
+                        class="min-w-0 flex-1 truncate py-2 font-mono text-[12.5px] max-sm:overflow-visible max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        title={domain}>{@render dotted(domain)}</span
+                    >
                     {#if certificate}
                         <Badge variant={certificateTones[certificate.state]} title={certificate.title}
                             >{certificate.label}</Badge
@@ -1122,8 +1130,9 @@
                     class="flex min-h-10 items-center gap-2.5 border-t border-border px-5.5 text-[13px] max-sm:min-h-11 max-sm:px-4"
                     data-testid="domain-redirect-row"
                 >
-                    <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={redirect.domain}
-                        >{redirect.domain}</span
+                    <span
+                        class="min-w-0 flex-1 truncate py-2 font-mono text-[12.5px] max-sm:overflow-visible max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        title={redirect.domain}>{@render dotted(redirect.domain)}</span
                     >
                     {#if certificate && !waitingForDns(redirect.domain)}
                         <Badge variant={certificateTones[certificate.state]} title={certificate.title}
