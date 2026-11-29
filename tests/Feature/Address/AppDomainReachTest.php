@@ -7,6 +7,7 @@ use App\Events\DeploymentSucceeded;
 use App\Jobs\CheckCertificates;
 use App\Jobs\CheckDomainReach;
 use App\Jobs\DetachApplication;
+use App\Jobs\SecureAppDomains;
 use App\Jobs\SyncApplicationRoute;
 use App\Listeners\CheckNewDomainsAfterDeploy;
 use App\Models\Application;
@@ -16,8 +17,10 @@ use App\Models\ServerTunnel;
 use App\Models\User;
 use App\Services\Address\AppDomainReach;
 use App\Services\Network\AddressResolver;
+use App\Services\Server\CertificateCheck;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
@@ -211,7 +214,7 @@ test('a check that cannot reach the server says so for each domain', function ()
         ->and($reading['notes'])->toBe(["Coresmith couldn't reach beelink to check notes.example.net. It checks again after the next deploy, or when you press Check again."]);
 });
 
-test('adding a domain to a live app checks it from outside once it is routed', function () {
+test('adding a domain to a live app secures it once it is routed', function () {
     Bus::fake();
     $application = appReachApp(['current_release' => '20261113-120000']);
     $owner = appReachMember($application, TeamRole::Owner);
@@ -219,7 +222,7 @@ test('adding a domain to a live app checks it from outside once it is routed', f
     $this->actingAs($owner)->put(route('servers.applications.update', [$application->server, $application]), ['additional_domains' => ['www.notes.example.net']])
         ->assertSessionHasNoErrors();
 
-    Bus::assertChained([SyncApplicationRoute::class, CheckDomainReach::class]);
+    Bus::assertChained([SyncApplicationRoute::class, SecureAppDomains::class]);
 });
 
 test('removing a domain only routes the app again', function () {
@@ -232,20 +235,23 @@ test('removing a domain only routes the app again', function () {
 
     Bus::assertDispatched(SyncApplicationRoute::class);
     Bus::assertNotDispatched(CheckDomainReach::class);
+    Bus::assertNotDispatched(SecureAppDomains::class);
 });
 
-test('a deploy checks every domain not yet confirmed reachable, and leaves reachable ones alone', function () {
-    Bus::fake([CheckDomainReach::class]);
+test('a deploy secures every app with a domain not yet reachable or without a certificate, and leaves the rest alone', function () {
+    Bus::fake([SecureAppDomains::class]);
     $fresh = appReachApp();
     $unreachable = appReachApp(['domain_reach' => ['notes.example.net' => ['ready' => false, 'problems' => ['notes.example.net needs an AAAA record.'], 'notes' => [], 'checked_at' => now()->toIso8601String()]]]);
-    $reachable = appReachApp(['domain_reach' => ['notes.example.net' => ['ready' => true, 'problems' => [], 'notes' => [], 'checked_at' => now()->toIso8601String()]]]);
+    $uncertified = appReachApp(['domain_reach' => ['notes.example.net' => ['ready' => true, 'problems' => [], 'notes' => [], 'checked_at' => now()->toIso8601String()]]]);
+    $settled = appReachApp(['domain_reach' => ['notes.example.net' => ['ready' => true, 'problems' => [], 'notes' => [], 'checked_at' => now()->toIso8601String()]]]);
+    Cache::put(CertificateCheck::cacheKey($settled), ['domains' => ['notes.example.net' => ['expires_at' => now()->addDays(60)->toIso8601String(), 'checked_at' => now()->toIso8601String()]]], now()->addDay());
 
-    foreach ([$fresh, $unreachable, $reachable] as $application) {
+    foreach ([$fresh, $unreachable, $uncertified, $settled] as $application) {
         app(CheckNewDomainsAfterDeploy::class)->handle(new DeploymentSucceeded(Deployment::factory()->for($application)->create()));
     }
 
-    Bus::assertDispatchedTimes(CheckDomainReach::class, 2);
-    Bus::assertNotDispatched(CheckDomainReach::class, fn(CheckDomainReach $job): bool => $job->application->is($reachable));
+    Bus::assertDispatchedTimes(SecureAppDomains::class, 3);
+    Bus::assertNotDispatched(SecureAppDomains::class, fn(SecureAppDomains $job): bool => $job->application->is($settled));
 });
 
 test('the deploy listener is wired to successful deploys', function () {
@@ -416,7 +422,7 @@ test("taking another app's www name on the same server reroutes that app first, 
     Bus::assertChained([
         fn(SyncApplicationRoute $job): bool => $job->application->is($apex),
         fn(SyncApplicationRoute $job): bool => $job->application->is($taker),
-        CheckDomainReach::class,
+        SecureAppDomains::class,
     ]);
 });
 
@@ -442,7 +448,7 @@ test("a team app on another server whose www name is taken is rerouted on its ow
     $this->actingAs(appReachMember($taker, TeamRole::Owner))->put(route('servers.applications.update', [$taker->server, $taker]), ['additional_domains' => ['www.example.com']])
         ->assertSessionHasNoErrors();
 
-    Bus::assertChained([fn(SyncApplicationRoute $job): bool => $job->application->is($taker), CheckDomainReach::class]);
+    Bus::assertChained([fn(SyncApplicationRoute $job): bool => $job->application->is($taker), SecureAppDomains::class]);
     Bus::assertDispatched(SyncApplicationRoute::class, fn(SyncApplicationRoute $job): bool => $job->application->is($apex) && $job->chained === []);
 });
 

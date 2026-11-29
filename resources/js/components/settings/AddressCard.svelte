@@ -285,7 +285,8 @@
             {:else}
                 <div class="flex flex-wrap items-start justify-between gap-3">
                     <p class="m-0 min-w-0 flex-1 basis-44 text-muted-foreground">
-                        Coresmith can keep its domain's DNS records pointed here, with a Cloudflare API token.
+                        With a Cloudflare API token, Coresmith keeps its domain's records pointed here and adds the
+                        records apps need for their default addresses.
                     </p>
                     <Button variant="outline" size="sm" class="shrink-0" onclick={() => (connecting = true)}
                         >Connect Cloudflare</Button

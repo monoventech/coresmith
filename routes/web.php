@@ -7,6 +7,7 @@ use App\Http\Controllers\ApplicationCronJobController;
 use App\Http\Controllers\ApplicationDatabaseController;
 use App\Http\Controllers\ApplicationDeployScriptController;
 use App\Http\Controllers\ApplicationDomainCheckController;
+use App\Http\Controllers\ApplicationDomainController;
 use App\Http\Controllers\ApplicationLogController;
 use App\Http\Controllers\ApplicationLogsController;
 use App\Http\Controllers\ApplicationPhpLimitsController;
@@ -239,6 +240,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/applications/{application}/domains/check', ApplicationDomainCheckController::class)
         ->middleware('throttle:6,1,domain-check')
         ->name('servers.applications.domains.check');
+    Route::delete('servers/{server}/applications/{application}/domains', [ApplicationDomainController::class, 'destroy'])
+        ->name('servers.applications.domains.destroy');
+    Route::post('servers/{server}/applications/{application}/default-domain', [ApplicationDomainController::class, 'restore'])
+        ->middleware('throttle:10,1,default-domain')
+        ->name('servers.applications.default-domain.restore');
     Route::post('servers/{server}/applications/{application}/repository-check', [RepositoryCheckController::class, 'store'])
         ->middleware('throttle:10,1,repository-check')
         ->name('servers.applications.repository-check');

@@ -21,6 +21,7 @@ use App\Jobs\ReadServerAddresses;
 use App\Jobs\ResumeCloudTasks;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
+use App\Models\Application;
 use App\Models\InstanceSetting;
 use App\Models\MoveCode;
 use App\Models\Server;
@@ -31,9 +32,11 @@ use App\Services\Address\AddressChange;
 use App\Services\Address\AddressReading;
 use App\Services\Address\CertificateSource;
 use App\Services\Address\CloudflareConnection;
+use App\Services\Address\DefaultAddress;
 use App\Services\Address\InstallationAddress;
 use App\Services\Address\PointAddress;
 use App\Services\Address\Reachability;
+use App\Services\Address\WaitingDomains;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Updates\UpdateChecker;
 use App\Services\Updates\UpdateState;
@@ -61,6 +64,15 @@ Schedule::call(function (): void {
         ->whereNull('pending_host_key_fingerprint')
         ->each(fn(Server $server) => CheckCertificates::dispatch($server));
 })->dailyAt('05:30')->name('coresmith:check-certificates')->withoutOverlapping();
+
+Schedule::call(fn() => app(WaitingDomains::class)->sweep())->everyFiveMinutes()->name('coresmith:secure-waiting-domains')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    Application::onlyTrashed()
+        ->whereNotNull('default_domain')
+        ->where('deleted_at', '<', now()->subDays(DefaultAddress::HOLD_DAYS))
+        ->update(['default_domain' => null]);
+})->dailyAt('05:40')->name('coresmith:release-held-addresses')->withoutOverlapping();
 
 Schedule::call(function (): void {
     Server::query()

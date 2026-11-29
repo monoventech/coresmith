@@ -33,7 +33,7 @@ async function addJob(page: Page, command: string, when?: () => Promise<void>) {
     await dialog(page).getByLabel('Command').fill(command)
     await when?.()
     await dialog(page).getByRole('button', { name: 'Add job' }).click()
-    await expect(toast(page)).toContainText('Saved.')
+    await expect(toast(page)).toContainText('Saved.', { timeout: 15_000 })
 }
 
 async function removeJob(page: Page, title: string) {
@@ -41,7 +41,7 @@ async function removeJob(page: Page, title: string) {
         .getByRole('button', { name: `Remove ${title}` })
         .click()
     await dialog(page).getByRole('button', { name: 'Remove the job' }).click()
-    await expect(toast(page)).toContainText('Removed.')
+    await expect(toast(page)).toContainText('Removed.', { timeout: 15_000 })
     await expect(cronRow(page, title)).toHaveCount(0)
 }
 

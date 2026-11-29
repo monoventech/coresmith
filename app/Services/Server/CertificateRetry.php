@@ -56,6 +56,26 @@ final readonly class CertificateRetry
             return false;
         }
 
+        return $this->reload($connection);
+    }
+
+    /**
+     * @param  list<string>  $domains
+     */
+    public function askFor(SSHConnection $connection, array $domains): bool
+    {
+        $fresh = array_filter($domains, fn(string $domain): bool => Cache::add(self::domainKey($connection->server(), $domain), true, now()->addMinutes(self::EVERY_MINUTES)));
+
+        return $fresh !== [] && $this->reload($connection);
+    }
+
+    public static function domainKey(Server $server, string $domain): string
+    {
+        return self::cacheKey($server) . ':' . strtolower($domain);
+    }
+
+    private function reload(SSHConnection $connection): bool
+    {
         try {
             $this->caddy->retryCertificates($connection);
         } catch (SSHCommandFailedException $e) {

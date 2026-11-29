@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace App\Services\Network;
 
+use App\Jobs\PointDefaultAddress;
+use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
 use App\Models\ServerTunnel;
@@ -33,6 +35,10 @@ final class ServerAddresses
             'private' => $reading->private,
             'checked_at' => now()->toIso8601String(),
         ]])->save();
+
+        if (self::targets($before) !== self::targets($server->public_addresses)) {
+            $server->applications()->whereNotNull('default_domain')->each(fn(Application $application) => PointDefaultAddress::dispatch($application));
+        }
     }
 
     /**
