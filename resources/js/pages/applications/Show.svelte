@@ -604,6 +604,10 @@
     })
 </script>
 
+{#snippet dotted(name: string)}{#each name.split('.') as part, index (index)}{#if index > 0}<wbr />.{/if}<span
+            class={part.length <= 30 ? 'whitespace-nowrap' : undefined}>{part}</span
+        >{/each}{/snippet}
+
 <AppHead title={application.name} />
 
 <BackLink href={server.href ?? route('dashboard')} label={server.href ? server.name : 'Fleet'} />
@@ -706,7 +710,7 @@
                 >
             {/if}
             {#if can.update}
-                <Button variant="ghost" class="max-sm:hidden" onclick={openRename}>Rename</Button>
+                <Button variant="ghost" class="max-sm:w-full max-sm:border-border" onclick={openRename}>Rename</Button>
             {/if}
         </div>
     {/if}
@@ -1064,9 +1068,6 @@
             {/if}
         </section>
     {/if}
-
-    {#snippet dotted(name: string)}{#each name.split('.') as part, index (index)}{#if index > 0}<wbr
-                />.{/if}{part}{/each}{/snippet}
 
     <section id="domains" aria-labelledby="app-domains" class="flex flex-col gap-4 max-sm:gap-3">
         <h2 id="app-domains" class="sr-only">Domains</h2>
@@ -1497,13 +1498,15 @@
                     {:else if !renameAddress}
                         Use a letter or number, since the name becomes the app's address.
                     {:else if renameAddress === application.default_domain}
-                        Its address stays <span class="font-mono text-[12.5px]">{renameAddress}</span>.
+                        Its address stays <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span>.
                     {:else if application.default_domain}
-                        Its address moves to <span class="font-mono text-[12.5px]">{renameAddress}</span>, and
-                        <span class="font-mono text-[12.5px]">{application.default_domain}</span> stops working.
+                        Its address moves to <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span
+                        >, and
+                        <span class="font-mono text-[12.5px]">{@render dotted(application.default_domain)}</span> stops working.
                     {:else}
-                        With this name it answers at <span class="font-mono text-[12.5px]">{renameAddress}</span>, if no
-                        other app has that address.
+                        With this name it answers at <span class="font-mono text-[12.5px]"
+                            >{@render dotted(renameAddress)}</span
+                        >, if no other app has that address.
                     {/if}
                 </Dialog.Description>
             </Dialog.Header>
