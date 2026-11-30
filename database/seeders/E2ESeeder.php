@@ -206,6 +206,7 @@ final class E2ESeeder extends Seeder
         $this->scriptFailedLatest($this->application('scripted', 9930, ['custom_blueprint' => "bun install --frozen-lockfile\nbun run check\n"]));
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'fresh_db', 'db_user' => 'fresh_db', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'broken_db', 'db_user' => 'broken_db', 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
+        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
         $this->application('forge-copy', 9970, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=copied-from-forge"]);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {
