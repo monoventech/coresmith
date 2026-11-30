@@ -27,7 +27,17 @@ final class ManagedEnvironment
     {
         $stack ??= (array) $application->stack;
 
-        return array_diff_key([...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack)], $this->environment->parse((string) $application->env_variables));
+        return array_diff_key([...self::urlValues($application), ...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack)], $this->environment->parse((string) $application->env_variables));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function urlValues(Application $application): array
+    {
+        $domain = trim((string) $application->domain);
+
+        return $application->framework === 'laravel' && $domain !== '' ? ['APP_URL' => 'https://' . $domain] : [];
     }
 
     /**

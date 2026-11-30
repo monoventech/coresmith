@@ -29,7 +29,12 @@ final class AppAddressNames
 
     public static function label(string $value): string
     {
-        return trim(Str::substr(Str::slug($value), 0, self::MAX), '-');
+        return trim(Str::substr(Str::slug(str_replace('.', ' ', $value)), 0, self::MAX), '-');
+    }
+
+    public static function wanted(Application $application): string
+    {
+        return $application->address_label ?? self::label((string) $application->name);
     }
 
     public static function contains(string $label, string $name): bool
@@ -39,7 +44,7 @@ final class AppAddressNames
 
     public function for(Application $application): ?string
     {
-        $label = self::label((string) $application->name);
+        $label = self::wanted($application);
 
         return $label === '' || $this->refused($label) ? null : $label;
     }
