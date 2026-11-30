@@ -76,9 +76,52 @@ final class ApplicationDomainController extends Controller
         return back()->with('success', "Added {$given}.");
     }
 
+    public function update(Request $request, Server $server, Application $application, DefaultAddress $addresses, DefaultDomains $domains, DefaultDomainCheck $check, AppAddressNames $names, DomainRouting $routing): RedirectResponse
+    {
+        $this->authorize('update', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        $domain = $domains->for($application->team);
+        abort_if($domain === null, 404);
+
+        $label = strtolower((string) $request->validate(['label' => ['required', 'string', 'max:63', 'regex:/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i']], [
+            'label.required' => "Type the name you want before .{$domain}.",
+            'label.max' => 'Keep it to 63 characters or fewer.',
+            'label.regex' => 'Use letters, numbers and dashes, and start and end with a letter or number.',
+        ])['label']);
+        $host = "{$label}.{$domain}";
+
+        if (strcasecmp($host, (string) $application->default_domain) === 0) {
+            return back()->with('success', "{$application->name} already answers at {$host}.");
+        }
+
+        if ($names->refused($label)) {
+            throw ValidationException::withMessages(['label' => "{$label} is reserved. Pick another name."]);
+        }
+
+        if ($addresses->holds($host, $application->team_id, $application->getKey()) || $addresses->inUseElsewhere($application->team, $host, $domain)) {
+            throw ValidationException::withMessages(['label' => "{$host} is taken. Pick another name."]);
+        }
+
+        $before = $application->allDomains();
+        $previous = ['address_label' => $application->address_label, 'default_domain_off' => $application->default_domain_off];
+        $application->forceFill(['address_label' => $label === AppAddressNames::label((string) $application->name) ? null : $label, 'default_domain_off' => false])->save();
+        $given = $addresses->move($application, $domain, $label);
+
+        if ($given === null) {
+            $application->refresh()->forceFill($previous)->save();
+
+            return back()->with('error', "Coresmith couldn't give {$application->name} {$host}. " . self::stillNeeds($application, $server, $domain, $domains, $check, $addresses));
+        }
+
+        $routing->changed($application, $before, $application->allDomains());
+
+        return back()->with('success', "Saved. {$application->name} now answers at {$given}.");
+    }
+
     private static function stillNeeds(Application $application, Server $server, string $domain, DefaultDomains $domains, DefaultDomainCheck $check, DefaultAddress $addresses): string
     {
-        $label = AppAddressNames::label((string) $application->name);
+        $label = AppAddressNames::wanted($application);
 
         if ($label !== '' && $addresses->inUseElsewhere($application->team, "{$label}.{$domain}", $domain)) {
             return "{$label}.{$domain} is taken. Rename the app to give it one.";

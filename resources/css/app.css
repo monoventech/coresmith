@@ -697,4 +697,10 @@ input[type='search']::-webkit-search-cancel-button {
         outline: none;
         box-shadow: inset 0 0 0 2px var(--ring);
     }
+    .focus-ring-within:has(:focus-visible) {
+        outline: none;
+        box-shadow:
+            0 0 0 2px var(--background),
+            0 0 0 4px var(--ring);
+    }
 }
