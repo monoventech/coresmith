@@ -179,6 +179,8 @@ test('releases are the successful deployments with a release, newest first, with
                 'full' => 'Sep 13, 2026 at 12:05 UTC',
                 'current' => true,
                 'on_disk' => true,
+                'built_on' => null,
+                'pin' => null,
             ])
             ->where('releases.1.author', 'Grace Hopper')
             ->where('releases.1.branch', 'main')

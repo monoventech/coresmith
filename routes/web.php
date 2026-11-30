@@ -10,6 +10,7 @@ use App\Http\Controllers\ApplicationDomainCheckController;
 use App\Http\Controllers\ApplicationDomainController;
 use App\Http\Controllers\ApplicationLogController;
 use App\Http\Controllers\ApplicationLogsController;
+use App\Http\Controllers\ApplicationMoveController;
 use App\Http\Controllers\ApplicationPhpLimitsController;
 use App\Http\Controllers\ApplicationPowerController;
 use App\Http\Controllers\ApplicationProcessController;
@@ -248,6 +249,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/applications/{application}/default-domain', [ApplicationDomainController::class, 'update'])
         ->middleware('throttle:10,1,default-domain')
         ->name('servers.applications.default-domain.update');
+    Route::get('servers/{server}/applications/{application}/move', [ApplicationMoveController::class, 'check'])
+        ->middleware('throttle:20,1,app-move-check')
+        ->name('servers.applications.move.check');
+    Route::post('servers/{server}/applications/{application}/move', [ApplicationMoveController::class, 'store'])
+        ->middleware('throttle:6,1,app-move')
+        ->name('servers.applications.move.store');
+    Route::delete('servers/{server}/applications/{application}/move', [ApplicationMoveController::class, 'destroy'])
+        ->name('servers.applications.move.destroy');
+    Route::post('servers/{server}/applications/{application}/move/finish', [ApplicationMoveController::class, 'finish'])
+        ->name('servers.applications.move.finish');
     Route::post('servers/{server}/applications/{application}/repository-check', [RepositoryCheckController::class, 'store'])
         ->middleware('throttle:10,1,repository-check')
         ->name('servers.applications.repository-check');

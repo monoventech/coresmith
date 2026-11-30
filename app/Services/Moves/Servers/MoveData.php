@@ -1,0 +1,250 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Moves\Servers;
+
+use App\Enums\DatabaseType;
+use App\Models\Application;
+use App\Models\ApplicationMove;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Services\Database\DatabaseConnections;
+use App\Services\Database\DatabaseManager;
+use App\Services\Database\RedisInstance;
+use App\Services\Database\RedisPorts;
+use App\Services\Deployment\AppAccount;
+use App\Services\Deployment\ApplicationDetacher;
+use App\Services\Deployment\ReleasePaths;
+use App\Services\Deployment\SharedStorage;
+use App\Services\SafeName;
+use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHConnectionManager;
+use RuntimeException;
+
+final readonly class MoveData
+{
+    public const SHARED = 'shared';
+
+    public const DATABASE = 'database:';
+
+    public const SECONDS = 1200;
+
+    private const ENGINES = ['postgresql' => 'PostgreSQL', 'mysql' => 'MySQL', 'redis' => 'Redis'];
+
+    public function __construct(
+        private SSHConnectionManager $connections,
+        private ApplicationDetacher $detacher,
+        private DatabaseManager $databases,
+        private DatabaseConnections $links,
+        private RedisPorts $redisPorts,
+        private MoveTransfer $transfer,
+        private AppAccount $account,
+    ) {}
+
+    /**
+     * @return list<string>
+     */
+    public static function steps(MoveCheckResult $check): array
+    {
+        return [
+            ...($check->files > 0 ? [self::SHARED] : []),
+            ...array_map(fn(array $database): string => self::DATABASE . $database['id'], $check->databases),
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function summary(Application $application, Server $to, MoveCheckResult $check): array
+    {
+        $lines = array_map(fn(array $database): string => match (true) {
+            $database['shared'] => "The shared Redis starts empty on {$to->name}, since other apps' keys share it.",
+            $database['type'] === DatabaseType::Redis->value => "Its own Redis, {$database['name']}, with everything in it",
+            default => 'The ' . (self::ENGINES[$database['type']] ?? 'SQL') . " database {$database['name']}",
+        }, $check->databases);
+
+        if ($check->files > 0) {
+            $sqlite = count($check->sqlite);
+            $lines[] = $check->files . ($check->files === 1 ? ' file' : ' files') . ' it keeps on the server, ' . self::size($check->bytes)
+                . ($sqlite === 0 ? '' : ', with ' . $sqlite . ' SQLite ' . ($sqlite === 1 ? 'file' : 'files'));
+        }
+
+        return $lines;
+    }
+
+    public static function refusal(Application $application, Server $from, MoveCheckResult $check): ?string
+    {
+        $unmanaged = $check->unmanaged();
+
+        if ($unmanaged === []) {
+            return null;
+        }
+
+        $engines = implode(' and ', array_map(fn(string $type): string => self::ENGINES[$type] ?? $type, $unmanaged));
+
+        return "{$application->name}'s variables point at {$engines} on {$from->name} that Coresmith doesn't manage, so Coresmith can't copy it. Connect a database Coresmith made, or point the variables somewhere else.";
+    }
+
+    public function pause(ApplicationMove $move): void
+    {
+        $copy = MoveSnapshot::side($move, MoveSnapshot::FROM);
+        $server = $copy?->server;
+
+        if ($copy === null || $server === null) {
+            throw new RuntimeException("Coresmith couldn't find {$move->application?->name}'s old copy.");
+        }
+
+        try {
+            $this->detacher->pause($this->connections->for($server), $copy);
+        } finally {
+            $this->connections->disconnect($server);
+        }
+    }
+
+    public function run(ApplicationMove $move, string $step): ?string
+    {
+        $from = $move->fromServer;
+        $to = $move->toServer;
+        $application = $move->application;
+
+        if ($from === null || $to === null || $application === null) {
+            throw new RuntimeException("Coresmith couldn't find both servers for {$move->application?->name}.");
+        }
+
+        $old = $this->connections->for($from);
+        $new = $this->connections->for($to);
+
+        try {
+            $this->transfer->prepare($old, $move);
+            $this->transfer->prepare($new, $move);
+
+            return match (true) {
+                $step === self::SHARED => $this->shared($move, $application, $old, $new),
+                str_starts_with($step, self::DATABASE) => $this->database($move, $application, substr($step, strlen(self::DATABASE)), $old, $new),
+                default => throw new RuntimeException("Coresmith doesn't know the copy step {$step}."),
+            };
+        } finally {
+            $this->connections->disconnect($from);
+            $this->connections->disconnect($to);
+        }
+    }
+
+    public function clean(ApplicationMove $move): void
+    {
+        foreach ([$move->fromServer, $move->toServer] as $server) {
+            if ($server === null) {
+                continue;
+            }
+
+            rescue(fn() => $this->transfer->clean($this->connections->for($server), $move), report: false);
+            rescue(fn() => $this->connections->disconnect($server), report: false);
+        }
+    }
+
+    private function shared(ApplicationMove $move, Application $application, SSHConnection $old, SSHConnection $new): ?string
+    {
+        $copy = MoveSnapshot::side($move, MoveSnapshot::FROM);
+
+        if ($copy === null) {
+            throw new RuntimeException("Coresmith couldn't find {$application->name}'s old copy.");
+        }
+
+        $archive = MoveTransfer::folder($move) . '/shared.tgz';
+        $excludes = implode(' ', array_map(fn(string $folder): string => '--exclude=' . escapeshellarg('./' . $folder), SharedStorage::DISPOSABLE));
+
+        $old->execute('tar -C ' . escapeshellarg((new ReleasePaths($copy))->shared()) . " {$excludes} -czf " . escapeshellarg($archive) . ' .', sudo: true, timeout: self::SECONDS)->throw();
+        $this->transfer->own($old, $archive);
+        $this->transfer->send($old, $new, $move, 'shared.tgz');
+
+        $this->account->ensure($new, $application);
+        $user = escapeshellarg(SafeName::assertSystemUser($application->system_user));
+        $shared = escapeshellarg((new ReleasePaths($application))->shared());
+
+        $new->execute("install -d -m 750 -o {$user} -g {$user} {$shared} && tar -xzf " . escapeshellarg($archive) . " -C {$shared} && chown -R {$user}:{$user} {$shared}", sudo: true, timeout: self::SECONDS)->throw();
+
+        return null;
+    }
+
+    private function database(ApplicationMove $move, Application $application, string $id, SSHConnection $old, SSHConnection $new): string
+    {
+        $source = ManagedDatabase::query()->whereKey($id)->where('server_id', $move->from_server_id)->first();
+
+        if ($source === null) {
+            throw new RuntimeException("Coresmith couldn't find a database {$application->name} used on {$move->fromServer?->name}.");
+        }
+
+        $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->where('name', $source->name)->where('type', $source->type?->value)->first()
+            ?? $source->replicate(['last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'restore', 'creation_error'])->forceFill(['server_id' => $move->to_server_id, 'status' => ManagedDatabase::CREATING]);
+
+        if ($source->type === DatabaseType::Redis) {
+            $this->redis($move, $source, $copy, $old, $new);
+        } else {
+            $this->sql($move, $source, $copy, $old, $new);
+        }
+
+        $copy->forceFill(['status' => ManagedDatabase::READY, 'creation_error' => null])->save();
+        $this->links->disconnect($application, $source);
+        $this->links->connect($application, $copy);
+
+        return (string) $copy->getKey();
+    }
+
+    private function sql(ApplicationMove $move, ManagedDatabase $source, ManagedDatabase $copy, SSHConnection $old, SSHConnection $new): void
+    {
+        $dump = $this->databases->backup($old, $source, 'move-' . now()->format('YmdHis'));
+        $name = basename($dump);
+        $carried = MoveTransfer::folder($move) . '/' . $name;
+
+        $old->execute('cp ' . escapeshellarg($dump) . ' ' . escapeshellarg($carried), sudo: true, timeout: self::SECONDS)->throw();
+        $this->transfer->own($old, $carried);
+        $this->transfer->send($old, $new, $move, $name);
+
+        $copy->forceFill(['is_external' => $this->databases->ensureServerInstalled($new, $source->type ?? DatabaseType::Postgresql, $copy)])->save();
+        $this->databases->create($new, $copy, (string) $source->db_password);
+
+        $target = DatabaseManager::BACKUP_ROOT . '/' . $copy->name . '/' . $name;
+        $new->execute('install -d -m 700 ' . escapeshellarg(dirname($target)) . ' && mv ' . escapeshellarg($carried) . ' ' . escapeshellarg($target), sudo: true)->throw();
+        $this->databases->restore($new, $copy, $target);
+    }
+
+    private function redis(ApplicationMove $move, ManagedDatabase $source, ManagedDatabase $copy, SSHConnection $old, SSHConnection $new): void
+    {
+        $copy->forceFill(['is_external' => $this->databases->ensureServerInstalled($new, DatabaseType::Redis, $copy)]);
+
+        if ($source->onSharedRedis()) {
+            $copy->save();
+
+            return;
+        }
+
+        $port = (int) $source->port;
+        $taken = ManagedDatabase::query()->where('server_id', $move->to_server_id)->where('type', DatabaseType::Redis->value)->where('port', $port)->whereKeyNot($copy->getKey())->exists();
+        $copy->forceFill(['port' => $taken ? $this->redisPorts->next($move->toServer ?? throw new RuntimeException('The new server is gone.')) : $port])->save();
+        $this->redisPorts->confirm($new, $copy);
+
+        $dump = MoveTransfer::folder($move) . '/redis-' . $source->getKey() . '.rdb';
+        $old->executeWithInput('{ IFS= read -r REDISCLI_AUTH || [ -n "$REDISCLI_AUTH" ]; } && export REDISCLI_AUTH && redis-cli -p ' . $port . ' SAVE', (string) $source->db_password . "\n", sudo: true)->throw();
+        $old->execute('cp ' . escapeshellarg(RedisInstance::dataPath($port) . '/dump.rdb') . ' ' . escapeshellarg($dump), sudo: true)->throw();
+        $this->transfer->own($old, $dump);
+        $this->transfer->send($old, $new, $move, basename($dump));
+
+        $this->databases->create($new, $copy, (string) $source->db_password);
+        $target = (int) $copy->port;
+        $user = RedisInstance::user($target);
+        $new->execute('systemctl stop ' . RedisInstance::unit($target) . " && install -m 600 -o {$user} -g {$user} " . escapeshellarg($dump) . ' ' . escapeshellarg(RedisInstance::dataPath($target) . '/dump.rdb') . ' && systemctl start ' . RedisInstance::unit($target), sudo: true)->throw();
+    }
+
+    private static function size(int $bytes): string
+    {
+        return match (true) {
+            $bytes >= 1024 ** 3 => round($bytes / 1024 ** 3, 1) . ' GB',
+            $bytes >= 1024 ** 2 => round($bytes / 1024 ** 2, 1) . ' MB',
+            default => max(1, (int) round($bytes / 1024)) . ' KB',
+        };
+    }
+}

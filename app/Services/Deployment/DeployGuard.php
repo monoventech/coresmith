@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Services\Billing\TeamBilling;
 use App\Services\Cloud\Tasks\CloudTask;
 
@@ -25,6 +26,11 @@ final class DeployGuard
     public function refusal(Application $application): ?string
     {
         $team = $application->team;
+        $moving = $application->activeMove()->with('toServer')->first();
+
+        if ($moving?->deploying() === true) {
+            return self::moving($application, $moving);
+        }
 
         if ($team?->moving_at !== null) {
             return 'This team is moving to self-hosted Coresmith, so Coresmith Cloud no longer deploys it.';
@@ -46,5 +52,10 @@ final class DeployGuard
         }
 
         return (((array) $application->repository_check)['state'] ?? null) === 'changed' ? self::SETUP_CHANGED : self::UNCHECKED;
+    }
+
+    public static function moving(Application $application, ApplicationMove $move): string
+    {
+        return "{$application->name} is moving to {$move->toServer?->name}, so nothing was deployed. Deploy once the move finishes.";
     }
 }

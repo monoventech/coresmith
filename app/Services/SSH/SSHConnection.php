@@ -115,6 +115,16 @@ final class SSHConnection
         }
     }
 
+    public function sendFile(string $localPath, string $remotePath): void
+    {
+        $this->guarded(fn() => $this->connect()->transport->putFile($localPath, $remotePath));
+    }
+
+    public function fetchFile(string $remotePath, string $localPath): void
+    {
+        $this->guarded(fn() => $this->connect()->transport->getFile($remotePath, $localPath));
+    }
+
     public function upload(string $localPath, string $remotePath): void
     {
         $content = @file_get_contents($localPath);

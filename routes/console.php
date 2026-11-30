@@ -19,6 +19,7 @@ use App\Jobs\PollRepositories;
 use App\Jobs\PruneRemovedApplications;
 use App\Jobs\ReadServerAddresses;
 use App\Jobs\ResumeCloudTasks;
+use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
 use App\Models\Application;
@@ -196,6 +197,8 @@ Schedule::call(function (): void {
 Schedule::job(new IdleAppSleeper)->everyFiveMinutes()->name('coresmith:sleep-idle-apps');
 
 Schedule::job(new DetectStaleDeployments)->everyFiveMinutes()->name('coresmith:detect-stale-deployments');
+
+Schedule::job(new SweepApplicationMoves)->everyMinute()->name('coresmith:sweep-app-moves')->withoutOverlapping();
 
 Schedule::job(new CheckGitHubWebhooks)->everyFifteenMinutes()->name('coresmith:check-github-webhooks')->withoutOverlapping();
 
