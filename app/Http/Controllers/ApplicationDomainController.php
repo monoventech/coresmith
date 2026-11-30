@@ -13,6 +13,7 @@ use App\Jobs\ReleaseDefaultAddress;
 use App\Models\Application;
 use App\Models\Server;
 use App\Rules\DomainAvailable;
+use App\Services\Address\AppAddressNames;
 use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomainCheck;
 use App\Services\Address\DefaultDomains;
@@ -67,7 +68,7 @@ final class ApplicationDomainController extends Controller
         $given = $addresses->ensure($application);
 
         if ($given === null) {
-            return back()->with('error', "Coresmith couldn't give {$application->name} an address on {$domain}. " . self::stillNeeds($server, $domain, $domains, $check));
+            return back()->with('error', "Coresmith couldn't give {$application->name} an address on {$domain}. " . self::stillNeeds($application, $server, $domain, $domains, $check, $addresses));
         }
 
         $routing->changed($application, $before, $application->allDomains());
@@ -75,8 +76,14 @@ final class ApplicationDomainController extends Controller
         return back()->with('success', "Added {$given}.");
     }
 
-    private static function stillNeeds(Server $server, string $domain, DefaultDomains $domains, DefaultDomainCheck $check): string
+    private static function stillNeeds(Application $application, Server $server, string $domain, DefaultDomains $domains, DefaultDomainCheck $check, DefaultAddress $addresses): string
     {
+        $label = AppAddressNames::label((string) $application->name);
+
+        if ($label !== '' && $addresses->inUseElsewhere($application->team, "{$label}.{$domain}", $domain)) {
+            return "{$label}.{$domain} is taken. Rename the app to give it one.";
+        }
+
         if (Edition::current()->isSelfHosted()) {
             return "Settings, General shows what {$server->name} still needs.";
         }

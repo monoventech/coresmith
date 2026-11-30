@@ -15,6 +15,7 @@ use App\Services\Address\CloudflareDns;
 use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomainCheck;
 use App\Services\Address\DefaultDomains;
+use App\Services\Address\DomainRouting;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -44,7 +45,7 @@ final class PointDefaultAddress implements ShouldBeUnique, ShouldQueue
         return (string) $this->application->getKey();
     }
 
-    public function handle(DefaultDomains $domains, CloudflareDns $dns): void
+    public function handle(DefaultDomains $domains, CloudflareDns $dns, DefaultAddress $addresses, DomainRouting $routing): void
     {
         $application = $this->application->fresh();
         $host = $application?->default_domain;
@@ -73,8 +74,13 @@ final class PointDefaultAddress implements ShouldBeUnique, ShouldQueue
 
             if ($value === null) {
                 $dns->forget($token, $zone['id'], $host, [$type]);
-            } else {
-                $dns->point($token, $zone['id'], $host, $type, $value);
+            } elseif (!$dns->claim($token, $zone['id'], $host, $type, $value)) {
+                $before = $application->allDomains();
+                $addresses->drop($application);
+                $routing->changed($application, $before, $application->allDomains());
+                activity()->performedOn($application)->withProperties(['domain' => $host])->log('default_domain_taken');
+
+                return;
             }
         }
 

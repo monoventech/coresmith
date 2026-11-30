@@ -11,7 +11,10 @@ use App\Models\Team;
 use App\Models\User;
 use App\Rules\AppAddressName;
 use App\Services\Address\CloudAppDomain;
+use App\Services\Address\CloudflareConnection;
 use App\Services\Network\AddressResolver;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
@@ -173,3 +176,30 @@ test("the app page offers the app's own address, or says why it can't have one",
     'free, after its address was removed' => [[], true, 'open'],
     'taken by another team' => [['name' => 'Blog', 'domain' => 'blog.apps.example.com', 'default_domain' => 'blog.apps.example.com'], false, 'taken'],
 ]);
+
+function appNameAddressCloudflare(array $records, bool $reachable = true): void
+{
+    config(['coresmith.address.cloudflare_api' => 'https://api.cloudflare.test/client/v4']);
+    CloudflareConnection::connect('cf-token');
+    Http::fake(fn(Request $request) => match (true) {
+        str_contains($request->url(), '/zones?') => Http::response(['success' => true, 'errors' => [], 'result' => str_contains($request->url(), 'name=example.com') ? [['id' => 'zone-1', 'name' => 'example.com', 'account' => ['id' => 'acc']]] : []]),
+        !$reachable => Http::failedConnection(),
+        str_contains($request->url(), '/dns_records?') => Http::response(['success' => true, 'errors' => [], 'result' => array_values(array_filter($records, fn(array $record): bool => str_contains($request->url(), 'name=' . $record['name'] . '&')))]),
+        default => Http::response(['success' => true, 'errors' => [], 'result' => ['id' => 'new']]),
+    });
+}
+
+test("Add an app refuses a name whose address has a record Coresmith didn't write here, like one from another Coresmith on the same domain", function (?string $comment) {
+    appNameAddressCloudflare([['id' => 'r1', 'type' => 'A', 'name' => 'shop.apps.example.com', 'content' => '198.51.100.9', 'comment' => $comment]]);
+
+    appNameAddressStore(appNameAddressServer(), 'Shop')->assertSessionHasErrors(['name' => 'shop.apps.example.com is taken. Pick another name.']);
+})->with([
+    'another Coresmith' => ['Managed by Coresmith at dev.coresmith.test (0123456789ab)'],
+    'someone by hand' => [null],
+]);
+
+test("a name stays allowed when Cloudflare can't be reached to look at its records", function () {
+    appNameAddressCloudflare([], reachable: false);
+
+    appNameAddressStore(appNameAddressServer(), 'Shop')->assertSessionDoesntHaveErrors(['name']);
+});
