@@ -44,6 +44,7 @@ use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveCodes;
 use App\Services\Moves\MoveFile;
+use App\Services\Network\SeededAddressResolver;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessStartAdvice;
@@ -876,6 +877,7 @@ final class E2ESeeder extends Seeder
                 ['id' => (string) $pier->getKey(), 'name' => 'harbor-02', 'usable' => false, 'via' => null, 'lines' => ["*.apps.harbor.invalid points at harbor-01, so apps on harbor-02 can't use it. Give them a domain of their own, or connect Cloudflare in Settings so Coresmith adds each app's record."], 'records' => [['type' => 'A', 'name' => '*.apps.harbor.invalid', 'value' => '198.51.100.41', 'note' => null]]],
             ],
         ], now()->addDays(CheckDefaultDomain::KEEP_DAYS));
+        Cache::put(SeededAddressResolver::CACHE_KEY, ['*.apps.harbor.invalid' => ['203.0.113.40']], now()->addYear());
     }
 
     private function registeredApp(Team $team, User $owner, string $login, string $appId): GitHubApp
