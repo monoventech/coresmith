@@ -77,7 +77,8 @@
             href,
             { server: target.id },
             {
-                preserveScroll: true,
+                preserveScroll: 'errors',
+                preserveState: 'errors',
                 onError: (errors) => (error = errors.server ?? "Coresmith couldn't start the move. Try again."),
                 onSuccess: () => (open = false),
                 onFinish: () => (working = false)
