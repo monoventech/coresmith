@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.46 (2026-11-30)
+
+### Added
+- feat: move an app to another server from its danger zone, with its data, and visitors switch over once the new copy is live (#222)
+- feat: every email gets Coresmith's look and voice, says why it came, and a test fails if any link leaves Coresmith's address (#221)
+
+### Fixed
+- fix: a server's Databases tab pages fifty at a time, lists sorted by name page with Previous and Next, and a move's MySQL copy is tested (#223)
+
+### Changed
+- test: the 0.8.45 browser run's three failing specs pass, and the corpus can deploy each app twice (#220)
+
 ## v0.8.45 (2026-11-30)
 
 ### Added
