@@ -425,9 +425,13 @@
         )
     }
 
-    function deploy() {
+    function deploy(fresh = false) {
         working = true
-        router.post(application.deploy_href, { from: 'app' }, { onFinish: () => (working = false) })
+        router.post(
+            application.deploy_href,
+            { from: 'app', ...(fresh ? { fresh } : {}) },
+            { onFinish: () => (working = false) }
+        )
     }
 
     function power() {
@@ -714,7 +718,7 @@
                 <Button
                     disabled={working || application.repository_check !== null}
                     aria-describedby={application.repository_check ? 'repository-check-heading' : undefined}
-                    onclick={deploy}
+                    onclick={() => deploy()}
                     class="max-sm:w-full sm:hidden">Deploy</Button
                 >
             {/if}
@@ -1323,6 +1327,29 @@
                     {#if application.deploy_key}
                         <Button variant="outline" size="sm" class="max-sm:min-h-11 max-sm:w-full" onclick={copyKey}
                             >{copied ? 'Copied' : 'Copy public key'}</Button
+                        >
+                    {/if}
+                </div>
+            {/if}
+            {#if setup.reuses_packages}
+                <div
+                    class="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-5.5 py-3 max-sm:px-4"
+                    data-testid="setup-packages"
+                >
+                    <div class="min-w-0 flex-1 basis-72">
+                        <p class="m-0 text-[14px] font-medium max-sm:text-[13.5px]">Packages</p>
+                        <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">
+                            Each deploy starts from the live release's installed packages where it safely can. Deploy
+                            from scratch installs every package again.
+                        </p>
+                    </div>
+                    {#if can.deploy}
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            class="max-sm:min-h-11 max-sm:w-full"
+                            disabled={working || application.repository_check !== null}
+                            onclick={() => deploy(true)}>Deploy from scratch</Button
                         >
                     {/if}
                 </div>

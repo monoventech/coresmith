@@ -253,6 +253,22 @@ test.describe('an application', () => {
         await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
     })
 
+    test('the Setup card explains reused packages, and Deploy from scratch starts a clean deploy', async ({
+        page
+    }, testInfo) => {
+        const name = own(testInfo, 'scratch')
+
+        await gotoApplication(page, 'bench-01', name)
+
+        const packages = page.getByTestId('setup-packages')
+
+        await expect(packages).toContainText("Each deploy starts from the live release's installed packages")
+        await packages.getByRole('button', { name: 'Deploy from scratch' }).click()
+
+        await expect(page.getByRole('heading', { level: 1, name: `Deploying ${name}` })).toBeVisible()
+        await expect(toast(page)).toContainText(`Deploying ${name} from scratch.`)
+    })
+
     test("the browser's back button leaves a deploy whose address changed while it was open", async ({
         page
     }, testInfo) => {
