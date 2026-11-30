@@ -229,6 +229,6 @@
     {/each}
 
     {#if pages}
-        <Pager {pages} label="App pages" noun="apps" class="mt-6" />
+        <Pager {pages} label="App pages" noun="apps" order="name" class="mt-6" />
     {/if}
 {/if}

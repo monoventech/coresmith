@@ -9,6 +9,7 @@
         pages,
         label,
         noun,
+        order = 'time',
         only = undefined,
         preserveScroll = false,
         class: className = ''
@@ -16,6 +17,7 @@
         pages: Pages
         label: string
         noun: string
+        order?: 'time' | 'name'
         only?: string[]
         preserveScroll?: boolean
         class?: string
@@ -29,6 +31,9 @@
               : `${pages.from}–${pages.to} of ${pages.total} ${noun}`
     )
     const step = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-sm:flex-1')
+    const steps = $derived(
+        order === 'name' ? { previous: 'Previous', next: 'Next' } : { previous: 'Newer', next: 'Older' }
+    )
 </script>
 
 {#if pages.newer || pages.older}
@@ -40,11 +45,13 @@
         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="pager-range">{range}</p>
         <div class="flex items-center gap-1.5 max-sm:w-full">
             {#if pages.newer}
-                <Link href={pages.newer} {only} {preserveScroll} rel="prev" class={step} data-testid="pager-newer"
-                    ><ChevronLeft aria-hidden="true" />Newer</Link
+                <Link href={pages.newer} {only} {preserveScroll} rel="prev" class={step} data-testid="pager-previous"
+                    ><ChevronLeft aria-hidden="true" />{steps.previous}</Link
                 >
             {:else}
-                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}><ChevronLeft />Newer</span>
+                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}
+                    ><ChevronLeft />{steps.previous}</span
+                >
             {/if}
             {#each pages.links as link, index (link ? `page-${link.page}` : `gap-${index}`)}
                 {#if link}
@@ -67,11 +74,13 @@
                 {/if}
             {/each}
             {#if pages.older}
-                <Link href={pages.older} {only} {preserveScroll} rel="next" class={step} data-testid="pager-older"
-                    >Older<ChevronRight aria-hidden="true" /></Link
+                <Link href={pages.older} {only} {preserveScroll} rel="next" class={step} data-testid="pager-next"
+                    >{steps.next}<ChevronRight aria-hidden="true" /></Link
                 >
             {:else}
-                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}>Older<ChevronRight /></span>
+                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}
+                    >{steps.next}<ChevronRight /></span
+                >
             {/if}
         </div>
     </nav>

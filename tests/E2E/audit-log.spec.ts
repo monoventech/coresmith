@@ -81,10 +81,10 @@ test.describe('the audit log', () => {
         await gotoAuditLog(page)
 
         await expect(events(page)).toHaveCount(50)
-        await page.getByTestId('pager-older').click()
+        await page.getByTestId('pager-next').click()
         await page.waitForURL((url) => url.searchParams.get('page') === '2')
         await expect(events(page).first()).toBeVisible()
-        await expect(page.getByTestId('pager-newer')).toBeVisible()
+        await expect(page.getByTestId('pager-previous')).toBeVisible()
         await noSidewaysScroll(page)
     })
 

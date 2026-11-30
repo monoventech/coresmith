@@ -87,21 +87,29 @@ test('the first step pauses the old copy and carries its files over, and the las
     Queue::assertPushed(MoveApplication::class);
 });
 
-test('a database is copied under its own name, user and password, and the app switches to the copy', function () {
-    $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Postgresql, 'port' => 5432]);
-    copyDataTransport();
+test('a database is copied under its own name, user and password, and the app switches to the copy', function (DatabaseType $type, int $port, string $dump, string $load) {
+    $move = copyDataMove(['database'], $database, ['type' => $type, 'port' => $port]);
+    $transport = copyDataTransport();
 
     copyDataRun($move);
 
     $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole();
     $application = $move->application->fresh();
+    $commands = implode("\n", $transport->commands());
 
     expect($copy)->toMatchArray(['name' => 'atlas_production', 'db_user' => 'atlas_production', 'status' => ManagedDatabase::READY])
+        ->and($copy->type)->toBe($type)
         ->and($copy->db_password)->toBe('kept-secret')
+        ->and($commands)->toContain($dump)
+        ->and($commands)->toContain($load)
+        ->and($commands)->not->toContain('kept-secret')
         ->and($application->databases()->pluck('databases.id')->all())->toBe([$copy->id])
         ->and($move->fresh()->notes['created'])->toEqual([['copy' => $copy->id, 'source' => $database->id]])
         ->and($database->fresh()->server_id)->toBe($move->from_server_id);
-});
+})->with([
+    'PostgreSQL' => [DatabaseType::Postgresql, 5432, 'pg_dump --no-owner', 'PGPASSFILE='],
+    'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --single-transaction', 'mysql --defaults-file='],
+]);
 
 test("an app's own Redis comes with its data, sent on standard input, and the shared Redis starts empty", function () {
     $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'atlas_cache']);
