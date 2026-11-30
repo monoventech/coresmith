@@ -1002,7 +1002,7 @@ final class DeployApplication implements ShouldQueue
         }
 
         $this->enableCorepackCommands($connection, $stack);
-        $plan = $this->reusePlan($connection, $release, $stack, $steps);
+        $plan = $this->reusePlan($connection, $release, $stack, $steps, $this->packageInputs($connection, $release, $stack));
 
         if ($plan === null) {
             $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
@@ -1030,7 +1030,7 @@ final class DeployApplication implements ShouldQueue
     /**
      * @param  list<string>  $steps
      */
-    private function reusePlan(SSHConnection $connection, string $release, Stack $stack, array $steps): ?ReusePlan
+    private function reusePlan(SSHConnection $connection, string $release, Stack $stack, array $steps, ?string $inputs): ?ReusePlan
     {
         $application = $this->deployment->application;
         $live = (string) $application->current_release;
@@ -1045,11 +1045,11 @@ final class DeployApplication implements ShouldQueue
             return null;
         }
 
-        $snapshot = Deployment::query()->where('application_id', $application->getKey())->where('release', $live)->whereNotNull('stack')->latest('id')->first()?->stack;
+        $previous = Deployment::query()->where('application_id', $application->getKey())->where('release', $live)->whereNotNull('stack')->latest('id')->first();
         $paths = new ReleasePaths($application);
         $from = $paths->appDirectory($paths->release($live));
         $reuse = app(DependencyReuse::class);
-        $candidates = $reuse->candidates($application, $stack, $steps, $from, is_array($snapshot) ? Stack::fromArray($snapshot) : null);
+        $candidates = $reuse->candidates($application, $stack, $steps, $from, is_array($previous?->stack) ? Stack::fromArray($previous->stack) : null, $inputs !== null && $inputs === $previous?->package_inputs);
 
         if ($candidates === []) {
             return null;
@@ -1059,6 +1059,25 @@ final class DeployApplication implements ShouldQueue
         $copies = $probe->successful() ? array_values(array_intersect(array_keys($candidates), array_map(trim(...), explode("\n", $probe->output)))) : [];
 
         return $copies === [] ? null : $reuse->plan($stack, $steps, $from, $copies);
+    }
+
+    private function packageInputs(SSHConnection $connection, string $release, Stack $stack): ?string
+    {
+        if ($stack->tooling === null) {
+            return null;
+        }
+
+        $application = $this->deployment->application;
+        $result = $connection->execute(app(AppShell::class)->run($application, app(DependencyReuse::class)->fingerprint(), (new ReleasePaths($application))->appDirectory($release), $stack->versions(), SSHTransport::COMMAND_SECONDS + self::UNIT_GRACE_SECONDS, AppShell::buildUnit($application, $this->timestamp), app(StackDefaults::class)->build($application), []), sudo: true);
+        $inputs = trim($result->output);
+
+        if (!$result->successful() || preg_match('/^[0-9a-f]{64}$/', $inputs) !== 1) {
+            return null;
+        }
+
+        $this->deployment->forceFill(['package_inputs' => $inputs])->save();
+
+        return $inputs;
     }
 
     private function installNativeTools(SSHConnection $connection, string $release, NativeTools $tools): void
