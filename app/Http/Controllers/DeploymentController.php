@@ -55,12 +55,13 @@ final class DeploymentController extends Controller
             'application_id' => $application->id,
             'triggered_by' => $request->user()?->id,
             'branch' => $application->repository_branch,
+            'fresh' => $request->boolean('fresh'),
         ]);
 
         DeployApplication::dispatch($deployment, now()->format('Ymd-His'));
 
         return to_route('servers.applications.deployments.show', [$server, $application, $deployment, 'from' => $from])
-            ->with('success', "Deploying {$application->name}. The current release keeps serving until the new one goes live.");
+            ->with('success', ($deployment->fresh ? "Deploying {$application->name} from scratch." : "Deploying {$application->name}.") . ' The current release keeps serving until the new one goes live.');
     }
 
     public function show(Request $request, Server $server, Application $application, Deployment $deployment, DeploymentPhases $phases): Response
