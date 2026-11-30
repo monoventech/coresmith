@@ -224,6 +224,7 @@ final class E2ESeeder extends Seeder
             $this->application("named-{$code}", 9550 + $index * 10);
             $this->application("copied-{$code}", 9850 + $index * 10, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=" . bin2hex(random_bytes(8))]);
             $this->application("migrate-{$code}", 9750 + $index * 10);
+            $this->application("stock-{$code}", 9450 + $index * 10);
             $runtimes = $this->server("runtimes-{$code}", '198.51.100.' . (70 + $index), ServerStatus::Active);
             $runtimes->forceFill(['installed_runtimes' => ['php' => ['8.4.1', '8.3.33']]])->save();
             $this->application("rt-{$code}", 8000, MonovenTenant::stack(['php' => ['8.4.1', 'composer.json', '^8.4']], ['name' => 'laravel', 'major' => 13]), $runtimes);
@@ -862,6 +863,10 @@ final class E2ESeeder extends Seeder
         ]])->save();
         Application::factory()->for($harbor)->for($dock)->create(['name' => 'quay', 'slug' => 'harbor-quay', 'domain' => 'quay.example.invalid', 'default_domain_off' => true, 'current_release' => '20261129-091600', 'status' => ApplicationStatus::Active]);
         Application::factory()->for($harbor)->for($dock)->create(['name' => 'wharf', 'slug' => 'harbor-wharf', 'domain' => 'wharf.apps.harbor.invalid', 'default_domain' => 'wharf.apps.harbor.invalid', 'current_release' => '20261129-091700', 'status' => ApplicationStatus::Active]);
+
+        foreach (array_values(self::PROJECTS) as $code) {
+            Application::factory()->for($harbor)->for($dock)->create(['name' => "berth-{$code}", 'slug' => "harbor-berth-{$code}", 'domain' => "berth-{$code}.apps.harbor.invalid", 'default_domain' => "berth-{$code}.apps.harbor.invalid", 'current_release' => '20261129-091800', 'status' => ApplicationStatus::Active]);
+        }
 
         Cache::put(CheckDefaultDomain::cacheKey($harbor), [
             'domain' => 'apps.harbor.invalid',

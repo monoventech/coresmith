@@ -103,6 +103,8 @@
             additional_domains: string[]
             default_domain: string | null
             address_domain: string | null
+            address_pick: { domain: string; suggested: string; href: string } | null
+            address_picked: boolean
             default_address: {
                 domain: string
                 address: string | null
@@ -242,6 +244,9 @@
     let envError = $state<string | null>(null)
     let domainInput = $state('')
     let domainError = $state<string | null>(null)
+    let domainMode = $state<'address' | 'own'>('own')
+    let labelInput = $state('')
+    let labelError = $state<string | null>(null)
     let nameInput = $state('')
     let nameError = $state<string | null>(null)
     let working = $state(false)
@@ -499,7 +504,41 @@
     function openDomain() {
         domainInput = ''
         domainError = null
+        labelInput = ''
+        labelError = null
+        domainMode = application.address_pick ? 'address' : 'own'
         dialog = 'domain'
+    }
+
+    function pickAddress(event: SubmitEvent) {
+        event.preventDefault()
+        const pick = application.address_pick
+        const label = labelInput.trim().toLowerCase()
+
+        if (pick === null) {
+            return
+        }
+
+        if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label)) {
+            labelError =
+                label === ''
+                    ? `Type the name you want before .${pick.domain}.`
+                    : 'Use letters, numbers and dashes, and start and end with a letter or number.'
+
+            return
+        }
+
+        working = true
+        router.put(
+            pick.href,
+            { label },
+            {
+                preserveScroll: true,
+                onSuccess: () => (dialog = null),
+                onError: (errors) => (labelError = errors.label ?? Object.values(errors)[0] ?? null),
+                onFinish: () => (working = false)
+            }
+        )
     }
 
     function addDomain(event: SubmitEvent) {
@@ -1471,42 +1510,112 @@
 
 <Dialog.Root open={dialog === 'domain'} onOpenChange={(open) => !open && (dialog = null)}>
     <Dialog.Content>
-        <form onsubmit={addDomain} novalidate>
-            <Dialog.Header>
-                <Dialog.Title>Add a domain</Dialog.Title>
-                <Dialog.Description>
-                    {#if application.dns_targets.length > 0}
-                        Point the domain at this server with {application.dns_targets.length === 1
-                            ? 'this record'
-                            : 'these records'}, then add it here. The certificate is handled for you.
-                    {:else}
-                        Point the domain at the server first: an A record for its IPv4 address, or an AAAA record for
-                        IPv6. Once the app is live, Coresmith checks the domain from outside and shows the record it
-                        needs. The certificate is handled for you.
-                    {/if}
-                </Dialog.Description>
-            </Dialog.Header>
-            <div class="mt-4">
-                <Input
-                    bind:value={domainInput}
-                    oninput={() => (domainError = null)}
-                    placeholder="app.example.com"
-                    aria-label="Domain"
-                    aria-invalid={domainError ? true : undefined}
-                    autocomplete="off"
-                />
-                <FieldError message={domainError} />
-            </div>
-            {#if application.dns_targets.length > 0}
-                <div class="mt-3">
-                    <DnsRecords records={namedTargets(application.dns_targets, domainInput)} testid="domain-targets" />
+        {#if domainMode === 'address' && application.address_pick}
+            {@const pick = application.address_pick}
+            <form onsubmit={pickAddress} novalidate data-testid="address-pick">
+                <Dialog.Header>
+                    <Dialog.Title>Add a domain</Dialog.Title>
+                    <Dialog.Description>
+                        Type the name you want before <span class="font-mono text-[12.5px]">.{pick.domain}</span>.
+                        {#if application.default_domain}
+                            It replaces <span class="font-mono text-[12.5px]"
+                                >{@render dotted(application.default_domain)}</span
+                            >, which stops working.
+                        {:else}
+                            Coresmith points it at this app and handles the certificate.
+                        {/if}
+                    </Dialog.Description>
+                </Dialog.Header>
+                <div class="mt-4">
+                    <Label for="address-label" class="mb-1.5">Address</Label>
+                    <div class="focus-ring-within flex min-w-0 items-stretch rounded-md">
+                        <Input
+                            id="address-label"
+                            bind:value={labelInput}
+                            oninput={() => (labelError = null)}
+                            placeholder={pick.suggested || 'my-app'}
+                            maxlength={63}
+                            autocomplete="off"
+                            autocapitalize="off"
+                            spellcheck={false}
+                            class="min-w-0 flex-1 rounded-r-none font-mono text-[13px] focus-visible:border-input focus-visible:shadow-none"
+                            aria-invalid={labelError ? true : undefined}
+                            aria-describedby="address-suffix address-hint"
+                        />
+                        <span
+                            id="address-suffix"
+                            class="flex shrink-0 items-center rounded-r-md border border-l-0 border-input bg-muted px-3 font-mono text-[13px] text-muted-foreground"
+                            >.{pick.domain}</span
+                        >
+                    </div>
+                    <FieldError message={labelError} />
+                    <p
+                        id="address-hint"
+                        class="m-0 mt-1.5 text-[12.5px] text-muted-foreground"
+                        class:sr-only={labelError !== null}
+                    >
+                        Letters, numbers and dashes.
+                    </p>
                 </div>
-            {/if}
-            <Dialog.Footer>
-                <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
-                <Button type="submit" disabled={working}>Add domain</Button>
-            </Dialog.Footer>
-        </form>
+                <button
+                    type="button"
+                    class="focus-ring mt-4 inline-flex min-h-11 items-center rounded-sm text-[13px] font-medium text-primary-strong sm:min-h-0"
+                    onclick={() => (domainMode = 'own')}>Use your own domain instead</button
+                >
+                <Dialog.Footer>
+                    <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
+                    <Button type="submit" disabled={working}>Save address</Button>
+                </Dialog.Footer>
+            </form>
+        {:else}
+            <form onsubmit={addDomain} novalidate>
+                <Dialog.Header>
+                    <Dialog.Title>Add a domain</Dialog.Title>
+                    <Dialog.Description>
+                        {#if application.dns_targets.length > 0}
+                            Point the domain at this server with {application.dns_targets.length === 1
+                                ? 'this record'
+                                : 'these records'}, then add it here. The certificate is handled for you.
+                        {:else}
+                            Point the domain at the server first: an A record for its IPv4 address, or an AAAA record
+                            for IPv6. Once the app is live, Coresmith checks the domain from outside and shows the
+                            record it needs. The certificate is handled for you.
+                        {/if}
+                    </Dialog.Description>
+                </Dialog.Header>
+                <div class="mt-4">
+                    <Input
+                        bind:value={domainInput}
+                        oninput={() => (domainError = null)}
+                        placeholder="app.example.com"
+                        aria-label="Domain"
+                        aria-invalid={domainError ? true : undefined}
+                        autocomplete="off"
+                    />
+                    <FieldError message={domainError} />
+                </div>
+                {#if application.dns_targets.length > 0}
+                    <div class="mt-3">
+                        <DnsRecords
+                            records={namedTargets(application.dns_targets, domainInput)}
+                            testid="domain-targets"
+                        />
+                    </div>
+                {/if}
+                {#if application.address_pick}
+                    <button
+                        type="button"
+                        class="focus-ring mt-4 inline-flex min-h-11 items-center rounded-sm text-[13px] font-medium text-primary-strong sm:min-h-0"
+                        onclick={() => (domainMode = 'address')}
+                        >Use an address on {application.address_pick.domain} instead</button
+                    >
+                {/if}
+                <Dialog.Footer>
+                    <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
+                    <Button type="submit" disabled={working}>Add domain</Button>
+                </Dialog.Footer>
+            </form>
+        {/if}
     </Dialog.Content>
 </Dialog.Root>
 
@@ -1520,6 +1629,10 @@
                         The name is only for Coresmith. Nothing on the server changes.
                     {:else if !renameAddress}
                         Use a letter or number, since the name becomes the app's address.
+                    {:else if application.address_picked && application.default_domain}
+                        Its address stays <span class="font-mono text-[12.5px]"
+                            >{@render dotted(application.default_domain)}</span
+                        >.
                     {:else if renameAddress === application.default_domain}
                         Its address stays <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span>.
                     {:else if application.default_domain}

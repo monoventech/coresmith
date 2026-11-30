@@ -6,7 +6,9 @@ import {
     expect,
     main,
     noSidewaysScroll,
+    own,
     test,
+    toast,
     useTheme
 } from './support/fixtures'
 
@@ -120,6 +122,37 @@ test.describe('the default domain for apps', () => {
         await expect(dialog(page)).toContainText('wharf.apps.harbor.invalid is taken. Pick another name.')
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
         await expect(page.getByRole('heading', { level: 1, name: 'ledger', exact: true })).toBeVisible()
+    })
+
+    test('Add a domain picks the name before the default domain, and the new address replaces the old one', async ({
+        page
+    }, testInfo) => {
+        const app = own(testInfo, 'berth')
+        const picked = own(testInfo, 'pier')
+        const rows = page.getByTestId('domain-row')
+
+        await openHarborApp(page, app)
+        await main(page).getByRole('button', { name: 'Add domain' }).click()
+
+        await expect(dialog(page)).toContainText(
+            `Type the name you want before .apps.harbor.invalid. It replaces ${app}.apps.harbor.invalid, which stops working.`
+        )
+        await dialog(page).getByRole('button', { name: 'Use your own domain instead' }).click()
+        await expect(dialog(page).getByLabel('Domain')).toHaveAttribute('placeholder', 'app.example.com')
+        await dialog(page).getByRole('button', { name: 'Use an address on apps.harbor.invalid instead' }).click()
+
+        await dialog(page).getByLabel('Address').fill('-pier')
+        await dialog(page).getByRole('button', { name: 'Save address' }).click()
+        await expect(dialog(page)).toContainText(
+            'Use letters, numbers and dashes, and start and end with a letter or number.'
+        )
+
+        await dialog(page).getByLabel('Address').fill(picked)
+        await dialog(page).getByRole('button', { name: 'Save address' }).click()
+
+        await expect(toast(page)).toContainText(`Saved. ${app} now answers at ${picked}.apps.harbor.invalid.`)
+        await expect(rows.filter({ hasText: `${picked}.apps.harbor.invalid` })).toHaveCount(1)
+        await expect(rows.filter({ hasText: `${app}.apps.harbor.invalid` })).toHaveCount(0)
     })
 
     test('Add an app marks the domain optional and says what the app gets without one', async ({ page }) => {

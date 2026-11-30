@@ -9,6 +9,8 @@ declare(strict_types=1);
 namespace App\Services\Database;
 
 use App\Enums\DatabaseType;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
 
 final class CoresmithDatabase
 {
@@ -40,5 +42,15 @@ final class CoresmithDatabase
     public function usedBy(?string $user): bool
     {
         return $user !== null && strcasecmp($user, (string) ($this->connection['username'] ?? '')) === 0;
+    }
+
+    public function claims(Server $server, ?DatabaseType $type, ?string $identifier): bool
+    {
+        return $server->runs_coresmith && $type !== null && $this->sharesEngineOnThisMachine($type) && ($this->named($identifier) || $this->usedBy($identifier));
+    }
+
+    public function holds(ManagedDatabase $database): bool
+    {
+        return $database->server !== null && ($this->claims($database->server, $database->type, $database->name) || $this->claims($database->server, $database->type, $database->db_user));
     }
 }

@@ -18,6 +18,7 @@ use App\Services\Dns\DnsResolver;
 use App\Services\Dns\NativeDnsResolver;
 use App\Services\Install\NativeProcessHandOff;
 use App\Services\Install\ProcessHandOff;
+use App\Services\Panel\QueueHeartbeat;
 use App\Services\Sessions\SessionManager;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\RouteKeys;
@@ -34,6 +35,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
@@ -81,6 +83,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Edition::current();
+
+        Queue::looping(fn() => QueueHeartbeat::beat());
 
         Sanctum::usePersonalAccessTokenModel(ApiToken::class);
 

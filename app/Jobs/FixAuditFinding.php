@@ -42,6 +42,8 @@ final class FixAuditFinding implements ShouldQueue
 
     public function handle(SSHConnectionManager $connections, PreProvisioningAudit $audit): void
     {
+        ServerAudit::running($this->server);
+
         $service = PreProvisioningAudit::FIXES[$this->fix];
         $connection = $connections->for($this->server);
         $step = 'stop';

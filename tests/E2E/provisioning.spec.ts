@@ -18,6 +18,36 @@ test.describe('checking a server before provisioning', () => {
         )
     })
 
+    test('a check no worker has picked up says why and offers to check again', async ({ page }) => {
+        const reason = "Coresmith's background jobs aren't running."
+
+        await page.route(/\/servers\/checking-server(\?.*)?$/, async (route) => {
+            if (!route.request().headers()['x-inertia']) {
+                return route.continue()
+            }
+
+            const response = await route.fetch()
+            const body = await response.json()
+            const headers = { ...response.headers() }
+
+            delete headers['content-length']
+            body.props.server.provisioning.audit = {
+                ...body.props.server.provisioning.audit,
+                state: 'waiting',
+                error: reason
+            }
+
+            await route.fulfill({ status: response.status(), headers, json: body })
+        })
+        await gotoServer(page, 'checking-server')
+
+        const report = page.getByTestId('audit-report')
+
+        await expect(report.getByRole('heading', { name: "The check hasn't started" })).toBeVisible({ timeout: 15_000 })
+        await expect(report.getByTestId('audit-waiting')).toHaveText(reason)
+        await expect(report.getByRole('button', { name: 'Check again' })).toBeVisible()
+    })
+
     test('blockers come first and provisioning waits for them', async ({ page }) => {
         await gotoServer(page, 'audit-server')
 

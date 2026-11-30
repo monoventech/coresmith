@@ -14,6 +14,7 @@ export function addressLabel(name: string): string {
     return name
         .normalize('NFKD')
         .replace(/[̀-ͯ]/g, '')
+        .replace(/\./g, ' ')
         .replace(/_/g, '-')
         .replace(/@/g, '-at-')
         .toLowerCase()
