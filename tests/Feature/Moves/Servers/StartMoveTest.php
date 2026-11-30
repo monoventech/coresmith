@@ -13,6 +13,7 @@ use App\Jobs\MoveApplication;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -117,16 +118,34 @@ test("the app keeps its slug on the new server unless another app there has it, 
         ->and($application->handle)->toBe($handle);
 });
 
-test('an app that keeps data on its server is refused with what it keeps, and nothing changes', function () {
+test("variables that point at a database Coresmith doesn't manage are refused, and nothing changes", function () {
     Queue::fake();
     [$from, $to, $application, $owner] = startMoveSetup(['env_variables' => "DB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=atlas"]);
-    startMoveTransport("sqlite database/database.sqlite\nfiles 1 4096\n");
+    startMoveTransport();
 
     startMovePost($owner, $from, $application, $to)
-        ->assertSessionHasErrors(['server' => "atlas keeps a database or Redis its variables point at and SQLite files on forge-01. Coresmith can't copy an app's data to another server yet."]);
+        ->assertSessionHasErrors(['server' => "atlas's variables point at PostgreSQL on forge-01 that Coresmith doesn't manage, so Coresmith can't copy it. Connect a database Coresmith made, or point the variables somewhere else."]);
 
     expect($application->fresh()->server_id)->toBe($from->id)
         ->and(ApplicationMove::query()->exists())->toBeFalse();
+});
+
+test('an app that keeps data starts by copying it, one step for its files and one per database', function () {
+    Queue::fake();
+    [$from, $to, $application, $owner] = startMoveSetup(['env_variables' => "DB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=atlas_production"]);
+    $database = ManagedDatabase::factory()->postgres()->for($application->team)->for($from)->create(['name' => 'atlas_production']);
+    $application->databases()->attach($database);
+    startMoveTransport("sqlite database/database.sqlite\nfiles 3 4096\n");
+
+    startMovePost($owner, $from, $application, $to)
+        ->assertSessionHas('success', 'Moving atlas to forge-02. Visitors see the maintenance page on forge-01 while Coresmith copies its data.');
+
+    $move = ApplicationMove::query()->sole();
+
+    expect($move->state)->toBe(ApplicationMove::COPYING)
+        ->and($move->notes['steps'])->toBe(['shared', 'database:' . $database->id]);
+
+    Queue::assertPushed(MoveApplication::class);
 });
 
 test("a server that can't take the app is refused with its reason, and a member can't move apps at all", function () {

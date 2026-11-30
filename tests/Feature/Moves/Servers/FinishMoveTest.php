@@ -16,6 +16,7 @@ use App\Jobs\SweepApplicationMoves;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -44,7 +45,7 @@ function finishMove(string $state = ApplicationMove::CUT_OVER, array $applicatio
 function finishMoveClear(ApplicationMove $move, FakeSSHTransport $transport, string $side = MoveSnapshot::FROM): void
 {
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
-    (new ClearMovedApplication($move, $side))->handle(app(SSHConnectionManager::class), app(ApplicationDetacher::class));
+    app()->call([new ClearMovedApplication($move, $side), 'handle']);
 }
 
 test('finishing clears the old copy by its old name and leaves the app on the new server alone', function () {
@@ -168,4 +169,21 @@ test('at the cut-over the old copy stops its cron jobs and workers, and its web 
         ->and($commands)->not->toContain($units->unitName($old, 'web'))
         ->and($commands)->not->toContain('atlas-new')
         ->and($move->application->fresh()->power_state)->toBe(PowerState::Active);
+});
+
+test('clearing the new server after a failed move drops the databases the move made there', function () {
+    $move = finishMove(ApplicationMove::FAILED);
+    $copy = ManagedDatabase::factory()->postgres()->for($move->application->team)->create(['server_id' => $move->to_server_id, 'name' => 'atlas_production', 'db_user' => 'atlas_production']);
+    $kept = ManagedDatabase::factory()->postgres()->for($move->application->team)->create(['server_id' => $move->to_server_id, 'name' => 'ledger_production', 'db_user' => 'ledger_production']);
+    $kept->applications()->attach(Application::factory()->for($move->application->team)->for($move->toServer)->create());
+    $move->forceFill(['notes' => [
+        MoveSnapshot::TO => [...MoveSnapshot::take($move->application), 'server_id' => $move->to_server_id],
+        'created' => [['copy' => $copy->id, 'source' => 'gone'], ['copy' => $kept->id, 'source' => 'gone']],
+    ]])->save();
+
+    finishMoveClear($move->fresh(), new FakeSSHTransport, MoveSnapshot::TO);
+
+    expect(ManagedDatabase::query()->find($copy->id))->toBeNull()
+        ->and(ManagedDatabase::query()->find($kept->id))->not->toBeNull()
+        ->and($move->fresh()->notes)->not->toHaveKey('created');
 });

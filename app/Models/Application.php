@@ -204,7 +204,7 @@ class Application extends Model
      */
     public function scopeCarriedBy(Builder $query, Server $server): void
     {
-        $deploying = ApplicationMove::query()->where('state', ApplicationMove::DEPLOYING);
+        $deploying = ApplicationMove::query()->whereIn('state', ApplicationMove::BEFORE_CUT_OVER);
 
         $query->where(fn(Builder $query) => $query
             ->where(fn(Builder $query) => $query->where('server_id', $server->getKey())->whereNotIn('id', (clone $deploying)->select('application_id')))

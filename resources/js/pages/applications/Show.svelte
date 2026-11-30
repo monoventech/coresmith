@@ -985,8 +985,10 @@
             title="Current release"
             description={application.release
                 ? (application.release.message ?? undefined)
-                : move?.state === 'deploying' && move.release
-                  ? `releases/${move.release} stays live on ${move.from} until the new copy is live here.`
+                : (move?.state === 'deploying' || move?.state === 'copying') && move.release
+                  ? move.paused
+                      ? `releases/${move.release} waits behind the maintenance page on ${move.from} until the new copy is live here.`
+                      : `releases/${move.release} stays live on ${move.from} until the new copy is live here.`
                   : 'Nothing is live yet. Deploy to create the first release.'}
             actions={releaseActions}
             testid="release-card"
@@ -1462,7 +1464,7 @@
                 {#if can.update && !application.stopped}
                     <Button variant="outline" size="sm" onclick={power}>Stop the app</Button>
                 {/if}
-                {#if move_href && !(move && (move.state === 'deploying' || move.state === 'cut_over'))}
+                {#if move_href && !(move && ['copying', 'deploying', 'cut_over'].includes(move.state))}
                     <Button variant="outline" size="sm" onclick={() => (moving = true)}>Move to another server</Button>
                 {/if}
                 {#if can.delete}

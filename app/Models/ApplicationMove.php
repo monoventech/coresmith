@@ -21,6 +21,8 @@ class ApplicationMove extends Model
     /** @use HasFactory<ApplicationMoveFactory> */
     use HasFactory, HasUlids, IgnoresJsonKeyOrder;
 
+    public const COPYING = 'copying';
+
     public const DEPLOYING = 'deploying';
 
     public const CUT_OVER = 'cut_over';
@@ -31,7 +33,9 @@ class ApplicationMove extends Model
 
     public const FAILED = 'failed';
 
-    public const ACTIVE = [self::DEPLOYING, self::CUT_OVER];
+    public const BEFORE_CUT_OVER = [self::COPYING, self::DEPLOYING];
+
+    public const ACTIVE = [self::COPYING, self::DEPLOYING, self::CUT_OVER];
 
     protected $fillable = ['application_id', 'team_id', 'from_server_id', 'to_server_id', 'user_id', 'deployment_id', 'state', 'snapshot', 'notes', 'failure', 'cut_over_at', 'finished_at'];
 
@@ -75,7 +79,12 @@ class ApplicationMove extends Model
 
     public function deploying(): bool
     {
-        return $this->state === self::DEPLOYING;
+        return in_array($this->state, self::BEFORE_CUT_OVER, true);
+    }
+
+    public function copying(): bool
+    {
+        return $this->state === self::COPYING;
     }
 
     public function was(string $key): mixed

@@ -13,6 +13,7 @@ use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Jobs\CheckDefaultDomain;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
 use App\Models\ServerTunnel;
@@ -45,7 +46,7 @@ final readonly class MoveTargets
             ->orderBy('name')
             ->get()
             ->map(function (Server $server) use ($application): array {
-                $reason = $this->reason($server);
+                $reason = $this->reason($server) ?? $this->clash($application, $server);
 
                 return ['id' => (string) $server->getKey(), 'name' => (string) $server->name, 'usable' => $reason === null, 'reason' => $reason, 'note' => $this->note($application, $server)];
             })
@@ -95,6 +96,17 @@ final readonly class MoveTargets
             'host' => $host,
             'coresmith' => ($records && strcasecmp($host, (string) $application->default_domain) === 0) || $tunnel?->carries($host) === true || $door?->carries($host) === true,
         ], $application->allDomains());
+    }
+
+    private function clash(Application $application, Server $server): ?string
+    {
+        $names = $application->databases()->where('server_id', $application->server_id)->get()
+            ->reject(fn(ManagedDatabase $database): bool => $database->onSharedRedis())
+            ->pluck('name')
+            ->all();
+        $taken = $names === [] ? null : ManagedDatabase::query()->where('server_id', $server->getKey())->whereIn('name', $names)->value('name');
+
+        return $taken === null ? null : "{$server->name} already has a database called {$taken}.";
     }
 
     private function reason(Server $server): ?string

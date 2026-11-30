@@ -13,7 +13,8 @@ export type MoveCheck = {
     bytes: number
     sqlite: string[]
     services: string[]
-    databases: string[]
+    databases: { id: string; name: string; type: string; shared: boolean }[]
+    unmanaged: string[]
     holds_data: boolean
 }
 
@@ -25,14 +26,17 @@ export type MovePreview = {
     domains: { host: string; coresmith: boolean }[]
     check: MoveCheck
     data: string | null
+    copies: string[]
 }
 
 export type AppMove = {
-    state: 'deploying' | 'cut_over' | 'finished' | 'cancelled' | 'failed'
+    state: 'copying' | 'deploying' | 'cut_over' | 'finished' | 'cancelled' | 'failed'
     from: string | null
     to: string | null
     failure: string | null
     release: string | null
+    cancelling: boolean
+    paused: boolean
     deploy_href: string | null
     cancel_href: string | null
     finish_href: string | null

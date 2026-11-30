@@ -23,6 +23,8 @@ final class SweepApplicationMoves implements ShouldQueue
 
     public const RETRY_MINUTES = 60;
 
+    public const COPY_IDLE_MINUTES = 30;
+
     public int $tries = 1;
 
     public int $timeout = 120;
@@ -40,6 +42,11 @@ final class SweepApplicationMoves implements ShouldQueue
                 $deployment?->status === DeploymentStatus::Failed => $moves->revert($move, ApplicationMove::FAILED, $deployment->failure_reason ?? "The deploy on {$move->toServer?->name} failed."),
                 default => null,
             };
+        });
+
+        ApplicationMove::query()->where('state', ApplicationMove::COPYING)->where('updated_at', '<=', now()->subMinutes(self::COPY_IDLE_MINUTES))->each(function (ApplicationMove $move): void {
+            $move->touch();
+            CopyMovedData::dispatch($move);
         });
 
         ApplicationMove::query()->where('state', ApplicationMove::CUT_OVER)->each(function (ApplicationMove $move) use ($moves): void {

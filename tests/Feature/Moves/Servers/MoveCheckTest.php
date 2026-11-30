@@ -57,7 +57,7 @@ test('the check counts kept files and names SQLite files, leaving out caches, se
 test('an app whose data lives elsewhere holds nothing to copy', function () {
     $result = moveCheckRead(moveCheckApp(), (new FakeSSHTransport)->respondTo('find .', "files 0 0\n"));
 
-    expect($result)->toMatchArray(['read' => true, 'files' => 0, 'services' => [], 'databases' => [], 'holds_data' => false]);
+    expect($result)->toMatchArray(['read' => true, 'files' => 0, 'services' => [], 'databases' => [], 'unmanaged' => [], 'holds_data' => false]);
 });
 
 test('variables that point a database or Redis at the server, and databases on it, count as data', function () {
@@ -68,7 +68,12 @@ test('variables that point a database or Redis at the server, and databases on i
 
     $result = moveCheckRead($application, (new FakeSSHTransport)->respondTo('find .', "files 0 0\n"));
 
-    expect($result)->toMatchArray(['services' => ['postgresql', 'redis'], 'databases' => ['atlas_production'], 'holds_data' => true]);
+    expect($result)->toMatchArray([
+        'services' => ['postgresql', 'redis'],
+        'databases' => [['id' => $database->id, 'name' => 'atlas_production', 'type' => 'postgresql', 'shared' => false]],
+        'unmanaged' => ['redis'],
+        'holds_data' => true,
+    ]);
 });
 
 test("a server that doesn't answer is named, and nothing is assumed about what the app keeps", function () {

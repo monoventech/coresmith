@@ -65,9 +65,23 @@
         role="status"
         aria-atomic="true"
     >
-        {#if move.state === 'deploying'}
+        {#if move.state === 'copying'}
+            <span class="font-semibold">Copying {name}'s data to {@render server(move.to)}.</span>
+            {#if move.release}
+                Visitors see the maintenance page on {@render server(move.from)} until the new copy is live.
+            {:else}
+                {name} moves there once its data is copied.
+            {/if}
+            {#if move.cancelling}
+                Cancelling once the current step ends.
+            {/if}
+        {:else if move.state === 'deploying'}
             <span class="font-semibold">Moving to {@render server(move.to)}.</span>
-            {name} keeps answering on {@render server(move.from)} until the new copy is live.
+            {#if move.paused}
+                Visitors see the maintenance page on {@render server(move.from)} until the new copy is live.
+            {:else}
+                {name} keeps answering on {@render server(move.from)} until the new copy is live.
+            {/if}
         {:else if move.state === 'cut_over'}
             <span class="font-semibold">{name} answers on {@render server(move.to)} now.</span>
             {@render server(move.from)} keeps its copy until every domain points at {@render server(move.to)}, or for 24
@@ -95,7 +109,7 @@
                     >{move.state === 'failed' ? 'Read the log' : 'View the deploy'}</Link
                 >
             {/if}
-            {#if move.cancel_href}
+            {#if move.cancel_href && !move.cancelling}
                 <button type="button" class={action} disabled={working} onclick={cancel}>Cancel the move</button>
             {/if}
             {#if move.finish_href}

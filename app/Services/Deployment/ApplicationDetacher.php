@@ -44,4 +44,13 @@ final readonly class ApplicationDetacher
         $this->crontab->remove($connection, $application);
         $this->processes->removeUnits($connection, $application, $this->processes->workerNames($application));
     }
+
+    public function pause(SSHConnection $connection, Application $application): void
+    {
+        $this->crontab->remove($connection, $application);
+
+        foreach ($this->processes->unitNames($application) as $unit) {
+            $connection->execute('systemctl stop ' . escapeshellarg($unit) . ' || true', sudo: true);
+        }
+    }
 }

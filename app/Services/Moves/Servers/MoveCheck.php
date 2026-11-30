@@ -27,7 +27,12 @@ final readonly class MoveCheck
     public function read(Application $application): MoveCheckResult
     {
         $services = array_values(array_unique(array_map(fn(array $expected): string => $expected['type']->value, $this->expected->onServer($application))));
-        $databases = $application->databases()->where('server_id', $application->server_id)->orderBy('name')->get()->map(fn(ManagedDatabase $database): string => (string) $database->name)->values()->all();
+        $databases = $application->databases()->where('server_id', $application->server_id)->orderBy('name')->get()->map(fn(ManagedDatabase $database): array => [
+            'id' => (string) $database->getKey(),
+            'name' => (string) $database->name,
+            'type' => (string) $database->type?->value,
+            'shared' => $database->onSharedRedis(),
+        ])->values()->all();
         $server = $application->server;
 
         if ($application->current_release === null || $server === null) {
@@ -56,7 +61,7 @@ final readonly class MoveCheck
 
     /**
      * @param  list<string>  $services
-     * @param  list<string>  $databases
+     * @param  list<array{id: string, name: string, type: string, shared: bool}>  $databases
      */
     public static function parse(string $output, array $services = [], array $databases = []): MoveCheckResult
     {

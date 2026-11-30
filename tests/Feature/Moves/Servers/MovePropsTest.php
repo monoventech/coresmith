@@ -77,7 +77,7 @@ test('a failed move shows for a day and then goes, and a cancelled one never sho
     'cancelled' => [ApplicationMove::CANCELLED, 1, false],
 ]);
 
-test('the check lists the servers, who moves each domain, the live commit and any data that keeps the app in place', function () {
+test('the check lists the servers, who moves each domain, the live commit and a database Coresmith can\'t copy', function () {
     $team = Team::factory()->create();
     $from = Server::factory()->active()->for($team)->create(['name' => 'forge-01']);
     Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
@@ -92,7 +92,8 @@ test('the check lists the servers, who moves each domain, the live commit and an
             'commit' => null,
             'servers' => [['name' => 'forge-02', 'usable' => true]],
             'domains' => [['host' => 'atlas.example.com', 'coresmith' => false]],
-            'check' => ['read' => true, 'services' => ['postgresql'], 'holds_data' => true],
-            'data' => "atlas keeps a database or Redis its variables point at on forge-01. Coresmith can't copy an app's data to another server yet.",
+            'check' => ['read' => true, 'services' => ['postgresql'], 'unmanaged' => ['postgresql'], 'holds_data' => false],
+            'data' => "atlas's variables point at PostgreSQL on forge-01 that Coresmith doesn't manage, so Coresmith can't copy it. Connect a database Coresmith made, or point the variables somewhere else.",
+            'copies' => [],
         ]);
 });

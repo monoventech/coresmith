@@ -14,6 +14,7 @@ use App\Models\ApplicationMove;
 use App\Models\Server;
 use App\Services\Moves\Servers\AppMoves;
 use App\Services\Moves\Servers\MoveCheck;
+use App\Services\Moves\Servers\MoveData;
 use App\Services\Moves\Servers\MoveTargets;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\JsonResponse;
@@ -38,7 +39,8 @@ final class ApplicationMoveController extends Controller
             'servers' => $targets->for($request->user(), $application),
             'domains' => $targets->domains($application),
             'check' => $result->toArray(),
-            'data' => $result->holdsData() && $server !== null ? AppMoves::dataRefusal($application, $server, $result) : null,
+            'data' => $server === null ? null : MoveData::refusal($application, $server, $result),
+            'copies' => $server === null || !$result->holdsData() ? [] : MoveData::summary($application, $server, $result),
         ]);
     }
 
@@ -62,9 +64,13 @@ final class ApplicationMoveController extends Controller
             throw ValidationException::withMessages(['server' => "Coresmith is already starting a move for {$application->name}. Try again in a minute."]);
         }
 
-        return to_route('servers.applications.show', [$to, $application->refresh()])->with('success', $move->state === ApplicationMove::FINISHED
-            ? "Moved. {$application->name} is on {$to->name} now."
-            : "Moving {$application->name} to {$to->name}. It keeps answering on {$server->name} until the new copy is live.");
+        return to_route('servers.applications.show', [$to, $application->refresh()])->with('success', match ($move->state) {
+            ApplicationMove::FINISHED => "Moved. {$application->name} is on {$to->name} now.",
+            ApplicationMove::COPYING => $move->was('current_release') === null
+                ? "Moving {$application->name} to {$to->name}. Coresmith copies its data first."
+                : "Moving {$application->name} to {$to->name}. Visitors see the maintenance page on {$server->name} while Coresmith copies its data.",
+            default => "Moving {$application->name} to {$to->name}. It keeps answering on {$server->name} until the new copy is live.",
+        });
     }
 
     public function destroy(Request $request, Server $server, Application $application, AppMoves $moves): RedirectResponse

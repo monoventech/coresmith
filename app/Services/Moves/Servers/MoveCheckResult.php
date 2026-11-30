@@ -13,7 +13,7 @@ final readonly class MoveCheckResult
     /**
      * @param  list<string>  $sqlite
      * @param  list<string>  $services
-     * @param  list<string>  $databases
+     * @param  list<array{id: string, name: string, type: string, shared: bool}>  $databases
      */
     public function __construct(
         public bool $read,
@@ -27,11 +27,21 @@ final readonly class MoveCheckResult
 
     public function holdsData(): bool
     {
-        return $this->files > 0 || $this->services !== [] || $this->databases !== [];
+        return $this->files > 0 || $this->databases !== [];
     }
 
     /**
-     * @return array{read: bool, error: string|null, files: int, bytes: int, sqlite: list<string>, services: list<string>, databases: list<string>, holds_data: bool}
+     * @return list<string>
+     */
+    public function unmanaged(): array
+    {
+        $managed = array_unique(array_column($this->databases, 'type'));
+
+        return array_values(array_diff($this->services, $managed));
+    }
+
+    /**
+     * @return array{read: bool, error: string|null, files: int, bytes: int, sqlite: list<string>, services: list<string>, databases: list<array{id: string, name: string, type: string, shared: bool}>, unmanaged: list<string>, holds_data: bool}
      */
     public function toArray(): array
     {
@@ -43,6 +53,7 @@ final readonly class MoveCheckResult
             'sqlite' => $this->sqlite,
             'services' => $this->services,
             'databases' => $this->databases,
+            'unmanaged' => $this->unmanaged(),
             'holds_data' => $this->holdsData(),
         ];
     }

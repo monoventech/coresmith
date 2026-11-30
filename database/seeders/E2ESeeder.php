@@ -937,6 +937,9 @@ final class E2ESeeder extends Seeder
         foreach (array_values(self::PROJECTS) as $index => $code) {
             $app($dock, "skiff-{$code}", 8600 + $index * 10, ['status' => ApplicationStatus::Pending]);
 
+            $raft = $app($dock, "raft-{$code}", 8800 + $index * 10, ['status' => ApplicationStatus::Pending, 'env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=raft_{$code}"]);
+            $raft->databases()->attach(ManagedDatabase::factory()->postgres()->for($harbor)->for($dock)->create(['name' => "raft_{$code}", 'db_user' => "raft_{$code}"]));
+
             $voyage = $app($dock, "voyage-{$code}", 8200 + $index * 10, ['domain' => "voyage-{$code}.example.invalid", 'current_release' => '20261130-090000', 'status' => ApplicationStatus::Active]);
             $deployed($voyage, $dock, '20261130-090000');
             $pending = Deployment::factory()->for($voyage)->create(['server_id' => $pier->getKey(), 'status' => DeploymentStatus::Pending, 'trigger' => 'move', 'pinned_commit' => $commit]);

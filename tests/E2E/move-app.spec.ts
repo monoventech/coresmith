@@ -61,18 +61,39 @@ test.describe('moving an app to another server', () => {
         await expect(main(page).getByRole('link', { name: 'harbor-02', exact: true }).first()).toBeVisible()
     })
 
-    test('an app that keeps data on its server is told what stays there, with nothing to press', async ({ page }) => {
+    test("an app whose variables point at a database Coresmith doesn't manage is told why it can't move", async ({
+        page
+    }) => {
         await openHarborApp(page, 'harbor-01', 'barge')
         await main(page).getByRole('button', { name: 'Move to another server' }).click()
 
         await expect(dialog(page).getByTestId('move-data')).toContainText(
-            "barge keeps a database or Redis its variables point at on harbor-01. Coresmith can't copy an app's data to another server yet."
+            "barge's variables point at PostgreSQL on harbor-01 that Coresmith doesn't manage, so Coresmith can't copy it."
         )
         await expect(dialog(page)).toContainText('Coresmith checked what barge keeps on harbor-01.')
         await expect(dialog(page).getByTestId('move-target')).toHaveCount(0)
         await expect(dialog(page).getByRole('button', { name: /^Move/ })).toHaveCount(0)
         await dialog(page).getByRole('button', { name: 'Close' }).click()
         await expect(dialog(page)).toHaveCount(0)
+    })
+
+    test('an app with a database Coresmith made lists what gets copied, and copying starts when it moves', async ({
+        page
+    }, testInfo) => {
+        const name = own(testInfo, 'raft')
+
+        await openHarborApp(page, 'harbor-01', name)
+        await main(page).getByRole('button', { name: 'Move to another server' }).click()
+
+        await expect(dialog(page).getByTestId('move-copies')).toContainText(
+            `The PostgreSQL database ${own(testInfo, 'raft', '_')}`
+        )
+        await dialog(page).getByRole('button', { name: 'Move to harbor-02' }).click()
+
+        await expect(toast(page)).toContainText(`Moving ${name} to harbor-02. Coresmith copies its data first.`)
+        await expect(page.getByTestId('move-banner')).toContainText(
+            `Copying ${name}'s data to harbor-02. ${name} moves there once its data is copied.`
+        )
     })
 
     test('a failed move says why the app stayed and links the log', async ({ page }) => {

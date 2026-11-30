@@ -9,21 +9,26 @@ declare(strict_types=1);
 namespace App\Services\Moves\Servers;
 
 use App\Enums\CancelOutcome;
+use App\Enums\PowerState;
 use App\Events\FleetChanged;
 use App\Exceptions\MoveRefused;
 use App\Jobs\CheckDomainReach;
 use App\Jobs\ClearMovedApplication;
+use App\Jobs\CopyMovedData;
 use App\Jobs\MoveApplication;
 use App\Jobs\QuietMovedApplication;
+use App\Jobs\StartApplication;
 use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
 use App\Models\ServerTunnel;
 use App\Models\User;
+use App\Services\Database\DatabaseConnections;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
@@ -70,15 +75,23 @@ final readonly class AppMoves
             }
 
             $check = $this->check->read($application);
+            $unmanaged = MoveData::refusal($application, $from, $check);
 
-            if ($check->holdsData()) {
-                throw new MoveRefused(self::dataRefusal($application, $from, $check));
+            if ($unmanaged !== null) {
+                throw new MoveRefused($unmanaged);
             }
 
             $deployed = $application->current_release !== null;
+            $steps = MoveData::steps($check);
+            $state = match (true) {
+                $steps !== [] => ApplicationMove::COPYING,
+                !$deployed => ApplicationMove::FINISHED,
+                default => ApplicationMove::DEPLOYING,
+            };
             $snapshot = MoveSnapshot::take($application);
+            $notes = array_filter(['check' => $check->read ? null : $check->error, 'steps' => $state === ApplicationMove::COPYING ? $steps : null], fn(mixed $note): bool => $note !== null);
 
-            $move = DB::transaction(function () use ($application, $from, $to, $user, $deployed, $snapshot, $check): ApplicationMove {
+            $move = DB::transaction(function () use ($application, $from, $to, $user, $state, $snapshot, $notes): ApplicationMove {
                 $this->switch($application, $to);
 
                 return ApplicationMove::create([
@@ -87,13 +100,15 @@ final readonly class AppMoves
                     'from_server_id' => $from->getKey(),
                     'to_server_id' => $to->getKey(),
                     'user_id' => $user->getKey(),
-                    'state' => $deployed ? ApplicationMove::DEPLOYING : ApplicationMove::FINISHED,
+                    'state' => $state,
                     'snapshot' => $snapshot,
-                    'notes' => $check->read ? null : ['check' => $check->error],
-                    'cut_over_at' => $deployed ? null : now(),
-                    'finished_at' => $deployed ? null : now(),
+                    'notes' => $notes === [] ? null : $notes,
+                    'cut_over_at' => $state === ApplicationMove::FINISHED ? now() : null,
+                    'finished_at' => $state === ApplicationMove::FINISHED ? now() : null,
                 ]);
             });
+
+            $deployed = $state !== ApplicationMove::FINISHED;
 
             activity()->performedOn($application)->causedBy($user)->withProperties(['from' => $from->name, 'to' => $to->name])->log($deployed ? 'application_moving' : 'application_moved');
 
@@ -159,6 +174,11 @@ final readonly class AppMoves
         if ($application !== null && !$application->trashed() && $application->server_id === $move->to_server_id) {
             $notes[MoveSnapshot::TO] = MoveSnapshot::take($application);
             $application->forceFill(MoveSnapshot::switched((array) $move->snapshot))->save();
+            $this->relink($application, (array) ($notes['created'] ?? []));
+
+            if (($notes['paused'] ?? false) && $move->was('current_release') !== null && $application->power_state !== PowerState::Stopped) {
+                StartApplication::dispatch($application);
+            }
         }
 
         $move->forceFill(['state' => $state, 'failure' => $failure, 'finished_at' => now(), 'notes' => $notes])->save();
@@ -185,6 +205,25 @@ final readonly class AppMoves
             return 'This move has already ended.';
         }
 
+        if ($move->copying()) {
+            $lock = Cache::lock(CopyMovedData::lock($move), 10);
+
+            if (!$lock->get()) {
+                $move->forceFill(['notes' => [...(array) $move->notes, 'cancel' => true]])->save();
+
+                return null;
+            }
+
+            try {
+                app(MoveData::class)->clean($move);
+                $this->revert($move, ApplicationMove::CANCELLED);
+            } finally {
+                $lock->release();
+            }
+
+            return null;
+        }
+
         $deployment = $move->deployment;
 
         if ($deployment !== null) {
@@ -206,6 +245,27 @@ final readonly class AppMoves
         $this->revert($move, ApplicationMove::CANCELLED);
 
         return null;
+    }
+
+    public function copied(ApplicationMove $move): void
+    {
+        $application = $move->application;
+
+        if ($move->was('current_release') !== null) {
+            $move->forceFill(['state' => ApplicationMove::DEPLOYING])->save();
+            MoveApplication::dispatch($move);
+        } else {
+            $move->forceFill(['state' => ApplicationMove::FINISHED, 'cut_over_at' => now(), 'finished_at' => now()])->save();
+            self::resync($move->fromServer, $move->toServer);
+
+            if ($application !== null) {
+                activity()->performedOn($application)->withProperties(['from' => $move->fromServer?->name, 'to' => $move->toServer?->name])->log('application_moved');
+            }
+        }
+
+        if ($application !== null) {
+            self::ping($application);
+        }
     }
 
     public function finish(ApplicationMove $move): void
@@ -254,6 +314,27 @@ final readonly class AppMoves
         }
     }
 
+    /**
+     * @param  list<mixed>  $created
+     */
+    private function relink(Application $application, array $created): void
+    {
+        $links = app(DatabaseConnections::class);
+
+        foreach ($created as $pair) {
+            $copy = is_array($pair) ? ManagedDatabase::query()->find($pair['copy'] ?? null) : null;
+            $source = is_array($pair) ? ManagedDatabase::query()->find($pair['source'] ?? null) : null;
+
+            if ($copy !== null) {
+                $links->disconnect($application, $copy);
+            }
+
+            if ($source !== null) {
+                $links->connect($application, $source);
+            }
+        }
+    }
+
     public static function ping(Application $application): void
     {
         rescue(fn() => FleetChanged::forApplication($application), report: false);
@@ -282,24 +363,5 @@ final readonly class AppMoves
             'ssr_port' => $application->ssr_port === null ? null : $this->ports->allocateSsrPort($to),
             'failed_checks' => 0,
         ])->save();
-    }
-
-    public static function dataRefusal(Application $application, Server $from, MoveCheckResult $check): string
-    {
-        $kept = array_values(array_filter([
-            $check->databases === [] ? null : 'the ' . self::list($check->databases) . (count($check->databases) === 1 ? ' database' : ' databases'),
-            $check->services === [] || $check->databases !== [] ? null : 'a database or Redis its variables point at',
-            $check->files === 0 ? null : ($check->sqlite === [] ? "{$check->files} kept " . ($check->files === 1 ? 'file' : 'files') : 'SQLite files'),
-        ]));
-
-        return "{$application->name} keeps " . self::list($kept) . " on {$from->name}. Coresmith can't copy an app's data to another server yet.";
-    }
-
-    /**
-     * @param  list<string>  $items
-     */
-    private static function list(array $items): string
-    {
-        return count($items) <= 1 ? (string) ($items[0] ?? '') : implode(', ', array_slice($items, 0, -1)) . ' and ' . $items[array_key_last($items)];
     }
 }

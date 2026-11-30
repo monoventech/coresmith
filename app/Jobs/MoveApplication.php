@@ -39,7 +39,13 @@ final class MoveApplication implements ShouldQueue
         $from = $move?->fromServer;
         $to = $move?->toServer;
 
-        if ($move === null || !$move->deploying() || $move->deployment_id !== null || $application === null || $to === null) {
+        if ($move?->copying() === true) {
+            CopyMovedData::dispatch($move);
+
+            return;
+        }
+
+        if ($move === null || $move->state !== ApplicationMove::DEPLOYING || $move->deployment_id !== null || $application === null || $to === null) {
             return;
         }
 

@@ -21,7 +21,7 @@ final class AppMovePresenter
     public const LEFT_DAYS = 7;
 
     /**
-     * @return array{state: string, from: string|null, to: string|null, failure: string|null, release: string|null, deploy_href: string|null, cancel_href: string|null, finish_href: string|null, waiting: list<string>, notes: list<string>}|null
+     * @return array{state: string, from: string|null, to: string|null, failure: string|null, release: string|null, cancelling: bool, paused: bool, deploy_href: string|null, cancel_href: string|null, finish_href: string|null, waiting: list<string>, notes: list<string>}|null
      */
     public function present(User $user, Server $server, Application $application): ?array
     {
@@ -45,6 +45,8 @@ final class AppMovePresenter
             'deploy_href' => $move->deployment === null ? null : route('servers.applications.deployments.show', [$server, $application, $move->deployment]),
             'cancel_href' => $mayMove && $move->deploying() ? route('servers.applications.move.destroy', [$server, $application]) : null,
             'finish_href' => $mayMove && $move->state === ApplicationMove::CUT_OVER ? route('servers.applications.move.finish', [$server, $application]) : null,
+            'cancelling' => (bool) ($notes['cancel'] ?? false),
+            'paused' => $move->copying() || (bool) ($notes['paused'] ?? false),
             'waiting' => $move->state === ApplicationMove::CUT_OVER ? array_values(array_filter($application->allDomains(), fn(string $domain): bool => (((array) ($reach[$domain] ?? []))['ready'] ?? false) !== true)) : [],
             'notes' => array_values(array_filter([
                 $notes['check'] ?? null,
@@ -59,7 +61,7 @@ final class AppMovePresenter
     private static function shown(ApplicationMove $move): bool
     {
         return match ($move->state) {
-            ApplicationMove::DEPLOYING, ApplicationMove::CUT_OVER => true,
+            ApplicationMove::COPYING, ApplicationMove::DEPLOYING, ApplicationMove::CUT_OVER => true,
             ApplicationMove::FAILED => $move->finished_at?->gt(now()->subHours(self::FAILED_HOURS)) === true,
             ApplicationMove::FINISHED => isset(((array) $move->notes)['left']) && $move->finished_at?->gt(now()->subDays(self::LEFT_DAYS)) === true,
             default => false,

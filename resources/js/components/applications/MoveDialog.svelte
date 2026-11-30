@@ -96,6 +96,13 @@
                         Coresmith checks what {name} keeps on {from} first.
                     {:else if blocked}
                         Coresmith checked what {name} keeps on {from}.
+                    {:else if preview.copies.length > 0 && !preview.deployed}
+                        Coresmith copies {name}'s data to the server you pick. {name} hasn't been deployed yet, so nothing
+                        goes offline.
+                    {:else if preview.copies.length > 0}
+                        Coresmith copies {name}'s data and deploys {preview.commit
+                            ? `commit ${preview.commit}`
+                            : 'the live release'} on the server you pick. Visitors see the maintenance page on {from} meanwhile.
                     {:else if !preview.deployed}
                         {name} hasn't been deployed yet, so it moves at once.
                     {:else}
@@ -192,6 +199,17 @@
                         {/if}
                         <FieldError message={error} />
                     </div>
+
+                    {#if preview.copies.length > 0}
+                        <div>
+                            <p class="m-0 mb-1.5 text-[13px] font-medium">What Coresmith copies</p>
+                            <ul class="m-0 flex list-disc flex-col gap-1 pl-5 text-[12.5px]" data-testid="move-copies">
+                                {#each preview.copies as line (line)}
+                                    <li>{line}</li>
+                                {/each}
+                            </ul>
+                        </div>
+                    {/if}
 
                     {#if !preview.check.read && preview.check.error}
                         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="move-unchecked">

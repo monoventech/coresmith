@@ -13,6 +13,7 @@ use App\Jobs\CheckDefaultDomain;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -117,4 +118,18 @@ test('owners and admins may move any app, a developer only the apps they added, 
         ->and($developer->can('move', $application))->toBeFalse()
         ->and($developer->can('move', $theirs))->toBeTrue()
         ->and(moveTargetsMember($team, TeamRole::Member)->can('move', $application))->toBeFalse();
+});
+
+test('a server that already has a database by the same name as one the app moves with says so', function () {
+    [$team, $home, $application] = moveTargetsTeam();
+    $database = ManagedDatabase::factory()->postgres()->for($team)->for($home)->create(['name' => 'atlas_production']);
+    $application->databases()->attach($database);
+    $busy = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
+    ManagedDatabase::factory()->postgres()->for($team)->for($busy)->create(['name' => 'atlas_production']);
+    Server::factory()->active()->for($team)->create(['name' => 'forge-03']);
+
+    $targets = app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application);
+
+    expect($targets[0])->toMatchArray(['name' => 'forge-02', 'usable' => false, 'reason' => 'forge-02 already has a database called atlas_production.'])
+        ->and($targets[1])->toMatchArray(['name' => 'forge-03', 'usable' => true]);
 });
