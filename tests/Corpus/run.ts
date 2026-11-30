@@ -369,7 +369,7 @@ for (const [index, entry] of entries.entries()) {
         let redeployed: Deploy | null = null
 
         if (verdict === 'ready' && !values.detectOnly) {
-            await page.getByLabel('Domain', { exact: true }).fill(`${name}.internal`)
+            await page.locator('#domain').fill(`${name}.internal`)
             await page.getByRole('button', { name: 'Add the app' }).click()
             await page.getByRole('heading', { level: 1, name, exact: true }).waitFor({ timeout: 60_000 })
 
