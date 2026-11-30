@@ -26,8 +26,61 @@ final class ManagedEnvironment
     public function values(Application $application, ?array $stack = null): array
     {
         $stack ??= (array) $application->stack;
+        $set = $this->environment->parse((string) $application->env_variables);
 
-        return array_diff_key([...self::urlValues($application), ...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack)], $this->environment->parse((string) $application->env_variables));
+        if (self::local($set['APP_URL'] ?? null)) {
+            unset($set['APP_URL']);
+        }
+
+        return array_diff_key([...self::urlValues($application), ...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack)], $set);
+    }
+
+    /**
+     * @return array{from: string, to: string}|null
+     */
+    public function replaceLocalUrl(Application $application): ?array
+    {
+        $to = self::urlValues($application)['APP_URL'] ?? null;
+        $raw = (string) $application->env_variables;
+        $from = $this->environment->parse($raw)['APP_URL'] ?? null;
+
+        if ($to === null || $from === null || !self::local($from)) {
+            return null;
+        }
+
+        $next = preg_replace_callback('/^([ \t]*(?:export[ \t]+)?APP_URL[ \t]*=[ \t]*)(["\']?)[^\r\n]*$/m', fn(array $match): string => $match[1] . $match[2] . $to . $match[2], $raw, 1, $count);
+
+        if (!is_string($next) || $count !== 1) {
+            return null;
+        }
+
+        $application->forceFill(['env_variables' => $next])->save();
+
+        return ['from' => $from, 'to' => $to];
+    }
+
+    private static function local(?string $url): bool
+    {
+        if ($url === null) {
+            return false;
+        }
+
+        $url = trim($url);
+
+        if ($url === '') {
+            return true;
+        }
+
+        $host = parse_url(str_contains($url, '://') ? $url : 'http://' . $url, PHP_URL_HOST);
+
+        if (!is_string($host)) {
+            return false;
+        }
+
+        $host = strtolower(trim($host, '[]'));
+
+        return $host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.test')
+            || (filter_var($host, FILTER_VALIDATE_IP) !== false && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false);
     }
 
     /**

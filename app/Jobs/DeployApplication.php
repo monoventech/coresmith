@@ -46,6 +46,7 @@ use App\Services\Deployment\GitFailure;
 use App\Services\Deployment\LiveAnswer;
 use App\Services\Deployment\LiveCheck;
 use App\Services\Deployment\LogSanitizer;
+use App\Services\Deployment\ManagedEnvironment;
 use App\Services\Deployment\NetworkFailure;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\RepositoryCache;
@@ -470,6 +471,7 @@ final class DeployApplication implements ShouldQueue
         $facts = $this->reconnecting($connection, DeploymentPhases::CLONE, fn() => app(RepositoryProbe::class)->read($connection, $paths->appDirectory($release), $application, trim((string) $application->directory, '/')));
         $this->refuseUnrunnable($application, $facts);
         $this->fillMissingSecrets($application, $facts);
+        $this->replaceLocalUrl($application);
         $stack = $this->reconnecting($connection, DeploymentPhases::CLONE, function () use ($connection, $application, $facts, $asdf, $binaries): Stack {
             $stack = app(StackResolver::class)->resolve($application, $facts, fn(string $runtime): array => $asdf->installedVersions($connection, $runtime));
 
@@ -520,6 +522,19 @@ final class DeployApplication implements ShouldQueue
         foreach (array_keys($missing) as $name) {
             $this->appendLog("{$name} wasn't set, so Coresmith generated one and saved it in the app's environment.");
         }
+    }
+
+    private function replaceLocalUrl(Application $application): void
+    {
+        $replaced = app(ManagedEnvironment::class)->replaceLocalUrl($application);
+
+        if ($replaced === null) {
+            return;
+        }
+
+        $this->appendLog(trim($replaced['from']) === ''
+            ? "APP_URL was empty, so Coresmith set it to {$replaced['to']}, the app's primary domain, and saved it in the app's environment."
+            : "APP_URL was {$replaced['from']}, which only works on a developer's computer, so Coresmith set it to {$replaced['to']}, the app's primary domain, and saved it in the app's environment.");
     }
 
     private function recordLiveAnswer(SSHConnection $connection, Application $application): void
