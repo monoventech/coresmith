@@ -48,7 +48,7 @@ asMember.describe('a database the variables expect, for a deployer', () => {
 
         const banner = page.getByTestId('expected-database-banner')
 
-        await expect(banner).toContainText("Coresmith hasn't set up PostgreSQL on bench-01.")
+        await expect(banner).toContainText('bench-01 has no PostgreSQL database called forge.')
         await expect(banner.getByRole('button')).toHaveCount(0)
     })
 })

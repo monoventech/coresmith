@@ -44,6 +44,7 @@ use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveCodes;
 use App\Services\Moves\MoveFile;
+use App\Services\Network\SeededAddressResolver;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessStartAdvice;
@@ -205,6 +206,7 @@ final class E2ESeeder extends Seeder
         $this->scriptFailedLatest($this->application('scripted', 9930, ['custom_blueprint' => "bun install --frozen-lockfile\nbun run check\n"]));
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'fresh_db', 'db_user' => 'fresh_db', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'broken_db', 'db_user' => 'broken_db', 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
+        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
         $this->application('forge-copy', 9970, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=copied-from-forge"]);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {
@@ -876,6 +878,7 @@ final class E2ESeeder extends Seeder
                 ['id' => (string) $pier->getKey(), 'name' => 'harbor-02', 'usable' => false, 'via' => null, 'lines' => ["*.apps.harbor.invalid points at harbor-01, so apps on harbor-02 can't use it. Give them a domain of their own, or connect Cloudflare in Settings so Coresmith adds each app's record."], 'records' => [['type' => 'A', 'name' => '*.apps.harbor.invalid', 'value' => '198.51.100.41', 'note' => null]]],
             ],
         ], now()->addDays(CheckDefaultDomain::KEEP_DAYS));
+        Cache::put(SeededAddressResolver::CACHE_KEY, ['*.apps.harbor.invalid' => ['203.0.113.40']], now()->addYear());
     }
 
     private function registeredApp(Team $team, User $owner, string $login, string $appId): GitHubApp
