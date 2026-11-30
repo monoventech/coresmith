@@ -51,6 +51,22 @@
         <p class="mt-1 mb-0 text-[12.5px] text-muted-foreground">
             Nothing on the server changes while Coresmith looks. This takes a few seconds.
         </p>
+    {:else if audit.state === 'waiting'}
+        <div class="flex flex-wrap items-center gap-2.5">
+            <h3 class="type-h3 m-0">The check hasn't started</h3>
+            <Badge variant="warning" dot>Waiting</Badge>
+        </div>
+        <p class="mt-1 mb-0 text-[12.5px] text-muted-foreground" data-testid="audit-waiting">{audit.error}</p>
+        {#if server.can.update}
+            <div class="mt-3">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onclick={() => post(route('servers.audit', server.id))}>Check again</Button
+                >
+            </div>
+        {/if}
     {:else if audit.state === 'failed'}
         <h3 class="type-h3 m-0 mb-2">The check did not finish</h3>
         <p class="tint-destructive m-0 rounded-md border px-3.5 py-2.5 text-[13px]" data-testid="audit-error">

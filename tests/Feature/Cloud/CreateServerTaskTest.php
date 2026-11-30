@@ -156,7 +156,7 @@ test('a new server is created once, booted, reached and handed to the audit', fu
         ->provisioning_log->toContain('running at 203.0.113.40, waiting for SSH')
         ->provisioning_log->toContain('signed in over SSH, waiting for first-boot setup to finish')
         ->provisioning_log->toContain('first-boot setup finished, checking the server before provisioning')
-        ->and($fresh->audit['state'])->toBe('running')
+        ->and($fresh->audit['state'])->toBe('queued')
         ->and(cloudCreatingTask($server))
         ->state->toBe(CloudTask::DONE)
         ->data->toMatchArray(['key_id' => null, 'uncertain' => 0])
