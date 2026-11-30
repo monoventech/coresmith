@@ -228,7 +228,7 @@ final readonly class MoveData
         $this->redisPorts->confirm($new, $copy);
 
         $dump = MoveTransfer::folder($move) . '/redis-' . $source->getKey() . '.rdb';
-        $old->executeWithInput('read -r REDISCLI_AUTH && export REDISCLI_AUTH && redis-cli -p ' . $port . ' SAVE', (string) $source->db_password, sudo: true)->throw();
+        $old->executeWithInput('{ IFS= read -r REDISCLI_AUTH || [ -n "$REDISCLI_AUTH" ]; } && export REDISCLI_AUTH && redis-cli -p ' . $port . ' SAVE', (string) $source->db_password . "\n", sudo: true)->throw();
         $old->execute('cp ' . escapeshellarg(RedisInstance::dataPath($port) . '/dump.rdb') . ' ' . escapeshellarg($dump), sudo: true)->throw();
         $this->transfer->own($old, $dump);
         $this->transfer->send($old, $new, $move, basename($dump));

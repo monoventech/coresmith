@@ -111,7 +111,7 @@ test("an app's own Redis comes with its data, sent on standard input, and the sh
 
     expect(implode("\n", $transport->commands()))->toContain('redis-cli -p 6380 SAVE')
         ->and(implode("\n", $transport->commands()))->not->toContain('kept-secret')
-        ->and($transport->inputFor('redis-cli -p 6380 SAVE'))->toBe('kept-secret')
+        ->and($transport->inputFor('redis-cli -p 6380 SAVE'))->toBe("kept-secret\n")
         ->and(ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole()->port)->toBe(6380);
 
     $shared = copyDataMove(['database'], $sharedRedis, ['type' => DatabaseType::Redis, 'port' => ManagedDatabase::SHARED_REDIS_PORT, 'name' => 'ledger_cache', 'db_password' => null]);
