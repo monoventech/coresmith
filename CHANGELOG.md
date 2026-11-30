@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.44 (2026-11-30)
+
+### Changed
+- Coresmith marks the DNS records it writes, so two Coresmiths can share a domain without taking each other's records (#211)
+- Rename works on phones too, and the rename dialog wraps an address at its dots instead of its hyphens (#210)
+- On Cloud, Add the address says why an app got no address, instead of pointing at a default domain card only self-hosted has (#209)
+- An app's address is always its slugged name, Coresmith refuses names whose address is taken, renames move the address, and Cloud admin sets Cloud's domain (#208)
+- Coresmith Cloud's app addresses are always under coresmith.app, set in code, and reserved names come from a binding instead of an environment variable (#207)
+- The domains card says Coresmith checks again on its own, domain names wrap at their dots on phones, and the certificate spec reads the new states from a seed that fixes their age (#206)
+
 ## v0.8.43 (2026-11-29)
 
 ### Changed
