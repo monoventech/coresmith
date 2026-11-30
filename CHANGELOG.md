@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.45 (2026-11-30)
+
+### Added
+- feat: deploys start from the live release's installed packages where it's safe, with Deploy from scratch to install everything again (#217)
+- feat: Create a database is for an app, named after it and connected at once, and never takes Coresmith's own database's name (#216)
+- feat: pick an app's address under the default domain from Add domain, and names with dots get dashes (#215)
+
+### Fixed
+- fix: node_modules reuse compares each deploy's package fingerprint from checkout with the live deploy's, so a lock file an install wrote doesn't stop it (#218)
+- fix: a Laravel app gets APP_URL from its primary domain at every deploy unless its variables set one, so links in its emails stop pointing at localhost (#214)
+
+### Changed
+- A server check no worker has picked up says why within a minute and offers Check again (#213)
+
 ## v0.8.44 (2026-11-30)
 
 ### Changed
