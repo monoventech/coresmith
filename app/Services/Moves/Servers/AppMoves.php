@@ -129,7 +129,7 @@ final readonly class AppMoves
         $move = $move->fresh();
         $application = $move?->application;
 
-        if ($move === null || !$move->deploying() || $application === null) {
+        if ($move === null || $move->state !== ApplicationMove::DEPLOYING || $application === null) {
             return;
         }
 

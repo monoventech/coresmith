@@ -178,3 +178,12 @@ test("a host the old server's tunnel carried gets records for the new server in 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && $request['type'] === 'A' && $request['content'] === '203.0.113.20');
     Bus::assertDispatched(SyncServerTunnel::class);
 });
+
+test('a move still copying its data never cuts over, whatever reports a finished deploy', function () {
+    $move = cutOverMove();
+    $move->forceFill(['state' => ApplicationMove::COPYING])->save();
+
+    app(AppMoves::class)->cutOver($move);
+
+    expect($move->fresh()->state)->toBe(ApplicationMove::COPYING);
+});
