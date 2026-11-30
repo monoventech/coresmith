@@ -21,6 +21,13 @@ async function openHarborSettings(page: Page) {
     await expect(card(page)).toBeVisible()
 }
 
+async function openHarborAddApp(page: Page, server: string) {
+    await page.goto('/harbor/dashboard')
+    await page.getByTestId('server-card').getByRole('link', { name: server, exact: true }).click()
+    await page.waitForURL(/\/servers\/[\w.-]+$/)
+    await main(page).getByRole('link', { name: 'Add an app' }).click()
+}
+
 async function openHarborApp(page: Page, name: string) {
     await page.goto('/harbor/dashboard')
     await page.getByTestId('server-card').getByRole('link', { name: 'harbor-01', exact: true }).click()
@@ -155,21 +162,23 @@ test.describe('the default domain for apps', () => {
         await expect(rows.filter({ hasText: `${app}.apps.harbor.invalid` })).toHaveCount(0)
     })
 
-    test('Add an app marks the domain optional and says what the app gets without one', async ({ page }) => {
-        await page.goto('/harbor/dashboard')
-        await page.getByTestId('server-card').getByRole('link', { name: 'harbor-01', exact: true }).click()
-        await page.waitForURL(/\/servers\/[\w.-]+$/)
-        await main(page).getByRole('link', { name: 'Add an app' }).click()
-
-        await expect(page.getByText('Domain (optional)')).toBeVisible()
-
+    test('Add an app marks the domain optional and says what the app gets without one, server by server', async ({
+        page
+    }) => {
         const line = page.getByTestId('add-app-default-domain')
 
-        await expect(line).toContainText('Without one, the app has no web address until you add a domain.')
+        await openHarborAddApp(page, 'harbor-01')
+        await expect(page.getByText('Domain (optional)')).toBeVisible()
+        await expect(line).toContainText(
+            'Without one, the app answers at its name on apps.harbor.invalid, with its certificate ready when it goes live.'
+        )
         await expect(line.getByRole('link', { name: 'See the default domain (opens in a new tab)' })).toHaveAttribute(
             'target',
             '_blank'
         )
+
+        await openHarborAddApp(page, 'harbor-02')
+        await expect(line).toContainText('Without one, the app has no web address until you add a domain.')
     })
 
     for (const theme of ['light', 'dark'] as const) {
