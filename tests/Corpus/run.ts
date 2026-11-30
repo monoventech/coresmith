@@ -40,6 +40,7 @@ export type Result = {
     fields: Record<string, string | null>
     version: string | null
     deploy: Deploy | null
+    redeploy?: Deploy | null
     matched: boolean | null
     at: string
 }
@@ -58,6 +59,7 @@ const { values } = parseArgs({
         part: { type: 'string', default: '1/1' },
         detectOnly: { type: 'boolean', default: false },
         keep: { type: 'boolean', default: false },
+        twice: { type: 'boolean', default: false },
         deployMinutes: { type: 'string', default: '25' }
     }
 })
@@ -69,7 +71,7 @@ const password = process.env.CORPUS_PASSWORD ?? ''
 
 if (panel === '' || server === '' || email === '' || password === '') {
     console.error(
-        'Usage: CORPUS_EMAIL=… CORPUS_PASSWORD=… bun tests/Corpus/run.ts --panel https://… --server name [--set file] [--proxy socks5://…] [--out file] [--only name] [--detectOnly]'
+        'Usage: CORPUS_EMAIL=… CORPUS_PASSWORD=… bun tests/Corpus/run.ts --panel https://… --server name [--set file] [--proxy socks5://…] [--out file] [--only name] [--detectOnly] [--twice]'
     )
     process.exit(2)
 }
@@ -364,6 +366,7 @@ for (const [index, entry] of entries.entries()) {
             .innerText({ timeout: 2_000 })
             .catch(() => null)
         let deployed: Deploy | null = null
+        let redeployed: Deploy | null = null
 
         if (verdict === 'ready' && !values.detectOnly) {
             await page.getByLabel('Domain', { exact: true }).fill(`${name}.internal`)
@@ -375,6 +378,12 @@ for (const [index, entry] of entries.entries()) {
             }
 
             deployed = await deploy(page, name)
+
+            if (values.twice && deployed.status === 'Deployed') {
+                await page.goBack()
+                await page.getByRole('heading', { level: 1, name, exact: true }).waitFor({ timeout: 30_000 })
+                redeployed = await deploy(page, `${name} again`)
+            }
 
             if (!values.keep) {
                 await remove(page, name).catch((error: unknown) =>
@@ -392,6 +401,7 @@ for (const [index, entry] of entries.entries()) {
             fields,
             version,
             deploy: deployed,
+            redeploy: redeployed,
             matched: null,
             at: new Date().toISOString()
         }
