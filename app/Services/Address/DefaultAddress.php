@@ -41,7 +41,7 @@ final readonly class DefaultAddress
         $domain = $this->domains->for($application->team);
         $current = $application->default_domain;
 
-        if ($current !== null && $domain !== null && $current === AppAddressNames::label((string) $application->name) . '.' . $domain) {
+        if ($current !== null && $domain !== null && $current === AppAddressNames::wanted($application) . '.' . $domain) {
             return null;
         }
 
@@ -62,7 +62,25 @@ final readonly class DefaultAddress
         return $given;
     }
 
-    public function give(Application $application, string $domain): ?string
+    public function move(Application $application, string $domain, string $label): ?string
+    {
+        $old = $application->default_domain;
+        $given = $this->give($application, $domain, $label);
+
+        if ($given === null || $old === null || strcasecmp($old, $given) === 0) {
+            return $given;
+        }
+
+        $kept = array_values(array_unique(array_map(fn(string $host): string => strcasecmp($host, $old) === 0 ? $given : $host, $application->allDomains())));
+        $application->forceFill(['domain' => $kept[0] ?? null, 'additional_domains' => count($kept) > 1 ? array_slice($kept, 1) : null])->save();
+
+        ReleaseDefaultAddress::dispatch($old);
+        self::followUrl($application, $old, $given);
+
+        return $given;
+    }
+
+    public function give(Application $application, string $domain, ?string $label = null): ?string
     {
         $server = $application->server;
 
@@ -76,7 +94,7 @@ final readonly class DefaultAddress
             return null;
         }
 
-        $label = $this->names->for($application);
+        $label ??= $this->names->for($application);
 
         if ($label === null) {
             return null;

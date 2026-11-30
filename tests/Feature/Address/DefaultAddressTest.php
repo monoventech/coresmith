@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\TeamRole;
 use App\Jobs\PointDefaultAddress;
 use App\Jobs\ReleaseDefaultAddress;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
+use App\Models\User;
 use App\Services\Address\CloudAppDomain;
 use App\Services\Address\CloudflareConnection;
 use App\Services\Address\CloudflareDns;
@@ -17,6 +19,7 @@ use App\Services\Network\AddressResolver;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 
 const DEFAULT_ADDRESS_API = 'https://api.cloudflare.test/client/v4';
 
@@ -335,4 +338,95 @@ test("an address from before names were enforced goes away when the app's name i
         ->and($application->fresh()->default_domain)->toBeNull()
         ->and($application->fresh()->allDomains())->toBe([]);
     Queue::assertPushed(ReleaseDefaultAddress::class, fn(ReleaseDefaultAddress $job): bool => $job->host === 'blog-monoven.apps.example.com');
+});
+
+function defaultAddressOwner(Team $team): User
+{
+    $user = User::factory()->create();
+    $team->members()->attach($user, ['role' => TeamRole::Owner->value]);
+
+    return $user->fresh();
+}
+
+function defaultAddressPick(User $user, Application $application, string $label): TestResponse
+{
+    return test()->actingAs($user)->put(route('servers.applications.default-domain.update', [$application->server, $application]), ['label' => $label]);
+}
+
+test('a name with dots gets dashes in its address, and an older address without them moves at the next ensure', function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $team = defaultAddressTeam();
+    $fresh = defaultAddressApp(['name' => 'dev.coresmith.io'], $team);
+    $older = defaultAddressApp(['name' => 'app.coresmith.io', 'domain' => 'appcoresmithio.apps.example.com', 'default_domain' => 'appcoresmithio.apps.example.com'], $team);
+
+    expect(defaultAddressEnsure($fresh))->toBe('dev-coresmith-io.apps.example.com')
+        ->and(defaultAddressEnsure($older))->toBe('app-coresmith-io.apps.example.com')
+        ->and(DefaultAddress::preview('dev.coresmith.io', 'coresmith.app'))->toBe('dev-coresmith-io.coresmith.app');
+    Queue::assertPushed(ReleaseDefaultAddress::class, fn(ReleaseDefaultAddress $job): bool => $job->host === 'appcoresmithio.apps.example.com');
+});
+
+test('picking a name puts the new address where the old one was, lets the old one go, and APP_URL follows', function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $application = defaultAddressApp(['env_variables' => "APP_URL=https://blog.apps.example.com\n"]);
+    defaultAddressEnsure($application);
+    $application->forceFill(['additional_domains' => ['blog.example.org']])->save();
+
+    defaultAddressPick(defaultAddressOwner($application->team), $application, 'Journal')
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('success', 'Saved. Blog now answers at journal.apps.example.com.');
+
+    expect($application->fresh())
+        ->default_domain->toBe('journal.apps.example.com')
+        ->address_label->toBe('journal')
+        ->and($application->fresh()->allDomains())->toBe(['journal.apps.example.com', 'blog.example.org'])
+        ->and((string) $application->fresh()->env_variables)->toBe("APP_URL=https://journal.apps.example.com\n");
+    Queue::assertPushed(ReleaseDefaultAddress::class, fn(ReleaseDefaultAddress $job): bool => $job->host === 'blog.apps.example.com');
+});
+
+test('a picked address stays through deploys and renames, and picking the name again follows the name', function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $application = defaultAddressApp();
+    defaultAddressEnsure($application);
+    $owner = defaultAddressOwner($application->team);
+    defaultAddressPick($owner, $application, 'journal')->assertSessionHasNoErrors();
+
+    Deployment::factory()->for($application->fresh())->create();
+    $application->fresh()->update(['name' => 'Notebook']);
+
+    expect(defaultAddressEnsure($application->fresh()))->toBe(null)
+        ->and($application->fresh()->default_domain)->toBe('journal.apps.example.com');
+
+    defaultAddressPick($owner, $application->fresh(), 'notebook')->assertSessionHasNoErrors();
+
+    expect($application->fresh())->default_domain->toBe('notebook.apps.example.com')->address_label->toBeNull();
+});
+
+test('a reserved, taken or badly formed name is refused next to the field, and the address stays', function (string $label, string $message) {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    defaultAddressApp(['name' => 'Shop', 'domain' => 'shop.apps.example.com', 'default_domain' => 'shop.apps.example.com'], defaultAddressTeam('acme'));
+    $application = defaultAddressApp();
+    defaultAddressEnsure($application);
+
+    defaultAddressPick(defaultAddressOwner($application->team), $application, $label)->assertSessionHasErrors(['label' => $message]);
+
+    expect($application->fresh())->default_domain->toBe('blog.apps.example.com')->address_label->toBeNull();
+})->with([
+    'reserved' => ['www', 'www is reserved. Pick another name.'],
+    'taken' => ['shop', 'shop.apps.example.com is taken. Pick another name.'],
+    'a dash at the start' => ['-blog', 'Use letters, numbers and dashes, and start and end with a letter or number.'],
+    'a dot' => ['my.blog', 'Use letters, numbers and dashes, and start and end with a letter or number.'],
+    'empty' => ['', 'Type the name you want before .apps.example.com.'],
+]);
+
+test('only people who can change the app can pick its address, and only when the team has a default domain', function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $application = defaultAddressApp();
+    $member = User::factory()->create();
+    $application->team->members()->attach($member, ['role' => TeamRole::Member->value]);
+
+    defaultAddressPick($member->fresh(), $application, 'journal')->assertForbidden();
+
+    $plain = defaultAddressApp([], defaultAddressTeam('plain', null));
+
+    defaultAddressPick(defaultAddressOwner($plain->team), $plain, 'journal')->assertNotFound();
 });
