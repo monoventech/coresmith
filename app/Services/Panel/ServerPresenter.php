@@ -252,17 +252,35 @@ final class ServerPresenter
         $count = fn(string $severity): int => count(array_filter($findings, fn(array $finding): bool => $finding['severity'] === $severity));
         $ran = is_string($audit['ran_at'] ?? null) ? CarbonImmutable::parse($audit['ran_at']) : null;
         $state = (string) ($audit['state'] ?? 'done');
-        $stalled = $state === 'running' && !ServerAudit::isRunning($server);
+        $shown = match (true) {
+            ServerAudit::isRunning($server) => 'running',
+            ServerAudit::isWaiting($server) => 'waiting',
+            $state === 'running' => 'failed',
+            default => $state,
+        };
 
         return [
-            'state' => $stalled ? 'failed' : $state,
+            'state' => $shown,
             'ran' => $ran === null ? null : ($ran->isToday() ? 'at ' . $ran->format('H:i') : 'on ' . $ran->format('M j')),
-            'error' => $stalled ? 'The check stopped before it finished. Check again.' : ($audit['error'] ?? null),
+            'error' => match (true) {
+                $shown === 'waiting' => self::waiting(),
+                $shown === 'failed' && $state === 'running' => "The check started but didn't finish within " . ServerAudit::RUNNING_MINUTES . ' minutes. Check again, and if it keeps happening, check the server.',
+                default => $audit['error'] ?? null,
+            },
             'findings' => $findings,
             'blockers' => $count('blocker'),
             'warnings' => $count('warning'),
             'fresh' => ServerAudit::isFresh($server),
             'can_proceed' => ServerAudit::isFresh($server) && !ServerAudit::blocks($server),
         ];
+    }
+
+    private static function waiting(): string
+    {
+        return match (true) {
+            app(QueueHeartbeat::class)->alive() => 'Coresmith is busy with other work, so the check is waiting for a free worker. It starts on its own.',
+            Edition::current()->isCloud() => "Coresmith Cloud's background jobs aren't running. Check again in a few minutes.",
+            default => "Coresmith's background jobs aren't running. On Coresmith's server, run sudo -u coresmith php artisan coresmith:health to see why, then check again.",
+        };
     }
 }

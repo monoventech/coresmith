@@ -17,10 +17,13 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Network\LocalAddresses;
+use App\Services\Panel\QueueHeartbeat;
 use App\Services\Panel\ServerPresenter;
 use App\Services\SSH\HostKeyFingerprint;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Foundation\Http\Middleware\TrimStrings;
+use Illuminate\Queue\Events\Looping;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
@@ -484,16 +487,48 @@ test('a check that never reported back does not wedge provisioning', function ()
     Queue::assertPushed(AuditServer::class);
 });
 
-test('a stale running check is presented as one that did not finish', function () {
+test('a check that started and never reported back is presented as one that did not finish', function () {
     $server = Server::factory()->create([
         'status' => ServerStatus::Pending,
-        'audit' => ['state' => 'running', 'started_at' => now()->subMinutes(6)->toIso8601String()],
+        'audit' => ['state' => 'running', 'started_at' => now()->subMinutes(3)->toIso8601String()],
     ]);
 
     $audit = app(ServerPresenter::class)->header($server, teamMember($server->team, TeamRole::Admin))['provisioning']['audit'];
 
     expect($audit['state'])->toBe('failed')
-        ->and($audit['error'])->toBe('The check stopped before it finished. Check again.');
+        ->and($audit['error'])->toBe("The check started but didn't finish within 2 minutes. Check again, and if it keeps happening, check the server.");
+});
+
+test('a check no worker has picked up says whether Coresmith is busy or its background jobs have stopped', function (bool $cloud, ?int $beatSecondsAgo, string $error) {
+    config(['coresmith.edition' => $cloud ? 'cloud' : 'self-hosted']);
+    Cache::forget(QueueHeartbeat::KEY);
+
+    if ($beatSecondsAgo !== null) {
+        Cache::forever(QueueHeartbeat::KEY, now()->subSeconds($beatSecondsAgo)->getTimestamp());
+    }
+
+    $server = Server::factory()->create([
+        'status' => ServerStatus::Pending,
+        'audit' => ['state' => 'queued', 'queued_at' => now()->subMinutes(5)->toIso8601String()],
+    ]);
+
+    $audit = app(ServerPresenter::class)->header($server, teamMember($server->team, TeamRole::Admin))['provisioning']['audit'];
+
+    expect($audit['state'])->toBe('waiting')
+        ->and($audit['error'])->toBe($error);
+})->with([
+    'workers seen a moment ago' => [false, 20, 'Coresmith is busy with other work, so the check is waiting for a free worker. It starts on its own.'],
+    'no worker for ten minutes' => [false, 600, "Coresmith's background jobs aren't running. On Coresmith's server, run sudo -u coresmith php artisan coresmith:health to see why, then check again."],
+    'no worker ever, on Cloud' => [true, null, "Coresmith Cloud's background jobs aren't running. Check again in a few minutes."],
+]);
+
+test('every turn of a queue worker records that the background jobs are running', function () {
+    Cache::forget(QueueHeartbeat::KEY);
+    QueueHeartbeat::forget();
+
+    event(new Looping('redis', 'default'));
+
+    expect(app(QueueHeartbeat::class)->alive())->toBeTrue();
 });
 
 test('an admin can check a pending server and a member cannot', function () {
@@ -529,7 +564,7 @@ test('an admin can apply a fix the latest check offered', function () {
         ->post(route('servers.audit.fix', [$server, 'stop-nginx']))
         ->assertSessionHas('success', "Stopping nginx on {$server->name}, then checking again.");
 
-    expect($server->fresh()->audit['state'])->toBe('running');
+    expect($server->fresh()->audit['state'])->toBe('queued');
 
     Queue::assertPushed(FixAuditFinding::class);
 });

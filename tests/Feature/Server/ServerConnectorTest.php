@@ -50,7 +50,7 @@ test('a working key records the connection and starts the check that comes befor
     expect($server->last_connected_at)->not->toBeNull()
         ->and($server->last_connection_error)->toBeNull()
         ->and($server->status)->toBe(ServerStatus::Pending)
-        ->and($server->audit['state'])->toBe('running');
+        ->and($server->audit['state'])->toBe('queued');
 
     Queue::assertPushed(AuditServer::class);
 });

@@ -118,14 +118,51 @@ test('a check whose job dies outside handle is stored as failed', function () {
         ->and(ServerAudit::isRunning($server->fresh()))->toBeFalse();
 });
 
-test('a check that never reported back stops counting as running', function () {
-    $server = Server::factory()->create(['audit' => ['state' => 'running', 'started_at' => now()->subMinutes(6)->toIso8601String()]]);
+test('a check that started but never reported back stops counting as running after two minutes', function () {
+    $server = Server::factory()->create(['audit' => ['state' => 'running', 'started_at' => now()->subMinutes(3)->toIso8601String()]]);
 
     expect(ServerAudit::isRunning($server))->toBeFalse();
 
     $server->forceFill(['audit' => ['state' => 'running', 'started_at' => now()->subMinutes(1)->toIso8601String()]])->save();
 
     expect(ServerAudit::isRunning($server))->toBeTrue();
+});
+
+test('a queued check counts as running for a minute, then as waiting for a worker', function () {
+    $server = Server::factory()->create(['status' => ServerStatus::Pending]);
+
+    ServerAudit::start($server);
+
+    expect($server->fresh()->audit['state'])->toBe('queued')
+        ->and(ServerAudit::isRunning($server->fresh()))->toBeTrue()
+        ->and(ServerAudit::isWaiting($server->fresh()))->toBeFalse();
+
+    $this->travel(61)->seconds();
+
+    expect(ServerAudit::isRunning($server->fresh()))->toBeFalse()
+        ->and(ServerAudit::isWaiting($server->fresh()))->toBeTrue();
+});
+
+test('the check marks itself running when a worker picks it up', function () {
+    $server = Server::factory()->create(['status' => ServerStatus::Pending, 'audit' => ['state' => 'queued', 'queued_at' => now()->subMinutes(10)->toIso8601String()]]);
+    $seen = null;
+    $transport = (new FakeSSHTransport)->respondTo('base64 -d', '');
+
+    SSHConnectionManager::createTransportUsing(function () use ($transport, $server, &$seen): FakeSSHTransport {
+        $seen = $server->fresh()->audit['state'] ?? null;
+
+        return $transport;
+    });
+
+    try {
+        app()->call([new AuditServer($server), 'handle']);
+    } catch (Throwable) {
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    expect($seen)->toBe('running')
+        ->and($server->fresh()->audit['state'])->not->toBe('queued');
 });
 
 test('a check older than an hour is no longer fresh', function () {

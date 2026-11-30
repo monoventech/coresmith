@@ -15,9 +15,16 @@ final class ServerAudit
 {
     public const FRESH_MINUTES = 60;
 
-    public const RUNNING_MINUTES = 5;
+    public const RUNNING_MINUTES = 2;
+
+    public const WAITING_SECONDS = 60;
 
     public static function start(Server $server): void
+    {
+        $server->forceFill(['audit' => ['state' => 'queued', 'queued_at' => now()->toIso8601String()]])->save();
+    }
+
+    public static function running(Server $server): void
     {
         $server->forceFill(['audit' => ['state' => 'running', 'started_at' => now()->toIso8601String()]])->save();
     }
@@ -36,9 +43,24 @@ final class ServerAudit
     {
         $audit = (array) $server->audit;
 
-        return ($audit['state'] ?? null) === 'running'
-            && is_string($audit['started_at'] ?? null)
-            && CarbonImmutable::parse($audit['started_at'])->gte(now()->subMinutes(self::RUNNING_MINUTES));
+        return match ($audit['state'] ?? null) {
+            'queued' => self::since($audit, 'queued_at')?->gte(now()->subSeconds(self::WAITING_SECONDS)) ?? false,
+            'running' => self::since($audit, 'started_at')?->gte(now()->subMinutes(self::RUNNING_MINUTES)) ?? false,
+            default => false,
+        };
+    }
+
+    public static function isWaiting(Server $server): bool
+    {
+        return (((array) $server->audit)['state'] ?? null) === 'queued' && !self::isRunning($server);
+    }
+
+    /**
+     * @param  array<string, mixed>  $audit
+     */
+    private static function since(array $audit, string $key): ?CarbonImmutable
+    {
+        return is_string($audit[$key] ?? null) ? CarbonImmutable::parse($audit[$key]) : null;
     }
 
     public static function isFresh(Server $server): bool
