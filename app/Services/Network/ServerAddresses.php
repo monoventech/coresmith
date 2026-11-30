@@ -13,6 +13,7 @@ use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
 use App\Models\ServerTunnel;
+use App\Models\Team;
 use App\Services\SSH\SSHConnection;
 
 final class ServerAddresses
@@ -61,6 +62,21 @@ final class ServerAddresses
         }
 
         return self::targets($server->public_addresses);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function owned(?Team $team): array
+    {
+        $servers = $team === null ? [] : $team->servers()->with('tunnel')->get()->all();
+        $owned = [];
+
+        foreach ($servers as $server) {
+            $owned = [...$owned, (string) $server->ip_address, ...array_column(self::targets($server->public_addresses), 'value'), (string) $server->tunnel?->target()];
+        }
+
+        return array_values(array_unique(array_filter($owned, fn(string $value): bool => $value !== '')));
     }
 
     /**

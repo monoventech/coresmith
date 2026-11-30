@@ -88,7 +88,7 @@ test('a host in none of the zones the token sees has no zone', function () {
     expect(app(CloudflareDns::class)->zone('a-token', 'beelink.example.com'))->toBeNull();
 });
 
-test('pointing creates the record when there is none, unproxied and marked as managed by Coresmith', function () {
+test('pointing creates the record when there is none, unproxied and marked as this Coresmith\'s', function () {
     Http::fake([
         CLOUDFLARE_DNS_API . '/zones/z1/dns_records?type=AAAA&name=beelink.coresmith.io' => Http::response(cloudflareDnsAnswer([])),
         CLOUDFLARE_DNS_API . '/zones/z1/dns_records' => Http::response(cloudflareDnsAnswer(['id' => 'r1'])),
@@ -97,7 +97,7 @@ test('pointing creates the record when there is none, unproxied and marked as ma
     app(CloudflareDns::class)->point('a-token', 'z1', 'beelink.coresmith.io', 'AAAA', '2a02:c7c:c0e:b500::248');
 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST'
-        && $request->data() === ['type' => 'AAAA', 'name' => 'beelink.coresmith.io', 'content' => '2a02:c7c:c0e:b500::248', 'ttl' => 1, 'proxied' => false, 'comment' => 'Managed by Coresmith']);
+        && $request->data() === ['type' => 'AAAA', 'name' => 'beelink.coresmith.io', 'content' => '2a02:c7c:c0e:b500::248', 'ttl' => 1, 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()]);
 });
 
 test('pointing updates the first record that differs and deletes any further ones of the same type', function () {
@@ -162,4 +162,97 @@ test("Cloudflare's refusal reaches whoever asked, in its own words", function ()
 
     expect(fn() => app(CloudflareDns::class)->point('a-token', 'z1', 'beelink.coresmith.io', 'A', '203.0.113.5'))
         ->toThrow(RuntimeException::class, 'Cloudflare refused the change: Authentication error.');
+});
+
+const CLOUDFLARE_DNS_OTHER_CORESMITH = 'Managed by Coresmith at dev.coresmith.test (0123456789ab)';
+
+test("records carry this Coresmith's address and a mark made from its key, so two Coresmiths sharing a zone tell their records apart", function () {
+    config(['app.url' => 'https://app.coresmith.test']);
+    $mark = app(CloudflareDns::class)->owner();
+
+    expect(app(CloudflareDns::class)->comment())->toBe("Managed by Coresmith at app.coresmith.test ({$mark})")
+        ->and($mark)->toMatch('/^[0-9a-f]{12}$/');
+
+    config(['app.key' => 'base64:' . base64_encode(str_repeat('k', 32))]);
+
+    expect(app(CloudflareDns::class)->owner())->not->toBe($mark);
+});
+
+test("an address too long for Cloudflare's comment leaves only the mark", function () {
+    config(['app.url' => 'https://' . str_repeat('a', 60) . '.example.test']);
+    $dns = app(CloudflareDns::class);
+
+    expect($dns->comment())->toBe("Managed by Coresmith ({$dns->owner()})");
+});
+
+test("a record is this Coresmith's by its mark, and an older Coresmith record only on a name it holds or when it points at the team's servers", function (array $record, ?array $own, bool $ours) {
+    config(['app.url' => 'https://app.coresmith.test']);
+    $dns = app(CloudflareDns::class);
+    $comment = str_replace('{mark}', $dns->owner(), (string) ($record['comment'] ?? ''));
+
+    expect($dns->ours([...$record, 'comment' => $comment === '' ? null : $comment], $own))->toBe($ours);
+})->with([
+    'marked by this Coresmith' => [['content' => '198.51.100.1', 'comment' => 'Managed by Coresmith at app.coresmith.test ({mark})'], [], true],
+    'marked by this Coresmith before its address changed' => [['content' => '198.51.100.1', 'comment' => 'Managed by Coresmith at old.coresmith.test ({mark})'], [], true],
+    'marked by another Coresmith' => [['content' => '198.51.100.1', 'comment' => CLOUDFLARE_DNS_OTHER_CORESMITH], null, false],
+    'made by hand' => [['content' => '198.51.100.1', 'comment' => null], null, false],
+    'made by hand with a note' => [['content' => '198.51.100.1', 'comment' => 'Managed by Coresmithy ({mark})'], null, false],
+    'older, on a name this Coresmith holds' => [['content' => '198.51.100.1', 'comment' => 'Managed by Coresmith'], null, true],
+    "older, pointing at the team's server" => [['content' => '203.0.113.7', 'comment' => 'Managed by Coresmith'], ['203.0.113.7'], true],
+    "older, pointing at the team's tunnel" => [['content' => 'F00D.cfargotunnel.com.', 'comment' => 'Managed by Coresmith'], ['f00d.cfargotunnel.com'], true],
+    'older, pointing somewhere else' => [['content' => '192.0.2.50', 'comment' => 'Managed by Coresmith'], ['203.0.113.7'], false],
+]);
+
+test('claiming a name changes nothing while a record there belongs to another Coresmith or to someone else', function (array $record) {
+    Http::fake([CLOUDFLARE_DNS_API . '/zones/z1/dns_records?*' => Http::response(cloudflareDnsAnswer([['id' => 'r1', 'name' => 'shop.coresmith.app', ...$record]]))]);
+
+    expect(app(CloudflareDns::class)->claim('a-token', 'z1', 'shop.coresmith.app', 'A', '203.0.113.5'))->toBeFalse();
+
+    Http::assertSentCount(1);
+})->with([
+    'another Coresmith' => [['type' => 'A', 'content' => '198.51.100.9', 'comment' => CLOUDFLARE_DNS_OTHER_CORESMITH]],
+    'someone by hand' => [['type' => 'TXT', 'content' => 'v=spf1 -all', 'comment' => null]],
+]);
+
+test("claiming a name gives an older Coresmith record this Coresmith's mark, even when it already points here", function () {
+    config(['app.url' => 'https://app.coresmith.test']);
+    Http::fake([
+        CLOUDFLARE_DNS_API . '/zones/z1/dns_records?*' => Http::response(cloudflareDnsAnswer([['id' => 'r1', 'type' => 'A', 'name' => 'shop.coresmith.app', 'content' => '203.0.113.5', 'proxied' => false, 'comment' => 'Managed by Coresmith']])),
+        CLOUDFLARE_DNS_API . '/zones/z1/dns_records/r1' => Http::response(cloudflareDnsAnswer(['id' => 'r1'])),
+    ]);
+    $dns = app(CloudflareDns::class);
+
+    expect($dns->claim('a-token', 'z1', 'shop.coresmith.app', 'A', '203.0.113.5'))->toBeTrue();
+
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'PATCH'
+        && str_ends_with($request->url(), '/dns_records/r1')
+        && $request->data() === ['type' => 'A', 'name' => 'shop.coresmith.app', 'content' => '203.0.113.5', 'ttl' => 1, 'proxied' => false, 'comment' => $dns->comment()]);
+});
+
+test('a record this Coresmith already wrote, saying the same thing, is left as it is', function () {
+    config(['app.url' => 'https://app.coresmith.test']);
+    $dns = app(CloudflareDns::class);
+    Http::fake([CLOUDFLARE_DNS_API . '/zones/z1/dns_records?*' => Http::response(cloudflareDnsAnswer([['id' => 'r1', 'type' => 'AAAA', 'name' => 'shop.coresmith.app', 'content' => '2001:db8:0:0::5', 'proxied' => false, 'comment' => $dns->comment()]]))]);
+
+    expect($dns->claim('a-token', 'z1', 'shop.coresmith.app', 'AAAA', '2001:db8::5'))->toBeTrue();
+
+    Http::assertSentCount(1);
+});
+
+test("letting a name go removes this Coresmith's records and older Coresmith ones, never another Coresmith's or a hand-made one", function () {
+    config(['app.url' => 'https://app.coresmith.test']);
+    $dns = app(CloudflareDns::class);
+    Http::fake([
+        CLOUDFLARE_DNS_API . '/zones/z1/dns_records?*' => Http::response(cloudflareDnsAnswer([
+            ['id' => 'mine', 'type' => 'A', 'content' => '203.0.113.5', 'comment' => $dns->comment()],
+            ['id' => 'older', 'type' => 'AAAA', 'content' => '2001:db8::5', 'comment' => 'Managed by Coresmith'],
+            ['id' => 'other', 'type' => 'A', 'content' => '198.51.100.9', 'comment' => CLOUDFLARE_DNS_OTHER_CORESMITH],
+            ['id' => 'hand', 'type' => 'A', 'content' => '192.0.2.50', 'comment' => null],
+        ])),
+        CLOUDFLARE_DNS_API . '/zones/z1/dns_records/*' => Http::response(cloudflareDnsAnswer(['id' => 'gone'])),
+    ]);
+
+    $dns->forget('a-token', 'z1', 'shop.coresmith.app');
+
+    expect(Http::recorded(fn(Request $request): bool => $request->method() === 'DELETE')->map(fn(array $pair): string => basename($pair[0]->url()))->values()->all())->toBe(['mine', 'older']);
 });

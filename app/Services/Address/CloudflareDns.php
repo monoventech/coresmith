@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Address;
 
 use App\Exceptions\CloudflareRefused;
+use App\Services\Teams\TeamUrls;
 use RuntimeException;
 use SensitiveParameter;
 
@@ -16,7 +17,46 @@ final class CloudflareDns
 {
     public const COMMENT = 'Managed by Coresmith';
 
-    public function __construct(private readonly CloudflareApi $api) {}
+    private const COMMENT_LENGTH = 100;
+
+    public function __construct(private readonly CloudflareApi $api, private readonly TeamUrls $urls) {}
+
+    public function owner(): string
+    {
+        return substr(hash_hmac('sha256', 'cloudflare-records', (string) config('app.key')), 0, 12);
+    }
+
+    public function comment(): string
+    {
+        $host = $this->urls->mainHost();
+        $named = self::COMMENT . " at {$host} ({$this->owner()})";
+
+        return $host !== '' && strlen($named) <= self::COMMENT_LENGTH ? $named : self::COMMENT . " ({$this->owner()})";
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     * @param  list<string>|null  $own
+     */
+    public function ours(array $record, ?array $own = null): bool
+    {
+        $comment = (string) ($record['comment'] ?? '');
+        $content = (string) ($record['content'] ?? '');
+
+        if ($comment === self::COMMENT) {
+            return $own === null || self::listed($content, $own) || array_filter($own, fn(string $mine): bool => self::sameName($content, $mine)) !== [];
+        }
+
+        return str_starts_with($comment, self::COMMENT . ' ') && str_ends_with($comment, "({$this->owner()})");
+    }
+
+    /**
+     * @param  list<string>  $own
+     */
+    public function elsewhere(#[SensitiveParameter] string $token, string $zone, string $host, array $own): bool
+    {
+        return array_filter($this->records($token, $zone, $host), fn(array $record): bool => !$this->ours($record, $own)) !== [];
+    }
 
     public function refusal(#[SensitiveParameter] string $token): ?string
     {
@@ -81,7 +121,7 @@ final class CloudflareDns
     {
         $records = array_values(array_filter((array) ($this->api->get($token, "/zones/{$zone}/dns_records", ['type' => $type, 'name' => $host])['result'] ?? []), is_array(...)));
         $first = array_shift($records);
-        $record = ['type' => $type, 'name' => $host, 'content' => $content, 'ttl' => 1, 'proxied' => false, 'comment' => self::COMMENT];
+        $record = ['type' => $type, 'name' => $host, 'content' => $content, 'ttl' => 1, 'proxied' => false, 'comment' => $this->comment()];
 
         if ($first === null) {
             $this->api->send($token, 'post', "/zones/{$zone}/dns_records", $record);
@@ -92,6 +132,31 @@ final class CloudflareDns
         foreach ($records as $extra) {
             $this->api->send($token, 'delete', "/zones/{$zone}/dns_records/{$extra['id']}");
         }
+    }
+
+    public function claim(#[SensitiveParameter] string $token, string $zone, string $host, string $type, string $content): bool
+    {
+        $records = $this->records($token, $zone, $host);
+
+        if (array_filter($records, fn(array $record): bool => !$this->ours($record)) !== []) {
+            return false;
+        }
+
+        $mine = array_values(array_filter($records, fn(array $record): bool => ($record['type'] ?? null) === $type));
+        $first = array_shift($mine);
+        $record = ['type' => $type, 'name' => $host, 'content' => $content, 'ttl' => 1, 'proxied' => false, 'comment' => $this->comment()];
+
+        if ($first === null) {
+            $this->api->send($token, 'post', "/zones/{$zone}/dns_records", $record);
+        } elseif (@inet_pton((string) ($first['content'] ?? '')) !== @inet_pton($content) || ($first['comment'] ?? null) !== $this->comment()) {
+            $this->api->send($token, 'patch', "/zones/{$zone}/dns_records/{$first['id']}", [...$record, 'proxied' => ($first['proxied'] ?? false) === true]);
+        }
+
+        foreach ($mine as $extra) {
+            $this->api->send($token, 'delete', "/zones/{$zone}/dns_records/{$extra['id']}");
+        }
+
+        return true;
     }
 
     /**
@@ -131,7 +196,7 @@ final class CloudflareDns
         }
 
         try {
-            $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => 'CNAME', 'name' => $host, 'content' => $target, 'ttl' => 1, 'proxied' => true, 'comment' => self::COMMENT]);
+            $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => 'CNAME', 'name' => $host, 'content' => $target, 'ttl' => 1, 'proxied' => true, 'comment' => $this->comment()]);
         } catch (RuntimeException $refused) {
             foreach ($addresses as $record) {
                 rescue(fn() => $this->api->send($token, 'post', "/zones/{$zone}/dns_records", [
@@ -140,7 +205,7 @@ final class CloudflareDns
                     'content' => $record['content'],
                     'ttl' => $record['ttl'] ?? 1,
                     'proxied' => ($record['proxied'] ?? false) === true,
-                    'comment' => $record['comment'] ?? self::COMMENT,
+                    'comment' => $record['comment'] ?? $this->comment(),
                 ]), report: false);
             }
 
@@ -190,7 +255,7 @@ final class CloudflareDns
 
         try {
             foreach ($missing as $target) {
-                $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => $target['type'], 'name' => $host, 'content' => $target['value'], 'ttl' => 1, 'proxied' => false, 'comment' => self::COMMENT]);
+                $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => $target['type'], 'name' => $host, 'content' => $target['value'], 'ttl' => 1, 'proxied' => false, 'comment' => $this->comment()]);
             }
         } catch (RuntimeException $refused) {
             foreach ($stale as $record) {
@@ -200,7 +265,7 @@ final class CloudflareDns
                     'content' => $record['content'],
                     'ttl' => $record['ttl'] ?? 1,
                     'proxied' => ($record['proxied'] ?? false) === true,
-                    'comment' => $record['comment'] ?? self::COMMENT,
+                    'comment' => $record['comment'] ?? $this->comment(),
                 ]), report: false);
             }
 
@@ -230,7 +295,7 @@ final class CloudflareDns
         }
 
         foreach ($restore as $address) {
-            $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => $address['type'], 'name' => $host, 'content' => $address['value'], 'ttl' => 1, 'proxied' => false, 'comment' => self::COMMENT]);
+            $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => $address['type'], 'name' => $host, 'content' => $address['value'], 'ttl' => 1, 'proxied' => false, 'comment' => $this->comment()]);
         }
     }
 
@@ -244,7 +309,7 @@ final class CloudflareDns
             $this->api->send($token, 'delete', "/zones/{$zone}/dns_records/{$record['id']}");
 
             foreach ($restore as $address) {
-                $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => $address['type'], 'name' => $host, 'content' => $address['value'], 'ttl' => 1, 'proxied' => false, 'comment' => self::COMMENT]);
+                $this->api->send($token, 'post', "/zones/{$zone}/dns_records", ['type' => $address['type'], 'name' => $host, 'content' => $address['value'], 'ttl' => 1, 'proxied' => false, 'comment' => $this->comment()]);
             }
         }
     }
@@ -255,7 +320,7 @@ final class CloudflareDns
     public function forget(#[SensitiveParameter] string $token, string $zone, string $host, array $types = ['A', 'AAAA', 'CNAME']): void
     {
         foreach ($this->records($token, $zone, $host) as $record) {
-            if (($record['comment'] ?? null) === self::COMMENT && in_array($record['type'] ?? null, $types, true)) {
+            if ($this->ours($record) && in_array($record['type'] ?? null, $types, true)) {
                 $this->api->send($token, 'delete', "/zones/{$zone}/dns_records/{$record['id']}");
             }
         }

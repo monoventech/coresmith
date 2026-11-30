@@ -12,6 +12,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Rules\DomainAvailable;
 use App\Services\Address\CloudAppDomain;
+use App\Services\Address\CloudflareConnection;
 use App\Services\Network\AddressResolver;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
@@ -232,6 +233,34 @@ test("on Cloud, bringing the address back names what's missing, since Cloud has 
     'the server is closed' => [true, false, false, "Coresmith couldn't give Blog an address on coresmith.app. Visitors can't reach beelink on any of its addresses yet, so its apps can't use this domain."],
     "Cloud's token can't see the zone" => [false, true, false, "Coresmith couldn't give Blog an address on coresmith.app. Try again later."],
     'another app took the name since the page loaded' => [true, true, true, "Coresmith couldn't give Blog an address on coresmith.app. Reload the page to see why."],
+]);
+
+test('bringing the address back says the name is taken when another Coresmith on the same domain has a record for it', function (bool $cloud) {
+    config(['coresmith.address.cloudflare_api' => 'https://api.cloudflare.test/client/v4']);
+    $domain = $cloud ? 'coresmith.app' : 'apps.example.com';
+
+    if ($cloud) {
+        domainRemovalCloud('coresmith.app', 'cloud-token');
+    } else {
+        CloudflareConnection::connect('cf-token');
+    }
+
+    Http::fake(fn(Request $request) => match (true) {
+        str_contains($request->url(), '/zones?') => Http::response(['success' => true, 'errors' => [], 'result' => str_contains($request->url(), 'name=' . ($cloud ? 'coresmith.app' : 'example.com') . '&') || str_ends_with($request->url(), 'name=' . ($cloud ? 'coresmith.app' : 'example.com')) ? [['id' => 'zone-1', 'name' => $cloud ? 'coresmith.app' : 'example.com', 'account' => ['id' => 'acc']]] : []]),
+        str_contains($request->url(), "name=blog.{$domain}&") => Http::response(['success' => true, 'errors' => [], 'result' => [['id' => 'r1', 'type' => 'A', 'name' => "blog.{$domain}", 'content' => '198.51.100.9', 'comment' => 'Managed by Coresmith at dev.coresmith.test (0123456789ab)']]]),
+        default => Http::response(['success' => true, 'errors' => [], 'result' => []]),
+    });
+    $application = domainRemovalApp(['domain' => 'blog.example.com', 'default_domain_off' => true], $cloud ? null : 'apps.example.com');
+    $application->team->forceFill(['trial_ends_at' => now()->addDays(14)])->save();
+
+    $this->actingAs(domainRemovalMember($application))
+        ->post(route('servers.applications.default-domain.restore', [$application->server, $application]))
+        ->assertSessionHas('error', "Coresmith couldn't give Blog an address on {$domain}. blog.{$domain} is taken. Rename the app to give it one.");
+
+    expect($application->fresh()->default_domain)->toBeNull();
+})->with([
+    'on Cloud' => [true],
+    'self-hosted' => [false],
 ]);
 
 test('on Cloud with no domain set in admin, a coresmith.app name is just a domain', function () {

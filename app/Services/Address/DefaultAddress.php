@@ -11,7 +11,9 @@ namespace App\Services\Address;
 use App\Jobs\PointDefaultAddress;
 use App\Jobs\ReleaseDefaultAddress;
 use App\Models\Application;
+use App\Models\Team;
 use App\Services\Network\AddressResolver;
+use App\Services\Network\ServerAddresses;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Str;
 use Throwable;
@@ -110,6 +112,22 @@ final readonly class DefaultAddress
         return ($applicationId === null ? $claiming : $claiming->whereKeyNot($applicationId))->exists() || $this->claims->byCoresmith([$host]) !== [];
     }
 
+    public function inUseElsewhere(?Team $team, string $host, string $domain): bool
+    {
+        $zone = $this->domains->zone($domain);
+        $token = $zone === null ? null : $this->domains->token();
+
+        if ($zone === null || $token === null) {
+            return false;
+        }
+
+        try {
+            return $this->dns->elsewhere($token, $zone['id'], $host, ServerAddresses::owned($team));
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
     private static function released(Application $holder, ?string $teamId): bool
     {
         return $holder->trashed() && ($holder->team_id === $teamId || (bool) $holder->deleted_at?->lt(now()->subDays(self::HOLD_DAYS)));
@@ -181,7 +199,7 @@ final readonly class DefaultAddress
 
         try {
             if ($zone !== null && $token !== null) {
-                return array_filter($this->dns->records($token, $zone, $host), fn(array $record): bool => ($record['comment'] ?? null) !== CloudflareDns::COMMENT) !== [];
+                return $this->dns->elsewhere($token, $zone, $host, ServerAddresses::owned($application->team));
             }
 
             if ($reading->via === DefaultDomainReading::WILDCARD || $reading->via === DefaultDomainReading::PROXY) {
