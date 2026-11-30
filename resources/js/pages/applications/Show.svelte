@@ -427,7 +427,11 @@
 
     function deploy(fresh = false) {
         working = true
-        router.post(application.deploy_href, { from: 'app', ...(fresh ? { fresh } : {}) }, { onFinish: () => (working = false) })
+        router.post(
+            application.deploy_href,
+            { from: 'app', ...(fresh ? { fresh } : {}) },
+            { onFinish: () => (working = false) }
+        )
     }
 
     function power() {
@@ -1335,8 +1339,8 @@
                     <div class="min-w-0 flex-1 basis-72">
                         <p class="m-0 text-[14px] font-medium max-sm:text-[13.5px]">Packages</p>
                         <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">
-                            Each deploy starts from the live release's installed packages where it safely can. Deploy from
-                            scratch installs every package again.
+                            Each deploy starts from the live release's installed packages where it safely can. Deploy
+                            from scratch installs every package again.
                         </p>
                     </div>
                     {#if can.deploy}
