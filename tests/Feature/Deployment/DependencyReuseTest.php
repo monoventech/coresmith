@@ -25,11 +25,11 @@ function dependencyReuseApp(ApplicationType $type = ApplicationType::Php, ?strin
     return Application::factory()->make(['type' => $type, 'framework' => $framework]);
 }
 
-function dependencyReuseCandidates(Application $application, Stack $stack, ?Stack $live, ?array $steps = null): array
+function dependencyReuseCandidates(Application $application, Stack $stack, ?Stack $live, ?array $steps = null, bool $sameInputs = true): array
 {
     $steps ??= ['composer install --no-dev --optimize-autoloader --no-interaction', ...($stack->tooling?->install() ?? [])];
 
-    return app(DependencyReuse::class)->candidates($application, $stack, $steps, DEPENDENCY_REUSE_LIVE, $live);
+    return app(DependencyReuse::class)->candidates($application, $stack, $steps, DEPENDENCY_REUSE_LIVE, $live, $sameInputs);
 }
 
 test('a PHP app with JavaScript packages checks vendor and node_modules, and the plan copies what the check confirmed before installing', function () {
@@ -54,6 +54,13 @@ test('when the check confirms vendor only, npm ci still installs node_modules fr
 
     expect(app(DependencyReuse::class)->plan($stack, ['composer install', 'npm ci'], DEPENDENCY_REUSE_LIVE, ['vendor'])->steps)
         ->toBe(["cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/vendor' 'vendor'", 'composer install', 'npm ci']);
+});
+
+test("node_modules is only checked while the package inputs match the live deploy's fingerprint", function () {
+    $stack = dependencyReuseStack(['php' => '8.4.5', 'nodejs' => '22.11.0']);
+
+    expect(array_keys(dependencyReuseCandidates(dependencyReuseApp(), $stack, $stack, sameInputs: false)))->toBe(['vendor'])
+        ->and(dependencyReuseCandidates(dependencyReuseApp(ApplicationType::Js, 'express'), dependencyReuseStack(files: ['package.json']), dependencyReuseStack(files: ['package.json']), ['npm ci'], false))->toBe([]);
 });
 
 test('node_modules is not even checked when the runtimes or the package manager differ from the live release', function (?Stack $live) {
@@ -106,7 +113,7 @@ test('the check and every command a plan writes are valid shell', function () {
     $reuse = app(DependencyReuse::class);
     $plan = $reuse->plan($stack, ['composer install', 'npm ci'], DEPENDENCY_REUSE_LIVE, ['vendor', 'node_modules']);
 
-    foreach ([$reuse->probe(dependencyReuseCandidates(dependencyReuseApp(), $stack, $stack)), ...$plan->steps, $plan->cleanup] as $command) {
+    foreach ([$reuse->probe(dependencyReuseCandidates(dependencyReuseApp(), $stack, $stack)), $reuse->fingerprint(), ...$plan->steps, $plan->cleanup] as $command) {
         expect(Process::run(['bash', '-n', '-c', $command])->successful())->toBeTrue();
     }
 });
@@ -130,7 +137,7 @@ function dependencyReuseBin(string $root): string
     return $bin;
 }
 
-test('run for real, the check confirms node_modules only while every input matches the live release', function () {
+test('run for real, the fingerprint matches for the same package inputs and changes with any of them, and the check confirms a node_modules to copy', function () {
     $root = sys_get_temp_dir() . '/coresmith-reuse-' . bin2hex(random_bytes(4));
     $live = "{$root}/live";
     $release = "{$root}/release";
@@ -140,21 +147,24 @@ test('run for real, the check confirms node_modules only while every input match
 
     foreach ([$live, $release] as $directory) {
         File::put("{$directory}/package.json", '{"name":"shop"}');
-        File::put("{$directory}/package-lock.json", '{"lockfileVersion":3}');
         File::put("{$directory}/prisma/schema.prisma", 'model Shop { id Int @id }');
     }
 
     $bin = dependencyReuseBin($root);
     $stack = dependencyReuseStack(files: ['package.json']);
     $reuse = app(DependencyReuse::class);
-    $probe = $reuse->probe($reuse->candidates(dependencyReuseApp(ApplicationType::Js, 'express'), $stack, ['npm ci'], $live, $stack));
+    $probe = $reuse->probe($reuse->candidates(dependencyReuseApp(ApplicationType::Js, 'express'), $stack, ['npm ci'], $live, $stack, true));
 
     try {
-        expect(dependencyReuseShell($probe, $release, $bin))->toBe("node_modules\n");
+        $fingerprint = dependencyReuseShell($reuse->fingerprint(), $live, $bin);
+
+        expect($fingerprint)->toMatch('/^[0-9a-f]{64}\n$/')
+            ->and(dependencyReuseShell($reuse->fingerprint(), $release, $bin))->toBe($fingerprint)
+            ->and(dependencyReuseShell($probe, $release, $bin))->toBe("node_modules\n");
 
         File::put("{$release}/prisma/schema.prisma", 'model Shop { id Int @id name String }');
 
-        expect(dependencyReuseShell($probe, $release, $bin))->toBe('');
+        expect(dependencyReuseShell($reuse->fingerprint(), $release, $bin))->not->toBe($fingerprint);
     } finally {
         File::deleteDirectory($root);
     }
@@ -176,7 +186,7 @@ test('run for real, the check confirms vendor unless composer.json moves it or t
     $bin = dependencyReuseBin($root);
     $stack = dependencyReuseStack(['php' => '8.4.5'], null, files: ['composer.json']);
     $reuse = app(DependencyReuse::class);
-    $probe = $reuse->probe($reuse->candidates(dependencyReuseApp(), $stack, ['composer install'], $live, $stack));
+    $probe = $reuse->probe($reuse->candidates(dependencyReuseApp(), $stack, ['composer install'], $live, $stack, true));
 
     try {
         expect(dependencyReuseShell($probe, $release, $bin))->toBe("vendor\n");
