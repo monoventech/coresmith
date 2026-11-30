@@ -789,7 +789,7 @@ test('the environment file is written root only before anything runs as the app'
 
     expect($reserve)->not->toBeFalse()
         ->and($reserve)->toBeLessThan($firstAsApp)
-        ->and($transport->uploads()['/etc/coresmith/env/my-app.env'])->toBe("APP_ENV=\"production\"\nAPP_NAME=\"Ada's \\\$hop\"\nMAIL_FROM_NAME=\"Ada's \\\$hop\"\n")
+        ->and($transport->uploads()['/etc/coresmith/env/my-app.env'])->toBe("APP_ENV=\"production\"\nAPP_NAME=\"Ada's \\\$hop\"\nMAIL_FROM_NAME=\"Ada's \\\$hop\"\nAPP_URL=\"https://app.example.com\"\n")
         ->and($commands)->toContain("chown root:root '/etc/coresmith/env/my-app.env' && chmod 600 '/etc/coresmith/env/my-app.env'");
 });
 
