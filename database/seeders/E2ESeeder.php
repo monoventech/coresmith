@@ -23,6 +23,7 @@ use App\Jobs\CheckDefaultDomain;
 use App\Jobs\InstallRuntimes;
 use App\Jobs\ReadSchedulerLog;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
 use App\Models\GitHubApp;
@@ -44,6 +45,7 @@ use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveCodes;
 use App\Services\Moves\MoveFile;
+use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\Network\SeededAddressResolver;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\SmartToggles;
@@ -879,6 +881,76 @@ final class E2ESeeder extends Seeder
             ],
         ], now()->addDays(CheckDefaultDomain::KEEP_DAYS));
         Cache::put(SeededAddressResolver::CACHE_KEY, ['*.apps.harbor.invalid' => ['203.0.113.40']], now()->addYear());
+        $this->harborMoves($harbor, $dock, $pier);
+    }
+
+    private function harborMoves(Team $harbor, Server $dock, Server $pier): void
+    {
+        $commit = str_repeat('7e1c', 10);
+        $app = fn(Server $server, string $name, int $port, array $attributes = []): Application => Application::query()->forceCreate([
+            'team_id' => $harbor->getKey(),
+            'server_id' => $server->getKey(),
+            'name' => $name,
+            'slug' => "harbor-{$name}",
+            'type' => ApplicationType::Php,
+            'framework' => 'laravel',
+            'repository_url' => "https://github.com/monoven/{$name}.git",
+            'repository_branch' => 'main',
+            'system_user' => "coresmith-app-harbor-{$name}",
+            'base_port' => $port,
+            'php_version' => '8.5.5',
+            'default_domain_off' => true,
+            ...$attributes,
+        ]);
+        $read = now()->toIso8601String();
+        $deployed = fn(Application $application, Server $server, string $release, array $attributes = []): Deployment => Deployment::factory()->for($application)->create([
+            'server_id' => $server->getKey(),
+            'status' => DeploymentStatus::Succeeded,
+            'release' => $release,
+            'commit_hash' => $commit,
+            'commit_message' => 'Ship the harbor timetable',
+            'started_at' => now()->subHours(3),
+            'finished_at' => now()->subHours(3)->addMinutes(2),
+            ...$attributes,
+        ]);
+        $moving = function (Application $application, Server $from, Server $to, int $port, array $move) {
+            $snapshot = MoveSnapshot::take($application->fresh());
+            $application->forceFill(['server_id' => $to->getKey(), 'base_port' => $port, 'current_release' => $move['release'] ?? null])->save();
+
+            return ApplicationMove::create([
+                'application_id' => $application->getKey(),
+                'team_id' => $application->team_id,
+                'from_server_id' => $from->getKey(),
+                'to_server_id' => $to->getKey(),
+                'snapshot' => $snapshot,
+                ...array_diff_key($move, ['release' => true]),
+            ]);
+        };
+
+        $app($dock, 'barge', 8700, ['status' => ApplicationStatus::Pending, 'env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=barge"]);
+
+        $hull = $app($dock, 'hull', 8710, ['domain' => 'hull.example.invalid', 'current_release' => '20261130-080000', 'status' => ApplicationStatus::Active]);
+        $deployed($hull, $dock, '20261130-080000');
+        $failed = $deployed($hull, $pier, '20261130-093000', ['status' => DeploymentStatus::Failed, 'trigger' => 'move', 'failure_reason' => 'npm run build exited with 1. Fix the build, then move hull again.']);
+        ApplicationMove::create(['application_id' => $hull->getKey(), 'team_id' => $harbor->getKey(), 'from_server_id' => $dock->getKey(), 'to_server_id' => $pier->getKey(), 'deployment_id' => $failed->getKey(), 'state' => ApplicationMove::FAILED, 'snapshot' => MoveSnapshot::take($hull->fresh()), 'failure' => $failed->failure_reason, 'finished_at' => now()->subMinutes(30)]);
+
+        foreach (array_values(self::PROJECTS) as $index => $code) {
+            $app($dock, "skiff-{$code}", 8600 + $index * 10, ['status' => ApplicationStatus::Pending]);
+
+            $voyage = $app($dock, "voyage-{$code}", 8200 + $index * 10, ['domain' => "voyage-{$code}.example.invalid", 'current_release' => '20261130-090000', 'status' => ApplicationStatus::Active]);
+            $deployed($voyage, $dock, '20261130-090000');
+            $pending = Deployment::factory()->for($voyage)->create(['server_id' => $pier->getKey(), 'status' => DeploymentStatus::Pending, 'trigger' => 'move', 'pinned_commit' => $commit]);
+            $moving($voyage, $dock, $pier, 8400 + $index * 10, ['deployment_id' => $pending->getKey(), 'state' => ApplicationMove::DEPLOYING]);
+
+            $ferry = $app($dock, "ferry-{$code}", 8300 + $index * 10, ['domain' => "ferry-{$code}.example.invalid", 'additional_domains' => ["www.ferry-{$code}.example.invalid"], 'current_release' => '20261130-090000', 'status' => ApplicationStatus::Active]);
+            $deployed($ferry, $dock, '20261130-090000');
+            $live = $deployed($ferry, $pier, '20261130-120000', ['trigger' => 'move', 'pinned_commit' => $commit, 'started_at' => now()->subMinutes(40), 'finished_at' => now()->subMinutes(38)]);
+            $moving($ferry, $dock, $pier, 8500 + $index * 10, ['deployment_id' => $live->getKey(), 'state' => ApplicationMove::CUT_OVER, 'cut_over_at' => now()->subMinutes(38), 'release' => '20261130-120000']);
+            $ferry->forceFill(['domain_reach' => [
+                "ferry-{$code}.example.invalid" => ['ready' => true, 'problems' => [], 'notes' => [], 'records' => [], 'checked_at' => $read],
+                "www.ferry-{$code}.example.invalid" => ['ready' => false, 'problems' => ["www.ferry-{$code}.example.invalid points at 203.0.113.40, which isn't harbor-02. Point it at 198.51.100.41, then check again."], 'notes' => [], 'records' => [['type' => 'A', 'name' => "www.ferry-{$code}.example.invalid", 'value' => '198.51.100.41', 'note' => null]], 'checked_at' => $read],
+            ]])->save();
+        }
     }
 
     private function registeredApp(Team $team, User $owner, string $login, string $appId): GitHubApp
