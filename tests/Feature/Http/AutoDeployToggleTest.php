@@ -113,7 +113,7 @@ test('the email for auto deploy does not say no deployment was needed, other tog
     Notification::assertSentTo($teammate, ApplicationToggledNotification::class, fn(ApplicationToggledNotification $notification): bool => $notification->toMail($teammate)->introLines === [$line]);
 })->with([
     'auto deploy' => ['auto_deploy', 'Ada Lovelace made the change in Coresmith.'],
-    'maintenance page' => ['maintenance_mode', 'Ada Lovelace made the change in Coresmith. No deployment was needed.'],
+    'maintenance page' => ['maintenance_mode', 'Ada Lovelace made the change in Coresmith. No deploy was needed.'],
 ]);
 
 test('a member cannot change auto deploy', function () {

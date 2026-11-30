@@ -9,12 +9,13 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Server;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class ServerUnreachableNotification extends Notification implements ShouldQueue
@@ -38,21 +39,24 @@ final class ServerUnreachableNotification extends Notification implements Should
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $since = Formats::absolute($this->server->last_connected_at ?? $this->server->unreachable_since);
+        $server = $this->server;
+        $since = Formats::absolute($server->last_connected_at ?? $server->unreachable_since);
 
-        $mail = (new MailMessage)
-            ->subject("{$this->server->name} is not answering")
-            ->line("Coresmith has not been able to reach {$this->server->name} ({$this->server->ip_address}) over SSH since {$since}.");
+        $mail = (new CoresmithMail)
+            ->subject("{$server->name} isn't answering")
+            ->trail(Tone::Danger, $server->team?->name, $server->name)
+            ->line(($since === null ? "Coresmith can't reach {$server->name} over SSH." : "Coresmith hasn't reached {$server->name} over SSH since {$since}.") . ' ' . $this->reason);
 
         if ($this->outages > 1 && $this->lastMailed !== null) {
             $mail->line("It has stopped answering {$this->outages} times since the last email about it, on " . Formats::absolute($this->lastMailed) . '.');
         }
 
         return $mail
-            ->line($this->reason)
-            ->line('Its apps may still be serving. Coresmith checks every minute and emails again when it answers.')
-            ->action('Open ' . $this->server->name, app(TeamLinks::class)->server($this->server));
+            ->line('Its apps may still be serving. Coresmith checks every minute and emails you again when it answers.')
+            ->fact('Address', $server->ip_address, code: true)
+            ->action("Open {$server->name}", app(TeamLinks::class)->server($server))
+            ->becauseOf(Preferences::SERVER_ALERTS, $server->team);
     }
 }

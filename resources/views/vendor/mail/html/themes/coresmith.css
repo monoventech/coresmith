@@ -1,0 +1,201 @@
+body,
+.canvas {
+    -webkit-text-size-adjust: none;
+    background-color: #f5f2ed;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+}
+
+body,
+td,
+th,
+p,
+a,
+span,
+li {
+    font-family:
+        'Hanken Grotesk',
+        -apple-system,
+        BlinkMacSystemFont,
+        'Segoe UI',
+        Helvetica,
+        Arial,
+        sans-serif;
+}
+
+.gutter {
+    padding: 0 24px;
+}
+
+.frame {
+    margin: 0 auto;
+    max-width: 560px;
+    width: 560px;
+}
+
+.brand {
+    padding: 32px 32px 20px;
+    text-align: left;
+}
+
+.brand a {
+    display: inline-block;
+    text-decoration: none;
+}
+
+.card {
+    background-color: #fffefc;
+    border: 1px solid #e7e3de;
+    border-radius: 14px;
+    width: 100%;
+}
+
+.card-cell {
+    padding: 32px 32px 16px;
+}
+
+h1 {
+    color: #1b1613;
+    font-family: 'Bespoke Slab', Rockwell, 'Roboto Slab', Georgia, serif;
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 32px;
+    margin: 0 0 16px;
+    overflow-wrap: break-word;
+    text-align: left;
+    word-break: break-word;
+}
+
+p {
+    color: #1b1613;
+    font-size: 16px;
+    line-height: 26px;
+    margin: 0 0 16px;
+    overflow-wrap: break-word;
+    text-align: left;
+    word-break: break-word;
+}
+
+a {
+    color: #942e00;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.trail {
+    color: #6a635e;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+    margin: 0 0 12px;
+}
+
+.dot {
+    border-radius: 4px;
+    display: inline-block;
+    height: 8px;
+    margin-right: 8px;
+    vertical-align: 1px;
+    width: 8px;
+}
+
+.dot-danger {
+    background-color: #cf4040;
+}
+
+.dot-warning {
+    background-color: #da950b;
+}
+
+.dot-success {
+    background-color: #429c5a;
+}
+
+.dot-neutral {
+    background-color: #6a635e;
+}
+
+.facts-box {
+    margin: 8px 0 16px;
+    width: 100%;
+}
+
+.facts-cell {
+    background-color: #f5f2ed;
+    border-radius: 8px;
+    padding: 12px 16px;
+}
+
+.facts {
+    width: 100%;
+}
+
+.fact-label {
+    color: #6a635e;
+    font-size: 14px;
+    font-weight: 400;
+    line-height: 22px;
+    padding: 2px 16px 2px 0;
+    text-align: left;
+    vertical-align: top;
+    white-space: nowrap;
+    width: 96px;
+}
+
+.fact-value {
+    color: #1b1613;
+    font-size: 14px;
+    line-height: 22px;
+    padding: 2px 0;
+    text-align: left;
+    vertical-align: top;
+    word-break: break-word;
+}
+
+.fact-code {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+}
+
+.action-cell {
+    padding: 8px 0 16px;
+}
+
+.button {
+    background-color: #c05008;
+    border-bottom: 12px solid #c05008;
+    border-left: 20px solid #c05008;
+    border-radius: 8px;
+    border-right: 20px solid #c05008;
+    border-top: 12px solid #c05008;
+    color: #fffcf8;
+    display: inline-block;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 20px;
+    text-decoration: none;
+}
+
+.footer {
+    padding: 24px 32px 48px;
+}
+
+.footer p {
+    color: #6a635e;
+    font-size: 13px;
+    line-height: 20px;
+    margin: 0 0 8px;
+}
+
+.footer .gap {
+    margin-top: 20px;
+}
+
+.plain-link a {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    font-weight: 400;
+    word-break: break-all;
+}

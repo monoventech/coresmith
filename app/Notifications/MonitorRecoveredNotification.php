@@ -10,11 +10,12 @@ namespace App\Notifications;
 
 use App\Enums\MonitorKind;
 use App\Models\Server;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class MonitorRecoveredNotification extends Notification implements ShouldQueue
@@ -33,8 +34,9 @@ final class MonitorRecoveredNotification extends Notification implements ShouldQ
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
+        $name = $this->server->name;
         $thing = match ($this->kind) {
             MonitorKind::Disk => 'disk space',
             MonitorKind::Memory => 'memory',
@@ -47,9 +49,11 @@ final class MonitorRecoveredNotification extends Notification implements ShouldQ
             default => Formats::downFor($this->minutes * 60),
         };
 
-        return (new MailMessage)
-            ->subject("{$this->server->name} {$thing} is back to normal")
+        return (new CoresmithMail)
+            ->subject("{$name}'s {$thing} is back to normal")
+            ->trail(Tone::Success, $this->server->team?->name, $name)
             ->line("It was over its limit for {$lasted}.")
-            ->action('Open ' . $this->server->name, app(TeamLinks::class)->server($this->server));
+            ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
+            ->becauseOf($this->kind === MonitorKind::Disk ? Preferences::DISK_PRESSURE : Preferences::SERVER_ALERTS, $this->server->team);
     }
 }

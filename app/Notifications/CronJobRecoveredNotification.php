@@ -9,11 +9,12 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Application;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class CronJobRecoveredNotification extends Notification implements ShouldQueue
@@ -38,9 +39,9 @@ final class CronJobRecoveredNotification extends Notification implements ShouldQ
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $name = $this->application->name;
+        $application = $this->application;
         $when = CarbonImmutable::createFromTimestamp($this->started, $this->timezone)->format('M j \a\t H:i T');
         $took = match (true) {
             $this->seconds < 1 => 'under a second',
@@ -49,9 +50,12 @@ final class CronJobRecoveredNotification extends Notification implements ShouldQ
             default => intdiv($this->seconds, 60) . ' minutes',
         };
 
-        return (new MailMessage)
-            ->subject("{$name}: {$this->job} ran without an error")
+        return (new CoresmithMail)
+            ->subject("{$application->name}: {$this->job} ran without an error")
+            ->trail(Tone::Success, $application->team?->name, $application->server?->name, $application->name)
+            ->headline("{$this->job} ran without an error")
             ->line("It ran on {$when} and took {$took}.")
-            ->action('Open ' . $name, app(TeamLinks::class)->application($this->application));
+            ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
+            ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }
 }

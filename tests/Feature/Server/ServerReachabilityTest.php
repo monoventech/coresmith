@@ -756,16 +756,16 @@ test('the mails say what happened and what to check', function () {
     $down = (new ServerUnreachableNotification($server, $reason))->toMail(new User);
     $up = (new ServerReachableNotification($server, '47m 00s'))->toMail(new User);
 
-    expect($down->subject)->toBe('web-1 is not answering')
+    expect($down->subject)->toBe("web-1 isn't answering")
         ->and($down->introLines)->toBe([
-            'Coresmith has not been able to reach web-1 (192.0.2.10) over SSH since Oct 20, 2026 at 13:30 UTC.',
-            $reason,
-            'Its apps may still be serving. Coresmith checks every minute and emails again when it answers.',
+            "Coresmith hasn't reached web-1 over SSH since Oct 20, 2026 at 13:30 UTC. {$reason}",
+            'Its apps may still be serving. Coresmith checks every minute and emails you again when it answers.',
         ])
+        ->and($down->viewData['facts'])->toBe([['label' => 'Address', 'value' => '192.0.2.10', 'code' => true]])
         ->and($down->actionText)->toBe('Open web-1')
         ->and($down->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1')
         ->and($up->subject)->toBe('web-1 is answering again')
-        ->and($up->introLines)->toBe(['Coresmith reached web-1 again after 47m 00s without an answer.'])
+        ->and($up->introLines)->toBe(['Coresmith reached it again after 47m 00s without an answer.'])
         ->and($up->actionText)->toBe('Open web-1')
         ->and($up->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
 });
@@ -777,10 +777,9 @@ test('the unreachable mail says how often it stopped answering since the last ma
     $mail = (new ServerUnreachableNotification($server, $reason, $outages, $mailedHoursAgo === null ? null : now()->subHours($mailedHoursAgo)))->toMail(new User);
 
     expect($mail->introLines)->toBe(array_values(array_filter([
-        'Coresmith has not been able to reach web-1 (192.0.2.10) over SSH since Oct 20, 2026 at 13:57 UTC.',
+        "Coresmith hasn't reached web-1 over SSH since Oct 20, 2026 at 13:57 UTC. {$reason}",
         $line,
-        $reason,
-        'Its apps may still be serving. Coresmith checks every minute and emails again when it answers.',
+        'Its apps may still be serving. Coresmith checks every minute and emails you again when it answers.',
     ])));
 })->with([
     'after outages that were not mailed' => [3, 4, 'It has stopped answering 3 times since the last email about it, on Oct 20, 2026 at 10:00 UTC.'],
@@ -794,7 +793,15 @@ test('the unreachable mail counts from the outage itself when the server never a
 
     $mail = (new ServerUnreachableNotification($server, 'The server took the connection but stopped answering. It may be overloaded or rebooting.'))->toMail(new User);
 
-    expect($mail->introLines[0])->toBe('Coresmith has not been able to reach web-1 (192.0.2.10) over SSH since Oct 20, 2026 at 13:57 UTC.');
+    expect($mail->introLines[0])->toStartWith("Coresmith hasn't reached web-1 over SSH since Oct 20, 2026 at 13:57 UTC.");
+});
+
+test('the unreachable mail still reads as a sentence when no time was recorded', function () {
+    $server = reachabilityServer(['last_connected_at' => null, 'unreachable_since' => null]);
+
+    $mail = (new ServerUnreachableNotification($server, 'The connection timed out.'))->toMail(new User);
+
+    expect($mail->introLines[0])->toBe("Coresmith can't reach web-1 over SSH. The connection timed out.");
 });
 
 test('both mails are queued emails and nothing else', function (object $notification) {

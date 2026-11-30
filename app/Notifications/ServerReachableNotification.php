@@ -9,10 +9,11 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Server;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class ServerReachableNotification extends Notification implements ShouldQueue
@@ -31,11 +32,15 @@ final class ServerReachableNotification extends Notification implements ShouldQu
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        return (new MailMessage)
-            ->subject("{$this->server->name} is answering again")
-            ->line("Coresmith reached {$this->server->name} again after {$this->downFor} without an answer.")
-            ->action('Open ' . $this->server->name, app(TeamLinks::class)->server($this->server));
+        $server = $this->server;
+
+        return (new CoresmithMail)
+            ->subject("{$server->name} is answering again")
+            ->trail(Tone::Success, $server->team?->name, $server->name)
+            ->line("Coresmith reached it again after {$this->downFor} without an answer.")
+            ->action("Open {$server->name}", app(TeamLinks::class)->server($server))
+            ->becauseOf(Preferences::SERVER_ALERTS, $server->team);
     }
 }

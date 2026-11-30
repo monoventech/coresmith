@@ -10,11 +10,12 @@ namespace App\Notifications;
 
 use App\Jobs\DeployApplication;
 use App\Models\Server;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class DiskPressureNotification extends Notification implements ShouldQueue
@@ -37,14 +38,19 @@ final class DiskPressureNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        return (new MailMessage)
-            ->subject("{$this->server->name} disk is at {$this->percent}%" . ($this->critical ? ', deploys are paused' : ''))
+        $name = $this->server->name;
+        $limit = DeployApplication::DISK_ABORT_PERCENT;
+
+        return (new CoresmithMail)
+            ->subject("{$name}'s disk is {$this->percent}% full" . ($this->critical ? ', so deploys are paused' : ''))
+            ->trail($this->critical ? Tone::Danger : Tone::Warning, $this->server->team?->name, $name)
             ->line($this->critical
-                ? 'Coresmith stops deploying to a server whose disk is ' . DeployApplication::DISK_ABORT_PERCENT . '% full, so deploys there fail until space is freed.'
-                : 'Deploys stop at 95%, so there is still room, but not much.')
-            ->line('Pruning keeps the last ' . ReleasePaths::KEEP_RELEASES . ' releases of each app, plus the live one.')
-            ->action('Open ' . $this->server->name, app(TeamLinks::class)->server($this->server));
+                ? "Coresmith won't deploy to a server once its disk is {$limit}% full, so deploys to {$name} fail until you free some space."
+                : "Deploys stop at {$limit}%, so there's still room, but not much.")
+            ->line('Coresmith already prunes each app to its last ' . ReleasePaths::KEEP_RELEASES . ' releases, plus the live one.')
+            ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
+            ->becauseOf(Preferences::DISK_PRESSURE, $this->server->team);
     }
 }
