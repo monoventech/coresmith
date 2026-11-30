@@ -25,7 +25,7 @@ test('an owner turns root terminals off and on again, and each change is recorde
 
     $this->actingAs($owner)->put(route('settings.root-terminals.update'), ['root_terminals' => true])->assertRedirect();
     expect($team->fresh()->root_terminals)->toBeTrue()
-        ->and(Activity::query()->where('subject_id', $team->id)->pluck('description')->all())->toBe(['root_terminals_off', 'root_terminals_on']);
+        ->and(Activity::query()->where('subject_id', $team->id)->orderBy('id')->pluck('description')->all())->toBe(['root_terminals_off', 'root_terminals_on']);
 });
 
 test('only an owner can change root terminals', function (TeamRole $role) {
