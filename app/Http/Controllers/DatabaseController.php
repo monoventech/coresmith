@@ -48,6 +48,8 @@ use RuntimeException;
 
 final class DatabaseController extends Controller
 {
+    public const PER_PAGE = 50;
+
     public const BACKUPS_PER_PAGE = 10;
 
     public function index(Request $request, Server $server, ServerPresenter $presenter, SharedRedis $sharedRedis, TeamAccess $access): Response|RedirectResponse
@@ -58,14 +60,26 @@ final class DatabaseController extends Controller
 
         $this->authorize('view', $server);
 
+        $visible = fn() => $access->databasesOn($request->user(), $server);
+        $databases = $visible()->orderBy('name')->orderBy('id')->paginate(self::PER_PAGE)->withQueryString()->fragment('databases');
+
+        if ($databases->isEmpty() && $databases->currentPage() > 1) {
+            return redirect()->to($databases->url($databases->lastPage()));
+        }
+
         return Inertia::render('servers/Databases', [
             'server' => $presenter->header($server, $request->user()),
-            'databases' => $access->databasesOn($request->user(), $server)->orderBy('name')->get()->map(
+            'databases' => $databases->getCollection()->map(
                 fn(ManagedDatabase $database): array => [
                     ...$this->summarise($database),
                     'href' => route('servers.databases.show', [$server, $database]),
                 ],
             )->values(),
+            'pages' => Paging::present($databases),
+            'notes' => [
+                'external' => $visible()->where('is_external', true)->exists(),
+                'shared_redis' => $visible()->where('type', DatabaseType::Redis->value)->where('port', ManagedDatabase::SHARED_REDIS_PORT)->exists(),
+            ],
             'can' => [
                 'create' => $request->user()->can('create', ManagedDatabase::class),
                 'update' => $request->user()->can('update', $server),

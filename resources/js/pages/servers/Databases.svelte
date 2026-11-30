@@ -6,12 +6,14 @@
     import { Link, router } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
+    import Pager from '@/components/Pager.svelte'
     import ServerHeaderView from '@/components/servers/ServerHeader.svelte'
     import StateDot from '@/components/StateDot.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { databaseState } from '@/lib/databases'
     import { toneText } from '@/lib/fleet'
+    import type { Pages } from '@/lib/paging'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
 
@@ -32,11 +34,15 @@
     let {
         server,
         databases = [],
+        pages = null,
+        notes = { external: false, shared_redis: false },
         can,
         shared_redis = null
     }: {
         server: ServerHeader
         databases: DatabaseRow[]
+        pages?: Pages | null
+        notes?: { external: boolean; shared_redis: boolean }
         can: { create: boolean; update: boolean }
         shared_redis?: { databases: number; can_turn_off: boolean } | null
     } = $props()
@@ -55,8 +61,8 @@
 
     const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
     const columns = 'grid grid-cols-[1.3fr_1fr_1fr_0.8fr_0.7fr] gap-3 max-sm:grid-cols-[1fr_auto]'
-    const hasExternal = $derived(databases.some((database) => database.is_external))
-    const hasSharedRedis = $derived(databases.some((database) => database.shared_redis))
+    const hasExternal = $derived(notes.external)
+    const hasSharedRedis = $derived(notes.shared_redis)
 </script>
 
 <AppHead title="{server.name} databases" />
@@ -104,7 +110,11 @@
         {/snippet}
     </EmptyState>
 {:else}
-    <div class="overflow-hidden rounded-xl border border-border bg-card" data-testid="databases-table">
+    <div
+        id="databases"
+        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card"
+        data-testid="databases-table"
+    >
         <div class={cn(columns, 'border-b border-border px-5.5 py-3')}>
             <span class="type-caption text-muted-foreground">Database</span>
             <span class="type-caption text-muted-foreground max-sm:hidden">Engine</span>
@@ -146,6 +156,15 @@
                 </span>
             </Link>
         {/each}
+        {#if pages}
+            <Pager
+                {pages}
+                label="Database pages"
+                noun="databases"
+                order="name"
+                class="border-b border-border px-5.5 py-3 max-sm:px-4"
+            />
+        {/if}
         <div class="flex flex-wrap items-center justify-between gap-3 px-5.5 py-3">
             <p class="m-0 text-[12.5px] text-muted-foreground">
                 {hasExternal
