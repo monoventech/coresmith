@@ -19,6 +19,8 @@ final class CloudflareDns
 
     private const COMMENT_LENGTH = 100;
 
+    private const ADDRESS_TYPES = ['A', 'AAAA', 'CNAME'];
+
     public function __construct(private readonly CloudflareApi $api, private readonly TeamUrls $urls) {}
 
     public function owner(): string
@@ -55,7 +57,7 @@ final class CloudflareDns
      */
     public function elsewhere(#[SensitiveParameter] string $token, string $zone, string $host, array $own): bool
     {
-        return array_filter($this->records($token, $zone, $host), fn(array $record): bool => !$this->ours($record, $own)) !== [];
+        return array_filter($this->records($token, $zone, $host), fn(array $record): bool => self::addresses($record) && !$this->ours($record, $own)) !== [];
     }
 
     public function refusal(#[SensitiveParameter] string $token): ?string
@@ -138,7 +140,7 @@ final class CloudflareDns
     {
         $records = $this->records($token, $zone, $host);
 
-        if (array_filter($records, fn(array $record): bool => !$this->ours($record)) !== []) {
+        if (array_filter($records, fn(array $record): bool => self::addresses($record) && !$this->ours($record)) !== []) {
             return false;
         }
 
@@ -368,6 +370,14 @@ final class CloudflareDns
         $packed = @inet_pton($address);
 
         return $packed !== false && array_filter($own, fn(string $mine): bool => @inet_pton($mine) === $packed) !== [];
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     */
+    private static function addresses(array $record): bool
+    {
+        return in_array($record['type'] ?? null, self::ADDRESS_TYPES, true);
     }
 
     private static function sameName(string $one, string $other): bool

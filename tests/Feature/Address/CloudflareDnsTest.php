@@ -203,7 +203,7 @@ test("a record is this Coresmith's by its mark, and an older Coresmith record on
     'older, pointing somewhere else' => [['content' => '192.0.2.50', 'comment' => 'Managed by Coresmith'], ['203.0.113.7'], false],
 ]);
 
-test('claiming a name changes nothing while a record there belongs to another Coresmith or to someone else', function (array $record) {
+test('claiming a name changes nothing while an address record there belongs to another Coresmith or to someone else', function (array $record) {
     Http::fake([CLOUDFLARE_DNS_API . '/zones/z1/dns_records?*' => Http::response(cloudflareDnsAnswer([['id' => 'r1', 'name' => 'shop.coresmith.app', ...$record]]))]);
 
     expect(app(CloudflareDns::class)->claim('a-token', 'z1', 'shop.coresmith.app', 'A', '203.0.113.5'))->toBeFalse();
@@ -211,8 +211,22 @@ test('claiming a name changes nothing while a record there belongs to another Co
     Http::assertSentCount(1);
 })->with([
     'another Coresmith' => [['type' => 'A', 'content' => '198.51.100.9', 'comment' => CLOUDFLARE_DNS_OTHER_CORESMITH]],
-    'someone by hand' => [['type' => 'TXT', 'content' => 'v=spf1 -all', 'comment' => null]],
+    'an alias someone added' => [['type' => 'CNAME', 'content' => 'shops.example.net', 'comment' => null]],
 ]);
+
+test("a record that doesn't hold an address, like a site check's TXT, sits beside the address without blocking it", function () {
+    Http::fake([
+        CLOUDFLARE_DNS_API . '/zones/z1/dns_records?*' => Http::response(cloudflareDnsAnswer([['id' => 'r1', 'type' => 'TXT', 'name' => 'shop.coresmith.app', 'content' => 'google-site-verification=abc', 'comment' => null]])),
+        CLOUDFLARE_DNS_API . '/zones/z1/dns_records' => Http::response(cloudflareDnsAnswer(['id' => 'r2'])),
+    ]);
+    $dns = app(CloudflareDns::class);
+
+    expect($dns->elsewhere('a-token', 'z1', 'shop.coresmith.app', []))->toBeFalse()
+        ->and($dns->claim('a-token', 'z1', 'shop.coresmith.app', 'A', '203.0.113.5'))->toBeTrue();
+
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && $request->data()['type'] === 'A');
+    Http::assertNotSent(fn(Request $request): bool => $request->method() === 'DELETE');
+});
 
 test("claiming a name gives an older Coresmith record this Coresmith's mark, even when it already points here", function () {
     config(['app.url' => 'https://app.coresmith.test']);
