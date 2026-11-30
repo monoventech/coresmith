@@ -40,6 +40,7 @@ use App\Services\Cron\CronRunLine;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeployScript;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\StartingEnvironment;
@@ -66,6 +67,7 @@ use App\Services\Runtime\FrameworkVersion;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\RuntimeDetector;
 use App\Services\Runtime\RuntimeLifecycle;
+use App\Services\Runtime\Stack;
 use App\Services\Server\CertificateCheck;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
@@ -323,6 +325,7 @@ final class ApplicationController extends Controller
             'tag_suggestions' => $user->can('update', $application) ? AppTags::suggestions($user, $server->team) : [],
             'setup' => [
                 'href' => $user->can('update', $application) ? route('servers.applications.setup.edit', [$server, $application]) : null,
+                'reuses_packages' => !DeployScript::custom($application) && DependencyReuse::applies($application, Stack::fromArray($application->stack)),
                 'rows' => array_values(array_filter([
                     ['label' => 'Repository', 'value' => Repository::display((string) $application->repository_url)],
                     ['label' => 'Branch', 'value' => (string) $application->repository_branch],

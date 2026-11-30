@@ -360,3 +360,14 @@ test('the app page sums up the setup with a way to edit it', function () {
                 ['label' => 'Size', 'value' => 'Small'],
             ]));
 });
+
+test("the app page's Setup card says deploys reuse installed packages, unless a deploy script of the app's own does the installing", function (array $attributes, bool $reuses) {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = setupFixture($attributes);
+
+    $this->actingAs($owner)->get(route('servers.applications.show', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('setup.reuses_packages', $reuses));
+})->with([
+    'a Laravel app' => [[], true],
+    'its own deploy script' => [['custom_blueprint' => "composer install --no-dev\n"], false],
+    'a Python app' => [['type' => ApplicationType::Python, 'framework' => 'django', 'stack' => ['runtimes' => [], 'files' => []]], false],
+]);
