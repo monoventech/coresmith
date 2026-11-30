@@ -172,13 +172,16 @@ test.describe('the default domain for apps', () => {
         await expect(line).toContainText(
             'Without one, the app answers at its name on apps.harbor.invalid, with its certificate ready when it goes live.'
         )
+        await expect(line.getByRole('link')).toHaveCount(0)
+
+        await openHarborAddApp(page, 'harbor-02')
+        await expect(line).toContainText(
+            "Without one, the app has no web address until you add a domain. apps.harbor.invalid isn't set up for harbor-02 yet."
+        )
         await expect(line.getByRole('link', { name: 'See the default domain (opens in a new tab)' })).toHaveAttribute(
             'target',
             '_blank'
         )
-
-        await openHarborAddApp(page, 'harbor-02')
-        await expect(line).toContainText('Without one, the app has no web address until you add a domain.')
     })
 
     for (const theme of ['light', 'dark'] as const) {
