@@ -104,12 +104,12 @@ final class ApplicationDomainController extends Controller
         }
 
         $before = $application->allDomains();
-        $previous = $application->address_label;
+        $previous = ['address_label' => $application->address_label, 'default_domain_off' => $application->default_domain_off];
         $application->forceFill(['address_label' => $label === AppAddressNames::label((string) $application->name) ? null : $label, 'default_domain_off' => false])->save();
         $given = $addresses->move($application, $domain, $label);
 
         if ($given === null) {
-            $application->refresh()->forceFill(['address_label' => $previous])->save();
+            $application->refresh()->forceFill($previous)->save();
 
             return back()->with('error', "Coresmith couldn't give {$application->name} {$host}. " . self::stillNeeds($application, $server, $domain, $domains, $check, $addresses));
         }

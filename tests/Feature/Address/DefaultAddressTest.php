@@ -430,3 +430,16 @@ test('only people who can change the app can pick its address, and only when the
 
     defaultAddressPick(defaultAddressOwner($plain->team), $plain, 'journal')->assertNotFound();
 });
+
+test("a name the server can't use yet leaves the app as it was, address turned off included", function () {
+    defaultAddressDns([]);
+    $application = defaultAddressApp(['default_domain_off' => true]);
+
+    defaultAddressPick(defaultAddressOwner($application->team), $application, 'journal')
+        ->assertSessionHas('error', "Coresmith couldn't give Blog journal.apps.example.com. Settings, General shows what beelink still needs.");
+
+    expect($application->fresh())
+        ->default_domain->toBeNull()
+        ->default_domain_off->toBeTrue()
+        ->address_label->toBeNull();
+});
