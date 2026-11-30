@@ -20,6 +20,6 @@ export function addressLabel(name: string): string {
         .replace(/[^a-z0-9\s-]+/g, '')
         .replace(/[\s-]+/g, '-')
         .replace(/^-+|-+$/g, '')
-        .slice(0, 60)
+        .slice(0, 63)
         .replace(/-+$/g, '')
 }

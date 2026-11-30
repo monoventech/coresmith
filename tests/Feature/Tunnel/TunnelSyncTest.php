@@ -8,6 +8,7 @@ use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerTunnel;
 use App\Services\Address\CloudflareConnection;
+use App\Services\Address\CloudflareDns;
 use App\Services\Network\AddressResolver;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Tunnel\Cloudflared;
@@ -223,7 +224,7 @@ test('turning off points the domains back at the server, removes the connector a
         ->and(Activity::query()->where('description', 'tunnel_closed')->where('subject_id', $server->id)->exists())->toBeTrue();
 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/dns_records/c1'));
-    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && $request->data() === ['type' => 'AAAA', 'name' => 'pencil.example', 'content' => '2a06:5902:360e:2700:9ec7:d3ff:feb8:32b8', 'ttl' => 1, 'proxied' => false, 'comment' => 'Managed by Coresmith']);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && $request->data() === ['type' => 'AAAA', 'name' => 'pencil.example', 'content' => '2a06:5902:360e:2700:9ec7:d3ff:feb8:32b8', 'ttl' => 1, 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()]);
     Http::assertNotSent(fn(Request $request): bool => $request->method() === 'POST' && ($request->data()['type'] ?? null) === 'A');
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/cfd_tunnel/f00d'));
 });

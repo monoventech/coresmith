@@ -8,9 +8,11 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
+use App\Services\Address\CloudAppDomain;
 use App\Services\Address\CloudflareConnection;
 use App\Services\Address\CloudflareDns;
 use App\Services\Address\DefaultAddress;
+use App\Services\Address\DefaultDomains;
 use App\Services\Network\AddressResolver;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -87,6 +89,25 @@ function defaultAddressEnsure(Application $application): ?string
     return app(DefaultAddress::class)->ensure($application);
 }
 
+function defaultAddressCloud(?string $domain = 'coresmith.app', ?string $token = 'cloud-token'): void
+{
+    config(['coresmith.edition' => 'cloud']);
+    app()->instance(CloudAppDomain::class, new class($domain, $token) implements CloudAppDomain
+    {
+        public function __construct(private readonly ?string $domain, private readonly ?string $token) {}
+
+        public function domain(): ?string
+        {
+            return $this->domain;
+        }
+
+        public function token(): ?string
+        {
+            return $this->token;
+        }
+    });
+}
+
 test('an app with no domain gets its name under the default domain as its primary domain', function () {
     defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
     $application = defaultAddressApp();
@@ -109,41 +130,61 @@ test('a domain the person typed stays primary, and the default address answers b
         ->and($application->fresh()->allDomains())->toBe(['blog.example.org', 'blog.apps.example.com']);
 });
 
-test("another team's app keeps its name, so this one adds the team's address to its own", function () {
+test("another team's app has the name, so this one gets no address, and nothing else stands in for it", function () {
     defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
     defaultAddressApp(['default_domain' => 'blog.apps.example.com', 'domain' => 'blog.apps.example.com'], defaultAddressTeam('acme'));
+    $application = defaultAddressApp();
 
-    expect(defaultAddressEnsure(defaultAddressApp()))->toBe('blog-monoven.apps.example.com');
+    expect(defaultAddressEnsure($application))->toBeNull()
+        ->and($application->fresh()->default_domain)->toBeNull()
+        ->and($application->fresh()->allDomains())->toBe([]);
 });
 
 test("Coresmith's own address is never handed to an app", function () {
     config(['app.url' => 'https://blog.apps.example.com']);
     defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
 
-    expect(defaultAddressEnsure(defaultAddressApp()))->toBe('blog-monoven.apps.example.com');
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBeNull();
 });
 
 test('a name that already has its own DNS record is left to whoever made it', function () {
     defaultAddressDns(['apps.example.com' => ['203.0.113.7']], ['blog.apps.example.com' => ['192.0.2.50']]);
 
-    expect(defaultAddressEnsure(defaultAddressApp()))->toBe('blog-monoven.apps.example.com');
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBeNull();
 });
 
-test('with the token, a name with a record Coresmith did not make is taken, and the next one gets records', function () {
+test('with the token, a name with a record Coresmith did not make is taken, so the app gets no address and no records', function () {
     defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '192.0.2.50', 'comment' => null]]);
     defaultAddressDns([]);
-    $application = defaultAddressApp();
 
-    expect(defaultAddressEnsure($application))->toBe('blog-monoven.apps.example.com');
-    Queue::assertPushed(PointDefaultAddress::class, fn(PointDefaultAddress $job): bool => $job->application->is($application));
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBeNull();
+    Queue::assertNotPushed(PointDefaultAddress::class);
 });
 
-test('a record Coresmith made for the name does not block it', function () {
-    defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '203.0.113.7', 'comment' => CloudflareDns::COMMENT]]);
+test("an older Coresmith record for the name doesn't block it when it points at one of the team's servers", function (string $content, ?string $given) {
+    defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => $content, 'comment' => CloudflareDns::COMMENT]]);
     defaultAddressDns([]);
 
-    expect(defaultAddressEnsure(defaultAddressApp()))->toBe('blog.apps.example.com');
-});
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBe($given);
+})->with([
+    "the team's server" => ['203.0.113.7', 'blog.apps.example.com'],
+    'a server elsewhere' => ['198.51.100.9', null],
+]);
+
+test("a record this Coresmith wrote doesn't block the name, and one another Coresmith wrote takes it", function (string $by, ?string $given) {
+    $comment = $by === 'this' ? app(CloudflareDns::class)->comment() : 'Managed by Coresmith at dev.coresmith.test (0123456789ab)';
+    defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '198.51.100.9', 'comment' => $comment]]);
+    defaultAddressDns([]);
+
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBe($given);
+
+    if ($given === null) {
+        Queue::assertNotPushed(PointDefaultAddress::class);
+    }
+})->with([
+    'this Coresmith' => ['this', 'blog.apps.example.com'],
+    'another Coresmith on the same domain' => ['other', null],
+]);
 
 test("a deleted app's address is held for 30 days from other teams, then released", function () {
     defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
@@ -151,7 +192,7 @@ test("a deleted app's address is held for 30 days from other teams, then release
     $gone->delete();
     Application::withTrashed()->whereKey($gone->getKey())->update(['deleted_at' => now()->subDays(10)]);
 
-    expect(defaultAddressEnsure(defaultAddressApp()))->toBe('blog-monoven.apps.example.com');
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBeNull();
 
     Application::withTrashed()->whereKey($gone->getKey())->update(['deleted_at' => now()->subDays(31)]);
     $later = defaultAddressApp([], defaultAddressTeam('zeta'));
@@ -220,8 +261,8 @@ test('queuing a deploy gives an app that has no address yet its default address'
     expect($application->fresh()->default_domain)->toBe('blog.apps.example.com');
 });
 
-test('on Cloud, every app gets its name under the Cloud domain, with records Coresmith makes', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_domain' => 'coresmith.app', 'coresmith.app_domains.cloud_token' => 'cloud-token']);
+test('on Cloud, every app gets its name under the domain admin sets, with records Coresmith makes', function () {
+    defaultAddressCloud();
     Http::fake(fn(Request $request) => match (true) {
         str_contains($request->url(), '/zones?') => Http::response(['success' => true, 'errors' => [], 'result' => str_contains($request->url(), 'name=coresmith.app') ? [['id' => 'zone-app', 'name' => 'coresmith.app', 'account' => ['id' => 'acc']]] : []]),
         default => Http::response(['success' => true, 'errors' => [], 'result' => []]),
@@ -234,9 +275,64 @@ test('on Cloud, every app gets its name under the Cloud domain, with records Cor
     Queue::assertPushed(PointDefaultAddress::class);
 });
 
-test('on Cloud without its domain and token set, no app gets an address', function () {
-    config(['coresmith.edition' => 'cloud', 'coresmith.app_domains.cloud_domain' => 'coresmith.app', 'coresmith.app_domains.cloud_token' => '']);
+test('on Cloud without a token or a domain, no app gets an address', function (?string $domain, ?string $token) {
+    defaultAddressCloud($domain, $token);
     defaultAddressDns(['coresmith.app' => ['203.0.113.7']]);
 
     expect(defaultAddressEnsure(defaultAddressApp([], defaultAddressTeam(domain: 'apps.example.com'))))->toBeNull();
+})->with([
+    'no token' => ['coresmith.app', null],
+    'no domain' => [null, 'cloud-token'],
+    'nothing set, as without the admin' => [null, null],
+]);
+
+test("on Cloud, the domain is the one admin sets, whatever a team's own setting says", function () {
+    defaultAddressCloud('apps.example.org');
+
+    expect(app(DefaultDomains::class)->for(defaultAddressTeam(domain: 'apps.example.com')))->toBe('apps.example.org')
+        ->and(app(DefaultDomains::class)->for(null))->toBe('apps.example.org');
+});
+
+test('a renamed app moves its address to the new name, lets the old one go, and APP_URL follows', function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $application = defaultAddressApp(['env_variables' => "APP_NAME=Blog\nAPP_URL=https://blog.apps.example.com\n"]);
+    defaultAddressEnsure($application);
+
+    $application->update(['name' => 'Shop Front']);
+
+    expect(defaultAddressEnsure($application))->toBe('shop-front.apps.example.com')
+        ->and($application->fresh()->allDomains())->toBe(['shop-front.apps.example.com'])
+        ->and((string) $application->fresh()->env_variables)->toBe("APP_NAME=Blog\nAPP_URL=https://shop-front.apps.example.com\n");
+    Queue::assertPushed(ReleaseDefaultAddress::class, fn(ReleaseDefaultAddress $job): bool => $job->host === 'blog.apps.example.com');
+});
+
+test('an APP_URL that points somewhere else stays as it is when the address moves', function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $application = defaultAddressApp(['domain' => 'blog.example.org', 'env_variables' => "APP_URL=https://blog.example.org\n"]);
+    defaultAddressEnsure($application);
+
+    $application->update(['name' => 'Shop']);
+    defaultAddressEnsure($application);
+
+    expect((string) $application->fresh()->env_variables)->toBe("APP_URL=https://blog.example.org\n")
+        ->and($application->fresh()->allDomains())->toBe(['blog.example.org', 'shop.apps.example.com']);
+});
+
+test("an address from before names were enforced moves to the app's name when it's free", function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    $application = defaultAddressApp(['domain' => 'blog-monoven.apps.example.com', 'default_domain' => 'blog-monoven.apps.example.com']);
+
+    expect(defaultAddressEnsure($application))->toBe('blog.apps.example.com')
+        ->and($application->fresh()->allDomains())->toBe(['blog.apps.example.com']);
+});
+
+test("an address from before names were enforced goes away when the app's name is taken", function () {
+    defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);
+    defaultAddressApp(['default_domain' => 'blog.apps.example.com', 'domain' => 'blog.apps.example.com'], defaultAddressTeam('acme'));
+    $application = defaultAddressApp(['domain' => 'blog-monoven.apps.example.com', 'default_domain' => 'blog-monoven.apps.example.com']);
+
+    expect(defaultAddressEnsure($application))->toBeNull()
+        ->and($application->fresh()->default_domain)->toBeNull()
+        ->and($application->fresh()->allDomains())->toBe([]);
+    Queue::assertPushed(ReleaseDefaultAddress::class, fn(ReleaseDefaultAddress $job): bool => $job->host === 'blog-monoven.apps.example.com');
 });

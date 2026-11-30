@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.8.44 (2026-11-30)
+
+### Changed
+- Coresmith marks the DNS records it writes, so two Coresmiths can share a domain without taking each other's records (#211)
+- Rename works on phones too, and the rename dialog wraps an address at its dots instead of its hyphens (#210)
+- On Cloud, Add the address says why an app got no address, instead of pointing at a default domain card only self-hosted has (#209)
+- An app's address is always its slugged name, Coresmith refuses names whose address is taken, renames move the address, and Cloud admin sets Cloud's domain (#208)
+- Coresmith Cloud's app addresses are always under coresmith.app, set in code, and reserved names come from a binding instead of an environment variable (#207)
+- The domains card says Coresmith checks again on its own, domain names wrap at their dots on phones, and the certificate spec reads the new states from a seed that fixes their age (#206)
+
+
+## What's new
+
+- **An app's address is its name.** With a default domain, an app answers at its name in lowercase, with hyphens for spaces, such as `shop-front.apps.example.com`. When you add or rename an app, Coresmith asks for another name if another app already has that address, or if Cloudflare holds a record for it that Coresmith didn't add.
+- **Renaming moves the address.** Renaming an app moves its address to the new name straight away, and the old one stops working. An `APP_URL` set to the old address follows it. The **Rename app** box shows the new address as you type.
+- **Rename on a phone.** **Rename** now sits with the app's other actions at the top of its page on phones too.
+
+## Changed
+
+- **Breaking: no more stand-in addresses.** In 0.8.43, an app whose name's address another app already had got a stand-in, such as `blog-acme` or `blog-2`. At its next deploy it moves to its plain name if that's free, and loses the address if it isn't. Its **Domains** card then names the address and says to rename the app.
+- Coresmith marks each DNS record it adds in Cloudflare as its own, and only changes or removes records it added. If a record from someone else turns up for an app's address, the app gives the address up and leaves the record alone, and the audit log says so.
+- On Coresmith Cloud, **Add the address** says why an app couldn't get one, instead of pointing at a Settings card that only self-hosted Coresmith has.
+- The **Domains** card says Coresmith checks a domain again on its own once it points at the server. On phones, domain names break at their dots instead of their hyphens.
+
+## Upgrading
+
+- Update from **Settings**, **General**. This release has no database changes. Records Coresmith added for app addresses before this release still count as its own, and take its new mark when it next points them.
+
 ## v0.8.43 (2026-11-29)
 
 ### Changed

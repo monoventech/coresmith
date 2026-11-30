@@ -84,6 +84,11 @@ test.describe('the default domain for apps', () => {
         await expect(rows.nth(0).getByTestId('domain-role')).toHaveText('primary')
         await expect(rows.nth(1)).toContainText('ledger.apps.harbor.invalid')
         await expect(rows.nth(1).getByTestId('domain-role')).toHaveText('default')
+        await expect(rows.nth(0).locator('[data-slot="badge"]')).toHaveText('Waiting for DNS')
+        await expect(rows.nth(1).locator('[data-slot="badge"]')).toHaveText('TLS')
+        await expect(page.getByTestId('domain-reach-summary')).toContainText(
+            'Coresmith checks again on its own once a domain points here.'
+        )
 
         await rows.nth(1).getByRole('button', { name: 'Remove ledger.apps.harbor.invalid' }).click()
         await expect(dialog(page)).toContainText('ledger stops answering at ledger.apps.harbor.invalid.')
@@ -91,13 +96,30 @@ test.describe('the default domain for apps', () => {
         await expect(rows).toHaveCount(2)
     })
 
-    test('an app without its default address is offered it', async ({ page }) => {
+    test('an app without its default address is offered its own name on the domain', async ({ page }) => {
         await openHarborApp(page, 'quay')
 
         const offer = page.getByTestId('default-address-offer')
 
-        await expect(offer).toContainText('This app can answer at its name under apps.harbor.invalid.')
+        await expect(offer).toContainText('This app can answer at quay.apps.harbor.invalid.')
         await expect(offer.getByRole('button', { name: 'Add the address' })).toBeVisible()
+    })
+
+    test('renaming says where the address moves, and refuses a name whose address another app has', async ({
+        page
+    }) => {
+        await openHarborApp(page, 'ledger')
+        await main(page).getByRole('button', { name: 'Rename', exact: true }).click()
+        await dialog(page).getByLabel('App name').fill('Dock')
+        await expect(dialog(page)).toContainText(
+            'Its address moves to dock.apps.harbor.invalid, and ledger.apps.harbor.invalid stops working.'
+        )
+
+        await dialog(page).getByLabel('App name').fill('Wharf')
+        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await expect(dialog(page)).toContainText('wharf.apps.harbor.invalid is taken. Pick another name.')
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await expect(page.getByRole('heading', { level: 1, name: 'ledger', exact: true })).toBeVisible()
     })
 
     test('Add an app marks the domain optional and says what the app gets without one', async ({ page }) => {

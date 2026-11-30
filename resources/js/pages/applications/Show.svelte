@@ -39,7 +39,7 @@
     import type { CronCard, CronSend } from '@/lib/cron'
     import type { ExpectedDatabase } from '@/lib/databases'
     import type { DnsRecord, DnsTarget } from '@/lib/dns'
-    import { namedTargets } from '@/lib/dns'
+    import { addressLabel, namedTargets } from '@/lib/dns'
     import type { EntityState } from '@/lib/fleet'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { explorerState, togglePin } from '@/lib/explorer.svelte'
@@ -102,7 +102,13 @@
             domain: string | null
             additional_domains: string[]
             default_domain: string | null
-            default_address: { domain: string; href: string } | null
+            address_domain: string | null
+            default_address: {
+                domain: string
+                address: string | null
+                state: 'open' | 'taken' | 'unavailable'
+                href: string
+            } | null
             domain_remove_href: string | null
             redirects: { domain: string; to: string }[]
             certificates: {
@@ -316,7 +322,9 @@
             : reachChecked.length === application.domain_reach.length &&
                 application.domain_reach.every((reading) => reading.ready === true && reading.notes.length === 0)
               ? `Visitors reach every domain here from the internet. Checked ${reachWhen}.`
-              : `Checked ${reachWhen}.`
+              : application.current_release && reachChecked.some((reading) => reading.ready === false)
+                ? `Checked ${reachWhen}. Coresmith checks again on its own once a domain points here.`
+                : `Checked ${reachWhen}.`
     )
     const failedDeploy = $derived(
         application.last_failed_live
@@ -448,6 +456,12 @@
             }
         )
     }
+
+    const renameAddress = $derived.by(() => {
+        const label = addressLabel(nameInput)
+
+        return application.address_domain && label !== '' ? `${label}.${application.address_domain}` : null
+    })
 
     function openRename() {
         nameInput = application.name
@@ -590,6 +604,10 @@
     })
 </script>
 
+{#snippet dotted(name: string)}{#each name.split('.') as part, index (index)}{#if index > 0}<wbr />.{/if}<span
+            class={part.length <= 30 ? 'whitespace-nowrap' : undefined}>{part}</span
+        >{/each}{/snippet}
+
 <AppHead title={application.name} />
 
 <BackLink href={server.href ?? route('dashboard')} label={server.href ? server.name : 'Fleet'} />
@@ -692,7 +710,7 @@
                 >
             {/if}
             {#if can.update}
-                <Button variant="ghost" class="max-sm:hidden" onclick={openRename}>Rename</Button>
+                <Button variant="ghost" class="max-sm:w-full max-sm:border-border" onclick={openRename}>Rename</Button>
             {/if}
         </div>
     {/if}
@@ -1076,7 +1094,10 @@
                     class="flex min-h-10 items-center gap-2.5 border-t border-border px-5.5 text-[13px] max-sm:min-h-11 max-sm:px-4"
                     data-testid="domain-row"
                 >
-                    <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={domain}>{domain}</span>
+                    <span
+                        class="min-w-0 flex-1 truncate py-2 font-mono text-[12.5px] max-sm:overflow-visible max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        title={domain}>{@render dotted(domain)}</span
+                    >
                     {#if certificate}
                         <Badge variant={certificateTones[certificate.state]} title={certificate.title}
                             >{certificate.label}</Badge
@@ -1102,18 +1123,33 @@
                 </p>
             {/each}
             {#if application.default_address}
+                {@const offer = application.default_address}
                 <div
                     class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-3 text-[12.5px] text-muted-foreground max-sm:px-4"
                     data-testid="default-address-offer"
                 >
-                    <span class="min-w-0 flex-1 basis-56"
-                        >This app can answer at its name under <span class="font-mono text-[12px] text-foreground"
-                            >{application.default_address.domain}</span
-                        >.</span
-                    >
-                    <Button variant="outline" size="sm" disabled={working} onclick={useDefaultAddress}
-                        >Add the address</Button
-                    >
+                    {#if offer.state === 'open' && offer.address}
+                        <span class="min-w-0 flex-1 basis-56"
+                            >This app can answer at <span class="font-mono text-[12px] wrap-anywhere text-foreground"
+                                >{offer.address}</span
+                            >.</span
+                        >
+                        <Button variant="outline" size="sm" disabled={working} onclick={useDefaultAddress}
+                            >Add the address</Button
+                        >
+                    {:else if offer.address}
+                        <span class="min-w-0 flex-1 basis-56"
+                            ><span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.address}</span>
+                            {offer.state === 'taken' ? 'is taken' : "isn't available"}, so this app has no address on
+                            <span class="font-mono text-[12px] text-foreground">{offer.domain}</span>. Rename the app to
+                            give it one.</span
+                        >
+                    {:else}
+                        <span class="min-w-0 flex-1 basis-56"
+                            >Give the app a name with a letter or number, and it can answer at that name on
+                            <span class="font-mono text-[12px] text-foreground">{offer.domain}</span>.</span
+                        >
+                    {/if}
                 </div>
             {/if}
             {#each application.redirects as redirect (redirect.domain)}
@@ -1122,8 +1158,9 @@
                     class="flex min-h-10 items-center gap-2.5 border-t border-border px-5.5 text-[13px] max-sm:min-h-11 max-sm:px-4"
                     data-testid="domain-redirect-row"
                 >
-                    <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={redirect.domain}
-                        >{redirect.domain}</span
+                    <span
+                        class="min-w-0 flex-1 truncate py-2 font-mono text-[12.5px] max-sm:overflow-visible max-sm:wrap-anywhere max-sm:whitespace-normal"
+                        title={redirect.domain}>{@render dotted(redirect.domain)}</span
                     >
                     {#if certificate && !waitingForDns(redirect.domain)}
                         <Badge variant={certificateTones[certificate.state]} title={certificate.title}
@@ -1455,7 +1492,23 @@
         <form onsubmit={saveName}>
             <Dialog.Header>
                 <Dialog.Title>Rename app</Dialog.Title>
-                <Dialog.Description>The name is only for Coresmith. Nothing on the server changes.</Dialog.Description>
+                <Dialog.Description>
+                    {#if !application.address_domain}
+                        The name is only for Coresmith. Nothing on the server changes.
+                    {:else if !renameAddress}
+                        Use a letter or number, since the name becomes the app's address.
+                    {:else if renameAddress === application.default_domain}
+                        Its address stays <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span>.
+                    {:else if application.default_domain}
+                        Its address moves to <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span
+                        >, and
+                        <span class="font-mono text-[12.5px]">{@render dotted(application.default_domain)}</span> stops working.
+                    {:else}
+                        With this name it answers at <span class="font-mono text-[12.5px]"
+                            >{@render dotted(renameAddress)}</span
+                        >, if no other app has that address.
+                    {/if}
+                </Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
                 <Label for="app-name" class="mb-1.5">App name</Label>

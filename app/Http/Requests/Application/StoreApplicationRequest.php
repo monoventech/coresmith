@@ -17,6 +17,7 @@ use App\Exceptions\GitProviderException;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\SourceProvider;
+use App\Rules\AppAddressName;
 use App\Rules\DomainAvailable;
 use App\Rules\FillableProject;
 use App\Services\Database\AppDatabaseChoice;
@@ -81,7 +82,7 @@ class StoreApplicationRequest extends FormRequest
         $server = $this->route('server');
 
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:255', new AppAddressName($server?->team)],
             'type' => ['required', Rule::enum(ApplicationType::class)],
             'js_runtime' => ['nullable', Rule::in(['bun', 'node', 'deno'])],
             'framework' => ['nullable', 'string', 'max:64'],

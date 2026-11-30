@@ -14,6 +14,7 @@ use App\Services\Address\CloudflareDns;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Spatie\Activitylog\Models\Activity;
 
 const DEFAULT_ADDRESS_RECORDS_API = 'https://api.cloudflare.test/client/v4';
 
@@ -65,8 +66,8 @@ test("a default address on a server with public addresses gets an A and an AAAA 
     PointDefaultAddress::dispatchSync(defaultAddressRecordsApp());
 
     expect(defaultAddressRecordsSent('POST'))->toBe([
-        ['type' => 'A', 'content' => '203.0.113.7', 'proxied' => false, 'comment' => CloudflareDns::COMMENT],
-        ['type' => 'AAAA', 'content' => '2001:db8::7', 'proxied' => false, 'comment' => CloudflareDns::COMMENT],
+        ['type' => 'A', 'content' => '203.0.113.7', 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()],
+        ['type' => 'AAAA', 'content' => '2001:db8::7', 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()],
     ]);
 });
 
@@ -76,7 +77,7 @@ test("a server whose IPv4 doesn't answer gets only its AAAA record, and an old A
 
     PointDefaultAddress::dispatchSync(defaultAddressRecordsApp(['ipv4_open' => false]));
 
-    expect(defaultAddressRecordsSent('POST'))->toBe([['type' => 'AAAA', 'content' => '2001:db8::7', 'proxied' => false, 'comment' => CloudflareDns::COMMENT]])
+    expect(defaultAddressRecordsSent('POST'))->toBe([['type' => 'AAAA', 'content' => '2001:db8::7', 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()]])
         ->and(defaultAddressRecordsSent('DELETE'))->toBe([['id' => 'old-a']]);
 });
 
@@ -141,4 +142,29 @@ test("deleting an app lets its address's records go but keeps its name held", fu
 
     Queue::assertPushed(ReleaseDefaultAddress::class, fn(ReleaseDefaultAddress $job): bool => $job->host === 'blog.apps.example.com');
     expect(Application::withTrashed()->find($application->getKey())->default_domain)->toBe('blog.apps.example.com');
+});
+
+test('a record another Coresmith wrote for the address takes it off the app, and the record stays as it is', function () {
+    Queue::fake([SecureAppDomains::class]);
+    defaultAddressRecordsFake([['id' => 'theirs', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '198.51.100.9', 'comment' => 'Managed by Coresmith at dev.coresmith.test (0123456789ab)']]);
+    $application = defaultAddressRecordsApp();
+
+    PointDefaultAddress::dispatchSync($application);
+
+    expect(defaultAddressRecordsSent('POST'))->toBe([])
+        ->and(defaultAddressRecordsSent('PATCH'))->toBe([])
+        ->and(defaultAddressRecordsSent('DELETE'))->toBe([])
+        ->and($application->fresh()->default_domain)->toBeNull()
+        ->and($application->fresh()->allDomains())->toBe([])
+        ->and(Activity::query()->where('description', 'default_domain_taken')->sole()->properties['domain'])->toBe('blog.apps.example.com');
+});
+
+test("an older Coresmith record for the address takes this Coresmith's mark the next time it's pointed", function () {
+    Queue::fake([SecureAppDomains::class]);
+    defaultAddressRecordsFake([['id' => 'old-a', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '203.0.113.7', 'proxied' => false, 'comment' => CloudflareDns::COMMENT]]);
+
+    PointDefaultAddress::dispatchSync(defaultAddressRecordsApp(['ipv6' => []]));
+
+    expect(defaultAddressRecordsSent('PATCH'))->toBe([['type' => 'A', 'content' => '203.0.113.7', 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()]])
+        ->and(defaultAddressRecordsSent('POST'))->toBe([]);
 });

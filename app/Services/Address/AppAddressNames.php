@@ -25,31 +25,23 @@ final class AppAddressNames
     /** @var list<string>|null */
     private static ?array $words = null;
 
+    public function __construct(private readonly ReservedNames $reserved) {}
+
     public static function label(string $value): string
     {
         return trim(Str::substr(Str::slug($value), 0, self::MAX), '-');
     }
 
-    /**
-     * @return list<string>
-     */
-    public function candidates(Application $application): array
+    public static function contains(string $label, string $name): bool
     {
-        $handle = self::label((string) ($application->handle ?: $application->name));
-        $team = self::label((string) $application->team?->slug);
-        $labels = [$handle];
+        return str_contains("-{$label}-", "-{$name}-");
+    }
 
-        if ($team !== '' && $handle !== '') {
-            $labels[] = self::fit($handle, '-' . $team);
+    public function for(Application $application): ?string
+    {
+        $label = self::label((string) $application->name);
 
-            for ($n = 2; $n <= 9; $n++) {
-                $labels[] = self::fit($handle, "-{$team}-{$n}");
-            }
-        }
-
-        $labels[] = 'app-' . substr(strtolower((string) $application->getKey()), -8);
-
-        return array_values(array_unique(array_filter($labels, fn(string $label): bool => $label !== '' && !$this->refused($label))));
+        return $label === '' || $this->refused($label) ? null : $label;
     }
 
     public function refused(string $label): bool
@@ -72,28 +64,13 @@ final class AppAddressNames
             }
         }
 
-        $padded = "-{$label}-";
-
-        foreach ([...self::words(), ...self::named()] as $word) {
-            if (str_contains($padded, "-{$word}-")) {
+        foreach ([...self::words(), ...array_map(self::label(...), $this->reserved->names())] as $word) {
+            if ($word !== '' && self::contains($label, $word)) {
                 return true;
             }
         }
 
         return false;
-    }
-
-    private static function fit(string $base, string $suffix): string
-    {
-        return rtrim(Str::substr($base, 0, self::MAX - strlen($suffix)), '-') . $suffix;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private static function named(): array
-    {
-        return array_values(array_filter(array_map(self::label(...), explode(',', (string) config('coresmith.app_domains.blocked')))));
     }
 
     /**
