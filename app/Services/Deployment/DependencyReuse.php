@@ -33,7 +33,7 @@ final class DependencyReuse
      * @param  list<string>  $steps
      * @return array<string, string>
      */
-    public function candidates(Application $application, Stack $stack, array $steps, string $live, ?Stack $liveStack): array
+    public function candidates(Application $application, Stack $stack, array $steps, string $live, ?Stack $liveStack, bool $sameInputs): array
     {
         $candidates = [];
 
@@ -55,8 +55,8 @@ final class DependencyReuse
             $candidates[self::NEXT_CACHE] = self::missing($live, self::NEXT_CACHE);
         }
 
-        if (in_array($stack->tooling?->install()[0], $steps, true)) {
-            $candidates['node_modules'] = self::missing($live, 'node_modules') . ' && [ "$(inputs ' . escapeshellarg($live) . ')" = "$(inputs .)" ]';
+        if ($sameInputs && in_array($stack->tooling?->install()[0], $steps, true)) {
+            $candidates['node_modules'] = self::missing($live, 'node_modules');
         }
 
         return $candidates;
@@ -67,9 +67,12 @@ final class DependencyReuse
      */
     public function probe(array $candidates): string
     {
-        $checks = array_map(fn(string $path, string $test): string => "if {$test}; then echo " . escapeshellarg($path) . '; fi', array_keys($candidates), $candidates);
+        return implode('; ', array_map(fn(string $path, string $test): string => "if {$test}; then echo " . escapeshellarg($path) . '; fi', array_keys($candidates), $candidates));
+    }
 
-        return implode('; ', [...(isset($candidates['node_modules']) ? [self::inputs()] : []), ...$checks]);
+    public function fingerprint(): string
+    {
+        return self::inputs() . '; inputs . | sha256sum | cut -c1-64';
     }
 
     /**
