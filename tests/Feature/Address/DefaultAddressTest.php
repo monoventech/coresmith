@@ -161,12 +161,30 @@ test('with the token, a name with a record Coresmith did not make is taken, so t
     Queue::assertNotPushed(PointDefaultAddress::class);
 });
 
-test('a record Coresmith made for the name does not block it', function () {
-    defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '203.0.113.7', 'comment' => CloudflareDns::COMMENT]]);
+test("an older Coresmith record for the name doesn't block it when it points at one of the team's servers", function (string $content, ?string $given) {
+    defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => $content, 'comment' => CloudflareDns::COMMENT]]);
     defaultAddressDns([]);
 
-    expect(defaultAddressEnsure(defaultAddressApp()))->toBe('blog.apps.example.com');
-});
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBe($given);
+})->with([
+    "the team's server" => ['203.0.113.7', 'blog.apps.example.com'],
+    'a server elsewhere' => ['198.51.100.9', null],
+]);
+
+test("a record this Coresmith wrote doesn't block the name, and one another Coresmith wrote takes it", function (string $by, ?string $given) {
+    $comment = $by === 'this' ? app(CloudflareDns::class)->comment() : 'Managed by Coresmith at dev.coresmith.test (0123456789ab)';
+    defaultAddressCloudflare('example.com', [['id' => 'r1', 'type' => 'A', 'name' => 'blog.apps.example.com', 'content' => '198.51.100.9', 'comment' => $comment]]);
+    defaultAddressDns([]);
+
+    expect(defaultAddressEnsure(defaultAddressApp()))->toBe($given);
+
+    if ($given === null) {
+        Queue::assertNotPushed(PointDefaultAddress::class);
+    }
+})->with([
+    'this Coresmith' => ['this', 'blog.apps.example.com'],
+    'another Coresmith on the same domain' => ['other', null],
+]);
 
 test("a deleted app's address is held for 30 days from other teams, then released", function () {
     defaultAddressDns(['apps.example.com' => ['203.0.113.7']]);

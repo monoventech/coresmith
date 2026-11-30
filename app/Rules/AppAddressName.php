@@ -43,7 +43,7 @@ final readonly class AppAddressName implements ValidationRule
 
         if (strlen($host) > 253 || app(AppAddressNames::class)->refused($label)) {
             $fail("{$host} isn't available. Pick another name.");
-        } elseif (app(DefaultAddress::class)->holds($host, $this->team->getKey(), $this->application?->getKey()) || $this->namedAlike($label)) {
+        } elseif (app(DefaultAddress::class)->holds($host, $this->team->getKey(), $this->application?->getKey()) || $this->namedAlike($label) || app(DefaultAddress::class)->inUseElsewhere($this->team, $host, $domain)) {
             $fail("{$host} is taken. Pick another name.");
         }
     }

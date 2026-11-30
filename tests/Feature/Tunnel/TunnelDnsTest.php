@@ -44,7 +44,7 @@ test('a domain with no records gets a proxied CNAME to the tunnel', function () 
     expect(app(CloudflareDns::class)->routeToTunnel('cf-token', 'z1', 'pencil.example', TUNNEL_DNS_TARGET, TUNNEL_DNS_OWN))->toBeNull();
 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST'
-        && $request->data() === ['type' => 'CNAME', 'name' => 'pencil.example', 'content' => TUNNEL_DNS_TARGET, 'ttl' => 1, 'proxied' => true, 'comment' => CloudflareDns::COMMENT]);
+        && $request->data() === ['type' => 'CNAME', 'name' => 'pencil.example', 'content' => TUNNEL_DNS_TARGET, 'ttl' => 1, 'proxied' => true, 'comment' => app(CloudflareDns::class)->comment()]);
 });
 
 test("records that point at this server are replaced by the tunnel's CNAME", function () {
@@ -103,7 +103,7 @@ test('when Cloudflare refuses the CNAME, the records it replaced come back', fun
 
     $restored = array_map(fn(array $pair): array => $pair[0]->data(), tunnelDnsSent('POST', 'AAAA'));
 
-    expect($restored)->toBe([['type' => 'AAAA', 'name' => 'pencil.example', 'content' => '2a06:5902:360e:2700:9ec7:d3ff:feb8:32b8', 'ttl' => 300, 'proxied' => false, 'comment' => CloudflareDns::COMMENT]]);
+    expect($restored)->toBe([['type' => 'AAAA', 'name' => 'pencil.example', 'content' => '2a06:5902:360e:2700:9ec7:d3ff:feb8:32b8', 'ttl' => 300, 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()]]);
 });
 
 test("turning off removes only the tunnel's CNAME and points the domain back at the server", function () {
@@ -115,7 +115,7 @@ test("turning off removes only the tunnel's CNAME and points the domain back at 
 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/dns_records/c1'));
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST'
-        && $request->data() === ['type' => 'AAAA', 'name' => 'pencil.example', 'content' => '2a06:5902:360e:2700:9ec7:d3ff:feb8:32b8', 'ttl' => 1, 'proxied' => false, 'comment' => CloudflareDns::COMMENT]);
+        && $request->data() === ['type' => 'AAAA', 'name' => 'pencil.example', 'content' => '2a06:5902:360e:2700:9ec7:d3ff:feb8:32b8', 'ttl' => 1, 'proxied' => false, 'comment' => app(CloudflareDns::class)->comment()]);
 });
 
 test('turning off leaves a CNAME that someone pointed elsewhere', function () {
