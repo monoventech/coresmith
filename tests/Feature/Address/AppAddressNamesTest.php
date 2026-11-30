@@ -39,7 +39,7 @@ test('a label is the name slugged, whatever the name holds', function (string $n
     expect(AppAddressNames::label($name))->toBe($label);
 })->with([
     'spaces' => ['My Blog', 'my-blog'],
-    'dots, as handles drop them' => ['app.coresmith.io', 'appcoresmithio'],
+    'dots become dashes' => ['app.coresmith.io', 'app-coresmith-io'],
     'underscores' => ['shop_front', 'shop-front'],
     'accents' => ['Café Crème', 'cafe-creme'],
     'ends trimmed' => ['--Atlas--', 'atlas'],
@@ -54,7 +54,7 @@ test("an app's label is its name, slugged, and nothing else", function (string $
 })->with([
     'one word' => ['Blog', 'blog'],
     'spaces and capitals' => ['Shop Front', 'shop-front'],
-    'dots' => ['app.coresmith.io', 'appcoresmithio'],
+    'dots' => ['app.coresmith.io', 'app-coresmith-io'],
     'no letters or numbers' => ['!!!', null],
 ]);
 

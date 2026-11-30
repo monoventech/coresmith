@@ -863,6 +863,10 @@ final class E2ESeeder extends Seeder
         Application::factory()->for($harbor)->for($dock)->create(['name' => 'quay', 'slug' => 'harbor-quay', 'domain' => 'quay.example.invalid', 'default_domain_off' => true, 'current_release' => '20261129-091600', 'status' => ApplicationStatus::Active]);
         Application::factory()->for($harbor)->for($dock)->create(['name' => 'wharf', 'slug' => 'harbor-wharf', 'domain' => 'wharf.apps.harbor.invalid', 'default_domain' => 'wharf.apps.harbor.invalid', 'current_release' => '20261129-091700', 'status' => ApplicationStatus::Active]);
 
+        foreach (array_values(self::PROJECTS) as $code) {
+            Application::factory()->for($harbor)->for($dock)->create(['name' => "berth-{$code}", 'slug' => "harbor-berth-{$code}", 'domain' => "berth-{$code}.apps.harbor.invalid", 'default_domain' => "berth-{$code}.apps.harbor.invalid", 'current_release' => '20261129-091800', 'status' => ApplicationStatus::Active]);
+        }
+
         Cache::put(CheckDefaultDomain::cacheKey($harbor), [
             'domain' => 'apps.harbor.invalid',
             'checked_at' => $read,
