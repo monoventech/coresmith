@@ -1002,12 +1002,16 @@ final class DeployApplication implements ShouldQueue
         }
 
         $this->enableCorepackCommands($connection, $stack);
-        $plan = $this->reusePlan($stack, $steps);
+        $plan = $this->reusePlan($connection, $release, $stack, $steps);
 
         if ($plan === null) {
             $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
 
             return;
+        }
+
+        foreach ($plan->messages as $message) {
+            $this->appendLog($this->stamp() . ' ' . $message);
         }
 
         try {
@@ -1026,7 +1030,7 @@ final class DeployApplication implements ShouldQueue
     /**
      * @param  list<string>  $steps
      */
-    private function reusePlan(Stack $stack, array $steps): ?ReusePlan
+    private function reusePlan(SSHConnection $connection, string $release, Stack $stack, array $steps): ?ReusePlan
     {
         $application = $this->deployment->application;
         $live = (string) $application->current_release;
@@ -1043,9 +1047,18 @@ final class DeployApplication implements ShouldQueue
 
         $snapshot = Deployment::query()->where('application_id', $application->getKey())->where('release', $live)->whereNotNull('stack')->latest('id')->first()?->stack;
         $paths = new ReleasePaths($application);
-        $plan = app(DependencyReuse::class)->plan($application, $stack, $steps, $paths->appDirectory($paths->release($live)), is_array($snapshot) ? Stack::fromArray($snapshot) : null);
+        $from = $paths->appDirectory($paths->release($live));
+        $reuse = app(DependencyReuse::class);
+        $candidates = $reuse->candidates($application, $stack, $steps, $from, is_array($snapshot) ? Stack::fromArray($snapshot) : null);
 
-        return $plan->copies === [] ? null : $plan;
+        if ($candidates === []) {
+            return null;
+        }
+
+        $probe = $connection->execute(app(AppShell::class)->run($application, $reuse->probe($candidates), $paths->appDirectory($release), $stack->versions(), SSHTransport::COMMAND_SECONDS + self::UNIT_GRACE_SECONDS, AppShell::buildUnit($application, $this->timestamp), app(StackDefaults::class)->build($application), []), sudo: true);
+        $copies = $probe->successful() ? array_values(array_intersect(array_keys($candidates), array_map(trim(...), explode("\n", $probe->output)))) : [];
+
+        return $copies === [] ? null : $reuse->plan($stack, $steps, $from, $copies);
     }
 
     private function installNativeTools(SSHConnection $connection, string $release, NativeTools $tools): void

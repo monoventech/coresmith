@@ -13,6 +13,7 @@ final readonly class ReusePlan
     /**
      * @param  list<string>  $steps
      * @param  list<string>  $copies
+     * @param  list<string>  $messages
      */
-    public function __construct(public array $steps, public array $copies, public string $cleanup) {}
+    public function __construct(public array $steps, public array $copies, public string $cleanup, public array $messages) {}
 }

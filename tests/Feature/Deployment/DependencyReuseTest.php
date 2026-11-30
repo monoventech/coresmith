@@ -25,31 +25,39 @@ function dependencyReuseApp(ApplicationType $type = ApplicationType::Php, ?strin
     return Application::factory()->make(['type' => $type, 'framework' => $framework]);
 }
 
-function dependencyReusePlan(Application $application, Stack $stack, ?Stack $live, ?array $steps = null): \App\Services\Deployment\ReusePlan
+function dependencyReuseCandidates(Application $application, Stack $stack, ?Stack $live, ?array $steps = null): array
 {
     $steps ??= ['composer install --no-dev --optimize-autoloader --no-interaction', ...($stack->tooling?->install() ?? [])];
 
-    return app(DependencyReuse::class)->plan($application, $stack, $steps, DEPENDENCY_REUSE_LIVE, $live);
+    return app(DependencyReuse::class)->candidates($application, $stack, $steps, DEPENDENCY_REUSE_LIVE, $live);
 }
 
-test('a PHP app copies vendor from the live release before Composer reconciles it, and npm reuses node_modules only through the unchanged check', function () {
+test('a PHP app with JavaScript packages checks vendor and node_modules, and the plan copies what the check confirmed before installing', function () {
     $stack = dependencyReuseStack(['php' => '8.4.5', 'nodejs' => '22.11.0']);
-    $plan = dependencyReusePlan(dependencyReuseApp(), $stack, $stack);
+    $candidates = dependencyReuseCandidates(dependencyReuseApp(), $stack, $stack);
+    $plan = app(DependencyReuse::class)->plan($stack, ['composer install --no-dev --optimize-autoloader --no-interaction', 'npm ci'], DEPENDENCY_REUSE_LIVE, ['vendor', 'node_modules']);
 
-    expect($plan->copies)->toBe(['vendor', 'node_modules'])
-        ->and($plan->steps[0])->toContain("cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/vendor' 'vendor'")
-        ->and($plan->steps[0])->toContain('"vendor-dir"')
-        ->and($plan->steps[1])->toBe('composer install --no-dev --optimize-autoloader --no-interaction')
-        ->and($plan->steps[2])->toContain("cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "'/node_modules node_modules")
-        ->and($plan->steps[2])->toContain('&& npm install --no-audit --no-fund; else npm ci; fi')
-        ->and($plan->cleanup)->toBe("rm -rf -- 'vendor' 'node_modules'");
+    expect(array_keys($candidates))->toBe(['vendor', 'node_modules'])
+        ->and($candidates['vendor'])->toContain('"vendor-dir"')
+        ->and($plan->steps)->toBe([
+            "cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/vendor' 'vendor'",
+            "cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/node_modules' 'node_modules'",
+            'composer install --no-dev --optimize-autoloader --no-interaction',
+            'npm install --no-audit --no-fund',
+        ])
+        ->and($plan->cleanup)->toBe("rm -rf -- 'vendor' 'node_modules'")
+        ->and($plan->messages)->toHaveCount(2);
 });
 
-test('JavaScript packages are installed from scratch when the runtimes or the package manager differ from the live release', function (?Stack $live) {
-    $plan = dependencyReusePlan(dependencyReuseApp(ApplicationType::Js, 'express'), dependencyReuseStack(files: ['package.json']), $live);
+test('when the check confirms vendor only, npm ci still installs node_modules from scratch', function () {
+    $stack = dependencyReuseStack(['php' => '8.4.5', 'nodejs' => '22.11.0']);
 
-    expect($plan->copies)->toBe([])
-        ->and($plan->steps)->toBe(['composer install --no-dev --optimize-autoloader --no-interaction', 'npm ci']);
+    expect(app(DependencyReuse::class)->plan($stack, ['composer install', 'npm ci'], DEPENDENCY_REUSE_LIVE, ['vendor'])->steps)
+        ->toBe(["cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/vendor' 'vendor'", 'composer install', 'npm ci']);
+});
+
+test('node_modules is not even checked when the runtimes or the package manager differ from the live release', function (?Stack $live) {
+    expect(dependencyReuseCandidates(dependencyReuseApp(ApplicationType::Js, 'express'), dependencyReuseStack(files: ['package.json']), $live, ['npm ci']))->toBe([]);
 })->with([
     'another Node.js' => [fn() => dependencyReuseStack(['nodejs' => '20.18.0'], files: ['package.json'])],
     'another package manager' => [fn() => dependencyReuseStack(manager: 'pnpm', files: ['package.json'])],
@@ -57,48 +65,48 @@ test('JavaScript packages are installed from scratch when the runtimes or the pa
     'no record of the live release' => [fn() => null],
 ]);
 
-test('Bun, pnpm and Yarn keep their own frozen install after reusing node_modules', function (string $manager) {
+test('Bun, pnpm and Yarn keep their own frozen install over a copied node_modules', function (string $manager) {
     $stack = dependencyReuseStack(['bun' => '1.2.3'], $manager, files: ['package.json']);
     $clean = $stack->tooling->install()[0];
-    $plan = dependencyReusePlan(dependencyReuseApp(ApplicationType::Js, 'express'), $stack, $stack, [$clean]);
 
-    expect($plan->steps)->toHaveCount(1)
-        ->and($plan->steps[0])->toEndWith("&& {$clean}; else {$clean}; fi");
+    expect(app(DependencyReuse::class)->plan($stack, [$clean], DEPENDENCY_REUSE_LIVE, ['node_modules'])->steps)
+        ->toBe(["cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/node_modules' 'node_modules'", $clean]);
 })->with(['bun', 'pnpm', 'yarn']);
 
-test('a Ruby app copies the gems for its Ruby version only while the live release ran the same minor version', function (string $live, ?string $copied) {
+test('a Ruby app checks the gems for its Ruby version only while the live release ran the same minor version', function (string $live, array $candidates) {
     $stack = dependencyReuseStack(['ruby' => '3.3.6'], null, files: ['Gemfile']);
-    $plan = dependencyReusePlan(dependencyReuseApp(ApplicationType::Ruby, 'rails'), $stack, dependencyReuseStack(['ruby' => $live], null, files: ['Gemfile']), ['bundle install']);
 
-    expect($plan->copies)->toBe($copied === null ? [] : [$copied]);
-
-    if ($copied !== null) {
-        expect($plan->steps[0])->toContain("cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/{$copied}' '{$copied}'")
-            ->and($plan->steps[0])->toContain("mkdir -p 'vendor/bundle/ruby'");
-    }
+    expect(array_keys(dependencyReuseCandidates(dependencyReuseApp(ApplicationType::Ruby, 'rails'), $stack, dependencyReuseStack(['ruby' => $live], null, files: ['Gemfile']), ['bundle install'])))->toBe($candidates);
 })->with([
-    'a patch release apart' => ['3.3.4', 'vendor/bundle/ruby/3.3.0'],
-    'a minor version apart' => ['3.2.6', null],
+    'a patch release apart' => ['3.3.4', ['vendor/bundle/ruby/3.3.0']],
+    'a minor version apart' => ['3.2.6', []],
 ]);
 
-test("a Next.js app copies the compiler cache, never the data or image caches", function () {
-    $stack = dependencyReuseStack(files: ['package.json']);
-    $plan = dependencyReusePlan(dependencyReuseApp(ApplicationType::Js, 'nextjs'), $stack, $stack, ['npm ci']);
+test('copied gems land inside a vendor/bundle the release creates first', function () {
+    $stack = dependencyReuseStack(['ruby' => '3.3.6'], null, files: ['Gemfile']);
 
-    expect($plan->copies)->toBe(['.next/cache/webpack', 'node_modules'])
-        ->and($plan->steps[0])->toContain("cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/.next/cache/webpack' '.next/cache/webpack'");
+    expect(app(DependencyReuse::class)->plan($stack, ['bundle install'], DEPENDENCY_REUSE_LIVE, ['vendor/bundle/ruby/3.3.0'])->steps[0])
+        ->toBe("mkdir -p 'vendor/bundle/ruby' && cp -a --reflink=auto '" . DEPENDENCY_REUSE_LIVE . "/vendor/bundle/ruby/3.3.0' 'vendor/bundle/ruby/3.3.0'");
 });
 
-test('Python, Go and Java apps copy nothing, since their caches already live in the app user\'s home', function (ApplicationType $type) {
+test('a Next.js app checks the compiler cache, never the data or image caches', function () {
+    $stack = dependencyReuseStack(files: ['package.json']);
+
+    expect(array_keys(dependencyReuseCandidates(dependencyReuseApp(ApplicationType::Js, 'nextjs'), $stack, $stack, ['npm ci'])))->toBe([DependencyReuse::NEXT_CACHE, 'node_modules']);
+});
+
+test('Python, Go and Java apps check nothing, since their caches already live in the app user\'s home', function (ApplicationType $type) {
     $stack = dependencyReuseStack(['python' => '3.13.1'], null, files: ['pyproject.toml']);
 
-    expect(dependencyReusePlan(dependencyReuseApp($type, null), $stack, $stack, ['uv sync --frozen'])->copies)->toBe([]);
+    expect(dependencyReuseCandidates(dependencyReuseApp($type, null), $stack, $stack, ['uv sync --frozen']))->toBe([]);
 })->with([ApplicationType::Python, ApplicationType::Go, ApplicationType::Java]);
 
-test('every command a plan writes is valid shell', function () {
+test('the check and every command a plan writes are valid shell', function () {
     $stack = dependencyReuseStack(['php' => '8.4.5', 'nodejs' => '22.11.0']);
+    $reuse = app(DependencyReuse::class);
+    $plan = $reuse->plan($stack, ['composer install', 'npm ci'], DEPENDENCY_REUSE_LIVE, ['vendor', 'node_modules']);
 
-    foreach ([...dependencyReusePlan(dependencyReuseApp(), $stack, $stack)->steps, dependencyReusePlan(dependencyReuseApp(), $stack, $stack)->cleanup] as $command) {
+    foreach ([$reuse->probe(dependencyReuseCandidates(dependencyReuseApp(), $stack, $stack)), ...$plan->steps, $plan->cleanup] as $command) {
         expect(Process::run(['bash', '-n', '-c', $command])->successful())->toBeTrue();
     }
 });
@@ -112,8 +120,6 @@ function dependencyReuseBin(string $root): string
 {
     $bin = "{$root}/bin";
     File::ensureDirectoryExists($bin);
-    File::put("{$bin}/npm", "#!/bin/sh\necho \"ran npm \$*\"\n");
-    chmod("{$bin}/npm", 0755);
 
     foreach (['/opt/homebrew/bin/gcp', '/usr/local/bin/gcp'] as $gnu) {
         if (PHP_OS_FAMILY === 'Darwin' && is_executable($gnu)) {
@@ -124,18 +130,13 @@ function dependencyReuseBin(string $root): string
     return $bin;
 }
 
-test('run for real, node_modules is copied and npm only checks it while every input matches, and npm ci runs once the lock file differs', function () {
-    if (PHP_OS_FAMILY === 'Darwin' && !is_executable('/opt/homebrew/bin/gcp') && !is_executable('/usr/local/bin/gcp')) {
-        $this->markTestSkipped("macOS's own cp has no --reflink, so this needs GNU coreutils' gcp");
-    }
-
+test('run for real, the check confirms node_modules only while every input matches the live release', function () {
     $root = sys_get_temp_dir() . '/coresmith-reuse-' . bin2hex(random_bytes(4));
     $live = "{$root}/live";
     $release = "{$root}/release";
     File::ensureDirectoryExists("{$live}/node_modules/left-pad");
     File::ensureDirectoryExists("{$live}/prisma");
     File::ensureDirectoryExists("{$release}/prisma");
-    File::put("{$live}/node_modules/left-pad/index.js", 'module.exports = 1');
 
     foreach ([$live, $release] as $directory) {
         File::put("{$directory}/package.json", '{"name":"shop"}');
@@ -145,26 +146,21 @@ test('run for real, node_modules is copied and npm only checks it while every in
 
     $bin = dependencyReuseBin($root);
     $stack = dependencyReuseStack(files: ['package.json']);
-    $step = fn(): string => app(DependencyReuse::class)->plan(dependencyReuseApp(ApplicationType::Js, 'express'), $stack, ['npm ci'], $live, $stack)->steps[0];
+    $reuse = app(DependencyReuse::class);
+    $probe = $reuse->probe($reuse->candidates(dependencyReuseApp(ApplicationType::Js, 'express'), $stack, ['npm ci'], $live, $stack));
 
     try {
-        $output = dependencyReuseShell($step(), $release, $bin);
+        expect(dependencyReuseShell($probe, $release, $bin))->toBe("node_modules\n");
 
-        expect($output)->toContain("deps: package.json and the lock file haven't changed, so the live release's node_modules is reused")
-            ->and($output)->toContain('ran npm install --no-audit --no-fund')
-            ->and(File::get("{$release}/node_modules/left-pad/index.js"))->toBe('module.exports = 1');
-
-        File::deleteDirectory("{$release}/node_modules");
         File::put("{$release}/prisma/schema.prisma", 'model Shop { id Int @id name String }');
 
-        expect(dependencyReuseShell($step(), $release, $bin))->toBe("ran npm ci\n")
-            ->and(File::exists("{$release}/node_modules"))->toBeFalse();
+        expect(dependencyReuseShell($probe, $release, $bin))->toBe('');
     } finally {
         File::deleteDirectory($root);
     }
 });
 
-test('run for real, vendor is copied unless composer.json moves it, and an existing vendor is never overwritten', function () {
+test('run for real, the check confirms vendor unless composer.json moves it or the release already has one, and the copy keeps every file', function () {
     if (PHP_OS_FAMILY === 'Darwin' && !is_executable('/opt/homebrew/bin/gcp') && !is_executable('/usr/local/bin/gcp')) {
         $this->markTestSkipped("macOS's own cp has no --reflink, so this needs GNU coreutils' gcp");
     }
@@ -179,22 +175,21 @@ test('run for real, vendor is copied unless composer.json moves it, and an exist
 
     $bin = dependencyReuseBin($root);
     $stack = dependencyReuseStack(['php' => '8.4.5'], null, files: ['composer.json']);
-    $step = fn(): string => app(DependencyReuse::class)->plan(dependencyReuseApp(), $stack, ['composer install'], $live, $stack)->steps[0];
+    $reuse = app(DependencyReuse::class);
+    $probe = $reuse->probe($reuse->candidates(dependencyReuseApp(), $stack, ['composer install'], $live, $stack));
 
     try {
-        expect(dependencyReuseShell($step(), $release, $bin))->toContain('deps: copied vendor from the live release, so Composer only installs what changed')
-            ->and(File::get("{$release}/vendor/composer/installed.json"))->toBe('{"packages":[]}');
+        expect(dependencyReuseShell($probe, $release, $bin))->toBe("vendor\n");
 
-        File::put("{$release}/vendor/composer/installed.json", 'mine');
+        dependencyReuseShell($reuse->plan($stack, ['composer install'], $live, ['vendor'])->steps[0], $release, $bin);
 
-        expect(dependencyReuseShell($step(), $release, $bin))->toBe('')
-            ->and(File::get("{$release}/vendor/composer/installed.json"))->toBe('mine');
+        expect(File::get("{$release}/vendor/composer/installed.json"))->toBe('{"packages":[]}')
+            ->and(dependencyReuseShell($probe, $release, $bin))->toBe('');
 
         File::deleteDirectory("{$release}/vendor");
         File::put("{$release}/composer.json", '{"config":{"vendor-dir":"lib"}}');
 
-        expect(dependencyReuseShell($step(), $release, $bin))->toBe('')
-            ->and(File::exists("{$release}/vendor"))->toBeFalse();
+        expect(dependencyReuseShell($probe, $release, $bin))->toBe('');
     } finally {
         File::deleteDirectory($root);
     }

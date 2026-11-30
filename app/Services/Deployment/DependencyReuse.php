@@ -22,60 +22,105 @@ final class DependencyReuse
 
     public const NEXT_CACHE = '.next/cache/webpack';
 
+    public static function applies(Application $application, Stack $stack): bool
+    {
+        return ($application->type === ApplicationType::Php && $stack->present('composer.json') !== false)
+            || $application->type === ApplicationType::Ruby
+            || $stack->tooling !== null;
+    }
+
     /**
      * @param  list<string>  $steps
+     * @return array<string, string>
      */
-    public function plan(Application $application, Stack $stack, array $steps, string $live, ?Stack $liveStack): ReusePlan
+    public function candidates(Application $application, Stack $stack, array $steps, string $live, ?Stack $liveStack): array
     {
-        $copies = [];
-        $first = [];
+        $candidates = [];
 
         if ($application->type === ApplicationType::Php && $stack->present('composer.json') !== false) {
-            $copies[] = 'vendor';
-            $first[] = 'if ! grep -q ' . escapeshellarg('"vendor-dir"') . ' composer.json 2>/dev/null; then ' . self::copy($live, 'vendor', 'deps: copied vendor from the live release, so Composer only installs what changed') . '; fi';
+            $candidates['vendor'] = self::missing($live, 'vendor') . ' && ! grep -q ' . escapeshellarg('"vendor-dir"') . ' composer.json 2>/dev/null';
         }
 
         $abi = $application->type === ApplicationType::Ruby ? self::rubyAbi($stack, $liveStack) : null;
 
         if ($abi !== null) {
-            $copies[] = "vendor/bundle/ruby/{$abi}";
-            $first[] = self::copy($live, "vendor/bundle/ruby/{$abi}", 'deps: copied the gems from the live release, so Bundler only installs what changed');
+            $candidates["vendor/bundle/ruby/{$abi}"] = self::missing($live, "vendor/bundle/ruby/{$abi}");
         }
 
-        if ($application->framework === 'nextjs' && self::sameJs($stack, $liveStack)) {
-            $copies[] = self::NEXT_CACHE;
-            $first[] = self::copy($live, self::NEXT_CACHE, "deps: copied Next.js's build cache from the live release");
+        if (!self::sameJs($stack, $liveStack)) {
+            return $candidates;
         }
 
-        $clean = $stack->tooling?->install()[0] ?? null;
+        if ($application->framework === 'nextjs') {
+            $candidates[self::NEXT_CACHE] = self::missing($live, self::NEXT_CACHE);
+        }
+
+        if (in_array($stack->tooling?->install()[0], $steps, true)) {
+            $candidates['node_modules'] = self::missing($live, 'node_modules') . ' && [ "$(inputs ' . escapeshellarg($live) . ')" = "$(inputs .)" ]';
+        }
+
+        return $candidates;
+    }
+
+    /**
+     * @param  array<string, string>  $candidates
+     */
+    public function probe(array $candidates): string
+    {
+        $checks = array_map(fn(string $path, string $test): string => "if {$test}; then echo " . escapeshellarg($path) . '; fi', array_keys($candidates), $candidates);
+
+        return implode('; ', [...(isset($candidates['node_modules']) ? [self::inputs()] : []), ...$checks]);
+    }
+
+    /**
+     * @param  list<string>  $steps
+     * @param  list<string>  $copies
+     */
+    public function plan(Stack $stack, array $steps, string $live, array $copies): ReusePlan
+    {
+        $clean = $stack->tooling?->install()[0];
         $index = $clean === null ? false : array_search($clean, $steps, true);
 
-        if ($index !== false && self::sameJs($stack, $liveStack)) {
-            $copies[] = 'node_modules';
-            $steps[$index] = self::reuseNodeModules($live, (string) $clean, $stack->tooling?->manager === 'npm' && $stack->tooling->locked ? 'npm install --no-audit --no-fund' : (string) $clean);
+        if ($index !== false && in_array('node_modules', $copies, true)) {
+            $steps[$index] = $stack->tooling?->manager === 'npm' && $stack->tooling->locked ? 'npm install --no-audit --no-fund' : $clean;
         }
 
-        return new ReusePlan($copies === [] ? $steps : [...$first, ...$steps], $copies, $copies === [] ? '' : 'rm -rf -- ' . implode(' ', array_map(escapeshellarg(...), $copies)));
+        return new ReusePlan(
+            [...array_map(fn(string $path): string => self::copy($live, $path), $copies), ...$steps],
+            $copies,
+            'rm -rf -- ' . implode(' ', array_map(escapeshellarg(...), $copies)),
+            array_map(self::message(...), $copies),
+        );
     }
 
-    private static function copy(string $live, string $path, string $message): string
+    private static function missing(string $live, string $path): string
     {
-        $from = escapeshellarg("{$live}/{$path}");
-        $to = escapeshellarg($path);
+        return '[ -d ' . escapeshellarg("{$live}/{$path}") . ' ] && [ ! -e ' . escapeshellarg($path) . ' ]';
+    }
+
+    private static function copy(string $live, string $path): string
+    {
         $parent = dirname($path);
 
-        return "if [ -d {$from} ] && [ ! -e {$to} ]; then " . ($parent === '.' ? '' : 'mkdir -p ' . escapeshellarg($parent) . ' && ') . "cp -a --reflink=auto {$from} {$to} && echo " . escapeshellarg($message) . '; fi';
+        return ($parent === '.' ? '' : 'mkdir -p ' . escapeshellarg($parent) . ' && ') . 'cp -a --reflink=auto ' . escapeshellarg("{$live}/{$path}") . ' ' . escapeshellarg($path);
     }
 
-    private static function reuseNodeModules(string $live, string $clean, string $reuse): string
+    private static function message(string $path): string
     {
-        $from = escapeshellarg($live);
+        return match ($path) {
+            'vendor' => 'deps: copying vendor from the live release, so Composer only installs what changed',
+            'node_modules' => "deps: package.json and the lock file haven't changed, so the live release's node_modules is copied",
+            self::NEXT_CACHE => "deps: copying Next.js's build cache from the live release",
+            default => 'deps: copying the gems from the live release, so Bundler only installs what changed',
+        };
+    }
+
+    private static function inputs(): string
+    {
         $files = implode(' ', array_map(escapeshellarg(...), self::JS_FILES));
         $folders = implode(' ', array_map(escapeshellarg(...), self::JS_FOLDERS));
-        $digest = "inputs() { (cd \"\$1\" && for f in {$files}; do if [ -f \"\$f\" ]; then printf '%s ' \"\$f\"; sha256sum < \"\$f\"; fi; done; for d in {$folders}; do if [ -d \"\$d\" ]; then find \"\$d\" -type f -print0 | sort -z | xargs -0 -r sha256sum; fi; done); }";
-        $message = escapeshellarg("deps: package.json and the lock file haven't changed, so the live release's node_modules is reused");
 
-        return "{$digest}; if [ -d {$from}/node_modules ] && [ ! -e node_modules ] && [ \"\$(inputs {$from})\" = \"\$(inputs .)\" ]; then cp -a --reflink=auto {$from}/node_modules node_modules && echo {$message} && {$reuse}; else {$clean}; fi";
+        return "inputs() { (cd \"\$1\" && for f in {$files}; do if [ -f \"\$f\" ]; then printf '%s ' \"\$f\"; sha256sum < \"\$f\"; fi; done; for d in {$folders}; do if [ -d \"\$d\" ]; then find \"\$d\" -type f -print0 | sort -z | xargs -0 -r sha256sum; fi; done); }";
     }
 
     private static function sameJs(Stack $stack, ?Stack $live): bool

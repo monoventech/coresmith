@@ -40,6 +40,7 @@ use App\Services\Cron\CronRunLine;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeployScript;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\StartingEnvironment;
@@ -322,7 +323,7 @@ final class ApplicationController extends Controller
             'tag_suggestions' => $user->can('update', $application) ? AppTags::suggestions($user, $server->team) : [],
             'setup' => [
                 'href' => $user->can('update', $application) ? route('servers.applications.setup.edit', [$server, $application]) : null,
-                'reuses_packages' => !DeployScript::custom($application) && (in_array($application->type, [ApplicationType::Php, ApplicationType::Ruby], true) || Stack::fromArray($application->stack)->tooling !== null),
+                'reuses_packages' => !DeployScript::custom($application) && DependencyReuse::applies($application, Stack::fromArray($application->stack)),
                 'rows' => array_values(array_filter([
                     ['label' => 'Repository', 'value' => Repository::display((string) $application->repository_url)],
                     ['label' => 'Branch', 'value' => (string) $application->repository_branch],

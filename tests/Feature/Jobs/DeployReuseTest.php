@@ -61,24 +61,27 @@ function deployReuseIndex(FakeSSHTransport $transport, string ...$needles): ?int
     return array_key_first(array_filter($transport->commands(), fn(string $command): bool => array_filter($needles, fn(string $needle): bool => !str_contains($command, $needle)) === []));
 }
 
-test("a deploy copies vendor from the live release before Composer installs", function () {
+test("a deploy copies vendor from the live release before Composer installs, once the check confirms it's safe", function () {
     $deployment = Deployment::factory()->for(deployReuseApp())->create();
-    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0);
+    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo('vendor-dir', "vendor\n", 0);
 
     deployReuseRun($deployment, $transport);
 
     expect(deployReuseIndex($transport, 'cp -a --reflink=auto', DEPLOY_REUSE_COPY))->not->toBeNull()
         ->and(deployReuseIndex($transport, 'cp -a --reflink=auto', DEPLOY_REUSE_COPY))->toBeLessThan(deployReuseIndex($transport, 'composer install'))
+        ->and($deployment->fresh()->log)->toContain('deps: copying vendor from the live release, so Composer only installs what changed')
+        ->and($deployment->fresh()->log)->not->toContain('vendor-dir')
         ->and($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded);
 });
 
-test('a first deploy, or one asked to start from scratch, copies nothing', function (?string $live, bool $fresh) {
+test('a first deploy, or one asked to start from scratch, checks and copies nothing', function (?string $live, bool $fresh) {
     $deployment = Deployment::factory()->for(deployReuseApp($live))->create(['fresh' => $fresh]);
-    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0);
+    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo('vendor-dir', "vendor\n", 0);
 
     deployReuseRun($deployment, $transport);
 
-    expect(deployReuseIndex($transport, 'cp -a --reflink=auto'))->toBeNull()
+    expect(deployReuseIndex($transport, 'vendor-dir'))->toBeNull()
+        ->and(deployReuseIndex($transport, 'cp -a --reflink=auto'))->toBeNull()
         ->and(deployReuseIndex($transport, 'composer install'))->not->toBeNull()
         ->and(str_contains((string) $deployment->fresh()->log, 'deps: installing from scratch, as asked'))->toBe($fresh);
 })->with([
@@ -88,24 +91,34 @@ test('a first deploy, or one asked to start from scratch, copies nothing', funct
 
 test('when installing over the copies fails, Coresmith removes them and installs from scratch once', function () {
     $deployment = Deployment::factory()->for(deployReuseApp())->create();
-    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondToSequence('composer install', [['Your lock file does not contain a compatible set of packages.', 1], ['Nothing to install, update or remove', 0]]);
+    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo('vendor-dir', "vendor\n", 0)->respondToSequence('composer install', [['Your lock file does not contain a compatible set of packages.', 1], ['Nothing to install, update or remove', 0]]);
 
     deployReuseRun($deployment, $transport);
 
-    $cleanup = deployReuseIndex($transport, 'rm -rf --', 'vendor');
-
     expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
         ->and($deployment->fresh()->log)->toContain('deps: installing over the copied packages failed, so Coresmith removed them and is installing from scratch')
-        ->and($cleanup)->not->toBeNull()
+        ->and(deployReuseIndex($transport, 'rm -rf --', 'vendor'))->not->toBeNull()
         ->and($deployment->fresh()->failure_reason)->toBeNull();
 });
 
 test('a clean install that fails too fails the deploy with its own reason', function () {
     $deployment = Deployment::factory()->for(deployReuseApp())->create();
-    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo('composer install', 'Your lock file does not contain a compatible set of packages.', 1);
+    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo('vendor-dir', "vendor\n", 0)->respondTo('composer install', 'Your lock file does not contain a compatible set of packages.', 1);
 
     expect(fn() => deployReuseRun($deployment, $transport))->toThrow(SSHCommandFailedException::class);
 
     expect(count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'composer install'))))->toBe(2)
         ->and($deployment->fresh()->log)->toContain('deps: installing over the copied packages failed');
+});
+
+test('when the check confirms nothing, a failing install fails once, with no talk of copies', function () {
+    $deployment = Deployment::factory()->for(deployReuseApp())->create();
+    $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo('composer install', 'Your lock file does not contain a compatible set of packages.', 1);
+
+    expect(fn() => deployReuseRun($deployment, $transport))->toThrow(SSHCommandFailedException::class);
+
+    expect(deployReuseIndex($transport, 'vendor-dir'))->not->toBeNull()
+        ->and(deployReuseIndex($transport, 'cp -a --reflink=auto'))->toBeNull()
+        ->and(count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'composer install'))))->toBe(1)
+        ->and($deployment->fresh()->log)->not->toContain('copied packages');
 });
