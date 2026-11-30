@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\TeamRole;
 use App\Jobs\CreateDatabase;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
@@ -71,29 +72,32 @@ test('a server with every Redis port taken says so', function () {
         ->toThrow(RuntimeException::class, 'forge-09 has no Redis port left between 6380 and 6479. Delete a Redis database you no longer need, then try again.');
 });
 
-test('a Redis database is created with just a name, and gets a port of its own', function () {
+test('a Redis database is created for an app, named after it, and gets a port of its own', function () {
     Queue::fake();
     $server = redisDatabaseServer();
     $admin = redisDatabaseAdmin($server->team);
+    $shop = Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'name' => 'Shop', 'slug' => 'shop']);
+    $blog = Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'name' => 'Blog', 'slug' => 'blog']);
 
-    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'name' => 'cache'])->assertSessionHasNoErrors();
-    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'name' => 'sessions'])->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'application_id' => $shop->id])->assertSessionHasNoErrors();
+    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'application_id' => $blog->id])->assertSessionHasNoErrors();
 
-    expect(ManagedDatabase::query()->where('name', 'cache')->sole())
+    expect(ManagedDatabase::query()->where('name', 'shop_redis')->sole())
         ->port->toBe(6380)
         ->db_user->toBeNull()
-        ->and(ManagedDatabase::query()->where('name', 'sessions')->sole()->port)->toBe(6381);
+        ->and(ManagedDatabase::query()->where('name', 'blog_redis')->sole()->port)->toBe(6381);
 
     Queue::assertPushed(CreateDatabase::class, 2);
 });
 
-test('a MySQL database still needs its user and privileges', function () {
+test('a MySQL database still needs its privileges', function () {
     Queue::fake();
     $server = redisDatabaseServer();
+    $shop = Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id]);
 
     $this->actingAs(redisDatabaseAdmin($server->team))
-        ->post(route('servers.databases.store', $server), ['type' => 'mysql', 'name' => 'shop'])
-        ->assertSessionHasErrors(['db_user', 'privilege_level']);
+        ->post(route('servers.databases.store', $server), ['type' => 'mysql', 'application_id' => $shop->id])
+        ->assertSessionHasErrors(['privilege_level']);
 });
 
 test('creating a Redis database starts an instance of its own and keeps its password sealed', function () {
@@ -172,16 +176,16 @@ test('a Redis database on the shared instance still has no password to change', 
     app(DatabaseManager::class)->changePassword((new SSHConnection($server, new FakeSSHTransport))->connect(), $shared, 'N3wR3disPassw0rd');
 })->throws(LogicException::class);
 
-test("a database name only has to be free in the team, so another team's names never block one", function () {
+test("a generated name only has to be free in the team, so another team's names never block one", function () {
     Queue::fake();
     $server = redisDatabaseServer();
     $admin = redisDatabaseAdmin($server->team);
-    ManagedDatabase::factory()->redis()->create(['name' => 'cache']);
+    $shop = Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'name' => 'Shop', 'slug' => 'shop']);
+    ManagedDatabase::factory()->redis()->create(['name' => 'shop_redis']);
 
-    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'name' => 'cache'])->assertSessionHasNoErrors();
-    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'name' => 'cache'])->assertSessionHasErrors('name');
+    $this->actingAs($admin)->post(route('servers.databases.store', $server), ['type' => 'redis', 'application_id' => $shop->id])->assertSessionHasNoErrors();
 
-    expect(ManagedDatabase::query()->where('name', 'cache')->count())->toBe(2)
-        ->and(app(DatabaseCreator::class)->freeName($server, 'cache'))->toBe('cache_2')
-        ->and(app(DatabaseCreator::class)->freeName(redisDatabaseServer(), 'cache'))->toBe('cache');
+    expect(ManagedDatabase::query()->where('name', 'shop_redis')->count())->toBe(2)
+        ->and(app(DatabaseCreator::class)->freeName($server, 'shop_redis'))->toBe('shop_redis_2')
+        ->and(app(DatabaseCreator::class)->freeName(redisDatabaseServer(), 'shop_redis'))->toBe('shop_redis');
 });

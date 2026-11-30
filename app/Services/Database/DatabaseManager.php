@@ -18,6 +18,7 @@ use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Str;
 use LogicException;
+use RuntimeException;
 
 final class DatabaseManager
 {
@@ -34,6 +35,7 @@ final class DatabaseManager
         private readonly MysqlDriver $mysql,
         private readonly PostgresDriver $postgres,
         private readonly RedisInstance $redis = new RedisInstance,
+        private readonly CoresmithDatabase $own = new CoresmithDatabase([]),
     ) {}
 
     public static function generatePassword(): string
@@ -119,6 +121,8 @@ final class DatabaseManager
 
     public function create(SSHConnection $connection, ManagedDatabase $database, string $password): void
     {
+        $this->refuseCoresmithsOwn($database);
+
         $level = PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard;
         $name = (string) $database->name;
         $user = (string) $database->db_user;
@@ -132,6 +136,8 @@ final class DatabaseManager
 
     public function changePassword(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
     {
+        $this->refuseCoresmithsOwn($database);
+
         $user = (string) $database->db_user;
 
         match ($database->type) {
@@ -145,6 +151,8 @@ final class DatabaseManager
 
     public function drop(SSHConnection $connection, ManagedDatabase $database): void
     {
+        $this->refuseCoresmithsOwn($database);
+
         $name = (string) $database->name;
         $user = (string) $database->db_user;
 
@@ -164,6 +172,8 @@ final class DatabaseManager
 
     public function backup(SSHConnection $connection, ManagedDatabase $database, string $timestamp): string
     {
+        $this->refuseCoresmithsOwn($database);
+
         $name = (string) $database->name;
         $directory = self::BACKUP_ROOT . '/' . $name;
         $destination = $directory . '/' . $name . '-' . $timestamp . '.sql.gz';
@@ -186,6 +196,8 @@ final class DatabaseManager
 
     public function restore(SSHConnection $connection, ManagedDatabase $database, string $source): void
     {
+        $this->refuseCoresmithsOwn($database);
+
         if ($connection->execute('test -f ' . escapeshellarg($source), sudo: true)->failed()) {
             throw BackupNotFoundException::at($source);
         }
@@ -290,5 +302,12 @@ final class DatabaseManager
             DatabaseType::Postgresql => $debian ? 'postgresql' : 'postgresql-server',
             DatabaseType::Redis => $debian ? 'redis-server' : 'redis',
         };
+    }
+
+    private function refuseCoresmithsOwn(ManagedDatabase $database): void
+    {
+        if ($this->own->holds($database)) {
+            throw new RuntimeException("{$database->name} is the database Coresmith itself uses on this machine, so Coresmith won't change it from here.");
+        }
     }
 }

@@ -114,16 +114,15 @@ test('tags in Add an app are kept short and few', function () {
     expect(Application::query()->count())->toBe(0);
 });
 
-test('a database created into a project shows there, and its page names the project', function () {
+test("a database created for an app joins the app's project, and its page names the project", function () {
     Queue::fake();
     ['owner' => $owner, 'server' => $server, 'project' => $project] = createIntoFixture();
+    $shop = Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'project_id' => $project->id]);
 
     $this->actingAs($owner)->post(route('servers.databases.store', $server), [
         'type' => DatabaseType::Mysql->value,
-        'name' => 'shop_db',
-        'db_user' => 'shop_user',
+        'application_id' => $shop->id,
         'privilege_level' => 'standard',
-        'project_id' => $project->id,
     ])->assertSessionHasNoErrors();
 
     $database = ManagedDatabase::query()->sole();
@@ -143,8 +142,6 @@ test('the create pages offer the projects the member can add to, and Add an app 
         ->assertInertia(fn(AssertableInertia $page) => $page->where('projects', $everything)->where('project', $project->id));
     $this->actingAs($owner)->get(route('servers.applications.create', [$server, 'project' => $project->id]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('project', $project->id));
-    $this->actingAs($owner)->get(route('servers.databases.create', $server))
-        ->assertInertia(fn(AssertableInertia $page) => $page->where('projects', $everything));
     $this->actingAs($admin)->get(route('servers.applications.create', [$server, 'project' => $other->handle]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('projects', [['id' => $project->id, 'name' => 'Storefront']])->where('project', null));
 });
