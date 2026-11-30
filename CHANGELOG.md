@@ -14,6 +14,24 @@
 ### Changed
 - A server check no worker has picked up says why within a minute and offers Check again (#213)
 
+## What's new
+
+- **Pick your app's address.** **Add domain** opens on the app's address under your default domain. Type the name you want, such as `shop`, and the new address replaces the old one straight away. An address you pick stays when you rename the app. **Use your own domain instead** adds a domain you own, as before.
+- **Faster deploys.** Each deploy starts from the packages the live release already installed, where it safely can. Composer and Bundler only install what changed, and `node_modules` is copied when `package.json`, the lock file and the package manager's settings haven't changed. **Deploy from scratch** on the **Setup** card installs everything again.
+- **Create a database is for an app.** Pick the engine and the app it's for. Coresmith names the database after the app, such as `shop` or `shop_redis`, and adds its connection to the app's variables straight away. Each app has one PostgreSQL or MySQL database and one Redis.
+
+## Changed
+
+- **Breaking: dots in an app's name become dashes in its address.** An app called `dev.example.com` now answers at `dev-example-com.<your domain>` instead of `devexamplecom.<your domain>`. It moves at its next deploy, the old address stops working, and an `APP_URL` that pointed at it follows.
+- **Create a database** no longer asks for a name or a user. Databases you already have keep theirs.
+
+## Fixed
+
+- Laravel apps get `APP_URL` from their primary domain at every deploy when their variables leave it out, so links in their emails no longer point at `localhost`.
+- A server check that no background worker picks up says so within a minute and offers **Check again**, instead of reading **Checking** forever.
+- On the machine Coresmith runs on, an app named after Coresmith's own database could get a record for that database, and deleting or restoring the record could drop or overwrite Coresmith's data. New databases skip that name, and Coresmith refuses to change its own database from the **Databases** tab.
+
+
 ## v0.8.44 (2026-11-30)
 
 ### Changed
