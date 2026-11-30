@@ -9,11 +9,12 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Application;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Server\CertificateCheck;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class CertificateExpiringNotification extends Notification implements ShouldQueue
@@ -36,14 +37,17 @@ final class CertificateExpiringNotification extends Notification implements Shou
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $server = $this->application->server;
+        $application = $this->application;
+        $server = $application->server;
 
-        return (new MailMessage)
+        return (new CoresmithMail)
             ->subject("The certificate for {$this->domain} " . CertificateCheck::expiry($this->days))
-            ->line('Coresmith renews certificates on ' . $server?->name . ' well before they expire, so this one could not be renewed.')
+            ->trail($this->days <= 1 ? Tone::Danger : Tone::Warning, $application->team?->name, $server?->name, $application->name)
+            ->line('Coresmith renews certificates on ' . $server?->name . ' well before they expire, so something stopped this one from renewing.')
             ->line("Check that {$this->domain} still points at {$server?->ip_address} and that ports 80 and 443 are open.")
-            ->action('Open ' . $this->application->name, app(TeamLinks::class)->application($this->application));
+            ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
+            ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }
 }

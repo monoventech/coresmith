@@ -151,7 +151,7 @@ test('a finished provision emails the team', function () {
     $mail = alertsSent($member, ServerProvisionedNotification::class)[0]->toMail($member);
 
     expect($mail->subject)->toBe('web-1 is ready')
-        ->and($mail->introLines)->toBe(['Provisioned and hardened in 6m 12s. All eight phases passed.', 'Add an app to deploy to it.'])
+        ->and($mail->introLines)->toBe(['Provisioned and hardened in 6m 12s, and all eight phases passed. Add an app to deploy to it.'])
         ->and($mail->actionText)->toBe('Open web-1')
         ->and($mail->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
 });
@@ -362,8 +362,8 @@ test('the memory mail names the latest reading, and the lowest of the four minut
 
     $mail = alertsSent($member, MonitorAlertNotification::class)[0]->toMail($member);
 
-    expect($mail->subject)->toBe("web-1 memory is at {$latest}%")
-        ->and($mail->introLines[0])->toBe("Memory has stayed at {$named}% or more for 4 minutes. An app that asks for more is killed and started again.")
+    expect($mail->subject)->toBe("web-1's memory is at {$latest}%")
+        ->and($mail->introLines[0])->toBe("Memory has stayed at {$named}% or more for 4 minutes. An app that asks for more is stopped and started again.")
         ->and(Activity::query()->where('description', 'memory_pressure')->sole()->properties->toArray())->toBeInAnyKeyOrder(['percent' => $named, 'minutes' => 4]);
 })->with([
     'the first is the lowest' => [[[95, 4], [97, 3], [97, 2], [96, 1]], 98, 95],
@@ -659,55 +659,55 @@ test('each alert says what happened and what to do', function (string $alert, st
     'provisioning stopped' => [
         'provisioning stopped',
         'Provisioning stopped on web-1',
-        ['Phase 2 of 8, Base system, failed, so web-1 is not ready yet.', 'Fix what the log shows, then retry from that phase on the server page.'],
+        ["Phase 2 of 8, Base system, failed, so web-1 isn't ready yet.", 'Fix what the log shows, then retry from that phase on the server page.'],
         'Open web-1',
     ],
     'killed for memory' => [
         'killed for memory',
-        'Shop was killed for memory',
-        ['The web process on web-1 went over its 512 MB memory limit at Sep 14, 2026 at 09:59 UTC, and it was started again.', 'If it keeps happening, the app needs more memory than the Medium size gives it.'],
+        'Shop ran out of memory',
+        ['The web process went over its 512 MB memory limit on Sep 14, 2026 at 09:59 UTC, so it was started again.', 'If it keeps happening, the app needs more memory than the Medium size gives it.'],
         'Open Shop',
     ],
     'memory' => [
         'memory',
-        'web-1 memory is at 99%',
-        ['Memory has stayed at 98% or more for 4 minutes. An app that asks for more is killed and started again.', "Check which process is using it on the server. You'll get one more email when it's back to normal."],
+        "web-1's memory is at 99%",
+        ['Memory has stayed at 98% or more for 4 minutes. An app that asks for more is stopped and started again.', "Check which process is using it on the server. You'll get one more email when it's back to normal."],
         'Open web-1',
     ],
     'processor' => [
         'processor',
-        'web-1 processor is 97% busy',
+        "web-1's processor is 97% busy",
         ['The processor has stayed 93% busy or more for 10 minutes, so apps on it may answer slowly.', "Check which process is using it on the server. You'll get one more email when it's back to normal."],
         'Open web-1',
     ],
     'processor fully busy' => [
         'processor fully busy',
-        'web-1 processor is 100% busy',
+        "web-1's processor is 100% busy",
         ['The processor has been 100% busy for 10 minutes, so apps on it may answer slowly.', "Check which process is using it on the server. You'll get one more email when it's back to normal."],
         'Open web-1',
     ],
     'load' => [
         'load',
-        'web-1 load is at 1.80 per core',
+        "web-1's load is at 1.80 per core",
         ['The load has stayed at 1.63 per core or more for a minute, so work is waiting its turn for the processor.', "Check which process is using it on the server. You'll get one more email when it's back to normal."],
         'Open web-1',
     ],
     'recovered' => [
         'recovered',
-        'web-1 memory is back to normal',
+        "web-1's memory is back to normal",
         ['It was over its limit for 12 minutes.'],
         'Open web-1',
     ],
     'recovered after hours' => [
         'recovered after hours',
-        'web-1 disk space is back to normal',
+        "web-1's disk space is back to normal",
         ['It was over its limit for 2 hours 5 minutes.'],
         'Open web-1',
     ],
     'disk' => [
         'disk',
-        'web-1 disk is at 96%, deploys are paused',
-        ['Coresmith stops deploying to a server whose disk is 95% full, so deploys there fail until space is freed.', 'Pruning keeps the last 5 releases of each app, plus the live one.'],
+        "web-1's disk is 96% full, so deploys are paused",
+        ["Coresmith won't deploy to a server once its disk is 95% full, so deploys to web-1 fail until you free some space.", 'Coresmith already prunes each app to its last 5 releases, plus the live one.'],
         'Open web-1',
     ],
 ]);
@@ -726,15 +726,15 @@ test('the kill mail names the size the app page names', function (string $size, 
     'a size that is not known' => ['legacy', 'Small'],
 ]);
 
-test('the warning disk mail is the one it always was', function () {
+test('the warning disk mail says there is still room before deploys stop', function () {
     $server = Server::factory()->create(['name' => 'web-1']);
 
     $mail = (new DiskPressureNotification($server, 86))->toMail(new User);
 
-    expect($mail->subject)->toBe('web-1 disk is at 86%')
+    expect($mail->subject)->toBe("web-1's disk is 86% full")
         ->and($mail->introLines)->toBe([
-            'Deploys stop at 95%, so there is still room, but not much.',
-            'Pruning keeps the last 5 releases of each app, plus the live one.',
+            "Deploys stop at 95%, so there's still room, but not much.",
+            'Coresmith already prunes each app to its last 5 releases, plus the live one.',
         ]);
 });
 

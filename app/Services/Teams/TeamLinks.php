@@ -38,6 +38,11 @@ final readonly class TeamLinks
         return $this->under($application->team, route('servers.applications.deployments.show', [$this->keys->server($application->server_id), $application, $deployment], false));
     }
 
+    public function notificationSettings(?Team $team): string
+    {
+        return $this->under($team, route('settings.notifications', [], false));
+    }
+
     private function under(?Team $team, string $path): string
     {
         return $team === null || blank($team->slug) ? $this->urls->canonical($path) : $this->urls->pathUrl($team) . $path;

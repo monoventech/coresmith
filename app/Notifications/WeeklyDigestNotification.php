@@ -8,9 +8,10 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class WeeklyDigestNotification extends Notification implements ShouldQueue
@@ -30,14 +31,28 @@ final class WeeklyDigestNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $summary = $this->summary;
+        ['deployed' => $deployed, 'failed' => $failed, 'rollbacks' => $rollbacks, 'warnings' => $warnings] = $this->summary;
+        $quiet = $deployed + $failed + $rollbacks + $warnings === 0;
 
-        return (new MailMessage)
+        $mail = (new CoresmithMail)
             ->subject('Your week on Coresmith')
-            ->line("{$summary['deployed']} " . ($summary['deployed'] === 1 ? 'deploy' : 'deploys') . ' went live and ' . $summary['failed'] . ' failed without reaching anyone.')
-            ->line("{$summary['rollbacks']} " . ($summary['rollbacks'] === 1 ? 'rollback' : 'rollbacks') . ' and ' . $summary['warnings'] . ' ' . ($summary['warnings'] === 1 ? 'warning' : 'warnings') . '.')
-            ->action('Open the fleet', route('dashboard'));
+            ->trail(Tone::Neutral, now()->subWeek()->format('M j') . ' to ' . now()->format('M j'))
+            ->headline($quiet ? 'A quiet week' : ($deployed === 1 ? '1 deploy went live this week' : "{$deployed} deploys went live this week"));
+
+        if ($quiet) {
+            $mail->line('No deploys, rollbacks or warnings since last Monday.');
+        } else {
+            $mail->preview("{$deployed} went live, {$failed} failed, {$rollbacks} " . ($rollbacks === 1 ? 'rollback' : 'rollbacks') . ", {$warnings} " . ($warnings === 1 ? 'warning' : 'warnings') . '.')
+                ->fact('Went live', $deployed)
+                ->fact('Failed', $failed)
+                ->fact('Rollbacks', $rollbacks)
+                ->fact('Warnings', $warnings);
+        }
+
+        return $mail
+            ->action('Open the fleet', route('dashboard'))
+            ->becauseOf(Preferences::WEEKLY_DIGEST, null);
     }
 }
