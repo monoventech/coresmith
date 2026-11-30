@@ -14,6 +14,7 @@ use App\Exceptions\MoveRefused;
 use App\Jobs\CheckDomainReach;
 use App\Jobs\ClearMovedApplication;
 use App\Jobs\MoveApplication;
+use App\Jobs\QuietMovedApplication;
 use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
@@ -121,6 +122,8 @@ final readonly class AppMoves
         $application->unsetRelation('activeMove');
         $hosts = $this->dns->cutOver($move);
         $move->forceFill(['notes' => [...(array) $move->notes, 'dns' => $hosts]])->save();
+
+        QuietMovedApplication::dispatch($move);
 
         $chain = array_values(array_filter([
             self::tunnelSync($move->fromServer),

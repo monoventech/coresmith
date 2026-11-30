@@ -11,6 +11,7 @@ use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\ClearMovedApplication;
 use App\Jobs\DetachApplication;
+use App\Jobs\QuietMovedApplication;
 use App\Jobs\SweepApplicationMoves;
 use App\Models\Application;
 use App\Models\ApplicationMove;
@@ -20,6 +21,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Deployment\ApplicationDetacher;
 use App\Services\Moves\Servers\MoveSnapshot;
+use App\Services\Process\SystemdUnitBuilder;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Bus;
 use Spatie\Activitylog\Models\Activity;
@@ -149,4 +151,21 @@ test('a link to the app on its old server leads to its new one, and other wrong 
         ->assertRedirect(route('servers.applications.releases.index', [$move->toServer, $move->application, 'page' => 2]));
 
     $this->actingAs($owner->fresh())->get(route('servers.applications.releases.index', [$stranger, $move->application]))->assertNotFound();
+});
+
+test('at the cut-over the old copy stops its cron jobs and workers, and its web process keeps answering', function () {
+    $move = finishMove(application: ['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]]);
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+    $old = MoveSnapshot::side($move, MoveSnapshot::FROM);
+    $units = app(SystemdUnitBuilder::class);
+
+    (new QuietMovedApplication($move))->handle(app(SSHConnectionManager::class), app(ApplicationDetacher::class));
+
+    $commands = implode("\n", $transport->commands());
+
+    expect($commands)->toContain($units->unitName($old, 'queue'))
+        ->and($commands)->not->toContain($units->unitName($old, 'web'))
+        ->and($commands)->not->toContain('atlas-new')
+        ->and($move->application->fresh()->power_state)->toBe(PowerState::Active);
 });

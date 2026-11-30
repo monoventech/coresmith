@@ -49,6 +49,7 @@ final class AppMovePresenter
             'notes' => array_values(array_filter([
                 $notes['check'] ?? null,
                 $notes['certificates'] ?? null,
+                $notes['quiet'] ?? null,
                 ($notes['clear'] ?? null) === MoveSnapshot::FROM ? "{$from} didn't answer, so Coresmith couldn't remove the old copy yet. It tries again every hour." : null,
                 $notes['left'] ?? null,
             ], is_string(...))),

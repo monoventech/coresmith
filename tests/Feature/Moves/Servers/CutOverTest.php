@@ -12,6 +12,7 @@ use App\Events\DeploymentFailed;
 use App\Events\DeploymentSucceeded;
 use App\Jobs\ClearMovedApplication;
 use App\Jobs\PointDefaultAddress;
+use App\Jobs\QuietMovedApplication;
 use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerTunnel;
 use App\Listeners\AdvanceApplicationMove;
@@ -79,6 +80,8 @@ test('a succeeded move deploy cuts over, and a failed one puts the app back on t
 
     (new AdvanceApplicationMove)->handle(new DeploymentSucceeded($succeeded->deployment));
     (new AdvanceApplicationMove)->handle(new DeploymentFailed($failed->deployment->fresh()));
+
+    Bus::assertDispatched(QuietMovedApplication::class, fn(QuietMovedApplication $job): bool => $job->move->is($succeeded));
 
     expect($succeeded->fresh()->state)->toBe(ApplicationMove::CUT_OVER)
         ->and($succeeded->fresh()->cut_over_at)->not->toBeNull()

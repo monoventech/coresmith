@@ -38,4 +38,10 @@ final readonly class ApplicationDetacher
             $connection->execute(FirewallManagerFactory::for($server)->remove($application->addressPort()), sudo: true);
         }
     }
+
+    public function quiet(SSHConnection $connection, Application $application): void
+    {
+        $this->crontab->remove($connection, $application);
+        $this->processes->removeUnits($connection, $application, $this->processes->workerNames($application));
+    }
 }

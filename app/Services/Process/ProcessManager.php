@@ -202,6 +202,14 @@ final class ProcessManager
     /**
      * @return list<string>
      */
+    /**
+     * @return list<string>
+     */
+    public function workerNames(Application $application): array
+    {
+        return array_keys($this->workerProcesses($application));
+    }
+
     public function processNames(Application $application): array
     {
         return array_map(fn(string $unit): string => ($process = $this->process($application, $unit)) === 'fpm' ? 'php' : $process, $this->unitNames($application));
