@@ -23,6 +23,7 @@ use App\Jobs\CheckDefaultDomain;
 use App\Jobs\InstallRuntimes;
 use App\Jobs\ReadSchedulerLog;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
 use App\Models\GitHubApp;
@@ -44,6 +45,8 @@ use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveCodes;
 use App\Services\Moves\MoveFile;
+use App\Services\Moves\Servers\MoveSnapshot;
+use App\Services\Network\SeededAddressResolver;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessStartAdvice;
@@ -205,6 +208,7 @@ final class E2ESeeder extends Seeder
         $this->scriptFailedLatest($this->application('scripted', 9930, ['custom_blueprint' => "bun install --frozen-lockfile\nbun run check\n"]));
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'fresh_db', 'db_user' => 'fresh_db', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'broken_db', 'db_user' => 'broken_db', 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
+        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
         $this->application('forge-copy', 9970, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=copied-from-forge"]);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {
@@ -281,6 +285,7 @@ final class E2ESeeder extends Seeder
         $this->processFixtures();
         $this->databasePasswordFixtures();
         $this->serverWithNoFreePorts();
+        $this->serverWithManyDatabases();
         $this->auditFixtures();
         $this->invitations($tenant->owner);
         $this->auditTrail($tenant->owner);
@@ -483,6 +488,17 @@ final class E2ESeeder extends Seeder
             $name = 'spent-' . ($index + 1);
 
             $spent->replicate()->forceFill(['name' => $name, 'slug' => $name, 'system_user' => 'coresmith-app-' . $name, 'domain' => $name . '.bench.monoven.io', 'base_port' => $port])->saveQuietly();
+        }
+    }
+
+    private function serverWithManyDatabases(): void
+    {
+        $full = Server::query()->where('name', 'full-01')->sole();
+
+        foreach (range(1, 55) as $index) {
+            $name = sprintf('archive_%02d', $index);
+
+            ManagedDatabase::factory()->for($this->team)->for($full)->create(['name' => $name, 'db_user' => $name]);
         }
     }
 
@@ -876,6 +892,80 @@ final class E2ESeeder extends Seeder
                 ['id' => (string) $pier->getKey(), 'name' => 'harbor-02', 'usable' => false, 'via' => null, 'lines' => ["*.apps.harbor.invalid points at harbor-01, so apps on harbor-02 can't use it. Give them a domain of their own, or connect Cloudflare in Settings so Coresmith adds each app's record."], 'records' => [['type' => 'A', 'name' => '*.apps.harbor.invalid', 'value' => '198.51.100.41', 'note' => null]]],
             ],
         ], now()->addDays(CheckDefaultDomain::KEEP_DAYS));
+        Cache::put(SeededAddressResolver::CACHE_KEY, ['*.apps.harbor.invalid' => ['203.0.113.40']], now()->addYear());
+        $this->harborMoves($harbor, $dock, $pier);
+    }
+
+    private function harborMoves(Team $harbor, Server $dock, Server $pier): void
+    {
+        $commit = str_repeat('7e1c', 10);
+        $app = fn(Server $server, string $name, int $port, array $attributes = []): Application => Application::query()->forceCreate([
+            'team_id' => $harbor->getKey(),
+            'server_id' => $server->getKey(),
+            'name' => $name,
+            'slug' => "harbor-{$name}",
+            'type' => ApplicationType::Php,
+            'framework' => 'laravel',
+            'repository_url' => "https://github.com/monoven/{$name}.git",
+            'repository_branch' => 'main',
+            'system_user' => "coresmith-app-harbor-{$name}",
+            'base_port' => $port,
+            'php_version' => '8.5.5',
+            'default_domain_off' => true,
+            ...$attributes,
+        ]);
+        $read = now()->toIso8601String();
+        $deployed = fn(Application $application, Server $server, string $release, array $attributes = []): Deployment => Deployment::factory()->for($application)->create([
+            'server_id' => $server->getKey(),
+            'status' => DeploymentStatus::Succeeded,
+            'release' => $release,
+            'commit_hash' => $commit,
+            'commit_message' => 'Ship the harbor timetable',
+            'started_at' => now()->subHours(3),
+            'finished_at' => now()->subHours(3)->addMinutes(2),
+            ...$attributes,
+        ]);
+        $moving = function (Application $application, Server $from, Server $to, int $port, array $move) {
+            $snapshot = MoveSnapshot::take($application->fresh());
+            $application->forceFill(['server_id' => $to->getKey(), 'base_port' => $port, 'current_release' => $move['release'] ?? null])->save();
+
+            return ApplicationMove::create([
+                'application_id' => $application->getKey(),
+                'team_id' => $application->team_id,
+                'from_server_id' => $from->getKey(),
+                'to_server_id' => $to->getKey(),
+                'snapshot' => $snapshot,
+                ...array_diff_key($move, ['release' => true]),
+            ]);
+        };
+
+        $app($dock, 'barge', 8700, ['status' => ApplicationStatus::Pending, 'env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=barge"]);
+
+        $hull = $app($dock, 'hull', 8710, ['domain' => 'hull.example.invalid', 'current_release' => '20261130-080000', 'status' => ApplicationStatus::Active]);
+        $deployed($hull, $dock, '20261130-080000');
+        $failed = $deployed($hull, $pier, '20261130-093000', ['status' => DeploymentStatus::Failed, 'trigger' => 'move', 'failure_reason' => 'npm run build exited with 1. Fix the build, then move hull again.']);
+        ApplicationMove::create(['application_id' => $hull->getKey(), 'team_id' => $harbor->getKey(), 'from_server_id' => $dock->getKey(), 'to_server_id' => $pier->getKey(), 'deployment_id' => $failed->getKey(), 'state' => ApplicationMove::FAILED, 'snapshot' => MoveSnapshot::take($hull->fresh()), 'failure' => $failed->failure_reason, 'finished_at' => now()->subMinutes(30)]);
+
+        foreach (array_values(self::PROJECTS) as $index => $code) {
+            $app($dock, "skiff-{$code}", 8600 + $index * 10, ['status' => ApplicationStatus::Pending]);
+
+            $raft = $app($dock, "raft-{$code}", 8800 + $index * 10, ['status' => ApplicationStatus::Pending, 'env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=raft_{$code}"]);
+            $raft->databases()->attach(ManagedDatabase::factory()->postgres()->for($harbor)->for($dock)->create(['name' => "raft_{$code}", 'db_user' => "raft_{$code}"]));
+
+            $voyage = $app($dock, "voyage-{$code}", 8200 + $index * 10, ['domain' => "voyage-{$code}.example.invalid", 'current_release' => '20261130-090000', 'status' => ApplicationStatus::Active]);
+            $deployed($voyage, $dock, '20261130-090000');
+            $pending = Deployment::factory()->for($voyage)->create(['server_id' => $pier->getKey(), 'status' => DeploymentStatus::Pending, 'trigger' => 'move', 'pinned_commit' => $commit]);
+            $moving($voyage, $dock, $pier, 8400 + $index * 10, ['deployment_id' => $pending->getKey(), 'state' => ApplicationMove::DEPLOYING]);
+
+            $ferry = $app($dock, "ferry-{$code}", 8300 + $index * 10, ['domain' => "ferry-{$code}.example.invalid", 'additional_domains' => ["www.ferry-{$code}.example.invalid"], 'current_release' => '20261130-090000', 'status' => ApplicationStatus::Active]);
+            $deployed($ferry, $dock, '20261130-090000');
+            $live = $deployed($ferry, $pier, '20261130-120000', ['trigger' => 'move', 'pinned_commit' => $commit, 'started_at' => now()->subMinutes(40), 'finished_at' => now()->subMinutes(38)]);
+            $moving($ferry, $dock, $pier, 8500 + $index * 10, ['deployment_id' => $live->getKey(), 'state' => ApplicationMove::CUT_OVER, 'cut_over_at' => now()->subMinutes(38), 'release' => '20261130-120000']);
+            $ferry->forceFill(['domain_reach' => [
+                "ferry-{$code}.example.invalid" => ['ready' => true, 'problems' => [], 'notes' => [], 'records' => [], 'checked_at' => $read],
+                "www.ferry-{$code}.example.invalid" => ['ready' => false, 'problems' => ["www.ferry-{$code}.example.invalid points at 203.0.113.40, which isn't harbor-02. Point it at 198.51.100.41, then check again."], 'notes' => [], 'records' => [['type' => 'A', 'name' => "www.ferry-{$code}.example.invalid", 'value' => '198.51.100.41', 'note' => null]], 'checked_at' => $read],
+            ]])->save();
+        }
     }
 
     private function registeredApp(Team $team, User $owner, string $login, string $appId): GitHubApp

@@ -9,10 +9,11 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Application;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class ApplicationToggledNotification extends Notification implements ShouldQueue
@@ -36,11 +37,16 @@ final class ApplicationToggledNotification extends Notification implements Shoul
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        return (new MailMessage)
-            ->subject("{$this->change} · {$this->application->name}")
-            ->line(($this->actor ?? 'Someone') . ' made the change in Coresmith.' . ($this->withoutDeployment ? ' No deployment was needed.' : ''))
-            ->action('Open ' . $this->application->name, app(TeamLinks::class)->application($this->application));
+        $application = $this->application;
+
+        return (new CoresmithMail)
+            ->subject("{$this->change} · {$application->name}")
+            ->trail(Tone::Neutral, $application->team?->name, $application->server?->name, $application->name)
+            ->headline($this->change)
+            ->line(($this->actor ?? 'Someone') . ' made the change in Coresmith.' . ($this->withoutDeployment ? ' No deploy was needed.' : ''))
+            ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
+            ->becauseOf(Preferences::TOGGLE_CHANGES, $application->team);
     }
 }

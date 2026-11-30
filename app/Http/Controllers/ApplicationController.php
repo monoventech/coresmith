@@ -20,10 +20,12 @@ use App\Http\Requests\Application\StoreApplicationRequest;
 use App\Http\Requests\Application\UpdateApplicationRequest;
 use App\Http\Responses\BackAfterRename;
 use App\Jobs\CheckCertificates;
+use App\Jobs\ClearMovedApplication;
 use App\Jobs\DetachApplication;
 use App\Jobs\ReservePortBlock;
 use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
@@ -49,6 +51,8 @@ use App\Services\Detection\RepositoryAccess;
 use App\Services\Git\DeployKeyManager;
 use App\Services\Git\Repository;
 use App\Services\Monitors\AppUptime;
+use App\Services\Moves\Servers\AppMovePresenter;
+use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\Network\ServerAddresses;
 use App\Services\Panel\AddAppForm;
 use App\Services\Panel\ApplicationPresenter;
@@ -318,9 +322,12 @@ final class ApplicationController extends Controller
                 'update' => $user->can('update', $application),
                 'delete' => $user->can('delete', $application),
                 'deploy' => $user->can('deploy', $application),
+                'move' => $user->can('move', $application),
                 'manageEnvironment' => $canManageEnvironment,
                 'viewLogs' => $user->can('viewLogs', $application),
             ],
+            'move' => app(AppMovePresenter::class)->present($user, $server, $application),
+            'move_href' => $user->can('move', $application) ? route('servers.applications.move.store', [$server, $application]) : null,
             'runtime_choice' => $user->can('update', $application) ? $this->runtimeChoice($server, $application) : null,
             'tag_suggestions' => $user->can('update', $application) ? AppTags::suggestions($user, $server->team) : [],
             'setup' => [
@@ -484,7 +491,16 @@ final class ApplicationController extends Controller
 
         activity()->performedOn($application)->log('application_removed');
 
+        $move = $application->activeMove()->first();
         $application->delete();
+
+        if ($move !== null) {
+            if ($move->deploying()) {
+                $move->forceFill(['state' => ApplicationMove::CANCELLED, 'finished_at' => now()])->save();
+            }
+
+            ClearMovedApplication::dispatch($move, MoveSnapshot::FROM);
+        }
 
         $freed = app(DomainTwins::class)->owners($application->allDomains(), $application);
         $here = fn(Application $other): bool => $other->server_id === $application->server_id;

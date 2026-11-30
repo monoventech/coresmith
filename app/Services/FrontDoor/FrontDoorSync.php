@@ -323,7 +323,7 @@ final class FrontDoorSync
     /**
      * @return list<array{type: string, value: string}>
      */
-    private static function targets(Server $door): array
+    public static function targets(Server $door): array
     {
         $targets = [];
         $ipv4 = self::ipv4($door);

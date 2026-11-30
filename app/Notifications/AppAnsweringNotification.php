@@ -9,11 +9,12 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Application;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class AppAnsweringNotification extends Notification implements ShouldQueue
@@ -32,14 +33,16 @@ final class AppAnsweringNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $name = $this->application->name;
+        $application = $this->application;
         $lasted = $this->minutes < 60 ? "{$this->minutes} minutes" : Formats::downFor($this->minutes * 60);
 
-        return (new MailMessage)
-            ->subject("{$name} is answering again")
+        return (new CoresmithMail)
+            ->subject("{$application->name} is answering again")
+            ->trail(Tone::Success, $application->team?->name, $application->server?->name, $application->name)
             ->line("It was failing checks for about {$lasted}.")
-            ->action('Open ' . $name, app(TeamLinks::class)->application($this->application));
+            ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
+            ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }
 }

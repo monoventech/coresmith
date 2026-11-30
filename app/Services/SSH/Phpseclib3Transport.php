@@ -205,6 +205,28 @@ final class Phpseclib3Transport implements ShellTransport, SSHTransport
         return $this->ssh;
     }
 
+    public function putFile(string $localPath, string $remotePath): void
+    {
+        $sftp = $this->sftp();
+
+        if ($sftp->put($remotePath, $localPath, SFTP::SOURCE_LOCAL_FILE) !== true) {
+            $reason = (string) $sftp->getLastSFTPError();
+
+            throw new RuntimeException("Could not upload [{$remotePath}]: " . ($reason !== '' ? $reason : 'the server did not accept the file.'));
+        }
+    }
+
+    public function getFile(string $remotePath, string $localPath): void
+    {
+        $sftp = $this->sftp();
+
+        if ($sftp->get($remotePath, $localPath) === false) {
+            $reason = (string) $sftp->getLastSFTPError();
+
+            throw new RuntimeException("Could not download [{$remotePath}]: " . ($reason !== '' ? $reason : 'the server did not send the file.'));
+        }
+    }
+
     private function sftp(): SFTP
     {
         if ($this->key === null) {

@@ -218,10 +218,11 @@ test('the email says who invited them, to which team and for how long', function
         ->and($notification)->toBeInstanceOf(ShouldBeEncrypted::class)
         ->and($notification->via(new AnonymousNotifiable))->toBe(['mail'])
         ->and($mail->subject)->toBe('Maya Lindqvist invited you to Acme Labs on Coresmith')
-        ->and($mail->introLines)->toBe(['Maya Lindqvist invited you to Acme Labs on Coresmith.'])
+        ->and($mail->greeting)->toBe('Join Acme Labs on Coresmith')
+        ->and($mail->introLines)->toBe(['Maya Lindqvist invited you to Acme Labs.'])
         ->and($mail->actionText)->toBe('Join Acme Labs')
         ->and($mail->actionUrl)->toBe('http://localhost/join/acme/abc')
-        ->and($mail->outroLines)->toBe(['The link works for 7 days.', 'If you were not expecting it, you can ignore this email.']);
+        ->and($mail->outroLines)->toBe(["The link works for 7 days. If you weren't expecting it, you can ignore this email."]);
 });
 
 test('the emailed link opens the invitation it was sent for', function () {

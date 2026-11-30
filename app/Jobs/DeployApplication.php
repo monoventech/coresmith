@@ -822,11 +822,12 @@ final class DeployApplication implements ShouldQueue
 
         $connection->execute('chmod 700 ' . $repo, sudo: true)->throw();
 
-        $this->recordCommit($connection, $repo, $branch);
+        $ref = $this->ref($connection, $repo, $branch);
+        $this->recordCommit($connection, $repo, $ref);
 
         $connection->execute('install -d -m 750 ' . $release, sudo: true)->throw();
-        $this->git($connection, "set -o pipefail; git --git-dir={$repo} archive {$branch} | tar -x -C {$release}", 'checkout');
-        $this->fetchSubmodules($connection, $application, $github, $repo, $repo, $branch, $release, (string) $application->repository_url);
+        $this->git($connection, "set -o pipefail; git --git-dir={$repo} archive {$ref} | tar -x -C {$release}", 'checkout');
+        $this->fetchSubmodules($connection, $application, $github, $repo, $repo, $ref, $release, (string) $application->repository_url);
         $connection->execute($account->claimRelease($application, $release), sudo: true)->throw();
 
         $this->prepareShared($connection, $paths, $release, $application);
@@ -946,6 +947,23 @@ final class DeployApplication implements ShouldQueue
         }
 
         $result->throw();
+    }
+
+    private function ref(SSHConnection $connection, string $repo, string $branch): string
+    {
+        $pinned = $this->deployment->pinned_commit;
+
+        if ($pinned === null) {
+            return $branch;
+        }
+
+        if (preg_match(AutoDeploy::COMMIT, $pinned) !== 1 || !$connection->execute("git --git-dir={$repo} cat-file -e {$pinned}^{commit}", sudo: true)->successful()) {
+            throw new DeploymentAborted('Commit ' . substr($pinned, 0, 7) . " is no longer in the repository, so Coresmith can't deploy it here. Deploy the latest commit instead.");
+        }
+
+        $this->appendLog('commit: deploying ' . substr($pinned, 0, 7) . ', the commit this deploy was asked for');
+
+        return $pinned;
     }
 
     private function recordCommit(SSHConnection $connection, string $repo, string $branch): void

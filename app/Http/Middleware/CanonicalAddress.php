@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
@@ -25,6 +26,12 @@ final class CanonicalAddress
 
     public function handle(Request $request, Closure $next): Response
     {
+        $moved = $this->moved($request);
+
+        if ($moved !== null) {
+            return redirect()->to($moved);
+        }
+
         $response = $next($request);
         $route = $request->route();
 
@@ -41,5 +48,34 @@ final class CanonicalAddress
         }
 
         return $response;
+    }
+
+    private function moved(Request $request): ?string
+    {
+        $route = $request->route();
+
+        if (!$route instanceof Route || $route->getName() === null || !$request->isMethodSafe() || $request->expectsJson()) {
+            return null;
+        }
+
+        $server = $route->parameter('server');
+        $application = $route->parameter('application');
+
+        if (!$server instanceof Server || !$application instanceof Application || $application->server_id === $server->id || $application->server === null) {
+            return null;
+        }
+
+        $moved = ApplicationMove::query()
+            ->where('application_id', $application->getKey())
+            ->where(fn($query) => $query->where('from_server_id', $server->getKey())->orWhere('to_server_id', $server->getKey()))
+            ->exists();
+
+        if (!$moved) {
+            return null;
+        }
+
+        $query = $request->getQueryString();
+
+        return route($route->getName(), [...$route->parameters(), 'server' => $application->server]) . ($query === null ? '' : '?' . $query);
     }
 }

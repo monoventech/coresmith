@@ -49,7 +49,7 @@ final class PointDefaultAddress implements ShouldBeUnique, ShouldQueue
     {
         $application = $this->application->fresh();
         $host = $application?->default_domain;
-        $server = $application?->server;
+        $server = $application?->carrier();
         $domain = $domains->for($application?->team);
 
         if ($host === null || $server === null || $domain === null || !DefaultAddress::under($host, $domain)) {

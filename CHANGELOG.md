@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.8.46 (2026-11-30)
+
+### Added
+- feat: move an app to another server from its danger zone, with its data, and visitors switch over once the new copy is live (#222)
+- feat: every email gets Coresmith's look and voice, says why it came, and a test fails if any link leaves Coresmith's address (#221)
+
+### Fixed
+- fix: a server's Databases tab pages fifty at a time, lists sorted by name page with Previous and Next, and a move's MySQL copy is tested (#223)
+
+### Changed
+- test: the 0.8.45 browser run's three failing specs pass, and the corpus can deploy each app twice (#220)
+
+## What's new
+
+- **Move an app to another server.** **Move to another server**, in the app page's danger zone, deploys the app's live commit on another of your servers and sends visitors there once it's live. An app that keeps data takes it along: Coresmith copies the files it keeps on its server (such as uploads and SQLite files), the databases Coresmith made for it and its own Redis, while the old copy shows the maintenance page. Records Coresmith made, and hosts that reach the old server through a Cloudflare tunnel or another server, follow the app. Records you made yourself stay as they are, and the **Domains** card shows the record to change for each. The old copy is removed once every domain reaches the new server, after 24 hours, or when you choose **Remove the old copy**. **Cancel the move** puts the app back on its old server, unless the deploy on the new one has already started changing things.
+- **Emails in Coresmith's own layout.** Every email says what happened in a headline, shows the details that help (a failed deploy's commit and branch, the address of a server that stopped answering), has one button, and ends by saying why it came and where to change that.
+- **Long database lists come in pages.** A server's **Databases** tab shows 50 databases a page.
+
+## Changed
+
+- Lists sorted by name page with **Previous** and **Next**: a server's databases, apps in no project on **Projects**, and the **Releases** overview. Lists sorted by time keep **Newer** and **Older**.
+- **Roll back** offers only releases built on the app's current server. A release built on another server shows which one, with **Deploy this commit** to deploy the same commit on the current server.
+
+## Fixed
+
+- Names, commit messages and server errors in emails can no longer turn into links.
+- The email about a server that stopped answering reads as a sentence when no time was recorded.
+
+## Upgrading
+
+- Update from **Settings**, **General**. The update makes the database changes this release needs by itself, including recording which server each past deploy ran on.
+
+
 ## v0.8.45 (2026-11-30)
 
 ### Added

@@ -147,6 +147,7 @@
                     pages={unfiled_pages}
                     label="App pages"
                     noun="apps"
+                    order="name"
                     only={['unfiled', 'unfiled_pages']}
                     class="mt-2 border-t border-border pt-3"
                 />

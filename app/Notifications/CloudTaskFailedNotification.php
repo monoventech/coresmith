@@ -9,11 +9,12 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Server;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class CloudTaskFailedNotification extends Notification implements ShouldQueue
@@ -36,19 +37,21 @@ final class CloudTaskFailedNotification extends Notification implements ShouldQu
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
         $name = $this->server->name;
         $provider = $this->server->cloudProvider?->type->label() ?? 'its provider';
 
-        return (new MailMessage)
+        return (new CoresmithMail)
             ->subject(match ($this->type) {
                 CloudTask::CREATE => "Creating {$name} at {$provider} failed",
                 CloudTask::DESTROY => "Destroying {$name} at {$provider} failed",
                 CloudTask::RESIZE => "Resizing {$name} at {$provider} failed",
                 default => "Coresmith's work on {$name} at {$provider} failed",
             })
+            ->trail(Tone::Danger, $this->server->team?->name, $name)
             ->line($this->reason)
-            ->action("Open {$name}", app(TeamLinks::class)->server($this->server));
+            ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
+            ->becauseOf(Preferences::PROVISIONING, $this->server->team);
     }
 }

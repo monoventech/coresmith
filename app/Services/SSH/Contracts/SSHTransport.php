@@ -32,5 +32,9 @@ interface SSHTransport
 
     public function uploadContent(string $content, string $remotePath): void;
 
+    public function putFile(string $localPath, string $remotePath): void;
+
+    public function getFile(string $remotePath, string $localPath): void;
+
     public function disconnect(): void;
 }

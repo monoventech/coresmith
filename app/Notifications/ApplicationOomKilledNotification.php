@@ -10,12 +10,13 @@ namespace App\Notifications;
 
 use App\Enums\AppSize;
 use App\Models\Application;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class ApplicationOomKilledNotification extends Notification implements ShouldQueue
@@ -39,15 +40,17 @@ final class ApplicationOomKilledNotification extends Notification implements Sho
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
         $application = $this->application;
         $size = ucfirst((AppSize::tryFrom((string) $application->app_size) ?? AppSize::Small)->value);
 
-        return (new MailMessage)
-            ->subject("{$application->name} was killed for memory")
-            ->line("The {$this->process} process on {$application->server?->name} went over its {$this->limitMb} MB memory limit at " . Formats::absolute($this->at) . ', and it was started again.')
+        return (new CoresmithMail)
+            ->subject("{$application->name} ran out of memory")
+            ->trail(Tone::Warning, $application->team?->name, $application->server?->name, $application->name)
+            ->line("The {$this->process} process went over its {$this->limitMb} MB memory limit on " . Formats::absolute($this->at) . ', so it was started again.')
             ->line("If it keeps happening, the app needs more memory than the {$size} size gives it.")
-            ->action('Open ' . $application->name, app(TeamLinks::class)->application($application));
+            ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
+            ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }
 }

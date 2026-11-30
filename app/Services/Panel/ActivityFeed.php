@@ -332,6 +332,14 @@ final class ActivityFeed
                 ? [$this->mono($properties['from']), $this->text(' renamed to '), $this->mono($properties['to'])]
                 : [$this->text('App renamed to '), $this->mono($application?->name)],
             'application_removed' => [$this->mono($application?->name), $this->text(' stopped and detached from ' . $application?->server?->name)],
+            'application_moving' => [$this->mono($application?->name), $this->text(' moving from '), $this->mono((string) ($properties['from'] ?? '')), $this->text(' to '), $this->mono((string) ($properties['to'] ?? ''))],
+            'application_moved' => [$this->mono($application?->name), $this->text(' moved from '), $this->mono((string) ($properties['from'] ?? '')), $this->text(' to '), $this->mono((string) ($properties['to'] ?? ''))],
+            'application_move_failed' => [$this->mono($application?->name), $this->text(" couldn't move to "), $this->mono((string) ($properties['to'] ?? '')), $this->text(' and stays on '), $this->mono((string) ($properties['from'] ?? ''))],
+            'application_move_cancelled' => [$this->mono($application?->name), $this->text(' stays on '), $this->mono((string) ($properties['from'] ?? '')), $this->text(', its move to '), $this->mono((string) ($properties['to'] ?? '')), $this->text(' was cancelled')],
+            'application_move_finished' => ($properties['left'] ?? false) === true
+                ? [$this->mono((string) ($properties['from'] ?? '')), $this->text(' never answered, so the old copy of '), $this->mono($application?->name), $this->text(' is still there')]
+                : [$this->text('The old copy of '), $this->mono($application?->name), $this->text(' was removed from '), $this->mono((string) ($properties['from'] ?? ''))],
+            'default_domain_dropped' => [$this->mono($application?->name), $this->text(' no longer answers at '), $this->mono((string) ($properties['domain'] ?? '')), $this->text(", since the default domain doesn't reach "), $this->mono((string) ($properties['server'] ?? ''))],
             'deployment_cancelled' => [$this->text('Deploy cancelled, '), $this->mono($application?->name), $this->text($this->cancelledBy($properties['by'] ?? null) . ', nothing changed')],
             'application_rolled_back' => [$this->mono($application?->name), $this->text(' rolled back to ' . Formats::release($properties['to'] ?? null) . ', no rebuild')],
             'application_relinked' => [
