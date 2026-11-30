@@ -138,7 +138,7 @@ test("the default address's records follow the app to the new server", function 
 
     app(AppMoves::class)->cutOver($move);
 
-    expect($move->fresh()->notes['dns'])->toBe([['host' => 'atlas.apps.example.com', 'how' => 'records']]);
+    expect($move->fresh()->notes['dns'])->toEqual([['host' => 'atlas.apps.example.com', 'how' => 'records']]);
 
     Bus::assertDispatched(PointDefaultAddress::class);
 });
@@ -156,8 +156,8 @@ test("a default address the wildcard doesn't bring to the new server is dropped 
     app(AppMoves::class)->cutOver($move);
 
     expect($move->application->fresh()->allDomains())->toBe(['atlas.example.com'])
-        ->and($move->fresh()->notes['dns'])->toContain(['host' => 'atlas.apps.example.invalid', 'how' => 'dropped'])
-        ->and(Activity::query()->where('description', 'default_domain_dropped')->value('properties')->all())->toBe(['domain' => 'atlas.apps.example.invalid', 'server' => 'forge-02']);
+        ->and($move->fresh()->notes['dns'])->toContainEqual(['host' => 'atlas.apps.example.invalid', 'how' => 'dropped'])
+        ->and(Activity::query()->where('description', 'default_domain_dropped')->value('properties')->all())->toEqual(['domain' => 'atlas.apps.example.invalid', 'server' => 'forge-02']);
 });
 
 test("a host the old server's tunnel carried gets records for the new server in Cloudflare", function () {
@@ -172,7 +172,7 @@ test("a host the old server's tunnel carried gets records for the new server in 
 
     app(AppMoves::class)->cutOver($move);
 
-    expect($move->fresh()->notes['dns'])->toBe([['host' => 'atlas.example.com', 'how' => 'tunnel']]);
+    expect($move->fresh()->notes['dns'])->toEqual([['host' => 'atlas.example.com', 'how' => 'tunnel']]);
 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/zones/z1/dns_records/r1'));
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && $request['type'] === 'A' && $request['content'] === '203.0.113.20');

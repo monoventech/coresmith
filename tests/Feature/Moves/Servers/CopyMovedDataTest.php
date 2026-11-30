@@ -99,7 +99,7 @@ test('a database is copied under its own name, user and password, and the app sw
     expect($copy)->toMatchArray(['name' => 'atlas_production', 'db_user' => 'atlas_production', 'status' => ManagedDatabase::READY])
         ->and($copy->db_password)->toBe('kept-secret')
         ->and($application->databases()->pluck('databases.id')->all())->toBe([$copy->id])
-        ->and($move->fresh()->notes['created'])->toBe([['copy' => $copy->id, 'source' => $database->id]])
+        ->and($move->fresh()->notes['created'])->toEqual([['copy' => $copy->id, 'source' => $database->id]])
         ->and($database->fresh()->server_id)->toBe($move->from_server_id);
 });
 

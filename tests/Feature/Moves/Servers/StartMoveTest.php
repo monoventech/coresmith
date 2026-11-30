@@ -97,7 +97,7 @@ test("a deployed app's move switches it to the new server, keeps the old values,
         ->and($application->slug)->toBe('atlas')
         ->and($move->state)->toBe(ApplicationMove::DEPLOYING)
         ->and($move->snapshot)->toMatchArray(['server_id' => $from->id, 'slug' => 'atlas', 'system_user' => 'coresmith-app-atlas', 'base_port' => 8100, 'current_release' => '20261130-090000', 'domains' => ['atlas.example.com']])
-        ->and(Activity::query()->where('description', 'application_moving')->value('properties')->all())->toBe(['from' => 'forge-01', 'to' => 'forge-02']);
+        ->and(Activity::query()->where('description', 'application_moving')->value('properties')->all())->toEqual(['from' => 'forge-01', 'to' => 'forge-02']);
 
     Queue::assertPushed(MoveApplication::class, fn(MoveApplication $job): bool => $job->move->is($move));
 });

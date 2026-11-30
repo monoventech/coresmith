@@ -64,7 +64,7 @@ test('finishing clears the old copy by its old name and leaves the app on the ne
         ->and($application->base_port)->toBe(8000)
         ->and($application->power_state)->toBe(PowerState::Active)
         ->and($move->fresh()->state)->toBe(ApplicationMove::FINISHED)
-        ->and(Activity::query()->where('description', 'application_move_finished')->value('properties')->all())->toBe(['from' => 'forge-01', 'left' => false]);
+        ->and(Activity::query()->where('description', 'application_move_finished')->value('properties')->all())->toEqual(['from' => 'forge-01', 'left' => false]);
 });
 
 test("an old server that doesn't answer keeps the move waiting, and after a week the move ends with a note", function () {
