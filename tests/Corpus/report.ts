@@ -4,7 +4,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { codeHash } from './codeHash'
-import type { Result } from './run'
+import type { Deploy, Result } from './run'
 
 type Classified = { name: string; commit?: string; cause: 'stack' | 'app'; why: string }
 
@@ -40,8 +40,12 @@ const classified = new Map<string, Classified>(
 const results = [...latest.values()]
 const ready = results.filter((result) => result.verdict === 'ready')
 const deployed = ready.filter((result) => result.deploy !== null)
-const passed = deployed.filter(
-    (result) => result.deploy?.status === 'Deployed' && !/\b5\d\d\b/.test(result.deploy?.live ?? '')
+const live = (deploy: Deploy | null | undefined): boolean =>
+    deploy?.status === 'Deployed' && !/\b5\d\d\b/.test(deploy.live ?? '')
+const passed = deployed.filter((result) => live(result.deploy) && (result.redeploy == null || live(result.redeploy)))
+const redeployed = deployed.filter((result) => result.redeploy != null)
+const reused = redeployed.filter((result) =>
+    /deps: (copying|package\.json and the lock file)/.test(result.redeploy?.log ?? '')
 )
 const failed = deployed.filter((result) => !passed.includes(result))
 const app = failed.filter((result) => classified.get(result.name)?.cause === 'app')
@@ -55,6 +59,9 @@ const lines = [
     `Coverage, filled in completely: ${ready.length} (${percent(ready.length, results.length)})`,
     `Deployed with the filled-in stack: ${passed.length} of ${deployed.length} (strict ${percent(passed.length, deployed.length)})`,
     `The bar, leaving out failures no stack choice could fix: ${percent(passed.length, deployed.length - app.length)} (${app.length} left out)`,
+    ...(redeployed.length > 0
+        ? [`Deployed twice: ${redeployed.length}, and the second deploy reused packages in ${reused.length}`]
+        : []),
     `Verdicts: ${['ready', 'unsure', 'blocked', 'unreadable', 'failed', 'needs_key'].map((verdict) => `${verdict} ${results.filter((result) => result.verdict === verdict).length}`).join(', ')}`,
     ...(expected.length > 0
         ? [`Fixed set: ${expected.length - unmatched.length} of ${expected.length} as expected`]

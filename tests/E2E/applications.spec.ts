@@ -362,7 +362,7 @@ test.describe('an application', () => {
             await expect(page.getByRole('heading', { name: hidden, exact: true })).toHaveCount(0)
         }
 
-        await expect(page.getByRole('button', { name: 'Rename' })).toHaveCount(0)
+        await expect(main(page).getByRole('button', { name: 'Rename', exact: true })).toBeVisible()
     })
 })
 

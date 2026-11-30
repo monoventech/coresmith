@@ -11,6 +11,7 @@ namespace App\Services\Network;
 use Illuminate\Container\Attributes\Bind;
 
 #[Bind(NativeAddressResolver::class)]
+#[Bind(SeededAddressResolver::class, environments: 'e2e')]
 interface AddressResolver
 {
     /**
