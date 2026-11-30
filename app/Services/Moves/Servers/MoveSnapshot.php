@@ -66,6 +66,7 @@ final class MoveSnapshot
             'additional_domains' => count($domains) > 1 ? array_slice($domains, 1) : null,
         ]);
         $copy->setRelation('server', $server);
+        $copy->syncOriginal();
 
         return $copy;
     }

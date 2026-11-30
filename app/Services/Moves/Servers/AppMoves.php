@@ -19,6 +19,7 @@ use App\Jobs\MoveApplication;
 use App\Jobs\QuietMovedApplication;
 use App\Jobs\StartApplication;
 use App\Jobs\SyncApplicationAddresses;
+use App\Jobs\SyncApplicationRoute;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
 use App\Models\Application;
@@ -178,6 +179,7 @@ final readonly class AppMoves
 
             if (($notes['paused'] ?? false) && $move->was('current_release') !== null && $application->power_state !== PowerState::Stopped) {
                 StartApplication::dispatch($application);
+                SyncApplicationRoute::dispatch($application);
             }
         }
 

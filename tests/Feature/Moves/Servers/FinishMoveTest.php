@@ -187,3 +187,18 @@ test('clearing the new server after a failed move drops the databases the move m
         ->and(ManagedDatabase::query()->find($kept->id))->not->toBeNull()
         ->and($move->fresh()->notes)->not->toHaveKey('created');
 });
+
+test("clearing an old copy that still had a route of its own never writes the old server's values back", function () {
+    $move = finishMove();
+    $move->forceFill(['snapshot' => [...$move->snapshot, 'former_route_id' => 'app-leftover']])->save();
+
+    finishMoveClear($move->fresh(), new FakeSSHTransport);
+
+    $application = $move->application->fresh();
+
+    expect($move->fresh()->state)->toBe(ApplicationMove::FINISHED)
+        ->and($application->server_id)->toBe($move->to_server_id)
+        ->and($application->slug)->toBe('atlas-new')
+        ->and($application->base_port)->toBe(8000)
+        ->and($application->power_state)->toBe(PowerState::Active);
+});

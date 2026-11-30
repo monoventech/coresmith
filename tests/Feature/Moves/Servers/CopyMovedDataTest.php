@@ -200,3 +200,18 @@ test('an app that was never deployed has its databases copied and then simply mo
 
     Queue::assertNotPushed(MoveApplication::class);
 });
+
+test('pausing the old copy puts up its maintenance page, and leaves the app record alone', function () {
+    $move = copyDataMove(['shared']);
+    $move->forceFill(['snapshot' => [...$move->snapshot, 'domains' => ['atlas.example.com'], 'former_route_id' => 'app-leftover']])->save();
+    $transport = copyDataTransport();
+
+    copyDataRun($move->fresh());
+
+    $application = $move->application->fresh();
+
+    expect(implode("\n", $transport->commands()))->toContain('down for maintenance')
+        ->and($application->server_id)->toBe($move->to_server_id)
+        ->and($application->slug)->toBe('atlas-new')
+        ->and($application->power_state)->toBe(PowerState::Active);
+});

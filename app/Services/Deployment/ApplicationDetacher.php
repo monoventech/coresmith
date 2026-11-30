@@ -52,5 +52,10 @@ final readonly class ApplicationDetacher
         foreach ($this->processes->unitNames($application) as $unit) {
             $connection->execute('systemctl stop ' . escapeshellarg($unit) . ' || true', sudo: true);
         }
+
+        if ($application->allDomains() !== []) {
+            $application->forceFill(['toggles' => [...(array) $application->toggles, 'maintenance_mode' => true], 'former_route_id' => null])->syncOriginal();
+            $this->caddy->putSite($connection, $application);
+        }
     }
 }
