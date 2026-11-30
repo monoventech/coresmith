@@ -4,7 +4,6 @@ import {
     blockingViolations,
     dialog,
     expect,
-    isMobile,
     main,
     noSidewaysScroll,
     test,
@@ -108,9 +107,7 @@ test.describe('the default domain for apps', () => {
 
     test('renaming says where the address moves, and refuses a name whose address another app has', async ({
         page
-    }, testInfo) => {
-        test.skip(isMobile(testInfo), "Phones keep the prototype's compact app page, which leaves out Rename")
-
+    }) => {
         await openHarborApp(page, 'ledger')
         await main(page).getByRole('button', { name: 'Rename', exact: true }).click()
         await dialog(page).getByLabel('App name').fill('Dock')
