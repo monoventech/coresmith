@@ -23,17 +23,14 @@
     const errorOutput = $derived(errorLines.slice(1).join('\n'))
 
     let restarting = $state(false)
+    const checking = $derived(provisioning.audit?.state === 'running' || provisioning.audit?.state === 'waiting')
 
     function post(name: 'servers.provisioning.retry' | 'servers.provisioning.restart') {
         router.post(route(name, server.id), {}, { preserveScroll: true, onFinish: () => (restarting = false) })
     }
 
     $effect(() => {
-        if (
-            !running &&
-            !['running', 'waiting'].includes(provisioning.audit?.state ?? '') &&
-            server.cloud?.task?.state !== 'running'
-        ) {
+        if (!running && !checking && server.cloud?.task?.state !== 'running') {
             return
         }
 
