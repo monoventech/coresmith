@@ -147,10 +147,8 @@ test('a failure before the swap is emailed as having changed nothing', function 
     $mail = (new DeploymentFailedNotification($deployment))->toMail(new User);
 
     expect($mail->subject)->toBe('Shop failed to deploy, nothing changed')
-        ->and($mail->introLines)->toBe([
-            'The run migrations step failed on web-1.',
-            'The current release kept serving the whole time, so no one saw an error page.',
-        ])
+        ->and($mail->greeting)->toBe('Shop failed to deploy')
+        ->and($mail->introLines)->toBe(['It failed while running migrations on web-1. The current release kept serving the whole time, so no one saw an error page.'])
         ->and($mail->actionText)->toBe('Read the log')
         ->and($mail->actionUrl)->toBe('http://localhost/' . $team->slug . '/servers/web-1/applications/shop/deployments/' . $deployment->getRouteKey());
 });
@@ -165,17 +163,15 @@ test('a failure after the swap is emailed as live and needing a look', function 
 
     $mail = (new DeploymentFailedNotification($deployment))->toMail(new User);
 
-    expect($mail->subject)->toBe('Shop failed to deploy')
-        ->and($mail->introLines)->toBe([
-            'The go live step failed on web-1.',
-            'It failed after the switch to the new release, so that release is live. Check its processes.',
-        ]);
+    expect($mail->subject)->toBe('Shop failed to deploy after going live')
+        ->and($mail->greeting)->toBe('Shop failed after going live')
+        ->and($mail->introLines)->toBe(["It failed on web-1 after the switch, so the new release is the one serving now. Check its processes on the app's page."]);
 });
 
 test('a failure with no phase recorded is emailed as a failed deploy', function () {
     $deployment = notifyFailedDeployment(Team::factory()->create(), 'Deployment timed out with no response for 15 minutes.');
 
-    expect((new DeploymentFailedNotification($deployment))->toMail(new User)->introLines[0])->toBe('The deploy step failed on web-1.');
+    expect((new DeploymentFailedNotification($deployment))->toMail(new User)->introLines[0])->toStartWith('It failed during the deploy on web-1.');
 });
 
 test('a disk pressure email names the server, the level and what pruning keeps', function () {
@@ -183,10 +179,10 @@ test('a disk pressure email names the server, the level and what pruning keeps',
 
     $mail = (new DiskPressureNotification($server, 86))->toMail(new User);
 
-    expect($mail->subject)->toBe('web-1 disk is at 86%')
+    expect($mail->subject)->toBe("web-1's disk is 86% full")
         ->and($mail->introLines)->toBe([
-            'Deploys stop at 95%, so there is still room, but not much.',
-            'Pruning keeps the last 5 releases of each app, plus the live one.',
+            "Deploys stop at 95%, so there's still room, but not much.",
+            'Coresmith already prunes each app to its last 5 releases, plus the live one.',
         ])
         ->and($mail->actionText)->toBe('Open web-1')
         ->and($mail->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
@@ -202,27 +198,39 @@ test('a toggle email says what changed, who changed it and links to the applicat
         ->and($mail->actionText)->toBe('Open Shop')
         ->and($mail->actionUrl)->toBe('http://localhost/' . $application->team->slug . '/servers/' . $application->server->handle . '/applications/shop');
 })->with([
-    'a named person' => ['Ada Lovelace', 'Ada Lovelace made the change in Coresmith. No deployment was needed.'],
-    'nobody named' => [null, 'Someone made the change in Coresmith. No deployment was needed.'],
+    'a named person' => ['Ada Lovelace', 'Ada Lovelace made the change in Coresmith. No deploy was needed.'],
+    'nobody named' => [null, 'Someone made the change in Coresmith. No deploy was needed.'],
 ]);
 
-test('the weekly digest counts in words that match the numbers', function (array $summary, array $lines) {
+test('the weekly digest counts in words that match the numbers', function (array $summary, string $headline, string $preview) {
     $mail = (new WeeklyDigestNotification($summary))->toMail(new User);
 
     expect($mail->subject)->toBe('Your week on Coresmith')
-        ->and($mail->introLines)->toBe($lines)
+        ->and($mail->greeting)->toBe($headline)
+        ->and($mail->viewData['preview'])->toBe($preview)
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Went live' => (string) $summary['deployed'], 'Failed' => (string) $summary['failed'], 'Rollbacks' => (string) $summary['rollbacks'], 'Warnings' => (string) $summary['warnings']])
         ->and($mail->actionText)->toBe('Open the fleet')
         ->and($mail->actionUrl)->toBe(route('dashboard'));
 })->with([
     'singular' => [
         ['deployed' => 1, 'failed' => 1, 'rollbacks' => 1, 'warnings' => 1],
-        ['1 deploy went live and 1 failed without reaching anyone.', '1 rollback and 1 warning.'],
+        '1 deploy went live this week',
+        '1 went live, 1 failed, 1 rollback, 1 warning.',
     ],
     'plural' => [
         ['deployed' => 12, 'failed' => 2, 'rollbacks' => 3, 'warnings' => 0],
-        ['12 deploys went live and 2 failed without reaching anyone.', '3 rollbacks and 0 warnings.'],
+        '12 deploys went live this week',
+        '12 went live, 2 failed, 3 rollbacks, 0 warnings.',
     ],
 ]);
+
+test('a week with nothing in it says so instead of listing zeros', function () {
+    $mail = (new WeeklyDigestNotification(['deployed' => 0, 'failed' => 0, 'rollbacks' => 0, 'warnings' => 0]))->toMail(new User);
+
+    expect($mail->greeting)->toBe('A quiet week')
+        ->and($mail->introLines)->toBe(['No deploys, rollbacks or warnings since last Monday.'])
+        ->and($mail->viewData)->not->toHaveKey('facts');
+});
 
 test('a failed provider task mail says what failed and why, and links to the server', function (string $type, string $subject) {
     $server = Server::factory()->fromProvider(CloudProvider::factory()->create())->create(['name' => 'outpost-02']);

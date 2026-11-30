@@ -9,12 +9,13 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Server;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class ServerProvisionedNotification extends Notification implements ShouldQueue
@@ -33,15 +34,17 @@ final class ServerProvisionedNotification extends Notification implements Should
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
+        $name = $this->server->name;
         $finished = CarbonImmutable::now();
         $took = Formats::duration($finished->subSeconds($this->durationSeconds), $finished);
 
-        return (new MailMessage)
-            ->subject("{$this->server->name} is ready")
-            ->line("Provisioned and hardened in {$took}. All eight phases passed.")
-            ->line('Add an app to deploy to it.')
-            ->action('Open ' . $this->server->name, app(TeamLinks::class)->server($this->server));
+        return (new CoresmithMail)
+            ->subject("{$name} is ready")
+            ->trail(Tone::Success, $this->server->team?->name, $name)
+            ->line("Provisioned and hardened in {$took}, and all eight phases passed. Add an app to deploy to it.")
+            ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
+            ->becauseOf(Preferences::PROVISIONING, $this->server->team);
     }
 }

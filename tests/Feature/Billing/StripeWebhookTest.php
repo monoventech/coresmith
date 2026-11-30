@@ -258,8 +258,7 @@ test('a failed invoice warns the owners with stripe\'s next attempt', function (
         $mail = $notification->toMail($owner);
 
         return $mail->subject === 'Payment failed for Acme Labs'
-            && in_array("Stripe could not charge the card for Acme Labs's Pro plan.", $mail->introLines, true)
-            && in_array('It tries again on Oct 21.', $mail->introLines, true);
+            && in_array("Stripe couldn't charge the card for Acme Labs's Pro plan. It tries again on Oct 21.", $mail->introLines, true);
     });
 });
 

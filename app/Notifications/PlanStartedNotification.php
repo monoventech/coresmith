@@ -10,10 +10,11 @@ namespace App\Notifications;
 
 use App\Enums\Plan;
 use App\Models\Team;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamUrls;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class PlanStartedNotification extends Notification implements ShouldQueue
@@ -32,12 +33,14 @@ final class PlanStartedNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        return (new MailMessage)
+        return (new CoresmithMail)
             ->subject("{$this->team->name} is on {$this->plan->label()}")
+            ->trail(Tone::Success, $this->team->name)
             ->line('Thanks for choosing Coresmith Cloud.')
             ->line('Receipts come from Stripe and are listed on the Billing tab.')
-            ->action('Open billing', app(TeamUrls::class)->billing($this->team));
+            ->action('Open billing', app(TeamUrls::class)->billing($this->team))
+            ->becauseOwner($this->team);
     }
 }

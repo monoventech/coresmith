@@ -9,10 +9,11 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\TeamInvitation;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class TeamInvitationNotification extends Notification implements ShouldBeEncrypted, ShouldQueue
@@ -29,13 +30,14 @@ final class TeamInvitationNotification extends Notification implements ShouldBeE
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        return (new MailMessage)
+        return (new CoresmithMail)
             ->subject("{$this->inviter} invited you to {$this->team} on Coresmith")
-            ->line("{$this->inviter} invited you to {$this->team} on Coresmith.")
+            ->trail(Tone::Neutral, $this->team)
+            ->headline("Join {$this->team} on Coresmith")
+            ->line("{$this->inviter} invited you to {$this->team}.")
             ->action("Join {$this->team}", $this->url)
-            ->line('The link works for ' . TeamInvitation::VALID_DAYS . ' days.')
-            ->line('If you were not expecting it, you can ignore this email.');
+            ->line('The link works for ' . TeamInvitation::VALID_DAYS . " days. If you weren't expecting it, you can ignore this email.");
     }
 }
