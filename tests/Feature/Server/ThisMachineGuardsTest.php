@@ -4,14 +4,19 @@ declare(strict_types=1);
 
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\CoresmithDatabase;
+use App\Services\Database\DatabaseManager;
+use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
+use Tests\Support\FakeSSHTransport;
 
 function thisMachineGuardOwner(array $server = []): array
 {
@@ -27,37 +32,70 @@ function thisMachineGuardDatabase(array $connection): void
     app()->instance(CoresmithDatabase::class, new CoresmithDatabase($connection));
 }
 
-function thisMachineGuardPayload(array $overrides = []): array
+function thisMachineGuardApp(Server $server): Application
 {
-    return ['type' => 'postgresql', 'name' => 'shop', 'db_user' => 'shop_user', 'privilege_level' => 'standard', ...$overrides];
+    return Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'name' => 'Coresmith', 'slug' => 'coresmith']);
 }
 
-test("on Coresmith's own machine, a database can't take the name or user of the one Coresmith itself uses there", function (array $payload, string $field, string $message) {
+test("on Coresmith's own machine, a database named after an app never takes the name or user Coresmith's own database uses there", function () {
     Queue::fake();
     thisMachineGuardDatabase(['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith']);
     [$owner, $server] = thisMachineGuardOwner();
 
-    $this->actingAs($owner)->post(route('servers.databases.store', $server), thisMachineGuardPayload($payload))->assertSessionHasErrors([$field => $message]);
+    $this->actingAs($owner)->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => thisMachineGuardApp($server)->id, 'privilege_level' => 'standard'])->assertSessionHasNoErrors();
 
-    expect(ManagedDatabase::query()->count())->toBe(0);
-})->with([
-    'its name' => [['name' => 'coresmith'], 'name', "That's the database Coresmith itself uses on this machine. Pick another name."],
-    'its name in capitals' => [['name' => 'CORESMITH'], 'name', "That's the database Coresmith itself uses on this machine. Pick another name."],
-    'its user' => [['db_user' => 'coresmith'], 'db_user', "That's the user Coresmith's own database uses on this machine. Pick another user."],
-]);
+    expect(ManagedDatabase::query()->sole())->name->toBe('coresmith_2')->db_user->toBe('coresmith_2');
+});
 
-test('the same names are fine where they cannot collide with Coresmith', function (array $connection, array $server, array $payload) {
+test('the same names are fine where they cannot collide with Coresmith', function (array $connection, array $server) {
     Queue::fake();
     thisMachineGuardDatabase($connection);
     [$owner, $machine] = thisMachineGuardOwner($server);
 
-    $this->actingAs($owner)->post(route('servers.databases.store', $machine), thisMachineGuardPayload($payload))->assertSessionHasNoErrors();
+    $this->actingAs($owner)->post(route('servers.databases.store', $machine), ['type' => 'postgresql', 'application_id' => thisMachineGuardApp($machine)->id, 'privilege_level' => 'standard'])->assertSessionHasNoErrors();
+
+    expect(ManagedDatabase::query()->sole()->name)->toBe('coresmith');
 })->with([
-    'another server' => [['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith'], ['runs_coresmith' => false], ['name' => 'coresmith', 'db_user' => 'coresmith']],
-    'Coresmith on SQLite' => [['driver' => 'sqlite', 'database' => '/var/lib/coresmith/database.sqlite'], [], ['name' => 'coresmith', 'db_user' => 'coresmith']],
-    'Coresmith on another engine' => [['driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith'], [], ['name' => 'coresmith', 'db_user' => 'coresmith']],
-    'Coresmith on a database server elsewhere' => [['driver' => 'pgsql', 'host' => 'db.internal', 'database' => 'coresmith', 'username' => 'coresmith'], [], ['name' => 'coresmith', 'db_user' => 'coresmith']],
+    'another server' => [['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith'], ['runs_coresmith' => false]],
+    'Coresmith on SQLite' => [['driver' => 'sqlite', 'database' => '/var/lib/coresmith/database.sqlite'], []],
+    'Coresmith on another engine' => [['driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith'], []],
+    'Coresmith on a database server elsewhere' => [['driver' => 'pgsql', 'host' => 'db.internal', 'database' => 'coresmith', 'username' => 'coresmith'], []],
 ]);
+
+test("a record that names Coresmith's own database can't drop, back up, restore or re-password it", function (Closure $act) {
+    thisMachineGuardDatabase(['driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith']);
+    [, $server] = thisMachineGuardOwner();
+    $database = ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => 'mysql', 'name' => 'coresmith', 'db_user' => 'coresmith']);
+    $transport = new FakeSSHTransport;
+    $connection = (new SSHConnection($server, $transport))->connect();
+
+    expect(fn() => $act(app(DatabaseManager::class), $connection, $database))->toThrow(RuntimeException::class, "coresmith is the database Coresmith itself uses on this machine, so Coresmith won't change it from here.")
+        ->and($transport->commands())->toBe([]);
+})->with([
+    'drop' => [fn(DatabaseManager $manager, SSHConnection $connection, ManagedDatabase $database) => $manager->drop($connection, $database)],
+    'back up' => [fn(DatabaseManager $manager, SSHConnection $connection, ManagedDatabase $database) => $manager->backup($connection, $database, '20261130-120000')],
+    'restore' => [fn(DatabaseManager $manager, SSHConnection $connection, ManagedDatabase $database) => $manager->restore($connection, $database, '/var/coresmith/backups/x.sql.gz')],
+    're-password' => [fn(DatabaseManager $manager, SSHConnection $connection, ManagedDatabase $database) => $manager->changePassword($connection, $database, 'N3wPassw0rdN3wPassw0rd')],
+    'create' => [fn(DatabaseManager $manager, SSHConnection $connection, ManagedDatabase $database) => $manager->create($connection, $database, 'N3wPassw0rdN3wPassw0rd')],
+]);
+
+test("deleting a record that names Coresmith's own database removes the record and leaves the database alone", function () {
+    thisMachineGuardDatabase(['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith']);
+    [$owner, $server] = thisMachineGuardOwner();
+    $database = ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => 'postgresql', 'name' => 'coresmith', 'db_user' => 'coresmith', 'status' => ManagedDatabase::FAILED]);
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        $this->actingAs($owner)->delete(route('servers.databases.destroy', [$server, $database]), ['confirm' => 'coresmith'])
+            ->assertSessionHas('success', "Removed coresmith from Coresmith. It's the database Coresmith itself uses on {$server->name}, so it stays there.");
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    expect(ManagedDatabase::query()->find($database->id))->toBeNull()
+        ->and(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'DROP')))->toBe([]);
+});
 
 function thisMachineGuardHelper(?string $refusal): string
 {

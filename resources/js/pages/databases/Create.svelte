@@ -7,23 +7,45 @@
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import FieldError from '@/components/FieldError.svelte'
-    import ProjectSelect from '@/components/projects/ProjectSelect.svelte'
     import { Button } from '@/components/ui/button'
-    import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
 
+    type Engine = 'postgresql' | 'mysql' | 'redis'
+    type App = {
+        id: string
+        name: string
+        uses: { sql: string | null; redis: string | null }
+        names: Record<Engine, string>
+    }
+
     let {
         server,
-        projects = []
+        apps = [],
+        add_app_href = null
     }: {
         server: { id: string; name: string; href: string }
-        projects: { id: string; name: string }[]
+        apps: App[]
+        add_app_href: string | null
     } = $props()
 
-    let engine = $state('postgresql')
+    let engine = $state<Engine>('postgresql')
+    let appId = $state('')
 
     const redis = $derived(engine === 'redis')
+    const kind = $derived(redis ? 'redis' : 'sql')
+    const chosen = $derived(apps.find((app) => app.id === appId) ?? null)
+    const appOptions = $derived(
+        apps.map((app) => {
+            const uses = app.uses[kind]
+
+            return {
+                value: app.id,
+                label: uses ? `${app.name} (already uses ${uses})` : app.name,
+                disabled: uses !== null
+            }
+        })
+    )
     const boundaries = $derived(
         redis
             ? [
@@ -47,83 +69,97 @@
 
 <h1 class="type-h1 m-0 mb-1.5">Create a database</h1>
 <p class="type-body-sm mb-7 text-muted-foreground">
-    On <span class="font-mono text-[13px]">{server.name}</span>, listening on localhost only, with {redis
-        ? 'an instance and a password of its own'
-        : 'a user of its own'}.
+    On <span class="font-mono text-[13px]">{server.name}</span>, listening on localhost only. Coresmith names it after
+    the app it's for and adds the connection to that app's variables.
 </p>
 
 <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
     <div class="rounded-xl border border-border bg-card p-6">
-        <Form method="post" action={route('servers.databases.store', server.id)}>
-            {#snippet children({ errors, processing })}
-                <div class="flex flex-col gap-4">
-                    <div>
-                        <Label for="type" class="mb-1.5">Engine</Label>
-                        <NativeSelect
-                            id="type"
-                            name="type"
-                            bind:value={engine}
-                            options={[
-                                { value: 'postgresql', label: 'PostgreSQL' },
-                                { value: 'mysql', label: 'MySQL' },
-                                { value: 'redis', label: 'Redis' }
-                            ]}
-                        />
-                        <FieldError message={errors.type} />
-                    </div>
-                    <div class={redis ? '' : 'grid grid-cols-2 gap-3'}>
+        {#if apps.length === 0}
+            <div class="flex flex-col items-start gap-4" data-testid="database-needs-app">
+                <p class="m-0 text-[14px]">
+                    Each database Coresmith creates is for an app, so {server.name} needs an app first.
+                </p>
+                {#if add_app_href}
+                    <Button href={add_app_href} class="max-sm:w-full">Add an app</Button>
+                {:else}
+                    <p class="m-0 text-[12.5px] text-muted-foreground">
+                        Someone who can add apps on this team can add one.
+                    </p>
+                {/if}
+            </div>
+        {:else}
+            <Form method="post" action={route('servers.databases.store', server.id)}>
+                {#snippet children({ errors, processing })}
+                    <div class="flex flex-col gap-4">
                         <div>
-                            <Label for="name" class="mb-1.5">Database name</Label>
-                            <Input
-                                id="name"
-                                name="name"
-                                required
-                                placeholder="shop_production"
-                                class="font-mono text-[13px]"
-                                aria-invalid={errors.name ? true : undefined}
-                            />
-                            <FieldError message={errors.name} />
-                        </div>
-                        {#if !redis}
-                            <div>
-                                <Label for="db_user" class="mb-1.5">User</Label>
-                                <Input
-                                    id="db_user"
-                                    name="db_user"
-                                    required
-                                    placeholder="shop_app"
-                                    class="font-mono text-[13px]"
-                                    aria-invalid={errors.db_user ? true : undefined}
-                                />
-                                <FieldError message={errors.db_user} />
-                            </div>
-                        {/if}
-                    </div>
-                    {#if redis}
-                        <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="redis-instance-note">
-                            It gets an instance of its own on a free port, with its own password. Apps connect with the
-                            host, port and password its page shows.
-                        </p>
-                    {:else}
-                        <div>
-                            <Label for="privilege_level" class="mb-1.5">Privileges</Label>
+                            <Label for="type" class="mb-1.5">Engine</Label>
                             <NativeSelect
-                                id="privilege_level"
-                                name="privilege_level"
-                                value="standard"
+                                id="type"
+                                name="type"
+                                bind:value={engine}
                                 options={[
-                                    { value: 'standard', label: 'Standard, suits almost every app' },
-                                    { value: 'extended', label: 'Extended, adds views, routines and events' },
-                                    { value: 'full', label: 'Full, for apps that manage their own schema' }
+                                    { value: 'postgresql', label: 'PostgreSQL' },
+                                    { value: 'mysql', label: 'MySQL' },
+                                    { value: 'redis', label: 'Redis' }
                                 ]}
                             />
+                            <FieldError message={errors.type} />
                         </div>
-                    {/if}
-                    <ProjectSelect {projects} error={errors.project_id} />
-                    <Button type="submit" class="w-full" disabled={processing}>Create the database</Button>
-                </div>
-            {/snippet}
-        </Form>
+                        <div>
+                            <Label for="application_id" class="mb-1.5">App</Label>
+                            <NativeSelect
+                                id="application_id"
+                                name="application_id"
+                                required
+                                placeholder="Pick an app"
+                                bind:value={appId}
+                                options={appOptions}
+                                aria-invalid={errors.application_id ? true : undefined}
+                                aria-describedby="database-name-preview"
+                            />
+                            <FieldError message={errors.application_id} />
+                            <p
+                                id="database-name-preview"
+                                class="m-0 mt-1.5 text-[12.5px] text-muted-foreground"
+                                data-testid="database-name-preview"
+                            >
+                                {#if chosen === null}
+                                    Coresmith names the database after the app you pick.
+                                {:else if chosen.uses[kind]}
+                                    {chosen.name} already uses {chosen.uses[kind]}. Pick another app or engine.
+                                {:else}
+                                    Called <span class="font-mono text-[12px] text-foreground"
+                                        >{chosen.names[engine]}</span
+                                    >{redis ? '.' : ', with a user of the same name.'}
+                                {/if}
+                            </p>
+                        </div>
+                        {#if redis}
+                            <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="redis-instance-note">
+                                It gets an instance of its own on a free port, with its own password. Coresmith adds the
+                                host, port and password to the app's variables.
+                            </p>
+                        {:else}
+                            <div>
+                                <Label for="privilege_level" class="mb-1.5">Privileges</Label>
+                                <NativeSelect
+                                    id="privilege_level"
+                                    name="privilege_level"
+                                    value="standard"
+                                    options={[
+                                        { value: 'standard', label: 'Standard, suits almost every app' },
+                                        { value: 'extended', label: 'Extended, adds views, routines and events' },
+                                        { value: 'full', label: 'Full, for apps that manage their own schema' }
+                                    ]}
+                                />
+                            </div>
+                        {/if}
+                        <Button type="submit" class="w-full" disabled={processing}>Create the database</Button>
+                    </div>
+                {/snippet}
+            </Form>
+        {/if}
     </div>
 
     <div class="rounded-xl border border-border bg-card p-6">

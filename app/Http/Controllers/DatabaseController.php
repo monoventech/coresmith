@@ -21,9 +21,12 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
+use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsage;
@@ -71,26 +74,43 @@ final class DatabaseController extends Controller
         ]);
     }
 
-    public function create(Request $request, Server $server, ProjectPresenter $projects): Response
+    public function create(Request $request, Server $server, DatabaseCreator $creator): Response
     {
         $this->authorize('view', $server);
 
         return Inertia::render('databases/Create', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => route('servers.databases.index', $server)],
-            'projects' => $projects->choices($request->user(), $server->team),
+            'apps' => $server->applications()->with('databases')->orderBy('name')->get()
+                ->filter(fn(Application $application): bool => $request->user()->can('manageEnvironment', $application))
+                ->map(fn(Application $application): array => [
+                    'id' => $application->id,
+                    'name' => (string) $application->name,
+                    'uses' => AppDatabaseChoice::uses($application),
+                    'names' => [
+                        'postgresql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Postgresql),
+                        'mysql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Mysql),
+                        'redis' => $creator->freeName($server, $application->slug . '_redis', DatabaseType::Redis),
+                    ],
+                ])
+                ->values()->all(),
+            'add_app_href' => $request->user()->hasTeamAbility($server->team, Ability::CreateApplication) ? route('servers.applications.create', $server) : null,
         ]);
     }
 
-    public function store(StoreDatabaseRequest $request, Server $server, DatabaseCreator $creator): RedirectResponse
+    public function store(StoreDatabaseRequest $request, Server $server, AppDatabaseChoice $choice, DatabaseConnections $connections): RedirectResponse
     {
+        $application = $request->application();
+
         try {
-            $creator->create($server, $request->safe()->except([]));
+            $database = $choice->create($application, $request->type(), $request->privileges());
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
 
+        $connections->connect($application, $database);
+
         return to_route('servers.databases.index', $server)
-            ->with('success', 'Creating the database.');
+            ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
     public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access): Response
@@ -197,9 +217,10 @@ final class DatabaseController extends Controller
         ];
     }
 
-    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases): RedirectResponse
+    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith): RedirectResponse
     {
         $this->assertBelongsTo($server, $database);
+        $own = $coresmith->holds($database);
 
         $lock = $database->credentialsLock();
 
@@ -208,7 +229,7 @@ final class DatabaseController extends Controller
         }
 
         try {
-            if (!$database->onSharedRedis() && !$this->dropped($connections, $databases, $server, $database)) {
+            if (!$own && !$database->onSharedRedis() && !$this->dropped($connections, $databases, $server, $database)) {
                 return back()->with('error', "Coresmith couldn't delete {$database->name} from {$server->name}, so it's still there. Check the server is online and nothing is using the database, then try again.");
             }
 
@@ -222,6 +243,7 @@ final class DatabaseController extends Controller
         $back = app(TeamAccess::class)->canSeeServer($request->user(), $server) ? to_route('servers.databases.index', $server) : to_route('dashboard');
 
         return $back->with('success', match (true) {
+            $own => "Removed {$database->name} from Coresmith. It's the database Coresmith itself uses on {$server->name}, so it stays there.",
             $database->onSharedRedis() => "Removed {$database->name}. The shared Redis on {$server->name} keeps what's in it.",
             $database->type === DatabaseType::Redis => "Deleted {$database->name} and its Redis instance from {$server->name}.",
             default => "Deleted {$database->name} and its user from {$server->name}.",

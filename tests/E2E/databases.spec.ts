@@ -63,41 +63,55 @@ test.describe('databases', () => {
         await expect(page.getByRole('link', { name: 'Create a database' })).toHaveCount(0)
     })
 
-    test('a database is created with a user of its own', async ({ page }) => {
-        const name = `shop_${Date.now().toString(36)}`
+    test('a database is created for an app, named after it, and the app is then marked as using it', async ({
+        page
+    }, testInfo) => {
+        const app = own(testInfo, 'stock')
+        const name = app.replace('-', '_')
 
-        await gotoServerTab(page, 'anvil-01', 'Databases')
+        await gotoServerTab(page, 'bench-01', 'Databases')
         await page.getByRole('link', { name: 'Create a database' }).click()
 
         await expect(page.getByRole('heading', { level: 1, name: 'Create a database' })).toBeVisible()
-        await page.getByLabel('Database name').fill(name)
-        await page.getByLabel('User', { exact: true }).fill(`${name}_app`)
+        await expect(page.getByTestId('database-name-preview')).toHaveText(
+            'Coresmith names the database after the app you pick.'
+        )
+        await page.getByLabel('App').selectOption({ label: app })
+        await expect(page.getByTestId('database-name-preview')).toHaveText(
+            `Called ${name}, with a user of the same name.`
+        )
         await page.getByRole('button', { name: 'Create the database' }).click()
 
-        await expect(toast(page)).toContainText('Creating the database.')
+        await expect(toast(page)).toContainText(
+            `Creating ${name} for ${app}. Its connection is already in ${app}'s variables, so deploy ${app} once it's ready.`
+        )
         await expect(databaseRow(page, name)).toBeVisible()
+
+        await page.getByRole('link', { name: 'Create a database' }).click()
+        await expect(page.getByRole('option', { name: `${app} (already uses ${name})` })).toBeDisabled()
     })
 
-    test('a Redis database needs only a name, and gets an instance of its own', async ({ page }) => {
-        const name = `cache_${Date.now().toString(36)}`
+    test('a Redis database gets an instance of its own and is named after its app', async ({ page }, testInfo) => {
+        const app = own(testInfo, 'stock')
+        const name = `${app.replace('-', '_')}_redis`
 
-        await gotoServerTab(page, 'anvil-01', 'Databases')
+        await gotoServerTab(page, 'bench-01', 'Databases')
         await page.getByRole('link', { name: 'Create a database' }).click()
         await page.getByLabel('Engine').selectOption('redis')
 
-        await expect(page.getByLabel('User', { exact: true })).toHaveCount(0)
         await expect(page.getByLabel('Privileges')).toHaveCount(0)
         await expect(page.getByTestId('redis-instance-note')).toHaveText(
-            'It gets an instance of its own on a free port, with its own password. Apps connect with the host, port and password its page shows.'
+            "It gets an instance of its own on a free port, with its own password. Coresmith adds the host, port and password to the app's variables."
         )
         await expect(page.getByRole('main')).toContainText(
             'An instance of its own, its own port, process and data, apart from every other app'
         )
 
-        await page.getByLabel('Database name').fill(name)
+        await page.getByLabel('App').selectOption({ label: app })
+        await expect(page.getByTestId('database-name-preview')).toHaveText(`Called ${name}.`)
         await page.getByRole('button', { name: 'Create the database' }).click()
 
-        await expect(toast(page)).toContainText('Creating the database.')
+        await expect(toast(page)).toContainText(`Creating ${name} for ${app}.`)
         await expect(databaseRow(page, name)).toContainText('password')
         await expect(databaseRow(page, name)).toContainText(/63[89]\d|64[0-7]\d/)
     })
@@ -120,17 +134,6 @@ test.describe('databases', () => {
         await expect(page.getByRole('main')).toContainText(
             'Stops and removes its Redis instance on forge-01, with everything in it.'
         )
-    })
-
-    test('a name carrying sql metacharacters is refused next to the field', async ({ page }) => {
-        await gotoServerTab(page, 'anvil-01', 'Databases')
-        await page.getByRole('link', { name: 'Create a database' }).click()
-
-        await page.getByLabel('Database name').fill('shop`; DROP DATABASE mysql; --')
-        await page.getByLabel('User', { exact: true }).fill('shop_user')
-        await page.getByRole('button', { name: 'Create the database' }).click()
-
-        await expect(page.getByLabel('Database name')).toHaveAttribute('aria-invalid', 'true')
     })
 
     test('a database shows how to connect but never a password', async ({ page }) => {
