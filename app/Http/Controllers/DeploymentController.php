@@ -17,6 +17,7 @@ use App\Models\Deployment;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Deployment\DeployGuard;
 use App\Services\Deployment\DeploymentCancellation;
@@ -45,6 +46,10 @@ final class DeploymentController extends Controller
         abort_unless($application->server_id === $server->id, 404);
 
         $from = in_array($request->input('from'), self::ORIGINS, true) ? $request->input('from') : 'fleet';
+        $notOurs = "That commit isn't one of {$application->name}'s releases.";
+        $commit = $request->validate([
+            'commit' => ['nullable', 'string', 'regex:' . AutoDeploy::COMMIT, Rule::exists('deployments', 'commit_hash')->where('application_id', $application->id)->where('status', DeploymentStatus::Succeeded->value)],
+        ], ['commit.regex' => $notOurs, 'commit.exists' => $notOurs])['commit'] ?? null;
         $refusal = $guard->refusal($application);
 
         if ($refusal !== null) {
@@ -56,12 +61,19 @@ final class DeploymentController extends Controller
             'triggered_by' => $request->user()?->id,
             'branch' => $application->repository_branch,
             'fresh' => $request->boolean('fresh'),
+            'pinned_commit' => $commit,
         ]);
 
         DeployApplication::dispatch($deployment, now()->format('Ymd-His'));
 
+        $what = match (true) {
+            $commit !== null => "Deploying {$application->name} at commit " . substr($commit, 0, 7) . '.',
+            $deployment->fresh => "Deploying {$application->name} from scratch.",
+            default => "Deploying {$application->name}.",
+        };
+
         return to_route('servers.applications.deployments.show', [$server, $application, $deployment, 'from' => $from])
-            ->with('success', ($deployment->fresh ? "Deploying {$application->name} from scratch." : "Deploying {$application->name}.") . ' The current release keeps serving until the new one goes live.');
+            ->with('success', $what . ' The current release keeps serving until the new one goes live.');
     }
 
     public function show(Request $request, Server $server, Application $application, Deployment $deployment, DeploymentPhases $phases): Response
@@ -103,8 +115,16 @@ final class DeploymentController extends Controller
         abort_unless($application->server_id === $server->id, 404);
 
         $validated = $request->validate([
-            'release' => ['nullable', 'string', 'regex:' . RollbackApplication::RELEASE_PATTERN, Rule::exists('deployments', 'release')->where('application_id', $application->id)],
+            'release' => ['nullable', 'string', 'regex:' . RollbackApplication::RELEASE_PATTERN, Rule::exists('deployments', 'release')->where('application_id', $application->id)->where('server_id', $application->server_id)],
+        ], [
+            'release.exists' => "That release isn't on {$server->name}, so there's nothing to roll back to. Deploy its commit instead.",
         ]);
+
+        $moving = $application->activeMove()->with('toServer')->first();
+
+        if ($moving?->deploying() === true) {
+            return back()->with('error', "{$application->name} is moving to {$moving->toServer?->name}. Roll back once the move finishes.");
+        }
 
         if ($application->deployments()->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])->exists()) {
             return back()->with('error', "A deploy is running for {$application->name}. Cancel it or let it finish, then roll back.");

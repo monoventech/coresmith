@@ -119,7 +119,7 @@ final class ProcessManager
         $application->forceFill(['power_state' => $state])->save();
     }
 
-    public function uninstall(SSHConnection $connection, Application $application): void
+    public function uninstall(SSHConnection $connection, Application $application, bool $record = true): void
     {
         foreach ($this->unitNames($application) as $unit) {
             $connection->execute('systemctl disable --now ' . escapeshellarg($unit) . ' || true', sudo: true);
@@ -134,7 +134,9 @@ final class ProcessManager
         $connection->execute('systemctl daemon-reload', sudo: true)->throw();
         $this->rotation->remove($connection, $application);
 
-        $application->forceFill(['power_state' => PowerState::Stopped])->save();
+        if ($record) {
+            $application->forceFill(['power_state' => PowerState::Stopped])->save();
+        }
     }
 
     /**

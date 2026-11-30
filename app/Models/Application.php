@@ -25,6 +25,7 @@ use App\Services\Git\Repository;
 use App\Services\SafeName;
 use App\Services\Server\PortAllocator;
 use Database\Factories\ApplicationFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -32,6 +33,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Application extends Model
@@ -178,6 +180,35 @@ class Application extends Model
     public function deployments(): HasMany
     {
         return $this->hasMany(Deployment::class);
+    }
+
+    public function moves(): HasMany
+    {
+        return $this->hasMany(ApplicationMove::class);
+    }
+
+    public function activeMove(): HasOne
+    {
+        return $this->hasOne(ApplicationMove::class)->ofMany(['id' => 'max'], fn(Builder $query) => $query->whereIn('state', ApplicationMove::ACTIVE));
+    }
+
+    public function carrier(): ?Server
+    {
+        $move = $this->relationLoaded('activeMove') ? $this->activeMove : $this->activeMove()->first();
+
+        return $move?->deploying() === true ? $move->fromServer : $this->server;
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    public function scopeCarriedBy(Builder $query, Server $server): void
+    {
+        $deploying = ApplicationMove::query()->where('state', ApplicationMove::DEPLOYING);
+
+        $query->where(fn(Builder $query) => $query
+            ->where(fn(Builder $query) => $query->where('server_id', $server->getKey())->whereNotIn('id', (clone $deploying)->select('application_id')))
+            ->orWhereIn('id', (clone $deploying)->where('from_server_id', $server->getKey())->select('application_id')));
     }
 
     public function deployedBefore(): bool

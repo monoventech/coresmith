@@ -1,0 +1,41 @@
+export type MoveTarget = {
+    id: string
+    name: string
+    usable: boolean
+    reason: string | null
+    note: string | null
+}
+
+export type MoveCheck = {
+    read: boolean
+    error: string | null
+    files: number
+    bytes: number
+    sqlite: string[]
+    services: string[]
+    databases: string[]
+    holds_data: boolean
+}
+
+export type MovePreview = {
+    refusal: string | null
+    deployed: boolean
+    commit: string | null
+    servers: MoveTarget[]
+    domains: { host: string; coresmith: boolean }[]
+    check: MoveCheck
+    data: string | null
+}
+
+export type AppMove = {
+    state: 'deploying' | 'cut_over' | 'finished' | 'cancelled' | 'failed'
+    from: string | null
+    to: string | null
+    failure: string | null
+    release: string | null
+    deploy_href: string | null
+    cancel_href: string | null
+    finish_href: string | null
+    waiting: string[]
+    notes: string[]
+}

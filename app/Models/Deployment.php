@@ -31,6 +31,11 @@ class Deployment extends Model
         return $this->belongsTo(Application::class);
     }
 
+    public function server(): BelongsTo
+    {
+        return $this->belongsTo(Server::class)->withTrashed();
+    }
+
     public function triggeredBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'triggered_by');
@@ -87,6 +92,10 @@ class Deployment extends Model
     protected static function booted(): void
     {
         static::creating(function (Deployment $deployment): void {
+            if ($deployment->server_id === null && $deployment->application_id !== null) {
+                $deployment->server_id = Application::withTrashed()->whereKey($deployment->application_id)->value('server_id');
+            }
+
             if ($deployment->number !== null || $deployment->application_id === null) {
                 return;
             }

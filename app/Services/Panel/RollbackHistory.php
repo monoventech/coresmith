@@ -30,6 +30,7 @@ final class RollbackHistory
     {
         return $application->deployments()
             ->where('status', DeploymentStatus::Succeeded->value)
+            ->where('server_id', $application->server_id)
             ->whereNotNull('release')
             ->where('release', '!=', $application->current_release)
             ->latest('finished_at')

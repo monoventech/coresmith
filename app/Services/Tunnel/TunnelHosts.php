@@ -37,7 +37,7 @@ final readonly class TunnelHosts
             $hosts[$from] ??= false;
         }
 
-        foreach ($server->applications()->get() as $application) {
+        foreach (Application::query()->carriedBy($server)->get() as $application) {
             foreach ($application->allDomains() as $domain) {
                 $domain = strtolower(trim($domain, '.'));
 
@@ -66,7 +66,7 @@ final readonly class TunnelHosts
             return [];
         }
 
-        return array_values($server->applications()->get()->filter(function (Application $application) use ($hosts): bool {
+        return array_values(Application::query()->carriedBy($server)->get()->filter(function (Application $application) use ($hosts): bool {
             $names = array_map(fn(string $domain): string => strtolower(trim($domain, '.')), [...$application->allDomains(), ...array_keys($this->twins->for($application))]);
 
             return array_intersect($names, $hosts) !== [];

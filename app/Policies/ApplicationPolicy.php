@@ -42,6 +42,11 @@ final class ApplicationPolicy
         return $this->added($user, $application, Ability::DeleteApplication);
     }
 
+    public function move(User $user, Application $application): Response|bool
+    {
+        return $this->added($user, $application, Ability::DeleteApplication);
+    }
+
     public function deploy(User $user, Application $application): Response|bool
     {
         return $this->within($user, $application, Ability::DeployApplication);

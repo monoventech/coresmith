@@ -18,6 +18,8 @@
     import PhpLimitsCard from '@/components/applications/PhpLimitsCard.svelte'
     import type { PhpLimits } from '@/components/applications/PhpLimitsCard.svelte'
     import ExpectedDatabaseBanner from '@/components/applications/ExpectedDatabaseBanner.svelte'
+    import MoveBanner from '@/components/applications/MoveBanner.svelte'
+    import MoveDialog from '@/components/applications/MoveDialog.svelte'
     import RepositoryCheckBanner from '@/components/applications/RepositoryCheckBanner.svelte'
     import RuntimeVersionPicker from '@/components/applications/RuntimeVersionPicker.svelte'
     import BackLink from '@/components/BackLink.svelte'
@@ -35,6 +37,7 @@
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { Textarea } from '@/components/ui/textarea'
+    import type { AppMove } from '@/lib/app-moves'
     import type { AppSetup, PageSection, ProcessRow, RecentDeploy, RuntimeRow } from '@/lib/app-page'
     import type { CronCard, CronSend } from '@/lib/cron'
     import type { ExpectedDatabase } from '@/lib/databases'
@@ -87,7 +90,9 @@
         held = null,
         processes = [],
         runtimes = [],
-        recent_deploys = []
+        recent_deploys = [],
+        move = null,
+        move_href = null
     }: {
         server: { id: string; name: string; href: string | null }
         place: { label: string; href: string | null } | null
@@ -193,7 +198,14 @@
         }
         cron: CronCard
         php: PhpLimits | null
-        can: { update: boolean; delete: boolean; deploy: boolean; manageEnvironment: boolean; viewLogs: boolean }
+        can: {
+            update: boolean
+            delete: boolean
+            deploy: boolean
+            move: boolean
+            manageEnvironment: boolean
+            viewLogs: boolean
+        }
         tag_suggestions: string[]
         deploy_script: DeployScript
         setup: AppSetup
@@ -202,6 +214,8 @@
         processes?: ProcessRow[]
         runtimes?: RuntimeRow[]
         recent_deploys?: RecentDeploy[]
+        move?: AppMove | null
+        move_href?: string | null
     } = $props()
 
     const sections = $derived<PageSection[]>([
@@ -212,7 +226,7 @@
         { id: 'deploys', label: 'Deploys' },
         { id: 'environment', label: 'Environment', phone: false },
         { id: 'schedule', label: 'Schedule', phone: false },
-        ...(can.update || can.delete ? [{ id: 'danger', label: 'Danger zone' }] : [])
+        ...(can.update || can.delete || can.move ? [{ id: 'danger', label: 'Danger zone' }] : [])
     ])
     const explorer = explorerState()
     const pinned = $derived(explorer.pinned.includes(application.id))
@@ -250,6 +264,7 @@
     let nameInput = $state('')
     let nameError = $state<string | null>(null)
     let working = $state(false)
+    let moving = $state(false)
     let copied = $state(false)
     let log = $state<{ lines: LogLine[]; error: string | null; loading: boolean }>({
         lines: [],
@@ -624,6 +639,7 @@
                 'processes',
                 'runtimes',
                 'recent_deploys',
+                'move',
                 ...('cron' in page.props ? ['cron'] : [])
             ],
             paused: () => working || cronBusy || Object.values(busy).some(Boolean)
@@ -759,6 +775,10 @@
     {/if}
 </div>
 
+{#if move}
+    <MoveBanner {move} name={application.name} />
+{/if}
+
 {#if application.repository_check}
     <RepositoryCheckBanner check={application.repository_check} canDeploy={can.deploy} />
 {/if}
@@ -798,7 +818,7 @@
             {` releases/${application.rollback_failed.release} is live again, but ${application.rollback_failed.worker ?? 'its processes'} did not start. ${application.rollback_failed.error}`}
         </span>
     </div>
-{:else if application.last_failed && application.latest_deployment?.href}
+{:else if application.last_failed && application.latest_deployment?.href && move?.state !== 'failed'}
     <div
         class="tint-destructive mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4.5 py-3 max-sm:mb-3 max-sm:items-start max-sm:px-3.5"
         data-testid="failed-banner"
@@ -965,7 +985,9 @@
             title="Current release"
             description={application.release
                 ? (application.release.message ?? undefined)
-                : 'Nothing is live yet. Deploy to create the first release.'}
+                : move?.state === 'deploying' && move.release
+                  ? `releases/${move.release} stays live on ${move.from} until the new copy is live here.`
+                  : 'Nothing is live yet. Deploy to create the first release.'}
             actions={releaseActions}
             testid="release-card"
         >
@@ -1434,11 +1456,14 @@
         />
     </section>
 
-    {#if can.update || can.delete}
+    {#if can.update || can.delete || can.move}
         <section id="danger" aria-labelledby="app-danger">
             {#snippet dangerActions()}
                 {#if can.update && !application.stopped}
                     <Button variant="outline" size="sm" onclick={power}>Stop the app</Button>
+                {/if}
+                {#if move_href && !(move && (move.state === 'deploying' || move.state === 'cut_over'))}
+                    <Button variant="outline" size="sm" onclick={() => (moving = true)}>Move to another server</Button>
                 {/if}
                 {#if can.delete}
                     <Button
@@ -1454,10 +1479,14 @@
                 titleId="app-danger"
                 level={2}
                 danger
-                description="Stopping puts up the maintenance page and pauses cron jobs until you start it again. Removing stops the app and detaches it from this server. Its releases stay on disk for 7 days."
+                description="Stopping puts up the maintenance page and pauses cron jobs until you start it again. Moving deploys the app on another server, then sends visitors there once it's live. Removing stops the app and detaches it from this server. Its releases stay on disk for 7 days."
                 actions={dangerActions}
             />
         </section>
+    {/if}
+
+    {#if move_href}
+        <MoveDialog bind:open={moving} name={application.name} from={server.name} href={move_href} />
     {/if}
 </div>
 

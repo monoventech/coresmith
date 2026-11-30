@@ -1,0 +1,72 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Moves\Servers;
+
+use App\Models\Application;
+use App\Models\ApplicationMove;
+use Carbon\CarbonInterface;
+
+final class MoveSnapshot
+{
+    public const FROM = 'from';
+
+    public const TO = 'to';
+
+    public const SWITCHED = ['server_id', 'slug', 'system_user', 'base_port', 'ssr_port', 'current_release', 'tailnet_ip', 'address_problem', 'domain_reach', 'answered_at', 'failed_checks', 'former_route_id', 'cron_written_at', 'cron_pending_since', 'cron_error', 'php_written_at', 'folder_removed_at'];
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function take(Application $application): array
+    {
+        $values = [];
+
+        foreach (self::SWITCHED as $key) {
+            $value = $application->getAttribute($key);
+            $values[$key] = $value instanceof CarbonInterface ? $value->toIso8601String() : $value;
+        }
+
+        return [...$values, 'tailnet' => (bool) $application->tailnet, 'preview' => (bool) $application->preview, 'domains' => $application->allDomains()];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function switched(array $snapshot): array
+    {
+        $values = array_intersect_key($snapshot, array_flip(self::SWITCHED));
+
+        return array_key_exists('failed_checks', $values) ? [...$values, 'failed_checks' => (int) ($values['failed_checks'] ?? 0)] : $values;
+    }
+
+    public static function side(ApplicationMove $move, string $side): ?Application
+    {
+        $application = $move->application;
+        $server = $side === self::FROM ? $move->fromServer : $move->toServer;
+        $values = $side === self::FROM ? (array) $move->snapshot : (array) (((array) $move->notes)[self::TO] ?? []);
+
+        if ($application === null || $server === null || !isset($values['slug'], $values['base_port'])) {
+            return null;
+        }
+
+        $domains = array_values(array_filter((array) ($values['domains'] ?? []), is_string(...)));
+        $copy = clone $application;
+        $copy->forceFill([
+            ...self::switched($values),
+            'server_id' => $server->getKey(),
+            'tailnet' => (bool) ($values['tailnet'] ?? false),
+            'preview' => (bool) ($values['preview'] ?? false),
+            'domain' => $domains[0] ?? null,
+            'additional_domains' => count($domains) > 1 ? array_slice($domains, 1) : null,
+        ]);
+        $copy->setRelation('server', $server);
+
+        return $copy;
+    }
+}
