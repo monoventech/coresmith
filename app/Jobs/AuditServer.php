@@ -52,6 +52,8 @@ final class AuditServer implements ShouldQueue
 
     public function handle(SSHConnectionManager $connections, PreProvisioningAudit $audit): void
     {
+        ServerAudit::running($this->server);
+
         try {
             $report = $audit->run($connections->for($this->server));
 

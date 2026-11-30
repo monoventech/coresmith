@@ -29,7 +29,11 @@
     }
 
     $effect(() => {
-        if (!running && provisioning.audit?.state !== 'running' && server.cloud?.task?.state !== 'running') {
+        if (
+            !running &&
+            !['running', 'waiting'].includes(provisioning.audit?.state ?? '') &&
+            server.cloud?.task?.state !== 'running'
+        ) {
             return
         }
 
