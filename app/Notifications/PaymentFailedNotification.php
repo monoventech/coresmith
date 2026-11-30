@@ -10,11 +10,12 @@ namespace App\Notifications;
 
 use App\Enums\Plan;
 use App\Models\Team;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamUrls;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class PaymentFailedNotification extends Notification implements ShouldQueue
@@ -33,17 +34,18 @@ final class PaymentFailedNotification extends Notification implements ShouldQueu
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
         $retry = $this->nextAttempt === null
-            ? 'It will not try again on its own.'
+            ? "It won't try again on its own."
             : 'It tries again on ' . $this->nextAttempt->setTimezone((string) config('app.timezone', 'UTC'))->format('M j') . '.';
 
-        return (new MailMessage)
+        return (new CoresmithMail)
             ->subject("Payment failed for {$this->team->name}")
-            ->line("Stripe could not charge the card for {$this->team->name}'s " . ($this->plan?->label() ?? 'Coresmith Cloud') . ' plan.')
-            ->line($retry)
+            ->trail(Tone::Danger, $this->team->name)
+            ->line("Stripe couldn't charge the card for {$this->team->name}'s " . ($this->plan?->label() ?? 'Coresmith Cloud') . " plan. {$retry}")
             ->line('Update the card to keep the team working.')
-            ->action('Update payment method', app(TeamUrls::class)->billing($this->team));
+            ->action('Update payment method', app(TeamUrls::class)->billing($this->team))
+            ->becauseOwner($this->team);
     }
 }

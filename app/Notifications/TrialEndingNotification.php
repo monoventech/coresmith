@@ -9,11 +9,12 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Team;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamUrls;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class TrialEndingNotification extends Notification implements ShouldQueue
@@ -32,7 +33,7 @@ final class TrialEndingNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
         $when = match ($this->days) {
             0 => 'today',
@@ -42,10 +43,12 @@ final class TrialEndingNotification extends Notification implements ShouldQueue
         $trialDays = (int) config('coresmith.billing.trial_days', 14);
         $ends = $this->endsAt->setTimezone((string) config('app.timezone', 'UTC'))->format('M j');
 
-        return (new MailMessage)
+        return (new CoresmithMail)
             ->subject("Your Coresmith trial ends {$when}")
+            ->trail(Tone::Warning, $this->team->name)
             ->line("{$this->team->name} is on a {$trialDays}-day trial of Pro. It ends on {$ends}.")
             ->line('After that the team becomes read-only: servers and apps keep running, but nothing can change until you choose a plan.')
-            ->action('Choose a plan', app(TeamUrls::class)->billing($this->team));
+            ->action('Choose a plan', app(TeamUrls::class)->billing($this->team))
+            ->becauseOwner($this->team);
     }
 }

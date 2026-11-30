@@ -32,6 +32,7 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -87,6 +88,8 @@ class AppServiceProvider extends ServiceProvider
         Queue::looping(fn() => QueueHeartbeat::beat());
 
         Sanctum::usePersonalAccessTokenModel(ApiToken::class);
+
+        Markdown::withSecuredEncoding();
 
         $this->bindReadableKeys();
 

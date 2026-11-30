@@ -9,10 +9,11 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Application;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class AppNotAnsweringNotification extends Notification implements ShouldQueue
@@ -31,9 +32,9 @@ final class AppNotAnsweringNotification extends Notification implements ShouldQu
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $name = $this->application->name;
+        $application = $this->application;
         $times = match ($this->checks) {
             2 => 'two',
             3 => 'three',
@@ -41,10 +42,12 @@ final class AppNotAnsweringNotification extends Notification implements ShouldQu
         };
         $what = $this->status === null ? "didn't answer" : "answered with {$this->status}";
 
-        return (new MailMessage)
-            ->subject("{$name} isn't answering")
+        return (new CoresmithMail)
+            ->subject("{$application->name} isn't answering")
+            ->trail(Tone::Danger, $application->team?->name, $application->server?->name, $application->name)
             ->line("{$this->domain} {$what} {$times} checks in a row, 5 minutes apart.")
             ->line("The live log on the app's page shows what it printed. You'll get one more email when it answers again.")
-            ->action('Open ' . $name, app(TeamLinks::class)->application($this->application));
+            ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
+            ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }
 }

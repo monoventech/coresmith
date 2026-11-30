@@ -9,12 +9,14 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Deployment;
+use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Tone;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Panel\DeploymentPresenter;
+use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 final class DeploymentFailedNotification extends Notification implements ShouldQueue
@@ -33,19 +35,35 @@ final class DeploymentFailedNotification extends Notification implements ShouldQ
         return ['mail'];
     }
 
-    public function toMail(object $notifiable): MailMessage
+    public function toMail(object $notifiable): CoresmithMail
     {
-        $application = $this->deployment->application;
-        $failed = collect(app(DeploymentPhases::class)->states($this->deployment))->firstWhere('state', 'failed');
-        $phase = strtolower($failed['label'] ?? 'deploy');
-        $reached = DeploymentPresenter::reachedUsers($this->deployment);
+        $deployment = $this->deployment;
+        $application = $deployment->application;
+        $server = $application->server?->name;
+        $failed = collect(app(DeploymentPhases::class)->states($deployment))->firstWhere('state', 'failed');
+        $reached = DeploymentPresenter::reachedUsers($deployment);
 
-        return (new MailMessage)
-            ->subject("{$application->name} failed to deploy" . ($reached ? '' : ', nothing changed'))
-            ->line("The {$phase} step failed on {$application->server?->name}.")
+        return (new CoresmithMail)
+            ->subject($reached ? "{$application->name} failed to deploy after going live" : "{$application->name} failed to deploy, nothing changed")
+            ->trail(Tone::Danger, $application->team?->name, $server, $application->name)
+            ->headline($reached ? "{$application->name} failed after going live" : "{$application->name} failed to deploy")
             ->line($reached
-                ? 'It failed after the switch to the new release, so that release is live. Check its processes.'
-                : 'The current release kept serving the whole time, so no one saw an error page.')
-            ->action('Read the log', app(TeamLinks::class)->deployment($application, $this->deployment));
+                ? "It failed on {$server} after the switch, so the new release is the one serving now. Check its processes on the app's page."
+                : 'It failed ' . self::moment($failed['key'] ?? null) . " on {$server}. The current release kept serving the whole time, so no one saw an error page.")
+            ->fact('Commit', $deployment->commit_hash === null ? null : substr($deployment->commit_hash, 0, 7), code: true)
+            ->fact('Message', Formats::subject($deployment->commit_message))
+            ->fact('Author', $deployment->commit_author)
+            ->fact('Branch', $deployment->branch, code: true)
+            ->action('Read the log', app(TeamLinks::class)->deployment($application, $deployment))
+            ->becauseOf(Preferences::DEPLOY_FAILED, $application->team);
+    }
+
+    private static function moment(?string $phase): string
+    {
+        return match ($phase) {
+            null => 'during the deploy',
+            DeploymentPhases::HEALTH => 'at the health check',
+            default => 'while ' . (DeploymentPhases::PROGRESS[$phase] ?? 'deploying'),
+        };
     }
 }

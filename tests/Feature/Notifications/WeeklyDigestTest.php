@@ -124,7 +124,7 @@ test('every kind of alert counts as a warning and the mail says so in words', fu
 
     Notification::assertSentTo($reader, WeeklyDigestNotification::class, fn(WeeklyDigestNotification $notification): bool => $notification->summary['rollbacks'] === 1
         && $notification->summary['warnings'] === 3
-        && $notification->toMail($reader)->introLines[1] === '1 rollback and 3 warnings.');
+        && $notification->toMail($reader)->viewData['preview'] === '0 went live, 0 failed, 1 rollback, 3 warnings.');
 });
 
 test('alerts about the readers applications count as warnings, other teams do not', function () {

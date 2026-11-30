@@ -42,7 +42,7 @@ test('an ended plan says the team is read-only and how to come back', function (
     $mail = (new PlanEndedNotification($team))->toMail(billingMailOwner($team));
 
     expect($mail->subject)->toBe("Acme Labs's Coresmith plan has ended")
-        ->and($mail->introLines)->toBe(['The team is read-only now. Servers and apps keep running and you can still see everything.', 'Choose a plan to make changes again.'])
+        ->and($mail->introLines)->toBe(['The team is read-only now. Servers and apps keep running, and you can still see everything.', 'Choose a plan to make changes again.'])
         ->and($mail->actionText)->toBe('Choose a plan')
         ->and($mail->actionUrl)->toBe('http://localhost/acme/settings/billing');
 });
@@ -53,8 +53,7 @@ test('a failed payment says when stripe tries again', function () {
 
     expect($mail->subject)->toBe('Payment failed for Acme Labs')
         ->and($mail->introLines)->toBe([
-            "Stripe could not charge the card for Acme Labs's Business plan.",
-            'It tries again on Oct 21.',
+            "Stripe couldn't charge the card for Acme Labs's Business plan. It tries again on Oct 21.",
             'Update the card to keep the team working.',
         ])
         ->and($mail->actionText)->toBe('Update payment method')
@@ -66,8 +65,7 @@ test('a failed payment with no retry says stripe has stopped', function () {
     $mail = (new PaymentFailedNotification($team, null, null))->toMail(billingMailOwner($team));
 
     expect($mail->introLines)->toBe([
-        "Stripe could not charge the card for Acme Labs's Coresmith Cloud plan.",
-        'It will not try again on its own.',
+        "Stripe couldn't charge the card for Acme Labs's Coresmith Cloud plan. It won't try again on its own.",
         'Update the card to keep the team working.',
     ]);
 });
