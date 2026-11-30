@@ -127,6 +127,27 @@ test('an APP_KEY the committed .env sets is left alone', function () {
     expect((string) $application->fresh()->env_variables)->toBe('');
 });
 
+test('a deploy puts the primary domain in place of an APP_URL that only works on a developer\'s computer, and says so once', function (string $line, string $logged) {
+    $application = stackDeployApp(['env_variables' => "APP_NAME=Shop\n{$line}\nMAIL_FROM=shop@example.com\n"]);
+    $first = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"));
+
+    stackDeployRun($first, $transport);
+
+    expect((string) $application->fresh()->env_variables)->toBe("APP_NAME=Shop\nAPP_URL=https://app.example.com\nMAIL_FROM=shop@example.com\n")
+        ->and($first->fresh()->log)->toContain($logged)
+        ->and($transport->uploads()['/etc/coresmith/env/my-app.env'] ?? '')->toContain('APP_URL="https://app.example.com"');
+
+    $second = Deployment::factory()->for($application)->create();
+
+    stackDeployRun($second, stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n")));
+
+    expect($second->fresh()->log)->not->toContain('APP_URL was');
+})->with([
+    'localhost' => ['APP_URL=http://localhost', "APP_URL was http://localhost, which only works on a developer's computer, so Coresmith set it to https://app.example.com, the app's primary domain, and saved it in the app's environment."],
+    'empty' => ['APP_URL=', "APP_URL was empty, so Coresmith set it to https://app.example.com, the app's primary domain, and saved it in the app's environment."],
+]);
+
 test('an empty APP_KEY line is filled where it stands', function () {
     $application = stackDeployApp(['env_variables' => "APP_NAME=Shop\nAPP_KEY=\nMAIL_FROM=shop@example.com\n"]);
 
