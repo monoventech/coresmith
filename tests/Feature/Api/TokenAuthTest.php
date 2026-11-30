@@ -128,6 +128,22 @@ test('a member may deploy, because that is what the member role is for', functio
     expect(Deployment::count())->toBe(1);
 });
 
+test('a deploy through the API can start from scratch, and starts from the live release otherwise', function (array $body, bool $fresh) {
+    Queue::fake();
+    $team = Team::factory()->create();
+    $member = apiUser($team, TeamRole::Member);
+    $application = Application::factory()->for($team)->for(Server::factory()->for($team))->create();
+
+    $this->withHeaders(asToken(tokenFor($member, $team, [Ability::DeployApplication])))
+        ->postJson('/api/v1/applications/' . $application->getKey() . '/deploy', $body)
+        ->assertStatus(202);
+
+    expect(Deployment::query()->sole()->fresh)->toBe($fresh);
+})->with([
+    'from scratch' => [['fresh' => true], true],
+    'as usual' => [[], false],
+]);
+
 test('an admin token can put an application into maintenance', function () {
     Queue::fake();
     $team = Team::factory()->create();

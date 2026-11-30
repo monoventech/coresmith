@@ -34,6 +34,7 @@ use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\DatabaseFailure;
+use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Deployment\DeploymentCommands;
 use App\Services\Deployment\DeploymentLog;
@@ -48,6 +49,7 @@ use App\Services\Deployment\LogSanitizer;
 use App\Services\Deployment\NetworkFailure;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\RepositoryCache;
+use App\Services\Deployment\ReusePlan;
 use App\Services\Deployment\SharedStorage;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Deployment\Submodules;
@@ -1000,7 +1002,50 @@ final class DeployApplication implements ShouldQueue
         }
 
         $this->enableCorepackCommands($connection, $stack);
-        $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+        $plan = $this->reusePlan($stack, $steps);
+
+        if ($plan === null) {
+            $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+
+            return;
+        }
+
+        try {
+            $this->runInRelease($connection, $release, $stack, $plan->steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+        } catch (SSHCommandFailedException $failed) {
+            if (DeploymentCancellation::requested($this->deployment)) {
+                throw $failed;
+            }
+
+            $this->appendLog($this->stamp() . ' deps: installing over the copied packages failed, so Coresmith removed them and is installing from scratch');
+            $this->failureReason = null;
+            $this->runInRelease($connection, $release, $stack, [$plan->cleanup, ...$steps], DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+        }
+    }
+
+    /**
+     * @param  list<string>  $steps
+     */
+    private function reusePlan(Stack $stack, array $steps): ?ReusePlan
+    {
+        $application = $this->deployment->application;
+        $live = (string) $application->current_release;
+
+        if ($this->deployment->fresh) {
+            $this->appendLog($this->stamp() . ' deps: installing from scratch, as asked');
+
+            return null;
+        }
+
+        if ($live === '' || $live === $this->timestamp) {
+            return null;
+        }
+
+        $snapshot = Deployment::query()->where('application_id', $application->getKey())->where('release', $live)->whereNotNull('stack')->latest('id')->first()?->stack;
+        $paths = new ReleasePaths($application);
+        $plan = app(DependencyReuse::class)->plan($application, $stack, $steps, $paths->appDirectory($paths->release($live)), is_array($snapshot) ? Stack::fromArray($snapshot) : null);
+
+        return $plan->copies === [] ? null : $plan;
     }
 
     private function installNativeTools(SSHConnection $connection, string $release, NativeTools $tools): void

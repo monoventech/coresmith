@@ -66,6 +66,7 @@ use App\Services\Runtime\FrameworkVersion;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\RuntimeDetector;
 use App\Services\Runtime\RuntimeLifecycle;
+use App\Services\Runtime\Stack;
 use App\Services\Server\CertificateCheck;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
@@ -321,6 +322,7 @@ final class ApplicationController extends Controller
             'tag_suggestions' => $user->can('update', $application) ? AppTags::suggestions($user, $server->team) : [],
             'setup' => [
                 'href' => $user->can('update', $application) ? route('servers.applications.setup.edit', [$server, $application]) : null,
+                'reuses_packages' => !DeployScript::custom($application) && (in_array($application->type, [ApplicationType::Php, ApplicationType::Ruby], true) || Stack::fromArray($application->stack)->tooling !== null),
                 'rows' => array_values(array_filter([
                     ['label' => 'Repository', 'value' => Repository::display((string) $application->repository_url)],
                     ['label' => 'Branch', 'value' => (string) $application->repository_branch],
