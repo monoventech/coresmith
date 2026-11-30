@@ -11,9 +11,11 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Services\Deployment\DeploymentCommands;
 use App\Services\Runtime\AsdfManager;
+use App\Services\Runtime\RepositoryProbe;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Bus;
 use Tests\Support\FakeSSHTransport;
+use Tests\Support\ProbeOutput;
 
 beforeEach(fn() => Bus::fake([CheckDomainReach::class]));
 
@@ -121,4 +123,53 @@ test('when the check confirms nothing, a failing install fails once, with no tal
         ->and(deployReuseIndex($transport, 'cp -a --reflink=auto'))->toBeNull()
         ->and(count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'composer install'))))->toBe(1)
         ->and($deployment->fresh()->log)->not->toContain('copied packages');
+});
+
+function deployReuseTwice(string $first, string $second): array
+{
+    $application = deployReuseApp(null);
+    $deploys = [];
+
+    foreach ([['20261130-110000', $first], ['20261130-120000', $second]] as [$release, $fingerprint]) {
+        $deployment = Deployment::factory()->for($application->fresh())->create();
+        $transport = (new FakeSSHTransport)
+            ->respondTo('df /', "40\n", 0)
+            ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, ProbeOutput::for(['composer.json' => '{"require":{}}', 'package.json' => '{"scripts":{"build":"vite build"}}'], ['package-lock.json']))
+            ->respondTo('sha256sum', "{$fingerprint}\n", 0)
+            ->respondTo('vendor-dir', "vendor\nnode_modules\n", 0);
+
+        SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+        try {
+            (new DeployApplication($deployment, $release))->handle(app(SSHConnectionManager::class), new DeploymentCommands(new AsdfManager));
+        } finally {
+            SSHConnectionManager::createTransportUsing(null);
+        }
+
+        $deploys[] = [$deployment->fresh(), $transport];
+    }
+
+    return $deploys;
+}
+
+test("each deploy records its package fingerprint, and node_modules is copied while it matches the live deploy's, whatever the live install wrote since", function () {
+    $fingerprint = str_repeat('a1', 32);
+    [[$first], [$second, $transport]] = deployReuseTwice($fingerprint, $fingerprint);
+
+    expect($first->package_inputs)->toBe($fingerprint)
+        ->and($second->package_inputs)->toBe($fingerprint)
+        ->and($second->status)->toBe(DeploymentStatus::Succeeded)
+        ->and(deployReuseIndex($transport, 'cp -a --reflink=auto', '/releases/20261130-110000/node_modules'))->not->toBeNull()
+        ->and(deployReuseIndex($transport, 'npm install --no-audit --no-fund'))->not->toBeNull()
+        ->and(deployReuseIndex($transport, 'npm ci'))->toBeNull()
+        ->and($second->log)->toContain("deps: package.json and the lock file haven't changed, so the live release's node_modules is copied");
+});
+
+test('a different package fingerprint installs node_modules from scratch, and vendor is still copied', function () {
+    [, [$second, $transport]] = deployReuseTwice(str_repeat('a1', 32), str_repeat('b2', 32));
+
+    expect($second->status)->toBe(DeploymentStatus::Succeeded)
+        ->and(deployReuseIndex($transport, 'cp -a --reflink=auto', '/releases/20261130-110000/node_modules'))->toBeNull()
+        ->and(deployReuseIndex($transport, 'cp -a --reflink=auto', '/releases/20261130-110000/vendor'))->not->toBeNull()
+        ->and(deployReuseIndex($transport, 'npm ci'))->not->toBeNull();
 });
