@@ -68,6 +68,20 @@ final readonly class ExpectedDatabases
     }
 
     /**
+     * @return list<array{type: DatabaseType, host: string, port: int, name: ?string}>
+     */
+    public function onServer(Application $application): array
+    {
+        $address = (string) $application->server?->ip_address;
+        $variables = $this->environment->parse((string) $application->env_variables);
+
+        return array_values(array_filter(
+            [$this->sql($variables), $this->redis($variables)],
+            fn(?array $expected): bool => $expected !== null && $this->local($expected['host'], $address),
+        ));
+    }
+
+    /**
      * @return list<array{key: string, lead: string, detail: string, field: string, create: array{value: string, label: string}|null, existing: list<array{value: string, label: string}>}>
      */
     public function banners(Application $application, User $user): array

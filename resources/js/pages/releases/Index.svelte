@@ -29,6 +29,8 @@
         full: string | null
         current: boolean
         on_disk: boolean
+        built_on: string | null
+        pin: string | null
     }
 
     type AppRef = {
@@ -97,13 +99,15 @@
         )
     }
 
-    function deploy() {
+    function deploy(commit: string | null = null) {
         if (!application) {
             return
         }
 
         working = true
-        router.post(application.deploy_href, { from: 'releases' }, { onFinish: () => (working = false) })
+        router.post(application.deploy_href, commit === null ? { from: 'releases' } : { from: 'releases', commit }, {
+            onFinish: () => (working = false)
+        })
     }
 </script>
 
@@ -128,7 +132,7 @@
         </p>
     </div>
     {#if application && can.deploy}
-        <Button disabled={working} onclick={deploy} class="sm:hidden">Deploy</Button>
+        <Button disabled={working} onclick={() => deploy()} class="sm:hidden">Deploy</Button>
     {/if}
 </div>
 
@@ -153,7 +157,7 @@
         >
             {#snippet action()}
                 {#if application && can.deploy}
-                    <Button disabled={working} onclick={deploy}>Deploy</Button>
+                    <Button disabled={working} onclick={() => deploy()}>Deploy</Button>
                 {:else}
                     <Button variant="outline" href={application?.href ?? route('dashboard')}
                         >{application ? `Open ${application.name}` : 'Open the fleet'}</Button
@@ -233,9 +237,26 @@
                 <span class="text-muted-foreground max-[900px]:hidden" title={release.full ?? undefined}
                     >{release.when ?? '—'}</span
                 >
-                <span class="flex justify-end">
+                <span
+                    class={cn(
+                        'flex justify-end',
+                        release.built_on && !release.current && 'max-[900px]:col-span-2 max-[900px]:justify-start'
+                    )}
+                >
                     {#if release.current}
                         <span class="font-mono text-[12px] font-medium text-primary-strong">current →</span>
+                    {:else if release.built_on}
+                        <span class="flex flex-wrap items-center justify-end gap-2 max-[900px]:justify-start">
+                            <span class="text-[12px] text-muted-foreground">built on {release.built_on}</span>
+                            {#if can.deploy && release.pin}
+                                <button
+                                    type="button"
+                                    class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:opacity-50 max-sm:h-11!"
+                                    disabled={working}
+                                    onclick={() => deploy(release.pin)}>Deploy this commit</button
+                                >
+                            {/if}
+                        </span>
                     {:else if !release.on_disk}
                         <span class="text-[12px] text-muted-foreground">pruned</span>
                     {:else if can.deploy}

@@ -25,6 +25,8 @@ final class SharedStorage
 
     public const PRIVATE_MODES = 'u+rwX,g-rwx,o-rwx';
 
+    public const DISPOSABLE = ['storage/framework/cache/data', 'storage/framework/sessions', 'storage/framework/views', 'storage/logs'];
+
     private const SEED_FROM_LIVE = <<<'BASH'
     if [ ! -e {shared} ] && [ -d {live} ] && [ ! -L {live} ]; then
       (
@@ -135,7 +137,7 @@ final class SharedStorage
 
     private function laravelFolders(string $app): string
     {
-        $folders = implode(' ', array_map(fn(string $folder): string => escapeshellarg($app . '/' . $folder), ['storage/framework/cache/data', 'storage/framework/sessions', 'storage/framework/views', 'storage/logs', 'bootstrap/cache']));
+        $folders = implode(' ', array_map(fn(string $folder): string => escapeshellarg($app . '/' . $folder), [...self::DISPOSABLE, 'bootstrap/cache']));
 
         return "; mkdir -p {$folders} || exit 1";
     }

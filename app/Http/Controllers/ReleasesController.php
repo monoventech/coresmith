@@ -79,13 +79,13 @@ final class ReleasesController extends Controller
             ->latest('finished_at')
             ->latest('id');
 
-        $deployments = $released()->with('triggeredBy')->paginate(self::PER_PAGE)->withQueryString();
+        $deployments = $released()->with(['triggeredBy', 'server'])->paginate(self::PER_PAGE)->withQueryString();
 
         if ($deployments->isEmpty() && $deployments->currentPage() > 1) {
             return redirect()->to($deployments->url($deployments->lastPage()));
         }
 
-        $newest = $released()->limit(ReleasePaths::KEEP_RELEASES)->pluck('release');
+        $newest = $released()->where('server_id', $application->server_id)->limit(ReleasePaths::KEEP_RELEASES)->pluck('release');
         $onDisk = $newest->push($application->current_release)->filter()->all();
         $current = $application->current_release ?? $newest->first();
         $rolledBack = $history->rolledBack($application);
@@ -115,7 +115,9 @@ final class ReleasesController extends Controller
                 'when' => Formats::when($deployment->finished_at),
                 'full' => Formats::absolute($deployment->finished_at),
                 'current' => $deployment->release === $current,
-                'on_disk' => in_array($deployment->release, $onDisk, true),
+                'on_disk' => $deployment->server_id === $application->server_id && in_array($deployment->release, $onDisk, true),
+                'built_on' => $deployment->server_id === $application->server_id ? null : $deployment->server?->name,
+                'pin' => $deployment->server_id === $application->server_id ? null : $deployment->commit_hash,
             ])->values(),
             'pages' => Paging::present($deployments),
             'rollback' => $request->query('rollback'),

@@ -10,6 +10,7 @@ namespace App\Services\Server;
 
 use App\Exceptions\PortExhaustedException;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\Server;
 use App\Services\Deployment\RemovedApplicationFolders;
 use Illuminate\Database\Eloquent\Builder;
@@ -34,11 +35,14 @@ final class PortAllocator
      */
     public function allocate(Server $server, array $inUse = [], ?Application $except = null): int
     {
-        $used = $this->holders($server)
-            ->when($except !== null, fn($query) => $query->whereKeyNot($except->getKey()))
-            ->pluck('base_port')
-            ->map(fn(mixed $port): int => (int) $port)
-            ->all();
+        $used = [
+            ...$this->holders($server)
+                ->when($except !== null, fn($query) => $query->whereKeyNot($except->getKey()))
+                ->pluck('base_port')
+                ->map(fn(mixed $port): int => (int) $port)
+                ->all(),
+            ...self::movedAway($server, 'base_port'),
+        ];
 
         for ($port = self::RANGE_START; $port <= self::RANGE_END; $port += self::BLOCK_SIZE) {
             if (!in_array($port, $used, true) && !self::overlaps($port, $inUse)) {
@@ -65,7 +69,7 @@ final class PortAllocator
 
     public function allocateSsrPort(Server $server): int
     {
-        $used = $this->holders($server)->pluck('ssr_port')->filter()->all();
+        $used = [...$this->holders($server)->pluck('ssr_port')->filter()->all(), ...self::movedAway($server, 'ssr_port')];
 
         foreach ([self::SSR_DEFAULT_PORT, ...range(self::SSR_RANGE_START, self::SSR_RANGE_END)] as $port) {
             if (!in_array($port, $used, true)) {
@@ -84,6 +88,22 @@ final class PortAllocator
         return $server->applications()
             ->withTrashed()
             ->where(fn(Builder $query) => $query->whereNull('deleted_at')->orWhere('deleted_at', '>=', now()->subDays(RemovedApplicationFolders::KEEP_DAYS)));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private static function movedAway(Server $server, string $key): array
+    {
+        return ApplicationMove::query()
+            ->whereIn('state', ApplicationMove::ACTIVE)
+            ->where('from_server_id', $server->getKey())
+            ->get()
+            ->map(fn(ApplicationMove $move): mixed => $move->was($key))
+            ->filter(fn(mixed $port): bool => is_int($port) || (is_string($port) && ctype_digit($port)))
+            ->map(fn(mixed $port): int => (int) $port)
+            ->values()
+            ->all();
     }
 
     public static function isInAllocatableRange(int $port): bool

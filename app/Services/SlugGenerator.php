@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\Server;
 use Illuminate\Support\Str;
 
@@ -58,9 +59,7 @@ final class SlugGenerator
 
     private function taken(string $slug, Server $server): bool
     {
-        return Application::withTrashed()
-            ->where('server_id', $server->getKey())
-            ->where('slug', $slug)
-            ->exists();
+        return Application::withTrashed()->where('server_id', $server->getKey())->where('slug', $slug)->exists()
+            || ApplicationMove::query()->whereIn('state', ApplicationMove::ACTIVE)->where('from_server_id', $server->getKey())->where('snapshot->slug', $slug)->exists();
     }
 }

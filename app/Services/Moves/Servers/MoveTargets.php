@@ -1,0 +1,136 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Moves\Servers;
+
+use App\Enums\DeploymentStatus;
+use App\Enums\Edition;
+use App\Enums\ServerStatus;
+use App\Jobs\CheckDefaultDomain;
+use App\Models\Application;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\ServerFrontDoor;
+use App\Models\ServerTunnel;
+use App\Models\User;
+use App\Services\Address\DefaultAddress;
+use App\Services\Address\DefaultDomains;
+use App\Services\Billing\TeamBilling;
+use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Teams\TeamAccess;
+use Illuminate\Support\Facades\Cache;
+
+final readonly class MoveTargets
+{
+    public function __construct(private TeamAccess $access, private DefaultDomains $domains, private TeamBilling $billing) {}
+
+    /**
+     * @return list<array{id: string, name: string, usable: bool, reason: string|null, note: string|null}>
+     */
+    public function for(User $user, Application $application): array
+    {
+        $team = $application->team;
+
+        if ($team === null) {
+            return [];
+        }
+
+        return $this->access->servers($user, $team)
+            ->where('status', ServerStatus::Active->value)
+            ->whereKeyNot($application->server_id)
+            ->orderBy('name')
+            ->get()
+            ->map(function (Server $server) use ($application): array {
+                $reason = $this->reason($server) ?? $this->clash($application, $server);
+
+                return ['id' => (string) $server->getKey(), 'name' => (string) $server->name, 'usable' => $reason === null, 'reason' => $reason, 'note' => $this->note($application, $server)];
+            })
+            ->values()
+            ->all();
+    }
+
+    public function refusal(Application $application): ?string
+    {
+        $team = $application->team;
+        $moving = $application->activeMove()->with('toServer')->first();
+
+        return match (true) {
+            $team?->moving_at !== null => "This team is moving, so {$application->name} can't move to another server until that finishes.",
+            Edition::current()->isCloud() && $team !== null && $this->billing->status($team)->readOnly() => "This team is read-only, so {$application->name} can't move.",
+            $moving !== null => "{$application->name} is still moving to {$moving->toServer?->name}. Finish or cancel that move first.",
+            $application->deployments()->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])->exists() => "A deploy is running. Move {$application->name} once it finishes.",
+            default => null,
+        };
+    }
+
+    public function liveCommit(Application $application): ?string
+    {
+        $hash = $application->current_release === null ? null : $application->deployments()
+            ->where('server_id', $application->server_id)
+            ->where('release', $application->current_release)
+            ->where('status', DeploymentStatus::Succeeded->value)
+            ->whereNotNull('commit_hash')
+            ->latest('id')
+            ->value('commit_hash');
+
+        return is_string($hash) ? substr($hash, 0, 7) : null;
+    }
+
+    /**
+     * @return list<array{host: string, coresmith: bool}>
+     */
+    public function domains(Application $application): array
+    {
+        $server = $application->server;
+        $tunnel = $server?->tunnel()->where('state', ServerTunnel::OPEN)->first();
+        $door = $server?->frontDoor()->where('state', ServerFrontDoor::OPEN)->first();
+        $domain = $this->domains->for($application->team);
+        $records = $domain !== null && $application->default_domain !== null && DefaultAddress::under($application->default_domain, $domain) && $this->domains->zone($domain) !== null;
+
+        return array_map(fn(string $host): array => [
+            'host' => $host,
+            'coresmith' => ($records && strcasecmp($host, (string) $application->default_domain) === 0) || $tunnel?->carries($host) === true || $door?->carries($host) === true,
+        ], $application->allDomains());
+    }
+
+    private function clash(Application $application, Server $server): ?string
+    {
+        $names = $application->databases()->where('server_id', $application->server_id)->get()
+            ->reject(fn(ManagedDatabase $database): bool => $database->onSharedRedis())
+            ->pluck('name')
+            ->all();
+        $taken = $names === [] ? null : ManagedDatabase::query()->where('server_id', $server->getKey())->whereIn('name', $names)->value('name');
+
+        return $taken === null ? null : "{$server->name} already has a database called {$taken}.";
+    }
+
+    private function reason(Server $server): ?string
+    {
+        return match (true) {
+            $server->unreachable_since !== null => "{$server->name} isn't answering over SSH.",
+            $server->pending_host_key_fingerprint !== null => "{$server->name} presented a new host key. Check it on its page first.",
+            default => CloudTask::refusal($server, 'Move apps here'),
+        };
+    }
+
+    private function note(Application $application, Server $server): ?string
+    {
+        $address = $application->default_domain;
+        $domain = $this->domains->for($application->team);
+
+        if ($address === null || $domain === null || !DefaultAddress::under($address, $domain) || $this->domains->zone($domain) !== null) {
+            return null;
+        }
+
+        $reading = collect((array) (Cache::get(CheckDefaultDomain::cacheKey($application->team))['servers'] ?? []))->firstWhere('id', (string) $server->getKey());
+
+        return is_array($reading) && ($reading['usable'] ?? false) === false
+            ? "*.{$domain} doesn't point at {$server->name}, so {$address} stops working there. Give {$application->name} a domain of its own after the move."
+            : null;
+    }
+}

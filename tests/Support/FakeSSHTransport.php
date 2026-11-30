@@ -99,6 +99,12 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
     /** @var array<int, string> */
     private array $inputs = [];
 
+    /** @var array<string, string> */
+    private array $files = [];
+
+    /** @var list<string> */
+    private array $downloads = [];
+
     public static function keyNamed(string $label): string
     {
         return 'ssh-ed25519 ' . base64_encode(pack('N', 11) . 'ssh-ed25519' . pack('N', 32) . hash('sha256', $label, true));
@@ -504,6 +510,32 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
     {
         $this->corrupt($remotePath);
         $this->uploads[$remotePath] = $content;
+    }
+
+    public function putFile(string $localPath, string $remotePath): void
+    {
+        $this->uploads[$remotePath] = (string) file_get_contents($localPath);
+    }
+
+    public function getFile(string $remotePath, string $localPath): void
+    {
+        $this->downloads[] = $remotePath;
+        file_put_contents($localPath, $this->files[$remotePath] ?? "contents of {$remotePath}");
+    }
+
+    public function serveFile(string $remotePath, string $content): self
+    {
+        $this->files[$remotePath] = $content;
+
+        return $this;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function downloads(): array
+    {
+        return $this->downloads;
     }
 
     private function corrupt(string $subject): void
