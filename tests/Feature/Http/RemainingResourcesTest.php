@@ -6,12 +6,12 @@ use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SshKey;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\TrimStrings;
 use Illuminate\Support\Facades\Queue;
 
 function joined(Team $team, TeamRole $role): User
@@ -22,12 +22,14 @@ function joined(Team $team, TeamRole $role): User
     return $user->fresh();
 }
 
-function databasePayload(array $overrides = []): array
+function databasePayload(Server $server, array $overrides = []): array
 {
+    $application = Application::query()->where('server_id', $server->id)->first()
+        ?? Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'name' => 'Shop', 'slug' => 'shop']);
+
     return array_merge([
         'type' => DatabaseType::Mysql->value,
-        'name' => 'shop_production',
-        'db_user' => 'shop_user',
+        'application_id' => $application->id,
         'privilege_level' => 'standard',
     ], $overrides);
 }
@@ -38,7 +40,7 @@ test('a member cannot create a database', function () {
     $server = Server::factory()->for($team)->create();
 
     $this->actingAs(joined($team, TeamRole::Member))
-        ->post(route('servers.databases.store', $server), databasePayload())
+        ->post(route('servers.databases.store', $server), databasePayload($server))
         ->assertForbidden();
 
     Queue::assertNothingPushed();
@@ -51,47 +53,27 @@ test('an admin creating a database queues the work with the right default port',
     $server = Server::factory()->for($team)->create();
 
     $this->actingAs(joined($team, TeamRole::Admin))
-        ->post(route('servers.databases.store', $server), databasePayload(['type' => 'postgresql']))
+        ->post(route('servers.databases.store', $server), databasePayload($server, ['type' => 'postgresql']))
         ->assertRedirect();
 
     expect(ManagedDatabase::first()->port)->toBe(5432);
     Queue::assertPushed(CreateDatabase::class);
 });
 
-test('a database name carrying sql metacharacters is rejected at the http layer', function (string $name) {
-    $team = Team::factory()->create();
-    $server = Server::factory()->for($team)->create();
-
-    $this->actingAs(joined($team, TeamRole::Admin))
-        ->post(route('servers.databases.store', $server), databasePayload(['name' => $name]))
-        ->assertSessionHasErrors('name');
-})->with(['shop`; DROP DATABASE mysql; --', "shop'; --", 'shop-production', 'shop production']);
-
-test('a database user carrying sql metacharacters is rejected', function () {
-    $team = Team::factory()->create();
-    $server = Server::factory()->for($team)->create();
-
-    $this->actingAs(joined($team, TeamRole::Admin))
-        ->post(route('servers.databases.store', $server), databasePayload(['db_user' => "evil'@'%"]))
-        ->assertSessionHasErrors('db_user');
-});
-
-test('a database name, user or extension ending in a newline is refused, even when the request is not trimmed', function (array $payload, string $field) {
+test('a name, user or extensions in the request are ignored, since Coresmith names the database after the app', function () {
     Queue::fake();
     $team = Team::factory()->create();
     $server = Server::factory()->for($team)->create();
 
-    $this->withoutMiddleware(TrimStrings::class)
-        ->actingAs(joined($team, TeamRole::Admin))
-        ->post(route('servers.databases.store', $server), databasePayload($payload))
-        ->assertSessionHasErrors($field);
+    $this->actingAs(joined($team, TeamRole::Admin))
+        ->post(route('servers.databases.store', $server), databasePayload($server, ['name' => 'shop`; DROP DATABASE mysql; --', 'db_user' => "evil'@'%", 'extensions' => ["pgcrypto\n"]]))
+        ->assertSessionHasNoErrors();
 
-    Queue::assertNothingPushed();
-})->with([
-    'a name' => [['name' => "shop_production\n"], 'name'],
-    'a user' => [['db_user' => "shop_user\n"], 'db_user'],
-    'an extension' => [['type' => 'postgresql', 'extensions' => ["pgcrypto\n"]], 'extensions.0'],
-]);
+    expect(ManagedDatabase::query()->sole())
+        ->name->toBe('shop')
+        ->db_user->toBe('shop')
+        ->extensions->toBeEmpty();
+});
 
 test('a member cannot back up or delete a database', function () {
     Queue::fake();

@@ -86,6 +86,27 @@ final readonly class AppDatabaseChoice
         return $chosen;
     }
 
+    public function create(Application $application, DatabaseType $type, PrivilegeLevel $privileges = PrivilegeLevel::Standard): ManagedDatabase
+    {
+        $server = $application->server;
+        $name = $this->creator->freeName($server, $type === DatabaseType::Redis ? $application->slug . '_redis' : (string) $application->slug, $type);
+
+        return $this->creator->create($server, $type === DatabaseType::Redis
+            ? ['type' => $type, 'name' => $name, 'project_id' => $application->project_id]
+            : ['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => $privileges->value, 'project_id' => $application->project_id]);
+    }
+
+    /**
+     * @return array{sql: ?string, redis: ?string}
+     */
+    public static function uses(Application $application): array
+    {
+        $connected = $application->databases;
+        $named = fn(bool $redis): ?string => $connected->first(fn(ManagedDatabase $database): bool => ($database->type === DatabaseType::Redis) === $redis)?->name;
+
+        return ['sql' => $named(false), 'redis' => $named(true)];
+    }
+
     private function database(Application $application, string $choice): ?ManagedDatabase
     {
         if (str_starts_with($choice, 'existing:')) {
@@ -96,15 +117,7 @@ final readonly class AppDatabaseChoice
             return null;
         }
 
-        $name = $this->creator->freeName($application->server, $application->slug);
-
-        return $this->creator->create($application->server, [
-            'type' => DatabaseType::from(substr($choice, 4)),
-            'name' => $name,
-            'db_user' => $name,
-            'privilege_level' => PrivilegeLevel::Standard->value,
-            'project_id' => $application->project_id,
-        ]);
+        return $this->create($application, DatabaseType::from(substr($choice, 4)));
     }
 
     private function redis(Application $application, string $choice): ?ManagedDatabase
@@ -113,9 +126,7 @@ final readonly class AppDatabaseChoice
             return $this->existing($application->server, substr($choice, 9), [DatabaseType::Redis]);
         }
 
-        return $choice === 'new'
-            ? $this->creator->create($application->server, ['type' => DatabaseType::Redis, 'name' => $this->creator->freeName($application->server, $application->slug . '_redis'), 'project_id' => $application->project_id])
-            : null;
+        return $choice === 'new' ? $this->create($application, DatabaseType::Redis) : null;
     }
 
     /**
