@@ -34,6 +34,7 @@ use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\DatabaseFailure;
+use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Deployment\DeploymentCommands;
 use App\Services\Deployment\DeploymentLog;
@@ -48,6 +49,7 @@ use App\Services\Deployment\LogSanitizer;
 use App\Services\Deployment\NetworkFailure;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\RepositoryCache;
+use App\Services\Deployment\ReusePlan;
 use App\Services\Deployment\SharedStorage;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Deployment\Submodules;
@@ -1000,7 +1002,82 @@ final class DeployApplication implements ShouldQueue
         }
 
         $this->enableCorepackCommands($connection, $stack);
-        $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+        $plan = $this->reusePlan($connection, $release, $stack, $steps, $this->packageInputs($connection, $release, $stack));
+
+        if ($plan === null) {
+            $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+
+            return;
+        }
+
+        foreach ($plan->messages as $message) {
+            $this->appendLog($this->stamp() . ' ' . $message);
+        }
+
+        try {
+            $this->runInRelease($connection, $release, $stack, $plan->steps, DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+        } catch (SSHCommandFailedException $failed) {
+            if (DeploymentCancellation::requested($this->deployment)) {
+                throw $failed;
+            }
+
+            $this->appendLog($this->stamp() . ' deps: installing over the copied packages failed, so Coresmith removed them and is installing from scratch');
+            $this->failureReason = null;
+            $this->runInRelease($connection, $release, $stack, [$plan->cleanup, ...$steps], DeploymentPhases::DEPENDENCIES, self::DEPENDENCY_RETRIES);
+        }
+    }
+
+    /**
+     * @param  list<string>  $steps
+     */
+    private function reusePlan(SSHConnection $connection, string $release, Stack $stack, array $steps, ?string $inputs): ?ReusePlan
+    {
+        $application = $this->deployment->application;
+        $live = (string) $application->current_release;
+
+        if ($this->deployment->fresh) {
+            $this->appendLog($this->stamp() . ' deps: installing from scratch, as asked');
+
+            return null;
+        }
+
+        if ($live === '' || $live === $this->timestamp) {
+            return null;
+        }
+
+        $previous = Deployment::query()->where('application_id', $application->getKey())->where('release', $live)->whereNotNull('stack')->latest('id')->first();
+        $paths = new ReleasePaths($application);
+        $from = $paths->appDirectory($paths->release($live));
+        $reuse = app(DependencyReuse::class);
+        $candidates = $reuse->candidates($application, $stack, $steps, $from, is_array($previous?->stack) ? Stack::fromArray($previous->stack) : null, $inputs !== null && $inputs === $previous?->package_inputs);
+
+        if ($candidates === []) {
+            return null;
+        }
+
+        $probe = $connection->execute(app(AppShell::class)->run($application, $reuse->probe($candidates), $paths->appDirectory($release), $stack->versions(), SSHTransport::COMMAND_SECONDS + self::UNIT_GRACE_SECONDS, AppShell::buildUnit($application, $this->timestamp), app(StackDefaults::class)->build($application), []), sudo: true);
+        $copies = $probe->successful() ? array_values(array_intersect(array_keys($candidates), array_map(trim(...), explode("\n", $probe->output)))) : [];
+
+        return $copies === [] ? null : $reuse->plan($stack, $steps, $from, $copies);
+    }
+
+    private function packageInputs(SSHConnection $connection, string $release, Stack $stack): ?string
+    {
+        if ($stack->tooling === null) {
+            return null;
+        }
+
+        $application = $this->deployment->application;
+        $result = $connection->execute(app(AppShell::class)->run($application, app(DependencyReuse::class)->fingerprint(), (new ReleasePaths($application))->appDirectory($release), $stack->versions(), SSHTransport::COMMAND_SECONDS + self::UNIT_GRACE_SECONDS, AppShell::buildUnit($application, $this->timestamp), app(StackDefaults::class)->build($application), []), sudo: true);
+        $inputs = trim($result->output);
+
+        if (!$result->successful() || preg_match('/^[0-9a-f]{64}$/', $inputs) !== 1) {
+            return null;
+        }
+
+        $this->deployment->forceFill(['package_inputs' => $inputs])->save();
+
+        return $inputs;
     }
 
     private function installNativeTools(SSHConnection $connection, string $release, NativeTools $tools): void

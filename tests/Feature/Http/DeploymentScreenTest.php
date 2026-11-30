@@ -73,6 +73,18 @@ test('deploying records who asked and which branch, queues the build and opens t
         && screenPrivate($job, 'timestamp') === '20260913-140509');
 });
 
+test('deploying from scratch is recorded on the deploy and said in the message', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    $application = screenApp($team);
+
+    $this->actingAs(screenMember($team))
+        ->post(route('servers.applications.deploy', [$application->server, $application]), ['from' => 'app', 'fresh' => true])
+        ->assertSessionHas('success', 'Deploying Shop from scratch. The current release keeps serving until the new one goes live.');
+
+    expect(Deployment::query()->sole()->fresh)->toBeTrue();
+});
+
 test('the deploy screen remembers every known origin', function (string $from) {
     Queue::fake();
     $team = Team::factory()->create();

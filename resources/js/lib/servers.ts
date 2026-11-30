@@ -15,7 +15,7 @@ export type AuditFinding = {
 }
 
 export type ServerAudit = {
-    state: 'running' | 'done' | 'failed'
+    state: 'running' | 'waiting' | 'done' | 'failed'
     ran: string | null
     error: string | null
     findings: AuditFinding[]

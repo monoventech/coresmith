@@ -40,6 +40,7 @@ use App\Services\Cron\CronRunLine;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeployScript;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\StartingEnvironment;
@@ -66,6 +67,7 @@ use App\Services\Runtime\FrameworkVersion;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\RuntimeDetector;
 use App\Services\Runtime\RuntimeLifecycle;
+use App\Services\Runtime\Stack;
 use App\Services\Server\CertificateCheck;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
@@ -232,6 +234,8 @@ final class ApplicationController extends Controller
                 'default_domain' => $application->default_domain,
                 'address_domain' => $application->default_domain_off ? null : app(DefaultDomains::class)->for($application->team),
                 'default_address' => $this->defaultAddressOffer($user, $server, $application),
+                'address_pick' => $this->addressPick($user, $server, $application),
+                'address_picked' => $application->address_label !== null,
                 'domain_remove_href' => $user->can('update', $application) ? route('servers.applications.domains.destroy', [$server, $application]) : null,
                 'redirects' => array_map(fn(string $domain, string $to): array => ['domain' => $domain, 'to' => $to], array_keys($twins = app(DomainTwins::class)->for($application)), $twins),
                 'certificates' => $certificates->forApplication($application),
@@ -321,6 +325,7 @@ final class ApplicationController extends Controller
             'tag_suggestions' => $user->can('update', $application) ? AppTags::suggestions($user, $server->team) : [],
             'setup' => [
                 'href' => $user->can('update', $application) ? route('servers.applications.setup.edit', [$server, $application]) : null,
+                'reuses_packages' => !DeployScript::custom($application) && DependencyReuse::applies($application, Stack::fromArray($application->stack)),
                 'rows' => array_values(array_filter([
                     ['label' => 'Repository', 'value' => Repository::display((string) $application->repository_url)],
                     ['label' => 'Branch', 'value' => (string) $application->repository_branch],
@@ -501,7 +506,7 @@ final class ApplicationController extends Controller
             return null;
         }
 
-        $label = AppAddressNames::label((string) $application->name);
+        $label = AppAddressNames::wanted($application);
         $address = $label === '' ? null : "{$label}.{$domain}";
 
         $state = match (true) {
@@ -511,6 +516,20 @@ final class ApplicationController extends Controller
         };
 
         return ['domain' => $domain, 'address' => $address, 'state' => $state, 'href' => route('servers.applications.default-domain.restore', [$server, $application])];
+    }
+
+    /**
+     * @return array{domain: string, suggested: string, href: string}|null
+     */
+    private function addressPick(User $user, Server $server, Application $application): ?array
+    {
+        $domain = app(DefaultDomains::class)->for($application->team);
+
+        if ($domain === null || !$user->can('update', $application)) {
+            return null;
+        }
+
+        return ['domain' => $domain, 'suggested' => AppAddressNames::label((string) $application->name), 'href' => route('servers.applications.default-domain.update', [$server, $application])];
     }
 
     private function assertBelongsTo(Server $server, Application $application): void

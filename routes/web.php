@@ -245,6 +245,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/applications/{application}/default-domain', [ApplicationDomainController::class, 'restore'])
         ->middleware('throttle:10,1,default-domain')
         ->name('servers.applications.default-domain.restore');
+    Route::put('servers/{server}/applications/{application}/default-domain', [ApplicationDomainController::class, 'update'])
+        ->middleware('throttle:10,1,default-domain')
+        ->name('servers.applications.default-domain.update');
     Route::post('servers/{server}/applications/{application}/repository-check', [RepositoryCheckController::class, 'store'])
         ->middleware('throttle:10,1,repository-check')
         ->name('servers.applications.repository-check');

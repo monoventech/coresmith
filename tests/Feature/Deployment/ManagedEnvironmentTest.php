@@ -44,6 +44,7 @@ test('reverb on writes what the server and the browser build need after the app 
         'REVERB_APP_ID="chat-app"',
         'REVERB_APP_KEY="chat-key"',
         'REVERB_APP_SECRET="s3cret"',
+        'APP_URL="https://chat.example.com"',
         'REVERB_SERVER_HOST="127.0.0.1"',
         'REVERB_SERVER_PORT="8202"',
         'REVERB_HOST="chat.example.com"',
@@ -70,13 +71,13 @@ test('the stack being deployed decides, not the one running now', function () {
     $application = managedEnvApp(MANAGED_CREDENTIALS, true, ['stack' => ['packages' => ['reverb' => false]]]);
 
     expect(app(ManagedEnvironment::class)->values($application, ['packages' => ['reverb' => true]]))->toHaveKey('REVERB_SERVER_PORT')
-        ->and(app(ManagedEnvironment::class)->values(managedEnvApp(MANAGED_CREDENTIALS, true, ['slug' => 'chat-two']), ['packages' => ['reverb' => false]]))->toBe([]);
+        ->and(app(ManagedEnvironment::class)->values(managedEnvApp(MANAGED_CREDENTIALS, true, ['slug' => 'chat-two']), ['packages' => ['reverb' => false]]))->not->toHaveKey('REVERB_SERVER_PORT');
 });
 
-test('nothing is managed while reverb is off or not ready', function (array $env, bool $reverb, array $attributes) {
+test('nothing is managed for Reverb while it is off or not ready', function (array $env, bool $reverb, array $attributes) {
     $application = managedEnvApp($env, $reverb, $attributes);
 
-    expect(app(ManagedEnvironment::class)->values($application))->toBe([])
+    expect(array_filter(array_keys(app(ManagedEnvironment::class)->values($application)), fn(string $key): bool => str_contains($key, 'REVERB')))->toBe([])
         ->and(managedWritten($application))->not->toContain('REVERB_SERVER_PORT');
 })->with([
     'off' => [MANAGED_CREDENTIALS, false, []],
@@ -84,4 +85,15 @@ test('nothing is managed while reverb is off or not ready', function (array $env
     'no secret' => [['REVERB_APP_ID' => 'chat-app', 'REVERB_APP_KEY' => 'chat-key'], true, []],
     'a key that is not path safe' => [[...MANAGED_CREDENTIALS, 'REVERB_APP_KEY' => 'chat/key'], true, []],
     'no domain' => [MANAGED_CREDENTIALS, true, ['domain' => null]],
+]);
+
+test('a Laravel app gets APP_URL from its primary domain unless its own variables set one', function (array $env, array $attributes, ?string $url) {
+    $values = app(ManagedEnvironment::class)->values(managedEnvApp($env, false, $attributes));
+
+    expect($values['APP_URL'] ?? null)->toBe($url);
+})->with([
+    'none set' => [['APP_ENV' => 'production'], [], 'https://chat.example.com'],
+    'its own' => [['APP_URL' => 'https://www.example.org'], [], null],
+    'no domain yet' => [['APP_ENV' => 'production'], ['domain' => null], null],
+    'not Laravel' => [['APP_ENV' => 'production'], ['framework' => 'symfony'], null],
 ]);

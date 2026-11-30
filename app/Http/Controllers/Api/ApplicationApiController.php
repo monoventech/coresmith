@@ -55,6 +55,7 @@ final class ApplicationApiController extends ApiController
         $deployment = Deployment::create([
             'application_id' => $application->id,
             'triggered_by' => $request->user()->id,
+            'fresh' => $request->boolean('fresh'),
         ]);
 
         DeployApplication::dispatch($deployment, now()->format('Ymd-His'));

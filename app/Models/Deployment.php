@@ -69,6 +69,7 @@ class Deployment extends Model
             'finished_at' => 'datetime',
             'cancel_requested_at' => 'datetime',
             'tag_signed' => 'boolean',
+            'fresh' => 'boolean',
             'stack' => 'array',
             'seeded_shared_storage' => 'boolean',
             'seeded_shared_database' => 'boolean',

@@ -51,4 +51,4 @@ export type Switchable = {
     failure: string | null
 }
 
-export type AppSetup = { href: string | null; rows: { label: string; value: string }[] }
+export type AppSetup = { href: string | null; reuses_packages: boolean; rows: { label: string; value: string }[] }
