@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
 use App\Enums\TeamRole;
+use App\Jobs\CheckCertificates;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\Deployment;
@@ -15,7 +16,10 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Moves\Servers\MoveSnapshot;
+use Illuminate\Support\Facades\Bus;
 use Inertia\Testing\AssertableInertia;
+
+beforeEach(fn() => Bus::fake([CheckCertificates::class]));
 
 function movePropsSetup(string $state = ApplicationMove::DEPLOYING, array $move = []): array
 {
