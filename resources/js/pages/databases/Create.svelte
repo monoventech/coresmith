@@ -78,7 +78,9 @@
         {#if apps.length === 0}
             <div class="flex flex-col items-start gap-4" data-testid="database-needs-app">
                 <p class="m-0 text-[14px]">
-                    Each database Coresmith creates is for an app, so {server.name} needs an app first.
+                    Each database Coresmith creates is for an app, so <span class="font-mono text-[13px]"
+                        >{server.name}</span
+                    > needs an app first.
                 </p>
                 {#if add_app_href}
                     <Button href={add_app_href} class="max-sm:w-full">Add an app</Button>

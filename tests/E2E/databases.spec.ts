@@ -76,7 +76,7 @@ test.describe('databases', () => {
         await expect(page.getByTestId('database-name-preview')).toHaveText(
             'Coresmith names the database after the app you pick.'
         )
-        await page.getByLabel('App').selectOption({ label: app })
+        await page.getByLabel('App', { exact: true }).selectOption({ label: app })
         await expect(page.getByTestId('database-name-preview')).toHaveText(
             `Called ${name}, with a user of the same name.`
         )
@@ -107,7 +107,7 @@ test.describe('databases', () => {
             'An instance of its own, its own port, process and data, apart from every other app'
         )
 
-        await page.getByLabel('App').selectOption({ label: app })
+        await page.getByLabel('App', { exact: true }).selectOption({ label: app })
         await expect(page.getByTestId('database-name-preview')).toHaveText(`Called ${name}.`)
         await page.getByRole('button', { name: 'Create the database' }).click()
 
