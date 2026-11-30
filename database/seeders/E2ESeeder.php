@@ -285,6 +285,7 @@ final class E2ESeeder extends Seeder
         $this->processFixtures();
         $this->databasePasswordFixtures();
         $this->serverWithNoFreePorts();
+        $this->serverWithManyDatabases();
         $this->auditFixtures();
         $this->invitations($tenant->owner);
         $this->auditTrail($tenant->owner);
@@ -487,6 +488,17 @@ final class E2ESeeder extends Seeder
             $name = 'spent-' . ($index + 1);
 
             $spent->replicate()->forceFill(['name' => $name, 'slug' => $name, 'system_user' => 'coresmith-app-' . $name, 'domain' => $name . '.bench.monoven.io', 'base_port' => $port])->saveQuietly();
+        }
+    }
+
+    private function serverWithManyDatabases(): void
+    {
+        $full = Server::query()->where('name', 'full-01')->sole();
+
+        foreach (range(1, 55) as $index) {
+            $name = sprintf('archive_%02d', $index);
+
+            ManagedDatabase::factory()->for($this->team)->for($full)->create(['name' => $name, 'db_user' => $name]);
         }
     }
 

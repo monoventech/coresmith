@@ -56,7 +56,7 @@ test.describe('projects', () => {
         await expect(unfiled.getByTestId('pager-range')).toHaveText(/^1–50 of \d+ apps$/)
         await expect(unfiled.getByRole('link', { name: 'ledger', exact: true })).toHaveCount(0)
 
-        await unfiled.getByTestId('pager-older').click()
+        await unfiled.getByTestId('pager-next').click()
 
         await expect(unfiled.getByTestId('pager-range')).toHaveText(/^51–100 of \d+ apps$/)
         await expect(unfiled.getByRole('link', { name: 'ledger', exact: true })).toBeVisible()

@@ -110,7 +110,7 @@ test.describe('releases', () => {
         await expect(appRow(page, 'warehouse')).toHaveCount(0)
         await noSidewaysScroll(page)
 
-        await page.getByTestId('pager-older').click()
+        await page.getByTestId('pager-next').click()
         await page.waitForURL((url) => url.searchParams.get('page') === '2')
         await expect(page.getByTestId('pager-range')).toHaveText(/^51–100 of \d+ apps$/)
 

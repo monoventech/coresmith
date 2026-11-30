@@ -7,6 +7,7 @@ import {
     expect,
     gotoDatabase,
     gotoServerTab,
+    noSidewaysScroll,
     own,
     pageData,
     test,
@@ -47,6 +48,27 @@ test.describe('databases', () => {
         await expect(page.getByTestId('databases-table')).toContainText(
             'Databases listen on localhost only. Each one has its own credentials, never shared between apps.'
         )
+    })
+
+    test('a server with more than fifty databases pages them by name, with no sideways scroll', async ({ page }) => {
+        await gotoServerTab(page, 'full-01', 'Databases')
+
+        const pager = page.getByRole('navigation', { name: 'Database pages' })
+
+        await expect(pager.getByTestId('pager-range')).toHaveText('1–50 of 55 databases')
+        await expect(databaseRow(page, 'archive_01')).toBeVisible()
+        await expect(databaseRow(page, 'archive_51')).toHaveCount(0)
+        await expect(pager.getByRole('link', { name: 'Previous' })).toHaveCount(0)
+        await noSidewaysScroll(page)
+
+        await pager.getByRole('link', { name: 'Next' }).click()
+        await page.waitForURL(/[?&]page=2(&|$)/)
+
+        await expect(pager.getByTestId('pager-range')).toHaveText('51–55 of 55 databases')
+        await expect(databaseRow(page, 'archive_51')).toBeInViewport()
+        await expect(databaseRow(page, 'archive_55')).toBeVisible()
+        await expect(pager.getByRole('link', { name: 'Previous' })).toBeVisible()
+        await expect(pager.getByRole('link', { name: 'Next' })).toHaveCount(0)
     })
 
     test('a server without databases explains and offers to create one', async ({ page }) => {
@@ -337,6 +359,14 @@ test.describe('database passwords', () => {
         test.use({ reducedMotion: 'reduce' })
 
         for (const theme of ['light', 'dark'] as const) {
+            test(`a paged list of databases has no serious or critical violations in ${theme}`, async ({ page }) => {
+                await useTheme(page, theme)
+                await gotoServerTab(page, 'full-01', 'Databases')
+                await expect(page.getByTestId('pager')).toBeVisible()
+
+                expect(await blockingViolations(page), `paged databases in ${theme}`).toEqual([])
+            })
+
             test(`a shown password and the rotate dialog have no serious or critical violations in ${theme}`, async ({
                 page
             }) => {
