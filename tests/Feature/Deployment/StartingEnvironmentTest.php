@@ -66,6 +66,12 @@ test('a Laravel app starts from its .env.example, set for production, with its c
         ->and($variables['VITE_APP_NAME'])->toBe('Laravel');
 });
 
+test('a wildcard domain never becomes APP_URL, so the example\'s stands until the app has a domain without one', function () {
+    $variables = app(StartingEnvironment::class)->variables(startingFacts(['.env.example' => startingLaravelExample()]), ApplicationType::Php, 'laravel', '*.shop.example.com');
+
+    expect($variables['APP_URL'])->toBe('http://localhost');
+});
+
 test('a secret the example commits is never carried into production, and a placeholder arrives empty', function () {
     $example = "APP_KEY=base64:c29tZWJvZHkgY29tbWl0dGVkIHRoaXMga2V5IGFsbCB5ZWFyIQ==\nSTRIPE_SECRET=sk_test_placeholder\nAWS_ACCESS_KEY_ID=AKIAEXAMPLE\nKEY_PREFIX=shop\n";
     $variables = app(StartingEnvironment::class)->variables(startingFacts(['.env.example' => $example]), ApplicationType::Php, 'laravel', null);

@@ -526,7 +526,7 @@ final class SmartToggles
     {
         $reverb = app(Reverb::class);
         $port = $reverb->port($application);
-        $socket = 'wss://' . $application->domain . '/app';
+        $socket = 'wss://' . $application->openableDomain() . '/app';
         $problem = $reverb->problem($application);
 
         return match (true) {

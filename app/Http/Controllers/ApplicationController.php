@@ -221,6 +221,7 @@ final class ApplicationController extends Controller
         $github = $this->github($application);
         $usesKey = !($github['usable'] ?? false) && $keys->usesDeployKey($application);
         $publicKey = $usesKey ? $keys->ensure($application)->deploy_key_public : null;
+        $visit = $application->current_release === null ? null : $application->openableDomain();
 
         return Inertia::render('applications/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null],
@@ -288,7 +289,7 @@ final class ApplicationController extends Controller
                     'apply_href' => route('servers.applications.repository-check.apply', [$server, $application]),
                 ] : null,
                 'logs_href' => route('servers.applications.logs', [$server, $application]),
-                'visit_href' => $application->domain !== null && $application->domain !== '' && $application->current_release !== null ? 'https://' . $application->domain : null,
+                'visit_href' => $visit === null ? null : 'https://' . $visit,
                 'terminal_href' => $application->current_release !== null && $server->status === ServerStatus::Active && $user->can('openTerminal', $server)
                     ? route('servers.terminal', [$server, 'app' => $application->getRouteKey()])
                     : null,
