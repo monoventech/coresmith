@@ -33,6 +33,7 @@ final class RegistryAuthFailure
         "~Could not (?:GET|HEAD) '(?<url>https?://[^']+)'\\. Received status code (?<status>40[13])~",
         "~could not read Username for '(?<url>https?://[^']+)'~",
         "~Authentication failed for '(?<url>https?://[^']+)'~",
+        "~unable to access\\s+'(?<url>https?://[^']+)':\\s+The\\s+requested\\s+URL\\s+returned\\s+error:\\s+(?<status>40[13])~",
         '~Authentication is required for (?<host>[a-z0-9.-]+?)\.?$~m',
         '~Bad username or password for (?<url>https?://\S+?)\.?$~m',
     ];
@@ -54,7 +55,8 @@ final class RegistryAuthFailure
                 continue;
             }
 
-            $host = ($match['host'] ?? '') !== '' ? strtolower($match['host']) : strtolower((string) parse_url($match['url'] ?? '', PHP_URL_HOST));
+            $url = (string) preg_replace('/\s+/', '', $match['url'] ?? '');
+            $host = ($match['host'] ?? '') !== '' ? strtolower($match['host']) : strtolower((string) parse_url($url, PHP_URL_HOST));
             $id = ($match['id'] ?? '') !== '' ? $match['id'] : null;
 
             if ($host === '') {
