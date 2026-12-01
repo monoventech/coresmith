@@ -24,6 +24,7 @@ use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamContext;
+use App\Services\Updates\CompiledCodeCache;
 use App\Services\Updates\UpdatePaths;
 use App\Services\VaultEncryptor;
 use Carbon\CarbonImmutable;
@@ -84,6 +85,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Edition::current();
+
+        if (PHP_SAPI === 'fpm-fcgi') {
+            CompiledCodeCache::clearForNewRelease(base_path(), storage_path('framework'));
+        }
 
         Queue::looping(fn() => QueueHeartbeat::beat());
 
