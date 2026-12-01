@@ -74,7 +74,8 @@ final class RemovedApplicationFolders
 
     public static function command(Application $application): string
     {
-        $folders = 'rm -rf ' . escapeshellarg((new ReleasePaths($application))->base()) . ' ' . escapeshellarg(CrontabBuilder::RECORDS . '/' . SafeName::assertSlug($application->slug));
+        $paths = new ReleasePaths($application);
+        $folders = 'rm -rf ' . implode(' ', array_map(escapeshellarg(...), [$paths->base(), CrontabBuilder::RECORDS . '/' . SafeName::assertSlug($application->slug), $paths->envFile()]));
 
         if ($application->system_user === null) {
             return $folders;
