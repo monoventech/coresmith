@@ -62,7 +62,7 @@ test.describe('databases', () => {
         await noSidewaysScroll(page)
 
         await pager.getByRole('link', { name: 'Next' }).click()
-        await page.waitForURL(/[?&]page=2(&|$)/)
+        await page.waitForURL(/[?&]page=2#databases$/)
 
         await expect(pager.getByTestId('pager-range')).toHaveText('51–55 of 55 databases')
         await expect(databaseRow(page, 'archive_51')).toBeInViewport()

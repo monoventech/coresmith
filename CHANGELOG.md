@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.8.47 (2026-12-01)
+
+### Fixed
+- fix: Coresmith clears PHP's compiled code once after each update, so pages and terminal keystrokes stop compiling the framework again on every request (#226)
+- fix: a Laravel app whose APP_URL only works on a developer's computer gets its primary domain at the next deploy, and the 0.8.46 browser run's spec fixes (#225)
+
+## Fixed
+
+- Coresmith's own pages, and typing in the browser terminal, are faster after an update. Coresmith now clears PHP's compiled code once a new version is live. Before this, an install that had updated several times since PHP last restarted could fill that cache with old versions and compile Coresmith again on every request. On one such install, even Coresmith's simplest page took 157 to 243 ms, and each keystroke in the browser terminal at least 190 ms. The first request after updating to 0.8.47 clears it.
+- A Laravel app whose `APP_URL` was empty or only worked on a developer's computer, such as `http://localhost` copied from its `.env.example` before it had a domain, gets its primary domain at its next deploy, so links in its emails reach it. The deploy's log says what it changed, and the **Environment** card shows the new value.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
+
 ## v0.8.46 (2026-11-30)
 
 ### Added
