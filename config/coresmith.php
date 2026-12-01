@@ -137,7 +137,7 @@ return [
             'line' => 'major',
             'recommended' => '1',
             'versions' => [
-                ['line' => '1', 'latest' => '1.4.2', 'active_until' => null, 'eol_at' => null],
+                ['line' => '1', 'latest' => '1.4.5', 'active_until' => null, 'eol_at' => null],
             ],
         ],
         'deno' => [

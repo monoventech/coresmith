@@ -232,7 +232,11 @@ final class E2ESeeder extends Seeder
             $runtimes = $this->server("runtimes-{$code}", '198.51.100.' . (70 + $index), ServerStatus::Active);
             $runtimes->forceFill(['installed_runtimes' => ['php' => ['8.4.1', '8.3.33']]])->save();
             $this->application("rt-{$code}", 8000, MonovenTenant::stack(['php' => ['8.4.1', 'composer.json', '^8.4']], ['name' => 'laravel', 'major' => 13]), $runtimes);
-            $this->application("rt-pin-{$code}", 8010, MonovenTenant::stack(['php' => ['8.4.1', '.tool-versions', '8.4.1']], ['name' => 'laravel', 'major' => 13]), $runtimes);
+            $pinned = $this->application("rt-pin-{$code}", 8010, MonovenTenant::stack(['php' => ['8.4.1', '.tool-versions', '8.4.1']], ['name' => 'laravel', 'major' => 13]), $runtimes);
+            $bunbox = $this->server("bunbox-{$code}", '198.51.100.' . (100 + $index), ServerStatus::Active);
+            $bunbox->forceFill(['installed_runtimes' => ['bun' => ['1.4.2']]])->save();
+            $this->bunApplication($pinned, $bunbox, "bun-api-{$code}", 8000, '>=1.1');
+            $this->bunApplication($pinned, $bunbox, "bun-pin-{$code}", 8010, 'bun@1.4.2');
 
             ManagedDatabase::factory()->redis()->for($this->team)->for($this->bench)->create(['name' => "doomed_{$code}", 'db_user' => "doomed_{$code}"]);
             ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => "reveal_{$code}", 'db_user' => "reveal_{$code}"]);
@@ -475,6 +479,24 @@ final class E2ESeeder extends Seeder
 
         $unused = $this->server('vault-02', '127.0.0.1', ServerStatus::Active);
         $unused->forceFill(['ssh_port' => 1, 'meta' => [...(array) $unused->meta, 'installed_databases' => ['redis']]])->save();
+    }
+
+    private function bunApplication(Application $template, Server $server, string $name, int $port, string $detail): void
+    {
+        $template->replicate()->forceFill([
+            'server_id' => $server->id,
+            'name' => $name,
+            'slug' => $name,
+            'handle' => $name,
+            'system_user' => 'coresmith-app-' . $name,
+            'domain' => $name . '.bench.monoven.io',
+            'repository_url' => 'https://github.com/monoventech/' . $name,
+            'base_port' => $port,
+            'type' => ApplicationType::Js,
+            'framework' => null,
+            'js_runtime' => 'bun',
+            ...MonovenTenant::stack(['bun' => ['1.4.2', 'package.json', $detail]]),
+        ])->saveQuietly();
     }
 
     private function serverWithNoFreePorts(): void
