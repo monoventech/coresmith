@@ -25,6 +25,16 @@ test('a 502 from an app that listens on a port of its own says which, and to use
         ->and($answer?->detail)->toBe('The app listens on port 3000, not the port Coresmith gives it, 8090. Have it listen on the PORT environment variable.');
 });
 
+test('it asks the first domain without a wildcard, or the app\'s own port when every domain is a wildcard', function (array $attributes, string $url) {
+    $answer = liveCheckPortAsk((new FakeSSHTransport)->respondTo('curl -s', '200'), $attributes);
+
+    expect($answer?->url)->toBe($url)
+        ->and($answer?->status)->toBe(200);
+})->with([
+    'a wildcard before a plain domain' => [['domain' => '*.notes.example.com', 'additional_domains' => ['notes.example.com']], 'https://notes.example.com/'],
+    'only a wildcard' => [['domain' => '*.notes.example.com', 'additional_domains' => []], 'http://127.0.0.1:8090/'],
+]);
+
 test('a 502 from an app on the right port, or one whose listeners cannot be read, adds nothing', function (string $listeners) {
     $answer = liveCheckPortAsk((new FakeSSHTransport)->respondTo('curl -sk', '502')->respondTo('ss -ltnpH', $listeners));
 

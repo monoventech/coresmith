@@ -87,7 +87,7 @@ test('nothing is managed for Reverb while it is off or not ready', function (arr
     'no domain' => [MANAGED_CREDENTIALS, true, ['domain' => null]],
 ]);
 
-test('a Laravel app gets APP_URL from its primary domain unless its own variables set a real one', function (array $env, array $attributes, ?string $url) {
+test('a Laravel app gets APP_URL from its first domain without a wildcard unless its own variables set a real one', function (array $env, array $attributes, ?string $url) {
     $values = app(ManagedEnvironment::class)->values(managedEnvApp($env, false, $attributes));
 
     expect($values['APP_URL'] ?? null)->toBe($url);
@@ -95,8 +95,12 @@ test('a Laravel app gets APP_URL from its primary domain unless its own variable
     'none set' => [['APP_ENV' => 'production'], [], 'https://chat.example.com'],
     'its own' => [['APP_URL' => 'https://www.example.org'], [], null],
     'a private address' => [['APP_URL' => 'http://192.168.0.20'], [], null],
+    'its own domain, though it ends in .test' => [['APP_URL' => 'https://chat.test'], ['domain' => 'chat.test'], null],
     'localhost' => [['APP_URL' => 'http://localhost'], [], 'https://chat.example.com'],
     'empty' => [['APP_URL' => ''], [], 'https://chat.example.com'],
+    'a wildcard' => [['APP_URL' => 'https://*.chat.example.com'], [], 'https://chat.example.com'],
+    'a wildcard domain before a plain one' => [['APP_ENV' => 'production'], ['domain' => '*.chat.example.com', 'additional_domains' => ['chat.example.com']], 'https://chat.example.com'],
+    'only a wildcard domain' => [['APP_ENV' => 'production'], ['domain' => '*.chat.example.com'], null],
     'no domain yet' => [['APP_ENV' => 'production'], ['domain' => null], null],
     'not Laravel' => [['APP_ENV' => 'production'], ['framework' => 'symfony'], null],
 ]);
@@ -108,10 +112,10 @@ test('the env file carries the primary domain in place of an APP_URL that only w
         ->not->toContain('localhost');
 });
 
-test('an APP_URL that only works on a developer\'s computer is replaced with the primary domain where it stands', function (string $line, string $from, string $stored) {
+test('an APP_URL visitors can\'t open is replaced with the app\'s domain where it stands', function (string $line, string $from, string $stored) {
     $application = managedEnvApp([], false, ['env_variables' => "APP_NAME=Chat\n{$line}\nMAIL_FROM=chat@example.com\n"]);
 
-    expect(app(ManagedEnvironment::class)->replaceLocalUrl($application))->toBe(['from' => $from, 'to' => 'https://chat.example.com'])
+    expect(app(ManagedEnvironment::class)->replaceUnusableUrl($application))->toBe(['from' => $from, 'to' => 'https://chat.example.com'])
         ->and((string) $application->fresh()->env_variables)->toBe("APP_NAME=Chat\n{$stored}\nMAIL_FROM=chat@example.com\n");
 })->with([
     'localhost' => ['APP_URL=http://localhost', 'http://localhost', 'APP_URL=https://chat.example.com'],
@@ -121,18 +125,29 @@ test('an APP_URL that only works on a developer\'s computer is replaced with the
     'a .test name, single quoted' => ["APP_URL='http://chat.test'", 'http://chat.test', "APP_URL='https://chat.example.com'"],
     'a .localhost name, exported' => ['export APP_URL=http://chat.localhost', 'http://chat.localhost', 'export APP_URL=https://chat.example.com'],
     'empty' => ['APP_URL=', '', 'APP_URL=https://chat.example.com'],
+    'a wildcard' => ['APP_URL=https://*.chat.example.com', 'https://*.chat.example.com', 'APP_URL=https://chat.example.com'],
 ]);
+
+test('the first domain without a wildcard takes the place of an APP_URL visitors can\'t open', function () {
+    $application = managedEnvApp([], false, ['domain' => '*.chat.example.com', 'additional_domains' => ['chat.example.com'], 'env_variables' => "APP_URL=http://localhost\n"]);
+
+    expect(app(ManagedEnvironment::class)->replaceUnusableUrl($application))->toBe(['from' => 'http://localhost', 'to' => 'https://chat.example.com'])
+        ->and((string) $application->fresh()->env_variables)->toBe("APP_URL=https://chat.example.com\n");
+});
 
 test('an APP_URL that can be a real address, or one with no domain to take its place, is left as it is', function (string $env, array $attributes) {
     $application = managedEnvApp([], false, ['env_variables' => $env, ...$attributes]);
 
-    expect(app(ManagedEnvironment::class)->replaceLocalUrl($application))->toBeNull()
+    expect(app(ManagedEnvironment::class)->replaceUnusableUrl($application))->toBeNull()
         ->and((string) $application->fresh()->env_variables)->toBe($env);
 })->with([
     'its own address' => ["APP_URL=https://www.example.org\n", []],
     'a private address' => ["APP_URL=http://192.168.0.20\n", []],
+    'its own domain, though it ends in .test' => ["APP_URL=https://chat.test\n", ['domain' => 'chat.test']],
+    'its own .localhost domain' => ["APP_URL=http://chat.localhost\n", ['domain' => 'chat.localhost']],
     'not set' => ["APP_NAME=Chat\n", []],
     'no domain yet' => ["APP_URL=http://localhost\n", ['domain' => null]],
+    'only a wildcard domain' => ["APP_URL=http://localhost\n", ['domain' => '*.chat.example.com']],
     'not Laravel' => ["APP_URL=http://localhost\n", ['framework' => 'symfony']],
     'variables kept as JSON' => ['{"APP_URL":"http://localhost"}', []],
 ]);

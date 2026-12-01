@@ -99,7 +99,7 @@ final readonly class StartingEnvironment
         $variables = [...$variables, ...$this->defaults->initial($type, $framework)];
 
         if ($laravel) {
-            $variables = [...$variables, 'APP_ENV' => 'production', 'APP_DEBUG' => 'false', ...($domain === null || $domain === '' ? [] : ['APP_URL' => 'https://' . $domain])];
+            $variables = [...$variables, 'APP_ENV' => 'production', 'APP_DEBUG' => 'false', ...($domain === null || $domain === '' || str_starts_with($domain, '*.') ? [] : ['APP_URL' => 'https://' . $domain])];
         }
 
         return $variables;
