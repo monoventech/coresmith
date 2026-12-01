@@ -1432,7 +1432,8 @@ final class DeployApplication implements ShouldQueue
             }
 
             if ($result->failed()) {
-                $this->failureReason = "It stopped with exit code {$result->exitCode}. Its output is in the log. Fix it under Deploy script on the app page, then deploy again.";
+                $this->failureReason = app(RegistryAuthFailure::class)->reason($result->output, $application)
+                    ?? "It stopped with exit code {$result->exitCode}. Its output is in the log. Fix it under Deploy script on the app page, then deploy again.";
 
                 throw new DeploymentAborted("Your deploy script stopped with exit code {$result->exitCode}.");
             }

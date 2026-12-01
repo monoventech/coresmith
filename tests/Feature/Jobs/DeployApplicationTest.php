@@ -16,6 +16,7 @@ use App\Jobs\CheckDomainReach;
 use App\Jobs\DeployApplication;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\PackageCredential;
 use App\Models\Server;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\DeploymentCommands;
@@ -390,6 +391,16 @@ test('a failing custom blueprint never reaches the symlink swap', function () {
         ->and((string) $deployment->log)->toContain('Your deploy script stopped with exit code 1.')
         ->and((string) $deployment->log)->not->toContain('SSH command failed')
         ->and($deployment->failure_reason)->toBe('It stopped with exit code 1. Its output is in the log. Fix it under Deploy script on the app page, then deploy again.');
+});
+
+test('a deploy script stopped by a package host refusing the credentials says so', function () {
+    $deployment = Deployment::factory()->for(deployableApp(['custom_blueprint' => "composer install\n"]))->create();
+    PackageCredential::factory()->for($deployment->application->team)->git()->create();
+    $transport = healthyDeployTransport()->respondTo("/bin/bash -s < '/etc/coresmith/blueprints/my-app.sh'", "remote: Write access to repository not granted.\nfatal: unable to access 'https://github.com/acme/billing.git/': The requested URL returned error: 403\n", 1);
+
+    expect(fn() => deploy($deployment, $transport))->toThrow(DeploymentAborted::class, 'Your deploy script stopped with exit code 1.');
+
+    expect($deployment->fresh()->failure_reason)->toBe("github.com accepted Coresmith's credentials, but they can't read this package. Give them access to it, then deploy again.");
 });
 
 test('a private repository is cloned with its own deploy key', function () {
