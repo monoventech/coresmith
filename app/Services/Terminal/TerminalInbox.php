@@ -17,6 +17,8 @@ final class TerminalInbox
 
     public const MESSAGES = 500;
 
+    public const RETRY_MS = 10;
+
     /**
      * @param  array{type: string}&array<string, mixed>  $message
      */
@@ -24,7 +26,7 @@ final class TerminalInbox
     {
         $key = self::key($session);
 
-        Cache::lock($key . ':lock', 5)->block(2, function () use ($key, $message): void {
+        Cache::lock($key . ':lock', 5)->betweenBlockedAttemptsSleepFor(self::RETRY_MS)->block(2, function () use ($key, $message): void {
             $messages = Cache::get($key, []);
             $messages = is_array($messages) ? $messages : [];
 
@@ -40,7 +42,7 @@ final class TerminalInbox
     {
         $key = self::key($session);
 
-        Cache::lock($key . ':lock', 5)->block(2, fn() => Cache::put($key, [['type' => 'close', 'reason' => $reason]], self::TTL_SECONDS));
+        Cache::lock($key . ':lock', 5)->betweenBlockedAttemptsSleepFor(self::RETRY_MS)->block(2, fn() => Cache::put($key, [['type' => 'close', 'reason' => $reason]], self::TTL_SECONDS));
     }
 
     public function forget(TerminalSession $session): void
@@ -59,7 +61,7 @@ final class TerminalInbox
             return [];
         }
 
-        return Cache::lock($key . ':lock', 5)->block(2, function () use ($key): array {
+        return Cache::lock($key . ':lock', 5)->betweenBlockedAttemptsSleepFor(self::RETRY_MS)->block(2, function () use ($key): array {
             $messages = Cache::pull($key, []);
 
             return is_array($messages) ? array_values($messages) : [];

@@ -122,6 +122,18 @@ test('the project page shows each app with its stack, server, domain and last de
             ->where('candidates.databases', []));
 });
 
+test('an app whose first domain is a wildcard links to its first domain without one, and an app with only wildcards links to none', function () {
+    $fleet = projectPagesFleet();
+    $fleet['shop']->forceFill(['domain' => '*.shop.example.com', 'additional_domains' => ['shop.example.com']])->save();
+    $fleet['shopStaging']->forceFill(['domain' => '*.staging.example.com'])->save();
+
+    $this->actingAs($fleet['owner'])->get(route('projects.show', $fleet['project']))
+        ->assertOk()
+        ->assertInertia(fn(AssertableInertia $page) => $page
+            ->where('applications.0.domain', ['label' => 'shop.example.com', 'href' => 'https://shop.example.com'])
+            ->where('applications.1.domain', null));
+});
+
 test('when nothing needs attention the page says everything is running', function () {
     $fleet = projectPagesFleet();
 

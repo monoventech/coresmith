@@ -502,7 +502,7 @@ final class SmartToggles
 
         return match (true) {
             $this->ssrOn($application) && !$this->ssrDetected($application) => $this->ssrMissing((array) $application->stack),
-            $this->ssrOn($application) && $live => self::SSR_COMMAND . " · port {$port} auto-allocated" . ($port === PortAllocator::SSR_DEFAULT_PORT ? '' : ' · your SSR entry must read INERTIA_SSR_PORT'),
+            $this->ssrOn($application) && $live => self::SSR_COMMAND . " · port {$port} auto-allocated" . ($port === PortAllocator::SSR_DEFAULT_PORT ? '' : ' · your SSR server must listen on INERTIA_SSR_PORT'),
             $this->ssrOn($application) => "Starts with the next deploy, which builds the SSR bundle · port {$port}",
             default => 'Detected from composer.json and package.json · turning it on gives it a port from the next deploy',
         };
@@ -526,7 +526,7 @@ final class SmartToggles
     {
         $reverb = app(Reverb::class);
         $port = $reverb->port($application);
-        $socket = 'wss://' . $application->domain . '/app';
+        $socket = 'wss://' . $application->openableDomain() . '/app';
         $problem = $reverb->problem($application);
 
         return match (true) {

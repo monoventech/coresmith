@@ -471,7 +471,7 @@ final class DeployApplication implements ShouldQueue
         $facts = $this->reconnecting($connection, DeploymentPhases::CLONE, fn() => app(RepositoryProbe::class)->read($connection, $paths->appDirectory($release), $application, trim((string) $application->directory, '/')));
         $this->refuseUnrunnable($application, $facts);
         $this->fillMissingSecrets($application, $facts);
-        $this->replaceLocalUrl($application);
+        $this->replaceUnusableUrl($application);
         $stack = $this->reconnecting($connection, DeploymentPhases::CLONE, function () use ($connection, $application, $facts, $asdf, $binaries): Stack {
             $stack = app(StackResolver::class)->resolve($application, $facts, fn(string $runtime): array => $asdf->installedVersions($connection, $runtime));
 
@@ -524,17 +524,21 @@ final class DeployApplication implements ShouldQueue
         }
     }
 
-    private function replaceLocalUrl(Application $application): void
+    private function replaceUnusableUrl(Application $application): void
     {
-        $replaced = app(ManagedEnvironment::class)->replaceLocalUrl($application);
+        $replaced = app(ManagedEnvironment::class)->replaceUnusableUrl($application);
 
         if ($replaced === null) {
             return;
         }
 
-        $this->appendLog(trim($replaced['from']) === ''
-            ? "APP_URL was empty, so Coresmith set it to {$replaced['to']}, the app's primary domain, and saved it in the app's environment."
-            : "APP_URL was {$replaced['from']}, which only works on a developer's computer, so Coresmith set it to {$replaced['to']}, the app's primary domain, and saved it in the app's environment.");
+        $was = match (true) {
+            trim($replaced['from']) === '' => 'APP_URL was empty',
+            str_contains($replaced['from'], '*.') => "APP_URL was {$replaced['from']}, a wildcard no browser can open",
+            default => "APP_URL was {$replaced['from']}, which only works on a developer's computer",
+        };
+
+        $this->appendLog("{$was}, so Coresmith set it to {$replaced['to']}, the app's domain, and saved it in the app's environment.");
     }
 
     private function recordLiveAnswer(SSHConnection $connection, Application $application): void
@@ -650,7 +654,7 @@ final class DeployApplication implements ShouldQueue
         }
 
         if (app(Reverb::class)->live($application)) {
-            $this->appendLog('reverb: routing wss://' . $application->domain . '/app to port ' . app(Reverb::class)->port($application));
+            $this->appendLog('reverb: routing wss://' . $application->openableDomain() . '/app to port ' . app(Reverb::class)->port($application));
         }
 
         $this->reconnecting($connection, DeploymentPhases::WATCH, function () use ($connection, $processes, $application, $dropped, $phpChanged): void {

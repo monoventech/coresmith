@@ -134,3 +134,16 @@ test('the tunnel still trusts loopback through the general call', function () {
         ->toContain("-X DELETE 'http://localhost:2019/config/apps/http/servers/coresmith/trusted_proxies'")
         ->not->toContain('-X PUT');
 });
+
+test('trusting the same proxies again leaves Caddy alone, so certificates being fetched are not interrupted', function () {
+    $transport = (new FakeSSHTransport)
+        ->respondTo("-X GET 'http://localhost:2019/config/apps/http/servers/coresmith/trusted_proxies'", '{"ranges":["127.0.0.1/32","::1/128"],"source":"static"}')
+        ->respondTo("-X GET 'http://localhost:2019/config/apps/http/servers/coresmith/client_ip_headers'", '["Cf-Connecting-Ip","X-Forwarded-For"]');
+
+    frontDoorCaddyClient()->trustLoopback(frontDoorCaddyConnection($transport), true);
+
+    expect(implode("\n", $transport->commands()))
+        ->not->toContain('-X PUT')
+        ->not->toContain('-X DELETE')
+        ->not->toContain('/config/ >');
+});

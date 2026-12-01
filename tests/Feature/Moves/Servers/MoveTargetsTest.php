@@ -91,6 +91,31 @@ test("a server the team's default domain doesn't reach warns that the app's addr
         ->and($targets[1])->toMatchArray(['name' => 'forge-03', 'usable' => true, 'note' => "*.apps.example.invalid doesn't point at forge-03, so atlas.apps.example.invalid stops working there. Give atlas a domain of its own after the move."]);
 });
 
+test("a server where another app already serves Inertia SSR on the default port warns that the app's SSR server has to follow INERTIA_SSR_PORT", function () {
+    [$team, , $application] = moveTargetsTeam();
+    $application->forceFill(['toggles' => ['inertia_ssr' => true], 'ssr_port' => 13714])->save();
+    $taken = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
+    Server::factory()->active()->for($team)->create(['name' => 'forge-03']);
+    Application::factory()->for($team)->for($taken)->create(['name' => 'beacon', 'ssr_port' => 13714]);
+
+    $targets = app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application);
+
+    expect($targets[0])->toMatchArray(['name' => 'forge-02', 'usable' => true, 'note' => "beacon already serves Inertia SSR on port 13714 on forge-02, so atlas's SSR server gets another port there. It only starts if it listens on the port in INERTIA_SSR_PORT."])
+        ->and($targets[1])->toMatchArray(['name' => 'forge-03', 'note' => null]);
+});
+
+test('an app whose SSR is off, or already on a port of its own, gets no SSR note', function (array $attributes) {
+    [$team, , $application] = moveTargetsTeam();
+    $application->forceFill($attributes)->save();
+    $taken = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
+    Application::factory()->for($team)->for($taken)->create(['name' => 'beacon', 'ssr_port' => 13714]);
+
+    expect(app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application)[0]['note'])->toBeNull();
+})->with([
+    'off' => [['toggles' => ['inertia_ssr' => false], 'ssr_port' => 13714]],
+    'on a port of its own' => [['toggles' => ['inertia_ssr' => true], 'ssr_port' => 13702]],
+]);
+
 test('an app with a deploy running or a move under way is refused, and an idle one is not', function () {
     [$team, , $application] = moveTargetsTeam();
     $targets = app(MoveTargets::class);

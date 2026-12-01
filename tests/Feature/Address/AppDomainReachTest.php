@@ -118,6 +118,44 @@ test('a domain the tunnel left alone says why and what to do next, instead of as
         ->and($report->records)->toBe([]);
 });
 
+test("a domain the tunnel hasn't routed yet reads as on its way, with nothing to fix", function () {
+    $application = appReachApp(['domain' => 'shop.example.net', 'additional_domains' => []]);
+    ServerTunnel::query()->create(['server_id' => $application->server_id, 'state' => ServerTunnel::OPEN, 'hosts' => [], 'skipped' => []]);
+    appReachDns([]);
+    appReachSsh(appReachServerOutput(ipv4Open: false));
+
+    $report = app(AppDomainReach::class)->check($application)['shop.example.net'];
+
+    expect($report->ready)->toBeNull()
+        ->and($report->problems)->toBe([])
+        ->and($report->notes)->toBe(["Coresmith is adding shop.example.net to this server's Cloudflare tunnel. It usually takes a few seconds."])
+        ->and($report->records)->toBe([]);
+});
+
+test("a domain the tunnel couldn't take says what went wrong", function () {
+    $application = appReachApp(['domain' => 'shop.example.net', 'additional_domains' => []]);
+    ServerTunnel::query()->create(['server_id' => $application->server_id, 'state' => ServerTunnel::OPEN, 'hosts' => [], 'skipped' => [], 'error' => "Cloudflare didn't accept the change. Try again."]);
+    appReachDns([]);
+    appReachSsh(appReachServerOutput(ipv4Open: false));
+
+    $report = app(AppDomainReach::class)->check($application)['shop.example.net'];
+
+    expect($report->ready)->toBeFalse()
+        ->and($report->problems)->toBe(["Coresmith couldn't add shop.example.net to this server's Cloudflare tunnel. Cloudflare didn't accept the change. Try again."]);
+});
+
+test('a name the tunnel cannot carry is never told to turn the tunnel on while it is on', function () {
+    $application = appReachApp(['domain' => 'notes.internal', 'additional_domains' => []]);
+    ServerTunnel::query()->create(['server_id' => $application->server_id, 'state' => ServerTunnel::OPEN, 'hosts' => [], 'skipped' => []]);
+    appReachDns([]);
+    appReachSsh(appReachServerOutput(ipv4Open: false));
+
+    $report = app(AppDomainReach::class)->check($application)['notes.internal'];
+
+    expect(implode(' ', $report->problems))->not->toContain('Turn on IPv4 through Cloudflare')
+        ->and($report->problems)->not->toBe([]);
+});
+
 test('a domain on a home server nobody reaches over IPv4 is told to turn on IPv4 through Cloudflare, with port forwarding for an address of its own', function () {
     $application = appReachApp();
     appReachDns([]);

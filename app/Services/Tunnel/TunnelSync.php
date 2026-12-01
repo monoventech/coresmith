@@ -10,7 +10,7 @@ namespace App\Services\Tunnel;
 
 use App\Exceptions\SSHCommandFailedException;
 use App\Exceptions\UnsupportedOperatingSystemException;
-use App\Jobs\CheckDomainReach;
+use App\Jobs\SecureAppDomains;
 use App\Models\Server;
 use App\Models\ServerTunnel;
 use App\Services\Address\CloudflareConnection;
@@ -34,6 +34,9 @@ final class TunnelSync
     public const NO_TOKEN = 'Connect Cloudflare first, then turn this on again.';
 
     public const NO_ACCOUNT = "Coresmith's Cloudflare token can't see an account to put the tunnel in. In Cloudflare, edit the token, add Account, Cloudflare Tunnel, Edit, then try again.";
+
+    /** @var array<string, array{id: string, name: string, account: string}> */
+    private array $knownZones = [];
 
     public function __construct(
         private readonly CloudflareDns $dns,
@@ -124,25 +127,51 @@ final class TunnelSync
         $tunnel->delete();
     }
 
+    public function routeChanges(ServerTunnel $tunnel): bool
+    {
+        $server = $tunnel->server;
+        $token = CloudflareConnection::token();
+        $account = $tunnel->account_id;
+        $id = $tunnel->tunnel_id;
+
+        if ($server === null || $token === null || $tunnel->state !== ServerTunnel::OPEN || $account === null || $id === null) {
+            return false;
+        }
+
+        $wanted = $this->hosts->for($server);
+        $kept = array_values(array_intersect((array) $tunnel->hosts, array_keys($wanted)));
+        $gone = array_values(array_diff((array) $tunnel->hosts, array_keys($wanted)));
+        $fresh = array_diff_key(array_filter($wanted), array_flip($kept));
+
+        if ($fresh === [] && $gone === []) {
+            return true;
+        }
+
+        $skipped = [];
+        $zones = $this->inAccount($this->zones($token, $fresh, $skipped), $account, $skipped);
+        $target = (string) $tunnel->target();
+
+        $this->tunnels->configure($token, $account, $id, [...$kept, ...array_keys($zones)]);
+        $routed = $this->routeAll($token, $zones, $wanted, $target, self::ownAddresses($server), $skipped);
+        $this->routeAway($token, $gone, $target);
+
+        $tunnel->forceFill([
+            'hosts' => [...$kept, ...$routed],
+            'skipped' => $skipped,
+            'diverted' => array_values(array_filter((array) $tunnel->diverted, fn(mixed $row): bool => is_array($row) && in_array($row['host'] ?? null, $kept, true))),
+            'checked_at' => now(),
+        ])->save();
+
+        $this->announce($server, $routed);
+
+        return true;
+    }
+
     private function route(ServerTunnel $tunnel, SSHConnection $connection, Server $server, #[SensitiveParameter] string $token): void
     {
         $wanted = $this->hosts->for($server);
-        $zones = [];
         $skipped = [];
-
-        foreach ($wanted as $host => $create) {
-            $zone = $this->dns->zone($token, $host);
-
-            if ($zone === null) {
-                if ($create) {
-                    $skipped[] = ['host' => $host, 'reason' => "Coresmith's Cloudflare token can't see the zone {$host} is in. Add that zone to the token in Cloudflare, then check again."];
-                }
-
-                continue;
-            }
-
-            $zones[$host] = $zone;
-        }
+        $zones = $this->zones($token, $wanted, $skipped);
 
         $account = $tunnel->account_id ?? $this->account($token, array_keys($zones));
 
@@ -163,12 +192,7 @@ final class TunnelSync
         $id = $tunnel->tunnel_id ?? $this->tunnels->ensure($token, $account, self::name($server));
         $tunnel->forceFill(['account_id' => $account, 'tunnel_id' => $id])->save();
 
-        foreach ($zones as $host => $zone) {
-            if ($zone['account'] !== '' && $zone['account'] !== $account) {
-                $skipped[] = ['host' => $host, 'reason' => "{$host} is in a different Cloudflare account from the tunnel, so Coresmith left it alone."];
-                unset($zones[$host]);
-            }
-        }
+        $zones = $this->inAccount($zones, $account, $skipped);
 
         $this->tunnels->configure($token, $account, $id, array_keys($zones));
         $this->cloudflared->start($connection, $this->tunnels->runToken($token, $account, $id));
@@ -180,7 +204,83 @@ final class TunnelSync
         }
 
         $target = (string) $tunnel->target();
-        $own = self::ownAddresses($server);
+        $routed = $this->routeAll($token, $zones, $wanted, $target, self::ownAddresses($server), $skipped);
+        $this->routeAway($token, array_values(array_diff((array) $tunnel->hosts, array_keys($wanted))), $target);
+
+        $this->caddy->trustLoopback($connection, true);
+
+        $opened = $tunnel->state !== ServerTunnel::OPEN;
+        $fresh = array_values(array_diff($routed, (array) $tunnel->hosts));
+
+        $tunnel->forceFill([
+            'state' => self::unlessClosing($tunnel, ServerTunnel::OPEN),
+            'hosts' => $routed,
+            'skipped' => $skipped,
+            'diverted' => $routed === [] ? [] : $this->redirects->find($connection, $routed),
+            'error' => null,
+            'opened_at' => $tunnel->opened_at ?? now(),
+            'checked_at' => now(),
+        ])->save();
+
+        if ($opened) {
+            activity()->performedOn($server)->withProperties(['hosts' => $routed])->log('tunnel_opened');
+        }
+
+        $this->announce($server, $fresh);
+    }
+
+    /**
+     * @param  array<string, bool>  $wanted
+     * @param  list<array{host: string, reason: string}>  $skipped
+     * @return array<string, array{id: string, name: string, account: string}>
+     */
+    private function zones(#[SensitiveParameter] string $token, array $wanted, array &$skipped): array
+    {
+        $zones = [];
+
+        foreach ($wanted as $host => $create) {
+            $zone = $this->zoneOf($token, $host);
+
+            if ($zone === null) {
+                if ($create) {
+                    $skipped[] = ['host' => $host, 'reason' => "Coresmith's Cloudflare token can't see the zone {$host} is in. Add that zone to the token in Cloudflare, then check again."];
+                }
+
+                continue;
+            }
+
+            $zones[$host] = $zone;
+        }
+
+        return $zones;
+    }
+
+    /**
+     * @param  array<string, array{id: string, name: string, account: string}>  $zones
+     * @param  list<array{host: string, reason: string}>  $skipped
+     * @return array<string, array{id: string, name: string, account: string}>
+     */
+    private function inAccount(array $zones, string $account, array &$skipped): array
+    {
+        foreach ($zones as $host => $zone) {
+            if ($zone['account'] !== '' && $zone['account'] !== $account) {
+                $skipped[] = ['host' => $host, 'reason' => "{$host} is in a different Cloudflare account from the tunnel, so Coresmith left it alone."];
+                unset($zones[$host]);
+            }
+        }
+
+        return $zones;
+    }
+
+    /**
+     * @param  array<string, array{id: string, name: string, account: string}>  $zones
+     * @param  array<string, bool>  $wanted
+     * @param  list<string>  $own
+     * @param  list<array{host: string, reason: string}>  $skipped
+     * @return list<string>
+     */
+    private function routeAll(#[SensitiveParameter] string $token, array $zones, array $wanted, string $target, array $own, array &$skipped): array
+    {
         $routed = [];
 
         foreach ($zones as $host => $zone) {
@@ -203,38 +303,54 @@ final class TunnelSync
             }
         }
 
-        foreach (array_diff((array) $tunnel->hosts, array_keys($wanted)) as $gone) {
-            rescue(function () use ($token, $gone, $target): void {
-                $zone = $this->dns->zone($token, $gone);
+        return $routed;
+    }
+
+    /**
+     * @param  list<string>  $gone
+     */
+    private function routeAway(#[SensitiveParameter] string $token, array $gone, string $target): void
+    {
+        foreach ($gone as $host) {
+            rescue(function () use ($token, $host, $target): void {
+                $zone = $this->zoneOf($token, $host);
 
                 if ($zone !== null) {
-                    $this->dns->routeAway($token, $zone['id'], $gone, $target, []);
+                    $this->dns->routeAway($token, $zone['id'], $host, $target, []);
                 }
             }, report: false);
         }
+    }
 
-        $this->caddy->trustLoopback($connection, true);
+    /**
+     * @param  list<string>  $hosts
+     */
+    private function announce(Server $server, array $hosts): void
+    {
+        foreach ($this->hosts->owners($server, $hosts) as $application) {
+            SecureAppDomains::dispatch($application);
+        }
+    }
 
-        $opened = $tunnel->state !== ServerTunnel::OPEN;
-        $fresh = array_values(array_diff($routed, (array) $tunnel->hosts));
+    /**
+     * @return array{id: string, name: string, account: string}|null
+     */
+    private function zoneOf(#[SensitiveParameter] string $token, string $host): ?array
+    {
+        $parent = substr($host, (int) strpos($host, '.') + 1);
+        $known = $this->knownZones[$host] ?? $this->knownZones[$parent] ?? null;
 
-        $tunnel->forceFill([
-            'state' => self::unlessClosing($tunnel, ServerTunnel::OPEN),
-            'hosts' => $routed,
-            'skipped' => $skipped,
-            'diverted' => $routed === [] ? [] : $this->redirects->find($connection, $routed),
-            'error' => null,
-            'opened_at' => $tunnel->opened_at ?? now(),
-            'checked_at' => now(),
-        ])->save();
-
-        if ($opened) {
-            activity()->performedOn($server)->withProperties(['hosts' => $routed])->log('tunnel_opened');
+        if ($known !== null) {
+            return $known;
         }
 
-        foreach ($this->hosts->owners($server, $fresh) as $application) {
-            CheckDomainReach::dispatch($application);
+        $zone = $this->dns->zone($token, $host);
+
+        if ($zone !== null && $zone['name'] !== '') {
+            $this->knownZones[strtolower($zone['name'])] = $zone;
         }
+
+        return $zone;
     }
 
     /**
@@ -243,7 +359,7 @@ final class TunnelSync
     private function account(#[SensitiveParameter] string $token, array $hosts): ?string
     {
         foreach ($hosts as $host) {
-            $account = $this->dns->zone($token, $host)['account'] ?? '';
+            $account = $this->zoneOf($token, $host)['account'] ?? '';
 
             if ($account !== '') {
                 return $account;

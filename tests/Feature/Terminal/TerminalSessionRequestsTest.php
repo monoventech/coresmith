@@ -13,7 +13,11 @@ use App\Models\TerminalSession;
 use App\Models\User;
 use App\Services\Terminal\TerminalInbox;
 use App\Services\Terminal\TerminalScreen;
+use Carbon\CarbonInterval as Duration;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Sleep;
 
 function terminalRequestsSession(TerminalStatus $status = TerminalStatus::Open): TerminalSession
 {
@@ -174,4 +178,18 @@ test('someone who lost the right to a root shell is cut off at their next keystr
         ->assertJson(['status' => 'closed', 'ended' => ['reason' => 'root_off']]);
 
     expect(app(TerminalInbox::class)->drain($session))->toBe([['type' => 'close', 'reason' => 'root_off']]);
+});
+
+test('a keystroke that finds the inbox busy tries again within milliseconds, not a quarter of a second later', function () {
+    $session = terminalRequestsSession();
+    $waits = [];
+    Sleep::fake(syncWithCarbon: true);
+    Sleep::whenFakingSleep(function (Duration $duration) use (&$waits): void {
+        $waits[] = $duration->totalMilliseconds;
+    });
+    Cache::lock('terminal:' . $session->getKey() . ':in:lock', 5)->get();
+
+    expect(fn() => app(TerminalInbox::class)->push($session, ['type' => 'input', 'id' => 'tab-1', 'n' => 1, 'data' => base64_encode('a')]))->toThrow(LockTimeoutException::class)
+        ->and($waits)->not->toBeEmpty()
+        ->and(array_unique($waits))->toBe([(float) TerminalInbox::RETRY_MS]);
 });

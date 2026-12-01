@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.8.48 (2026-12-01)
+
+### Fixed
+- fix: a new domain goes through the tunnel in seconds, an app's SSR server can follow its port when it moves, no offer for an address the app has, and a terminal session isn't blamed for Coresmith's changes (#229)
+- fix: a wildcard domain never becomes an app's address, and an APP_URL on the app's own domain is left alone (#228)
+
+## Fixed
+
+- A domain added to an app on a server that takes visitors through Cloudflare goes through the tunnel within seconds, and Coresmith asks for its certificate as soon as it does. Coresmith used to redo every domain on the server, which took about 40 seconds on a server with 16 of them. While it works, the app's **Domains** card says Coresmith is adding the domain, instead of advice to turn on a tunnel that is already on.
+- An app's Inertia SSR server can follow its port: every app with server-side rendering now gets `INERTIA_SSR_PORT` in its environment, at build time too, so an SSR server built with `ssr.port` in `inertia()` listens where Coresmith expects. Before you move an app, the server list warns when the server you pick already serves SSR on Inertia's default port.
+- The **Domains** card no longer offers an address under the default domain that the app already answers at.
+- The summary at the end of a terminal session no longer lists changes Coresmith made itself while it was open, such as removing an app's process when the app moved to another server.
+- Typing in the browser terminal reaches the server sooner.
+- When an app's primary domain is a wildcard such as `*.example.com`, Coresmith now uses its first domain without a wildcard for `APP_URL`, the **Visit** link, Reverb's host and the check after a deploy. A stored wildcard `APP_URL` is replaced at the next deploy, and an `APP_URL` on the app's own `.test` or `.localhost` domain is no longer rewritten on every deploy.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- An app with server-side rendering whose SSR server doesn't start on its port can now read it from `INERTIA_SSR_PORT` at build time. Deploy it again after changing its SSR entry or `vite.config`.
+
+
 ## v0.8.47 (2026-12-01)
 
 ### Fixed

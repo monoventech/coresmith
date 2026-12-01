@@ -15,6 +15,7 @@ use App\Models\Application;
 use App\Models\Server;
 use App\Models\TerminalSession;
 use App\Models\User;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Terminal\ServerFingerprint;
 use App\Services\Terminal\TerminalChanges;
@@ -340,7 +341,7 @@ function runTerminalPrint(array $values): string
 test('the check after a session names what changed and writes it to Activity', function () {
     $session = runTerminalSession();
     Application::factory()->for($session->server)->create(['name' => 'shop', 'slug' => 'shop', 'processes' => [['name' => 'worker', 'command' => 'php artisan queue:work']]]);
-    $same = ['key' => '1', 'sudo' => 'a1', 'units' => 'b1', 'settings' => 'c1', 'web' => 'd1', 'running' => 'active'];
+    $same = ['key' => '1', 'sudo' => 'a1', 'units:/etc/systemd/system/coresmith-app-shop-worker.service' => 'b1', 'settings:/etc/coresmith/env/shop.env' => 'c1', 'web' => 'd1', 'running' => 'active'];
     $transport = (new FakeSSHTransport)
         ->respondToSequence(ServerFingerprint::MARK, [
             [runTerminalPrint([...$same, 'firewall' => 'e1', 'processes' => 'coresmith-app-shop-worker'])],
@@ -357,14 +358,14 @@ test('the check after a session names what changed and writes it to Activity', f
 
 test('changed process settings and stopped processes read as two different changes', function () {
     $server = runTerminalSession()->server;
-    $changes = app(TerminalChanges::class)->between($server, ['units' => 'b1', 'processes' => 'coresmith-app-shop-worker'], ['units' => 'b2', 'processes' => '']);
+    $changes = app(TerminalChanges::class)->between($server, ['units:/etc/systemd/system/coresmith-app-shop-worker.service' => 'b1', 'processes' => 'coresmith-app-shop-worker'], ['units:/etc/systemd/system/coresmith-app-shop-worker.service' => 'b2', 'processes' => '']);
 
     expect(array_column($changes, 'title'))->toBe(["The apps' process settings", "The apps' processes"]);
 });
 
 test('changed scheduled jobs and app folders are named, with what to do next', function () {
     $server = runTerminalSession()->server;
-    $changes = app(TerminalChanges::class)->between($server, ['jobs' => 'f1', 'folders' => 'g1'], ['jobs' => 'f2', 'folders' => 'g2']);
+    $changes = app(TerminalChanges::class)->between($server, ['jobs:/etc/cron.d/coresmith-app-shop' => 'f1', 'folders:/var/coresmith/apps/shop' => 'g1'], ['jobs:/etc/cron.d/coresmith-app-shop' => 'f2', 'folders:/var/coresmith/apps/shop' => 'g2']);
 
     expect($changes)->toBe([
         ['key' => 'jobs', 'title' => "The apps' scheduled jobs", 'detail' => "Scheduled jobs Coresmith keeps for the apps changed. Each app's next deploy writes them again."],
@@ -374,7 +375,7 @@ test('changed scheduled jobs and app folders are named, with what to do next', f
 
 test('a session that changed nothing says so', function () {
     $session = runTerminalSession();
-    $print = runTerminalPrint(['key' => '1', 'sudo' => 'a1', 'units' => 'b1', 'settings' => 'c1', 'web' => 'd1', 'firewall' => 'e1', 'running' => 'active', 'processes' => '']);
+    $print = runTerminalPrint(['key' => '1', 'sudo' => 'a1', 'units:/etc/systemd/system/coresmith-app-shop-web.service' => 'b1', 'settings:/etc/coresmith/env/shop.env' => 'c1', 'web' => 'd1', 'firewall' => 'e1', 'running' => 'active', 'processes' => '']);
     $transport = (new FakeSSHTransport)->respondTo(ServerFingerprint::MARK, $print)->shellEndsAfterOutput();
 
     runTerminalHandle(new RunTerminal($session), $transport);
@@ -424,5 +425,86 @@ test('the fingerprint reads each thing Coresmith looks after in one command, as 
         ->toContain('/etc/coresmith')
         ->toContain('/config/')
         ->toContain('systemctl is-active caddy')
-        ->and(ServerFingerprint::parse("motd line\n" . ServerFingerprint::MARK . " key=1\n" . ServerFingerprint::MARK . " web=abc\n"))->toBe(['key' => '1', 'web' => 'abc']);
+        ->and(ServerFingerprint::parse("motd line\n" . ServerFingerprint::MARK . " key=1\n" . ServerFingerprint::MARK . " web=abc\n" . ServerFingerprint::MARK . " units:/etc/systemd/system/coresmith-app-shop-web.service=0a1b\n"))->toBe(['key' => '1', 'web' => 'abc', 'units:/etc/systemd/system/coresmith-app-shop-web.service' => '0a1b']);
+});
+
+test("what Coresmith changed on the server during a session isn't put down to the session", function () {
+    $server = runTerminalSession()->server;
+    $before = ['units:/etc/systemd/system/coresmith-app-shop-queue.service' => 'b1', 'settings:/etc/coresmith/cron/shop/0.sh' => 'c1', 'settings:/etc/coresmith/env/shop.env' => 'c2', 'folders:/var/coresmith/apps/shop' => 'g1', 'web' => 'd1', 'firewall' => 'e1', 'processes' => 'coresmith-app-shop-queue'];
+    $after = ['settings:/etc/coresmith/env/shop.env' => 'c3', 'folders:/var/coresmith/apps/shop' => 'g2', 'web' => 'd2', 'firewall' => 'e2', 'processes' => ''];
+    $own = [
+        "systemctl disable --now 'coresmith-app-shop-queue' || true",
+        "rm -f '/etc/systemd/system/coresmith-app-shop-queue.service'",
+        "rm -f '/etc/cron.d/coresmith-app-shop' && rm -rf '/etc/coresmith/cron/shop'",
+        "sftp put '/etc/coresmith/env/shop.env'",
+        "mkdir -p '/var/coresmith/apps/shop/releases/20261201111111'",
+        "curl -fsS --max-time 30 -X PATCH 'http://localhost:2019/config/apps/http/servers/coresmith/routes' -H 'Origin: http://localhost:2019'",
+        'ufw allow 6380/tcp',
+    ];
+
+    expect(app(TerminalChanges::class)->between($server, $before, $after, $own))->toBe([]);
+});
+
+test('a change Coresmith only read, or made next door, still counts as the session\'s', function () {
+    $server = runTerminalSession()->server;
+    $before = ['units:/etc/systemd/system/coresmith-app-shop-web.service' => 'b1', 'settings:/etc/coresmith/cron/shop2/0.sh' => 'c1', 'web' => 'd1', 'firewall' => 'e1', 'processes' => 'coresmith-app-shop-web'];
+    $after = ['units:/etc/systemd/system/coresmith-app-shop-web.service' => 'b2', 'settings:/etc/coresmith/cron/shop2/0.sh' => 'c2', 'web' => 'd2', 'firewall' => 'e2', 'processes' => ''];
+    $own = [
+        "rm -f '/etc/systemd/system/coresmith-app-shop-queue.service'",
+        "rm -rf '/etc/coresmith/cron/shop'",
+        "curl -fsS --max-time 30 -X GET 'http://localhost:2019/config/' -H 'Origin: http://localhost:2019'",
+        'ufw status verbose',
+        "systemctl is-active 'coresmith-app-shop-webhook'",
+    ];
+
+    expect(array_column(app(TerminalChanges::class)->between($server, $before, $after, $own), 'key'))->toBe(['units', 'settings', 'web', 'firewall', 'processes']);
+});
+
+test('the check only counts commands Coresmith ran on that server after the session began, and never its own fingerprint', function () {
+    $session = runTerminalSession();
+    $server = $session->server;
+    $other = Server::factory()->create();
+    $log = fn(Server $on, string $command) => activity()->performedOn($on)->withProperties(['command' => $command])->log(SSHConnection::COMMAND_ACTIVITY);
+
+    $log($server, "rm -f '/etc/systemd/system/coresmith-app-early.service'");
+    $since = (int) Activity::query()->max('id');
+    $log($server, "rm -f '/etc/systemd/system/coresmith-app-late.service'");
+    $log($server, ServerFingerprint::MARK . ' units probe');
+    $log($other, "rm -f '/etc/systemd/system/coresmith-app-elsewhere.service'");
+
+    expect(TerminalChanges::ownCommands($server, $since))->toBe(["rm -f '/etc/systemd/system/coresmith-app-late.service'"]);
+});
+
+test('a file Coresmith uploads over SFTP is logged like a command, so a session check can tell it apart', function () {
+    $server = runTerminalSession()->server;
+    $server->forceFill(['ssh_user' => 'root'])->save();
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    app(SSHConnectionManager::class)->for($server->fresh())->uploadContent("[Unit]\n", '/etc/systemd/system/coresmith-app-shop-web.service');
+
+    expect(Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->latest('id')->first()?->properties['command'])->toBe("sftp put '/etc/systemd/system/coresmith-app-shop-web.service'");
+});
+
+test('a session during which Coresmith removed a process itself ends without blaming the session', function () {
+    $session = runTerminalSession();
+    $same = ['key' => '1', 'sudo' => 'a1', 'web' => 'd1', 'firewall' => 'e1', 'running' => 'active'];
+    $reads = 0;
+    $transport = (new FakeSSHTransport)
+        ->respondToSequence(ServerFingerprint::MARK, [
+            [runTerminalPrint([...$same, 'units:/etc/systemd/system/coresmith-app-shop-queue.service' => 'b1', 'processes' => 'coresmith-app-shop-queue'])],
+            [runTerminalPrint([...$same, 'processes' => ''])],
+        ]);
+    $transport->onShellRead(function () use ($session, &$reads) {
+        if (++$reads === 1) {
+            activity()->performedOn($session->server)->withProperties(['command' => "systemctl disable --now 'coresmith-app-shop-queue' || true"])->log(SSHConnection::COMMAND_ACTIVITY);
+            activity()->performedOn($session->server)->withProperties(['command' => "rm -f '/etc/systemd/system/coresmith-app-shop-queue.service'"])->log(SSHConnection::COMMAND_ACTIVITY);
+            runTerminalPush($session, ['type' => 'close']);
+        }
+    });
+
+    runTerminalHandle(new RunTerminal($session), $transport);
+
+    expect($session->fresh()->changes)->toBe([])
+        ->and(Activity::query()->where('description', 'terminal_changed')->exists())->toBeFalse();
 });

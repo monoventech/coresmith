@@ -11,6 +11,7 @@ namespace App\Services\Address;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
+use App\Models\ServerTunnel;
 use App\Services\Network\AddressResolver;
 use App\Services\Network\RemoteReachProbe;
 use App\Services\Network\ServerAddresses;
@@ -42,8 +43,8 @@ final class AppDomainReach
         $connection = $this->connections->for($server);
         $reading = $this->addresses->read($connection);
         $this->addresses->keep($server, $reading);
-        $reachability = new Reachability($this->resolver, $reading, $reading, new RemoteReachProbe($connection, $reading->direct), thisMachine: false);
         $tunnel = $server->tunnel()->first();
+        $reachability = new Reachability($this->resolver, $reading, $reading, new RemoteReachProbe($connection, $reading->direct), thisMachine: false, tunnelOpen: $tunnel?->state === ServerTunnel::OPEN);
         $frontDoor = $server->frontDoor()->with('door')->first();
 
         $reports = [];
@@ -62,6 +63,14 @@ final class AppDomainReach
             if ($skipped !== null) {
                 $report = new ReachReport(false, [$skipped, "Until {$domain} goes through this server's Cloudflare tunnel, visitors on IPv4 can't reach it. After you fix that, choose Check again under IPv4 through Cloudflare on the server's Network tab."], [], []);
                 $reports[$domain] = $twin === null ? $report : self::optional($report, $domain, $twin);
+
+                continue;
+            }
+
+            if ($tunnel?->state === ServerTunnel::OPEN && $twin === null && TunnelHosts::routable($host)) {
+                $reports[$domain] = $tunnel->error === null
+                    ? new ReachReport(null, [], ["Coresmith is adding {$domain} to this server's Cloudflare tunnel. It usually takes a few seconds."], [])
+                    : new ReachReport(false, ["Coresmith couldn't add {$domain} to this server's Cloudflare tunnel. {$tunnel->error}"], [], []);
 
                 continue;
             }

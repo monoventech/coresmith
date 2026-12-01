@@ -95,7 +95,7 @@ final class ProjectPresenter
                 'state' => $last->get($application->getKey())?->status === DeploymentStatus::Running ? ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'] : ApplicationPresenter::state($application),
                 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]),
                 'server' => $this->where($viewer, $application->server),
-                'domain' => $application->domain === null || $application->domain === '' ? null : ['label' => $application->domain, 'href' => 'https://' . $application->domain],
+                'domain' => self::domainLink($application),
                 'last_deploy' => $this->lastDeploy($last->get($application->getKey())),
                 'deploy_href' => Gate::forUser($viewer)->allows('deploy', $application) ? route('servers.applications.deploy', [app(RouteKeys::class)->server($application->server_id), $application]) : null,
                 'tags_href' => Gate::forUser($viewer)->allows('update', $application) ? route('servers.applications.tags.update', [app(RouteKeys::class)->server($application->server_id), $application]) : null,
@@ -344,6 +344,16 @@ final class ProjectPresenter
             'name' => (string) $server?->name,
             'href' => $server !== null && $this->access->canSeeServer($viewer, $server) ? route('servers.show', $server) : null,
         ];
+    }
+
+    /**
+     * @return array{label: string, href: string}|null
+     */
+    private static function domainLink(Application $application): ?array
+    {
+        $domain = $application->openableDomain();
+
+        return $domain === null ? null : ['label' => $domain, 'href' => 'https://' . $domain];
     }
 
     /**

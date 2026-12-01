@@ -27,13 +27,14 @@ use App\Services\Terminal\TerminalSessions;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Spatie\Activitylog\Models\Activity;
 use Throwable;
 
 final class RunTerminal implements ShouldQueue
 {
     use Queueable;
 
-    public const READ_SECONDS = 0.03;
+    public const READ_SECONDS = 0.01;
 
     public const PIECE_BYTES = 6000;
 
@@ -85,11 +86,13 @@ final class RunTerminal implements ShouldQueue
         $server = $session->server;
         $previous = $this->listenForStop();
         $before = null;
+        $since = 0;
 
         try {
             $connection = $connections->for($server);
 
             try {
+                $since = (int) Activity::query()->max('id');
                 $fingerprint = $fingerprints->take($connection, $server);
                 $connection->openShell((int) $session->cols, (int) $session->rows, $this->command($session, $units));
 
@@ -119,7 +122,7 @@ final class RunTerminal implements ShouldQueue
         }
 
         if ($before !== null) {
-            $this->check($session, $connections, $fingerprints, $changes, $before);
+            $this->check($session, $connections, $fingerprints, $changes, $before, $since);
         }
     }
 
@@ -260,7 +263,7 @@ final class RunTerminal implements ShouldQueue
     /**
      * @param  array<string, string>  $before
      */
-    private function check(TerminalSession $session, SSHConnectionManager $connections, ServerFingerprint $fingerprints, TerminalChanges $changes, array $before): void
+    private function check(TerminalSession $session, SSHConnectionManager $connections, ServerFingerprint $fingerprints, TerminalChanges $changes, array $before, int $since): void
     {
         $server = $session->server->fresh() ?? $session->server;
         $connection = $connections->fresh($server);
@@ -268,7 +271,7 @@ final class RunTerminal implements ShouldQueue
         try {
             $connection->connect();
             $after = $fingerprints->take($connection, $server);
-            $items = $before === [] || $after === [] ? [TerminalChanges::unchecked()] : $changes->between($server, $before, $after);
+            $items = $before === [] || $after === [] ? [TerminalChanges::unchecked()] : $changes->between($server, $before, $after, TerminalChanges::ownCommands($server, $since));
         } catch (SSHAuthenticationException) {
             $items = [(int) ($before['key'] ?? 0) > 0 ? TerminalChanges::lostKey($server) : TerminalChanges::unchecked()];
 
