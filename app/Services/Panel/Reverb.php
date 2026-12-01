@@ -25,6 +25,8 @@ final class Reverb
 
     public const NO_DOMAIN = 'Add a domain first. Browsers reach Reverb through it';
 
+    public const WILDCARD_DOMAIN = 'Add a domain without a wildcard. Browsers reach Reverb through it';
+
     public const NOT_INSTALLED = 'composer.json no longer requires laravel/reverb, so it does not start';
 
     public function __construct(private readonly EnvironmentFile $environment) {}
@@ -55,6 +57,7 @@ final class Reverb
             $credentials === null => self::NO_SETTINGS,
             preg_match(self::ID_PATTERN, $credentials['id']) !== 1 || preg_match(self::ID_PATTERN, $credentials['key']) !== 1 => self::BAD_CHARACTERS,
             blank($application->domain) => self::NO_DOMAIN,
+            $application->openableDomain() === null => self::WILDCARD_DOMAIN,
             default => null,
         };
     }

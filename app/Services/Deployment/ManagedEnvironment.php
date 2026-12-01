@@ -28,7 +28,7 @@ final class ManagedEnvironment
         $stack ??= (array) $application->stack;
         $set = $this->environment->parse((string) $application->env_variables);
 
-        if (self::local($set['APP_URL'] ?? null)) {
+        if (self::unusable($set['APP_URL'] ?? null, $application)) {
             unset($set['APP_URL']);
         }
 
@@ -38,13 +38,13 @@ final class ManagedEnvironment
     /**
      * @return array{from: string, to: string}|null
      */
-    public function replaceLocalUrl(Application $application): ?array
+    public function replaceUnusableUrl(Application $application): ?array
     {
         $to = self::urlValues($application)['APP_URL'] ?? null;
         $raw = (string) $application->env_variables;
         $from = $this->environment->parse($raw)['APP_URL'] ?? null;
 
-        if ($to === null || $from === null || !self::local($from)) {
+        if ($to === null || $from === null || !self::unusable($from, $application)) {
             return null;
         }
 
@@ -59,7 +59,7 @@ final class ManagedEnvironment
         return ['from' => $from, 'to' => $to];
     }
 
-    private static function local(?string $url): bool
+    private static function unusable(?string $url, Application $application): bool
     {
         if ($url === null) {
             return false;
@@ -79,6 +79,14 @@ final class ManagedEnvironment
 
         $host = strtolower(trim($host, '[]'));
 
+        if (str_starts_with($host, '*.')) {
+            return true;
+        }
+
+        if (in_array($host, array_map(strtolower(...), $application->allDomains()), true)) {
+            return false;
+        }
+
         return $host === 'localhost' || str_ends_with($host, '.localhost') || str_ends_with($host, '.test')
             || (filter_var($host, FILTER_VALIDATE_IP) !== false && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false);
     }
@@ -88,9 +96,9 @@ final class ManagedEnvironment
      */
     private static function urlValues(Application $application): array
     {
-        $domain = trim((string) $application->domain);
+        $domain = $application->openableDomain();
 
-        return $application->framework === 'laravel' && $domain !== '' ? ['APP_URL' => 'https://' . $domain] : [];
+        return $application->framework === 'laravel' && $domain !== null ? ['APP_URL' => 'https://' . $domain] : [];
     }
 
     /**
@@ -127,7 +135,7 @@ final class ManagedEnvironment
             return [];
         }
 
-        $domain = (string) $application->domain;
+        $domain = (string) $application->openableDomain();
 
         return [
             'REVERB_SERVER_HOST' => '127.0.0.1',

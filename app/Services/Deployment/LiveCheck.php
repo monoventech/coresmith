@@ -22,7 +22,7 @@ final class LiveCheck
 
     public function ask(SSHConnection $connection, Application $application): ?LiveAnswer
     {
-        $domain = trim((string) $application->domain);
+        $domain = (string) $application->openableDomain();
         $served = $application->type->language()->route($application)->proxies() && $application->base_port !== null;
 
         if ($domain === '' && !$served) {

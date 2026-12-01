@@ -129,6 +129,17 @@ class Application extends Model
         return array_values(array_unique($domains));
     }
 
+    public function openableDomain(): ?string
+    {
+        foreach ($this->allDomains() as $domain) {
+            if (!str_starts_with($domain, '*.')) {
+                return $domain;
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @return array<string, string>
      */

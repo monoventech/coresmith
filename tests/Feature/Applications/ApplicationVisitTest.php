@@ -42,3 +42,19 @@ test("an app's page links to its address once a release is live there", function
             ->assertInertia(fn(AssertableInertia $page) => $page->where('application.visit_href', null));
     }
 });
+
+test('an app whose first domain is a wildcard links to its first domain without one, and to nothing when every domain is a wildcard', function () {
+    Queue::fake([CheckCertificates::class]);
+    $server = Server::factory()->create(['name' => 'web-1', 'status' => ServerStatus::Active]);
+    $deployer = visitAppViewer($server, TeamRole::Member);
+    $tenants = visitAppNamed($server, 'tenants', ['domain' => '*.tenants.example.invalid', 'additional_domains' => ['tenants.example.invalid'], 'current_release' => '20261124-110000']);
+    $wildcard = visitAppNamed($server, 'wildcard', ['domain' => '*.wildcard.example.invalid', 'current_release' => '20261124-110000']);
+
+    $this->actingAs($deployer)
+        ->get(route('servers.applications.show', [$server, $tenants]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('application.visit_href', 'https://tenants.example.invalid'));
+
+    $this->actingAs($deployer)
+        ->get(route('servers.applications.show', [$server, $wildcard]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('application.visit_href', null));
+});

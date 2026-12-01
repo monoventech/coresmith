@@ -106,6 +106,7 @@ test('it explains what is missing before it can turn on', function (array $attri
     'no secret' => [[], "REVERB_APP_ID=chat-app\nREVERB_APP_KEY=chat-key\n", 'Set REVERB_APP_ID, REVERB_APP_KEY and REVERB_APP_SECRET in the environment to turn it on'],
     'a key with a slash' => [[], "REVERB_APP_ID=chat-app\nREVERB_APP_KEY=chat/key\nREVERB_APP_SECRET=s3cret\n", 'REVERB_APP_ID and REVERB_APP_KEY can only use letters, numbers, dots, dashes and underscores'],
     'no domain' => [['domain' => null], null, 'Add a domain first. Browsers reach Reverb through it'],
+    'only a wildcard domain' => [['domain' => '*.chat.example.com'], null, 'Add a domain without a wildcard. Browsers reach Reverb through it'],
 ]);
 
 test('ready and off, it says what turning it on does', function () {
@@ -133,9 +134,9 @@ test('turning it on waits for the next deploy', function () {
     Queue::assertNothingPushed();
 });
 
-test('a deploy starts it and routes it', function () {
+test('a deploy starts it and routes it through the first domain without a wildcard', function (array $domains) {
     Queue::fake();
-    $application = reverbApp(['toggles' => ['reverb' => true]]);
+    $application = reverbApp(['toggles' => ['reverb' => true], ...$domains]);
     $deployment = Deployment::factory()->for($application)->create();
     $transport = (new FakeSSHTransport)
         ->respondTo('df /', "40\n")
@@ -154,11 +155,16 @@ test('a deploy starts it and routes it', function () {
     expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
         ->and($reverb['command'])->toBe('php artisan reverb:start --host=127.0.0.1 --port=8202')
         ->and($transport->uploads()['/etc/coresmith/env/chat.env'] ?? '')->toContain("REVERB_SERVER_PORT=\"8202\"\n")
+        ->and($transport->uploads()['/etc/coresmith/env/chat.env'] ?? '')->toContain("\nREVERB_HOST=\"chat.example.com\"\n")
+        ->and($transport->uploads()['/etc/coresmith/env/chat.env'] ?? '')->toContain("\nVITE_REVERB_HOST=\"chat.example.com\"\n")
         ->and($transport->uploads())->toHaveKey('/etc/systemd/system/coresmith-app-chat-reverb.service')
         ->and($deployment->fresh()->log)->toContain("\nreverb: routing wss://chat.example.com/app to port 8202\n")
         ->and(app(Reverb::class)->live($application->fresh()))->toBeTrue()
         ->and(reverbRow($application)['description'])->toBe('php artisan reverb:start · port 8202 · wss://chat.example.com/app');
-});
+})->with([
+    'its domain' => [[]],
+    'a wildcard before its plain domain' => [['domain' => '*.chat.example.com', 'additional_domains' => ['chat.example.com']]],
+]);
 
 test('a deploy leaves reverb out while it is not ready', function () {
     Queue::fake();
