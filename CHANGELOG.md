@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.47 (2026-12-01)
+
+### Fixed
+- fix: Coresmith clears PHP's compiled code once after each update, so pages and terminal keystrokes stop compiling the framework again on every request (#226)
+- fix: a Laravel app whose APP_URL only works on a developer's computer gets its primary domain at the next deploy, and the 0.8.46 browser run's spec fixes (#225)
+
 ## v0.8.46 (2026-11-30)
 
 ### Added
