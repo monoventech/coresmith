@@ -2,7 +2,8 @@
 
 declare(strict_types=1);
 
-use App\Jobs\CheckDomainReach;
+use App\Jobs\RouteTunnelHosts;
+use App\Jobs\SecureAppDomains;
 use App\Jobs\SyncServerTunnel;
 use App\Models\Application;
 use App\Models\Server;
@@ -280,8 +281,8 @@ test('a name only its zone\'s wildcard answers for goes through the tunnel, and 
     Http::assertNotSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_contains($request->url(), '/dns_records/w1'));
 });
 
-test('a name the tunnel routes for the first time gets its app\'s domains checked again, so a missing certificate is asked for', function () {
-    Queue::fake([CheckDomainReach::class]);
+test('a name the tunnel routes for the first time gets its app\'s certificates asked for at once', function () {
+    Queue::fake([SecureAppDomains::class]);
     CloudflareConnection::connect('cf-token');
     $server = tunnelSyncServer();
     $shop = Application::factory()->for($server->team)->for($server)->create(['domain' => 'pencil.example', 'additional_domains' => []]);
@@ -292,8 +293,8 @@ test('a name the tunnel routes for the first time gets its app\'s domains checke
 
     app()->call([new SyncServerTunnel($server), 'handle']);
 
-    Queue::assertPushed(CheckDomainReach::class, fn(CheckDomainReach $job): bool => $job->application->is($shop));
-    Queue::assertNotPushed(CheckDomainReach::class, fn(CheckDomainReach $job): bool => $job->application->is($notes));
+    Queue::assertPushed(SecureAppDomains::class, fn(SecureAppDomains $job): bool => $job->application->is($shop));
+    Queue::assertNotPushed(SecureAppDomains::class, fn(SecureAppDomains $job): bool => $job->application->is($notes));
 });
 
 test('a wildcard above a name that has records of its own on the way down does not count, since that branch answers for itself', function () {
@@ -314,4 +315,83 @@ test('a wildcard above a name that has records of its own on the way down does n
 
     expect($tunnel->hosts)->not->toContain('shop.eu.pencil.example')
         ->and($tunnel->skipped)->toBe([['host' => 'shop.eu.pencil.example', 'reason' => "shop.eu.pencil.example already answers from somewhere Coresmith can't see in Cloudflare, so Coresmith left it alone."]]);
+});
+
+test('a domain added while the tunnel is on goes through it without the server or the names it already carries', function () {
+    Queue::fake([SecureAppDomains::class]);
+    CloudflareConnection::connect('cf-token');
+    $server = tunnelSyncServer();
+    Application::factory()->for($server->team)->for($server)->create(['domain' => 'notes.coresmith.io', 'additional_domains' => []]);
+    $shop = Application::factory()->for($server->team)->for($server)->create(['domain' => 'pencil.example', 'additional_domains' => []]);
+    $tunnel = ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::OPEN, 'account_id' => 'acc1', 'tunnel_id' => 'f00d', 'hosts' => ['beelink.coresmith.io', 'notes.coresmith.io']]);
+    $transport = tunnelSyncTransport();
+    tunnelSyncCloudflare();
+
+    app()->call([new RouteTunnelHosts($server), 'handle']);
+
+    expect($tunnel->refresh()->hosts)->toBe(['beelink.coresmith.io', 'notes.coresmith.io', 'pencil.example'])
+        ->and($tunnel->skipped)->toBe([])
+        ->and($transport->commands())->toBe([]);
+
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'PUT'
+        && str_ends_with($request->url(), '/cfd_tunnel/f00d/configurations')
+        && array_values(array_unique(array_column($request->data()['config']['ingress'], 'hostname'))) === ['beelink.coresmith.io', 'notes.coresmith.io', 'pencil.example']);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && ($request->data()['type'] ?? null) === 'CNAME' && ($request->data()['name'] ?? null) === 'pencil.example' && ($request->data()['content'] ?? null) === 'f00d.cfargotunnel.com');
+    Http::assertNotSent(fn(Request $request): bool => str_contains($request->url(), 'notes.coresmith.io'));
+    Queue::assertPushed(SecureAppDomains::class, fn(SecureAppDomains $job): bool => $job->application->is($shop));
+});
+
+test('a domain removed while the tunnel is on leaves it at once', function () {
+    CloudflareConnection::connect('cf-token');
+    $server = tunnelSyncServer();
+    Application::factory()->for($server->team)->for($server)->create(['domain' => 'notes.coresmith.io', 'additional_domains' => []]);
+    $tunnel = ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::OPEN, 'account_id' => 'acc1', 'tunnel_id' => 'f00d', 'hosts' => ['beelink.coresmith.io', 'notes.coresmith.io', 'shop.pencil.example'], 'diverted' => [['host' => 'shop.pencil.example', 'to' => 'cloudflare.vc']]]);
+    $transport = tunnelSyncTransport();
+    tunnelSyncCloudflare(['shop.pencil.example' => [['id' => 'c1', 'type' => 'CNAME', 'content' => 'f00d.cfargotunnel.com', 'proxied' => true]]]);
+
+    app()->call([new RouteTunnelHosts($server), 'handle']);
+
+    expect($tunnel->refresh()->hosts)->toBe(['beelink.coresmith.io', 'notes.coresmith.io'])
+        ->and($tunnel->diverted)->toBe([])
+        ->and($transport->commands())->toBe([]);
+
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/dns_records/c1'));
+});
+
+test('a tunnel Cloudflare has not finished making gets the full sync instead', function () {
+    Queue::fake([SyncServerTunnel::class]);
+    CloudflareConnection::connect('cf-token');
+    $server = tunnelSyncServer();
+    ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::OPEN, 'hosts' => []]);
+
+    app()->call([new RouteTunnelHosts($server), 'handle']);
+
+    Queue::assertPushed(SyncServerTunnel::class);
+});
+
+test('when Cloudflare turns the quick change down, the full sync takes over', function () {
+    Queue::fake([SyncServerTunnel::class, SecureAppDomains::class]);
+    CloudflareConnection::connect('cf-token');
+    $server = tunnelSyncServer();
+    Application::factory()->for($server->team)->for($server)->create(['domain' => 'pencil.example', 'additional_domains' => []]);
+    $tunnel = ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::OPEN, 'account_id' => 'acc1', 'tunnel_id' => 'f00d', 'hosts' => ['beelink.coresmith.io']]);
+    tunnelSyncTransport();
+    tunnelSyncCloudflare(onConfigure: fn() => throw new RuntimeException('Cloudflare is busy.'));
+
+    app()->call([new RouteTunnelHosts($server), 'handle']);
+
+    expect($tunnel->refresh()->hosts)->toBe(['beelink.coresmith.io']);
+    Queue::assertPushed(SyncServerTunnel::class);
+});
+
+test('a server whose tunnel is off is left alone', function () {
+    Queue::fake([SyncServerTunnel::class]);
+    $server = tunnelSyncServer();
+    ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::CLOSING, 'account_id' => 'acc1', 'tunnel_id' => 'f00d', 'hosts' => []]);
+    Http::fake();
+
+    app()->call([new RouteTunnelHosts($server), 'handle']);
+
+    Http::assertNothingSent();
+    Queue::assertNothingPushed();
 });

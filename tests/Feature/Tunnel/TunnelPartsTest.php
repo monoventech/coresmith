@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\UnsupportedOperatingSystemException;
-use App\Jobs\SyncServerTunnel;
+use App\Jobs\RouteTunnelHosts;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerTunnel;
@@ -66,16 +66,16 @@ test('a domain added, changed or removed on a server with the tunnel on updates 
     ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::OPEN, 'tunnel_id' => 'f00d']);
 
     $application = Application::factory()->for($server->team)->for($server)->create(['domain' => 'pencil.example']);
-    Queue::assertPushed(SyncServerTunnel::class, 1);
+    Queue::assertPushed(RouteTunnelHosts::class, 1);
 
     $application->update(['additional_domains' => ['docs.pencil.example']]);
-    Queue::assertPushed(SyncServerTunnel::class, 2);
+    Queue::assertPushed(RouteTunnelHosts::class, 2);
 
     $application->update(['name' => 'pencil-2']);
-    Queue::assertPushed(SyncServerTunnel::class, 2);
+    Queue::assertPushed(RouteTunnelHosts::class, 2);
 
     $application->delete();
-    Queue::assertPushed(SyncServerTunnel::class, 3);
+    Queue::assertPushed(RouteTunnelHosts::class, 3);
 });
 
 test("apps on a server without the tunnel on don't touch it", function () {
@@ -84,7 +84,7 @@ test("apps on a server without the tunnel on don't touch it", function () {
 
     Application::factory()->for($server->team)->for($server)->create(['domain' => 'pencil.example']);
 
-    Queue::assertNotPushed(SyncServerTunnel::class);
+    Queue::assertNotPushed(RouteTunnelHosts::class);
 });
 
 test('the connector runs as its own locked-down service and reads its token from a root-only file', function () {

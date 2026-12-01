@@ -73,11 +73,9 @@ final class SecureAppDomains implements ShouldBeUnique, ShouldQueue
             $certificates->run($connection, $ready);
             $missing = array_values(array_intersect($ready, $certificates->missing($application)));
 
-            if ($missing === []) {
-                return;
+            if ($missing !== []) {
+                $retry->askFor($connection, $missing);
             }
-
-            $retry->askFor($connection, $missing);
 
             for ($waited = 0; $waited < self::WAIT_SECONDS && $missing !== []; $waited += self::POLL_SECONDS) {
                 Sleep::for(self::POLL_SECONDS)->seconds();

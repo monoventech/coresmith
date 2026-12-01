@@ -28,7 +28,7 @@ use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 use Tests\Support\ProbeOutput;
 
-const SSR_STARTS = 'The SSR server did not start on port 13714. Pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, then deploy again.';
+const SSR_STARTS = 'The SSR server did not start on port 13714. It has to listen on the port in INERTIA_SSR_PORT: pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, or as ssr.port to inertia() in vite.config. Then deploy again.';
 
 function ssrStack(bool $inertia = true, bool $ssr = true): array
 {
@@ -180,6 +180,7 @@ test('a deploy builds the ssr bundle and starts the server on its port', functio
         ->and($builds[0])->toContain("bun run build:ssr'")
         ->and($transport->uploads()['/etc/coresmith/env/pages.env'] ?? '')->toContain("INERTIA_SSR_ENABLED=\"true\"\n")
         ->and($transport->uploads()['/etc/coresmith/env/pages.env'] ?? '')->toContain("INERTIA_SSR_URL=\"http://127.0.0.1:13714\"\n")
+        ->and($transport->uploads()['/etc/coresmith/env/pages.env'] ?? '')->toContain("INERTIA_SSR_PORT=\"13714\"\n")
         ->and(ssrProcess($application))->toBe('INERTIA_SSR_PORT=13714 php artisan inertia:start-ssr --runtime=bun')
         ->and($transport->uploads()['/etc/systemd/system/coresmith-app-pages-ssr.service'] ?? '')->toContain("\nExecStart=/usr/bin/env INERTIA_SSR_PORT=13714 php artisan inertia:start-ssr --runtime=bun\n")
         ->and($deployment->fresh()->log)->toContain("\nssr: building with build:ssr\n")
@@ -202,10 +203,10 @@ test('a deploy with ssr off builds as before, even holding a port', function () 
         ->and($deployment->fresh()->log)->not->toContain('ssr:');
 });
 
-test('a port other than inertia\'s default says the ssr entry must read it', function () {
+test('a port other than inertia\'s default says the ssr server must listen on it', function () {
     $application = ssrApp(['toggles' => ['inertia_ssr' => true], 'ssr_port' => 13700, 'processes' => [['name' => 'ssr', 'command' => 'INERTIA_SSR_PORT=13700 php artisan inertia:start-ssr --runtime=bun']]]);
 
-    expect(ssrRow($application)['description'])->toBe('php artisan inertia:start-ssr · port 13700 auto-allocated · your SSR entry must read INERTIA_SSR_PORT');
+    expect(ssrRow($application)['description'])->toBe('php artisan inertia:start-ssr · port 13700 auto-allocated · your SSR server must listen on INERTIA_SSR_PORT');
 });
 
 test('a node app runs the ssr server on node', function () {

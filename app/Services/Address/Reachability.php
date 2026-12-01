@@ -29,6 +29,7 @@ final class Reachability
         private readonly StableAddresses $stable,
         private readonly ReachProbe $probe,
         private readonly bool $thisMachine = true,
+        private readonly bool $tunnelOpen = false,
     ) {}
 
     public function check(string $host): ReachReport
@@ -300,7 +301,7 @@ final class Reachability
     private function tunnelStep(): ?string
     {
         return match (true) {
-            !Edition::current()->isSelfHosted() => null,
+            !Edition::current()->isSelfHosted(), $this->tunnelOpen => null,
             !$this->thisMachine => "Turn on IPv4 through Cloudflare on the server's Network tab",
             Server::query()->where('runs_coresmith', true)->exists() => "Turn on IPv4 through Cloudflare on this machine's Network tab",
             default => 'Add this machine to Coresmith as a server and turn on IPv4 through Cloudflare on its Network tab',
