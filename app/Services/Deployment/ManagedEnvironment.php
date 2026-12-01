@@ -120,6 +120,7 @@ final class ManagedEnvironment
         return [
             'INERTIA_SSR_ENABLED' => 'true',
             'INERTIA_SSR_URL' => 'http://127.0.0.1:' . $application->ssr_port,
+            'INERTIA_SSR_PORT' => (string) $application->ssr_port,
         ];
     }
 

@@ -48,7 +48,7 @@ final class SsrServer
     {
         $this->processes->removeUnits($connection, $application, [self::PROCESS]);
 
-        $this->toggles->failedToStart($application, SmartToggles::INERTIA_SSR, self::PROCESS, "The SSR server did not start on port {$application->ssr_port}. Pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, then deploy again.");
+        $this->toggles->failedToStart($application, SmartToggles::INERTIA_SSR, self::PROCESS, "The SSR server did not start on port {$application->ssr_port}. It has to listen on the port in INERTIA_SSR_PORT: pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, or as ssr.port to inertia() in vite.config. Then deploy again.");
     }
 
     private function answers(SSHConnection $connection, Application $application, string $unit): bool
