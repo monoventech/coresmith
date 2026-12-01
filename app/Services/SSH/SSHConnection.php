@@ -93,6 +93,7 @@ final class SSHConnection
     {
         if ($this->server->ssh_user === 'root') {
             $this->guarded(fn() => $this->connect()->transport->uploadContent($content, $remotePath));
+            $this->record('sftp put ' . escapeshellarg($remotePath), '', 0);
 
             return;
         }
@@ -118,6 +119,7 @@ final class SSHConnection
     public function sendFile(string $localPath, string $remotePath): void
     {
         $this->guarded(fn() => $this->connect()->transport->putFile($localPath, $remotePath));
+        $this->record('sftp put ' . escapeshellarg($remotePath), '', 0);
     }
 
     public function fetchFile(string $remotePath, string $localPath): void

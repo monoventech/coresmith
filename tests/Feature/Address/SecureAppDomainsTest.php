@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Events\DeploymentSucceeded;
+use App\Events\FleetChanged;
 use App\Jobs\SecureAppDomains;
 use App\Listeners\CheckNewDomainsAfterDeploy;
 use App\Models\Application;
@@ -15,6 +16,7 @@ use App\Services\Server\CertificateCheck;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Tests\Support\FakeSSHTransport;
@@ -73,7 +75,7 @@ test('a domain that points here without a certificate gets Caddy to ask at once,
         ->and($probes)->toHaveCount(3)
         ->and($probes[0])->not->toContain('b.example.com')
         ->and(app(CertificateCheck::class)->forApplication($application->fresh())['domains']['a.example.com']['state'])->toBe('valid')
-        ->and($application->fresh()->domain_reach['b.example.com']['ready'])->toBeFalse();
+        ->and($application->fresh()->domain_reach['b.example.com']['ready'])->toBeNull();
 });
 
 test('a domain that already has its certificate is only read once', function () {
@@ -84,6 +86,16 @@ test('a domain that already has its certificate is only read once', function () 
 
     expect(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, '/load')))->toBe([])
         ->and(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, '@@cert')))->toHaveCount(1);
+});
+
+test('the app page hears about a certificate found at once, not only one it waited for', function () {
+    Event::fake([FleetChanged::class]);
+    $application = secureDomainsApp();
+    $transport = (new FakeSSHTransport)->respondTo('@@cert', '@@cert a.example.com ' . secureDomainsNotAfter(60) . "\n");
+
+    secureDomainsRun($application, $transport);
+
+    Event::assertDispatchedTimes(FleetChanged::class, 2);
 });
 
 test('a certificate that never comes is read for two minutes, then left to the next look', function () {

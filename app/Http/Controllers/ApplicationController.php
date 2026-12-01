@@ -526,6 +526,10 @@ final class ApplicationController extends Controller
         $label = AppAddressNames::wanted($application);
         $address = $label === '' ? null : "{$label}.{$domain}";
 
+        if ($address !== null && in_array(strtolower($address), array_map(strtolower(...), $application->allDomains()), true)) {
+            return null;
+        }
+
         $state = match (true) {
             $address === null || app(AppAddressNames::class)->refused($label) => 'unavailable',
             app(DefaultAddress::class)->holds($address, $application->team_id, $application->getKey()) => 'taken',

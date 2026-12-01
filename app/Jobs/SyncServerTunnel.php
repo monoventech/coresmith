@@ -40,7 +40,12 @@ final class SyncServerTunnel implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [(new WithoutOverlapping('server-tunnel:' . $this->server->getKey()))->releaseAfter(self::WAIT_SECONDS)->expireAfter($this->timeout)];
+        return [self::overlap($this->server)];
+    }
+
+    public static function overlap(Server $server): WithoutOverlapping
+    {
+        return (new WithoutOverlapping('server-tunnel:' . $server->getKey()))->shared()->releaseAfter(self::WAIT_SECONDS)->expireAfter(900);
     }
 
     public function retryUntil(): DateTimeInterface

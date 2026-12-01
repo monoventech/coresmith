@@ -35,10 +35,10 @@ final class ServerFingerprint
             'home=$(getent passwd ' . $user . ' | cut -d: -f6)',
             "printf '{$mark} key=%s\\n' \"\$(grep -cF {$key} \"\$home/.ssh/authorized_keys\" 2>/dev/null || true)\"",
             "printf '{$mark} sudo=%s\\n' \"\$(cat /etc/sudoers /etc/sudoers.d/* 2>/dev/null | {$hash})\"",
-            "printf '{$mark} units=%s\\n' \"\$(for f in /etc/systemd/system/coresmith-*; do [ -f \"\$f\" ] && echo \"\$f\" && cat \"\$f\"; done 2>/dev/null | {$hash})\"",
-            "printf '{$mark} jobs=%s\\n' \"\$(for f in " . CrontabBuilder::DIRECTORY . "/coresmith-*; do [ -f \"\$f\" ] && echo \"\$f\" && cat \"\$f\"; done 2>/dev/null | {$hash})\"",
-            "printf '{$mark} folders=%s\\n' \"\$(for d in " . ReleasePaths::ROOT . "/*/; do stat -c '%n %U %G %a' \"\$d\" \"\${d}releases\" \"\${d}shared\" 2>/dev/null; [ -e \"\${d}current\" ] && echo \"\${d}current\"; done 2>/dev/null | {$hash})\"",
-            "printf '{$mark} settings=%s\\n' \"\$(find /etc/coresmith -type f 2>/dev/null | sort | xargs -r sha256sum 2>/dev/null | {$hash})\"",
+            "for f in /etc/systemd/system/coresmith-*; do [ -f \"\$f\" ] && printf '{$mark} units:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done 2>/dev/null",
+            'for f in ' . CrontabBuilder::DIRECTORY . "/coresmith-*; do [ -f \"\$f\" ] && printf '{$mark} jobs:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done 2>/dev/null",
+            'for d in ' . ReleasePaths::ROOT . "/*/; do printf '{$mark} folders:%s=%s\\n' \"\${d%/}\" \"\$({ stat -c '%n %U %G %a' \"\$d\" \"\${d}releases\" \"\${d}shared\" 2>/dev/null; [ -e \"\${d}current\" ] && echo \"\${d}current\"; } | {$hash})\"; done 2>/dev/null",
+            "find /etc/coresmith -type f 2>/dev/null | sort | while IFS= read -r f; do printf '{$mark} settings:%s=%s\\n' \"\$f\" \"\$(sha256sum < \"\$f\" | cut -c1-16)\"; done",
             "printf '{$mark} web=%s\\n' \"\$({$web} 2>/dev/null | {$hash})\"",
             "printf '{$mark} firewall=%s\\n' \"\$({$firewall} 2>/dev/null | {$hash})\"",
             "printf '{$mark} running=%s\\n' \"\$(systemctl is-active caddy 2>/dev/null)\"",
@@ -66,7 +66,7 @@ final class ServerFingerprint
         $found = [];
 
         foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
-            if (preg_match('/^' . preg_quote(self::MARK, '/') . ' ([a-z]+)=(.*)$/', trim($line), $match) === 1) {
+            if (preg_match('/^' . preg_quote(self::MARK, '/') . ' ([a-z]+(?::[^=]+)?)=(.*)$/', trim($line), $match) === 1) {
                 $found[$match[1]] = trim($match[2]);
             }
         }
