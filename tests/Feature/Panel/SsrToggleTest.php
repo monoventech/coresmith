@@ -203,10 +203,10 @@ test('a deploy with ssr off builds as before, even holding a port', function () 
         ->and($deployment->fresh()->log)->not->toContain('ssr:');
 });
 
-test('a port other than inertia\'s default says the ssr entry must read it', function () {
+test('a port other than inertia\'s default says the ssr server must listen on it', function () {
     $application = ssrApp(['toggles' => ['inertia_ssr' => true], 'ssr_port' => 13700, 'processes' => [['name' => 'ssr', 'command' => 'INERTIA_SSR_PORT=13700 php artisan inertia:start-ssr --runtime=bun']]]);
 
-    expect(ssrRow($application)['description'])->toBe('php artisan inertia:start-ssr · port 13700 auto-allocated · your SSR entry must read INERTIA_SSR_PORT');
+    expect(ssrRow($application)['description'])->toBe('php artisan inertia:start-ssr · port 13700 auto-allocated · your SSR server must listen on INERTIA_SSR_PORT');
 });
 
 test('a node app runs the ssr server on node', function () {
