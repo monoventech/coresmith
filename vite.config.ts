@@ -29,7 +29,7 @@ export default defineConfig({
                 })
             ]
         }),
-        inertia(),
+        inertia({ ssr: { port: Number(process.env.INERTIA_SSR_PORT) || undefined } }),
         tailwindcss(),
         svelte()
     ],

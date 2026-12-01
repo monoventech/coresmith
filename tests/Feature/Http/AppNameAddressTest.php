@@ -177,6 +177,14 @@ test("the app page offers the app's own address, or says why it can't have one",
     'taken by another team' => [['name' => 'Blog', 'domain' => 'blog.apps.example.com', 'default_domain' => 'blog.apps.example.com'], false, 'taken'],
 ]);
 
+test('the app page offers no address the app already answers at', function () {
+    $server = appNameAddressServer();
+    $application = appNameAddressApp($server, ['domain' => 'Blog.Apps.Example.com', 'additional_domains' => ['blog.example.org']]);
+
+    $this->actingAs(appNameAddressOwner($server))->get(route('servers.applications.show', [$server, $application]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('application.default_address', null));
+});
+
 function appNameAddressCloudflare(array $records, bool $reachable = true): void
 {
     config(['coresmith.address.cloudflare_api' => 'https://api.cloudflare.test/client/v4']);

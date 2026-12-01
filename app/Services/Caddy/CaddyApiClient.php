@@ -17,6 +17,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHResult;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Sleep;
+use JsonException;
 
 final class CaddyApiClient
 {
@@ -150,6 +151,13 @@ final class CaddyApiClient
     public function trustProxies(SSHConnection $connection, array $ranges, array $headers = ['X-Forwarded-For']): void
     {
         $this->changing($connection, function () use ($connection, $ranges, $headers): void {
+            $proxies = $this->read($connection, self::SERVER_PATH . '/trusted_proxies');
+            $names = $this->read($connection, self::SERVER_PATH . '/client_ip_headers');
+
+            if ($proxies !== false && $names !== false && $proxies == ($ranges === [] ? null : ['source' => 'static', 'ranges' => $ranges]) && $names === ($ranges === [] ? null : $headers)) {
+                return;
+            }
+
             $this->delete($connection, self::SERVER_PATH . '/trusted_proxies');
             $this->delete($connection, self::SERVER_PATH . '/client_ip_headers');
 
@@ -503,6 +511,17 @@ final class CaddyApiClient
     /**
      * @param  array<string, mixed>|string|null  $payload
      */
+    private function read(SSHConnection $connection, string $path): mixed
+    {
+        $result = $connection->execute($this->curl($connection->server(), 'GET', $path), sudo: true);
+
+        try {
+            return $result->successful() ? json_decode(trim($result->output), true, 512, JSON_THROW_ON_ERROR) : false;
+        } catch (JsonException) {
+            return false;
+        }
+    }
+
     private function request(SSHConnection $connection, string $method, string $path, array|string|null $payload = null, ?bool $retry = null): void
     {
         $this->run($connection, $this->curl($connection->server(), $method, $path, $payload), retry: $retry ?? in_array($method, self::IDEMPOTENT_METHODS, true));

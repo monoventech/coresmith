@@ -22,6 +22,8 @@ use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomains;
 use App\Services\Billing\TeamBilling;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Panel\SmartToggles;
+use App\Services\Server\PortAllocator;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Cache;
 
@@ -119,6 +121,24 @@ final readonly class MoveTargets
     }
 
     private function note(Application $application, Server $server): ?string
+    {
+        $notes = array_filter([$this->addressNote($application, $server), $this->ssrNote($application, $server)]);
+
+        return $notes === [] ? null : implode(' ', $notes);
+    }
+
+    private function ssrNote(Application $application, Server $server): ?string
+    {
+        if ((int) $application->ssr_port !== PortAllocator::SSR_DEFAULT_PORT || !app(SmartToggles::class)->ssrOn($application)) {
+            return null;
+        }
+
+        $holder = Application::query()->where('server_id', $server->getKey())->where('ssr_port', PortAllocator::SSR_DEFAULT_PORT)->value('name');
+
+        return $holder === null ? null : "{$holder} already serves Inertia SSR on port " . PortAllocator::SSR_DEFAULT_PORT . " on {$server->name}, so {$application->name}'s SSR server gets another port there. It only starts if it listens on the port in INERTIA_SSR_PORT.";
+    }
+
+    private function addressNote(Application $application, Server $server): ?string
     {
         $address = $application->default_domain;
         $domain = $this->domains->for($application->team);
