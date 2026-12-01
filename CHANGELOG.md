@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.48 (2026-12-01)
+
+### Fixed
+- fix: a new domain goes through the tunnel in seconds, an app's SSR server can follow its port when it moves, no offer for an address the app has, and a terminal session isn't blamed for Coresmith's changes (#229)
+- fix: a wildcard domain never becomes an app's address, and an APP_URL on the app's own domain is left alone (#228)
+
 ## v0.8.47 (2026-12-01)
 
 ### Fixed
