@@ -32,7 +32,7 @@ final class MoveSnapshot
             $values[$key] = $value instanceof CarbonInterface ? $value->toIso8601String() : $value;
         }
 
-        return [...$values, 'tailnet' => (bool) $application->tailnet, 'preview' => (bool) $application->preview, 'domains' => $application->allDomains()];
+        return [...$values, 'tailnet' => (bool) $application->tailnet, 'preview' => (bool) $application->preview, 'domains' => $application->allDomains(), 'processes' => (array) $application->processes];
     }
 
     /**
@@ -64,10 +64,28 @@ final class MoveSnapshot
             'preview' => (bool) ($values['preview'] ?? false),
             'domain' => $domains[0] ?? null,
             'additional_domains' => count($domains) > 1 ? array_slice($domains, 1) : null,
+            'processes' => self::processes([...(array) ($values['processes'] ?? []), ...(array) $application->processes]),
         ]);
         $copy->setRelation('server', $server);
         $copy->syncOriginal();
 
         return $copy;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $processes
+     * @return list<array<string, mixed>>|null
+     */
+    private static function processes(array $processes): ?array
+    {
+        $named = [];
+
+        foreach ($processes as $process) {
+            if (is_array($process) && is_string($process['name'] ?? null) && !isset($named[$process['name']])) {
+                $named[$process['name']] = $process;
+            }
+        }
+
+        return $named === [] ? null : array_values($named);
     }
 }

@@ -86,6 +86,28 @@ test('apps pruned before users and homes were removed are picked again, so the n
         ->and($live->fresh()->folder_removed_at)->not->toBeNull();
 });
 
+test('an app removed more than 7 days ago also loses its environment file', function () {
+    $server = Server::factory()->create();
+    removedAppsApp($server, 'old-app', 8);
+
+    $command = collect(removedAppsRun($server)->commands())->first(fn(string $command): bool => str_contains($command, "rm -rf '/var/coresmith/apps/old-app'")) ?? '';
+
+    expect($command)->toContain("'/etc/coresmith/env/old-app.env'");
+});
+
+test('apps pruned before environment files were removed are picked again, so the next prune takes their environment files too', function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'cleared-app', 30);
+    $application->forceFill(['folder_removed_at' => now()->subDays(20)])->saveQuietly();
+    $live = removedAppsApp($server, 'live-app', null);
+    $live->forceFill(['folder_removed_at' => now()->subDays(20)])->saveQuietly();
+
+    (require database_path('migrations/2026_12_01_170000_prune_removed_apps_environment_files.php'))->up();
+
+    expect(collect(removedAppsRun($server)->commands())->contains(fn(string $command): bool => str_contains($command, "'/etc/coresmith/env/cleared-app.env'")))->toBeTrue()
+        ->and($live->fresh()->folder_removed_at)->not->toBeNull();
+});
+
 test('an app removed exactly 7 days ago keeps its folder', function () {
     $server = Server::factory()->create();
     $application = Application::factory()->for($server)->create(['slug' => 'recent-app', 'team_id' => $server->team_id]);
@@ -145,7 +167,7 @@ test('a slug that is not safe is reported and never reaches a command, and the n
     $transport = removedAppsRun($server);
 
     expect(removedAppsRemoves($transport, 'also-fine'))->toBeTrue()
-        ->and(implode("\n", $transport->commands()))->not->toContain('etc')
+        ->and(implode("\n", $transport->commands()))->not->toContain('../etc')
         ->and($unsafe->fresh()->folder_removed_at)->toBeNull();
 
     Exceptions::assertReported(UnsafeNameException::class);
