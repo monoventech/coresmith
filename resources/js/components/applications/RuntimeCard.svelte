@@ -135,10 +135,15 @@
                 <Dialog.Title>Update {confirming.name} to {confirming.newest}?</Dialog.Title>
                 <Dialog.Description>
                     Coresmith installs {confirming.name}
-                    {confirming.newest} on {server}, beside {confirming.version}, then deploys {app} on it. If the deploy
-                    fails, the release that's live now keeps serving.
+                    {confirming.newest} on <span class="whitespace-nowrap">{server}</span>, beside {confirming.version},
+                    then deploys <span class="whitespace-nowrap">{app}</span> on it. If the deploy fails, the release that's
+                    live now keeps serving.
                 </Dialog.Description>
             </Dialog.Header>
+            <p class="m-0 mt-4 text-[13px] text-muted-foreground">
+                <span class="whitespace-nowrap">{app}</span> deploys the latest commit on its branch, so anything not live
+                yet goes out too.
+            </p>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" disabled={sending} onclick={() => (confirming = null)}
                     >Cancel</Button

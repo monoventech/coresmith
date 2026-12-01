@@ -4,6 +4,7 @@
     // See LICENSE file in the project root.
     export type RuntimeVersion = {
         runtime: string
+        name: string
         version: string
         label: string
         status: { label: string; tone: 'success' | 'warning' | 'destructive' | 'default' }
@@ -11,6 +12,10 @@
         hidden: number
         kept: string[]
         remove_href: string | null
+        newest: string | null
+        moving: string[]
+        staying: { name: string; source: string }[]
+        update_href: string | null
     }
 
     export type Runtimes = {
@@ -28,7 +33,26 @@
     let { server, runtimes }: { server: string; runtimes: Runtimes } = $props()
 
     let confirming = $state<RuntimeVersion | null>(null)
+    let updating = $state<RuntimeVersion | null>(null)
     let sending = $state(false)
+
+    const installing = $derived(runtimes.update?.state === 'installing')
+
+    $effect(() => {
+        if (!installing) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['runtimes'] }), 5000)
+
+        return () => clearInterval(timer)
+    })
+
+    function held(row: RuntimeVersion): string {
+        return row.staying.length > 0 && row.staying.length === row.apps.length && row.hidden === 0
+            ? `${row.newest} is out, but every app on it asks for exactly ${row.version}.`
+            : `${row.newest} is out.`
+    }
 
     function unseen(count: number): string {
         return count === 1 ? "an app you can't see" : `${count} apps you can't see`
@@ -51,6 +75,24 @@
             onFinish: () => ((sending = false), (confirming = null))
         })
     }
+
+    function update() {
+        const row = updating
+
+        if (!row?.update_href) {
+            return
+        }
+
+        router.post(
+            row.update_href,
+            {},
+            {
+                preserveScroll: true,
+                onStart: () => (sending = true),
+                onFinish: () => ((sending = false), (updating = null))
+            }
+        )
+    }
 </script>
 
 <section
@@ -61,8 +103,8 @@
     <div class="border-b border-border px-5.5 py-4 max-sm:px-4">
         <h2 id="runtimes-heading" class="type-h3 m-0">Runtimes on {server}</h2>
         <p class="m-0 mt-1 text-[12.5px] text-muted-foreground">
-            Each app picks and updates its version on its own page. A version stays while an app runs on it or keeps a
-            release built on it.
+            Update a version here for all its apps at once, or from an app's page for just that app. A version stays
+            while an app runs on it or keeps a release built on it.
         </p>
     </div>
     {#if runtimes.update}
@@ -108,6 +150,18 @@
                     No app uses it.
                 {/if}
             </span>
+            {#if row.update_href}
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="max-sm:min-h-11"
+                    disabled={installing}
+                    onclick={() => (updating = row)}
+                    >Update to {row.newest}<span class="sr-only">, from {row.label}</span></Button
+                >
+            {:else if row.newest}
+                <span class="text-[12.5px] text-muted-foreground" data-testid="runtime-held">{held(row)}</span>
+            {/if}
             {#if row.remove_href}
                 <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => (confirming = row)}
                     >Remove<span class="sr-only"> {row.label}</span></Button
@@ -116,6 +170,43 @@
         </div>
     {/each}
 </section>
+
+<Dialog.Root open={updating !== null} onOpenChange={(open) => !open && !sending && (updating = null)}>
+    <Dialog.Content>
+        {#if updating}
+            <Dialog.Header>
+                <Dialog.Title>Update {updating.label} to {updating.newest}?</Dialog.Title>
+                <Dialog.Description>
+                    Coresmith installs {updating.name}
+                    {updating.newest} on <span class="whitespace-nowrap">{server}</span>, beside {updating.version},
+                    then deploys {#each updating.moving as name, index (index)}{index === 0
+                            ? ''
+                            : index === updating.moving.length - 1
+                              ? ' and '
+                              : ', '}<span class="whitespace-nowrap">{name}</span>{/each} on it. If a deploy fails, that app
+                    keeps serving the release that's live now.
+                </Dialog.Description>
+            </Dialog.Header>
+            <div class="mt-4 flex flex-col gap-3 text-[13px] text-muted-foreground">
+                {#each updating.staying as app, index (index)}
+                    <p class="m-0">
+                        <span class="whitespace-nowrap">{app.name}</span> stays on {updating.version}, because its
+                        <span class="font-mono whitespace-nowrap">{app.source}</span> asks for exactly that version.
+                    </p>
+                {/each}
+                <p class="m-0">
+                    Each app deploys the latest commit on its branch, so anything not live yet goes out too.
+                </p>
+            </div>
+            <Dialog.Footer>
+                <Button variant="ghost" type="button" disabled={sending} onclick={() => (updating = null)}
+                    >Cancel</Button
+                >
+                <Button type="button" disabled={sending} onclick={update}>Update and deploy</Button>
+            </Dialog.Footer>
+        {/if}
+    </Dialog.Content>
+</Dialog.Root>
 
 <Dialog.Root open={confirming !== null} onOpenChange={(open) => !open && !sending && (confirming = null)}>
     <Dialog.Content>

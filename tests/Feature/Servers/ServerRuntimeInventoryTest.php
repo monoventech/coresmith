@@ -7,6 +7,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Jobs\RemoveServerRuntime;
+use App\Jobs\UpdateServerRuntime;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
@@ -42,9 +43,37 @@ function runtimeInventoryFleet(): array
     ])];
 }
 
-function runtimeInventoryApp(Server $server, string $name, string $php): Application
+function runtimeInventoryApp(Server $server, string $name, string $php, ?string $exactly = null): Application
 {
-    return Application::factory()->for($server->team)->for($server)->create(['name' => $name, 'type' => ApplicationType::Php, 'php_version' => $php]);
+    return Application::factory()->for($server->team)->for($server)->create([
+        'name' => $name,
+        'type' => ApplicationType::Php,
+        'php_version' => $php,
+        'stack' => $exactly === null ? null : ['runtimes' => ['php' => ['runtime' => 'php', 'version' => $php, 'source' => '.tool-versions', 'detail' => $exactly]]],
+    ]);
+}
+
+function runtimeInventoryBunApp(Server $server, string $name, string $detail): Application
+{
+    return Application::factory()->for($server->team)->for($server)->create([
+        'name' => $name,
+        'type' => ApplicationType::Js,
+        'js_runtime' => 'bun',
+        'php_version' => null,
+        'bun_version' => '1.4.2',
+        'stack' => ['runtimes' => ['bun' => ['runtime' => 'bun', 'version' => '1.4.2', 'source' => 'package.json', 'detail' => $detail]]],
+    ]);
+}
+
+/**
+ * @return array<string, array<string, mixed>>
+ */
+function runtimeInventoryUpdates(Server $server, User $user): array
+{
+    return collect(app(ServerRuntimes::class)->inventory($server, $user))
+        ->keyBy(fn(array $row): string => $row['label'])
+        ->map(fn(array $row): array => ['newest' => $row['newest'], 'moving' => $row['moving'], 'staying' => $row['staying'], 'update_href' => $row['update_href']])
+        ->all();
 }
 
 function runtimeInventoryRelease(Application $application, string $php, int $hoursAgo): Deployment
@@ -157,6 +186,141 @@ test('only people who can change the server can remove a runtime', function () {
         ->assertForbidden();
 
     Queue::assertNotPushed(RemoveServerRuntime::class);
+});
+
+test('a version apps run on offers its newest patch, naming the apps it deploys and the ones a pin keeps', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    runtimeInventoryApp($server, 'shop', '8.4.1');
+    runtimeInventoryApp($server, 'blog', '8.4.1');
+    runtimeInventoryApp($server, 'docs', '8.4.1', '8.4.1');
+    runtimeInventoryApp($server, 'wiki', '8.4.9');
+
+    expect(runtimeInventoryUpdates($server, $team->owner))->toBe([
+        'PHP 8.4.9' => ['newest' => null, 'moving' => [], 'staying' => [], 'update_href' => null],
+        'PHP 8.4.1' => [
+            'newest' => '8.4.9',
+            'moving' => ['blog', 'shop'],
+            'staying' => [['name' => 'docs', 'source' => '.tool-versions']],
+            'update_href' => route('servers.runtimes.update', [$server, 'php', '8.4.1']),
+        ],
+        'PHP 8.3.14' => ['newest' => null, 'moving' => [], 'staying' => [], 'update_href' => null],
+    ]);
+});
+
+test('a version whose apps all ask for exactly that patch shows the newer one but offers no update', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    runtimeInventoryApp($server, 'docs', '8.4.1', '8.4.1');
+
+    expect(runtimeInventoryUpdates($server, $team->owner)['PHP 8.4.1'])->toBe([
+        'newest' => '8.4.9',
+        'moving' => [],
+        'staying' => [['name' => 'docs', 'source' => '.tool-versions']],
+        'update_href' => null,
+    ]);
+});
+
+test('someone who cannot change the server sees the newer patch but is offered no update', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    runtimeInventoryApp($server, 'shop', '8.4.1');
+    $deployer = User::factory()->create();
+    $team->members()->attach($deployer, ['role' => TeamRole::Member->value]);
+
+    expect(runtimeInventoryUpdates($server, $deployer->fresh())['PHP 8.4.1'])->toBe(['newest' => '8.4.9', 'moving' => [], 'staying' => [], 'update_href' => null]);
+});
+
+test('updating a version installs its newest patch and deploys every app on it that can move', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    $shop = runtimeInventoryApp($server, 'shop', '8.4.1');
+    $blog = runtimeInventoryApp($server, 'blog', '8.4.1');
+    runtimeInventoryApp($server, 'docs', '8.4.1', '8.4.1');
+    runtimeInventoryApp($server, 'wiki', '8.4.9');
+
+    $this->actingAs($team->owner)
+        ->post(route('servers.runtimes.update', [$server, 'php', '8.4.1']))
+        ->assertRedirect()
+        ->assertSessionHas('success', "Installing PHP 8.4.9. blog and shop deploy once it's in.");
+
+    Queue::assertPushed(UpdateServerRuntime::class, fn(UpdateServerRuntime $job): bool => $job->server->is($server)
+        && [$job->runtime, $job->from, $job->to, $job->applications] === ['php', '8.4.1', '8.4.9', [$blog->id, $shop->id]]);
+
+    expect(UpdateServerRuntime::state($server))->toMatchArray(['label' => 'PHP 8.4.9', 'state' => 'installing', 'applications' => [$blog->id, $shop->id]]);
+});
+
+test('a version update is refused when nothing is newer, no app can move, the server is not ready or an install is running', function (string $php, ?string $exactly, ServerStatus $status, bool $busy, string $error) {
+    [$team, $server] = runtimeInventoryFleet();
+    $server->forceFill(['status' => $status])->save();
+    runtimeInventoryApp($server, 'shop', $php, $exactly);
+
+    if ($busy) {
+        (new UpdateServerRuntime($server, 'php', '8.4.1', '8.4.9', [], $team->owner))->remember('installing');
+    }
+
+    $this->actingAs($team->owner)
+        ->post(route('servers.runtimes.update', [$server, 'php', $php]))
+        ->assertRedirect()
+        ->assertSessionHas('error', $error);
+
+    Queue::assertNotPushed(UpdateServerRuntime::class);
+})->with([
+    'nothing newer' => ['8.4.9', null, ServerStatus::Active, false, 'PHP 8.4.9 is already the newest patch Coresmith knows of.'],
+    'every app pinned' => ['8.4.1', '8.4.1', ServerStatus::Active, false, "No app on PHP 8.4.1 can move to 8.4.9. Each one asks for exactly 8.4.1, or you can't deploy it."],
+    'not ready' => ['8.4.1', null, ServerStatus::Provisioning, false, 'This server is not ready yet, so nothing was installed.'],
+    'an install running' => ['8.4.1', null, ServerStatus::Active, true, 'Coresmith is already installing a runtime on this server. Try again once it finishes.'],
+]);
+
+test('a developer who added the server deploys only the apps they can deploy', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    runtimeInventoryApp($server, 'shop', '8.4.1');
+    $blog = runtimeInventoryApp($server, 'blog', '8.4.1');
+    $developer = User::factory()->create();
+    $team->members()->attach($developer, ['role' => TeamRole::Developer->value]);
+    $server->forceFill(['created_by' => $developer->id])->save();
+    app(TeamAccess::class)->grant($team, $developer, $blog);
+
+    expect(runtimeInventoryUpdates($server, $developer->fresh())['PHP 8.4.1']['moving'])->toBe(['blog']);
+
+    $this->actingAs($developer->fresh())
+        ->post(route('servers.runtimes.update', [$server, 'php', '8.4.1']))
+        ->assertSessionHas('success', "Installing PHP 8.4.9. blog deploys once it's in.");
+
+    Queue::assertPushed(UpdateServerRuntime::class, fn(UpdateServerRuntime $job): bool => $job->applications === [$blog->id]);
+});
+
+test('only people who can change the server can update a version on it, and only a runtime Coresmith knows', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    runtimeInventoryApp($server, 'shop', '8.4.1');
+    $deployer = User::factory()->create();
+    $team->members()->attach($deployer, ['role' => TeamRole::Member->value]);
+
+    $this->actingAs($deployer)
+        ->post(route('servers.runtimes.update', [$server, 'php', '8.4.1']))
+        ->assertForbidden();
+
+    $this->actingAs($team->owner)
+        ->post(route('servers.runtimes.update', [$server, 'perl', '5.40.0']))
+        ->assertNotFound();
+
+    Queue::assertNotPushed(UpdateServerRuntime::class);
+});
+
+test('Bun updates across a server too, and an app whose packageManager names its version stays on it', function () {
+    config(['coresmith.runtimes.bun.versions' => [['line' => '1', 'latest' => '1.4.5']]]);
+    [$team, $server] = runtimeInventoryFleet();
+    $api = runtimeInventoryBunApp($server, 'api', '>=1.1');
+    runtimeInventoryBunApp($server, 'web', 'bun@1.4.2');
+
+    expect(runtimeInventoryUpdates($server, $team->owner)['Bun 1.4.2'])->toBe([
+        'newest' => '1.4.5',
+        'moving' => ['api'],
+        'staying' => [['name' => 'web', 'source' => 'package.json']],
+        'update_href' => route('servers.runtimes.update', [$server, 'bun', '1.4.2']),
+    ]);
+
+    $this->actingAs($team->owner)
+        ->post(route('servers.runtimes.update', [$server, 'bun', '1.4.2']))
+        ->assertSessionHas('success', "Installing Bun 1.4.5. api deploys once it's in.");
+
+    Queue::assertPushed(UpdateServerRuntime::class, fn(UpdateServerRuntime $job): bool => [$job->runtime, $job->from, $job->to, $job->applications] === ['bun', '1.4.2', '1.4.5', [$api->id]]);
 });
 
 test('the removal job uninstalls the version, forgets it and logs it, unless an app moved onto it meanwhile', function (bool $moved) {

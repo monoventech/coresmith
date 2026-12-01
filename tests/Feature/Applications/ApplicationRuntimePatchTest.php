@@ -75,6 +75,26 @@ test('an app update is refused when nothing is newer, the repository pins the pa
     'an install running' => ['8.4.1', null, true, 'Coresmith is already installing a runtime on this server. Try again once it finishes.'],
 ]);
 
+test("a Bun update is refused when package.json's packageManager names the version, hash and all", function () {
+    config(['coresmith.runtimes.bun.versions' => [['line' => '1', 'latest' => '1.4.5']]]);
+    [$team, $server] = appRuntimePatchFleet();
+    $shop = Application::factory()->for($team)->for($server)->create([
+        'name' => 'shop',
+        'type' => ApplicationType::Js,
+        'js_runtime' => 'bun',
+        'php_version' => null,
+        'bun_version' => '1.3.5',
+        'stack' => ['runtimes' => ['bun' => ['runtime' => 'bun', 'version' => '1.3.5', 'source' => 'package.json', 'detail' => 'bun@1.3.5+sha512.0f3a9c']]],
+    ]);
+
+    $this->actingAs($team->owner)
+        ->post(route('servers.applications.runtime.patch', [$server, $shop]), ['runtime' => 'bun'])
+        ->assertRedirect()
+        ->assertSessionHas('error', "shop's package.json asks for exactly Bun 1.3.5. Change it there to move to 1.4.5.");
+
+    Queue::assertNotPushed(UpdateServerRuntime::class);
+});
+
 test('only people who can change and deploy an app can update its runtime, and only a runtime it uses', function () {
     [$team, $server] = appRuntimePatchFleet();
     $shop = appRuntimePatchApp($server, 'shop', '8.4.1');
