@@ -12,6 +12,7 @@ use App\Services\Runtime\Stack;
 use App\Services\Runtime\StackResolver;
 
 test('the stack of a laravel app puts together versions, framework and tooling', function () {
+    config(['coresmith.runtimes.bun.versions' => [['line' => '1', 'latest' => '1.4.2']]]);
     $application = new Application(['type' => ApplicationType::Php, 'framework' => 'laravel']);
     $facts = new RepositoryFacts([
         'composer.json' => '{"require":{"php":"^8.4","laravel/framework":"^13.0"}}',
