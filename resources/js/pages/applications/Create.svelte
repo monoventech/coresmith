@@ -62,7 +62,7 @@
         projects: { id: string; name: string }[]
         project: string | null
         tag_suggestions: string[]
-        js_frameworks: { value: string; label: string; files: boolean }[]
+        js_frameworks: { value: string; label: string; files: boolean; runtimes: string[] }[]
         python_frameworks: { value: string; label: string }[]
         go_frameworks: { value: string; label: string }[]
         java_frameworks: { value: string; label: string }[]
@@ -123,6 +123,12 @@
 
     const SERVES_FILES = ['php', 'static']
 
+    const JS_RUNTIMES = [
+        { value: 'bun', label: 'Bun' },
+        { value: 'node', label: 'Node' },
+        { value: 'deno', label: 'Deno' }
+    ]
+
     const STEPS = [
         { name: 'Clone release', desc: 'the latest commit on the branch, with its submodules' },
         { name: 'Install dependencies', desc: "with the package manager the app's lockfile names" },
@@ -141,6 +147,12 @@
     let typeSelect = $state<HTMLSelectElement | null>(null)
     let frameworkSelect = $state<HTMLSelectElement | null>(null)
     let jsRuntime = $state('bun')
+    const frameworkChoice = $derived(
+        type === 'js' ? js_frameworks.find((choice) => choice.value === framework) : undefined
+    )
+    const runtimeChoices = $derived(
+        JS_RUNTIMES.filter((runtime) => frameworkChoice?.runtimes.includes(runtime.value) ?? true)
+    )
     let webDirectory = $state<string | null>(untrack(() => setup?.application.web_directory ?? null))
     const filesFramework = $derived(
         type === 'js' && js_frameworks.some((choice) => choice.value === framework && choice.files)
@@ -351,6 +363,12 @@
         }
     })
 
+    $effect(() => {
+        if (!runtimeChoices.some((choice) => choice.value === jsRuntime)) {
+            jsRuntime = runtimeChoices[0]?.value ?? 'bun'
+        }
+    })
+
     function chooseSource(value: string) {
         chosenSource = value
         branches = []
@@ -515,6 +533,12 @@
         if (!touched.main_package) {
             mainPackage = fields.main_package ?? ''
         }
+    }
+
+    function noting(field: string): boolean {
+        return (
+            read !== null && !touched[field] && asRead(field) && Boolean(read.unsettled[field] || read.sources[field])
+        )
     }
 
     function asRead(field: string): boolean {
@@ -752,7 +776,7 @@
                             />
                             {#if type === 'js' && framework === '' && !read?.server}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="server-hint">
-                                    Express, Hono, Elysia or any server its start script runs.
+                                    Fastify, Koa, NestJS or any server its start script runs.
                                 </p>
                             {/if}
                             {@render note('framework')}
@@ -767,13 +791,14 @@
                                 name="js_runtime"
                                 bind:value={jsRuntime}
                                 onchange={() => touch('js_runtime')}
-                                options={[
-                                    { value: 'bun', label: 'Bun' },
-                                    { value: 'node', label: 'Node' },
-                                    { value: 'deno', label: 'Deno' }
-                                ]}
+                                options={runtimeChoices}
                                 aria-invalid={errors.js_runtime ? true : undefined}
                             />
+                            {#if frameworkChoice && runtimeChoices.length === 1 && !noting('js_runtime')}
+                                <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="runtime-only">
+                                    {frameworkChoice.label} runs on {runtimeChoices[0].label}.
+                                </p>
+                            {/if}
                             {@render note('js_runtime')}
                             <FieldError message={errors.js_runtime} />
                         </div>
