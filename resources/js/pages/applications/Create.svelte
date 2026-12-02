@@ -1012,7 +1012,7 @@
                                 </p>
                             {:else if !editing && read?.environment?.database && pickedDatabase === null}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
-                                    Picked from DB_CONNECTION in {read.environment.example}.
+                                    Picked from {read.environment.database_setting} in {read.environment.example}.
                                 </p>
                             {:else if !editing && read && !read.environment?.example}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="env-example-hint">

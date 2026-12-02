@@ -116,6 +116,14 @@ test('the example says which database and whether Redis the app expects', functi
     'nothing' => ["APP_NAME=Shop\n", null, false],
 ]);
 
+test('the suggestion names the setting its database came from, so the form can say where', function () {
+    $starting = app(StartingEnvironment::class);
+
+    expect($starting->suggestion(startingFacts(['.env.example' => "DATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"])))->toBe(['example' => '.env.example', 'database' => 'postgresql', 'database_setting' => 'DATABASE_URL', 'redis' => false])
+        ->and($starting->suggestion(startingFacts(['.env.example' => "DB_CONNECTION=mysql\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"]))['database_setting'])->toBe('DB_CONNECTION')
+        ->and($starting->suggestion(startingFacts(['.env.example' => "DB_CONNECTION=sqlite\n"]))['database_setting'])->toBeNull();
+});
+
 test('a Laravel Go app starts from its .env.example with an APP_KEY of its own, and never its local run mode, listen port or connection', function () {
     $example = "APP_NAME=Laravel\nAPP_ENV=local\nAPP_KEY=\nAPP_DEBUG=true\nLOG_CHANNEL=stderr\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\nSESSION_DRIVER=database\nQUEUE_CONNECTION=database\nSERVER_PORT=8000\n";
     $variables = app(StartingEnvironment::class)->variables(startingFacts(['.env.example' => $example]), ApplicationType::Go, 'laravel-go', 'shop.example.com');
