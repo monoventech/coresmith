@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.50 (2026-12-02)
+
+### Added
+- feat: the explorer names each problem on its row and stays short with hundreds of apps or dozens of projects, the team name switches teams, and the rail counts running deploys and can pause live updates (#237)
+- feat: Express, Elysia and Hono are frameworks of their own, Express and Hono on Node, Bun or Deno and Elysia on Bun (#236)
+
+### Fixed
+- fix: a removed or moved app's www certificates leave the server with it, and the daily clean-up takes off routes a server still kept for removed apps (#238)
+- fix: an app's certificates leave a server with it, an app added with its own domain gets no default address, and adding a bare domain asks about its www name (#235)
+
 ## v0.8.49 (2026-12-02)
 
 ### Added
