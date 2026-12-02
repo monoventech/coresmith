@@ -223,7 +223,7 @@ return [
             'maxJobs' => 0,
             'memory' => 256,
             'tries' => 1,
-            'timeout' => 840,
+            'timeout' => 1860,
             'nice' => 0,
         ],
 

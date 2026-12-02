@@ -1,0 +1,133 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+use App\Enums\ApplicationType;
+use App\Models\Application;
+use App\Services\Deployment\DeploymentPhases;
+use App\Services\Runtime\NativeRustTools;
+use App\Services\Runtime\RepositoryProbe;
+use App\Services\Runtime\ResolvedRuntime;
+use App\Services\Runtime\Stack;
+use App\Stacks\Route;
+use App\Stacks\Rust;
+use App\Stacks\RustTooling;
+use App\Stacks\StorageSeed;
+use Tests\Support\ProbeOutput;
+
+const RUST_CARGO = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" '/opt/asdf-data/installs/rust/1.100.1/bin/cargo'";
+
+function rustDeployTooling(array $changes = []): RustTooling
+{
+    return RustTooling::fromArray([...(new RustTooling(['shop' => 'shop', 'worker' => 'shop'], 'shop', true, [], null, false))->toArray(), ...$changes]);
+}
+
+function rustDeployStack(?RustTooling $tooling = null): Stack
+{
+    return new Stack(['rust' => new ResolvedRuntime('rust', '1.100.1', 'Cargo.toml', 'rust-version = "1.85"', true)], languageTooling: ($tooling ?? rustDeployTooling())->toArray());
+}
+
+function rustDeployApp(array $attributes = [], ?RustTooling $tooling = null): Application
+{
+    return new Application(['type' => ApplicationType::Rust, 'framework' => 'axum', 'slug' => 'shop', 'system_user' => 'coresmith-app-shop', 'rust_version' => '1.100.1', 'base_port' => 4500, 'app_size' => 'small', 'stack' => ['language_tooling' => ($tooling ?? rustDeployTooling())->toArray()], ...$attributes]);
+}
+
+test('Rust apps speak through their own provider, on the rust runtime', function () {
+    expect(ApplicationType::Rust->language())->toBeInstanceOf(Rust::class)
+        ->and(ApplicationType::Rust->runtime())->toBe('rust')
+        ->and(ApplicationType::Rust->language()->nativeTools())->toBeInstanceOf(NativeRustTools::class)
+        ->and(ApplicationType::Rust->language()->usesFpm())->toBeFalse()
+        ->and(ApplicationType::Rust->language()->storageSeed())->toBe(StorageSeed::FromRelease)
+        ->and(ApplicationType::Rust->language()->pathDirectories('/var/coresmith/apps/shop/releases/1'))->toBe(['/var/coresmith/apps/shop/releases/1/.coresmith/bin']);
+});
+
+test('dependencies download with the Rust Coresmith installed, locked when Cargo.lock is committed', function (bool $locked, string $fetch) {
+    expect(ApplicationType::Rust->language()->install(rustDeployApp(), rustDeployStack(rustDeployTooling(['locked' => $locked]))))->toBe([RUST_CARGO . $fetch]);
+})->with([
+    'locked' => [true, ' fetch --locked'],
+    'no Cargo.lock' => [false, ' fetch'],
+]);
+
+test('one release build makes every binary the app runs, into a target folder kept between deploys, and copies them into .coresmith/bin', function () {
+    expect(ApplicationType::Rust->language()->build(rustDeployApp(), rustDeployStack()))->toBe([
+        RUST_CARGO . " build --release --locked -p 'shop' --bin 'shop' --bin 'worker'",
+        "mkdir -p .coresmith/bin && cp \"\$HOME/.cache/coresmith/target\"/release/'shop' .coresmith/bin/'shop' && cp \"\$HOME/.cache/coresmith/target\"/release/'worker' .coresmith/bin/'worker'",
+    ]);
+});
+
+test('the web process runs its binary from the live release, with the arguments its framework needs and the flag its source reads', function (string $framework, ?string $flag, string $command) {
+    $application = rustDeployApp(['framework' => $framework], rustDeployTooling(['flag' => $flag]));
+
+    expect(ApplicationType::Rust->language()->webCommand($application))->toEndWith($command);
+})->with([
+    'Axum' => ['axum', null, '/.coresmith/bin/shop'],
+    'a clap flag' => ['axum', '--port ${PORT}', '/.coresmith/bin/shop --port ${PORT}'],
+    'Loco' => ['loco', null, '/.coresmith/bin/shop start --environment production'],
+]);
+
+test('each framework listens where Coresmith points it, and Loco links to the public address', function (string $framework, array $domains, array $expected) {
+    $application = rustDeployApp(['framework' => $framework, ...$domains], rustDeployTooling(['listen' => ['BIND_ADDRESS' => 'address']]));
+
+    expect(ApplicationType::Rust->language()->listenEnvironment($application))->toBe(['PORT' => '4500', 'HOST' => '127.0.0.1', 'BIND_ADDRESS' => '127.0.0.1:4500', ...$expected]);
+})->with([
+    'Axum' => ['axum', [], []],
+    'Laravel Rust' => ['laravel-rust', [], ['SERVER_HOST' => '127.0.0.1', 'SERVER_PORT' => '4500']],
+    'Rocket' => ['rocket', [], ['ROCKET_ADDRESS' => '127.0.0.1', 'ROCKET_PORT' => '4500']],
+    'Loco with a domain' => ['loco', ['domain' => 'shop.example.com'], ['HOST' => 'https://shop.example.com', 'BINDING' => '127.0.0.1']],
+    'Loco without one' => ['loco', [], ['HOST' => 'http://127.0.0.1:4500', 'BINDING' => '127.0.0.1']],
+    'Leptos' => ['leptos', [], ['LEPTOS_SITE_ADDR' => '127.0.0.1:4500']],
+]);
+
+test('frameworks that need a secret get one at setup, and their production settings at every start', function () {
+    $rust = ApplicationType::Rust->language();
+
+    expect($rust->initialEnvironment('laravel-rust'))->toHaveKey('APP_KEY')
+        ->and($rust->initialEnvironment('laravel-rust')['APP_KEY'])->toStartWith('base64:')
+        ->and(strlen(base64_decode(substr($rust->initialEnvironment('laravel-rust')['APP_KEY'], 7), true)))->toBe(32)
+        ->and(strlen($rust->initialEnvironment('loco')['JWT_SECRET']))->toBe(64)
+        ->and(strlen(base64_decode($rust->initialEnvironment('rocket')['ROCKET_SECRET_KEY'], true)))->toBe(32)
+        ->and($rust->initialEnvironment('axum'))->toBe([])
+        ->and($rust->processEnvironment(rustDeployApp(['framework' => 'laravel-rust'])))->toBe(['APP_ENV' => 'production', 'APP_DEBUG' => 'false'])
+        ->and($rust->processEnvironment(rustDeployApp(['framework' => 'loco'])))->toBe(['LOCO_ENV' => 'production']);
+});
+
+test("Laravel Rust and Loco run their migrations with the app's own binary, and other frameworks run none", function (string $framework, array $commands) {
+    expect(ApplicationType::Rust->language()->migrations(rustDeployApp(['framework' => $framework]), rustDeployStack()))->toBe($commands);
+})->with([
+    'Laravel Rust' => ['laravel-rust', [".coresmith/bin/'shop' migrate --force"]],
+    'Loco' => ['loco', [".coresmith/bin/'shop' db migrate --environment production"]],
+    'Axum' => ['axum', []],
+]);
+
+test('a gRPC-only binary is proxied over HTTP/2, and the rest as usual', function () {
+    expect(ApplicationType::Rust->language()->route(rustDeployApp([], rustDeployTooling(['grpc' => true]))))->toBe(Route::ReverseProxyHttp2)
+        ->and(ApplicationType::Rust->language()->route(rustDeployApp()))->toBe(Route::ReverseProxy);
+});
+
+test('a failed Rust deploy says what stopped it and what to do', function (string $phase, string $output, string $explained) {
+    expect(ApplicationType::Rust->language()->explain($phase, $output, rustDeployStack()))->toBe($explained);
+})->with([
+    'a compiler error' => [DeploymentPhases::BUILD, "   Compiling shop v0.1.0\nerror[E0425]: cannot find value `port` in this scope\n  --> src/main.rs:12:44\n", 'The Rust build stopped at src/main.rs line 12: cannot find value `port` in this scope. Fix it, then deploy again.'],
+    'a stale lock' => [DeploymentPhases::DEPENDENCIES, "error: the lock file /var/coresmith/apps/shop/releases/1/Cargo.lock needs to be updated but --locked was passed to prevent this\n", "Cargo.lock doesn't match Cargo.toml. Run cargo update, commit Cargo.lock, then deploy again."],
+    'out of memory' => [DeploymentPhases::BUILD, "error: could not compile `tokio` (lib)\n\nCaused by:\n  process didn't exit successfully: `rustc ...` (signal: 9, SIGKILL: kill)\n", 'The server ran out of memory while Rust compiled the app. Add CARGO_BUILD_JOBS=1 to the environment variables so Cargo builds one crate at a time, or move the app to a server with more memory, then deploy again.'],
+]);
+
+test('tooling comes from the repository: every binary with its package, the web one, the lock, and how it listens', function () {
+    $facts = app(RepositoryProbe::class)->parse(ProbeOutput::for(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\naxum = \"0.8\"\n", 'Cargo.lock' => "version = 4\n"]) . ProbeOutput::rust([
+        'src/main.rs' => "#[tokio::main]\nasync fn main() {\n    let addr = std::env::var(\"BIND_ADDRESS\").unwrap();\n    let listener = tokio::net::TcpListener::bind(addr).await.unwrap();\n    axum::serve(listener, app()).await.unwrap();\n}\n",
+        'src/bin/worker.rs' => "fn main() {}\n",
+    ]) . "@@done\n");
+
+    expect(ApplicationType::Rust->language()->tooling(new Application(['type' => ApplicationType::Rust]), $facts))->toBe([
+        'binaries' => ['shop' => 'shop', 'worker' => 'shop'],
+        'web' => 'shop',
+        'locked' => true,
+        'listen' => ['BIND_ADDRESS' => 'address'],
+        'flag' => null,
+        'grpc' => false,
+    ]);
+});

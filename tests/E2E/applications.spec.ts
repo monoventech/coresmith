@@ -1198,6 +1198,43 @@ test.describe('adding an application', () => {
         ).toBeVisible()
     })
 
+    test('Rust offers its frameworks with Laravel Rust first, and asks for the binary to run but no web root', async ({
+        page
+    }) => {
+        await openAddApp(page)
+        await page.getByLabel('Language').selectOption('rust')
+
+        const framework = page.getByLabel('Framework')
+
+        await expect(framework).toHaveValue('laravel-rust')
+        await expect(framework.locator('option')).toHaveText([
+            'Laravel Rust',
+            'Loco',
+            'Leptos',
+            'Dioxus',
+            'Rocket',
+            'Actix Web',
+            'Axum',
+            'Poem',
+            'Salvo',
+            'Warp',
+            'ntex',
+            'Tide',
+            'Pavex',
+            'tonic',
+            'hyper',
+            'Other server'
+        ])
+        await framework.selectOption('axum')
+        await expect(framework).toHaveValue('axum')
+        await expect(page.getByLabel('Web root')).toHaveCount(0)
+        await expect(page.getByLabel('Main package')).toHaveCount(0)
+        await expect(page.getByLabel('Binary', { exact: true })).toHaveAttribute('placeholder', 'server')
+        await expect(
+            page.getByRole('radiogroup', { name: 'Rust version' }).getByRole('radio', { name: /^1\.100\./ })
+        ).toBeVisible()
+    })
+
     test('the web root is asked only of PHP apps and static sites, which serve files from it', async ({ page }) => {
         await openAddApp(page)
 

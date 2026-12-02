@@ -24,6 +24,7 @@ use App\Services\Runtime\Stack;
 use App\Services\Server\PortAllocator;
 use App\Stacks\Python;
 use App\Stacks\PythonTooling;
+use App\Stacks\RustTooling;
 use InvalidArgumentException;
 use Spatie\Activitylog\Models\Activity;
 
@@ -95,11 +96,12 @@ final class SmartToggles
     {
         $framework = strtolower((string) $application->framework);
         $rails = $application->type === ApplicationType::Ruby && $framework === 'rails';
+        $laravel = $framework === 'laravel' || $this->laravelRust($application);
 
         return array_values(array_filter([
             $framework === 'laravel' && ($this->ssrDetected($application) || ($this->ssrOn($application) && !$this->dropped($application, 'inertia'))) ? self::INERTIA_SSR : null,
-            $framework === 'laravel' ? self::QUEUE : null,
-            $framework === 'laravel' ? self::SCHEDULER : null,
+            $laravel ? self::QUEUE : null,
+            $laravel ? self::SCHEDULER : null,
             $framework === 'laravel' && (($this->packages($application)['reverb'] ?? false) === true || (app(Reverb::class)->on($application) && !$this->dropped($application, 'reverb'))) ? self::REVERB : null,
             $rails && $this->offers($application, self::SIDEKIQ) ? self::SIDEKIQ : null,
             $rails && $this->offers($application, self::SOLID_QUEUE) ? self::SOLID_QUEUE : null,
@@ -151,6 +153,7 @@ final class SmartToggles
                 'key' => $key,
                 'label' => 'Queue worker',
                 'description' => match (true) {
+                    $this->laravelRust($application) => $this->queueCommand($application),
                     $this->horizon($application) => 'Detected: laravel/horizon',
                     $this->horizonInstalled($application) => 'php artisan queue:work · Horizon runs once QUEUE_CONNECTION is redis',
                     default => 'php artisan queue:work',
@@ -163,7 +166,7 @@ final class SmartToggles
             self::SCHEDULER => [
                 'key' => $key,
                 'label' => 'Scheduler',
-                'description' => 'artisan schedule:run ' . $this->schedulerPhrase($application) . ' · cron',
+                'description' => ($this->laravelRust($application) ? $this->scheduleCommand($application) : 'artisan schedule:run') . ' ' . $this->schedulerPhrase($application) . ' · cron',
                 'busy_on' => 'Adding the scheduler to the cron file…',
                 'busy_off' => 'Taking the scheduler out of the cron file…',
                 'on' => $this->isOn($application, $key),
@@ -274,7 +277,21 @@ final class SmartToggles
 
     public function queueCommand(Application $application): string
     {
-        return $this->horizon($application) ? self::HORIZON_COMMAND : self::QUEUE_COMMAND;
+        return match (true) {
+            $this->laravelRust($application) => $application->main_package . ' queue:work',
+            $this->horizon($application) => self::HORIZON_COMMAND,
+            default => self::QUEUE_COMMAND,
+        };
+    }
+
+    public function scheduleCommand(Application $application): string
+    {
+        return $this->laravelRust($application) ? $application->main_package . ' schedule:run' : self::SCHEDULE_COMMAND;
+    }
+
+    private function laravelRust(Application $application): bool
+    {
+        return $application->type === ApplicationType::Rust && $application->framework === 'laravel-rust' && preg_match(RustTooling::NAME, (string) $application->main_package) === 1;
     }
 
     /**

@@ -13,22 +13,22 @@ final class RustFrameworks
     public const PLAIN = 'other';
 
     public const ALL = [
-        'laravel-rust' => ['Laravel Rust', ['laravel-rust'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port']],
-        'loco' => ['Loco', ['loco-rs'], ['LOCO_ENV' => 'production'], ['BINDING' => 'host', 'HOST' => 'url']],
-        'leptos' => ['Leptos', ['leptos_axum', 'leptos_actix'], ['LEPTOS_ENV' => 'PROD'], ['LEPTOS_SITE_ADDR' => 'address']],
-        'dioxus' => ['Dioxus', ['dioxus'], [], ['IP' => 'host']],
-        'rocket' => ['Rocket', ['rocket'], [], ['ROCKET_ADDRESS' => 'host', 'ROCKET_PORT' => 'port']],
-        'actix-web' => ['Actix Web', ['actix-web'], [], []],
-        'axum' => ['Axum', ['axum'], [], []],
-        'poem' => ['Poem', ['poem'], [], []],
-        'salvo' => ['Salvo', ['salvo'], [], []],
-        'warp' => ['Warp', ['warp'], [], []],
-        'ntex' => ['ntex', ['ntex'], [], []],
-        'tide' => ['Tide', ['tide'], [], []],
-        'pavex' => ['Pavex', ['pavex'], [], []],
-        'tonic' => ['tonic', ['tonic'], [], []],
-        'hyper' => ['hyper', ['hyper'], [], []],
-        self::PLAIN => ['Other server', [], [], []],
+        'laravel-rust' => ['Laravel Rust', ['laravel-rust'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port'], '', 'migrate --force'],
+        'loco' => ['Loco', ['loco-rs'], ['LOCO_ENV' => 'production'], ['BINDING' => 'host', 'HOST' => 'url'], 'start --environment production', 'db migrate --environment production'],
+        'leptos' => ['Leptos', ['leptos_axum', 'leptos_actix'], ['LEPTOS_ENV' => 'PROD'], ['LEPTOS_SITE_ADDR' => 'address'], '', ''],
+        'dioxus' => ['Dioxus', ['dioxus'], [], ['IP' => 'host'], '', ''],
+        'rocket' => ['Rocket', ['rocket'], [], ['ROCKET_ADDRESS' => 'host', 'ROCKET_PORT' => 'port'], '', ''],
+        'actix-web' => ['Actix Web', ['actix-web'], [], [], '', ''],
+        'axum' => ['Axum', ['axum'], [], [], '', ''],
+        'poem' => ['Poem', ['poem'], [], [], '', ''],
+        'salvo' => ['Salvo', ['salvo'], [], [], '', ''],
+        'warp' => ['Warp', ['warp'], [], [], '', ''],
+        'ntex' => ['ntex', ['ntex'], [], [], '', ''],
+        'tide' => ['Tide', ['tide'], [], [], '', ''],
+        'pavex' => ['Pavex', ['pavex'], [], [], '', ''],
+        'tonic' => ['tonic', ['tonic'], [], [], '', ''],
+        'hyper' => ['hyper', ['hyper'], [], [], '', ''],
+        self::PLAIN => ['Other server', [], [], [], '', ''],
     ];
 
     public static function claiming(RustManifest $manifest, RustSource $source, ?string $web): string
@@ -72,6 +72,16 @@ final class RustFrameworks
     public static function listen(string $key): array
     {
         return self::ALL[$key][3] ?? [];
+    }
+
+    public static function arguments(string $key): string
+    {
+        return self::ALL[$key][4] ?? '';
+    }
+
+    public static function migration(string $key): string
+    {
+        return self::ALL[$key][5] ?? '';
     }
 
     /**

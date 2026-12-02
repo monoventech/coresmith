@@ -18,6 +18,7 @@ use App\Services\Runtime\NativeTools;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
+use App\Services\SSH\Contracts\SSHTransport;
 use App\Stacks\PythonPresets\PythonPresets;
 
 final readonly class Python implements Language
@@ -105,6 +106,11 @@ final readonly class Python implements Language
     public function usesFpm(): bool
     {
         return false;
+    }
+
+    public function stepSeconds(): int
+    {
+        return SSHTransport::COMMAND_SECONDS;
     }
 
     public function route(Application $application): Route

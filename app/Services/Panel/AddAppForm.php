@@ -24,6 +24,7 @@ use App\Stacks\GoFrameworks;
 use App\Stacks\JavaFrameworks;
 use App\Stacks\JsPresets\JsPresets;
 use App\Stacks\PythonPresets\PythonPresets;
+use App\Stacks\RustFrameworks;
 
 final class AddAppForm
 {
@@ -54,6 +55,7 @@ final class AddAppForm
             'js_frameworks' => app(JsPresets::class)->choices(),
             'python_frameworks' => app(PythonPresets::class)->choices(),
             'go_frameworks' => GoFrameworks::options(),
+            'rust_frameworks' => RustFrameworks::options(),
             'java_frameworks' => JavaFrameworks::options(),
             'runtimes' => collect(Catalog::RUNTIMES)->mapWithKeys(fn(string $runtime): array => [$runtime => [
                 'label' => $this->catalog->label($runtime),

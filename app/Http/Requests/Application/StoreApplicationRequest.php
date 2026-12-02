@@ -33,6 +33,7 @@ use App\Services\Runtime\Catalog;
 use App\Services\Runtime\RuntimeLifecycle;
 use App\Services\SafeName;
 use App\Stacks\GoTooling;
+use App\Stacks\RustTooling;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -96,7 +97,7 @@ class StoreApplicationRequest extends FormRequest
             'acknowledge_eol' => ['boolean'],
             'directory' => ['required', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
             'web_directory' => [Rule::excludeIf(fn(): bool => !$this->servesFiles()), 'required', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
-            'main_package' => [Rule::excludeIf(fn(): bool => $this->input('type') !== ApplicationType::Go->value), 'required', 'string', 'max:200', 'regex:' . GoTooling::PACKAGE],
+            'main_package' => [Rule::excludeIf(fn(): bool => !in_array($this->input('type'), [ApplicationType::Go->value, ApplicationType::Rust->value], true)), 'required', 'string', 'max:200', 'regex:' . ($this->input('type') === ApplicationType::Rust->value ? RustTooling::NAME : GoTooling::PACKAGE)],
             'app_size' => ['required', Rule::in(['small', 'medium', 'large', 'custom'])],
             'run_migrations' => ['boolean'],
             'project_id' => ['nullable', 'string', new FillableProject($server?->team, $this->user())],
