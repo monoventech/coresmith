@@ -36,7 +36,7 @@ test.describe('tags on a server', () => {
         if (!isMobile(testInfo)) {
             await expect(
                 page
-                    .getByRole('complementary', { name: 'Explorer' })
+                    .getByRole('navigation', { name: 'Explorer' })
                     .getByRole('link', { name: `${server}, qa team, production, Healthy` })
             ).toBeVisible()
         }

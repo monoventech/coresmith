@@ -14,13 +14,10 @@
 
 <Popover.Root bind:open>
     <Popover.Trigger
-        class="focus-ring ml-auto flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-border bg-transparent px-2.5 text-[12.5px] font-medium text-foreground"
+        class="focus-ring ml-auto flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md border border-border bg-transparent px-2.5 text-[13px] font-medium text-foreground"
         data-testid="fleet-status"
     >
-        <span
-            class={cn('status-dot-pulse size-1.75 rounded-full', count > 0 ? 'bg-warning' : 'bg-success')}
-            aria-hidden="true"
-        ></span>
+        <span class={cn('size-1.75 rounded-full', count > 0 ? 'bg-warning' : 'bg-success')} aria-hidden="true"></span>
         {label}
     </Popover.Trigger>
     <Popover.Content align="end" class="max-h-96 w-80 overflow-y-auto p-1.5" role="dialog" aria-label="Needs attention">
@@ -42,7 +39,7 @@
                                 )}
                                 aria-hidden="true"
                             ></span>
-                            <span class="font-mono text-[12.5px]">{item.subject}</span>
+                            <span class="font-mono text-[13px]">{item.subject}</span>
                             <span class="text-muted-foreground">{item.summary}</span>
                         </Link>
                     </li>
