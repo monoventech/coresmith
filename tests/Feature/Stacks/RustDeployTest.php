@@ -53,7 +53,7 @@ test('Rust apps speak through their own provider, on the rust runtime', function
         ->and(ApplicationType::Rust->runtime())->toBe('rust')
         ->and(ApplicationType::Rust->language()->nativeTools())->toBeInstanceOf(NativeRustTools::class)
         ->and(ApplicationType::Rust->language()->usesFpm())->toBeFalse()
-        ->and(ApplicationType::Rust->language()->storageSeed())->toBe(StorageSeed::FromRelease)
+        ->and(ApplicationType::Rust->language()->storageSeed(rustDeployApp()))->toBe(StorageSeed::FromRelease)
         ->and(ApplicationType::Rust->language()->pathDirectories('/var/coresmith/apps/shop/releases/1'))->toBe(['/var/coresmith/apps/shop/releases/1/.coresmith/bin']);
 });
 

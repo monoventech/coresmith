@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\ApplicationToggledNotification;
 use App\Services\Panel\SmartToggles;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\GoTooling;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
@@ -470,6 +471,25 @@ test('a Laravel Rust app gets the queue worker and scheduler, run through its ow
         ->and($toggles->scheduleCommand($application))->toBe('shop-web schedule:run')
         ->and($described[SmartToggles::QUEUE]['description'])->toBe('shop-web queue:work')
         ->and($described[SmartToggles::SCHEDULER]['description'])->toStartWith('shop-web schedule:run ');
+});
+
+test('a deployed Laravel Go app gets the queue worker and scheduler, run through the binary it built', function () {
+    $tooling = (new GoTooling(['.' => 'app'], '.', false, null, [], null, false, null))->toArray();
+    $application = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => ['language_tooling' => $tooling]]);
+    $toggles = togglesService();
+    $described = collect($toggles->describe($application))->keyBy('key');
+
+    expect($toggles->available($application))->toContain(SmartToggles::QUEUE, SmartToggles::SCHEDULER)
+        ->and($toggles->queueCommand($application))->toBe('app queue:work')
+        ->and($toggles->scheduleCommand($application))->toBe('app schedule:run')
+        ->and($described[SmartToggles::QUEUE]['description'])->toBe('app queue:work')
+        ->and($described[SmartToggles::SCHEDULER]['description'])->toStartWith('app schedule:run ');
+});
+
+test('a Laravel Go app gets neither before its first deploy names its binary', function () {
+    $application = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => null]);
+
+    expect(togglesService()->available($application))->not->toContain(SmartToggles::QUEUE)->not->toContain(SmartToggles::SCHEDULER);
 });
 
 test("a Loco app gets a queue worker that starts Loco's background worker through its own binary, and no scheduler", function () {

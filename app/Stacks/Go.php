@@ -64,6 +64,14 @@ final readonly class Go implements Language
     public function migrations(Application $application, Stack $stack): array
     {
         $tooling = GoTooling::fromArray($stack->languageTooling);
+        $migration = GoFrameworks::migration((string) $application->framework);
+
+        if ($migration !== '') {
+            $binary = $tooling?->webBinary();
+
+            return $binary === null ? [] : [self::BIN . '/' . escapeshellarg($binary) . ' ' . $migration];
+        }
+
         $go = $this->go($stack);
         $environment = (string) $application->env_variables;
 
@@ -110,14 +118,14 @@ final readonly class Go implements Language
         return $this->saved($application)?->grpc === true ? Route::ReverseProxyHttp2 : Route::ReverseProxy;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
-        return StorageSeed::None;
+        return $application->framework === GoFrameworks::LARAVEL ? StorageSeed::FromRelease : StorageSeed::None;
     }
 
     public function initialEnvironment(?string $framework): array
     {
-        return [];
+        return $framework === GoFrameworks::LARAVEL ? ['APP_KEY' => 'base64:' . base64_encode(random_bytes(32))] : [];
     }
 
     public function processEnvironment(Application $application): array
@@ -128,12 +136,13 @@ final readonly class Go implements Language
     public function listenEnvironment(Application $application): array
     {
         $port = (string) $application->base_port;
-        $listen = $this->saved($application)?->listen ?? [];
+        $values = ['host' => '127.0.0.1', 'port' => $port, 'address' => "127.0.0.1:{$port}"];
+        $listen = [...($this->saved($application)?->listen ?? []), ...GoFrameworks::listen((string) $application->framework)];
 
         return [
             'PORT' => $port,
             'HOST' => '127.0.0.1',
-            ...array_map(fn(string $kind): string => $kind === 'address' ? "127.0.0.1:{$port}" : $port, $listen),
+            ...array_map(fn(string $kind): string => $values[$kind] ?? $port, $listen),
         ];
     }
 

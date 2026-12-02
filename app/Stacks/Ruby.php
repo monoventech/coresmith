@@ -78,7 +78,7 @@ final readonly class Ruby implements Language
         return Route::ReverseProxy;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::FromLiveRelease;
     }
