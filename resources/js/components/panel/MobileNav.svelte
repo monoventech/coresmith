@@ -51,7 +51,7 @@
                         aria-hidden="true"
                         data-testid="deploys-live">{running}</span
                     >
-                    <span id="tabs-deploys-running" class="sr-only">{running} running</span>
+                    <span id="tabs-deploys-running" hidden>{running} running</span>
                 {/if}
             </span>
             {item.label}
