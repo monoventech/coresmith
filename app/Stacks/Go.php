@@ -17,6 +17,7 @@ use App\Services\Runtime\NativeTools;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
+use App\Services\SSH\Contracts\SSHTransport;
 
 final readonly class Go implements Language
 {
@@ -97,6 +98,11 @@ final readonly class Go implements Language
     public function usesFpm(): bool
     {
         return false;
+    }
+
+    public function stepSeconds(): int
+    {
+        return SSHTransport::COMMAND_SECONDS;
     }
 
     public function route(Application $application): Route

@@ -228,6 +228,24 @@ test('a Go app is added with the main package that answers web requests, and one
     expect(storeDetectionApp()?->only(['type', 'framework', 'main_package']))->toBe(['type' => ApplicationType::Go, 'framework' => 'net-http', 'main_package' => '.']);
 });
 
+test('a Rust app is added with the binary its repository read found, and one that writes its port into the code is refused', function () {
+    [$owner, $server] = storeDetectionServer();
+    $cargo = "[package]\nname = \"shop\"\n\n[dependencies]\naxum = \"0.8\"\n";
+    $reads = new RepositoryFacts(['Cargo.toml' => $cargo], complete: true, rustLines: ['src/main.rs' => [[3, 'let port = std::env::var("PORT").unwrap();'], [4, 'let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await.unwrap();']]]);
+    $fixed = new RepositoryFacts(['Cargo.toml' => $cargo], complete: true, rustLines: ['src/main.rs' => [[4, 'let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();']]]);
+    $rust = ['type' => ApplicationType::Rust->value, 'framework' => 'axum', 'web_directory' => null, 'main_package' => 'shop'];
+
+    storeDetectionPost($owner, $server, ['detection' => storeDetectionRead($owner, $server, new RepositoryRead($fixed, installed: ['rust' => ['1.100.1']])), ...$rust])
+        ->assertSessionHasErrors(['repository_url' => 'src/main.rs listens on port 3000 (line 4), but Coresmith gives each app its own port in PORT, so visitors would get a 502. Read the port from PORT instead, such as std::env::var("PORT"), then deploy.']);
+
+    expect(storeDetectionApp())->toBeNull();
+
+    storeDetectionPost($owner, $server, ['detection' => storeDetectionRead($owner, $server, new RepositoryRead($reads, installed: ['rust' => ['1.100.1']])), ...$rust])
+        ->assertSessionHasNoErrors();
+
+    expect(storeDetectionApp()?->only(['type', 'framework', 'main_package']))->toBe(['type' => ApplicationType::Rust, 'framework' => 'axum', 'main_package' => 'shop']);
+});
+
 test('a Go app needs a main package, named as a folder inside the module', function (?string $main, string $error) {
     [$owner, $server] = storeDetectionServer();
 
@@ -297,4 +315,26 @@ test('a Laravel app without Horizon keeps the queue its example names when a Red
     expect(app(EnvironmentFile::class)->parse((string) storeDetectionApp()->env_variables))->toHaveKey('QUEUE_CONNECTION', 'database')
         ->and(storeDetectionApp()->processes)->toBeNull()
         ->and(storeDetectionApp()->cron_jobs)->toBeNull();
+});
+
+test('a Rust server needs its binary, while a Trunk front end needs only its web root', function () {
+    [$owner, $server] = storeDetectionServer();
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'axum', 'web_directory' => null, 'main_package' => null])
+        ->assertSessionHasErrors(['main_package' => 'Pick the binary that answers web requests.']);
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'axum', 'web_directory' => null, 'main_package' => '../shop'])
+        ->assertSessionHasErrors(['main_package' => 'Use the name of a binary Cargo builds, like server.']);
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'trunk', 'web_directory' => null, 'main_package' => null])
+        ->assertSessionHasErrors('web_directory')
+        ->assertSessionDoesntHaveErrors('main_package');
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'trunk', 'web_directory' => '/dist', 'main_package' => null])
+        ->assertSessionHasNoErrors();
+
+    expect(storeDetectionApp())->framework->toBe('trunk')->web_directory->toBe('/dist')->main_package->toBeNull();
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'dioxus', 'web_directory' => null, 'main_package' => null, 'name' => 'Dioxus shop'])
+        ->assertSessionDoesntHaveErrors(['main_package', 'web_directory']);
 });

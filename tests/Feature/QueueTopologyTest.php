@@ -21,7 +21,7 @@ test('every queue from the spec is defined with its tries and timeout', function
         ->and($config['connection'])->toBe('redis');
 })->with([
     ['provisioning', 'provisioning', 1, 2760, 2],
-    ['deployments', 'deployments', 1, 840, 3],
+    ['deployments', 'deployments', 1, 1860, 3],
     ['server-tasks', 'server-tasks', 3, 1320, 5],
     ['default', 'default', 3, 960, 3],
     ['terminals', 'terminals', 1, 4200, 4],

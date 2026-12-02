@@ -15,7 +15,7 @@ use App\Stacks\Java;
 
 final class StackDefaults
 {
-    private const SECRETS = ['APP_KEY', 'APP_SECRET', 'SECRET_KEY_BASE', 'SECRET_KEY', Java::JHIPSTER_SECRET];
+    private const SECRETS = ['APP_KEY', 'APP_SECRET', 'SECRET_KEY_BASE', 'SECRET_KEY', Java::JHIPSTER_SECRET, 'JWT_SECRET', 'ROCKET_SECRET_KEY'];
 
     /**
      * @return array<string, string>

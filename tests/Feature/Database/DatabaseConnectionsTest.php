@@ -63,6 +63,15 @@ test('other apps get a URL with the password encoded, unless their variables alr
         ->and($connections->variables(connectionsApp($server, ['type' => ApplicationType::Js, 'framework' => null]), connectionsDatabase($server, 'redis', ['name' => 'jobs', 'port' => 6384])))->toBe(['REDIS_URL' => 'redis://:p%40ss%2Fword@127.0.0.1:6384']);
 });
 
+test('a Laravel Rust app gets a DATABASE_URL and a REDIS_URL, though its .env.example uses the DB_ names', function () {
+    $server = connectionsServer();
+    $connections = app(DatabaseConnections::class);
+    $application = connectionsApp($server, ['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'env_variables' => "DB_CONNECTION=postgres\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"]);
+
+    expect($connections->variables($application, connectionsDatabase($server)))->toBe(['DATABASE_URL' => 'postgresql://shop:p%40ss%2Fword@127.0.0.1:5432/shop'])
+        ->and($connections->variables($application, connectionsDatabase($server, 'redis', ['name' => 'jobs', 'port' => 6384])))->toBe(['REDIS_URL' => 'redis://:p%40ss%2Fword@127.0.0.1:6384']);
+});
+
 test('a Spring Boot app gets the Spring datasource settings', function () {
     $server = connectionsServer();
 

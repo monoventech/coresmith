@@ -10,7 +10,7 @@ namespace App\Services\Runtime;
 
 final class Catalog
 {
-    public const RUNTIMES = ['php', 'nodejs', 'bun', 'deno', 'ruby', 'python', 'go', 'java'];
+    public const RUNTIMES = ['php', 'nodejs', 'bun', 'deno', 'ruby', 'python', 'go', 'java', 'rust'];
 
     public function label(string $runtime): string
     {
@@ -59,6 +59,11 @@ final class Catalog
     public function recommendedLine(string $runtime): string
     {
         return (string) config("coresmith.runtimes.{$runtime}.recommended", '');
+    }
+
+    public function exactPins(string $runtime): bool
+    {
+        return config("coresmith.runtimes.{$runtime}.exact_pins") === true;
     }
 
     public function prefersRecommended(string $runtime): bool

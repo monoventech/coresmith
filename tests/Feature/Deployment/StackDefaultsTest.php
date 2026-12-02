@@ -62,6 +62,15 @@ test("a JHipster deploy fills the JWT secret JHipster's prod profile leaves out,
     'set in the environment' => ["JHIPSTER_SECURITY_AUTHENTICATION_JWT_BASE64_SECRET=c2VjcmV0\n", []],
 ]);
 
+test('a Loco or Rocket deploy fills the secret its framework signs with, unless the app sets one', function (string $framework, string $env, array $missing) {
+    expect(array_keys(app(StackDefaults::class)->missing(stackDefaultsApp($framework, $env, ApplicationType::Rust), new RepositoryFacts(complete: true))))->toBe($missing);
+})->with([
+    'Loco' => ['loco', '', ['JWT_SECRET']],
+    'Loco with its own' => ['loco', "JWT_SECRET=mine\n", []],
+    'Rocket' => ['rocket', '', ['ROCKET_SECRET_KEY']],
+    'Axum' => ['axum', '', []],
+]);
+
 test('a deploy fills only secrets, never APP_ENV', function () {
     expect(array_keys(app(StackDefaults::class)->missing(stackDefaultsApp('symfony'), new RepositoryFacts(complete: true))))->toBe(['APP_SECRET']);
 });

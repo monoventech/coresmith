@@ -66,9 +66,9 @@ final class InstallRuntimes implements ShouldQueue
         $this->onQueue('provisioning');
     }
 
-    public static function window(): int
+    public static function window(int $deploy = DeployApplication::TIMEOUT): int
     {
-        return self::TIMEOUT + DeployApplication::TIMEOUT + self::HANDOFF_MARGIN_SECONDS;
+        return self::TIMEOUT + $deploy + self::HANDOFF_MARGIN_SECONDS;
     }
 
     public function handle(SSHConnectionManager $connections, RuntimeInstaller $installer, DeploymentLog $log, Catalog $catalog): void
@@ -77,7 +77,7 @@ final class InstallRuntimes implements ShouldQueue
             return;
         }
 
-        $this->deployment->forceFill(['stale_after' => now()->addSeconds(self::window())])->save();
+        $this->deployment->forceFill(['stale_after' => now()->addSeconds(self::window(DeployApplication::timeoutFor($this->deployment->application)))])->save();
 
         $server = $this->deployment->application->server;
         $connection = $connections->for($server);

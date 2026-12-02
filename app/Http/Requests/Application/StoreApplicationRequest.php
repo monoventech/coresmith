@@ -33,6 +33,8 @@ use App\Services\Runtime\Catalog;
 use App\Services\Runtime\RuntimeLifecycle;
 use App\Services\SafeName;
 use App\Stacks\GoTooling;
+use App\Stacks\RustFrameworks;
+use App\Stacks\RustTooling;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -96,7 +98,7 @@ class StoreApplicationRequest extends FormRequest
             'acknowledge_eol' => ['boolean'],
             'directory' => ['required', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
             'web_directory' => [Rule::excludeIf(fn(): bool => !$this->servesFiles()), 'required', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
-            'main_package' => [Rule::excludeIf(fn(): bool => $this->input('type') !== ApplicationType::Go->value), 'required', 'string', 'max:200', 'regex:' . GoTooling::PACKAGE],
+            'main_package' => [Rule::excludeIf(fn(): bool => !in_array($this->input('type'), [ApplicationType::Go->value, ApplicationType::Rust->value], true) || ($this->input('type') === ApplicationType::Rust->value && !RustFrameworks::binary((string) $this->input('framework')))), 'required', 'string', 'max:200', 'regex:' . ($this->input('type') === ApplicationType::Rust->value ? RustTooling::NAME : GoTooling::PACKAGE)],
             'app_size' => ['required', Rule::in(['small', 'medium', 'large', 'custom'])],
             'run_migrations' => ['boolean'],
             'project_id' => ['nullable', 'string', new FillableProject($server?->team, $this->user())],
@@ -118,8 +120,13 @@ class StoreApplicationRequest extends FormRequest
             'repository_branch.regex' => 'That is not a branch name Git accepts. Use something like main or release/2.0.',
             'directory.regex' => 'Use a folder inside the repository, like / or apps/web.',
             'web_directory.regex' => 'Use a folder inside the app, like /public or dist.',
-            'main_package.required' => 'Pick the package that answers web requests.',
-            'main_package.regex' => 'Use the folder of a package in the module, like cmd/server, or a dot for the module root.',
+            ...($this->input('type') === ApplicationType::Rust->value ? [
+                'main_package.required' => 'Pick the binary that answers web requests.',
+                'main_package.regex' => 'Use the name of a binary Cargo builds, like server.',
+            ] : [
+                'main_package.required' => 'Pick the package that answers web requests.',
+                'main_package.regex' => 'Use the folder of a package in the module, like cmd/server, or a dot for the module root.',
+            ]),
             'repository_url.regex' => 'Use an https:// URL for public repositories, or git@host:owner/repo.git for private ones.',
             'source_provider_id.required_with' => self::CONNECTION_UNAVAILABLE,
             'source_provider_id.string' => self::CONNECTION_UNAVAILABLE,

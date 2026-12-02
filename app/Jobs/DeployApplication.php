@@ -109,9 +109,13 @@ final class DeployApplication implements ShouldQueue
 
     public const TIMEOUT = 780;
 
+    public const LONG_TIMEOUT = 1800;
+
+    public const STALE_MARGIN_SECONDS = 120;
+
     public const QUEUE = 'deployments';
 
-    public const LOCK_SECONDS = 10800;
+    public const LOCK_SECONDS = 14400;
 
     public const DISK_ABORT_PERCENT = 95;
 
@@ -154,7 +158,13 @@ final class DeployApplication implements ShouldQueue
         private readonly string $timestamp,
         private readonly ?string $lockOwner = null,
     ) {
+        $this->timeout = self::timeoutFor($deployment->application);
         $this->onQueue(self::QUEUE);
+    }
+
+    public static function timeoutFor(?Application $application): int
+    {
+        return ($application?->type?->language()->stepSeconds() ?? SSHTransport::COMMAND_SECONDS) > SSHTransport::COMMAND_SECONDS ? self::LONG_TIMEOUT : self::TIMEOUT;
     }
 
     public function handle(SSHConnectionManager $connections, DeploymentCommands $commands): void
@@ -304,7 +314,7 @@ final class DeployApplication implements ShouldQueue
     private function killedReason(Throwable $e): string
     {
         return match (true) {
-            $e instanceof TimeoutExceededException => 'The deploy ran longer than ' . intdiv(self::TIMEOUT, 60) . ' minutes, so Coresmith stopped it. Deploy again.',
+            $e instanceof TimeoutExceededException => 'The deploy ran longer than ' . intdiv($this->timeout, 60) . ' minutes, so Coresmith stopped it. Deploy again.',
             $e instanceof MaxAttemptsExceededException => 'The worker running this deploy stopped before the deploy finished, so Coresmith ended it. Deploy again.',
             default => 'The deploy stopped before it finished, so Coresmith ended it. Deploy again.',
         };
@@ -419,7 +429,7 @@ final class DeployApplication implements ShouldQueue
                 $this->deployment->forceFill([
                     'status' => DeploymentStatus::Running,
                     'started_at' => now(),
-                    'stale_after' => now()->addMinutes(DetectStaleDeployments::STALE_AFTER_MINUTES),
+                    'stale_after' => now()->addSeconds($this->timeout + self::STALE_MARGIN_SECONDS),
                     'release' => $this->timestamp,
                     'branch' => $application->repository_branch,
                 ])->save();
@@ -582,7 +592,7 @@ final class DeployApplication implements ShouldQueue
     {
         $missing = array_map(fn(ResolvedRuntime $runtime): array => ['runtime' => $runtime->runtime, 'version' => $runtime->version], $stack->missing());
 
-        $this->deployment->forceFill(['stale_after' => now()->addSeconds(InstallRuntimes::window())])->save();
+        $this->deployment->forceFill(['stale_after' => now()->addSeconds(InstallRuntimes::window($this->timeout))])->save();
 
         InstallRuntimes::dispatch($this->deployment, $this->timestamp, $missing, (string) $lock->owner());
 
@@ -594,7 +604,7 @@ final class DeployApplication implements ShouldQueue
         $extended = Deployment::query()
             ->whereKey($this->deployment->getKey())
             ->where('status', DeploymentStatus::Running->value)
-            ->update(['stale_after' => now()->addMinutes(DetectStaleDeployments::STALE_AFTER_MINUTES)]);
+            ->update(['stale_after' => now()->addSeconds($this->timeout + self::STALE_MARGIN_SECONDS)]);
 
         if ($extended === 0) {
             return null;
@@ -1422,10 +1432,12 @@ final class DeployApplication implements ShouldQueue
             $output = new DeploymentOutput(fn(string $text) => app(DeploymentLog::class)->stream($this->deployment, $text));
 
             try {
+                $seconds = $application->type->language()->stepSeconds();
                 $result = $connection->stream(
-                    app(AppShell::class)->runScript($application, $script, $paths->appDirectory($release), $stack->versions(), unit: $unit, properties: $properties),
+                    app(AppShell::class)->runScript($application, $script, $paths->appDirectory($release), $stack->versions(), $seconds, $unit, $properties),
                     $output->write(...),
                     sudo: true,
+                    timeout: $seconds,
                 );
             } finally {
                 $output->finish();
@@ -1493,6 +1505,7 @@ final class DeployApplication implements ShouldQueue
     private function runSteps(SSHConnection $connection, Application $application, Stack $stack, array $steps, string $phase, int $retries, string $directory, string $unit, array $properties): void
     {
         $shell = app(AppShell::class);
+        $seconds = $application->type->language()->stepSeconds();
 
         foreach ($steps as $step) {
             for ($attempt = 1; ; $attempt++) {
@@ -1500,7 +1513,7 @@ final class DeployApplication implements ShouldQueue
                 $output = new DeploymentOutput(fn(string $text) => app(DeploymentLog::class)->stream($this->deployment, $text));
 
                 try {
-                    $result = $connection->stream($shell->run($application, $step, $directory, $stack->versions(), SSHTransport::COMMAND_SECONDS + self::UNIT_GRACE_SECONDS, $unit, app(StackDefaults::class)->build($application), $properties), $output->write(...), sudo: true);
+                    $result = $connection->stream($shell->run($application, $step, $directory, $stack->versions(), $seconds + self::UNIT_GRACE_SECONDS, $unit, app(StackDefaults::class)->build($application), $properties), $output->write(...), sudo: true, timeout: $seconds);
                 } catch (SSHCommandTimedOut $e) {
                     rescue(fn() => $connection->execute('systemctl stop ' . escapeshellarg($unit . '.service') . ' || true', sudo: true), report: false);
 

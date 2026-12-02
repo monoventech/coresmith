@@ -77,3 +77,49 @@ test('repository facts read a table from a TOML file they hold', function () {
     expect($facts->toml('pyproject.toml', 'project'))->toBe(['requires-python' => '>=3.12'])
         ->and($facts->toml('missing.toml', 'project'))->toBe([]);
 });
+
+test('an array of tables gives each of its entries in order, and nothing from tables around them', function () {
+    $document = <<<'TOML'
+    [package]
+    name = "shop"
+
+    [[bin]]
+    name = "shop"
+    path = "src/main.rs"
+
+    [[bin]]
+    name = "worker"
+    path = 'src/bin/worker.rs'
+
+    [[example]]
+    name = "demo"
+
+    [dependencies]
+    axum = "0.8"
+    TOML;
+
+    expect(Toml::tables($document, 'bin'))->toBe([['name' => 'shop', 'path' => 'src/main.rs'], ['name' => 'worker', 'path' => 'src/bin/worker.rs']])
+        ->and(Toml::tables($document, 'example'))->toBe([['name' => 'demo']])
+        ->and(Toml::tables($document, 'test'))->toBe([])
+        ->and(Toml::table($document, 'dependencies'))->toBe(['axum' => '0.8']);
+});
+
+test('the headers of a document name every table once, in order, dependencies given tables of their own included', function () {
+    $document = "[package]\nname = \"shop\"\n[[bin]]\nname = \"a\"\n[[bin]]\nname = \"b\"\n[dependencies]\naxum = \"0.8\"\n[dependencies.sqlx]\nversion = \"0.9\"\n[ target . 'cfg(unix)' . dependencies ]\nlibc = \"0.2\"\n";
+
+    expect(Toml::headers($document))->toBe(['package', 'bin', 'dependencies', 'dependencies.sqlx', 'target.cfg(unix).dependencies'])
+        ->and(Toml::table($document, 'dependencies.sqlx'))->toBe(['version' => '0.9'])
+        ->and(Toml::headers(''))->toBe([]);
+});
+
+test('an inline table gives its keys, with strings, lists and bare values, and anything else gives nothing', function () {
+    $document = "[dependencies]\ntokio = { version = \"1\", features = [\"macros\", 'rt-multi-thread'] }\nshop-core = {path=\"../core\",default-features=false}\nlaravel-rust = { git = \"https://github.com/laravel/rust-framework\", branch = \"0.x\" }\n";
+    $dependencies = Toml::table($document, 'dependencies');
+
+    expect(Toml::inline($dependencies['tokio']))->toBe(['version' => '1', 'features' => ['macros', 'rt-multi-thread']])
+        ->and(Toml::inline($dependencies['shop-core']))->toBe(['path' => '../core', 'default-features' => 'false'])
+        ->and(Toml::inline($dependencies['laravel-rust']))->toBe(['git' => 'https://github.com/laravel/rust-framework', 'branch' => '0.x'])
+        ->and(Toml::inline('"1.0"'))->toBe([])
+        ->and(Toml::inline('{'))->toBe([])
+        ->and(Toml::inline('{}'))->toBe([]);
+});

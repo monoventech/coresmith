@@ -15,6 +15,7 @@ use App\Services\Runtime\NativeTools;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
+use App\Services\SSH\Contracts\SSHTransport;
 use App\Stacks\JsPresets\JsPresets;
 
 final readonly class StaticSite implements Language
@@ -53,6 +54,11 @@ final readonly class StaticSite implements Language
     public function usesFpm(): bool
     {
         return false;
+    }
+
+    public function stepSeconds(): int
+    {
+        return SSHTransport::COMMAND_SECONDS;
     }
 
     public function route(Application $application): Route
