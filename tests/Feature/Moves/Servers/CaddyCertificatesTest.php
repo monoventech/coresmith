@@ -100,6 +100,28 @@ test('a name that is not a domain never reaches a command', function () {
         ->and(implode("\n", $transport->commands()))->not->toContain('../etc');
 });
 
+test("forgetting a bare domain takes its www twin's certificate too, and the twin of a www name is its bare domain", function () {
+    $transport = caddyCertificatesServing([]);
+
+    expect(caddyCertificatesForget($transport, ['example.com', 'www.example.org', 'shop.example.com']))->toBe(['example.com', 'www.example.org', 'shop.example.com', 'www.example.com', 'example.org'])
+        ->and(implode("\n", $transport->commands()))->toContain("rm -rf certificates/*/'example.com' certificates/*/'www.example.org' certificates/*/'shop.example.com' certificates/*/'www.example.com' certificates/*/'example.org'");
+});
+
+test('a www twin Caddy still serves keeps its certificate', function () {
+    $transport = caddyCertificatesServing(['www.example.com']);
+
+    expect(caddyCertificatesForget($transport, ['example.com']))->toBe(['example.com'])
+        ->and(implode("\n", $transport->commands()))->not->toContain("certificates/*/'www.example.com'");
+});
+
+test("a move copies the www twin's certificate along with the domain's", function () {
+    $transport = new FakeSSHTransport;
+
+    caddyCertificatesCopy($transport, ['example.com', 'shop.example.com']);
+
+    expect(implode("\n", $transport->commands()))->toContain("for host in 'example.com' 'shop.example.com' 'www.example.com'");
+});
+
 test('nothing to forget asks the server nothing', function () {
     $transport = caddyCertificatesServing([]);
 
