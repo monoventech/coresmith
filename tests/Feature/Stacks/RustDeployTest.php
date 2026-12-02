@@ -20,6 +20,9 @@ use App\Stacks\Rust;
 use App\Stacks\RustTooling;
 use App\Stacks\StorageSeed;
 use App\Stacks\Trunk;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Tests\Support\ProbeOutput;
 
 const RUST_CARGO = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" '/opt/asdf-data/installs/rust/1.100.1/bin/cargo'";
@@ -32,6 +35,11 @@ function rustDeployTooling(array $changes = []): RustTooling
 function rustDeployStack(?RustTooling $tooling = null): Stack
 {
     return new Stack(['rust' => new ResolvedRuntime('rust', '1.100.1', 'Cargo.toml', 'rust-version = "1.85"', true)], languageTooling: ($tooling ?? rustDeployTooling())->toArray());
+}
+
+function rustDeployTrim(string $version = '1.100.1'): string
+{
+    return (new ReflectionMethod(Rust::class, 'trim'))->invoke(null, $version);
 }
 
 function rustDeployApp(array $attributes = [], ?RustTooling $tooling = null): Application
@@ -57,6 +65,7 @@ test('dependencies download with the Rust Coresmith installed, locked when Cargo
 
 test('one release build makes every binary the app runs, into a target folder kept between deploys, and copies them into .coresmith/bin', function () {
     expect(ApplicationType::Rust->language()->build(rustDeployApp(), rustDeployStack()))->toBe([
+        rustDeployTrim(),
         RUST_CARGO . " build --release --locked -p 'shop' --bin 'shop' --bin 'worker'",
         "mkdir -p .coresmith/bin && cp \"\$HOME/.cache/coresmith/target\"/release/'shop' .coresmith/bin/'shop' && cp \"\$HOME/.cache/coresmith/target\"/release/'worker' .coresmith/bin/'worker'",
     ]);
@@ -66,6 +75,7 @@ test('a Leptos site builds with cargo-leptos into the release, and only the serv
     $tooling = rustDeployTooling(['site' => true, 'hash' => $hash]);
 
     expect(ApplicationType::Rust->language()->build(rustDeployApp(['framework' => 'leptos'], $tooling), rustDeployStack($tooling)))->toBe([
+        rustDeployTrim(),
         CargoLeptos::ensure(),
         "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" LEPTOS_SITE_ROOT=.coresmith/site \"\$HOME/.cache/coresmith/tools/cargo-leptos-0.3.11\"/cargo-leptos build --release",
         $copy,
@@ -189,6 +199,7 @@ test('a Trunk front end builds with Trunk and is served as a single-page site, w
     $paths = new ReleasePaths($application);
 
     expect($rust->build($application, rustDeployStack()))->toBe([
+        rustDeployTrim(),
         Trunk::ensure(),
         "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/trunk-0.22.2\"/trunk build --release",
     ])
@@ -206,4 +217,24 @@ test('Trunk comes from its release archive for the server, checked against the p
         ->toContain('aarch64|arm64) target=aarch64-unknown-linux-musl')
         ->toContain('sha256sum -c -')
         ->toContain('The Trunk 0.22.2 download did not match its published checksum, so it was not used.');
+});
+
+test('a build clears the Rust build cache when Rust changed since the last build, and says so, and keeps it otherwise', function () {
+    $home = sys_get_temp_dir() . '/coresmith-rust-cache-' . Str::random(8);
+    $run = fn(string $version): string => Process::env(['HOME' => $home])->run(['bash', '-c', rustDeployTrim($version)])->throw()->output();
+    $target = $home . '/.cache/coresmith/target';
+
+    expect($run('1.100.1'))->toBe('')
+        ->and(trim((string) file_get_contents($target . '/.coresmith-rust')))->toBe('1.100.1');
+
+    file_put_contents($target . '/built', 'x');
+
+    expect($run('1.100.1'))->toBe('')
+        ->and(file_exists($target . '/built'))->toBeTrue()
+        ->and($run('1.101.0'))->toBe("Rust is now 1.101.0, so Coresmith cleared the build cache the last version made. This build compiles every crate again.\n")
+        ->and(file_exists($target . '/built'))->toBeFalse()
+        ->and(trim((string) file_get_contents($target . '/.coresmith-rust')))->toBe('1.101.0')
+        ->and(rustDeployTrim())->toContain('-gt 6144')->toContain('The Rust build cache passed 6 GB, so Coresmith cleared it. This build compiles every crate again.');
+
+    File::deleteDirectory($home);
 });

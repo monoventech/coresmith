@@ -26,6 +26,20 @@ final readonly class Rust implements Language
 
     public const STEP_SECONDS = 1500;
 
+    public const CACHE_LIMIT_MB = 6144;
+
+    private const TRIM = <<<'BASH'
+    target="$HOME/.cache/coresmith/target"; stamp="$target/.coresmith-rust"
+    if [ -d "$target" ]; then
+      if [ "$(cat "$stamp" 2>/dev/null)" != {version} ]; then
+        rm -rf "$target"; echo "Rust is now "{version}", so Coresmith cleared the build cache the last version made. This build compiles every crate again."
+      elif [ "$(du -sm "$target" | cut -f1)" -gt {limit} ]; then
+        rm -rf "$target"; echo "The Rust build cache passed {gigabytes} GB, so Coresmith cleared it. This build compiles every crate again."
+      fi
+    fi
+    mkdir -p "$target" && printf '%s\n' {version} > "$stamp"
+    BASH;
+
     public function __construct(private AsdfManager $asdf, private JsCommands $js, private RustDetection $detection, private RustChecks $checks) {}
 
     public function install(Application $application, Stack $stack): array
@@ -44,18 +58,24 @@ final readonly class Rust implements Language
     {
         $tooling = RustTooling::fromArray($stack->languageTooling);
         $environment = $this->environment($stack);
+        $version = $stack->versions()['rust'] ?? null;
 
-        if ($environment !== null && self::trunk($application)) {
-            return [...$this->js->build($application, $stack), Trunk::ensure(), $environment . ' ' . Trunk::binary() . ' build --release'];
+        if ($environment === null || $version === null) {
+            return [];
         }
 
-        if ($tooling === null || $environment === null || $tooling->binaries === []) {
+        if (self::trunk($application)) {
+            return [...$this->js->build($application, $stack), self::trim($version), Trunk::ensure(), $environment . ' ' . Trunk::binary() . ' build --release'];
+        }
+
+        if ($tooling === null || $tooling->binaries === []) {
             return [];
         }
 
         if ($tooling->site && $tooling->web !== null) {
             return [
                 ...$this->js->build($application, $stack),
+                self::trim($version),
                 CargoLeptos::ensure(),
                 $environment . ' LEPTOS_SITE_ROOT=' . CargoLeptos::SITE . ' ' . CargoLeptos::binary() . ' build --release',
                 self::copy([$tooling->web, ...($tooling->hash === null ? [] : [$tooling->hash])]),
@@ -67,7 +87,7 @@ final readonly class Rust implements Language
             . implode('', array_map(fn(string $package): string => ' -p ' . escapeshellarg($package), $packages))
             . implode('', array_map(fn(string $binary): string => ' --bin ' . escapeshellarg($binary), array_keys($tooling->binaries)));
 
-        return [...$this->js->build($application, $stack), $build, self::copy(array_keys($tooling->binaries))];
+        return [...$this->js->build($application, $stack), self::trim($version), $build, self::copy(array_keys($tooling->binaries))];
     }
 
     public function migrations(Application $application, Stack $stack): array
@@ -275,6 +295,11 @@ final readonly class Rust implements Language
     private function bin(string $version): string
     {
         return dirname($this->asdf->binaryPath('rust', $version, 'cargo'));
+    }
+
+    private static function trim(string $version): string
+    {
+        return strtr(self::TRIM, ['{version}' => escapeshellarg($version), '{limit}' => (string) self::CACHE_LIMIT_MB, '{gigabytes}' => (string) intdiv(self::CACHE_LIMIT_MB, 1024)]);
     }
 
     /**
