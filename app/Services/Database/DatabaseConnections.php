@@ -101,6 +101,7 @@ final readonly class DatabaseConnections
         $framework = strtolower((string) $application->framework);
 
         return match (true) {
+            $framework === 'laravel-rust' => 'url',
             $framework === 'laravel' || array_intersect(self::LARAVEL_STYLE, $keys) !== [] => 'laravel',
             in_array($framework, ['spring-boot', 'jhipster'], true) || array_intersect(self::SPRING_STYLE, $keys) !== [] => 'spring',
             default => 'url',

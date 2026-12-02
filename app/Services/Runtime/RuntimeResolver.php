@@ -73,8 +73,9 @@ final class RuntimeResolver
         }
 
         $oldest = $this->catalog->oldestLine($runtime);
+        $pinned = $constraint->exact !== null && $this->catalog->exactPins($runtime);
 
-        if ($oldest !== null && version_compare($this->catalog->lineOf($runtime, $version) ?? $version, $oldest, '<')) {
+        if ($oldest !== null && !$pinned && version_compare($this->catalog->lineOf($runtime, $version) ?? $version, $oldest, '<')) {
             throw RuntimeUnavailable::tooOld($label, $version, $requirement->field, $oldest);
         }
 

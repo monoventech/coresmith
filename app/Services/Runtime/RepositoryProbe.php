@@ -26,6 +26,7 @@ final class RepositoryProbe
         '.python-version', 'runtime.txt', 'pyproject.toml', 'requirements.txt', 'Pipfile', 'Procfile', 'manage.py',
         'app.py', 'main.py', 'wsgi.py', 'asgi.py', 'server.py', 'application.py', 'run.py', 'api.py', 'tasks.py', 'worker.py', 'celery_app.py',
         'go.mod', 'go.work', 'conf/app.conf',
+        'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain', 'Rocket.toml', 'Trunk.toml', 'src/app.rs', 'config/production.yaml',
         '.java-version', '.sdkmanrc', 'system.properties', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle/libs.versions.toml', '.yo-rc.json',
         '.npmrc', '.yarnrc.yml', 'bunfig.toml', '.gitmodules',
         ...ServerPreset::ENTRIES,
@@ -33,13 +34,19 @@ final class RepositoryProbe
         ...LaravelSchedule::FILES,
     ];
 
-    public const GLOBS = ['*/settings.py', '*/settings/*.py', '*/wsgi.py', '*/asgi.py', '*/main.py', '*/app.py', '*/__init__.py', '*/api.py', '*/server.py', '*/celery.py', 'requirements/*.txt', 'etc/*.yaml', 'etc/*.yml', '*/pom.xml', '*/build.gradle', '*/build.gradle.kts'];
+    public const GLOBS = ['*/settings.py', '*/settings/*.py', '*/wsgi.py', '*/asgi.py', '*/main.py', '*/app.py', '*/__init__.py', '*/api.py', '*/server.py', '*/celery.py', 'requirements/*.txt', 'etc/*.yaml', 'etc/*.yml', '*/pom.xml', '*/build.gradle', '*/build.gradle.kts', '*/Cargo.toml', '*/*/Cargo.toml'];
 
     public const GO_GLOBS = ['*.go', '*/*.go', '*/*/*.go'];
 
     public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:';
 
     public const GO_LINES_PER_FILE = 60;
+
+    public const RUST_GLOBS = ['src/main.rs', 'src/bin/*.rs', 'src/bin/*/main.rs', '*/src/main.rs', '*/src/bin/*.rs', '*/*/src/main.rs', '*/*/src/bin/*.rs'];
+
+    public const RUST_PATTERN = 'TcpListener|HttpServer::new|\\.bind\\(|\\.listen\\(|warp::serve|axum::serve|Server::|SocketAddr|"[^"]*:[0-9]{2,5}"|env::var|dotenvy?::var|#\\[(arg|clap|structopt)\\(|^[[:space:]]*(pub[[:space:]]+)?[a-z_]*(port|addr|address|listen|bind)[a-z_]*[[:space:]]*:|#\\[(launch|rocket::main|shuttle_runtime::main|tokio::main)\\]|laravel::|loco_rs::|leptos_axum|leptos_actix|dioxus::|tonic::|fn main';
+
+    public const RUST_LINES_PER_FILE = 60;
 
     public const LOCKFILES = ['bun.lock', 'bun.lockb', 'package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'deno.lock'];
 
@@ -94,6 +101,15 @@ final class RepositoryProbe
         fi
       done
     fi
+    if [ -f Cargo.toml ] && [ ! -L Cargo.toml ]; then
+      for f in {rustglobs}; do
+        case "/$f" in */target/*|*/examples/*|*/tests/*|*/benches/*|*/.*) continue ;; esac
+        if [ -f "$f" ] && [ ! -L "$f" ]; then
+          printf '@@rsfile %s\n' "$f"
+          grep -nE {rustpattern} "$f" 2>/dev/null | head -n {rustlines} | while IFS= read -r line; do printf '@@rsline %s %s\n' "$f" "$(printf '%s' "$line" | base64 | tr -d '\n')"; done
+        fi
+      done
+    fi
     printf '@@done\n'
     exit 0
     BASH;
@@ -123,12 +139,20 @@ final class RepositoryProbe
             '{goglobs}' => implode(' ', self::GO_GLOBS),
             '{gopattern}' => escapeshellarg(self::GO_PATTERN),
             '{golines}' => (string) self::GO_LINES_PER_FILE,
+            '{rustglobs}' => implode(' ', self::RUST_GLOBS),
+            '{rustpattern}' => escapeshellarg(self::RUST_PATTERN),
+            '{rustlines}' => (string) self::RUST_LINES_PER_FILE,
         ]) . "\n";
     }
 
     public static function goFile(string $path): bool
     {
         return preg_match('~^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/){0,2}[A-Za-z0-9_][A-Za-z0-9_.-]*\.go\z~', $path) === 1 && !str_contains($path, '..');
+    }
+
+    public static function rustFile(string $path): bool
+    {
+        return preg_match('~^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/){0,4}[A-Za-z0-9_][A-Za-z0-9_.-]*\.rs\z~', $path) === 1 && !str_contains($path, '..');
     }
 
     public function parse(string $output, string $folder = ''): RepositoryFacts
@@ -139,6 +163,7 @@ final class RepositoryProbe
         $markers = [];
         $envKeys = [];
         $goLines = [];
+        $rustLines = [];
         $complete = false;
 
         foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
@@ -166,10 +191,18 @@ final class RepositoryProbe
                 if ($decoded !== false && preg_match('/^(\d+):(.*)$/s', $decoded, $parts) === 1) {
                     $goLines[$matches[1]][] = [(int) $parts[1], trim($parts[2])];
                 }
+            } elseif (preg_match('~^@@rsfile (\S+)$~', $line, $matches) === 1 && self::rustFile($matches[1])) {
+                $rustLines[$matches[1]] ??= [];
+            } elseif (preg_match('~^@@rsline (\S+) ([A-Za-z0-9+/=]*)$~', $line, $matches) === 1 && isset($rustLines[$matches[1]])) {
+                $decoded = base64_decode($matches[2], true);
+
+                if ($decoded !== false && preg_match('/^(\d+):(.*)$/s', $decoded, $parts) === 1) {
+                    $rustLines[$matches[1]][] = [(int) $parts[1], trim($parts[2])];
+                }
             }
         }
 
-        return new RepositoryFacts($files, array_values(array_unique($lockfiles)), $locked, array_values(array_unique($markers)), array_values(array_unique($envKeys)), $complete, $folder, $goLines);
+        return new RepositoryFacts($files, array_values(array_unique($lockfiles)), $locked, array_values(array_unique($markers)), array_values(array_unique($envKeys)), $complete, $folder, $goLines, $rustLines);
     }
 
     public static function globbed(string $path): bool

@@ -42,6 +42,8 @@ interface Language
 
     public function usesFpm(): bool;
 
+    public function stepSeconds(): int;
+
     public function route(Application $application): Route;
 
     public function storageSeed(): StorageSeed;

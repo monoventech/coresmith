@@ -22,6 +22,7 @@ final class RuntimeBinaries
         'ruby' => ['bin/ruby', 'bin/bundle'],
         'python' => ['bin/python'],
         'go' => ['bin/go'],
+        'rust' => ['bin/cargo', 'bin/rustc'],
         'java' => ['bin/java'],
     ];
 

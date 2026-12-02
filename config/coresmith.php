@@ -192,6 +192,17 @@ return [
                 ['line' => '17', 'latest' => '17.0.21', 'active_until' => '2027-10-31', 'eol_at' => '2027-10-31'],
             ],
         ],
+        'rust' => [
+            'label' => 'Rust',
+            'line' => 'minor',
+            'recommended' => '1.100',
+            'exact_pins' => true,
+            'versions' => [
+                ['line' => '1.100', 'latest' => '1.100.1', 'active_until' => '2026-12-24', 'eol_at' => '2026-12-24'],
+                ['line' => '1.99', 'latest' => '1.99.1', 'active_until' => '2026-11-12', 'eol_at' => '2026-11-12'],
+                ['line' => '1.98', 'latest' => '1.98.1', 'active_until' => '2026-10-01', 'eol_at' => '2026-10-01'],
+            ],
+        ],
     ],
 
     'temurin_builds' => ['25.0.5' => '8', '21.0.13' => '9', '17.0.21' => '9'],
