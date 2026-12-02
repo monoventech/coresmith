@@ -8,6 +8,7 @@ use App\Enums\ServerStatus;
 use App\Models\Application;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Team;
@@ -252,7 +253,6 @@ test('broken servers are critical and listed before every warning', function () 
     $team = Team::factory()->create();
     $full = fleetServer($team, ['name' => 'full-disk', 'created_at' => now()->subWeek()]);
     fleetMetric($full, 91.4);
-    $stopped = Application::factory()->for($team)->for($full)->create(['name' => 'Paused', 'power_state' => PowerState::Stopped]);
     $moved = fleetServer($team, ['name' => 'moved', 'pending_host_key_fingerprint' => 'SHA256:new', 'created_at' => now()->subDay()]);
     $gone = fleetServer($team, ['name' => 'gone', 'status' => ServerStatus::Disconnected, 'created_at' => now()]);
 
@@ -260,7 +260,45 @@ test('broken servers are critical and listed before every warning', function () 
         ['severity' => 'critical', 'subject' => 'moved', 'summary' => 'host key changed', 'href' => route('servers.show', $moved)],
         ['severity' => 'critical', 'subject' => 'gone', 'summary' => 'unreachable', 'href' => route('servers.show', $gone)],
         ['severity' => 'warning', 'subject' => 'full-disk', 'summary' => 'disk 91%', 'href' => route('servers.show', $full)],
-        ['severity' => 'warning', 'subject' => 'Paused', 'summary' => 'stopped', 'href' => route('servers.applications.show', [$full, $stopped])],
+    ]);
+});
+
+test('an app someone stopped needs no attention', function () {
+    $team = Team::factory()->create();
+    $server = fleetServer($team);
+    fleetMetric($server, 40.0);
+    Application::factory()->for($team)->for($server)->create(['name' => 'Paused', 'power_state' => PowerState::Stopped]);
+
+    expect((new FleetSnapshot($team))->attention())->toBe([]);
+});
+
+test('a database Coresmith could not create needs attention, and one being created or ready does not', function () {
+    $team = Team::factory()->create();
+    $server = fleetServer($team);
+    fleetMetric($server, 40.0);
+    $broken = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'broken_db', 'status' => ManagedDatabase::FAILED]);
+    ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'fresh_db', 'status' => ManagedDatabase::CREATING]);
+    ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'ready_db', 'status' => ManagedDatabase::READY]);
+
+    expect((new FleetSnapshot($team))->attention())->toBe([
+        ['severity' => 'critical', 'subject' => 'broken_db', 'summary' => 'not created', 'href' => route('servers.databases.show', [$server, $broken])],
+    ]);
+});
+
+test('concerns name the first problem of each server, app and database they belong to', function () {
+    $team = Team::factory()->create();
+    $server = fleetServer($team, ['name' => 'full-disk']);
+    fleetMetric($server, 91.4);
+    $gone = fleetServer($team, ['name' => 'gone', 'status' => ServerStatus::Disconnected]);
+    $app = Application::factory()->for($team)->for($server)->create(['name' => 'shop']);
+    Deployment::factory()->for($app)->create(['status' => DeploymentStatus::Failed]);
+    $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'broken_db', 'status' => ManagedDatabase::FAILED]);
+
+    expect((new FleetSnapshot($team))->concerns())->toBe([
+        'server:' . $gone->getKey() => ['severity' => 'critical', 'summary' => 'unreachable'],
+        'database:' . $database->getKey() => ['severity' => 'critical', 'summary' => 'not created'],
+        'server:' . $server->getKey() => ['severity' => 'warning', 'summary' => 'disk 91%'],
+        'application:' . $app->getKey() => ['severity' => 'warning', 'summary' => 'last deploy failed'],
     ]);
 });
 
@@ -533,3 +571,13 @@ test('this machine with password login off, or not read yet, needs no attention 
     'off' => [['ssh_hardening' => 'owner', 'ssh_passwords' => 'off']],
     'not read yet' => [['ssh_hardening' => 'owner']],
 ]);
+
+test('an app is judged by its newest deploy when two were made in the same second', function () {
+    $team = Team::factory()->create();
+    $application = Application::factory()->for($team)->for(fleetServer($team))->create(['name' => 'shop']);
+    $second = now()->startOfSecond();
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Failed, 'created_at' => $second]);
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'created_at' => $second]);
+
+    expect(collect((new FleetSnapshot($team))->attention())->where('subject', 'shop')->all())->toBe([]);
+});

@@ -7,7 +7,11 @@
 
     const panel = $derived(page.props.panel as PanelProps | null)
     const section = $derived(sectionFor(appPath(page.url, panel?.base)))
-    const running = $derived((page.props.explorer as ExplorerProps | null)?.running ?? null)
+    const running = $derived.by(() => {
+        const deploy = (page.props.explorer as ExplorerProps | null)?.running ?? null
+
+        return deploy ? deploy.more + 1 : 0
+    })
 
     const items = $derived([
         { id: 'fleet', label: 'Fleet', href: route('dashboard'), icon: LayoutGrid },
@@ -30,23 +34,27 @@
         <Link
             href={item.href}
             aria-current={active ? 'page' : undefined}
+            aria-describedby={item.id === 'deployments' && running > 0 ? 'tabs-deploys-running' : undefined}
             class={cn(
-                'focus-ring relative flex min-h-11 min-w-14 flex-col items-center justify-center gap-1 rounded-md py-1.5 text-[10.5px] font-medium no-underline',
+                'focus-ring relative flex min-h-11 min-w-14 flex-col items-center justify-center gap-1 rounded-md py-1.5 text-xs font-medium no-underline',
                 active ? 'text-primary-strong' : 'text-muted-foreground'
             )}
         >
             {#if active}
                 <span class="absolute -top-2 left-1/4 h-0.5 w-1/2 rounded-b-sm bg-primary" aria-hidden="true"></span>
             {/if}
-            <item.icon class="size-5" />
+            <span class="relative">
+                <item.icon class="size-5" aria-hidden="true" />
+                {#if item.id === 'deployments' && running > 0}
+                    <span
+                        class="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-xs leading-none font-semibold text-primary-foreground ring-2 ring-background"
+                        aria-hidden="true"
+                        data-testid="deploys-live">{running}</span
+                    >
+                    <span id="tabs-deploys-running" hidden>{running} running</span>
+                {/if}
+            </span>
             {item.label}
-            {#if item.id === 'deployments' && running}
-                <span
-                    class="status-dot-working absolute top-1 right-3 size-1.75 rounded-full bg-primary"
-                    aria-hidden="true"
-                    data-testid="deploys-live"
-                ></span>
-            {/if}
         </Link>
     {/each}
 </nav>

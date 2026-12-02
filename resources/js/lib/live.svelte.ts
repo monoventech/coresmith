@@ -19,6 +19,22 @@ let pages = 0
 
 let hearing = 0
 
+const control = $state({ paused: false })
+
+let resumers: Array<() => void> = []
+
+export function livePaused(): boolean {
+    return control.paused
+}
+
+export function pauseLive(paused: boolean): void {
+    control.paused = paused
+
+    if (!paused) {
+        resumers.forEach((resume) => resume())
+    }
+}
+
 export function follow(options: FollowOptions): () => void {
     const panel = page.props.panel as PanelProps | null
     const seconds = Math.max(1, panel?.live.refresh_seconds ?? 60)
@@ -29,6 +45,7 @@ export function follow(options: FollowOptions): () => void {
 
     function held(): boolean {
         return (
+            control.paused ||
             document.visibilityState !== 'visible' ||
             document.querySelector('[role="dialog"]') !== null ||
             options.paused?.() === true
@@ -90,6 +107,9 @@ export function follow(options: FollowOptions): () => void {
     }
 
     const ticker = setInterval(() => reload(), seconds * 1000)
+    const resume = () => reload()
+
+    resumers = [...resumers, resume]
     const echo = channel !== null && panel?.live.streaming && realtimeConfigured() ? realtime() : null
 
     function join(): boolean {
@@ -122,6 +142,7 @@ export function follow(options: FollowOptions): () => void {
 
     return () => {
         clearInterval(ticker)
+        resumers = resumers.filter((each) => each !== resume)
 
         if (!options.shell) {
             pages -= 1

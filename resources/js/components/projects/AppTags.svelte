@@ -20,14 +20,14 @@
         {#each shown as tag (tag)}
             <span
                 class={cn(
-                    'inline-block max-w-32 truncate rounded-sm border border-border bg-muted px-1.5 align-middle text-[11px] leading-4.5 font-medium text-muted-foreground',
+                    'inline-block max-w-32 truncate rounded-sm border border-border bg-muted px-1.5 align-middle text-xs leading-4.5 font-medium text-muted-foreground',
                     chipClass
                 )}
                 title={tag}>{tag}</span
             >
         {/each}
         {#if more.length > 0}
-            <span class="text-[11px] font-medium text-muted-foreground" title={more.join(', ')}>+{more.length}</span>
+            <span class="text-xs font-medium text-muted-foreground" title={more.join(', ')}>+{more.length}</span>
         {/if}
     </span>
 {/if}

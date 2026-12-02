@@ -9,10 +9,10 @@ declare(strict_types=1);
 namespace App\Services\Panel;
 
 use App\Enums\DeploymentStatus;
-use App\Enums\PowerState;
 use App\Enums\ServerStatus;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Team;
@@ -47,6 +47,9 @@ final class FleetSnapshot
 
     /** @var list<array{severity: string, subject: string, summary: string, href: string}>|null */
     private ?array $attention = null;
+
+    /** @var list<array{severity: string, subject: string, summary: string, href: string, about: string}>|null */
+    private ?array $gathered = null;
 
     /** @var Collection<string, Collection<int, ServerMetric>>|null */
     private ?Collection $recent = null;
@@ -237,11 +240,33 @@ final class FleetSnapshot
      */
     public function attention(): array
     {
-        return $this->attention ??= $this->gatherAttention();
+        return $this->attention ??= array_map(static fn(array $item): array => array_diff_key($item, ['about' => true]), $this->gathered());
     }
 
     /**
-     * @return list<array{severity: string, subject: string, summary: string, href: string}>
+     * @return array<string, array{severity: string, summary: string}>
+     */
+    public function concerns(): array
+    {
+        $concerns = [];
+
+        foreach ($this->gathered() as $item) {
+            $concerns[$item['about']] ??= ['severity' => $item['severity'], 'summary' => $item['summary']];
+        }
+
+        return $concerns;
+    }
+
+    /**
+     * @return list<array{severity: string, subject: string, summary: string, href: string, about: string}>
+     */
+    private function gathered(): array
+    {
+        return $this->gathered ??= $this->gatherAttention();
+    }
+
+    /**
+     * @return list<array{severity: string, subject: string, summary: string, href: string, about: string}>
      */
     private function gatherAttention(): array
     {
@@ -249,39 +274,43 @@ final class FleetSnapshot
 
         foreach ($this->servers() as $server) {
             $state = $this->state($server);
+            $about = 'server:' . $server->getKey();
 
             if (in_array($state['key'], ['host_key', 'failed', 'disconnected', 'unreachable', 'creation_failed', 'destroy_failed'], true)) {
-                $items[] = ['severity' => 'critical', 'subject' => $server->name, 'summary' => strtolower($state['label']), 'href' => route('servers.show', $server)];
+                $items[] = ['severity' => 'critical', 'subject' => $server->name, 'summary' => strtolower($state['label']), 'href' => route('servers.show', $server), 'about' => $about];
             } elseif ($state['key'] === 'resize_failed') {
-                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'resize failed', 'href' => route('servers.show', $server)];
+                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'resize failed', 'href' => route('servers.show', $server), 'about' => $about];
             } elseif ($state['key'] === 'memory' || ($state['key'] === 'deploying' && ($this->latestMetric($server)?->memory_percent ?? 0) >= self::MEMORY_WARNING)) {
-                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'memory ' . (int) round((float) $this->latestMetric($server)?->memory_percent) . '%', 'href' => route('servers.show', $server)];
+                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'memory ' . (int) round((float) $this->latestMetric($server)?->memory_percent) . '%', 'href' => route('servers.show', $server), 'about' => $about];
             } elseif ($state['key'] === 'warning' || ($state['key'] === 'deploying' && ($this->latestMetric($server)?->disk_percent ?? 0) >= self::DISK_WARNING)) {
-                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'disk ' . (int) round((float) $this->latestMetric($server)?->disk_percent) . '%', 'href' => route('servers.show', $server)];
+                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'disk ' . (int) round((float) $this->latestMetric($server)?->disk_percent) . '%', 'href' => route('servers.show', $server), 'about' => $about];
             }
 
             if ($server->sshLeftToOwner() && $server->sshPasswordsOn()) {
-                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'password login on', 'href' => route('servers.hardening', $server)];
-            }
-
-            foreach ($server->applications as $application) {
-                if ($application->power_state === PowerState::Stopped) {
-                    $items[] = ['severity' => 'warning', 'subject' => $application->name, 'summary' => 'stopped', 'href' => route('servers.applications.show', [$server, $application])];
-                }
+                $items[] = ['severity' => 'warning', 'subject' => $server->name, 'summary' => 'password login on', 'href' => route('servers.hardening', $server), 'about' => $about];
             }
         }
 
-        foreach ($this->sharedApplications() as $application) {
-            if ($application->power_state === PowerState::Stopped) {
-                $items[] = ['severity' => 'warning', 'subject' => $application->name, 'summary' => 'stopped', 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application])];
-            }
+        $databases = ($this->viewer === null ? $this->team->databases() : app(TeamAccess::class)->databases($this->viewer, $this->team))
+            ->where('status', ManagedDatabase::FAILED)
+            ->orderBy('name')
+            ->get();
+
+        foreach ($databases as $database) {
+            $items[] = [
+                'severity' => 'critical',
+                'subject' => $database->name,
+                'summary' => 'not created',
+                'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
+                'about' => 'database:' . $database->getKey(),
+            ];
         }
 
         $failed = Deployment::query()
             ->whereIn('application_id', $this->applicationsQuery()->select('id'))
             ->whereIn('status', [DeploymentStatus::Succeeded->value, DeploymentStatus::Failed->value])
             ->with('application.server')
-            ->latest('created_at')
+            ->newestFirst()
             ->get()
             ->unique('application_id')
             ->filter(fn(Deployment $deployment): bool => $deployment->status === DeploymentStatus::Failed && $deployment->application !== null);
@@ -292,6 +321,7 @@ final class FleetSnapshot
                 'subject' => $deployment->application->name,
                 'summary' => 'last deploy failed',
                 'href' => route('servers.applications.deployments.show', [app(RouteKeys::class)->server($deployment->application->server_id), $deployment->application, $deployment]),
+                'about' => 'application:' . $deployment->application_id,
             ];
         }
 
@@ -311,7 +341,7 @@ final class FleetSnapshot
                 continue;
             }
 
-            $items[] = ['severity' => 'warning', 'subject' => $application->name, 'summary' => 'killed for memory', 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application])];
+            $items[] = ['severity' => 'warning', 'subject' => $application->name, 'summary' => 'killed for memory', 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]), 'about' => 'application:' . $application->getKey()];
         }
 
         $expiring = Activity::query()
@@ -332,7 +362,7 @@ final class FleetSnapshot
 
             $days = (int) ($alert->properties['days'] ?? 0);
 
-            $items[] = ['severity' => 'warning', 'subject' => $application->name, 'summary' => $days < 0 ? 'certificate expired' : 'certificate ' . CertificateCheck::expiry($days), 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application])];
+            $items[] = ['severity' => 'warning', 'subject' => $application->name, 'summary' => $days < 0 ? 'certificate expired' : 'certificate ' . CertificateCheck::expiry($days), 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]), 'about' => 'application:' . $application->getKey()];
         }
 
         usort($items, static fn(array $a, array $b): int => ($a['severity'] === 'critical' ? 0 : 1) <=> ($b['severity'] === 'critical' ? 0 : 1));

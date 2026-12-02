@@ -6,18 +6,65 @@ import {
     expect,
     gotoServer,
     isMobile,
+    main,
     nav,
     streamFleet,
     test,
-    useTheme
+    useTheme,
+    withInertia
 } from './support/fixtures'
 
 function explorer(page: Page): Locator {
-    return page.getByRole('complementary', { name: 'Explorer' })
+    return page.getByRole('navigation', { name: 'Explorer' })
+}
+
+async function showAll(group: Locator) {
+    await expect(group).toBeVisible()
+
+    const more = group.getByRole('button', { name: /^Show \d+ more$/ })
+
+    if ((await more.count()) > 0) {
+        await more.click()
+    }
 }
 
 function trail(page: Page): Locator {
     return page.getByRole('navigation', { name: 'Breadcrumb' })
+}
+
+type CrowdApp = { name: string }
+
+function crowdProjects(body: { props: Record<string, unknown> }) {
+    const props = body.props.explorer as { projects: unknown[]; unfiled: CrowdApp[] } | undefined
+
+    if (!props) {
+        return
+    }
+
+    const ledger = props.unfiled.find((app) => app.name === 'ledger')
+
+    props.unfiled = props.unfiled.filter((app) => app !== ledger)
+    props.projects = Array.from({ length: 24 }, (_, index) => {
+        const name = `client-${String(index + 1).padStart(2, '0')}`
+        const apps = ['web', 'api'].map((part) => ({
+            id: `${name}-${part}`,
+            name: `${name}-${part}`,
+            tags: [],
+            href: `/crowd/${name}/${part}`,
+            state: { key: 'live', label: 'Live', tone: 'success' },
+            alert: null,
+            server: 'forge-01'
+        }))
+
+        return {
+            id: name,
+            name,
+            href: `/crowd/${name}`,
+            deploying: false,
+            apps: index === 2 && ledger ? [...apps, ledger] : apps,
+            databases: []
+        }
+    })
 }
 
 const PUSHED = {
@@ -72,7 +119,7 @@ test.describe('the explorer', () => {
 
         const atlas = explorer(page).getByTestId('explorer-project').filter({ hasText: 'Atlas' })
 
-        await expect(atlas.getByRole('link', { name: 'Atlas', exact: true })).toBeVisible()
+        await expect(atlas.getByRole('link', { name: /^Atlas, / })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas, production,/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas-staging, staging,/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas_production,/ })).toBeVisible()
@@ -81,6 +128,8 @@ test.describe('the explorer', () => {
         )
 
         const others = explorer(page).getByTestId('explorer-apps')
+
+        await showAll(others)
 
         for (const name of ['ledger', 'relay', 'warehouse']) {
             await expect(others.getByRole('link', { name: new RegExp(`^${name},`) })).toBeVisible()
@@ -101,6 +150,7 @@ test.describe('the explorer', () => {
         const others = explorer(page).getByTestId('explorer-apps')
         const ledger = others.getByRole('link', { name: /^ledger,/ })
 
+        await showAll(others)
         await expect(ledger).not.toContainText('forge-01')
         await expect(ledger).toHaveAttribute('title', /on forge-01$/)
 
@@ -117,6 +167,7 @@ test.describe('the explorer', () => {
         ).toHaveCount(0)
 
         await explorer(page).getByTestId('explorer-apps').getByRole('button', { name: 'Apps' }).click()
+        await showAll(explorer(page).getByTestId('explorer-apps'))
         await expect(
             explorer(page)
                 .getByTestId('explorer-apps')
@@ -126,6 +177,7 @@ test.describe('the explorer', () => {
 
     test('an app opens from it and is marked as the current page', async ({ page }) => {
         await page.goto('/dashboard')
+        await showAll(explorer(page).getByTestId('explorer-apps'))
 
         await explorer(page)
             .getByRole('link', { name: /^ledger,/ })
@@ -139,7 +191,7 @@ test.describe('the explorer', () => {
     test('folding a project is remembered across a reload', async ({ page }) => {
         await page.goto('/dashboard')
 
-        const fold = explorer(page).getByRole('button', { name: "What's in Atlas" })
+        const fold = explorer(page).getByRole('button', { name: 'Atlas', exact: true })
 
         await expect(fold).toHaveAttribute('aria-expanded', 'true')
         await fold.click()
@@ -147,7 +199,7 @@ test.describe('the explorer', () => {
         await expect(explorer(page).getByRole('link', { name: /^atlas,/ })).toBeHidden()
 
         await page.reload()
-        await expect(explorer(page).getByRole('button', { name: "What's in Atlas" })).toHaveAttribute(
+        await expect(explorer(page).getByRole('button', { name: 'Atlas', exact: true })).toHaveAttribute(
             'aria-expanded',
             'false'
         )
@@ -177,6 +229,7 @@ test.describe('the explorer', () => {
 
         await page.getByRole('button', { name: 'Show the explorer' }).click()
         await expect(explorer(page)).toBeVisible()
+        await showAll(explorer(page).getByTestId('explorer-apps'))
         await explorer(page)
             .getByRole('link', { name: /^ledger,/ })
             .click()
@@ -225,6 +278,7 @@ test.describe('the explorer', () => {
         )
 
         await page.goto('/dashboard')
+        await showAll(explorer(page).getByTestId('explorer-apps'))
 
         const row = explorer(page).getByRole('link', { name: /^ledger,/ })
 
@@ -232,21 +286,31 @@ test.describe('the explorer', () => {
         expect(Math.round((await row.boundingBox())?.height ?? 0)).toBe(30)
     })
 
-    test('the search button beside the filter opens the command palette', async ({ page }) => {
+    test('one field finds things, and with nothing found Enter searches everything for what you typed', async ({
+        page
+    }) => {
         await page.goto('/dashboard')
 
-        await explorer(page).getByRole('button', { name: 'Search everything' }).click()
+        await expect(explorer(page).getByRole('searchbox')).toHaveCount(1)
+        await expect(explorer(page).getByRole('button', { name: 'Search everything' })).toHaveCount(0)
+
+        const field = explorer(page).getByRole('searchbox', { name: 'Find an app, server or project' })
+
+        await field.fill('nothing-is-called-this')
+        await field.press('Enter')
 
         const palette = page.getByRole('dialog', { name: 'Command palette' })
+        const search = palette.getByRole('combobox', { name: 'Search commands' })
 
         await expect(palette).toBeVisible()
-        await expect(palette.getByRole('combobox', { name: 'Search commands' })).toBeFocused()
+        await expect(search).toBeFocused()
+        await expect(search).toHaveValue('nothing-is-called-this')
     })
 
     test('typing narrows the explorer to the names that match, and Enter opens the first', async ({ page }) => {
         await page.goto('/dashboard')
 
-        const filter = explorer(page).getByRole('searchbox', { name: 'Filter apps and servers' })
+        const filter = explorer(page).getByRole('searchbox', { name: 'Find an app, server or project' })
         const results = explorer(page).getByTestId('explorer-results')
 
         await filter.fill('ledg')
@@ -267,7 +331,7 @@ test.describe('the explorer', () => {
     test('the arrows move through the matches, and Escape goes back to the filter and clears it', async ({ page }) => {
         await page.goto('/dashboard')
 
-        const filter = explorer(page).getByRole('searchbox', { name: 'Filter apps and servers' })
+        const filter = explorer(page).getByRole('searchbox', { name: 'Find an app, server or project' })
         const matches = explorer(page).getByTestId('explorer-results').getByRole('link')
 
         await filter.fill('forge-0')
@@ -293,11 +357,13 @@ test.describe('the explorer', () => {
     test('a filter that matches nothing says so and offers the search', async ({ page }) => {
         await page.goto('/dashboard')
 
-        await explorer(page).getByRole('searchbox', { name: 'Filter apps and servers' }).fill('nothing-is-called-this')
+        await explorer(page)
+            .getByRole('searchbox', { name: 'Find an app, server or project' })
+            .fill('nothing-is-called-this')
 
         const results = explorer(page).getByTestId('explorer-results')
 
-        await expect(results).toContainText('Nothing matches “nothing-is-called-this”.')
+        await expect(results).toContainText('Nothing matches “nothing-is-called-this”. Enter searches everything.')
         await expect(results.getByRole('link')).toHaveCount(0)
         await results.getByRole('button', { name: 'Search everything' }).click()
         await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible()
@@ -306,6 +372,7 @@ test.describe('the explorer', () => {
     test('an app pinned from its page sits at the top of the explorer until it is unpinned', async ({ page }) => {
         await page.goto('/dashboard')
         await expect(explorer(page).getByTestId('explorer-pinned')).toHaveCount(0)
+        await showAll(explorer(page).getByTestId('explorer-apps'))
 
         await explorer(page)
             .getByTestId('explorer-apps')
@@ -353,32 +420,244 @@ test.describe('the explorer', () => {
 
         for (const section of ['explorer-apps', 'explorer-servers']) {
             const group = explorer(page).getByTestId(section)
+
+            await showAll(group)
+
             const rows = await group.getByRole('link', { name: /, / }).count()
 
             await expect(group.getByTestId('explorer-count')).toHaveText(String(rows))
         }
     })
 
-    test('what needs attention leads its own section, five at a time', async ({ page }) => {
+    test('what needs attention is counted on its section and named on its row, and only the top bar lists it', async ({
+        page
+    }) => {
         await page.goto('/dashboard')
 
-        const attention = explorer(page).getByTestId('explorer-attention')
-        const total = Number(await attention.getByTestId('explorer-count').textContent())
+        await expect(explorer(page).getByTestId('explorer-attention')).toHaveCount(0)
 
-        expect(total).toBeGreaterThan(5)
-        await expect(attention.getByRole('button', { name: /^Needs attention/ })).toBeVisible()
-        await expect(attention.getByRole('link')).toHaveCount(5)
+        const servers = explorer(page).getByTestId('explorer-servers')
+        const toggle = servers.getByRole('button', { name: /^Servers/ })
+        const flagged = Number(await servers.getByTestId('explorer-alerts').textContent())
 
-        await attention.getByRole('button', { name: `Show ${total - 5} more` }).click()
-        await expect(attention.getByRole('link')).toHaveCount(total)
-        await expect(attention.getByRole('link', { name: /^outpost-01, / })).toBeVisible()
-        await expect(attention.getByRole('button', { name: 'Show fewer' })).toHaveAttribute('aria-expanded', 'true')
+        expect(flagged).toBeGreaterThan(0)
+        await expect(toggle).toHaveAccessibleName(new RegExp(`${flagged} needs? attention$`))
+        await expect(servers.getByRole('link', { name: /^outpost-01, / })).toContainText(/disk \d+%/)
+    })
+
+    test('a long section shows twenty rows and every row that needs attention, then the rest on request', async ({
+        page
+    }) => {
+        await page.goto('/dashboard')
+
+        const apps = explorer(page).getByTestId('explorer-apps')
+        const total = Number(await apps.getByTestId('explorer-count').textContent())
+        const shown = await apps.getByRole('link', { name: /, / }).count()
+        const more = apps.getByRole('button', { name: /^Show \d+ more$/ })
+
+        expect(total).toBeGreaterThan(20)
+        expect(shown).toBeGreaterThanOrEqual(20)
+        await expect(more).toHaveText(`Show ${total - shown} more`)
+        await expect(more).toHaveAttribute('aria-expanded', 'false')
+
+        await more.click()
+        await expect(apps.getByRole('link', { name: /, / })).toHaveCount(total)
+
+        const fewer = apps.getByRole('button', { name: 'Show fewer' })
+
+        await expect(fewer).toHaveAttribute('aria-expanded', 'true')
+        await fewer.click()
+        await expect(apps.getByRole('link', { name: /, / })).toHaveCount(shown)
+    })
+
+    test('an app you opened lately stays in a long section without Show more', async ({ page }) => {
+        await page.goto('/dashboard')
+
+        const apps = explorer(page).getByTestId('explorer-apps')
+        const warehouse = apps.getByRole('link', { name: /^warehouse,/ })
+        const more = apps.getByRole('button', { name: /^Show \d+ more$/ })
+        const hidden = Number((await more.textContent())?.match(/\d+/)?.[0])
+
+        await expect(warehouse).toHaveCount(0)
+        await more.click()
+        await warehouse.click()
+        await page.waitForURL(/\/servers\/[^/]+\/applications\/[^/]+$/)
+        await page.goto('/dashboard')
+
+        await expect(warehouse).toBeVisible()
+        await expect(warehouse).not.toHaveAttribute('aria-current', 'page')
+        await expect(more).toHaveText(`Show ${hidden - 1} more`)
+    })
+
+    test('projects that would not fit start closed, twenty show, and the one you are in opens', async ({ page }) => {
+        await withInertia(page, /.*/, crowdProjects)
+        await page.goto('/dashboard')
+        await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
+
+        const projects = explorer(page).getByRole('group', { name: 'Projects', exact: true })
+        const folds = projects.getByRole('button', { name: /^client-\d+$/ })
+
+        await expect(folds).toHaveCount(20)
+
+        for (const fold of await folds.all()) {
+            await expect(fold).toHaveAttribute('aria-expanded', 'false')
+        }
+
+        await expect(projects.getByRole('button', { name: 'Show 4 more' })).toBeVisible()
+
+        const field = explorer(page).getByTestId('explorer-filter')
+
+        await field.fill('ledger')
+        await field.press('Enter')
+        await page.waitForURL(/\/servers\/[^/]+\/applications\/[^/]+$/)
+        await field.fill('')
+
+        await expect(projects.getByRole('button', { name: 'client-03', exact: true })).toHaveAttribute(
+            'aria-expanded',
+            'true'
+        )
+        await expect(projects.getByRole('link', { name: /^ledger,/ })).toHaveAttribute('aria-current', 'page')
+        await expect(projects.getByRole('button', { name: 'client-04', exact: true })).toHaveAttribute(
+            'aria-expanded',
+            'false'
+        )
+    })
+
+    test('in a crowded list Right opens a project, Left closes it, and one you open stays open', async ({ page }) => {
+        await withInertia(page, /.*/, crowdProjects)
+        await page.goto('/dashboard')
+        await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
+
+        const projects = explorer(page).getByRole('group', { name: 'Projects', exact: true })
+        const fold = projects.getByRole('button', { name: 'client-05', exact: true })
+
+        await expect(fold).toHaveAttribute('aria-expanded', 'false')
+        await projects.getByRole('link', { name: /^client-05,/ }).focus()
+        await page.keyboard.press('ArrowRight')
+        await expect(fold).toHaveAttribute('aria-expanded', 'true')
+        await page.keyboard.press('ArrowLeft')
+        await expect(fold).toHaveAttribute('aria-expanded', 'false')
+        await page.keyboard.press('ArrowRight')
+        await expect(projects.getByRole('link', { name: /^client-05-web,/ })).toBeVisible()
+
+        await page.reload()
+        await nav(page).getByRole('link', { name: 'Deploys', exact: true }).click()
+        await expect(fold).toHaveAttribute('aria-expanded', 'true')
+        await expect(projects.getByRole('button', { name: 'client-06', exact: true })).toHaveAttribute(
+            'aria-expanded',
+            'false'
+        )
+    })
+
+    test('the rows are one stop for Tab, and the arrow keys move through them', async ({ page }) => {
+        await page.goto('/dashboard')
+
+        const field = explorer(page).getByRole('searchbox', { name: 'Find an app, server or project' })
+        const rows = explorer(page).getByTestId('explorer-lists').locator('[data-explorer-row]')
+
+        await expect(rows.first()).toBeVisible()
+        await expect(
+            explorer(page).getByTestId('explorer-lists').locator('[data-explorer-row][tabindex="0"]')
+        ).toHaveCount(1)
+
+        await field.focus()
+        await page.keyboard.press('ArrowDown')
+        await expect(rows.nth(0)).toBeFocused()
+        await page.keyboard.press('ArrowDown')
+        await expect(rows.nth(1)).toBeFocused()
+        await page.keyboard.press('End')
+        await expect(rows.last()).toBeFocused()
+        await page.keyboard.press('Home')
+        await expect(rows.nth(0)).toBeFocused()
+        await page.keyboard.press('ArrowUp')
+        await expect(field).toBeFocused()
+    })
+
+    test('Skip to content leads every page and moves past the rail and the explorer', async ({ page }) => {
+        await page.goto('/dashboard')
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+
+        const first = await page.evaluate(
+            () =>
+                document
+                    .querySelector('a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])')
+                    ?.textContent?.trim() ?? ''
+        )
+        const skip = page.getByRole('link', { name: 'Skip to content' })
+
+        expect(first).toBe('Skip to content')
+        await skip.focus()
+        await expect(skip).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(main(page)).toBeFocused()
+    })
+
+    test('the team name opens the team switcher, which leads to the team settings', async ({ page }) => {
+        await page.goto('/dashboard')
+        await explorer(page).getByTestId('team-switcher-trigger').click()
+
+        const teams = page.getByRole('dialog', { name: 'Teams' })
+
+        await expect(teams).toBeVisible()
+        await expect(teams).toContainText('Monoven Ltd')
+        await expect(teams.getByRole('button', { name: 'Switch to Acme Labs' })).toBeVisible()
+        await teams.getByRole('link', { name: 'Team settings' }).click()
+        await page.waitForURL(/\/settings\/team$/)
+    })
+
+    test('setup that is not finished leads the rail', async ({ page }) => {
+        await withInertia(page, /.*/, (body) => {
+            const props = body.props as { panel?: { setup?: unknown } }
+
+            if (props.panel) {
+                props.panel.setup = { complete: false, current: 1, total: 4 }
+            }
+        })
+        await page.goto('/dashboard')
+        await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
+
+        const setup = nav(page).getByRole('link', { name: 'Finish setup, step 2 of 4' })
+
+        await expect(setup).toBeVisible()
+        await expect(setup).toContainText('2/4')
+        await expect(nav(page).getByRole('link').nth(1)).toHaveAccessibleName('Finish setup, step 2 of 4')
+    })
+
+    test('Live pauses what the page shows, and resuming catches up at once', async ({ page }) => {
+        let changed = false
+        const fleet = await streamFleet(page, (props) => {
+            if (changed) {
+                props.explorer?.servers.unshift(PUSHED)
+            }
+        })
+
+        await page.goto('/dashboard')
+        await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
+        await page.waitForURL(/\/releases|\/applications\//)
+        await fleet.subscribed()
+
+        const live = nav(page).getByTestId('live-toggle')
+
+        await expect(live).toHaveAccessibleName('Live, pause updates')
+        await live.click()
+        await expect(live).toHaveAccessibleName('Paused, resume live updates')
+        await expect(live).toHaveText('Paused')
+
+        changed = true
+        fleet.changed()
+        await page.waitForTimeout(2500)
+        await expect(explorer(page).getByRole('link', { name: /^pushed-01,/ })).toHaveCount(0)
+
+        await live.click()
+        await expect(live).toHaveText('Live')
+        await expect(explorer(page).getByRole('link', { name: /^pushed-01,/ })).toBeVisible({ timeout: 10_000 })
     })
 
     for (const theme of ['light', 'dark'] as const) {
         test(`the explorer with a filter typed and an app pinned is accessible in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)
             await page.goto('/dashboard')
+            await showAll(explorer(page).getByTestId('explorer-apps'))
             await explorer(page)
                 .getByTestId('explorer-apps')
                 .getByRole('link', { name: /^ledger,/ })
@@ -388,14 +667,14 @@ test.describe('the explorer', () => {
 
             expect(await blockingViolations(page)).toEqual([])
 
-            await explorer(page).getByRole('searchbox', { name: 'Filter apps and servers' }).fill('a')
+            await explorer(page).getByRole('searchbox', { name: 'Find an app, server or project' }).fill('a')
             await expect(explorer(page).getByTestId('explorer-results').getByRole('link').first()).toBeVisible()
 
             expect(await blockingViolations(page)).toEqual([])
         })
     }
 
-    test('a running deploy shows at its foot and pulses on Deploys', async ({ page }) => {
+    test('a running deploy shows at its foot and is counted on Deploys', async ({ page }) => {
         await page.goto('/dashboard')
 
         const running = explorer(page).getByRole('link', { name: /^Deploying now/ })
@@ -403,7 +682,10 @@ test.describe('the explorer', () => {
         await expect(running).toBeVisible()
         await expect(running.getByTestId('phase-segments')).toBeVisible()
         await expect(running).toContainText(/[a-z0-9-]+ to [a-z0-9-]+/)
-        await expect(nav(page).getByTestId('deploys-live')).toBeVisible()
+        await expect(nav(page).getByTestId('deploys-live')).toHaveText(/^\d+$/)
+        await expect(nav(page).getByRole('link', { name: 'Deploys', exact: true })).toHaveAccessibleDescription(
+            /^\d+ running$/
+        )
 
         await running.click()
         await page.waitForURL(/\/deployments\/[^/]+$/)
@@ -413,7 +695,7 @@ test.describe('the explorer', () => {
         let changed = false
         const fleet = await streamFleet(page, (props) => {
             if (changed) {
-                props.explorer?.servers.push(PUSHED)
+                props.explorer?.servers.unshift(PUSHED)
             }
         })
 
@@ -433,7 +715,7 @@ test.describe('the explorer', () => {
         let changed = false
         const fleet = await streamFleet(page, (props) => {
             if (changed) {
-                props.explorer?.servers.push(PUSHED)
+                props.explorer?.servers.unshift(PUSHED)
             }
         })
 
@@ -549,11 +831,31 @@ test.describe('the attention status', () => {
 test.describe('the bottom tabs', () => {
     test.skip(({ isMobile }) => !isMobile, 'Wider screens navigate with the rail; the bottom tabs are for phones')
 
-    test('they show a running deploy on Deploys', async ({ page }) => {
+    test('they count a running deploy on Deploys', async ({ page }) => {
         await page.goto('/dashboard')
 
-        await expect(nav(page).getByRole('link', { name: 'Deploys', exact: true })).toBeVisible()
-        await expect(nav(page).getByTestId('deploys-live')).toBeVisible()
+        await expect(nav(page).getByRole('link', { name: 'Deploys', exact: true })).toHaveAccessibleDescription(
+            /^\d+ running$/
+        )
+        await expect(nav(page).getByTestId('deploys-live')).toHaveText(/^\d+$/)
+    })
+
+    test('setup that is not finished shows in the header and opens the setup', async ({ page }) => {
+        await withInertia(page, /.*/, (body) => {
+            const props = body.props as { panel?: { setup?: unknown } }
+
+            if (props.panel) {
+                props.panel.setup = { complete: false, current: 1, total: 4 }
+            }
+        })
+        await page.goto('/dashboard')
+        await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
+
+        const setup = page.getByTestId('phone-setup')
+
+        await expect(setup).toHaveAccessibleName('Finish setup, step 2 of 4')
+        await expect(setup).toContainText('Setup 2/4')
+        expect(Math.round((await setup.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44)
     })
 })
 
@@ -591,7 +893,7 @@ asPartlyShared.describe('the explorer of a member a project is shared with in pa
         const project = explorer(page).getByTestId('explorer-project')
 
         await expect(project).toHaveCount(1)
-        await expect(project.getByRole('link', { name: 'Storefront', exact: true })).toBeVisible()
+        await expect(project.getByRole('link', { name: /^Storefront, / })).toBeVisible()
         await expect(project.getByRole('link', { name: /^storefront-staging, staging,/ })).toBeVisible()
         await expect(project.getByRole('link', { name: /^storefront, production,/ })).toHaveCount(0)
         await expect(explorer(page).getByTestId('explorer-servers')).toHaveCount(0)

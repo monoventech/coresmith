@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Moves\Servers;
 
+use App\Services\Address\DomainTwins;
 use App\Services\Caddy\CaddyApiClient;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
@@ -18,7 +19,7 @@ final class CaddyCertificates
 
     public const SECONDS = 120;
 
-    public function __construct(private readonly CaddyApiClient $caddy) {}
+    public function __construct(private readonly CaddyApiClient $caddy, private readonly DomainTwins $twins) {}
 
     /**
      * @param  list<string>  $hosts
@@ -26,7 +27,7 @@ final class CaddyCertificates
      */
     public function copy(SSHConnection $from, SSHConnection $to, array $hosts): array
     {
-        $hosts = array_values(array_unique(array_map(fn(string $host): string => strtolower(SafeName::assertDomain($host)), $hosts)));
+        $hosts = $this->withTwins(array_map(fn(string $host): string => strtolower(SafeName::assertDomain($host)), $hosts));
 
         if ($hosts === []) {
             return [];
@@ -51,7 +52,7 @@ final class CaddyCertificates
      */
     public function forget(SSHConnection $connection, array $hosts): array
     {
-        $hosts = array_values(array_unique(array_map(strtolower(...), array_filter($hosts, SafeName::isDomain(...)))));
+        $hosts = $this->withTwins(array_map(strtolower(...), array_values(array_filter($hosts, SafeName::isDomain(...)))));
         $config = $hosts === [] ? null : $this->caddy->config($connection);
 
         if ($config === null) {
@@ -96,6 +97,15 @@ final class CaddyCertificates
     public static function remove(array $hosts): string
     {
         return 'cd ' . self::STORE . ' 2>/dev/null || exit 0; rm -rf ' . implode(' ', array_map(fn(string $host): string => 'certificates/*/' . escapeshellarg(self::folder($host)), $hosts));
+    }
+
+    /**
+     * @param  list<string>  $hosts
+     * @return list<string>
+     */
+    private function withTwins(array $hosts): array
+    {
+        return array_values(array_unique([...$hosts, ...array_filter(array_map($this->twins->twin(...), $hosts), is_string(...))]));
     }
 
     private static function folder(string $host): string
