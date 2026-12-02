@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Tests\Support\ProbeOutput;
 
-const RUST_CARGO = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" '/opt/asdf-data/installs/rust/1.100.1/bin/cargo'";
+const RUST_CARGO = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" CARGO_BUILD_BUILD_DIR=\"\$HOME/.cache/coresmith/target\" '/opt/asdf-data/installs/rust/1.100.1/bin/cargo'";
 
 function rustDeployTooling(array $changes = []): RustTooling
 {
@@ -78,7 +78,7 @@ test('a Leptos site builds with cargo-leptos into the release, and only the serv
     expect(ApplicationType::Rust->language()->build(rustDeployApp(['framework' => 'leptos'], $tooling), rustDeployStack($tooling)))->toBe([
         rustDeployTrim(),
         CargoLeptos::ensure(),
-        "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" LEPTOS_SITE_ROOT=.coresmith/site \"\$HOME/.cache/coresmith/tools/cargo-leptos-0.3.11\"/cargo-leptos build --release",
+        "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" CARGO_BUILD_BUILD_DIR=\"\$HOME/.cache/coresmith/target\" LEPTOS_SITE_ROOT=.coresmith/site \"\$HOME/.cache/coresmith/tools/cargo-leptos-0.3.11\"/cargo-leptos build --release",
         $copy,
     ]);
 })->with([
@@ -202,7 +202,7 @@ test('a Trunk front end builds with Trunk and is served as a single-page site, w
     expect($rust->build($application, rustDeployStack()))->toBe([
         rustDeployTrim(),
         Trunk::ensure(),
-        "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/trunk-0.22.2\"/trunk build --release",
+        "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" CARGO_BUILD_BUILD_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/trunk-0.22.2\"/trunk build --release",
     ])
         ->and($rust->route($application))->toBe(Route::SinglePage)
         ->and($rust->webCommand($application))->toBeNull()
@@ -245,7 +245,7 @@ test('a fullstack Dioxus app bundles with dx and runs the server dx builds, and 
     $web = rustDeployApp(['framework' => 'dioxus-web', 'main_package' => null, 'web_directory' => '/.coresmith/dioxus/public']);
     $rust = ApplicationType::Rust->language();
     $paths = new ReleasePaths($fullstack);
-    $bundle = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/dx-0.7.11\"/dx bundle --web --release --out-dir .coresmith/dioxus";
+    $bundle = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" CARGO_BUILD_BUILD_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/dx-0.7.11\"/dx bundle --web --release --out-dir .coresmith/dioxus";
 
     expect($rust->build($fullstack, rustDeployStack()))->toBe([rustDeployTrim(), Dioxus::ensure(), $bundle])
         ->and($rust->build($web, rustDeployStack()))->toBe([rustDeployTrim(), Dioxus::ensure(), $bundle])

@@ -303,7 +303,7 @@ final readonly class Rust implements Language
     {
         $version = $stack->versions()['rust'] ?? null;
 
-        return $version === null ? null : 'PATH=' . escapeshellarg($this->bin($version)) . ':"$PATH" CARGO_TARGET_DIR=' . self::TARGET;
+        return $version === null ? null : 'PATH=' . escapeshellarg($this->bin($version)) . ':"$PATH" CARGO_TARGET_DIR=' . self::TARGET . ' CARGO_BUILD_BUILD_DIR=' . self::TARGET;
     }
 
     private function bin(string $version): string
