@@ -476,7 +476,7 @@
         "expect": {
             "verdict": "ready",
             "type": "js",
-            "framework": "",
+            "framework": "express",
             "js_runtime": "node",
             "server": "Express"
         },
@@ -489,7 +489,7 @@
         "expect": {
             "verdict": "ready",
             "type": "js",
-            "framework": "",
+            "framework": "hono",
             "js_runtime": "bun",
             "server": "Hono"
         },
@@ -503,7 +503,7 @@
         "expect": {
             "verdict": "ready",
             "type": "js",
-            "framework": "",
+            "framework": "elysia",
             "js_runtime": "bun",
             "server": "Elysia"
         },
@@ -514,10 +514,37 @@
         "url": "https://github.com/amorriscode/elysia-starter.git",
         "branch": "main",
         "expect": {
-            "verdict": "unsure",
-            "reason": "\"start\": \"bun server.ts\""
+            "verdict": "ready",
+            "type": "js",
+            "framework": "elysia",
+            "js_runtime": "bun",
+            "server": "Elysia"
         },
-        "why": "An Elysia starter on Bun with only a dev script, so Coresmith asks for a start script and gives a Bun example."
+        "why": "An Elysia starter on Bun with only a dev script, so Coresmith starts it from src/index.ts, which listens on PORT."
+    },
+    {
+        "name": "hono-bun-template",
+        "url": "https://github.com/honojs/starter.git",
+        "branch": "main",
+        "folder": "templates/bun",
+        "expect": {
+            "verdict": "ready",
+            "type": "js",
+            "framework": "hono",
+            "js_runtime": "bun",
+            "server": "Hono"
+        },
+        "why": "Hono's own Bun template, with only a dev script: Coresmith starts src/index.ts on Bun, which serves the default export on PORT."
+    },
+    {
+        "name": "elysia-fixed-port",
+        "url": "https://github.com/reyadek/elysia-app.git",
+        "branch": "main",
+        "expect": {
+            "verdict": "blocked",
+            "reason": "src/index.ts listens on port 3000 (line 13)"
+        },
+        "why": "An Elysia app with only a dev script whose entry listens on 3000, so Add an app names the file and the line to change."
     },
     {
         "name": "nest-api",

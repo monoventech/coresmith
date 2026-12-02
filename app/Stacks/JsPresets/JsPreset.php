@@ -51,9 +51,25 @@ abstract class JsPreset
     }
 
     /**
+     * @return list<string>
+     */
+    public function runtimes(): array
+    {
+        return ['bun', 'node', 'deno'];
+    }
+
+    /**
      * @return list<Blocker>
      */
     public function blockers(RepositoryFacts $facts): array
+    {
+        return [];
+    }
+
+    /**
+     * @return list<Blocker>
+     */
+    public function runtimeBlockers(RepositoryFacts $facts, string $runtime): array
     {
         return [];
     }

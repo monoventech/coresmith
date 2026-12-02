@@ -91,22 +91,10 @@ final readonly class JavaScriptDetection
             return Proposal::make('js', null, $runtime, null, $sources, ['framework' => isset($facts->json('package.json')['main']) ? self::MAIN_ONLY : "There is no start script in package.json, so Coresmith can't tell how the app starts. Add one, for example " . self::startExample($facts) . '.']);
         }
 
-        foreach (self::DEVELOPMENT_TOOLS as $tool) {
-            if (preg_match('/(^|[\s;&|(])' . preg_quote($tool, '/') . '(\s|$)/', $start) === 1) {
-                return Proposal::make('js', null, $runtime, null, $sources, ['framework' => "The {$name} script runs {$tool}, which isn't a production server. Add a start script that runs the app, for example " . self::startExample($facts) . '.']);
-            }
-        }
+        $problem = self::startProblem($facts, (string) $name, $runtime);
 
-        foreach (self::COMPILES_AT_START as $tool) {
-            if (preg_match('/(^|[\s;&|(])' . preg_quote($tool, '/') . '(\s|$)/', $start) === 1) {
-                return Proposal::make('js', null, $runtime, null, $sources, ['framework' => "The {$name} script runs {$tool}, which compiles TypeScript every time the app starts and needs more memory than the Small size allows. Build to JavaScript and start that, for example \"start\": \"node dist/main.js\", or pick a bigger size."]);
-            }
-        }
-
-        $background = JsTooling::backgroundCommand($facts, (string) $name);
-
-        if ($background !== null) {
-            return Proposal::make('js', null, $runtime, null, $sources, ['framework' => "The {$name} script runs {$background}, which puts the app in the background, where Coresmith can't keep it running. Start it in the foreground instead, for example " . self::startExample($facts) . ($runtime === 'node' ? ' or "pm2-runtime server.js".' : '.')]);
+        if ($problem !== null) {
+            return Proposal::make('js', null, $runtime, null, $sources, ['framework' => $problem]);
         }
 
         $server = JsServers::in($facts);
@@ -116,12 +104,40 @@ final readonly class JavaScriptDetection
             : Proposal::make('js', '', $runtime, null, [...$sources, 'framework' => "The {$name} script in package.json, with {$server}"], server: $server);
     }
 
+    public static function startProblem(RepositoryFacts $facts, string $name, string $runtime = 'node'): ?string
+    {
+        $start = trim((string) ($facts->json('package.json')['scripts'][$name] ?? ''));
+
+        foreach (self::DEVELOPMENT_TOOLS as $tool) {
+            if (preg_match('/(^|[\s;&|(])' . preg_quote($tool, '/') . '(\s|$)/', $start) === 1) {
+                return "The {$name} script runs {$tool}, which isn't a production server. Add a start script that runs the app, for example " . self::startExample($facts) . '.';
+            }
+        }
+
+        foreach (self::COMPILES_AT_START as $tool) {
+            if (preg_match('/(^|[\s;&|(])' . preg_quote($tool, '/') . '(\s|$)/', $start) === 1) {
+                return "The {$name} script runs {$tool}, which compiles TypeScript every time the app starts and needs more memory than the Small size allows. Build to JavaScript and start that, for example \"start\": \"node dist/main.js\", or pick a bigger size.";
+            }
+        }
+
+        $background = JsTooling::backgroundCommand($facts, $name);
+
+        return $background === null
+            ? null
+            : "The {$name} script runs {$background}, which puts the app in the background, where Coresmith can't keep it running. Start it in the foreground instead, for example " . self::startExample($facts) . ($runtime === 'node' ? ' or "pm2-runtime server.js".' : '.');
+    }
+
     /**
      * @return array{type: ?string, framework: ?string, js_runtime: ?string, web: ?string, sources: array<string, string>, unsettled: array<string, string>, fields?: array<string, ?string>, options?: array<string, list<string>>}
      */
     private function deno(RepositoryFacts $facts): array
     {
         $sources = ['type' => 'From deno.json', 'js_runtime' => 'From deno.json'];
+        $framework = self::denoFramework($facts);
+
+        if ($framework !== null) {
+            return Proposal::make('js', $framework, 'deno', null, [...$sources, 'framework' => "{$framework} in deno.json"]);
+        }
 
         if ($facts->denoTask('start') || $facts->exists('main.ts')) {
             return Proposal::make('js', '', 'deno', null, $sources);
@@ -130,6 +146,27 @@ final readonly class JavaScriptDetection
         $library = isset($facts->json('deno.json')['exports']) || isset($facts->json('deno.jsonc')['exports']);
 
         return Proposal::make('js', null, 'deno', null, $sources, ['framework' => $library ? self::DENO_LIBRARY : self::DENO_NO_START]);
+    }
+
+    private static function denoFramework(RepositoryFacts $facts): ?string
+    {
+        foreach (['deno.json', 'deno.jsonc'] as $file) {
+            foreach ((array) ($facts->json($file)['imports'] ?? []) as $specifier) {
+                if (!is_string($specifier)) {
+                    continue;
+                }
+
+                if (preg_match('~^(?:npm:hono|jsr:@hono/hono)(?:@|$)~', $specifier) === 1) {
+                    return 'hono';
+                }
+
+                if (preg_match('~^npm:express(?:@|$)~', $specifier) === 1) {
+                    return 'express';
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

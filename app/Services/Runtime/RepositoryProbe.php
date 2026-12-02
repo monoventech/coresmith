@@ -13,6 +13,7 @@ use App\Services\Deployment\AppShell;
 use App\Services\Deployment\StartingEnvironment;
 use App\Services\Detection\LaravelSchedule;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\JsPresets\ServerPreset;
 
 final class RepositoryProbe
 {
@@ -27,6 +28,7 @@ final class RepositoryProbe
         'go.mod', 'go.work', 'conf/app.conf',
         '.java-version', '.sdkmanrc', 'system.properties', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle/libs.versions.toml', '.yo-rc.json',
         '.npmrc', '.yarnrc.yml', 'bunfig.toml', '.gitmodules',
+        ...ServerPreset::ENTRIES,
         ...StartingEnvironment::EXAMPLES,
         ...LaravelSchedule::FILES,
     ];
