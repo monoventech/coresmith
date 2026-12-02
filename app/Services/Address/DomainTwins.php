@@ -40,29 +40,28 @@ final readonly class DomainTwins
      */
     public function for(Application $application): array
     {
-        $own = array_map(strtolower(...), $application->allDomains());
-        $twins = [];
+        return $this->pairs($application, false);
+    }
 
-        foreach ($own as $domain) {
-            if (strcasecmp($domain, (string) $application->default_domain) === 0) {
-                continue;
-            }
+    /**
+     * @return array<string, string>
+     */
+    public function offers(Application $application): array
+    {
+        return $this->pairs($application, true);
+    }
 
-            $twin = $this->twin($domain);
+    public function available(Application $near, string $domain): ?string
+    {
+        $twin = $this->twin($domain);
 
-            if ($twin !== null && !isset($twins[$twin]) && array_intersect(self::covering($twin), $own) === []) {
-                $twins[$twin] = $domain;
-            }
+        if ($twin === null) {
+            return null;
         }
 
-        if ($twins === []) {
-            return [];
-        }
+        $names = self::covering($twin);
 
-        $names = array_merge(...array_map(self::covering(...), array_keys($twins)));
-        $taken = [...$this->claims->byApps($application, $names), ...$this->claims->byCoresmith($names)];
-
-        return array_filter($twins, fn(string $twin): bool => array_intersect(self::covering($twin), $taken) === [], ARRAY_FILTER_USE_KEY);
+        return [...$this->claims->byApps($near, $names), ...$this->claims->byCoresmith($names)] === [] ? $twin : null;
     }
 
     /**
@@ -85,6 +84,37 @@ final readonly class DomainTwins
             ->where(fn(Builder $query) => DomainClaims::near($query, $except))
             ->whereNotNull('current_release')
             ->get();
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function pairs(Application $application, bool $off): array
+    {
+        $own = array_map(strtolower(...), $application->allDomains());
+        $without = array_map(strtolower(...), array_values(array_filter((array) $application->twins_off, is_string(...))));
+        $twins = [];
+
+        foreach ($own as $domain) {
+            if (strcasecmp($domain, (string) $application->default_domain) === 0 || in_array($domain, $without, true) !== $off) {
+                continue;
+            }
+
+            $twin = $this->twin($domain);
+
+            if ($twin !== null && !isset($twins[$twin]) && array_intersect(self::covering($twin), $own) === []) {
+                $twins[$twin] = $domain;
+            }
+        }
+
+        if ($twins === []) {
+            return [];
+        }
+
+        $names = array_merge(...array_map(self::covering(...), array_keys($twins)));
+        $taken = [...$this->claims->byApps($application, $names), ...$this->claims->byCoresmith($names)];
+
+        return array_filter($twins, fn(string $twin): bool => array_intersect(self::covering($twin), $taken) === [], ARRAY_FILTER_USE_KEY);
     }
 
     /**

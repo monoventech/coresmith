@@ -10,6 +10,8 @@ namespace App\Http\Controllers;
 
 use App\Enums\Edition;
 use App\Jobs\ReleaseDefaultAddress;
+use App\Jobs\SecureAppDomains;
+use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
 use App\Models\Server;
 use App\Rules\DomainAvailable;
@@ -18,8 +20,10 @@ use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomainCheck;
 use App\Services\Address\DefaultDomains;
 use App\Services\Address\DomainRouting;
+use App\Services\Address\DomainTwins;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Validation\ValidationException;
 
 final class ApplicationDomainController extends Controller
@@ -38,10 +42,12 @@ final class ApplicationDomainController extends Controller
 
         [$primary, $others] = DefaultAddress::without($application, $domain);
         $default = strcasecmp($domain, (string) $application->default_domain) === 0;
+        $off = array_values(array_diff(array_map(strtolower(...), (array) $application->twins_off), [$domain]));
 
         $application->forceFill([
             'domain' => $primary,
             'additional_domains' => $others === [] ? null : $others,
+            'twins_off' => $off === [] ? null : $off,
             ...($default ? ['default_domain' => null, 'default_domain_off' => true] : []),
         ])->save();
 
@@ -53,6 +59,51 @@ final class ApplicationDomainController extends Controller
         $routing->changed($application, $before, $application->allDomains());
 
         return back()->with('success', "Removed {$domain}.");
+    }
+
+    public function redirect(Request $request, Server $server, Application $application, DomainTwins $twins): RedirectResponse
+    {
+        $this->authorize('update', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        $domain = $this->ownDomain($request, $application);
+        $twin = array_search($domain, $twins->offers($application), true);
+
+        if ($twin === false) {
+            throw ValidationException::withMessages(['domain' => "There's no address free to redirect to {$domain}."]);
+        }
+
+        $off = array_values(array_diff(array_map(strtolower(...), (array) $application->twins_off), [$domain]));
+        $application->forceFill(['twins_off' => $off === [] ? null : $off])->save();
+        activity()->performedOn($application)->causedBy($request->user())->withProperties(['domain' => $domain, 'twin' => $twin])->log('domain_redirect_added');
+
+        if ($application->current_release !== null) {
+            Bus::chain([new SyncApplicationRoute($application), new SecureAppDomains($application)])->dispatch();
+        }
+
+        return back()->with('success', "{$twin} now redirects to {$domain}.");
+    }
+
+    public function unredirect(Request $request, Server $server, Application $application, DomainTwins $twins): RedirectResponse
+    {
+        $this->authorize('update', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        $domain = $this->ownDomain($request, $application);
+        $twin = array_search($domain, $twins->for($application), true);
+
+        if ($twin === false) {
+            throw ValidationException::withMessages(['domain' => "Nothing redirects to {$domain}."]);
+        }
+
+        $application->forceFill(['twins_off' => array_values(array_unique([...array_map(strtolower(...), (array) $application->twins_off), $domain]))])->save();
+        activity()->performedOn($application)->causedBy($request->user())->withProperties(['domain' => $domain, 'twin' => $twin])->log('domain_redirect_removed');
+
+        if ($application->current_release !== null) {
+            SyncApplicationRoute::dispatch($application);
+        }
+
+        return back()->with('success', "{$twin} no longer redirects to {$domain}.");
     }
 
     public function restore(Request $request, Server $server, Application $application, DefaultAddress $addresses, DefaultDomains $domains, DefaultDomainCheck $check, DomainRouting $routing): RedirectResponse
@@ -138,5 +189,16 @@ final class ApplicationDomainController extends Controller
             $reading->usable => 'Reload the page to see why.',
             default => $reading->lines[0] ?? 'Try again later.',
         };
+    }
+
+    private function ownDomain(Request $request, Application $application): string
+    {
+        $domain = (string) DomainAvailable::normalize($request->validate(['domain' => ['required', 'string', 'max:253']])['domain']);
+
+        if (!in_array($domain, array_map(strtolower(...), $application->allDomains()), true)) {
+            throw ValidationException::withMessages(['domain' => "{$application->name} doesn't answer at {$domain}."]);
+        }
+
+        return $domain;
     }
 }

@@ -6,7 +6,7 @@
     import type { RepositoryCheck } from '@/lib/detection'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { ChevronRight, CircleArrowUp, ExternalLink, OctagonAlert, Pin, TriangleAlert, X } from '@lucide/svelte'
-    import { onDestroy, onMount } from 'svelte'
+    import { onDestroy, onMount, untrack } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import CronJobsCard from '@/components/applications/CronJobsCard.svelte'
     import DeployScriptCard from '@/components/applications/DeployScriptCard.svelte'
@@ -32,6 +32,7 @@
     import ToggleRow from '@/components/ToggleRow.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
+    import { Checkbox } from '@/components/ui/checkbox'
     import * as Collapsible from '@/components/ui/collapsible'
     import * as Dialog from '@/components/ui/dialog'
     import { Input } from '@/components/ui/input'
@@ -42,7 +43,7 @@
     import type { CronCard, CronSend } from '@/lib/cron'
     import type { ExpectedDatabase } from '@/lib/databases'
     import type { DnsRecord, DnsTarget } from '@/lib/dns'
-    import { addressLabel, namedTargets } from '@/lib/dns'
+    import { addressLabel, domainTwin, namedTargets, pairedTwin } from '@/lib/dns'
     import type { EntityState } from '@/lib/fleet'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { explorerState, togglePin } from '@/lib/explorer.svelte'
@@ -118,6 +119,8 @@
             } | null
             domain_remove_href: string | null
             redirects: { domain: string; to: string }[]
+            redirect_offers: { domain: string; to: string }[]
+            redirect_href: string | null
             certificates: {
                 checked_at: string
                 domains: Record<
@@ -259,6 +262,13 @@
     let domainInput = $state('')
     let domainError = $state<string | null>(null)
     let domainMode = $state<'address' | 'own'>('own')
+    let foundTwin = $state<string | null>(null)
+    let redirectTwin = $state(true)
+    const twin = $derived(pairedTwin(foundTwin, domainInput.trim().toLowerCase()))
+    const addRecords = $derived([
+        ...namedTargets(application.dns_targets, domainInput),
+        ...(twin && redirectTwin ? namedTargets(application.dns_targets, twin) : [])
+    ])
     let labelInput = $state('')
     let labelError = $state<string | null>(null)
     let nameInput = $state('')
@@ -401,6 +411,36 @@
         return () => clearInterval(timer)
     })
 
+    $effect(() => {
+        const domain = domainInput.trim().toLowerCase()
+
+        if (dialog !== 'domain' || domainMode !== 'own' || !DOMAIN.test(domain)) {
+            foundTwin = null
+
+            return
+        }
+
+        const lookup = new AbortController()
+        const wait = setTimeout(async () => {
+            const found = await domainTwin(
+                route(
+                    'servers.domain-twin',
+                    untrack(() => server.id)
+                ),
+                domain,
+                lookup.signal
+            )
+            const own = untrack(() => [application.domain, ...application.additional_domains])
+
+            foundTwin = found !== null && !own.includes(found) ? found : null
+        }, 300)
+
+        return () => {
+            clearTimeout(wait)
+            lookup.abort()
+        }
+    })
+
     const sendCron: CronSend = (visit) => {
         cronReload?.cancel()
         cronBusy = true
@@ -523,6 +563,8 @@
     function openDomain() {
         domainInput = ''
         domainError = null
+        foundTwin = null
+        redirectTwin = true
         labelInput = ''
         labelError = null
         domainMode = application.address_pick ? 'address' : 'own'
@@ -560,6 +602,32 @@
         )
     }
 
+    function startRedirect(offer: { domain: string; to: string }) {
+        if (!application.redirect_href) {
+            return
+        }
+
+        working = true
+        router.post(
+            application.redirect_href,
+            { domain: offer.to },
+            { preserveScroll: true, onFinish: () => (working = false) }
+        )
+    }
+
+    function stopRedirect(redirect: { domain: string; to: string }) {
+        if (!application.redirect_href) {
+            return
+        }
+
+        working = true
+        router.delete(application.redirect_href, {
+            data: { domain: redirect.to },
+            preserveScroll: true,
+            onFinish: () => (working = false)
+        })
+    }
+
     function addDomain(event: SubmitEvent) {
         event.preventDefault()
         const value = domainInput.trim().toLowerCase()
@@ -571,11 +639,16 @@
         }
 
         working = true
+        const choice = twin ? { redirect_twin: redirectTwin } : {}
         const payload = !application.domain
-            ? { domain: value }
+            ? { domain: value, ...choice }
             : application.domain === application.default_domain
-              ? { domain: value, additional_domains: [application.domain, ...application.additional_domains] }
-              : { additional_domains: [...application.additional_domains, value] }
+              ? {
+                    domain: value,
+                    additional_domains: [application.domain, ...application.additional_domains],
+                    ...choice
+                }
+              : { additional_domains: [...application.additional_domains, value], ...choice }
 
         router.put(route('servers.applications.update', [server.id, application.id]), payload, {
             preserveScroll: true,
@@ -1237,6 +1310,32 @@
                     <span class="text-[12px] text-muted-foreground" title="Sends visitors to {redirect.to}"
                         >redirect<span class="sr-only"> to {redirect.to}</span></span
                     >
+                    {#if application.redirect_href}
+                        <button
+                            type="button"
+                            class="focus-ring -mr-2 inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground max-sm:size-11 pointer-coarse:size-11"
+                            aria-label="Stop redirecting {redirect.domain}"
+                            title="Stop redirecting {redirect.domain}"
+                            disabled={working}
+                            onclick={() => stopRedirect(redirect)}
+                            data-testid="redirect-remove"><X class="size-4" aria-hidden="true" /></button
+                        >
+                    {/if}
+                </div>
+            {/each}
+            {#each application.redirect_offers as offer (offer.domain)}
+                <div
+                    class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-3 text-[12.5px] text-muted-foreground max-sm:px-4"
+                    data-testid="redirect-offer"
+                >
+                    <span class="min-w-0 flex-1 basis-56"
+                        ><span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.domain}</span> can
+                        redirect to
+                        <span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.to}</span>.</span
+                    >
+                    <Button variant="outline" size="sm" disabled={working} onclick={() => startRedirect(offer)}
+                        >Add the redirect</Button
+                    >
                 </div>
             {/each}
             {#if advice.length > 0}
@@ -1608,7 +1707,7 @@
                     <Dialog.Title>Add a domain</Dialog.Title>
                     <Dialog.Description>
                         {#if application.dns_targets.length > 0}
-                            Point the domain at this server with {application.dns_targets.length === 1
+                            Point the domain at this server with {addRecords.length === 1
                                 ? 'this record'
                                 : 'these records'}, then add it here. The certificate is handled for you.
                         {:else}
@@ -1628,13 +1727,21 @@
                         autocomplete="off"
                     />
                     <FieldError message={domainError} />
+                    {#if twin}
+                        <div class="mt-3 flex items-center gap-2.5 max-sm:min-h-11" data-testid="redirect-twin">
+                            <Checkbox id="add-domain-redirect" bind:checked={redirectTwin} />
+                            <Label for="add-domain-redirect" class="block min-w-0 font-normal"
+                                >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span> to
+                                <span class="font-mono text-[12.5px] wrap-anywhere"
+                                    >{domainInput.trim().toLowerCase()}</span
+                                ></Label
+                            >
+                        </div>
+                    {/if}
                 </div>
                 {#if application.dns_targets.length > 0}
                     <div class="mt-3">
-                        <DnsRecords
-                            records={namedTargets(application.dns_targets, domainInput)}
-                            testid="domain-targets"
-                        />
+                        <DnsRecords records={addRecords} testid="domain-targets" />
                     </div>
                 {/if}
                 {#if application.address_pick}

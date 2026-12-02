@@ -201,6 +201,38 @@ test("clearing the old copy removes a process the app stopped running after the 
         ->and($commands)->not->toContain('atlas-new');
 });
 
+test('clearing the old copy removes its certificates from the old server, but keeps one for a name Caddy there still serves', function () {
+    $move = finishMove(application: ['additional_domains' => ['www.atlas.example.com', 'shop.example.com']]);
+    $transport = (new FakeSSHTransport)->respondTo("/config/'", (string) json_encode(['apps' => ['http' => ['servers' => ['coresmith' => ['routes' => [['match' => [['host' => ['shop.example.com']]]]]]]]]]));
+
+    finishMoveClear($move->fresh(), $transport);
+
+    $commands = implode("\n", $transport->commands());
+
+    expect($commands)->toContain("rm -rf certificates/*/'atlas.example.com' certificates/*/'www.atlas.example.com'")
+        ->and($commands)->not->toContain("certificates/*/'shop.example.com'")
+        ->and($move->fresh()->state)->toBe(ApplicationMove::FINISHED);
+});
+
+test("certificates Coresmith can't remove never keep a move from finishing", function () {
+    $move = finishMove();
+    $transport = (new FakeSSHTransport)->respondTo("/config/'", (string) json_encode(['apps' => []]))->respondTo('rm -rf certificates/', 'Permission denied', 1);
+
+    finishMoveClear($move->fresh(), $transport);
+
+    expect($move->fresh()->state)->toBe(ApplicationMove::FINISHED);
+});
+
+test('clearing the new server after a failed move removes the certificates the move copied there', function () {
+    $move = finishMove(ApplicationMove::FAILED);
+    $move->forceFill(['notes' => [MoveSnapshot::TO => [...MoveSnapshot::take($move->application), 'server_id' => $move->to_server_id]]])->save();
+    $transport = (new FakeSSHTransport)->respondTo("/config/'", (string) json_encode(['apps' => []]));
+
+    finishMoveClear($move->fresh(), $transport, MoveSnapshot::TO);
+
+    expect(implode("\n", $transport->commands()))->toContain("rm -rf certificates/*/'atlas.example.com'");
+});
+
 test('at the cut-over the old copy also stops a worker the app stopped running after the move began', function () {
     $move = finishMove(application: ['processes' => [['name' => 'ssr', 'command' => 'node bootstrap/ssr/ssr.mjs']]]);
     $move->application->forceFill(['processes' => null])->save();
