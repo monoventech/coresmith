@@ -29,6 +29,7 @@ use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
+use App\Http\Controllers\DomainTwinController;
 use App\Http\Controllers\EnvController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InstallationController;
@@ -247,6 +248,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.applications.domains.check');
     Route::delete('servers/{server}/applications/{application}/domains', [ApplicationDomainController::class, 'destroy'])
         ->name('servers.applications.domains.destroy');
+    Route::post('servers/{server}/applications/{application}/redirects', [ApplicationDomainController::class, 'redirect'])
+        ->middleware('throttle:10,1,app-redirects')
+        ->name('servers.applications.redirects.store');
+    Route::delete('servers/{server}/applications/{application}/redirects', [ApplicationDomainController::class, 'unredirect'])
+        ->middleware('throttle:10,1,app-redirects')
+        ->name('servers.applications.redirects.destroy');
+    Route::get('servers/{server}/domain-twin', DomainTwinController::class)
+        ->middleware('throttle:60,1,domain-twin')
+        ->name('servers.domain-twin');
     Route::post('servers/{server}/applications/{application}/default-domain', [ApplicationDomainController::class, 'restore'])
         ->middleware('throttle:10,1,default-domain')
         ->name('servers.applications.default-domain.restore');

@@ -10,6 +10,19 @@ export function namedTargets(targets: DnsTarget[], domain: string): DnsRow[] {
     return targets.map((target) => ({ ...target, name }))
 }
 
+export async function domainTwin(href: string, domain: string, signal: AbortSignal): Promise<string | null> {
+    try {
+        const response = await fetch(`${href}?${new URLSearchParams({ domain })}`, {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            signal
+        })
+
+        return response.ok ? (((await response.json()) as { twin: string | null }).twin ?? null) : null
+    } catch {
+        return null
+    }
+}
+
 export function addressLabel(name: string): string {
     return name
         .normalize('NFKD')

@@ -139,7 +139,7 @@ final class ApplicationController extends Controller
         }
 
         $application = Application::create([
-            ...$request->safe()->except(['runtime_version', 'acknowledge_eol', 'source_provider_id', 'repository_id', 'detection', 'database', 'redis']),
+            ...$request->safe()->except(['runtime_version', 'acknowledge_eol', 'source_provider_id', 'repository_id', 'detection', 'database', 'redis', 'redirect_twin']),
             ...($connection === null || $repository === null ? [] : [
                 'repository_url' => 'https://github.com/' . $repository['full_name'] . '.git',
                 'repository_provider' => 'github',
@@ -158,6 +158,8 @@ final class ApplicationController extends Controller
             'base_port' => $port,
             'status' => ApplicationStatus::Pending,
             'quick_deploy' => $request->hasRepository(),
+            'default_domain_off' => filled($request->validated('domain')),
+            'twins_off' => filled($request->validated('domain')) && $request->has('redirect_twin') && !$request->boolean('redirect_twin') ? [$request->validated('domain')] : null,
         ]);
 
         activity()->performedOn($application)->log('application_created');
@@ -243,6 +245,8 @@ final class ApplicationController extends Controller
                 'address_picked' => $application->address_label !== null,
                 'domain_remove_href' => $user->can('update', $application) ? route('servers.applications.domains.destroy', [$server, $application]) : null,
                 'redirects' => array_map(fn(string $domain, string $to): array => ['domain' => $domain, 'to' => $to], array_keys($twins = app(DomainTwins::class)->for($application)), $twins),
+                'redirect_offers' => $user->can('update', $application) ? array_map(fn(string $domain, string $to): array => ['domain' => $domain, 'to' => $to], array_keys($offers = app(DomainTwins::class)->offers($application)), $offers) : [],
+                'redirect_href' => $user->can('update', $application) ? route('servers.applications.redirects.store', [$server, $application]) : null,
                 'certificates' => $certificates->forApplication($application),
                 'domain_reach' => $this->domainReach($application),
                 'uptime' => app(AppUptime::class)->for($application),
@@ -440,7 +444,15 @@ final class ApplicationController extends Controller
         $before = $application->allDomains();
         $name = $application->name;
 
-        $application->update($request->validated());
+        $application->fill($request->safe()->except(['redirect_twin']));
+
+        if ($request->has('redirect_twin') && !$request->boolean('redirect_twin')) {
+            $added = array_diff(array_map(strtolower(...), $application->allDomains()), array_map(strtolower(...), $before));
+            $off = array_values(array_unique([...array_map(strtolower(...), (array) $application->twins_off), ...$added]));
+            $application->twins_off = $off === [] ? null : $off;
+        }
+
+        $application->save();
 
         if ($application->name !== $name) {
             activity()->performedOn($application)->withProperties(['from' => $name, 'to' => $application->name])->log('application_renamed');

@@ -389,6 +389,8 @@ final class ActivityFeed
                 : [$this->text(($properties['label'] ?? 'A worker') . ' did not start on '), $this->mono($application?->name), $this->text(', so its toggle is off again')],
             'domain_added' => [$this->mono((string) ($properties['domain'] ?? '')), $this->text(' added to '), $this->mono($application?->name)],
             'domain_removed' => [$this->mono((string) ($properties['domain'] ?? '')), $this->text(' removed from '), $this->mono($application?->name)],
+            'domain_redirect_added' => [$this->mono((string) ($properties['twin'] ?? '')), $this->text(' now redirects to '), $this->mono((string) ($properties['domain'] ?? ''))],
+            'domain_redirect_removed' => [$this->mono((string) ($properties['twin'] ?? '')), $this->text(' no longer redirects to '), $this->mono((string) ($properties['domain'] ?? ''))],
             'default_domain_given' => [$this->mono($application?->name), $this->text(' now answers at '), $this->mono((string) ($properties['domain'] ?? ''))],
             'default_domain_taken' => [$this->mono((string) ($properties['domain'] ?? '')), $this->text(' is in use somewhere else, so '), $this->mono($application?->name), $this->text(' no longer answers at it')],
             'port_block_moved' => [$this->mono($application?->name), $this->text(' moved to ports ' . (int) ($properties['to'] ?? 0) . '–' . ((int) ($properties['to'] ?? 0) + 9) . ', ' . ($properties['process'] ?? 'another process') . ' already listens on ' . (int) ($properties['port'] ?? 0))],

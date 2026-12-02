@@ -14,13 +14,14 @@
     import TagInput from '@/components/projects/TagInput.svelte'
     import TextLink from '@/components/TextLink.svelte'
     import { Button } from '@/components/ui/button'
+    import { Checkbox } from '@/components/ui/checkbox'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import type { Detection, DetectionRequest } from '@/lib/detection'
     import { detectionId, detectStack } from '@/lib/detection'
     import type { DnsTarget } from '@/lib/dns'
-    import { addressLabel, namedTargets } from '@/lib/dns'
+    import { addressLabel, domainTwin, namedTargets } from '@/lib/dns'
     import type { GitHubPick, GitHubSource } from '@/lib/github'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { pickerRuntime } from '@/lib/runtimes'
@@ -151,6 +152,13 @@
     const picker = $derived(pickerRuntime(type, jsRuntime))
     let pickedSize = $state<string | null>(untrack(() => setup?.application.app_size ?? null))
     let domainName = $state('')
+    let twin = $state<string | null>(null)
+    let redirectTwin = $state(true)
+    const typedDomain = $derived(domainName.trim().toLowerCase())
+    const domainRecords = $derived([
+        ...namedTargets(server.dns_targets, typedDomain),
+        ...(twin && redirectTwin ? namedTargets(server.dns_targets, twin) : [])
+    ])
     const size = $derived(pickedSize ?? (type === 'ruby' || type === 'java' ? 'medium' : 'small'))
     let chosenSource = $state<string | null>(null)
     const source = $derived(
@@ -313,6 +321,33 @@
 
     $effect(() => {
         frameworkSelect?.setCustomValidity(framework === UNSET ? 'Pick a framework.' : '')
+    })
+
+    $effect(() => {
+        const domain = typedDomain
+
+        if (editing || domain === '') {
+            twin = null
+
+            return
+        }
+
+        const lookup = new AbortController()
+        const wait = setTimeout(async () => {
+            twin = await domainTwin(
+                route(
+                    'servers.domain-twin',
+                    untrack(() => server.id)
+                ),
+                domain,
+                lookup.signal
+            )
+        }, 300)
+
+        return () => {
+            clearTimeout(wait)
+            lookup.abort()
+        }
     })
 
     function chooseSource(value: string) {
@@ -825,6 +860,21 @@
                                     aria-invalid={errors.domain ? true : undefined}
                                 />
                                 <FieldError message={errors.domain} />
+                                {#if twin}
+                                    <input type="hidden" name="redirect_twin" value={redirectTwin ? '1' : '0'} />
+                                    <div
+                                        class="mt-2 flex items-center gap-2.5 max-sm:min-h-11"
+                                        data-testid="redirect-twin"
+                                    >
+                                        <Checkbox id="redirect_twin" bind:checked={redirectTwin} />
+                                        <Label for="redirect_twin" class="min-w-0 font-normal"
+                                            >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span>
+                                            to
+                                            <span class="font-mono text-[12.5px] wrap-anywhere">{typedDomain}</span
+                                            ></Label
+                                        >
+                                    </div>
+                                {/if}
                             </div>
                         {/if}
                         <div class="max-sm:order-2">
@@ -847,11 +897,11 @@
                                     data-testid="add-app-default-domain"
                                 >
                                     {#if defaultDomain && domainName.trim() !== ''}
-                                        The app also answers at {#if defaultAddress}<span
+                                        With your own domain, Coresmith doesn't set up {#if defaultAddress}<span
                                                 class="font-mono text-foreground">{defaultAddress}</span
-                                            >{:else}its name on <span class="font-mono text-foreground"
+                                            >{:else}an address on <span class="font-mono text-foreground"
                                                 >{defaultDomain}</span
-                                            >{/if}.
+                                            >{/if}. You can add it later from the app's Domains card.
                                     {:else if defaultDomain}
                                         Without one, the app answers at {#if defaultAddress}<span
                                                 class="font-mono text-foreground">{defaultAddress}</span
@@ -877,15 +927,12 @@
                                 </p>
                                 {#if server.dns_targets.length > 0}
                                     <p class="m-0 mb-1 text-[12px] text-muted-foreground">
-                                        Point the domain at this server with {server.dns_targets.length === 1
+                                        Point the domain at this server with {domainRecords.length === 1
                                             ? 'this record'
                                             : 'these records'}. Coresmith asks for its certificate when the app first
                                         goes live.
                                     </p>
-                                    <DnsRecords
-                                        records={namedTargets(server.dns_targets, domainName)}
-                                        testid="domain-targets"
-                                    />
+                                    <DnsRecords records={domainRecords} testid="domain-targets" />
                                 {:else}
                                     <p class="m-0 text-[12px] text-muted-foreground">
                                         Point the domain at the server first: an A record for its IPv4 address, or an
