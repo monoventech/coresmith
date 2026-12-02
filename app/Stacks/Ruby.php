@@ -78,7 +78,7 @@ final readonly class Ruby implements Language
         return Route::ReverseProxy;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::FromLiveRelease;
     }
@@ -206,6 +206,11 @@ final readonly class Ruby implements Language
     public function explain(string $phase, string $output, Stack $stack): ?string
     {
         return null;
+    }
+
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
     }
 
     private function platformMissing(RepositoryFacts $facts, string $arch): ?Blocker

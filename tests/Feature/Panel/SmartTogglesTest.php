@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\ApplicationToggledNotification;
 use App\Services\Panel\SmartToggles;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\GoTooling;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
@@ -472,6 +473,34 @@ test('a Laravel Rust app gets the queue worker and scheduler, run through its ow
         ->and($described[SmartToggles::SCHEDULER]['description'])->toStartWith('shop-web schedule:run ');
 });
 
+test('a deployed Laravel Go app gets the queue worker and scheduler, run through the binary it built', function () {
+    $tooling = (new GoTooling(['.' => 'app'], '.', false, null, [], null, false, null))->toArray();
+    $application = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => ['language_tooling' => $tooling]]);
+    $toggles = togglesService();
+    $described = collect($toggles->describe($application))->keyBy('key');
+
+    expect($toggles->available($application))->toContain(SmartToggles::QUEUE, SmartToggles::SCHEDULER)
+        ->and($toggles->queueCommand($application))->toBe('app queue:work')
+        ->and($toggles->scheduleCommand($application))->toBe('app schedule:run')
+        ->and($described[SmartToggles::QUEUE]['description'])->toBe('app queue:work')
+        ->and($described[SmartToggles::SCHEDULER]['description'])->toStartWith('app schedule:run ');
+});
+
+test('a deployed Laravel Go app stops a running schedule:run with the binary it built, and one not yet deployed has no interrupt command', function () {
+    $tooling = (new GoTooling(['.' => 'app'], '.', false, null, [], null, false, null))->toArray();
+    $deployed = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => ['language_tooling' => $tooling]]);
+    $fresh = togglesApp(['slug' => 'fresh', 'type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => null]);
+
+    expect(togglesService()->interruptCommand($deployed))->toBe('app schedule:interrupt')
+        ->and(togglesService()->interruptCommand($fresh))->toBeNull();
+});
+
+test('a Laravel Go app gets neither before its first deploy names its binary', function () {
+    $application = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => null]);
+
+    expect(togglesService()->available($application))->not->toContain(SmartToggles::QUEUE)->not->toContain(SmartToggles::SCHEDULER);
+});
+
 test("a Loco app gets a queue worker that starts Loco's background worker through its own binary, and no scheduler", function () {
     $application = togglesApp(['type' => ApplicationType::Rust, 'framework' => 'loco', 'php_version' => null, 'main_package' => 'shop-cli']);
     $toggles = togglesService();
@@ -490,4 +519,13 @@ test('other Rust apps get neither, and PHP Laravel keeps artisan', function () {
         ->and(togglesService()->available($axum))->not->toContain(SmartToggles::SCHEDULER)
         ->and(togglesService()->scheduleCommand($laravel))->toBe(SmartToggles::SCHEDULE_COMMAND)
         ->and(togglesService()->queueCommand($laravel))->toBe(SmartToggles::QUEUE_COMMAND);
+});
+
+test('Laravel and Laravel Rust stop a running schedule:run with their own interrupt command, and other apps have none', function () {
+    $toggles = togglesService();
+
+    expect($toggles->interruptCommand(togglesApp(['slug' => 'blog'])))->toBe('php artisan schedule:interrupt')
+        ->and($toggles->interruptCommand(togglesApp(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'php_version' => null, 'main_package' => 'shop-web'])))->toBe('shop-web schedule:interrupt')
+        ->and($toggles->interruptCommand(togglesApp(['type' => ApplicationType::Rust, 'framework' => 'axum', 'php_version' => null, 'main_package' => 'shop'])))->toBeNull()
+        ->and($toggles->interruptCommand(togglesApp(['framework' => 'symfony'])))->toBeNull();
 });

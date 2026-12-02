@@ -12,7 +12,10 @@ final class GoFrameworks
 {
     public const PLAIN = 'net-http';
 
+    public const LARAVEL = 'laravel-go';
+
     public const ALL = [
+        self::LARAVEL => ['Laravel Go', ['go.laravel.com'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port'], 'migrate --force'],
         'gin' => ['Gin', ['github.com/gin-gonic/gin'], ['GIN_MODE' => 'release']],
         'echo' => ['Echo', ['github.com/labstack/echo'], []],
         'fiber' => ['Fiber', ['github.com/gofiber/fiber'], []],
@@ -64,6 +67,19 @@ final class GoFrameworks
     public static function environment(string $key): array
     {
         return self::ALL[$key][2] ?? [];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function listen(string $key): array
+    {
+        return self::ALL[$key][3] ?? [];
+    }
+
+    public static function migration(string $key): string
+    {
+        return self::ALL[$key][4] ?? '';
     }
 
     /**

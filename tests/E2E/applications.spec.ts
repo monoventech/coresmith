@@ -1132,7 +1132,7 @@ test.describe('adding an application', () => {
         ).toBeVisible()
     })
 
-    test('Go offers every framework it knows with plain net/http, asks for the main package, and has no web root', async ({
+    test('Go offers its frameworks with Laravel Go first and plain net/http last, asks for the main package, and has no web root', async ({
         page
     }) => {
         await openAddApp(page)
@@ -1140,8 +1140,9 @@ test.describe('adding an application', () => {
 
         const framework = page.getByLabel('Framework')
 
-        await expect(framework).toHaveValue('gin')
+        await expect(framework).toHaveValue('laravel-go')
         await expect(framework.locator('option')).toHaveText([
+            'Laravel Go',
             'Gin',
             'Echo',
             'Fiber',
@@ -1201,6 +1202,7 @@ test.describe('adding an application', () => {
     test('Rust offers its frameworks with Laravel Rust first, and asks for the binary to run but no web root', async ({
         page
     }) => {
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('rust')
 
@@ -1238,6 +1240,7 @@ test.describe('adding an application', () => {
     })
 
     test('a Trunk front end asks for the web root Trunk builds into, and no binary', async ({ page }) => {
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('rust')
         await page.getByLabel('Framework').selectOption('trunk')
@@ -1247,6 +1250,7 @@ test.describe('adding an application', () => {
     })
 
     test('a Dioxus app needs no binary, since dx builds it', async ({ page }) => {
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('rust')
 
@@ -1418,6 +1422,7 @@ test.describe('adding an application from GitHub', () => {
     test('an app picked from GitHub is created', async ({ page }, testInfo) => {
         const name = `${own(testInfo, 'picked')}-${Date.now().toString(36)}`
 
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Name', { exact: true }).fill(name)
         await repositories(page)

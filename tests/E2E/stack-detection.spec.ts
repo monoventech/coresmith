@@ -271,7 +271,15 @@ test.describe('Stack detection on Add an app', () => {
         page
     }) => {
         await answer(page, [
-            { ...READY, environment: { example: '.env.example', database: 'postgresql', redis: true } }
+            {
+                ...READY,
+                environment: {
+                    example: '.env.example',
+                    database: 'postgresql',
+                    database_setting: 'DB_CONNECTION',
+                    redis: true
+                }
+            }
         ])
 
         await openAddApp(page)
@@ -288,11 +296,43 @@ test.describe('Stack detection on Add an app', () => {
         await expect(page.getByText('Picked from DB_CONNECTION in .env.example.')).toHaveCount(0)
     })
 
+    test('a repository whose .env.example names PostgreSQL only in DATABASE_URL gets it picked, and says so', async ({
+        page
+    }) => {
+        await answer(page, [
+            {
+                ...READY,
+                environment: {
+                    example: '.env.example',
+                    database: 'postgresql',
+                    database_setting: 'DATABASE_URL',
+                    redis: false
+                }
+            }
+        ])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/shop.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('new:postgresql')
+        await expect(page.getByText('Picked from DATABASE_URL in .env.example.')).toBeVisible()
+    })
+
     test('a Laravel repository with Horizon gets a new Redis picked, since its queue worker needs one', async ({
         page
     }) => {
         await answer(page, [
-            { ...READY, environment: { example: '.env.example', database: null, redis: false, horizon: true } }
+            {
+                ...READY,
+                environment: {
+                    example: '.env.example',
+                    database: null,
+                    database_setting: null,
+                    redis: false,
+                    horizon: true
+                }
+            }
         ])
 
         await openAddApp(page)
@@ -308,7 +348,9 @@ test.describe('Stack detection on Add an app', () => {
     test('a repository without an example file is asked for one, and a Laravel app starts on SQLite', async ({
         page
     }) => {
-        await answer(page, [{ ...READY, environment: { example: null, database: null, redis: false } }])
+        await answer(page, [
+            { ...READY, environment: { example: null, database: null, database_setting: null, redis: false } }
+        ])
 
         await openAddApp(page)
         await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/shop.git')

@@ -56,7 +56,7 @@ test('Ruby, Python, Go and Rust name the system packages their dependencies buil
 });
 
 test('PHP and Rust seed shared storage from the release, Ruby from the live release, and the others share none', function () {
-    expect(array_map(fn(ApplicationType $type): StorageSeed => $type->language()->storageSeed(), ApplicationType::cases()))
+    expect(array_map(fn(ApplicationType $type): StorageSeed => $type->language()->storageSeed(new Application(['type' => $type])), ApplicationType::cases()))
         ->toBe([StorageSeed::FromRelease, StorageSeed::None, StorageSeed::FromLiveRelease, StorageSeed::None, StorageSeed::None, StorageSeed::None, StorageSeed::None, StorageSeed::FromRelease]);
 });
 
@@ -102,3 +102,10 @@ test('each language detects only the repositories written in it', function (Clos
     'a pom.xml' => [fn(): RepositoryFacts => new RepositoryFacts(['pom.xml' => '<project><artifactId>shop</artifactId></project>'], complete: true), [null, null, null, null, null, null, 'java', null]],
     'a Cargo.toml' => [fn(): RepositoryFacts => new RepositoryFacts(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\naxum = \"0.8\"\n"], complete: true, rustLines: ['src/main.rs' => []]), [null, null, null, null, null, null, null, 'rust']],
 ]);
+
+test('only Rust has deploy notes, and only for a Laravel Rust app that trusts no proxy', function () {
+    $facts = new RepositoryFacts(['src/app.rs' => "Application::configure()\n"], complete: true);
+
+    expect(array_map(fn(ApplicationType $type): int => count($type->language()->deployNotes(new Application(['type' => $type, 'framework' => 'laravel-rust']), $facts)), ApplicationType::cases()))
+        ->toBe([0, 0, 0, 0, 0, 0, 0, 1]);
+});

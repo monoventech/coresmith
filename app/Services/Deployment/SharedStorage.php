@@ -87,7 +87,7 @@ final class SharedStorage
         $shared = $paths->shared() . '/storage';
         $local = $paths->appDirectory($release) . '/storage';
 
-        $seed = match ($application->type->language()->storageSeed()) {
+        $seed = match ($application->type->language()->storageSeed($application)) {
             StorageSeed::FromRelease => $this->fromRelease($local, $shared),
             StorageSeed::FromLiveRelease => $this->fromLive($paths->appDirectory($paths->current()) . '/storage', $shared) . $this->fromRelease($local, $shared, self::PRIVATE_MODES),
             StorageSeed::None => '',

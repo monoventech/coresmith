@@ -106,6 +106,9 @@ test('a Laravel app gets APP_URL from its first domain without a wildcard unless
     'Laravel Rust' => [['APP_ENV' => 'production'], ['type' => ApplicationType::Rust, 'framework' => 'laravel-rust'], 'https://chat.example.com'],
     'Laravel Rust from its .env.example' => [['APP_URL' => 'http://localhost:8000'], ['type' => ApplicationType::Rust, 'framework' => 'laravel-rust'], 'https://chat.example.com'],
     'another Rust framework' => [['APP_ENV' => 'production'], ['type' => ApplicationType::Rust, 'framework' => 'axum'], null],
+    'Laravel Go' => [['APP_ENV' => 'production'], ['type' => ApplicationType::Go, 'framework' => 'laravel-go'], 'https://chat.example.com'],
+    'Laravel Go from its .env.example' => [['APP_URL' => 'http://localhost:8000'], ['type' => ApplicationType::Go, 'framework' => 'laravel-go'], 'https://chat.example.com'],
+    'another Go framework' => [['APP_ENV' => 'production'], ['type' => ApplicationType::Go, 'framework' => 'gin'], null],
 ]);
 
 test('the env file carries the primary domain in place of an APP_URL that only works on a developer\'s computer', function () {

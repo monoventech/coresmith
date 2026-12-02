@@ -948,6 +948,25 @@ test('a Rust app fetches its crates, builds its binaries with twenty-five minute
         ->and($unit)->toContain('Environment="PORT=8000"');
 });
 
+test('a Laravel Rust deploy runs its migrations with its own binary and notes when src/app.rs trusts no proxy', function () {
+    Queue::fake();
+    $application = stackApp(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'main_package' => 'shop', 'run_migrations' => true]);
+    $application->server->forceFill(['os_name' => 'ubuntu'])->save();
+    $deployment = Deployment::factory()->for($application)->create();
+    $probe = ProbeOutput::for(['Cargo.toml' => "[package]\nname = \"shop\"\nedition = \"2024\"\n\n[dependencies]\nlaravel-rust = \"0.1\"\n", 'Cargo.lock' => "version = 4\n", 'src/app.rs' => "pub fn configure() -> ApplicationBuilder {\n    Application::configure()\n}\n"])
+        . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    app::create().run();\n}\n"]) . "@@done\n";
+    $transport = (new FakeSSHTransport)
+        ->respondTo('df /', "40\n")
+        ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, $probe)
+        ->respondTo("ls -1 '/opt/asdf-data/installs/rust'", "1.100.1\n");
+
+    stackDeploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and(implode("\n", $transport->commands()))->toContain(".coresmith/bin/'\\''shop'\\'' migrate --force")
+        ->and((string) $deployment->fresh()->log)->toContain('laravel rust: src/app.rs trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links.');
+});
+
 test('a Go app downloads its modules, builds every package main and runs the server binary with the address variable it reads', function () {
     Queue::fake();
     $application = stackApp(['type' => ApplicationType::Go, 'framework' => 'chi', 'main_package' => 'cmd/api']);

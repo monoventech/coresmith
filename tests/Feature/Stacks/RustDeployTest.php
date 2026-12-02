@@ -11,6 +11,7 @@ use App\Models\Application;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Runtime\NativeRustTools;
+use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
@@ -53,7 +54,7 @@ test('Rust apps speak through their own provider, on the rust runtime', function
         ->and(ApplicationType::Rust->runtime())->toBe('rust')
         ->and(ApplicationType::Rust->language()->nativeTools())->toBeInstanceOf(NativeRustTools::class)
         ->and(ApplicationType::Rust->language()->usesFpm())->toBeFalse()
-        ->and(ApplicationType::Rust->language()->storageSeed())->toBe(StorageSeed::FromRelease)
+        ->and(ApplicationType::Rust->language()->storageSeed(rustDeployApp()))->toBe(StorageSeed::FromRelease)
         ->and(ApplicationType::Rust->language()->pathDirectories('/var/coresmith/apps/shop/releases/1'))->toBe(['/var/coresmith/apps/shop/releases/1/.coresmith/bin']);
 });
 
@@ -267,3 +268,15 @@ test('dx comes from its release archive for the server, checked against the publ
         ->toContain("grep 'tar\\.gz$'")
         ->toContain('The dx 0.7.11 download did not match its published checksum, so it was not used.');
 });
+
+test('a Laravel Rust deploy notes that src/app.rs should trust Coresmith as its proxy, and says nothing once it does or for other apps', function (string $framework, ?string $configuration, bool $noted) {
+    $facts = new RepositoryFacts($configuration === null ? [] : ['src/app.rs' => $configuration], complete: true);
+    $notes = ApplicationType::Rust->language()->deployNotes(rustDeployApp(['framework' => $framework]), $facts);
+
+    expect($notes)->toBe($noted ? ['laravel rust: src/app.rs trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add middleware.trust_proxies(["127.0.0.1"]) to it, then deploy.'] : []);
+})->with([
+    'no proxy trusted' => ['laravel-rust', "pub fn configure() -> ApplicationBuilder {\n    Application::configure()\n}\n", true],
+    'proxy trusted' => ['laravel-rust', "        .with_middleware(|middleware, _| {\n            middleware.trust_proxies([\"127.0.0.1\"]);\n        })\n", false],
+    'no src/app.rs to read' => ['laravel-rust', null, false],
+    'another framework' => ['axum', "pub fn configure() {}\n", false],
+]);

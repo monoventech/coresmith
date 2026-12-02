@@ -29,7 +29,7 @@ test('a Java app runs its jar behind Caddy, with no PHP-FPM, no web root and no 
         ->and($language->usesFpm())->toBeFalse()
         ->and($language->route(javaApp()))->toBe(Route::ReverseProxy)
         ->and($language->route(javaApp())->servesFiles())->toBeFalse()
-        ->and($language->storageSeed())->toBe(StorageSeed::None)
+        ->and($language->storageSeed(javaApp()))->toBe(StorageSeed::None)
         ->and($language->initialEnvironment('spring-boot'))->toBe([])
         ->and($language->pathDirectories('/var/coresmith/apps/shop/current'))->toBe([]);
 });

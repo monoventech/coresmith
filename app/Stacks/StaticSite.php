@@ -66,7 +66,7 @@ final readonly class StaticSite implements Language
         return Route::FileServer;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::None;
     }
@@ -163,5 +163,10 @@ final readonly class StaticSite implements Language
     public function explain(string $phase, string $output, Stack $stack): ?string
     {
         return null;
+    }
+
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
     }
 }

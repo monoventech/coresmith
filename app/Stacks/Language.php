@@ -46,7 +46,7 @@ interface Language
 
     public function route(Application $application): Route;
 
-    public function storageSeed(): StorageSeed;
+    public function storageSeed(Application $application): StorageSeed;
 
     /**
      * @return array<string, string>
@@ -92,4 +92,9 @@ interface Language
     public function frameworkLabel(string $framework): ?string;
 
     public function explain(string $phase, string $output, Stack $stack): ?string;
+
+    /**
+     * @return list<string>
+     */
+    public function deployNotes(Application $application, RepositoryFacts $facts): array;
 }

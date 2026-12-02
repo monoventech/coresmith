@@ -118,7 +118,7 @@ final readonly class Python implements Language
         return Route::ReverseProxy;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::None;
     }
@@ -217,5 +217,10 @@ final readonly class Python implements Language
             ResolvedRuntime::FROM_PIN => "{$package} failed to build on Python {$python->version}, the version picked on the app page. Update {$package} to a release that supports it, or pick an older Python on the app page.",
             default => "{$package} failed to build on Python {$python->version}, the version {$python->source} names. Update {$package} to a release that supports it, or name an older Python in {$python->source}.",
         };
+    }
+
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
     }
 }
