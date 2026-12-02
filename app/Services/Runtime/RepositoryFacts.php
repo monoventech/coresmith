@@ -19,6 +19,7 @@ final readonly class RepositoryFacts
      * @param  list<string>  $markers
      * @param  list<string>  $envKeys
      * @param  array<string, list<array{int, string}>>  $goLines
+     * @param  array<string, list<array{int, string}>>  $rustLines
      */
     public function __construct(
         public array $files = [],
@@ -29,6 +30,7 @@ final readonly class RepositoryFacts
         public bool $complete = false,
         public string $folder = '',
         public array $goLines = [],
+        public array $rustLines = [],
     ) {}
 
     public function at(): string

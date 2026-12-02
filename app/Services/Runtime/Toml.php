@@ -28,6 +28,36 @@ final class Toml
     }
 
     /**
+     * @return list<array<string, string|list<string>>>
+     */
+    public static function tables(string $document, string $name): array
+    {
+        return (new self($document))->readEntries(self::key($name));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function headers(string $document): array
+    {
+        return (new self($document))->readHeaders();
+    }
+
+    /**
+     * @return array<string, string|list<string>>
+     */
+    public static function inline(string $value): array
+    {
+        $value = trim($value);
+
+        if (strlen($value) < 2 || $value[0] !== '{' || $value[-1] !== '}') {
+            return [];
+        }
+
+        return (new self(substr($value, 1, -1)))->readInline();
+    }
+
+    /**
      * @return array<string, string|list<string>>
      */
     private function read(string $name): array
@@ -37,11 +67,13 @@ final class Toml
 
         while ($this->skipBlank() < $this->length) {
             if ($this->text[$this->at] === '[') {
-                $table = $this->header();
+                $header = $this->header();
 
-                if ($table === null) {
+                if ($header === null) {
                     return $found;
                 }
+
+                $table = $header[1] ? "\0" : $header[0];
 
                 continue;
             }
@@ -63,7 +95,109 @@ final class Toml
         return $found;
     }
 
-    private function header(): ?string
+    /**
+     * @return list<array<string, string|list<string>>>
+     */
+    private function readEntries(string $name): array
+    {
+        $entries = [];
+        $inside = false;
+
+        while ($this->skipBlank() < $this->length) {
+            if ($this->text[$this->at] === '[') {
+                $header = $this->header();
+
+                if ($header === null) {
+                    return $entries;
+                }
+
+                $inside = $header[1] && $header[0] === $name;
+
+                if ($inside) {
+                    $entries[] = [];
+                }
+
+                continue;
+            }
+
+            $key = $this->keyName();
+            $value = $key === null ? null : $this->value(false);
+
+            if ($key === null || $value === null) {
+                return $entries;
+            }
+
+            if ($inside) {
+                $entries[array_key_last($entries)][$key] = $value;
+            }
+
+            $this->skipLine();
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function readHeaders(): array
+    {
+        $headers = [];
+
+        while ($this->skipBlank() < $this->length) {
+            if ($this->text[$this->at] === '[') {
+                $header = $this->header();
+
+                if ($header === null) {
+                    return $headers;
+                }
+
+                if (!in_array($header[0], $headers, true)) {
+                    $headers[] = $header[0];
+                }
+
+                continue;
+            }
+
+            if ($this->keyName() === null || $this->value(false) === null) {
+                return $headers;
+            }
+
+            $this->skipLine();
+        }
+
+        return $headers;
+    }
+
+    /**
+     * @return array<string, string|list<string>>
+     */
+    private function readInline(): array
+    {
+        $found = [];
+
+        while ($this->skipBlank() < $this->length) {
+            $key = $this->keyName();
+            $value = $key === null ? null : $this->value(true);
+
+            if ($key === null || $value === null) {
+                return $found;
+            }
+
+            $found[$key] = $value;
+
+            if ($this->skipBlank() < $this->length && $this->text[$this->at] === ',') {
+                $this->at++;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @return array{0: string, 1: bool}|null
+     */
+    private function header(): ?array
     {
         $tables = substr($this->text, $this->at, 2) === '[[';
         $end = $this->until($tables ? ']]' : ']');
@@ -76,7 +210,7 @@ final class Toml
         $this->at = $end + ($tables ? 2 : 1);
         $this->skipLine();
 
-        return $tables ? "\0" : self::key($name);
+        return [self::key($name), $tables];
     }
 
     private function keyName(): ?string

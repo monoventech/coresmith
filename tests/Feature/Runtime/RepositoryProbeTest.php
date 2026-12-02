@@ -106,6 +106,39 @@ test('outside a Go module the probe reads no Go files, and Go lines from anywher
         ->and(app(RepositoryProbe::class)->script())->toContain('if [ -f go.mod ] && [ ! -L go.mod ]; then');
 });
 
+test('in a Cargo project the probe lists each binary source with only the lines that say how it listens, and skips targets, examples and tests', function () {
+    $directory = sys_get_temp_dir() . '/coresmith-probe-' . Str::random(8);
+    File::ensureDirectoryExists($directory . '/src/bin');
+    File::ensureDirectoryExists($directory . '/crates/api/src');
+    File::ensureDirectoryExists($directory . '/target/release');
+    File::put($directory . '/Cargo.toml', "[workspace]\nmembers = [\"crates/*\"]\n");
+    File::put($directory . '/crates/api/Cargo.toml', "[package]\nname = \"api\"\n");
+    File::put($directory . '/src/main.rs', "use axum::Router;\n\n#[tokio::main]\nasync fn main() {\n    let app = Router::new();\n    let listener = tokio::net::TcpListener::bind(\"0.0.0.0:3000\").await.unwrap();\n    axum::serve(listener, app).await.unwrap();\n}\n");
+    File::put($directory . '/src/bin/worker.rs', "fn main() {\n    let url = std::env::var(\"DATABASE_URL\").unwrap();\n}\n");
+    File::put($directory . '/crates/api/src/main.rs', "fn main() {}\n");
+    File::put($directory . '/target/release/build.rs', "fn main() {}\n");
+
+    $result = Process::env([RepositoryProbe::DIRECTORY_VARIABLE => $directory])->input(app(RepositoryProbe::class)->script())->run('bash -s');
+    $facts = app(RepositoryProbe::class)->parse($result->output());
+
+    File::deleteDirectory($directory);
+
+    expect($result->successful())->toBeTrue()
+        ->and($facts->rustLines)->toBe([
+            'src/main.rs' => [[3, '#[tokio::main]'], [4, 'async fn main() {'], [6, 'let listener = tokio::net::TcpListener::bind("0.0.0.0:3000").await.unwrap();'], [7, 'axum::serve(listener, app).await.unwrap();']],
+            'src/bin/worker.rs' => [[1, 'fn main() {'], [2, 'let url = std::env::var("DATABASE_URL").unwrap();']],
+            'crates/api/src/main.rs' => [[1, 'fn main() {}']],
+        ])
+        ->and($facts->file('crates/api/Cargo.toml'))->toBe("[package]\nname = \"api\"\n");
+});
+
+test('outside a Cargo project the probe reads no Rust files, and Rust lines from anywhere else are dropped', function () {
+    $output = "@@rsfile ../etc/passwd.rs\n@@rsline ../etc/passwd.rs " . base64_encode('1:fn main() {}') . "\n@@rsfile src/main.rs\n@@rsline src/main.rs " . base64_encode('1:fn main() {}') . "\n@@rsline other.rs " . base64_encode('1:fn main() {}') . "\n";
+
+    expect(app(RepositoryProbe::class)->parse($output)->rustLines)->toBe(['src/main.rs' => [[1, 'fn main() {}']]])
+        ->and(app(RepositoryProbe::class)->script())->toContain('if [ -f Cargo.toml ] && [ ! -L Cargo.toml ]; then');
+});
+
 test('the probe reads composer.lock whole, past the cap the other files have', function () {
     $directory = sys_get_temp_dir() . '/coresmith-probe-' . Str::random(8);
     File::ensureDirectoryExists($directory);

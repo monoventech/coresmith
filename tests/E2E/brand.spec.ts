@@ -36,7 +36,7 @@ test.describe('the Coresmith logo inside', () => {
 
         await page.goto('/dashboard')
 
-        const home = nav(page).getByRole('link', { name: 'Coresmith', exact: true })
+        const home = nav(page).getByRole('link', { name: 'Coresmith, back to your fleet', exact: true })
 
         await expect(home.locator('svg')).toHaveAttribute('viewBox', MARK)
         await expect(home.locator('svg')).toHaveAttribute('aria-hidden', 'true')

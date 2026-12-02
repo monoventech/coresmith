@@ -17,6 +17,7 @@ use App\Services\Runtime\RepositoryProbe;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
 use App\Services\Runtime\VersionConstraint;
+use App\Services\SSH\Contracts\SSHTransport;
 
 final readonly class Php implements Language
 {
@@ -75,6 +76,11 @@ final readonly class Php implements Language
     public function usesFpm(): bool
     {
         return true;
+    }
+
+    public function stepSeconds(): int
+    {
+        return SSHTransport::COMMAND_SECONDS;
     }
 
     public function route(Application $application): Route

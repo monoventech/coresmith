@@ -53,6 +53,7 @@ final class ApplicationPresenter
                 ApplicationType::Ruby => 'Ruby',
                 ApplicationType::Python => 'Python',
                 ApplicationType::Go => 'Go',
+                ApplicationType::Rust => 'Rust',
                 ApplicationType::Java => 'Java',
                 ApplicationType::Static => 'Static site',
                 default => 'API',
@@ -71,6 +72,7 @@ final class ApplicationPresenter
             ApplicationType::Ruby => trim('Ruby ' . self::minor($application->ruby_version)),
             ApplicationType::Python => trim('Python ' . self::minor($application->python_version)),
             ApplicationType::Go => trim('Go ' . self::minor($application->go_version)),
+            ApplicationType::Rust => trim('Rust ' . self::minor($application->rust_version)),
             ApplicationType::Java => trim('Java ' . self::major($application->java_version)),
             ApplicationType::Static => 'Static files',
             default => match ($application->js_runtime) {
@@ -115,6 +117,9 @@ final class ApplicationPresenter
         return match ($runtime === 'java' && $source !== null ? basename($source) : $source) {
             '.tool-versions' => 'Set ' . ($runtime === 'go' ? 'golang' : $runtime) . " in .tool-versions to {$recommended}, then deploy.",
             'go.mod' => "Raise the go line in go.mod to {$recommended}, then deploy.",
+            'rust-toolchain.toml' => "Set the channel in rust-toolchain.toml to {$recommended}, then deploy.",
+            'rust-toolchain' => "Set rust-toolchain to {$recommended}, then deploy.",
+            'Cargo.toml' => "Set rust-version in Cargo.toml to {$recommended}, then deploy.",
             'composer.json' => "Set require.php in composer.json to ^{$recommended}, then deploy.",
             '.nvmrc', '.node-version', '.ruby-version', '.dvmrc', '.python-version', '.java-version' => "Set {$source} to {$recommended}, then deploy.",
             '.sdkmanrc' => "Set java in .sdkmanrc to a {$recommended} release, then deploy.",
@@ -131,6 +136,7 @@ final class ApplicationPresenter
                 'ruby' => "Add a .ruby-version containing {$recommended} to the repository, then deploy.",
                 'python' => "Add a .python-version containing {$recommended} to the repository, then deploy.",
                 'go' => "Add a go line naming {$recommended} to go.mod, then deploy.",
+                'rust' => "Add a rust-toolchain.toml whose channel is {$recommended} to the repository, then deploy.",
                 'java' => "Add a .java-version containing {$recommended} to the repository, then deploy.",
                 default => 'Name a supported version in .tool-versions, then deploy.',
             },

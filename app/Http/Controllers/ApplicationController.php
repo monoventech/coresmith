@@ -214,7 +214,7 @@ final class ApplicationController extends Controller
 
         $user = $request->user();
         $canManageEnvironment = $user->can('manageEnvironment', $application);
-        $latest = $application->deployments()->latest('created_at')->first();
+        $latest = $application->deployments()->newestFirst()->first();
         $running = $latest?->status === DeploymentStatus::Running ? $latest : null;
         $failedLive = $latest !== null && $latest->status === DeploymentStatus::Failed && DeploymentPresenter::reachedUsers($latest);
         $rollback = $rollbacks->sinceLastLive($application);
@@ -344,6 +344,7 @@ final class ApplicationController extends Controller
                     ['label' => 'Folder', 'value' => $application->directory ?? '/'],
                     $application->type->language()->route($application)->servesFiles() ? ['label' => 'Web root', 'value' => $application->web_directory ?? '/'] : null,
                     $application->type === ApplicationType::Go ? ['label' => 'Main package', 'value' => $application->main_package ?? '.'] : null,
+                    $application->type === ApplicationType::Rust && filled($application->main_package) ? ['label' => 'Binary', 'value' => (string) $application->main_package] : null,
                     ['label' => 'Size', 'value' => ucfirst((string) $application->app_size)],
                 ])),
             ],
@@ -356,7 +357,7 @@ final class ApplicationController extends Controller
             'held' => $this->held($application, $live),
             'processes' => app(AppProcesses::class)->rows($application, $user),
             'runtimes' => app(AppRuntimes::class)->rows($application, $user),
-            'recent_deploys' => $application->deployments()->latest('created_at')->latest('id')->limit(3)->get()
+            'recent_deploys' => $application->deployments()->newestFirst()->limit(3)->get()
                 ->map(fn(Deployment $deployment): array => [
                     ...DeploymentPresenter::row($deployment->setRelation('application', $application->setRelation('server', $server))),
                     'href' => route('servers.applications.deployments.show', [$server, $application, $deployment, 'from' => 'app']),

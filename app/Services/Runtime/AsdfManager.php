@@ -34,7 +34,7 @@ final class AsdfManager
 
     public const PLUGINS = ['php', 'nodejs', 'bun', 'deno', 'ruby'];
 
-    public const RUNTIMES = [...self::PLUGINS, 'python', 'go', 'java'];
+    public const RUNTIMES = [...self::PLUGINS, 'python', 'go', 'java', 'rust'];
 
     public const UV_DIR = self::DATA_DIR . '/uv';
 
@@ -131,6 +131,34 @@ final class AsdfManager
     mv "$stage/go" "$CORESMITH_GO_DIR/$CORESMITH_GO"
     BASH;
 
+    private const RUST_SCRIPT = <<<'BASH'
+    set -e
+    case "$(uname -m)" in
+      x86_64|amd64) target=x86_64-unknown-linux-gnu ;;
+      aarch64|arm64) target=aarch64-unknown-linux-gnu ;;
+      *) echo "Rust publishes no build for $(uname -m) servers, so Coresmith can't install it here."; exit 1 ;;
+    esac
+    mkdir -p "$CORESMITH_RUST_DIR"
+    stage="$(mktemp -d "$CORESMITH_RUST_DIR/.coresmith-stage.XXXXXXXX")"
+    trap 'rm -rf "$stage"' EXIT
+    for component in rustc cargo "rust-std:$target" $CORESMITH_RUST_TARGETS; do
+      case "$component" in
+        *:*) name="${component%%:*}"; triple="${component#*:}" ;;
+        *) name="$component"; triple="$target" ;;
+      esac
+      archive="https://static.rust-lang.org/dist/${name}-${CORESMITH_RUST}-${triple}.tar.xz"
+      file="$stage/$name-$triple.tar.xz"
+      curl -fsSL -o "$file" "$archive"
+      curl -fsSL -o "$file.sha256" "$archive.sha256"
+      echo "$(cut -d' ' -f1 < "$file.sha256")  $file" | sha256sum -c - >/dev/null 2>&1 || { echo "The Rust $CORESMITH_RUST download ($name for $triple) did not match its published checksum, so it was not used."; exit 1; }
+      mkdir "$stage/$name-$triple"
+      tar -xJf "$file" -C "$stage/$name-$triple" --strip-components=1
+      "$stage/$name-$triple/install.sh" --prefix="$stage/rust" --disable-ldconfig >/dev/null
+    done
+    rm -rf "${CORESMITH_RUST_DIR:?}/${CORESMITH_RUST:?}"
+    mv "$stage/rust" "$CORESMITH_RUST_DIR/$CORESMITH_RUST"
+    BASH;
+
     private const JAVA_SCRIPT = <<<'BASH'
     set -e
     case "$(uname -m)" in
@@ -197,6 +225,16 @@ final class AsdfManager
                 'CORESMITH_JAVA' => $version,
                 'CORESMITH_JAVA_BUILD' => $build,
                 'CORESMITH_JAVA_DIR' => self::INSTALL_DIR . '/java',
+            ]), self::INSTALL_SECONDS);
+
+            return;
+        }
+
+        if ($runtime === 'rust') {
+            $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::RUST_SCRIPT, [
+                'CORESMITH_RUST' => $version,
+                'CORESMITH_RUST_DIR' => self::INSTALL_DIR . '/rust',
+                'CORESMITH_RUST_TARGETS' => 'rust-std:wasm32-unknown-unknown',
             ]), self::INSTALL_SECONDS);
 
             return;

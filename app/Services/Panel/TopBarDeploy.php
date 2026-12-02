@@ -33,7 +33,7 @@ final class TopBarDeploy
         }
 
         $from = self::PAGES[$name];
-        $latest = $application->deployments()->latest('created_at')->first();
+        $latest = $application->deployments()->newestFirst()->first();
 
         return [
             'name' => $application->name,

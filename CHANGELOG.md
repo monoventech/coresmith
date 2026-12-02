@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.8.51 (2026-12-02)
+
+### Added
+- feat: Rust apps deploy, from Axum, Actix Web and Rocket servers to Laravel Rust and Loco, with Leptos, Trunk and Dioxus front ends, 25-minute build steps and a build cache that clears itself (#242)
+
+### Fixed
+- fix: the Deploys link is named Deploys again, with its running count as its description, and the browser tests follow the logo's and project rows' names from #237 (#241)
+- fix: when two deploys of an app share a second, the one made last counts as its newest for the attention list, the Deploy button, rollbacks, auto-deploy, repository polling and the deploy lists (#240)
+
+## What's new
+
+- **Rust apps.** Pick **Rust** as the language in **Add an app**, or let Coresmith find `Cargo.toml` in the repository. It builds the app in release mode with the Rust version the repository asks for (1.100 unless it pins another) and runs the binary that starts a server. If several binaries could be the app, **Add an app** asks which one with a **Binary** field. The other binaries are on the app's path, for processes and cron jobs.
+- **Rust frameworks:** Laravel Rust, Loco, Rocket, Actix Web, Axum, Poem, Salvo, Warp, ntex, Tide, Pavex, hyper, and gRPC services on tonic. Each one gets its port in the setting it reads. Laravel Rust gets an `APP_KEY` and an `APP_URL` on the app's primary domain, which it needs to answer visitors, runs `migrate --force` before a release goes live, and offers a **Queue worker** and a **Scheduler**. Loco gets a `JWT_SECRET`, runs `db migrate`, has `HOST` set to the app's address, and offers a **Queue worker** for its background jobs. Rocket gets a `ROCKET_SECRET_KEY`.
+- **Rust front ends:** Leptos apps build with cargo-leptos, and each release keeps its own copy of the site. Yew, Sycamore and client-side Leptos apps build with Trunk and are served as files. Dioxus 0.7 apps build with dx: a fullstack app runs the server dx builds, and a web-only app, called **Dioxus web**, is served as files.
+- **Add an app says no before a Rust build would fail:** a nightly or beta toolchain, an app that starts through Shuttle's runtime, a port written into the code (with the file and line), a crate with no binary, and Dioxus versions other than 0.7.
+
+## Changed
+
+- A Rust build step may run for 25 minutes, and a Rust deploy for 30. Other stacks keep their limits.
+- The first build of a Rust app compiles every crate and can take several minutes. Later builds reuse a build cache kept for the app, which takes 1 to 6 GB on the server. Coresmith clears it when the app's Rust version changes or it passes 6 GB, and the deploy log says so.
+- **Add an app**'s **Folder** field lists folders that hold a `Cargo.toml`.
+
+## Fixed
+
+- Screen readers name the **Deploys** link on the rail and the phone's bottom tabs "Deploys" again, and read the number of running deploys as its description. Since 0.8.50 the count was part of the link's name, as in "2 running Deploys".
+- When two deploys of an app start in the same second, the one made last counts as the newest: in the attention list, the **Deploy** button, rollbacks, auto-deploy, repository polling and the deploy lists.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.50 (2026-12-02)
 
 ### Added

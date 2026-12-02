@@ -190,7 +190,7 @@ final class RollbackApplication implements ShouldQueue
         $release = $this->application->deployments()
             ->where('status', DeploymentStatus::Succeeded->value)
             ->where('release', '!=', $this->application->current_release)
-            ->latest('created_at')
+            ->newestFirst()
             ->value('release');
 
         if ($release === null) {
@@ -219,7 +219,7 @@ final class RollbackApplication implements ShouldQueue
         $deployment = $this->application->deployments()
             ->where('release', $release)
             ->whereNotNull('stack')
-            ->latest('created_at')
+            ->newestFirst()
             ->first();
 
         return $deployment === null ? null : Stack::fromArray($deployment->stack);

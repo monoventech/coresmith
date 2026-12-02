@@ -754,6 +754,22 @@ test('the timings leave every long job room to finish before anything reclaims i
         ->and(config('horizon.defaults.provisioning.timeout'))->toBeGreaterThanOrEqual(InstallRuntimes::TIMEOUT)->toBeLessThan($retryAfter);
 });
 
+test('a Rust deploy gets the long timeout its first build needs, with room to finish before anything reclaims it, and other stacks keep theirs', function () {
+    $rust = Deployment::factory()->for(stackApp(['type' => ApplicationType::Rust]))->create();
+    $php = Deployment::factory()->for(stackApp())->create();
+    $retryAfter = (int) config('queue.connections.redis.retry_after');
+
+    expect((new DeployApplication($rust, STACK_RELEASE))->timeout)->toBe(DeployApplication::LONG_TIMEOUT)
+        ->and((new DeployApplication($php, STACK_RELEASE))->timeout)->toBe(DeployApplication::TIMEOUT)
+        ->and(DeployApplication::timeoutFor(null))->toBe(DeployApplication::TIMEOUT)
+        ->and(ApplicationType::Rust->language()->stepSeconds())->toBe(1500)
+        ->and(ApplicationType::Php->language()->stepSeconds())->toBe(600)
+        ->and(DeployApplication::LONG_TIMEOUT)->toBeGreaterThan(ApplicationType::Rust->language()->stepSeconds() + DeployApplication::UNIT_GRACE_SECONDS)
+        ->and(DeployApplication::LOCK_SECONDS)->toBeGreaterThan(2 * (InstallRuntimes::window(DeployApplication::LONG_TIMEOUT) + DeployApplication::LONG_TIMEOUT))
+        ->and(config('horizon.defaults.deployments.timeout'))->toBeGreaterThanOrEqual(DeployApplication::LONG_TIMEOUT)->toBeLessThan($retryAfter)
+        ->and(DeployApplication::TIMEOUT + DeployApplication::STALE_MARGIN_SECONDS)->toBe(DetectStaleDeployments::STALE_AFTER_MINUTES * 60);
+});
+
 test('a deploy that cannot record that it started gives its lock back', function (string $record) {
     $application = stackApp();
     $deployment = Deployment::factory()->for($application)->create();
@@ -898,6 +914,38 @@ test('a lock that rules out what composer.json asks for stops the deploy before 
     Queue::assertNotPushed(InstallRuntimes::class);
     expect($deployment->fresh()->failure_reason)->toBe('require.php in composer.json asks for PHP ^8.5, but composer.lock holds nette/utils 4.0.5 (PHP 8.0 - 8.4). Run composer update nette/utils, commit composer.lock, then deploy.')
         ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'composer install')))->toBeFalse();
+});
+
+test('a Rust app fetches its crates, builds its binaries with twenty-five minutes a step, and runs the web one on its port', function () {
+    Queue::fake();
+    $application = stackApp(['type' => ApplicationType::Rust, 'framework' => 'axum', 'main_package' => 'shop']);
+    $application->server->forceFill(['os_name' => 'ubuntu'])->save();
+    $deployment = Deployment::factory()->for($application)->create();
+    $probe = ProbeOutput::for(['Cargo.toml' => "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\naxum = \"0.8\"\ntokio = { version = \"1\", features = [\"full\"] }\n", 'Cargo.lock' => "version = 4\n"])
+        . ProbeOutput::rust([
+            'src/main.rs' => "#[tokio::main]\nasync fn main() {\n    let port = std::env::var(\"PORT\").unwrap();\n    let listener = tokio::net::TcpListener::bind(format!(\"127.0.0.1:{port}\")).await.unwrap();\n    axum::serve(listener, app()).await.unwrap();\n}\n",
+            'src/bin/worker.rs' => "fn main() {}\n",
+        ]) . "@@done\n";
+    $transport = (new FakeSSHTransport)
+        ->respondTo('df /', "40\n")
+        ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, $probe)
+        ->respondTo("ls -1 '/opt/asdf-data/installs/rust'", "1.100.1\n");
+
+    stackDeploy($deployment, $transport);
+
+    $commands = collect($transport->commands());
+    $position = fn(string $needle): int|false => $commands->search(fn(string $command): bool => str_contains($command, $needle));
+    $unit = $transport->uploads()['/etc/systemd/system/coresmith-app-shop-web.service'] ?? '';
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($application->fresh()->rust_version)->toBe('1.100.1')
+        ->and($application->fresh()->stack['language_tooling'])->toMatchArray(['binaries' => ['shop' => 'shop', 'worker' => 'shop'], 'web' => 'shop', 'locked' => true])
+        ->and($position(' fetch --locked'))->toBeInt()->toBeLessThan($position(' build --release --locked'))
+        ->and($transport->budgetFor(' build --release --locked'))->toBe(1500)
+        ->and($commands->first(fn(string $command): bool => str_contains($command, ' build --release --locked')))->toContain('RuntimeMaxSec=1530')
+        ->and($transport->budgetFor(' fetch --locked'))->toBe(1500)
+        ->and($unit)->toContain("\nExecStart=/var/coresmith/apps/shop/current/.coresmith/bin/shop\n")
+        ->and($unit)->toContain('Environment="PORT=8000"');
 });
 
 test('a Go app downloads its modules, builds every package main and runs the server binary with the address variable it reads', function () {

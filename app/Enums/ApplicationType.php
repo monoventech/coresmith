@@ -15,6 +15,7 @@ use App\Stacks\Language;
 use App\Stacks\Php;
 use App\Stacks\Python;
 use App\Stacks\Ruby;
+use App\Stacks\Rust;
 use App\Stacks\StaticSite;
 
 enum ApplicationType: string
@@ -26,6 +27,7 @@ enum ApplicationType: string
     case Python = 'python';
     case Go = 'go';
     case Java = 'java';
+    case Rust = 'rust';
 
     public function runtime(?string $jsRuntime = null): ?string
     {
@@ -35,6 +37,7 @@ enum ApplicationType: string
             self::Python => 'python',
             self::Go => 'go',
             self::Java => 'java',
+            self::Rust => 'rust',
             self::Js => match ($jsRuntime) {
                 'node' => 'nodejs',
                 'deno' => 'deno',
@@ -54,6 +57,7 @@ enum ApplicationType: string
             self::Python => Python::class,
             self::Go => Go::class,
             self::Java => Java::class,
+            self::Rust => Rust::class,
         });
     }
 }

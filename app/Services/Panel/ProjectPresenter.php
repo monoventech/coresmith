@@ -39,7 +39,7 @@ final class ProjectPresenter
     {
         $applications = $this->applications($project, $viewer);
         $databases = $this->databases($project, $viewer)->count();
-        $latest = Deployment::query()->whereIn('application_id', $applications->modelKeys())->with('application')->latest('created_at')->first();
+        $latest = Deployment::query()->whereIn('application_id', $applications->modelKeys())->with('application')->newestFirst()->first();
 
         return [
             'id' => $project->getKey(),
@@ -115,7 +115,7 @@ final class ProjectPresenter
             'deploys' => Deployment::query()
                 ->whereIn('application_id', $applications->modelKeys())
                 ->with('application.server')
-                ->latest('created_at')
+                ->newestFirst()
                 ->limit(self::DEPLOYS)
                 ->get()
                 ->map(fn(Deployment $deployment): array => DeploymentPresenter::row($deployment))

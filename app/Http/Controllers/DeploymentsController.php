@@ -46,8 +46,7 @@ final class DeploymentsController extends Controller
             ->when($status !== null, fn(Builder $query) => $query->where('status', $status->value))
             ->with('application.server')
             ->orderByRaw('case when status = ? then 0 else 1 end', [DeploymentStatus::Running->value])
-            ->latest('created_at')
-            ->latest('id')
+            ->newestFirst()
             ->paginate(self::PER_PAGE)
             ->withQueryString();
 

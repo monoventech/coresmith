@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Exceptions\CronListRefused;
 use App\Jobs\SyncApplicationCron;
@@ -141,6 +142,8 @@ test('a job is found by its id, and the scheduler by its command', function () {
         ->and(cronJobsService()->find($application, '0000000000000000'))->toBeNull()
         ->and(cronJobsService()->isScheduler(['schedule' => '*/5 * * * *', 'command' => "  php artisan schedule:run\n"]))->toBeTrue()
         ->and(cronJobsService()->isScheduler(['schedule' => '* * * * *', 'command' => 'php artisan schedule:run --verbose']))->toBeFalse()
+        ->and(cronJobsService()->isScheduler(['schedule' => '* * * * *', 'command' => 'shop-web schedule:run']))->toBeTrue()
+        ->and(cronJobsService()->isScheduler(['schedule' => '* * * * *', 'command' => 'cd x && shop-web schedule:run']))->toBeFalse()
         ->and(cronJobsService()->hasScheduler($application))->toBeFalse()
         ->and(cronJobsService()->hasScheduler(cronJobsApp(['slug' => 'blog'])))->toBeTrue();
 });
@@ -356,4 +359,13 @@ test('a change that cannot get the list to itself says to try again and changes 
         ->toThrow(CronListRefused::class, 'Another change to these cron jobs is still being saved. Try again in a moment.');
     expect(cronJobsLogged())->toBe(0);
     Queue::assertNothingPushed();
+});
+
+test('turning the scheduler on for a Laravel Rust app runs its own binary every minute', function () {
+    $application = cronJobsApp(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'main_package' => 'shop-web', 'cron_jobs' => []]);
+
+    cronJobsService()->enableScheduler($application);
+
+    expect(collect($application->fresh()->cron_jobs)->pluck('command')->all())->toBe(['shop-web schedule:run'])
+        ->and(cronJobsService()->hasScheduler($application->fresh()))->toBeTrue();
 });

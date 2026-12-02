@@ -86,7 +86,9 @@ final class CronJobs
      */
     public function isScheduler(array $entry): bool
     {
-        return trim((string) ($entry['command'] ?? '')) === SmartToggles::SCHEDULE_COMMAND;
+        $command = trim((string) ($entry['command'] ?? ''));
+
+        return $command === SmartToggles::SCHEDULE_COMMAND || preg_match('/^[A-Za-z0-9_][A-Za-z0-9_-]* schedule:run\z/', $command) === 1;
     }
 
     public function hasScheduler(Application $application): bool
@@ -199,21 +201,21 @@ final class CronJobs
 
     public function enableScheduler(Application $application): void
     {
-        $this->change($application, function (array $entries): array {
+        $this->change($application, function (array $entries) use ($application): array {
             $others = $this->withoutScheduler($entries);
 
             if (count($others) >= self::MAX_ENTRIES) {
                 throw new CronListRefused('This app already has ' . self::MAX_ENTRIES . ' cron jobs. Remove one, then turn the scheduler on.');
             }
 
-            return [[...$others, self::normalized(['schedule' => '* * * * *', 'command' => SmartToggles::SCHEDULE_COMMAND])], null];
+            return [[...$others, self::normalized(['schedule' => '* * * * *', 'command' => app(SmartToggles::class)->scheduleCommand($application)])], null];
         });
     }
 
     public function presetScheduler(Application $application): void
     {
         if ($this->entries($application) === []) {
-            $application->forceFill(['cron_jobs' => [['schedule' => '* * * * *', 'command' => SmartToggles::SCHEDULE_COMMAND]]])->save();
+            $application->forceFill(['cron_jobs' => [['schedule' => '* * * * *', 'command' => app(SmartToggles::class)->scheduleCommand($application)]]])->save();
         }
     }
 

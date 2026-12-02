@@ -232,18 +232,15 @@ test.describe('removing Coresmith', () => {
         })
 
         test(`the progress and gone pages have no serious or critical violations in ${theme}`, async ({ page }) => {
+            const stopping = {
+                stage: 'stopping',
+                saved: '/root/coresmith-uninstalled-20261111-133400',
+                removed: ['anvil-01'],
+                failed: [{ name: 'outpost-02', file: '/root/.ssh/authorized_keys', comment: 'coresmith@outpost-02' }]
+            }
+
             await useTheme(page, theme)
-            await statusFeed(page, [
-                {
-                    stage: 'stopping',
-                    saved: '/root/coresmith-uninstalled-20261111-133400',
-                    removed: ['anvil-01'],
-                    failed: [
-                        { name: 'outpost-02', file: '/root/.ssh/authorized_keys', comment: 'coresmith@outpost-02' }
-                    ]
-                },
-                'fail'
-            ])
+            await statusFeed(page, [stopping, stopping, 'fail'])
             await page.route('**/up', (route) => route.abort())
             await progressPage(page)
             await expect(page.getByTestId('removal-steps')).toContainText('Stopping Coresmith…')

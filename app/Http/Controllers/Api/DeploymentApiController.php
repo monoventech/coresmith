@@ -19,7 +19,7 @@ final class DeploymentApiController extends ApiController
     {
         $this->seenApplication($request, $application);
 
-        $deployments = $application->deployments()->latest()->limit(
+        $deployments = $application->deployments()->newestFirst()->limit(
             min((int) $request->integer('limit', 20), 100),
         )->get();
 
