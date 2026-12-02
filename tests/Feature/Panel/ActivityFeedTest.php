@@ -102,6 +102,8 @@ test('application events are described in plain words and link to the applicatio
     'worker did not start' => ['toggle_start_failed', ['toggle' => 'solid_queue', 'label' => 'Solid Queue', 'error' => 'The jobs process didn\'t start (activating).'], 'Solid Queue did not start on shop, so its toggle is off again'],
     'ssr did not start' => ['toggle_start_failed', ['toggle' => 'inertia_ssr', 'label' => 'Inertia SSR', 'error' => 'The SSR server did not start on port 13714.'], 'Inertia SSR did not start on shop, pages render in the browser until the next deploy'],
     'domain added' => ['domain_added', ['domain' => 'www.shop.test'], 'www.shop.test added to shop'],
+    'redirect added' => ['domain_redirect_added', ['domain' => 'shop.test', 'twin' => 'www.shop.test'], 'www.shop.test now redirects to shop.test'],
+    'redirect removed' => ['domain_redirect_removed', ['domain' => 'shop.test', 'twin' => 'www.shop.test'], 'www.shop.test no longer redirects to shop.test'],
     'port block moved' => ['port_block_moved', ['from' => 8000, 'to' => 8010, 'port' => 8005, 'process' => 'java'], 'shop moved to ports 8010–8019, java already listens on 8005'],
     'killed for memory' => ['app_oom_killed', ['process' => 'queue', 'at' => '2026-09-13T14:03:00+00:00', 'limit_mb' => 256], 'shop queue process killed for going over its 256 MB memory limit and was started again'],
     'end of life chosen' => ['runtime_eol_chosen', ['runtime' => 'php', 'line' => '8.1'], 'shop was added on PHP 8.1, which no longer gets security fixes'],

@@ -82,11 +82,12 @@ class StoreApplicationRequest extends FormRequest
         $server = $this->route('server');
 
         return [
-            'name' => ['required', 'string', 'max:255', new AppAddressName($server?->team)],
+            'name' => ['required', 'string', 'max:255', ...($this->filled('domain') ? [] : [new AppAddressName($server?->team)])],
             'type' => ['required', Rule::enum(ApplicationType::class)],
             'js_runtime' => ['nullable', Rule::in(['bun', 'node', 'deno'])],
             'framework' => ['nullable', 'string', 'max:64'],
             'domain' => ['nullable', 'string', 'max:253', 'regex:' . SafeName::DOMAIN_PATTERN, new DomainAvailable((new Application)->forceFill(['server_id' => $this->route('server')?->getKey(), 'team_id' => $this->route('server')?->team_id]))],
+            'redirect_twin' => ['nullable', 'boolean'],
             'repository_url' => ['nullable', 'string', 'max:2048', 'regex:' . SafeName::GIT_URL_PATTERN],
             'source_provider_id' => ['nullable', 'required_with:repository_id', 'string', Rule::exists('source_providers', 'id')->where('team_id', $server->team_id)->where('type', SourceProviderType::GitHubApp->value)->whereNull('deleted_at')],
             'repository_id' => ['nullable', 'required_with:source_provider_id', 'string', 'regex:/^[0-9]{1,20}\\z/'],

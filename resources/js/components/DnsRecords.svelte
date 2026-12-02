@@ -17,7 +17,7 @@
 </script>
 
 <div class="@container flex flex-col" data-testid={testid}>
-    {#each records as record (`${record.type} ${record.value}`)}
+    {#each records as record (`${record.type} ${record.name ?? ''} ${record.value}`)}
         <div
             class="grid grid-cols-[40px_1fr] items-center gap-x-2.5 gap-y-1.5 border-t border-border py-2 @xs:grid-cols-[52px_1fr_auto]"
         >

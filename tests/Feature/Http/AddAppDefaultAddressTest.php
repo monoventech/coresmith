@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\ApplicationType;
 use App\Enums\TeamRole;
 use App\Models\Application;
+use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -64,13 +65,41 @@ test('an app added without a domain gets its default address as its primary doma
         ->and(app(EnvironmentFile::class)->parse((string) $application->env_variables)['APP_URL'] ?? null)->toBe('https://shop-front.apps.example.com');
 });
 
-test('an app added with a domain keeps it as primary and its APP_URL, with the default address beside it', function () {
+test('an app added with its own domain keeps it as primary and its APP_URL, and gets no default address', function () {
     addAppDefaultStore(addAppDefaultServer(), ['domain' => 'shop.example.org'])->assertSessionHasNoErrors();
 
     $application = Application::query()->where('name', 'Shop Front')->sole();
 
-    expect($application->allDomains())->toBe(['shop.example.org', 'shop-front.apps.example.com'])
+    expect($application->allDomains())->toBe(['shop.example.org'])
+        ->and($application->default_domain)->toBeNull()
+        ->and($application->default_domain_off)->toBeTrue()
         ->and(app(EnvironmentFile::class)->parse((string) $application->env_variables)['APP_URL'] ?? null)->toBe('https://shop.example.org');
+});
+
+test('an app added with its own domain gets no default address at its first deploy either, and its page offers one', function () {
+    $server = addAppDefaultServer();
+    addAppDefaultStore($server, ['domain' => 'shop.example.org'])->assertSessionHasNoErrors();
+    $application = Application::query()->where('name', 'Shop Front')->sole();
+
+    Deployment::factory()->for($application)->create(['server_id' => $server->id]);
+
+    expect($application->fresh()->allDomains())->toBe(['shop.example.org']);
+
+    test()->actingAs(addAppDefaultMember($server))->get(route('servers.applications.show', [$server, $application]))
+        ->assertInertia(fn(AssertableInertia $page) => $page
+            ->where('application.default_address.address', 'shop-front.apps.example.com')
+            ->where('application.default_address.state', 'open'));
+});
+
+test("a name whose default address is taken is fine when the app is added with its own domain, since it won't get that address", function () {
+    $server = addAppDefaultServer();
+    $other = Server::factory()->for(Team::factory()->create(['app_domain' => 'apps.example.com']))->create();
+    Application::factory()->for($other)->create(['team_id' => $other->team_id, 'name' => 'Elsewhere', 'domain' => 'shop-front.apps.example.com', 'default_domain' => 'shop-front.apps.example.com']);
+
+    addAppDefaultStore($server)->assertSessionHasErrors('name');
+    addAppDefaultStore($server, ['domain' => 'shop.example.org'])->assertSessionHasNoErrors();
+
+    expect(Application::query()->where('name', 'Shop Front')->sole()->allDomains())->toBe(['shop.example.org']);
 });
 
 test('a server the default domain does not reach adds the app without one', function () {

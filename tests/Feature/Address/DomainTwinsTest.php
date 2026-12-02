@@ -49,6 +49,35 @@ test('an app gets the twin of each apex or www domain it has', function () {
     expect(app(DomainTwins::class)->for($application))->toBe(['www.example.com' => 'example.com', 'other.org' => 'www.other.org']);
 });
 
+test('a domain whose redirect was turned off gets no twin, and is offered it instead', function () {
+    $application = twinsApp(['domain' => 'example.com', 'additional_domains' => ['www.other.org'], 'twins_off' => ['Example.com']]);
+    $twins = app(DomainTwins::class);
+
+    expect($twins->for($application))->toBe(['other.org' => 'www.other.org'])
+        ->and($twins->offers($application))->toBe(['www.example.com' => 'example.com']);
+});
+
+test('a twin another app uses is neither a redirect nor an offer', function () {
+    $application = twinsApp(['domain' => 'example.com', 'twins_off' => ['example.com']]);
+    twinsApp(['domain' => 'www.example.com'], $application->server);
+
+    expect(app(DomainTwins::class)->offers($application))->toBe([]);
+});
+
+test('a typed domain has its twin available only when no app nearby and not Coresmith uses it', function () {
+    $server = Server::factory()->create();
+    $near = (new Application)->forceFill(['server_id' => $server->id, 'team_id' => $server->team_id]);
+    $twins = app(DomainTwins::class);
+
+    expect($twins->available($near, 'example.com'))->toBe('www.example.com')
+        ->and($twins->available($near, 'www.example.com'))->toBe('example.com')
+        ->and($twins->available($near, 'app.example.com'))->toBeNull();
+
+    twinsApp(['domain' => 'www.example.com'], $server);
+
+    expect($twins->available($near, 'example.com'))->toBeNull();
+});
+
 test('an app that already has both names, in any case, or a wildcard over the www name, gets no twin', function (array $domains) {
     $application = twinsApp(['domain' => $domains[0], 'additional_domains' => array_slice($domains, 1)]);
 

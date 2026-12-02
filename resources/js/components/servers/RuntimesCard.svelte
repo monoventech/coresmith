@@ -156,8 +156,8 @@
                     size="sm"
                     class="max-sm:min-h-11"
                     disabled={installing}
-                    onclick={() => (updating = row)}
-                    >Update to {row.newest}<span class="sr-only">, from {row.label}</span></Button
+                    aria-label="Update to {row.newest}, from {row.label}"
+                    onclick={() => (updating = row)}>Update to {row.newest}</Button
                 >
             {:else if row.newest}
                 <span class="text-[12.5px] text-muted-foreground" data-testid="runtime-held">{held(row)}</span>

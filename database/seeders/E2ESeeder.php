@@ -228,7 +228,16 @@ final class E2ESeeder extends Seeder
             $this->application("named-{$code}", 9550 + $index * 10);
             $this->application("copied-{$code}", 9850 + $index * 10, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=mysql\nDB_HOST=127.0.0.1\nDB_PORT=3306\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=" . bin2hex(random_bytes(8))]);
             $this->application("migrate-{$code}", 9750 + $index * 10);
-            $this->application("stock-{$code}", 9450 + $index * 10);
+            $this->application("stock-{$code}", 9450 + $index * 10)->replicate()->forceFill([
+                'name' => "redirect-{$code}",
+                'slug' => "redirect-{$code}",
+                'handle' => "redirect-{$code}",
+                'system_user' => "coresmith-app-redirect-{$code}",
+                'domain' => "redirect-{$code}.invalid",
+                'repository_url' => "https://github.com/monoventech/redirect-{$code}",
+                'base_port' => 8900 + $index * 10,
+                'current_release' => null,
+            ])->saveQuietly();
             $runtimes = $this->server("runtimes-{$code}", '198.51.100.' . (70 + $index), ServerStatus::Active);
             $runtimes->forceFill(['installed_runtimes' => ['php' => ['8.4.1', '8.3.33']]])->save();
             $this->application("rt-{$code}", 8000, MonovenTenant::stack(['php' => ['8.4.1', 'composer.json', '^8.4']], ['name' => 'laravel', 'major' => 13]), $runtimes);
