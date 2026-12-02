@@ -102,3 +102,10 @@ test('each language detects only the repositories written in it', function (Clos
     'a pom.xml' => [fn(): RepositoryFacts => new RepositoryFacts(['pom.xml' => '<project><artifactId>shop</artifactId></project>'], complete: true), [null, null, null, null, null, null, 'java', null]],
     'a Cargo.toml' => [fn(): RepositoryFacts => new RepositoryFacts(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\naxum = \"0.8\"\n"], complete: true, rustLines: ['src/main.rs' => []]), [null, null, null, null, null, null, null, 'rust']],
 ]);
+
+test('only Rust has deploy notes, and only for a Laravel Rust app that trusts no proxy', function () {
+    $facts = new RepositoryFacts(['src/app.rs' => "Application::configure()\n"], complete: true);
+
+    expect(array_map(fn(ApplicationType $type): int => count($type->language()->deployNotes(new Application(['type' => $type, 'framework' => 'laravel-rust']), $facts)), ApplicationType::cases()))
+        ->toBe([0, 0, 0, 0, 0, 0, 0, 1]);
+});

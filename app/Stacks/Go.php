@@ -229,6 +229,11 @@ final readonly class Go implements Language
         return null;
     }
 
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
+    }
+
     private function go(Stack $stack): ?string
     {
         $version = $stack->versions()['go'] ?? null;

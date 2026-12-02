@@ -166,6 +166,11 @@ final readonly class JavaScript implements Language
         return null;
     }
 
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
+    }
+
     private function servesFiles(Application $application): bool
     {
         return $this->presets->find((string) $application->framework)?->servesFiles() === true;

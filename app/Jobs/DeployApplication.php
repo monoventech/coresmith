@@ -485,6 +485,10 @@ final class DeployApplication implements ShouldQueue
         $this->refuseUnrunnable($application, $facts);
         $this->fillMissingSecrets($application, $facts);
         $this->replaceUnusableUrl($application);
+
+        foreach ($application->type->language()->deployNotes($application, $facts) as $note) {
+            $this->appendLog($note);
+        }
         $stack = $this->reconnecting($connection, DeploymentPhases::CLONE, function () use ($connection, $application, $facts, $asdf, $binaries): Stack {
             $stack = app(StackResolver::class)->resolve($application, $facts, fn(string $runtime): array => $asdf->installedVersions($connection, $runtime));
 
