@@ -18,6 +18,7 @@ final readonly class RustManifest
      * @param  list<array{name: string, path: ?string}>  $binaries
      * @param  list<string>  $members
      * @param  array<string, string|list<string>>  $leptos
+     * @param  array<string, string|list<string>>  $features
      */
     public function __construct(
         public string $path,
@@ -29,6 +30,7 @@ final readonly class RustManifest
         public bool $workspace,
         public array $members,
         public array $leptos,
+        public array $features = [],
     ) {}
 
     public static function from(RepositoryFacts $facts, string $path = 'Cargo.toml', string $root = 'Cargo.toml'): ?self
@@ -53,12 +55,18 @@ final readonly class RustManifest
             in_array('workspace', Toml::headers($document), true),
             self::strings(Toml::table($document, 'workspace')['members'] ?? []),
             Toml::table($document, 'package.metadata.leptos'),
+            Toml::table($document, 'features'),
         );
     }
 
     public function depends(string $crate): bool
     {
         return isset($this->dependencies[$crate]);
+    }
+
+    public function version(string $crate): ?string
+    {
+        return $this->dependencies[$crate]['version'] ?? null;
     }
 
     /**

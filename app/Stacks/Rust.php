@@ -184,7 +184,7 @@ final readonly class Rust implements Language
     {
         $binary = $choice->main_package;
 
-        return $this->checks->checks(is_string($binary) && $binary !== '' ? $binary : null, $facts, $framework === RustFrameworks::TRUNK);
+        return $this->checks->checks(is_string($binary) && $binary !== '' ? $binary : null, $facts, $framework);
     }
 
     public function versionDoubt(RepositoryFacts $facts, ?ResolvedRuntime $runtime): ?string

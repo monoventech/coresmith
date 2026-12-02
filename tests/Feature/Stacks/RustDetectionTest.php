@@ -110,3 +110,13 @@ test('Yew without index.html, and Leptos rendered on the server, are not Trunk s
     'no index.html' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nyew = \"0.21\"\naxum = \"0.8\"\n"], []],
     'Leptos on the server' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos = { version = \"0.8\", features = [\"ssr\"] }\nleptos_axum = \"0.8\"\n"], ['index.html']],
 ]);
+
+test('Dioxus is the framework only when the app runs on it, and an Axum server that renders with Dioxus stays Axum', function (string $dependencies, string $features, string $framework) {
+    $detected = rustDetectionOf(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\n{$dependencies}\n{$features}"], ['src/main.rs' => rustDetectionAxum()]);
+
+    expect($detected['framework'])->toBe($framework);
+})->with([
+    'fullstack' => ["dioxus = { version = \"0.7\", features = [\"fullstack\", \"router\"] }\n", '', 'dioxus'],
+    'web through a feature' => ["dioxus = { version = \"0.7\", features = [\"router\"] }\n", "[features]\ndefault = [\"web\"]\nweb = [\"dioxus/web\"]\nserver = [\"dioxus/server\"]\n", 'dioxus'],
+    'server-side rendering inside Axum' => ["axum = \"0.8\"\ndioxus = { version = \"0.7.9\", default-features = false, features = [\"html\", \"macro\", \"signals\", \"hooks\"] }\ndioxus-ssr = \"0.7.9\"\n", '', 'axum'],
+]);

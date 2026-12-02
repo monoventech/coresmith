@@ -18,7 +18,7 @@ final readonly class RustChecks
     /**
      * @return list<Blocker>
      */
-    public function checks(?string $binary, RepositoryFacts $facts, bool $trunk = false): array
+    public function checks(?string $binary, RepositoryFacts $facts, string $framework = ''): array
     {
         $manifest = RustManifest::from($facts);
 
@@ -36,8 +36,14 @@ final readonly class RustChecks
             return [new Blocker('framework', "This app starts through Shuttle's runtime, which only Shuttle's own platform runs.", 'Start the app from a #[tokio::main] function that listens on the port in PORT, then deploy.')];
         }
 
-        if ($trunk) {
+        if ($framework === RustFrameworks::TRUNK) {
             return [];
+        }
+
+        $dioxus = $framework === 'dioxus' ? Dioxus::line($manifest, RustLock::from($facts)) : null;
+
+        if ($dioxus !== null && $dioxus !== Dioxus::LINE) {
+            return [new Blocker('framework', "This app uses Dioxus {$dioxus}. Coresmith builds Dioxus apps with dx " . Dioxus::VERSION . ', which only builds Dioxus ' . Dioxus::LINE . '.', 'Move the app to Dioxus ' . Dioxus::LINE . ', then deploy.')];
         }
 
         $binaries = RustDetection::binaries($facts, $manifest);

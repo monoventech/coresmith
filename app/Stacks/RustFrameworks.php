@@ -41,7 +41,7 @@ final class RustFrameworks
                 continue;
             }
 
-            if ($key !== 'tonic' || ($web !== null && $source->grpcOnly($web))) {
+            if (($key !== 'tonic' || ($web !== null && $source->grpcOnly($web))) && ($key !== 'dioxus' || Dioxus::app($manifest))) {
                 return $key;
             }
         }

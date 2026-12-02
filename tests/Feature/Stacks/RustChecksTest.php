@@ -55,6 +55,17 @@ test('a Trunk front end has no server binary to check, while the toolchain and S
     $facts = app(RepositoryProbe::class)->parse(ProbeOutput::for(['Cargo.toml' => rustChecksCargo("yew = \"0.21\"\n"), 'rust-toolchain' => "nightly\n"]) . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    let listener = std::net::TcpListener::bind(\"0.0.0.0:3000\");\n}\n"]) . "@@done\n");
     $clean = app(RepositoryProbe::class)->parse(ProbeOutput::for(['Cargo.toml' => rustChecksCargo("yew = \"0.21\"\n")]) . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    let listener = std::net::TcpListener::bind(\"0.0.0.0:3000\");\n}\n"]) . "@@done\n");
 
-    expect(app(RustChecks::class)->checks('missing', $clean, trunk: true))->toBe([])
-        ->and(app(RustChecks::class)->checks(null, $facts, trunk: true)[0]->field)->toBe('runtime_version');
+    expect(app(RustChecks::class)->checks('missing', $clean, 'trunk'))->toBe([])
+        ->and(app(RustChecks::class)->checks(null, $facts, 'trunk')[0]->field)->toBe('runtime_version');
 });
+
+test('a Dioxus app on another line than the one dx builds is refused with the move to make', function (array $files, ?string $refusal) {
+    $facts = app(RepositoryProbe::class)->parse(ProbeOutput::for($files) . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    dioxus::launch(App);\n}\n"]) . "@@done\n");
+    $blockers = app(RustChecks::class)->checks(null, $facts, 'dioxus');
+
+    expect($blockers === [] ? null : [$blockers[0]->field, $blockers[0]->reason, $blockers[0]->fix])->toBe($refusal === null ? null : ['framework', $refusal, 'Move the app to Dioxus 0.7, then deploy.']);
+})->with([
+    'Dioxus 0.7' => [['Cargo.toml' => rustChecksCargo("dioxus = { version = \"0.7\", features = [\"fullstack\"] }\n")], null],
+    'Dioxus 0.6' => [['Cargo.toml' => rustChecksCargo("dioxus = { version = \"0.6.3\", features = [\"web\"] }\n")], 'This app uses Dioxus 0.6. Coresmith builds Dioxus apps with dx 0.7.11, which only builds Dioxus 0.7.'],
+    'the lock decides' => [['Cargo.toml' => rustChecksCargo("dioxus = \"*\"\n"), 'Cargo.lock' => "version = 4\n\n[[package]]\nname = \"dioxus\"\nversion = \"0.6.3\"\n"], 'This app uses Dioxus 0.6. Coresmith builds Dioxus apps with dx 0.7.11, which only builds Dioxus 0.7.'],
+]);
