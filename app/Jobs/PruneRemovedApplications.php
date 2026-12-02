@@ -9,7 +9,9 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Models\Server;
+use App\Services\Caddy\StaleSites;
 use App\Services\Deployment\RemovedApplicationFolders;
+use App\Services\Moves\Servers\CaddyCertificates;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -29,7 +31,7 @@ final class PruneRemovedApplications implements ShouldQueue
         $this->onQueue('default');
     }
 
-    public function handle(SSHConnectionManager $connections, RemovedApplicationFolders $folders): void
+    public function handle(SSHConnectionManager $connections, RemovedApplicationFolders $folders, StaleSites $stale, CaddyCertificates $certificates): void
     {
         if ($folders->due($this->server)->isEmpty()) {
             return;
@@ -38,6 +40,12 @@ final class PruneRemovedApplications implements ShouldQueue
         $connection = $connections->for($this->server);
 
         try {
+            $hosts = rescue(fn(): array => $stale->clear($connection), [], report: true);
+
+            if ($hosts !== []) {
+                rescue(fn(): array => $certificates->forget($connection, $hosts), [], report: true);
+            }
+
             $folders->clear($connection, $this->server);
         } finally {
             $connections->disconnect($this->server);

@@ -223,15 +223,19 @@ final class CaddyApiClient
     public function removeSite(SSHConnection $connection, Application $application): void
     {
         $this->changing($connection, function () use ($connection, $application): void {
-            $removed = $this->delete($connection, '/id/' . CaddyRouteBuilder::routeId($application));
-
-            if ($this->writesPolicies($connection)) {
-                $removed = $this->delete($connection, '/id/' . self::policyId($application)) || $removed;
-            }
-
+            $removed = $this->deleteRoute($connection, CaddyRouteBuilder::routeId($application));
             $removed = $this->forgetFormerRoute($connection, $application) || $removed;
 
             if ($removed) {
+                $this->persistConfig($connection);
+            }
+        });
+    }
+
+    public function removeRoute(SSHConnection $connection, string $id): void
+    {
+        $this->changing($connection, function () use ($connection, $id): void {
+            if ($this->deleteRoute($connection, $id)) {
                 $this->persistConfig($connection);
             }
         });
@@ -411,6 +415,17 @@ final class CaddyApiClient
             $this->builder->hosts($application),
             CaddyInstaller::issuers(InstanceSetting::get('notification_email')),
         );
+    }
+
+    private function deleteRoute(SSHConnection $connection, string $id): bool
+    {
+        $removed = $this->delete($connection, '/id/' . $id);
+
+        if ($this->writesPolicies($connection)) {
+            $removed = $this->delete($connection, '/id/' . $id . '-tls') || $removed;
+        }
+
+        return $removed;
     }
 
     private function delete(SSHConnection $connection, string $path): bool
