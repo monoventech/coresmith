@@ -737,6 +737,85 @@
         "why": "A gRPC server with no HTTP server, proxied over HTTP/2 cleartext, beside a client package in the same module."
     },
     {
+        "name": "rust-blessed",
+        "url": "https://github.com/nicoburns/blessed-rs.git",
+        "branch": "main",
+        "expect": {
+            "verdict": "ready",
+            "type": "rust",
+            "framework": "axum"
+        },
+        "why": "The blessed.rs site: Axum reading HOST and PORT, rendering pages with Dioxus's server-side renderer, so Dioxus is a library here and Axum the framework. Cargo.lock is committed, and a build script compiles its SCSS into static/ at build time."
+    },
+    {
+        "name": "rust-graphql-subgraph",
+        "url": "https://github.com/apollographql/subgraph-template-rust-async-graphql.git",
+        "branch": "main",
+        "expect": {
+            "verdict": "ready",
+            "type": "rust",
+            "framework": "axum"
+        },
+        "why": "Apollo's subgraph template: async-graphql on Axum, binding PORT on every interface."
+    },
+    {
+        "name": "rust-axum-hello",
+        "url": "https://github.com/tokio-rs/axum.git",
+        "branch": "main",
+        "folder": "examples/hello-world",
+        "expect": {
+            "verdict": "blocked",
+            "reason": "src/main.rs listens on port 3000 (line 15)"
+        },
+        "why": "Axum's own hello world, a member of its examples workspace, bound to a fixed 127.0.0.1:3000, which Coresmith refuses with the line to change."
+    },
+    {
+        "name": "rust-rocket-hello",
+        "url": "https://github.com/rwf2/Rocket.git",
+        "branch": "master",
+        "folder": "examples/hello",
+        "expect": {
+            "verdict": "ready",
+            "type": "rust",
+            "framework": "rocket"
+        },
+        "why": "Rocket's hello example, in its examples workspace with Rocket itself as a path dependency, listening where ROCKET_ADDRESS and ROCKET_PORT say."
+    },
+    {
+        "name": "rust-leptos-ssr-modes",
+        "url": "https://github.com/leptos-rs/leptos.git",
+        "branch": "main",
+        "folder": "examples/ssr_modes_axum",
+        "expect": {
+            "verdict": "ready",
+            "type": "rust",
+            "framework": "leptos"
+        },
+        "why": "A Leptos example on Axum with cargo-leptos settings in Cargo.toml and Leptos as path dependencies, built with cargo-leptos into the release's site folder."
+    },
+    {
+        "name": "rust-yew-counter",
+        "url": "https://github.com/yewstack/yew.git",
+        "branch": "master",
+        "folder": "examples/counter_functional",
+        "expect": {
+            "verdict": "ready",
+            "type": "rust",
+            "framework": "trunk"
+        },
+        "why": "A Yew example with Trunk.toml and index.html, inside Yew's workspace, built with Trunk and served as a single-page site."
+    },
+    {
+        "name": "rust-dioxus-nightly",
+        "url": "https://github.com/rust-ui/start-dioxus-fullstack.git",
+        "branch": "main",
+        "expect": {
+            "verdict": "blocked",
+            "reason": "rust-toolchain.toml asks for the nightly toolchain"
+        },
+        "why": "A Dioxus 0.7 fullstack starter pinned to nightly Rust, which Coresmith refuses since it builds with stable Rust."
+    },
+    {
         "name": "spring-petclinic",
         "url": "https://github.com/spring-projects/spring-petclinic.git",
         "branch": "main",
