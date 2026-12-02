@@ -107,6 +107,16 @@ final class CaddyApiClient
         });
     }
 
+    /**
+     * @return array<array-key, mixed>|null
+     */
+    public function config(SSHConnection $connection): ?array
+    {
+        $config = $this->read($connection, '/config/');
+
+        return is_array($config) ? $config : null;
+    }
+
     public function retryCertificates(SSHConnection $connection): void
     {
         $socket = $connection->server()->caddyAdminOnSocket();
