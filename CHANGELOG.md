@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.51 (2026-12-02)
+
+### Added
+- feat: Rust apps deploy, from Axum, Actix Web and Rocket servers to Laravel Rust and Loco, with Leptos, Trunk and Dioxus front ends, 25-minute build steps and a build cache that clears itself (#242)
+
+### Fixed
+- fix: the Deploys link is named Deploys again, with its running count as its description, and the browser tests follow the logo's and project rows' names from #237 (#241)
+- fix: when two deploys of an app share a second, the one made last counts as its newest for the attention list, the Deploy button, rollbacks, auto-deploy, repository polling and the deploy lists (#240)
+
 ## v0.8.50 (2026-12-02)
 
 ### Added
