@@ -130,6 +130,21 @@ test("certificates Coresmith can't remove never undo the rest of the clean-up", 
         ->and($application->fresh()->folder_removed_at)->not->toBeNull();
 });
 
+test("a removed app's route that Caddy still keeps goes with the clean-up, and so do its certificates, www twin included", function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'old-app', 8);
+    $application->forceFill(['domain' => 'example.net'])->saveQuietly();
+    $stale = (string) json_encode(['apps' => ['http' => ['servers' => ['coresmith' => ['routes' => [['@id' => "app-{$application->id}", 'match' => [['host' => ['example.net', 'www.example.net']]]]]]]]]]);
+    $transport = (new FakeSSHTransport)->respondToSequence("/config/'", [[$stale], [(string) json_encode(['apps' => []])]]);
+
+    $commands = implode("\n", removedAppsRun($server, transport: $transport)->commands());
+
+    expect($commands)->toContain("-X DELETE 'http://localhost:2019/id/app-{$application->id}'")
+        ->and($commands)->toContain("rm -rf certificates/*/'example.net' certificates/*/'www.example.net'")
+        ->and(strpos($commands, "/id/app-{$application->id}'"))->toBeLessThan(strpos($commands, "certificates/*/'example.net'"))
+        ->and(removedAppsRemoves($transport, 'old-app'))->toBeTrue();
+});
+
 test('apps pruned before certificates were removed are picked again, so the next prune takes their certificates too', function () {
     $server = Server::factory()->create();
     $application = removedAppsApp($server, 'cleared-app', 30);
