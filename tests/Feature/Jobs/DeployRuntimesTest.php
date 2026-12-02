@@ -847,6 +847,7 @@ test('a resumed deploy whose runtime check dropped stops no build', function () 
 });
 
 test('a laravel app with a vite build installs and builds its assets in the deploy', function () {
+    config(['coresmith.runtimes.bun.versions' => [['line' => '1', 'latest' => '1.4.2']]]);
     Queue::fake();
     $deployment = Deployment::factory()->for(stackApp())->create();
     $transport = stackTransport(['composer.json' => '{"require":{"php":"^8.4"}}', 'package.json' => '{"scripts":{"build":"vite build"}}'], ['bun.lock']);

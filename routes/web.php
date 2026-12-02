@@ -145,6 +145,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->where(['runtime' => '[a-z]+', 'version' => '[0-9A-Za-z._-]+'])
         ->middleware('throttle:10,1,runtime-update')
         ->name('servers.runtimes.destroy');
+    Route::post('servers/{server}/runtimes/{runtime}/{version}/update', [ServerRuntimeController::class, 'update'])
+        ->where(['runtime' => '[a-z]+', 'version' => '[0-9A-Za-z._-]+'])
+        ->middleware('throttle:10,1,runtime-update')
+        ->name('servers.runtimes.update');
 
     Route::get('servers/{server}/terminal', [TerminalController::class, 'create'])
         ->name('servers.terminal');

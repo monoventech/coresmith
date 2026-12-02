@@ -96,6 +96,36 @@ test('a runtime the repository pins exactly, or one chosen on the page, says so 
     ]);
 });
 
+function appRuntimesBunApp(Server $server, string $name, string $detail): Application
+{
+    return Application::factory()->for($server->team)->for($server)->create([
+        'name' => $name,
+        'type' => ApplicationType::Js,
+        'js_runtime' => 'bun',
+        'php_version' => null,
+        'bun_version' => '1.3.5',
+        'stack' => ['runtimes' => ['bun' => ['runtime' => 'bun', 'version' => '1.3.5', 'source' => 'package.json', 'detail' => $detail]]],
+    ]);
+}
+
+test("a Bun version named by package.json's packageManager is an exact pin, and a range in engines.bun is not", function () {
+    config(['coresmith.runtimes.bun.versions' => [['line' => '1', 'latest' => '1.4.5']]]);
+    [$team, $server] = appRuntimesFleet();
+    $pinned = appRuntimesBunApp($server, 'pinned', 'bun@1.3.5');
+    $ranged = appRuntimesBunApp($server, 'ranged', '>=1.1');
+
+    expect(app(AppRuntimes::class)->rows($pinned, $team->owner)[0])->toMatchArray([
+        'source' => 'From package.json, which asks for bun@1.3.5',
+        'newest' => '1.4.5',
+        'pinned' => 'package.json',
+        'update_href' => null,
+    ])->and(app(AppRuntimes::class)->rows($ranged, $team->owner)[0])->toMatchArray([
+        'newest' => '1.4.5',
+        'pinned' => null,
+        'update_href' => route('servers.applications.runtime.patch', [$server, $ranged]),
+    ]);
+});
+
 test('an update shows on the app it deploys and not on another app on the same version', function () {
     [$team, $server] = appRuntimesFleet();
     $shop = appRuntimesApp($server, 'shop');

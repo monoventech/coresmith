@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.8.49 (2026-12-02)
+
+### Added
+- feat: a server's runtime list updates a version for every app on it, a Bun version pinned by packageManager says where to change it, and Bun's newest is 1.4.5 (#233)
+
+### Fixed
+- fix: a moved app's old copy loses every process it ran, and removing an app or an old copy takes its environment variables off the server (#232)
+- fix: a deploy script stopped by a private package host that refused its credentials says which host and what to change (#231)
+
+## What's new
+
+- **Update a runtime version for every app on a server.** When a newer patch is out, the version's row on the server's **Runtimes** card offers **Update to**. Coresmith installs the patch beside the old version and deploys every app on it that you can deploy. The dialog names those apps, and any app that stays because its repository asks for exactly that version. Owners and Admins can use it, and so can Developers on the servers they added.
+- **Bun 1.4.5.** Apps on Bun can update to it from their page or from the server's **Runtimes** card.
+
+## Fixed
+
+- An app that pins Bun with `packageManager` in `package.json`, such as `"bun@1.4.2"`, now counts as asking for exactly that version, and its page says to change it there. Before, the page offered an update that the app's next deploy undid.
+- When a private package host refuses an install in your own deploy script, the deploy page now says which host and what to change, as it already did for Coresmith's own install steps. Git's "The requested URL returned error: 403" refusal, which Composer prints when it clones a private GitHub repository, is recognised as well.
+- Moving an app removes every process its old copy ran from the old server, including one the app stopped running on the new server, such as an SSR server that didn't start there. Before, that process stayed set to start with the old server, and after a reboot it tried to start every few seconds.
+- Removing an app, or a moved app's old copy, now takes its environment variables off the server along with its files. Apps removed before this update lose theirs at the next daily clean-up.
+
+## Changed
+
+- Both runtime update dialogs say that each app deploys the latest commit on its branch, so anything not live yet goes out too.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
+
 ## v0.8.48 (2026-12-01)
 
 ### Fixed

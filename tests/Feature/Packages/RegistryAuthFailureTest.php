@@ -30,8 +30,26 @@ test('a refusal from a host with no credentials says to add them', function (str
     'uv' => ['  Caused by: HTTP status client error (401 Unauthorized) for url (https://pypi.acme.dev/simple/acme-lib/)', 'pypi.acme.dev'],
     'gradle' => ["> Could not GET 'https://maven.acme.dev/releases/com/acme/lib/1.0/lib-1.0.pom'. Received status code 401 from server: Unauthorized", 'maven.acme.dev'],
     'git over https' => ["fatal: could not read Username for 'https://github.com': terminal prompts disabled", 'github.com'],
+    'git refusing a url' => ["fatal: unable to access 'https://git.acme.dev/acme/billing.git/': The requested URL returned error: 401", 'git.acme.dev'],
+    'git wrapped by composer mid host' => ["  fatal: unable to access 'https://gitlab.internal.acme-engineering-platform.  \n  dev/acme/billing.git/': The requested URL returned error: 401          ", 'gitlab.internal.acme-engineering-platform.dev'],
     'bundler' => ['Authentication is required for gems.acme.dev.', 'gems.acme.dev'],
 ]);
+
+test('a git clone that composer reports as refused names credentials that cannot read the repository', function () {
+    $application = registryFailureApp();
+    PackageCredential::factory()->for($application->team)->git()->create();
+    $output = implode("\n", [
+        'Failed to clone the git@github.com:acme/billing.git repository, try running in interactive mode so that you can enter your GitHub credentials',
+        'In Git.php line 676:',
+        '  Failed to execute git clone --mirror -- https://***@github.com/acme/billing.git /home/coresmith-app-shop/.cache/composer/vcs/git-github.com-acme-billing.git/',
+        '  remote: Write access to repository not granted.                              ',
+        "  fatal: unable to access 'https://github.com/acme/billing.git                 ",
+        "  /': The requested URL returned error: 403                                    ",
+    ]);
+
+    expect(app(RegistryAuthFailure::class)->reason($output, $application))
+        ->toBe("github.com accepted Coresmith's credentials, but they can't read this package. Give them access to it, then deploy again.");
+});
 
 test('a maven refusal names the repository id from pom.xml', function () {
     $output = '[ERROR] Failed to execute goal on project shop: Could not resolve dependencies for project com.acme:shop:jar:1.0: Could not transfer artifact com.acme:lib:pom:1.0 from/to acme-releases (https://maven.acme.dev/releases): status code: 401, reason phrase: Unauthorized (401)';

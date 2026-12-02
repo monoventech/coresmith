@@ -24,6 +24,7 @@ use App\Services\Deployment\ApplicationDetacher;
 use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\Process\SystemdUnitBuilder;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Bus;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -169,6 +170,46 @@ test('at the cut-over the old copy stops its cron jobs and workers, and its web 
         ->and($commands)->not->toContain($units->unitName($old, 'web'))
         ->and($commands)->not->toContain('atlas-new')
         ->and($move->application->fresh()->power_state)->toBe(PowerState::Active);
+});
+
+test('the old copy has the processes it had when the move began as well as the ones the app has now', function () {
+    $move = finishMove(application: ['processes' => [['name' => 'ssr', 'command' => 'node bootstrap/ssr/ssr.mjs']]]);
+    $move->application->forceFill(['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]])->save();
+
+    expect(array_column((array) MoveSnapshot::side($move->fresh(), MoveSnapshot::FROM)?->processes, 'name'))->toBe(['ssr', 'queue']);
+});
+
+test('a move begun before processes were recorded gives the old copy the processes the app has now', function () {
+    $move = finishMove(application: ['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]]);
+    $move->forceFill(['snapshot' => Arr::except($move->snapshot, 'processes')])->save();
+
+    expect(array_column((array) MoveSnapshot::side($move->fresh(), MoveSnapshot::FROM)?->processes, 'name'))->toBe(['queue']);
+});
+
+test("clearing the old copy removes a process the app stopped running after the move began, and the copy's environment file", function () {
+    $move = finishMove(application: ['processes' => [['name' => 'ssr', 'command' => 'node bootstrap/ssr/ssr.mjs']]]);
+    $move->application->forceFill(['processes' => null])->save();
+    $transport = new FakeSSHTransport;
+
+    finishMoveClear($move->fresh(), $transport);
+
+    $commands = implode("\n", $transport->commands());
+
+    expect($commands)->toContain("systemctl disable --now 'coresmith-app-atlas-ssr' || true")
+        ->and($commands)->toContain("rm -f '/etc/systemd/system/coresmith-app-atlas-ssr.service'")
+        ->and($commands)->toContain("'/etc/coresmith/env/atlas.env'")
+        ->and($commands)->not->toContain('atlas-new');
+});
+
+test('at the cut-over the old copy also stops a worker the app stopped running after the move began', function () {
+    $move = finishMove(application: ['processes' => [['name' => 'ssr', 'command' => 'node bootstrap/ssr/ssr.mjs']]]);
+    $move->application->forceFill(['processes' => null])->save();
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    (new QuietMovedApplication($move->fresh()))->handle(app(SSHConnectionManager::class), app(ApplicationDetacher::class));
+
+    expect(implode("\n", $transport->commands()))->toContain("systemctl disable --now 'coresmith-app-atlas-ssr' || true");
 });
 
 test('clearing the new server after a failed move drops the databases the move made there', function () {

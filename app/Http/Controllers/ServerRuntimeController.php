@@ -25,6 +25,38 @@ use Illuminate\Http\Request;
 
 final class ServerRuntimeController extends Controller
 {
+    public function update(Request $request, Server $server, string $runtime, string $version, ServerRuntimes $runtimes, Catalog $catalog): RedirectResponse
+    {
+        $this->authorize('update', $server);
+        abort_unless(in_array($runtime, Catalog::RUNTIMES, true), 404);
+
+        $label = $catalog->label($runtime);
+        $to = $runtimes->newestPatch($runtime, $version);
+
+        if ($to === null) {
+            return back()->with('error', "{$label} {$version} is already the newest patch Coresmith knows of.");
+        }
+
+        $moving = $runtimes->movable($server, $request->user(), $runtime, $version);
+        $refusal = match (true) {
+            $moving === [] => "No app on {$label} {$version} can move to {$to}. Each one asks for exactly {$version}, or you can't deploy it.",
+            $server->status !== ServerStatus::Active => 'This server is not ready yet, so nothing was installed.',
+            (UpdateServerRuntime::state($server)['state'] ?? null) === 'installing' => 'Coresmith is already installing a runtime on this server. Try again once it finishes.',
+            default => CloudTask::refusal($server, 'Update'),
+        };
+
+        if ($refusal !== null) {
+            return back()->with('error', $refusal);
+        }
+
+        $ids = array_map(fn(Application $application): string => (string) $application->getKey(), $moving);
+        $job = new UpdateServerRuntime($server, $runtime, $version, $to, $ids, $request->user());
+        $job->remember('installing');
+        dispatch($job);
+
+        return back()->with('success', "Installing {$label} {$to}. " . $this->who($moving, $ids) . (count($moving) === 1 ? ' deploys' : ' deploy') . " once it's in.");
+    }
+
     public function destroy(Request $request, Server $server, string $runtime, string $version, ServerRuntimes $runtimes, Catalog $catalog, TeamAccess $access): RedirectResponse
     {
         $this->authorize('update', $server);
