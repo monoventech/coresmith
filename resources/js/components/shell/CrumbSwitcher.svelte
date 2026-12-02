@@ -6,7 +6,7 @@
     import * as Command from '@/components/ui/command'
     import * as Popover from '@/components/ui/popover'
     import type { CrumbSwitch, ExplorerApp, ExplorerProps } from '@/lib/panel'
-    import { statusDot } from '@/lib/panel'
+    import { stillDot } from '@/lib/panel'
     import { cn } from '@/lib/utils'
     import { page, router } from '@inertiajs/svelte'
     import { ChevronsUpDown } from '@lucide/svelte'
@@ -105,7 +105,7 @@
                     aria-controls="{uid}-list"
                 />
                 <Command.List id="{uid}-list" tabindex={0} class="focus-ring max-h-80 rounded-md">
-                    <Command.Empty class="px-2 py-3 text-[12.5px] text-muted-foreground"
+                    <Command.Empty class="px-2 py-3 text-[13px] text-muted-foreground"
                         >No {noun[0]} matches.</Command.Empty
                     >
                     {#each groups as group, index (`${index}:${group.heading ?? ''}`)}
@@ -124,11 +124,11 @@
                                 >
                                     {#if option.tone}
                                         <span
-                                            class={cn('size-1.75 shrink-0 rounded-full', statusDot(option.tone))}
+                                            class={cn('size-1.75 shrink-0 rounded-full', stillDot(option.tone))}
                                             aria-hidden="true"
                                         ></span>
                                     {/if}
-                                    <span class={cn('min-w-0 flex-1 truncate text-[12.5px]', mono && 'font-mono')}
+                                    <span class={cn('min-w-0 flex-1 truncate text-[13px]', mono && 'font-mono')}
                                         >{option.name}</span
                                     >
                                     {#if option.tags && option.tags.length > 0}
@@ -140,7 +140,7 @@
                                         />
                                     {/if}
                                     {#if option.hint}
-                                        <span class="shrink-0 font-mono text-[11.5px] text-muted-foreground"
+                                        <span class="shrink-0 font-mono text-xs text-muted-foreground"
                                             >{option.hint}</span
                                         >
                                     {/if}

@@ -26,6 +26,9 @@ use Illuminate\Support\Collection as BaseCollection;
 
 final class ExplorerPresenter
 {
+    /** @var array<string, array{severity: string, summary: string}> */
+    private array $concerns = [];
+
     public function __construct(
         private readonly TeamAccess $access,
         private readonly DeploymentPhases $phases,
@@ -38,6 +41,7 @@ final class ExplorerPresenter
     public function present(User $user, Team $team, ?FleetSnapshot $fleet = null): array
     {
         $fleet ??= new FleetSnapshot($team, $user);
+        $this->concerns = $fleet->concerns();
         $applications = $this->access->applications($user, $team)->with('server')->orderBy('name')->get();
         $databases = $this->access->databases($user, $team)->orderBy('name')->get();
         $running = $fleet->running();
@@ -86,8 +90,22 @@ final class ExplorerPresenter
                 'name' => $database->name,
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'engine' => $database->type->value,
+                'state' => self::databaseState($database),
+                'alert' => $this->concerns['database:' . $database->getKey()] ?? null,
             ])->values()->all(),
         ];
+    }
+
+    /**
+     * @return array{key: string, label: string, tone: string}
+     */
+    public static function databaseState(ManagedDatabase $database): array
+    {
+        return match ($database->status) {
+            ManagedDatabase::CREATING => ['key' => 'creating', 'label' => 'Creating', 'tone' => 'accent'],
+            ManagedDatabase::FAILED => ['key' => 'failed', 'label' => 'Not created', 'tone' => 'destructive'],
+            default => ['key' => 'ready', 'label' => 'Ready', 'tone' => 'success'],
+        };
     }
 
     /**
@@ -95,12 +113,15 @@ final class ExplorerPresenter
      */
     private function application(Application $application): array
     {
+        $state = ApplicationPresenter::state($application);
+
         return [
             'id' => $application->getKey(),
             'name' => $application->name,
             'tags' => $application->tags,
             'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]),
-            'state' => ApplicationPresenter::state($application),
+            'state' => $state,
+            'alert' => $this->concerns['application:' . $application->getKey()] ?? null,
             'server' => $application->server?->name,
         ];
     }
@@ -119,6 +140,7 @@ final class ExplorerPresenter
             'href' => route('servers.show', $server),
             'state' => $state,
             'note' => $state['key'] === 'healthy' ? $apps . ' ' . ($apps === 1 ? 'app' : 'apps') : strtolower($state['label']),
+            'alert' => $this->concerns['server:' . $server->getKey()] ?? null,
             'tags' => $server->tags,
         ];
     }

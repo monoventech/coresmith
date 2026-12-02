@@ -5,6 +5,7 @@
 const WIDE = '(min-width: 1280px)'
 const HIDDEN_KEY = 'explorer'
 const FOLDED_KEY = 'explorer-folded'
+const UNFOLDED_KEY = 'explorer-unfolded'
 const PINNED_KEY = 'explorer-pinned'
 
 function read(key: string): string | null {
@@ -35,13 +36,21 @@ function ids(key: string): string[] {
 
 const browser = typeof window !== 'undefined'
 
-type ExplorerState = { wide: boolean; hidden: boolean; open: boolean; folded: string[]; pinned: string[] }
+type ExplorerState = {
+    wide: boolean
+    hidden: boolean
+    open: boolean
+    folded: string[]
+    unfolded: string[]
+    pinned: string[]
+}
 
 const state = $state<ExplorerState>({
     wide: browser ? window.matchMedia(WIDE).matches : true,
     hidden: browser && read(HIDDEN_KEY) === 'hidden',
     open: false,
     folded: browser ? ids(FOLDED_KEY) : [],
+    unfolded: browser ? ids(UNFOLDED_KEY) : [],
     pinned: browser ? ids(PINNED_KEY) : []
 })
 
@@ -93,9 +102,18 @@ export function closeExplorer(): void {
     state.open = false
 }
 
-export function toggleProject(id: string): void {
+export function toggleSection(id: string): void {
     state.folded = state.folded.includes(id) ? state.folded.filter((each) => each !== id) : [...state.folded, id]
     write(FOLDED_KEY, JSON.stringify(state.folded))
+}
+
+export function foldProject(id: string, fold: boolean): void {
+    const others = (list: string[]) => list.filter((each) => each !== id)
+
+    state.folded = fold ? [...others(state.folded), id] : others(state.folded)
+    state.unfolded = fold ? others(state.unfolded) : [...others(state.unfolded), id]
+    write(FOLDED_KEY, JSON.stringify(state.folded))
+    write(UNFOLDED_KEY, JSON.stringify(state.unfolded))
 }
 
 export function togglePin(id: string): void {

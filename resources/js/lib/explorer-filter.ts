@@ -26,7 +26,7 @@ function app(each: ExplorerApp): ExplorerEntry {
         name: each.name,
         href: each.href,
         tone: each.state.tone,
-        note: appNote(each) ?? (each.server ? `app · ${each.server}` : 'app')
+        note: each.alert?.summary ?? appNote(each) ?? (each.server ? `app · ${each.server}` : 'app')
     }
 }
 
@@ -48,7 +48,11 @@ export function explorerEntries(explorer: ExplorerProps): ExplorerEntry[] {
                 name: database.name,
                 href: database.href,
                 tone: '',
-                note: `${ENGINES[database.engine] ?? database.engine} database`
+                note:
+                    database.alert?.summary ??
+                    (database.state.key === 'ready'
+                        ? `${ENGINES[database.engine] ?? database.engine} database`
+                        : database.state.label.toLowerCase())
             }))
         ]),
         ...explorer.unfiled.map(app),
@@ -58,7 +62,7 @@ export function explorerEntries(explorer: ExplorerProps): ExplorerEntry[] {
             name: server.name,
             href: server.href,
             tone: server.state.tone,
-            note: server.state.key === 'healthy' ? 'server' : server.note
+            note: server.alert?.summary ?? (server.state.key === 'healthy' ? 'server' : server.note)
         }))
     ]
 }

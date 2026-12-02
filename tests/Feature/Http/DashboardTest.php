@@ -81,22 +81,17 @@ test('a server whose host key changed is raised for attention', function () {
     ]);
 });
 
-test('a stopped application is raised for attention', function () {
+test('an app someone stopped is not raised for attention', function () {
     $team = Team::factory()->create();
-    $server = Server::factory()->for($team)->create();
-    $application = Application::factory()->for($team)->for($server)->create([
+    $server = Server::factory()->for($team)->create(['status' => ServerStatus::Active]);
+    Application::factory()->for($team)->for($server)->create([
         'name' => 'Storefront',
         'power_state' => PowerState::Stopped,
     ]);
 
     $response = $this->actingAs(dashboardUser($team, TeamRole::Owner))->get(route('dashboard'));
 
-    expect(dashboardTile($response, 'attention'))->toMatchArray([
-        'value' => '1',
-        'sub' => 'Storefront · stopped',
-        'tone' => 'warning',
-        'href' => route('servers.applications.show', [$server, $application]),
-    ]);
+    expect(dashboardTile($response, 'attention'))->toMatchArray(['value' => '0', 'sub' => 'all clear']);
 });
 
 test('a failed deployment is raised for attention', function () {
@@ -145,7 +140,8 @@ test('the attention tile counts every problem but spells out only the most serio
     $team = Team::factory()->create();
     $server = Server::factory()->for($team)->create(['status' => ServerStatus::Active]);
 
-    Application::factory()->for($team)->for($server)->count(8)->create(['power_state' => PowerState::Stopped]);
+    Application::factory()->for($team)->for($server)->count(8)->create()
+        ->each(fn(Application $application) => Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Failed]));
     Server::factory()->for($team)->create(['name' => 'web-9', 'pending_host_key_fingerprint' => 'SHA256:x']);
 
     $response = $this->actingAs(dashboardUser($team, TeamRole::Owner))->get(route('dashboard'));

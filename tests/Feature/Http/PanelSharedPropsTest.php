@@ -2,11 +2,10 @@
 
 declare(strict_types=1);
 
-use App\Enums\PowerState;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Http\Middleware\HandleInertiaRequests;
-use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SourceProvider;
 use App\Models\Team;
@@ -90,7 +89,7 @@ test('the current team is listed first and the rest follow by name', function ()
 test('the panel counts what needs attention in the current team', function () {
     $team = Team::factory()->create();
     $server = Server::factory()->for($team)->create(['status' => ServerStatus::Disconnected]);
-    Application::factory()->for($team)->for($server)->create(['power_state' => PowerState::Stopped]);
+    ManagedDatabase::factory()->for($team)->for($server)->create(['status' => ManagedDatabase::FAILED]);
     Server::factory()->for(Team::factory())->create(['status' => ServerStatus::Failed]);
 
     $this->actingAs(panelPropsUser($team, TeamRole::Admin))
