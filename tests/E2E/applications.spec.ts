@@ -1201,6 +1201,7 @@ test.describe('adding an application', () => {
     test('Rust offers its frameworks with Laravel Rust first, and asks for the binary to run but no web root', async ({
         page
     }) => {
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('rust')
 
@@ -1238,6 +1239,7 @@ test.describe('adding an application', () => {
     })
 
     test('a Trunk front end asks for the web root Trunk builds into, and no binary', async ({ page }) => {
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('rust')
         await page.getByLabel('Framework').selectOption('trunk')
@@ -1247,6 +1249,7 @@ test.describe('adding an application', () => {
     })
 
     test('a Dioxus app needs no binary, since dx builds it', async ({ page }) => {
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('rust')
 
@@ -1418,6 +1421,7 @@ test.describe('adding an application from GitHub', () => {
     test('an app picked from GitHub is created', async ({ page }, testInfo) => {
         const name = `${own(testInfo, 'picked')}-${Date.now().toString(36)}`
 
+        await serveCatalog(page)
         await openAddApp(page)
         await page.getByLabel('Name', { exact: true }).fill(name)
         await repositories(page)
