@@ -164,4 +164,9 @@ final readonly class StaticSite implements Language
     {
         return null;
     }
+
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
+    }
 }

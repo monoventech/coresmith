@@ -245,6 +245,11 @@ final readonly class Php implements Language
         return null;
     }
 
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
+    }
+
     /**
      * @return list<string>
      */

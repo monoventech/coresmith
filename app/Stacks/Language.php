@@ -92,4 +92,9 @@ interface Language
     public function frameworkLabel(string $framework): ?string;
 
     public function explain(string $phase, string $output, Stack $stack): ?string;
+
+    /**
+     * @return list<string>
+     */
+    public function deployNotes(Application $application, RepositoryFacts $facts): array;
 }

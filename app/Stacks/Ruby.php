@@ -208,6 +208,11 @@ final readonly class Ruby implements Language
         return null;
     }
 
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
+    }
+
     private function platformMissing(RepositoryFacts $facts, string $arch): ?Blocker
     {
         $local = match ($arch) {

@@ -65,6 +65,7 @@ use App\Services\Git\GitHub\SuspensionCheck;
 use App\Services\Git\GitProviderFactory;
 use App\Services\Packages\RegistryAuthFailure;
 use App\Services\Packages\StepSecretsInstaller;
+use App\Services\Panel\CronJobs;
 use App\Services\Panel\Reverb;
 use App\Services\Panel\SmartToggles;
 use App\Services\Panel\SsrServer;
@@ -110,6 +111,8 @@ final class DeployApplication implements ShouldQueue
     public const TIMEOUT = 780;
 
     public const LONG_TIMEOUT = 1800;
+
+    public const INTERRUPT_SECONDS = 60;
 
     public const STALE_MARGIN_SECONDS = 120;
 
@@ -482,6 +485,10 @@ final class DeployApplication implements ShouldQueue
         $this->refuseUnrunnable($application, $facts);
         $this->fillMissingSecrets($application, $facts);
         $this->replaceUnusableUrl($application);
+
+        foreach ($application->type->language()->deployNotes($application, $facts) as $note) {
+            $this->appendLog($note);
+        }
         $stack = $this->reconnecting($connection, DeploymentPhases::CLONE, function () use ($connection, $application, $facts, $asdf, $binaries): Stack {
             $stack = app(StackResolver::class)->resolve($application, $facts, fn(string $runtime): array => $asdf->installedVersions($connection, $runtime));
 
@@ -674,6 +681,7 @@ final class DeployApplication implements ShouldQueue
             $this->routeTraffic($connection, $application);
             app(CrontabBuilder::class)->write($connection, $application);
         });
+        $this->interruptScheduler($connection, $application, $stack);
         $this->pruneOldReleases($connection, $application);
         $this->watchProcesses($connection, $processes, $application);
         $this->recordLiveAnswer($connection, $application);
@@ -1455,6 +1463,22 @@ final class DeployApplication implements ShouldQueue
             if ($properties !== []) {
                 rescue(fn() => $packages->remove($connection, $unit), report: false);
             }
+        }
+    }
+
+    private function interruptScheduler(SSHConnection $connection, Application $application, Stack $stack): void
+    {
+        $command = app(SmartToggles::class)->interruptCommand($application);
+
+        if ($command === null || !app(CronJobs::class)->hasScheduler($application)) {
+            return;
+        }
+
+        $paths = new ReleasePaths($application);
+        $result = rescue(fn(): SSHResult => $connection->execute(app(AppShell::class)->run($application, $command, $paths->appDirectory($paths->current()), $stack->versions(), self::INTERRUPT_SECONDS), sudo: true), report: false);
+
+        if ($result instanceof SSHResult && $result->successful()) {
+            $this->appendLog('scheduler: the last release stops repeating tasks that run more often than once a minute');
         }
     }
 
