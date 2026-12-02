@@ -36,14 +36,14 @@ final readonly class RustChecks
             return [new Blocker('framework', "This app starts through Shuttle's runtime, which only Shuttle's own platform runs.", 'Start the app from a #[tokio::main] function that listens on the port in PORT, then deploy.')];
         }
 
-        if ($framework === RustFrameworks::TRUNK) {
-            return [];
-        }
-
-        $dioxus = $framework === 'dioxus' ? Dioxus::line($manifest, RustLock::from($facts)) : null;
+        $dioxus = in_array($framework, [RustFrameworks::DIOXUS, RustFrameworks::DIOXUS_WEB], true) ? Dioxus::line($manifest, RustLock::from($facts)) : null;
 
         if ($dioxus !== null && $dioxus !== Dioxus::LINE) {
             return [new Blocker('framework', "This app uses Dioxus {$dioxus}. Coresmith builds Dioxus apps with dx " . Dioxus::VERSION . ', which only builds Dioxus ' . Dioxus::LINE . '.', 'Move the app to Dioxus ' . Dioxus::LINE . ', then deploy.')];
+        }
+
+        if (!RustFrameworks::binary($framework)) {
+            return [];
         }
 
         $binaries = RustDetection::binaries($facts, $manifest);

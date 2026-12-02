@@ -68,6 +68,10 @@ final readonly class Rust implements Language
             return [...$this->js->build($application, $stack), self::trim($version), Trunk::ensure(), $environment . ' ' . Trunk::binary() . ' build --release'];
         }
 
+        if (self::dioxus($application)) {
+            return [...$this->js->build($application, $stack), self::trim($version), Dioxus::ensure(), $environment . ' ' . Dioxus::binary() . ' bundle --web --release --out-dir ' . Dioxus::OUT];
+        }
+
         if ($tooling === null || $tooling->binaries === []) {
             return [];
         }
@@ -100,8 +104,12 @@ final readonly class Rust implements Language
 
     public function releaseChecks(Application $application, ReleasePaths $paths, string $release): array
     {
-        if (self::trunk($application)) {
+        if (RustFrameworks::files((string) $application->framework)) {
             return [trim((string) $application->web_directory, '/') . '/' => 'test -d ' . escapeshellarg($paths->webRoot($release))];
+        }
+
+        if ($application->framework === RustFrameworks::DIOXUS) {
+            return [Dioxus::OUT . '/server' => 'test -x ' . escapeshellarg($paths->appDirectory($release) . '/' . Dioxus::OUT . '/server')];
         }
 
         $tooling = $this->saved($application);
@@ -118,9 +126,15 @@ final readonly class Rust implements Language
 
     public function webCommand(Application $application): ?string
     {
+        if ($application->framework === RustFrameworks::DIOXUS) {
+            $paths = new ReleasePaths($application);
+
+            return $paths->appDirectory($paths->current()) . '/' . Dioxus::OUT . '/server';
+        }
+
         $tooling = $this->saved($application);
 
-        if ($tooling?->web === null || self::trunk($application)) {
+        if ($tooling?->web === null || RustFrameworks::files((string) $application->framework)) {
             return null;
         }
 
@@ -145,7 +159,7 @@ final readonly class Rust implements Language
     public function route(Application $application): Route
     {
         return match (true) {
-            self::trunk($application) => Route::SinglePage,
+            RustFrameworks::files((string) $application->framework) => Route::SinglePage,
             $this->saved($application)?->grpc === true => Route::ReverseProxyHttp2,
             default => Route::ReverseProxy,
         };
@@ -179,7 +193,7 @@ final readonly class Rust implements Language
 
     public function listenEnvironment(Application $application): array
     {
-        if (self::trunk($application)) {
+        if (RustFrameworks::files((string) $application->framework)) {
             return [];
         }
 
@@ -313,6 +327,11 @@ final readonly class Rust implements Language
     private static function trunk(Application $application): bool
     {
         return $application->framework === RustFrameworks::TRUNK;
+    }
+
+    private static function dioxus(Application $application): bool
+    {
+        return in_array($application->framework, [RustFrameworks::DIOXUS, RustFrameworks::DIOXUS_WEB], true);
     }
 
     private function saved(Application $application): ?RustTooling

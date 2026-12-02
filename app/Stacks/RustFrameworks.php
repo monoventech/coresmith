@@ -14,11 +14,16 @@ final class RustFrameworks
 
     public const TRUNK = 'trunk';
 
+    public const DIOXUS = 'dioxus';
+
+    public const DIOXUS_WEB = 'dioxus-web';
+
     public const ALL = [
         'laravel-rust' => ['Laravel Rust', ['laravel-rust'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port'], '', 'migrate --force'],
         'loco' => ['Loco', ['loco-rs'], ['LOCO_ENV' => 'production'], ['BINDING' => 'host', 'HOST' => 'url'], 'start --environment production', 'db migrate --environment production'],
         'leptos' => ['Leptos', ['leptos_axum', 'leptos_actix'], ['LEPTOS_ENV' => 'PROD'], ['LEPTOS_SITE_ADDR' => 'address'], '', ''],
-        'dioxus' => ['Dioxus', ['dioxus'], [], ['IP' => 'host'], '', ''],
+        self::DIOXUS => ['Dioxus', ['dioxus'], [], ['IP' => 'host'], '', ''],
+        self::DIOXUS_WEB => ['Dioxus web', [], [], [], '', ''],
         'rocket' => ['Rocket', ['rocket'], [], ['ROCKET_ADDRESS' => 'host', 'ROCKET_PORT' => 'port'], '', ''],
         'actix-web' => ['Actix Web', ['actix-web'], [], [], '', ''],
         'axum' => ['Axum', ['axum'], [], [], '', ''],
@@ -41,7 +46,7 @@ final class RustFrameworks
                 continue;
             }
 
-            if (($key !== 'tonic' || ($web !== null && $source->grpcOnly($web))) && ($key !== 'dioxus' || Dioxus::app($manifest))) {
+            if (($key !== 'tonic' || ($web !== null && $source->grpcOnly($web))) && ($key !== self::DIOXUS || Dioxus::app($manifest))) {
                 return $key;
             }
         }
@@ -89,15 +94,20 @@ final class RustFrameworks
 
     public static function files(string $key): bool
     {
-        return $key === self::TRUNK;
+        return in_array($key, [self::TRUNK, self::DIOXUS_WEB], true);
+    }
+
+    public static function binary(string $key): bool
+    {
+        return !self::files($key) && $key !== self::DIOXUS;
     }
 
     /**
-     * @return list<array{value: string, label: string, files: bool}>
+     * @return list<array{value: string, label: string, files: bool, binary: bool}>
      */
     public static function options(): array
     {
-        return array_map(fn(string $key): array => ['value' => $key, 'label' => self::ALL[$key][0], 'files' => self::files($key)], array_keys(self::ALL));
+        return array_map(fn(string $key): array => ['value' => $key, 'label' => self::ALL[$key][0], 'files' => self::files($key), 'binary' => self::binary($key)], array_keys(self::ALL));
     }
 
     /**

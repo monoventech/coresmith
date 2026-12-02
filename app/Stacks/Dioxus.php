@@ -56,7 +56,7 @@ final class Dioxus
 
     public static function fullstack(RustManifest $crate): bool
     {
-        return in_array('fullstack', $crate->features('dioxus'), true) || in_array('dioxus/fullstack', self::enabled($crate), true);
+        return in_array('fullstack', $crate->features('dioxus'), true) || array_intersect(['dioxus/fullstack', 'dioxus/server'], self::enabled($crate)) !== [];
     }
 
     public static function app(RustManifest $crate): bool

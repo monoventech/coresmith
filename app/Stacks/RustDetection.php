@@ -45,6 +45,17 @@ final readonly class RustDetection
         $framework = RustFrameworks::claiming($crate, $source, $web === null ? null : $binaries[$web]['path']);
         $sources = ['type' => 'From Cargo.toml', 'framework' => RustFrameworks::evidence($framework, $crate)];
 
+        if ($framework === RustFrameworks::DIOXUS && !Dioxus::fullstack($crate)) {
+            return Proposal::make('rust', RustFrameworks::DIOXUS_WEB, null, '/' . Dioxus::OUT . '/public', [
+                ...$sources,
+                'web_directory' => 'dx bundles the web app into /' . Dioxus::OUT . '/public',
+            ], [], ['main_package' => null]);
+        }
+
+        if ($framework === RustFrameworks::DIOXUS) {
+            return Proposal::make('rust', RustFrameworks::DIOXUS, null, null, $sources, [], ['main_package' => null]);
+        }
+
         if ($web !== null) {
             $sources['main_package'] = count($binaries) === 1 ? 'the only binary' : 'the binary that starts a server';
         }

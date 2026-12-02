@@ -1212,6 +1212,7 @@ test.describe('adding an application', () => {
             'Loco',
             'Leptos',
             'Dioxus',
+            'Dioxus web',
             'Rocket',
             'Actix Web',
             'Axum',
@@ -1243,6 +1244,21 @@ test.describe('adding an application', () => {
 
         await expect(page.getByLabel('Web root')).toHaveValue('/dist')
         await expect(page.getByLabel('Binary', { exact: true })).toHaveCount(0)
+    })
+
+    test('a Dioxus app needs no binary, since dx builds it', async ({ page }) => {
+        await openAddApp(page)
+        await page.getByLabel('Language').selectOption('rust')
+
+        const framework = page.getByLabel('Framework')
+
+        await framework.selectOption('dioxus')
+        await expect(page.getByLabel('Binary', { exact: true })).toHaveCount(0)
+        await expect(page.getByLabel('Web root')).toHaveCount(0)
+
+        await framework.selectOption('dioxus-web')
+        await expect(page.getByLabel('Binary', { exact: true })).toHaveCount(0)
+        await expect(page.getByLabel('Web root')).toBeVisible()
     })
 
     test('the web root is asked only of PHP apps and static sites, which serve files from it', async ({ page }) => {

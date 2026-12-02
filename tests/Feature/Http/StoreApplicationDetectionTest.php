@@ -316,4 +316,7 @@ test('a Rust server needs its binary, while a Trunk front end needs only its web
         ->assertSessionHasNoErrors();
 
     expect(storeDetectionApp())->framework->toBe('trunk')->web_directory->toBe('/dist')->main_package->toBeNull();
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'dioxus', 'web_directory' => null, 'main_package' => null, 'name' => 'Dioxus shop'])
+        ->assertSessionDoesntHaveErrors(['main_package', 'web_directory']);
 });

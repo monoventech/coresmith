@@ -118,5 +118,15 @@ test('Dioxus is the framework only when the app runs on it, and an Axum server t
 })->with([
     'fullstack' => ["dioxus = { version = \"0.7\", features = [\"fullstack\", \"router\"] }\n", '', 'dioxus'],
     'web through a feature' => ["dioxus = { version = \"0.7\", features = [\"router\"] }\n", "[features]\ndefault = [\"web\"]\nweb = [\"dioxus/web\"]\nserver = [\"dioxus/server\"]\n", 'dioxus'],
+    'web only' => ["dioxus = { version = \"0.7\", features = [\"router\"] }\n", "[features]\ndefault = [\"web\"]\nweb = [\"dioxus/web\"]\n", 'dioxus-web'],
     'server-side rendering inside Axum' => ["axum = \"0.8\"\ndioxus = { version = \"0.7.9\", default-features = false, features = [\"html\", \"macro\", \"signals\", \"hooks\"] }\ndioxus-ssr = \"0.7.9\"\n", '', 'axum'],
 ]);
+
+test('a Dioxus web app is served from where dx bundles it, and a fullstack one runs what dx builds, with no binary to pick', function () {
+    $web = rustDetectionOf(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\ndioxus = \"0.7\"\n\n[features]\ndefault = [\"web\"]\nweb = [\"dioxus/web\"]\n"], ['src/main.rs' => "fn main() {\n    dioxus::launch(App);\n}\n"]);
+    $fullstack = rustDetectionOf(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\ndioxus = { version = \"0.7\", features = [\"fullstack\"] }\n\n[features]\nweb = [\"dioxus/web\"]\nserver = [\"dioxus/server\"]\n"], ['src/main.rs' => "fn main() {\n    dioxus::launch(App);\n}\n"]);
+
+    expect([$web['framework'], $web['web'], $web['fields']])->toBe(['dioxus-web', '/.coresmith/dioxus/public', ['main_package' => null]])
+        ->and($web['sources']['web_directory'])->toBe('dx bundles the web app into /.coresmith/dioxus/public')
+        ->and([$fullstack['framework'], $fullstack['web'], $fullstack['fields']])->toBe(['dioxus', null, ['main_package' => null]]);
+});

@@ -15,6 +15,7 @@ use App\Services\Runtime\RepositoryProbe;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
 use App\Stacks\CargoLeptos;
+use App\Stacks\Dioxus;
 use App\Stacks\Route;
 use App\Stacks\Rust;
 use App\Stacks\RustTooling;
@@ -237,4 +238,32 @@ test('a build clears the Rust build cache when Rust changed since the last build
         ->and(rustDeployTrim())->toContain('-gt 6144')->toContain('The Rust build cache passed 6 GB, so Coresmith cleared it. This build compiles every crate again.');
 
     File::deleteDirectory($home);
+});
+
+test('a fullstack Dioxus app bundles with dx and runs the server dx builds, and a web-only one is served as a single-page site', function () {
+    $fullstack = rustDeployApp(['framework' => 'dioxus', 'main_package' => null]);
+    $web = rustDeployApp(['framework' => 'dioxus-web', 'main_package' => null, 'web_directory' => '/.coresmith/dioxus/public']);
+    $rust = ApplicationType::Rust->language();
+    $paths = new ReleasePaths($fullstack);
+    $bundle = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/dx-0.7.11\"/dx bundle --web --release --out-dir .coresmith/dioxus";
+
+    expect($rust->build($fullstack, rustDeployStack()))->toBe([rustDeployTrim(), Dioxus::ensure(), $bundle])
+        ->and($rust->build($web, rustDeployStack()))->toBe([rustDeployTrim(), Dioxus::ensure(), $bundle])
+        ->and($rust->webCommand($fullstack))->toBe('/var/coresmith/apps/shop/current/.coresmith/dioxus/server')
+        ->and($rust->listenEnvironment($fullstack))->toBe(['PORT' => '4500', 'HOST' => '127.0.0.1', 'IP' => '127.0.0.1'])
+        ->and($rust->route($fullstack))->toBe(Route::ReverseProxy)
+        ->and(array_keys($rust->releaseChecks($fullstack, $paths, '20261202120000')))->toBe(['.coresmith/dioxus/server'])
+        ->and($rust->webCommand($web))->toBeNull()
+        ->and($rust->route($web))->toBe(Route::SinglePage)
+        ->and($rust->listenEnvironment($web))->toBe([])
+        ->and(array_keys($rust->releaseChecks($web, $paths, '20261202120000')))->toBe(['.coresmith/dioxus/public/']);
+});
+
+test('dx comes from its release archive for the server, checked against the published checksum, once per app', function () {
+    expect(Dioxus::ensure())->toContain('if [ ! -x "$tool/dx" ]')
+        ->toContain('https://github.com/DioxusLabs/dioxus/releases/download/v0.7.11/dx-$target')
+        ->toContain('x86_64|amd64) target=x86_64-unknown-linux-gnu')
+        ->toContain('aarch64|arm64) target=aarch64-unknown-linux-gnu')
+        ->toContain("grep 'tar\\.gz$'")
+        ->toContain('The dx 0.7.11 download did not match its published checksum, so it was not used.');
 });
