@@ -52,4 +52,24 @@ final class ProbeOutput
 
         return implode("\n", $lines) . "\n";
     }
+
+    /**
+     * @param  array<string, string>  $sources
+     */
+    public static function rust(array $sources): string
+    {
+        $lines = [];
+
+        foreach ($sources as $path => $content) {
+            $lines[] = '@@rsfile ' . $path;
+
+            foreach (preg_split('/\r\n|\n|\r/', $content) ?: [] as $index => $line) {
+                if (preg_match('~' . RepositoryProbe::RUST_PATTERN . '~', $line) === 1) {
+                    $lines[] = '@@rsline ' . $path . ' ' . base64_encode(($index + 1) . ':' . $line);
+                }
+            }
+        }
+
+        return implode("\n", $lines) . "\n";
+    }
 }
