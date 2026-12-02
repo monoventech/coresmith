@@ -1,0 +1,87 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+use App\Services\Runtime\RepositoryProbe;
+use App\Stacks\RustDetection;
+use Tests\Support\ProbeOutput;
+
+function rustDetectionOf(array $files, array $sources): ?array
+{
+    return app(RustDetection::class)->detect(app(RepositoryProbe::class)->parse(ProbeOutput::for($files) . ProbeOutput::rust($sources) . "@@done\n"));
+}
+
+function rustDetectionAxum(): string
+{
+    return "use axum::Router;\n\n#[tokio::main]\nasync fn main() {\n    let listener = tokio::net::TcpListener::bind(\"0.0.0.0:3000\").await.unwrap();\n    axum::serve(listener, Router::new()).await.unwrap();\n}\n";
+}
+
+test('a crate with one binary runs it, and its framework comes from Cargo.toml', function () {
+    $detected = rustDetectionOf(['Cargo.toml' => "[package]\nname = \"shop\"\nedition = \"2024\"\n\n[dependencies]\naxum = \"0.8\"\ntokio = { version = \"1\", features = [\"full\"] }\n"], ['src/main.rs' => rustDetectionAxum()]);
+
+    expect($detected['type'])->toBe('rust')
+        ->and($detected['framework'])->toBe('axum')
+        ->and($detected['fields'])->toBe(['main_package' => 'shop'])
+        ->and($detected['options'])->toBe(['main_package' => ['shop']])
+        ->and($detected['sources'])->toBe(['type' => 'From Cargo.toml', 'framework' => 'axum in Cargo.toml', 'main_package' => 'the only binary'])
+        ->and($detected['unsettled'])->toBe([]);
+});
+
+test("Laravel Rust's skeleton is Laravel Rust, though its main.rs only calls the app's configuration", function () {
+    $detected = rustDetectionOf(
+        ['Cargo.toml' => "[package]\nname = \"laravel-rust-skeleton\"\nedition = \"2024\"\nrust-version = \"1.99\"\n\n[lib]\nname = \"app\"\n\n[dependencies]\nlaravel-rust = { version = \"0.1\", features = [\"database-postgres\", \"redis\", \"sqs\"] }\ntokio = { version = \"1\", features = [\"fs\", \"io-util\", \"macros\"] }\n"],
+        ['src/main.rs' => "use std::process::ExitCode;\n\n#[global_allocator]\nstatic GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;\n\nfn main() -> ExitCode {\n    app::configure().run()\n}\n"],
+    );
+
+    expect($detected['framework'])->toBe('laravel-rust')
+        ->and($detected['fields'])->toBe(['main_package' => 'laravel-rust-skeleton'])
+        ->and($detected['sources']['framework'])->toBe('laravel-rust in Cargo.toml');
+});
+
+test('with several binaries, the one that starts a server is the web process, and the others stay available', function () {
+    $detected = rustDetectionOf(
+        ['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\naxum = \"0.8\"\n\n[[bin]]\nname = \"import\"\npath = \"tools/import.rs\"\n"],
+        ['src/main.rs' => rustDetectionAxum(), 'src/bin/worker.rs' => "fn main() {\n    loop {}\n}\n", 'src/bin/mailer/main.rs' => "fn main() {}\n"],
+    );
+
+    expect($detected['fields'])->toBe(['main_package' => 'shop'])
+        ->and($detected['options'])->toBe(['main_package' => ['import', 'mailer', 'shop', 'worker']])
+        ->and($detected['sources']['main_package'])->toBe('the binary that starts a server');
+});
+
+test('several servers, or none Coresmith recognises, ask for the binary to run', function (array $sources, string $reason) {
+    $detected = rustDetectionOf(['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\naxum = \"0.8\"\n"], $sources);
+
+    expect($detected['fields'] ?? [])->not->toHaveKey('main_package', 'shop')
+        ->and($detected['unsettled']['main_package'])->toContain($reason);
+})->with([
+    'two servers' => [['src/main.rs' => rustDetectionAxum(), 'src/bin/admin.rs' => rustDetectionAxum()], 'Several binaries start a server (admin, shop)'],
+    'no server' => [['src/main.rs' => "fn main() {}\n", 'src/bin/admin.rs' => "fn main() {}\n"], 'Cargo builds several binaries (admin, shop) and none starts a server'],
+]);
+
+test("a workspace's members bring their binaries, and the framework comes from the web binary's own crate", function () {
+    $detected = rustDetectionOf(
+        [
+            'Cargo.toml' => "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\nactix-web = \"4\"\n",
+            'crates/api/Cargo.toml' => "[package]\nname = \"api\"\n\n[dependencies]\nactix-web = { workspace = true }\n",
+            'crates/jobs/Cargo.toml' => "[package]\nname = \"jobs\"\n\n[dependencies]\ntokio = \"1\"\n",
+        ],
+        [
+            'crates/api/src/main.rs' => "use actix_web::{App, HttpServer};\n\n#[actix_web::main]\nasync fn main() -> std::io::Result<()> {\n    HttpServer::new(|| App::new())\n        .bind((\"0.0.0.0\", 8080))?\n        .run()\n        .await\n}\n",
+            'crates/jobs/src/main.rs' => "fn main() {}\n",
+        ],
+    );
+
+    expect($detected['framework'])->toBe('actix-web')
+        ->and($detected['fields'])->toBe(['main_package' => 'api'])
+        ->and($detected['options'])->toBe(['main_package' => ['api', 'jobs']]);
+});
+
+test('a crate with no binary is a library, and a folder without Cargo.toml is not Rust', function () {
+    expect(rustDetectionOf(['Cargo.toml' => "[package]\nname = \"helpers\"\n"], [])['unsettled']['type'])->toContain('looks like a library')
+        ->and(rustDetectionOf(['go.mod' => "module shop\n"], []))->toBeNull();
+});
