@@ -1729,7 +1729,7 @@
                     {#if twin}
                         <div class="mt-3 flex items-center gap-2.5 max-sm:min-h-11" data-testid="redirect-twin">
                             <Checkbox id="add-domain-redirect" bind:checked={redirectTwin} />
-                            <Label for="add-domain-redirect" class="min-w-0 font-normal"
+                            <Label for="add-domain-redirect" class="block min-w-0 font-normal"
                                 >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span> to
                                 <span class="font-mono text-[12.5px] wrap-anywhere"
                                     >{domainInput.trim().toLowerCase()}</span

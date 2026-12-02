@@ -867,7 +867,7 @@
                                         data-testid="redirect-twin"
                                     >
                                         <Checkbox id="redirect_twin" bind:checked={redirectTwin} />
-                                        <Label for="redirect_twin" class="min-w-0 font-normal"
+                                        <Label for="redirect_twin" class="block min-w-0 font-normal"
                                             >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span>
                                             to
                                             <span class="font-mono text-[12.5px] wrap-anywhere">{typedDomain}</span
