@@ -38,6 +38,7 @@ final class DetectionStore
                 'env_keys' => $read->facts->envKeys,
                 'complete' => $read->facts->complete,
                 'go_lines' => $read->facts->goLines,
+                'rust_lines' => $read->facts->rustLines,
             ],
             'commit' => $read->commit,
             'failure' => $read->failure,
@@ -76,6 +77,7 @@ final class DetectionStore
             (bool) $stored['facts']['complete'],
             trim((string) $stored['directory'], '/'),
             (array) ($stored['facts']['go_lines'] ?? []),
+            (array) ($stored['facts']['rust_lines'] ?? []),
         ) : null;
 
         return new RepositoryRead($facts, $stored['commit'] ?? null, $stored['failure'] ?? null, (bool) ($stored['definitive'] ?? false), (array) ($stored['installed'] ?? []), (array) ($stored['extensions'] ?? []), is_string($stored['arch'] ?? null) ? $stored['arch'] : null);
