@@ -365,3 +365,29 @@ test('Go modules in folders are offered by their go.mod, and vendored modules ar
 
     expect(AppFolders::in($output))->toBe(['heroku', 'run/helloworld']);
 });
+
+test('Rust crates in folders are offered by their Cargo.toml', function () {
+    $source = sys_get_temp_dir() . '/coresmith-rust-folders-' . Str::random(8);
+
+    foreach ([
+        'services/api/Cargo.toml' => "[package]\nname = \"api\"\n",
+        'services/api/src/main.rs' => "fn main() {}\n",
+        'tools/seed/Cargo.toml' => "[package]\nname = \"seed\"\n",
+    ] as $path => $content) {
+        File::ensureDirectoryExists(dirname($source . '/' . $path));
+        File::put($source . '/' . $path, $content);
+    }
+
+    $git = fn(string $command) => Process::path($source)->env(['GIT_AUTHOR_NAME' => 'a', 'GIT_AUTHOR_EMAIL' => 'a@example.com', 'GIT_COMMITTER_NAME' => 'a', 'GIT_COMMITTER_EMAIL' => 'a@example.com'])->run($command)->throw();
+    $git('git init --quiet --initial-branch=main');
+    $git('git config uploadpack.allowFilter true');
+    $git('git config uploadpack.allowAnySHA1InWant true');
+    $git('git add -A');
+    $git('git commit --quiet -m start');
+
+    $output = Process::input(app(RepositoryReader::class)->script('file://' . $source, 'main', ''))->run('bash -s')->output();
+
+    File::deleteDirectory($source);
+
+    expect(AppFolders::in($output))->toBe(['services/api', 'tools/seed']);
+});

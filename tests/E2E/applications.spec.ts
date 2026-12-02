@@ -1223,6 +1223,7 @@ test.describe('adding an application', () => {
             'Pavex',
             'tonic',
             'hyper',
+            'Trunk',
             'Other server'
         ])
         await framework.selectOption('axum')
@@ -1233,6 +1234,15 @@ test.describe('adding an application', () => {
         await expect(
             page.getByRole('radiogroup', { name: 'Rust version' }).getByRole('radio', { name: /^1\.100\./ })
         ).toBeVisible()
+    })
+
+    test('a Trunk front end asks for the web root Trunk builds into, and no binary', async ({ page }) => {
+        await openAddApp(page)
+        await page.getByLabel('Language').selectOption('rust')
+        await page.getByLabel('Framework').selectOption('trunk')
+
+        await expect(page.getByLabel('Web root')).toHaveValue('/dist')
+        await expect(page.getByLabel('Binary', { exact: true })).toHaveCount(0)
     })
 
     test('the web root is asked only of PHP apps and static sites, which serve files from it', async ({ page }) => {
