@@ -27,16 +27,26 @@ export type PanelProps = {
 
 export type StatusTone = { key: string; label: string; tone: string }
 
+export type ExplorerAlert = { severity: string; summary: string }
+
 export type ExplorerApp = {
     id: string
     name: string
     tags: string[]
     href: string
     state: StatusTone
+    alert: ExplorerAlert | null
     server: string | null
 }
 
-export type ExplorerDatabase = { id: string; name: string; href: string; engine: string }
+export type ExplorerDatabase = {
+    id: string
+    name: string
+    href: string
+    engine: string
+    state: StatusTone
+    alert: ExplorerAlert | null
+}
 
 export type ExplorerProject = {
     id: string
@@ -47,7 +57,15 @@ export type ExplorerProject = {
     databases: ExplorerDatabase[]
 }
 
-export type ExplorerServer = { id: string; name: string; href: string; state: StatusTone; note: string; tags: string[] }
+export type ExplorerServer = {
+    id: string
+    name: string
+    href: string
+    state: StatusTone
+    note: string
+    alert: ExplorerAlert | null
+    tags: string[]
+}
 
 export type ExplorerRunning = {
     application: string
@@ -85,6 +103,21 @@ export function statusDot(tone: string): string {
             return 'status-dot-working bg-primary'
         case 'warning':
             return 'status-dot-pulse bg-warning'
+        case 'destructive':
+            return 'bg-destructive'
+        default:
+            return 'bg-muted-foreground/60'
+    }
+}
+
+export function stillDot(tone: string): string {
+    switch (tone) {
+        case 'success':
+            return 'bg-success'
+        case 'accent':
+            return 'bg-primary'
+        case 'warning':
+            return 'bg-warning'
         case 'destructive':
             return 'bg-destructive'
         default:

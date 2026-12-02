@@ -14,6 +14,7 @@ use App\Services\Database\DatabaseManager;
 use App\Services\Deployment\ApplicationDetacher;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Moves\Servers\AppMoves;
+use App\Services\Moves\Servers\CaddyCertificates;
 use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -37,7 +38,7 @@ final class ClearMovedApplication implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public function handle(SSHConnectionManager $connections, ApplicationDetacher $detacher, DatabaseManager $databases): void
+    public function handle(SSHConnectionManager $connections, ApplicationDetacher $detacher, DatabaseManager $databases, CaddyCertificates $certificates): void
     {
         $move = $this->move->fresh();
         $copy = $move === null ? null : MoveSnapshot::side($move, $this->side);
@@ -59,6 +60,7 @@ final class ClearMovedApplication implements ShouldQueue
             $connection = $connections->for($server);
             $detacher->detach($connection, $copy, record: false);
             $connection->execute(RemovedApplicationFolders::command($copy), sudo: true)->throw();
+            rescue(fn(): array => $certificates->forget($connection, $copy->allDomains()), [], report: true);
 
             if ($this->side === MoveSnapshot::TO) {
                 $this->dropCopies($databases, $connection, (array) ($notes['created'] ?? []));

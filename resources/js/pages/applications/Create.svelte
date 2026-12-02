@@ -14,13 +14,14 @@
     import TagInput from '@/components/projects/TagInput.svelte'
     import TextLink from '@/components/TextLink.svelte'
     import { Button } from '@/components/ui/button'
+    import { Checkbox } from '@/components/ui/checkbox'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import type { Detection, DetectionRequest } from '@/lib/detection'
     import { detectionId, detectStack } from '@/lib/detection'
     import type { DnsTarget } from '@/lib/dns'
-    import { addressLabel, namedTargets } from '@/lib/dns'
+    import { addressLabel, domainTwin, namedTargets, pairedTwin } from '@/lib/dns'
     import type { GitHubPick, GitHubSource } from '@/lib/github'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { pickerRuntime } from '@/lib/runtimes'
@@ -61,7 +62,7 @@
         projects: { id: string; name: string }[]
         project: string | null
         tag_suggestions: string[]
-        js_frameworks: { value: string; label: string; files: boolean }[]
+        js_frameworks: { value: string; label: string; files: boolean; runtimes: string[] }[]
         python_frameworks: { value: string; label: string }[]
         go_frameworks: { value: string; label: string }[]
         java_frameworks: { value: string; label: string }[]
@@ -122,6 +123,12 @@
 
     const SERVES_FILES = ['php', 'static']
 
+    const JS_RUNTIMES = [
+        { value: 'bun', label: 'Bun' },
+        { value: 'node', label: 'Node' },
+        { value: 'deno', label: 'Deno' }
+    ]
+
     const STEPS = [
         { name: 'Clone release', desc: 'the latest commit on the branch, with its submodules' },
         { name: 'Install dependencies', desc: "with the package manager the app's lockfile names" },
@@ -140,6 +147,12 @@
     let typeSelect = $state<HTMLSelectElement | null>(null)
     let frameworkSelect = $state<HTMLSelectElement | null>(null)
     let jsRuntime = $state('bun')
+    const frameworkChoice = $derived(
+        type === 'js' ? js_frameworks.find((choice) => choice.value === framework) : undefined
+    )
+    const runtimeChoices = $derived(
+        JS_RUNTIMES.filter((runtime) => frameworkChoice?.runtimes.includes(runtime.value) ?? true)
+    )
     let webDirectory = $state<string | null>(untrack(() => setup?.application.web_directory ?? null))
     const filesFramework = $derived(
         type === 'js' && js_frameworks.some((choice) => choice.value === framework && choice.files)
@@ -151,6 +164,14 @@
     const picker = $derived(pickerRuntime(type, jsRuntime))
     let pickedSize = $state<string | null>(untrack(() => setup?.application.app_size ?? null))
     let domainName = $state('')
+    let foundTwin = $state<string | null>(null)
+    let redirectTwin = $state(true)
+    const typedDomain = $derived(domainName.trim().toLowerCase())
+    const twin = $derived(pairedTwin(foundTwin, typedDomain))
+    const domainRecords = $derived([
+        ...namedTargets(server.dns_targets, typedDomain),
+        ...(twin && redirectTwin ? namedTargets(server.dns_targets, twin) : [])
+    ])
     const size = $derived(pickedSize ?? (type === 'ruby' || type === 'java' ? 'medium' : 'small'))
     let chosenSource = $state<string | null>(null)
     const source = $derived(
@@ -313,6 +334,39 @@
 
     $effect(() => {
         frameworkSelect?.setCustomValidity(framework === UNSET ? 'Pick a framework.' : '')
+    })
+
+    $effect(() => {
+        const domain = typedDomain
+
+        if (editing || domain === '') {
+            foundTwin = null
+
+            return
+        }
+
+        const lookup = new AbortController()
+        const wait = setTimeout(async () => {
+            foundTwin = await domainTwin(
+                route(
+                    'servers.domain-twin',
+                    untrack(() => server.id)
+                ),
+                domain,
+                lookup.signal
+            )
+        }, 300)
+
+        return () => {
+            clearTimeout(wait)
+            lookup.abort()
+        }
+    })
+
+    $effect(() => {
+        if (!runtimeChoices.some((choice) => choice.value === jsRuntime)) {
+            jsRuntime = runtimeChoices[0]?.value ?? 'bun'
+        }
     })
 
     function chooseSource(value: string) {
@@ -479,6 +533,12 @@
         if (!touched.main_package) {
             mainPackage = fields.main_package ?? ''
         }
+    }
+
+    function noting(field: string): boolean {
+        return (
+            read !== null && !touched[field] && asRead(field) && Boolean(read.unsettled[field] || read.sources[field])
+        )
     }
 
     function asRead(field: string): boolean {
@@ -716,7 +776,7 @@
                             />
                             {#if type === 'js' && framework === '' && !read?.server}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="server-hint">
-                                    Express, Hono, Elysia or any server its start script runs.
+                                    Fastify, Koa, NestJS or any server its start script runs.
                                 </p>
                             {/if}
                             {@render note('framework')}
@@ -731,13 +791,14 @@
                                 name="js_runtime"
                                 bind:value={jsRuntime}
                                 onchange={() => touch('js_runtime')}
-                                options={[
-                                    { value: 'bun', label: 'Bun' },
-                                    { value: 'node', label: 'Node' },
-                                    { value: 'deno', label: 'Deno' }
-                                ]}
+                                options={runtimeChoices}
                                 aria-invalid={errors.js_runtime ? true : undefined}
                             />
+                            {#if frameworkChoice && runtimeChoices.length === 1 && !noting('js_runtime')}
+                                <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="runtime-only">
+                                    {frameworkChoice.label} runs on {runtimeChoices[0].label}.
+                                </p>
+                            {/if}
                             {@render note('js_runtime')}
                             <FieldError message={errors.js_runtime} />
                         </div>
@@ -825,6 +886,21 @@
                                     aria-invalid={errors.domain ? true : undefined}
                                 />
                                 <FieldError message={errors.domain} />
+                                {#if twin}
+                                    <input type="hidden" name="redirect_twin" value={redirectTwin ? '1' : '0'} />
+                                    <div
+                                        class="mt-2 flex items-center gap-2.5 max-sm:min-h-11"
+                                        data-testid="redirect-twin"
+                                    >
+                                        <Checkbox id="redirect_twin" bind:checked={redirectTwin} />
+                                        <Label for="redirect_twin" class="block min-w-0 font-normal"
+                                            >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span>
+                                            to
+                                            <span class="font-mono text-[12.5px] wrap-anywhere">{typedDomain}</span
+                                            ></Label
+                                        >
+                                    </div>
+                                {/if}
                             </div>
                         {/if}
                         <div class="max-sm:order-2">
@@ -847,11 +923,11 @@
                                     data-testid="add-app-default-domain"
                                 >
                                     {#if defaultDomain && domainName.trim() !== ''}
-                                        The app also answers at {#if defaultAddress}<span
+                                        With your own domain, Coresmith doesn't set up {#if defaultAddress}<span
                                                 class="font-mono text-foreground">{defaultAddress}</span
-                                            >{:else}its name on <span class="font-mono text-foreground"
+                                            >{:else}an address on <span class="font-mono text-foreground"
                                                 >{defaultDomain}</span
-                                            >{/if}.
+                                            >{/if}. You can add it later from the app's Domains card.
                                     {:else if defaultDomain}
                                         Without one, the app answers at {#if defaultAddress}<span
                                                 class="font-mono text-foreground">{defaultAddress}</span
@@ -877,15 +953,12 @@
                                 </p>
                                 {#if server.dns_targets.length > 0}
                                     <p class="m-0 mb-1 text-[12px] text-muted-foreground">
-                                        Point the domain at this server with {server.dns_targets.length === 1
+                                        Point the domain at this server with {domainRecords.length === 1
                                             ? 'this record'
                                             : 'these records'}. Coresmith asks for its certificate when the app first
                                         goes live.
                                     </p>
-                                    <DnsRecords
-                                        records={namedTargets(server.dns_targets, domainName)}
-                                        testid="domain-targets"
-                                    />
+                                    <DnsRecords records={domainRecords} testid="domain-targets" />
                                 {:else}
                                     <p class="m-0 text-[12px] text-muted-foreground">
                                         Point the domain at the server first: an A record for its IPv4 address, or an

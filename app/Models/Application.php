@@ -92,7 +92,7 @@ class Application extends Model
         });
 
         static::updated(function (self $application): void {
-            if ($application->wasChanged(['domain', 'additional_domains', 'default_domain'])) {
+            if ($application->wasChanged(['domain', 'additional_domains', 'default_domain', 'twins_off'])) {
                 RouteTunnelHosts::whenCarrying($application->server);
                 SyncServerFrontDoor::whenOpen($application->server);
             }
@@ -299,6 +299,7 @@ class Application extends Model
             'status' => ApplicationStatus::class,
             'power_state' => PowerState::class,
             'additional_domains' => 'array',
+            'twins_off' => 'array',
             'toggles' => 'array',
             'processes' => 'array',
             'cron_jobs' => 'array',

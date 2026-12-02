@@ -425,7 +425,7 @@ const PAGES: [string, Visit][] = [
             await page.setViewportSize({ width: 1024, height: 768 })
             await page.goto('/dashboard')
             await page.getByRole('button', { name: 'Show the explorer' }).click()
-            await page.getByRole('complementary', { name: 'Explorer' }).waitFor()
+            await page.getByRole('navigation', { name: 'Explorer' }).waitFor()
         }
     ],
     [

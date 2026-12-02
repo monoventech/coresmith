@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
+use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\Deployment;
@@ -120,6 +121,26 @@ test('a project nobody shared with the member is left out, and one shared with e
     expect(collect($explorer['projects'])->pluck('name')->all())->toBe(['Storefront'])
         ->and($explorer['projects'][0]['apps'])->toBe([])
         ->and($explorer['projects'][0]['databases'])->toBe([]);
+});
+
+test('each row carries the first thing that needs attention about it, and a database says whether it was created', function () {
+    $team = Team::factory()->owned()->create();
+    $fleet = explorerFleet($team);
+    $fleet['db']->forceFill(['status' => ServerStatus::Disconnected])->save();
+    $fleet['shopDb']->forceFill(['status' => ManagedDatabase::FAILED])->save();
+    $fleet['stagingDb']->forceFill(['status' => ManagedDatabase::CREATING])->save();
+    Deployment::factory()->for($fleet['blog'])->create(['status' => DeploymentStatus::Failed]);
+
+    $explorer = explorerFor($team->owner, $team);
+    [$shopDb, $stagingDb] = $explorer['projects'][0]['databases'];
+    $servers = collect($explorer['servers'])->keyBy('name');
+
+    expect($shopDb)->toMatchArray(['state' => ['key' => 'failed', 'label' => 'Not created', 'tone' => 'destructive'], 'alert' => ['severity' => 'critical', 'summary' => 'not created']])
+        ->and($stagingDb)->toMatchArray(['state' => ['key' => 'creating', 'label' => 'Creating', 'tone' => 'accent'], 'alert' => null])
+        ->and($explorer['unfiled'][0])->toMatchArray(['name' => 'blog', 'alert' => ['severity' => 'warning', 'summary' => 'last deploy failed']])
+        ->and($explorer['projects'][0]['apps'][0]['alert'])->toBeNull()
+        ->and($servers['db']['alert'])->toBe(['severity' => 'critical', 'summary' => 'unreachable'])
+        ->and($servers['web']['alert'])->toBeNull();
 });
 
 test('a running deploy shows its app, server, phase states and link', function () {

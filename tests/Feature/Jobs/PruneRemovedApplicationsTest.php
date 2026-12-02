@@ -17,9 +17,9 @@ use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
-function removedAppsRun(Server $server, string $job = PruneRemovedApplications::class): FakeSSHTransport
+function removedAppsRun(Server $server, string $job = PruneRemovedApplications::class, ?FakeSSHTransport $transport = null): FakeSSHTransport
 {
-    $transport = new FakeSSHTransport;
+    $transport ??= new FakeSSHTransport;
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 
     try {
@@ -105,6 +105,57 @@ test('apps pruned before environment files were removed are picked again, so the
     (require database_path('migrations/2026_12_01_170000_prune_removed_apps_environment_files.php'))->up();
 
     expect(collect(removedAppsRun($server)->commands())->contains(fn(string $command): bool => str_contains($command, "'/etc/coresmith/env/cleared-app.env'")))->toBeTrue()
+        ->and($live->fresh()->folder_removed_at)->not->toBeNull();
+});
+
+test('an app removed more than 7 days ago also loses its certificates, but one for a name Caddy still serves stays', function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'old-app', 8);
+    $application->forceFill(['domain' => 'old.example.com', 'additional_domains' => ['www.old.example.com', 'kept.example.com']])->saveQuietly();
+    $transport = (new FakeSSHTransport)->respondTo("/config/'", (string) json_encode(['apps' => ['tls' => ['automation' => ['policies' => [['subjects' => ['kept.example.com']]]]]]]));
+
+    $commands = implode("\n", removedAppsRun($server, transport: $transport)->commands());
+
+    expect($commands)->toContain("rm -rf certificates/*/'old.example.com' certificates/*/'www.old.example.com'")
+        ->and($commands)->not->toContain("certificates/*/'kept.example.com'");
+});
+
+test("certificates Coresmith can't remove never undo the rest of the clean-up", function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'old-app', 8);
+    $application->forceFill(['domain' => 'old.example.com'])->saveQuietly();
+    $transport = (new FakeSSHTransport)->respondTo("/config/'", (string) json_encode(['apps' => []]))->respondTo('rm -rf certificates/', 'Permission denied', 1);
+
+    expect(removedAppsRemoves(removedAppsRun($server, transport: $transport), 'old-app'))->toBeTrue()
+        ->and($application->fresh()->folder_removed_at)->not->toBeNull();
+});
+
+test("a removed app's route that Caddy still keeps goes with the clean-up, and so do its certificates, www twin included", function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'old-app', 8);
+    $application->forceFill(['domain' => 'example.net'])->saveQuietly();
+    $stale = (string) json_encode(['apps' => ['http' => ['servers' => ['coresmith' => ['routes' => [['@id' => "app-{$application->id}", 'match' => [['host' => ['example.net', 'www.example.net']]]]]]]]]]);
+    $transport = (new FakeSSHTransport)->respondToSequence("/config/'", [[$stale], [(string) json_encode(['apps' => []])]]);
+
+    $commands = implode("\n", removedAppsRun($server, transport: $transport)->commands());
+
+    expect($commands)->toContain("-X DELETE 'http://localhost:2019/id/app-{$application->id}'")
+        ->and($commands)->toContain("rm -rf certificates/*/'example.net' certificates/*/'www.example.net'")
+        ->and(strpos($commands, "/id/app-{$application->id}'"))->toBeLessThan(strpos($commands, "certificates/*/'example.net'"))
+        ->and(removedAppsRemoves($transport, 'old-app'))->toBeTrue();
+});
+
+test('apps pruned before certificates were removed are picked again, so the next prune takes their certificates too', function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'cleared-app', 30);
+    $application->forceFill(['domain' => 'cleared.example.com', 'folder_removed_at' => now()->subDays(20)])->saveQuietly();
+    $live = removedAppsApp($server, 'live-app', null);
+    $live->forceFill(['folder_removed_at' => now()->subDays(20)])->saveQuietly();
+    $transport = (new FakeSSHTransport)->respondTo("/config/'", (string) json_encode(['apps' => []]));
+
+    (require database_path('migrations/2026_12_02_100000_prune_removed_apps_certificates.php'))->up();
+
+    expect(implode("\n", removedAppsRun($server, transport: $transport)->commands()))->toContain("rm -rf certificates/*/'cleared.example.com'")
         ->and($live->fresh()->folder_removed_at)->not->toBeNull();
 });
 

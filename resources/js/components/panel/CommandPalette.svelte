@@ -7,18 +7,9 @@
 <script lang="ts">
     import type { PanelProps } from '@/lib/panel'
     import type { Destination, PaletteKind } from '@/lib/palette'
-    import {
-        DEFAULT_LIMIT,
-        destinations,
-        HEADINGS,
-        hasDestinations,
-        MACHINE,
-        readRecent,
-        remember,
-        score,
-        search
-    } from '@/lib/palette'
+    import { DEFAULT_LIMIT, destinations, HEADINGS, hasDestinations, MACHINE, score, search } from '@/lib/palette'
     import { trackedPointer } from '@/lib/pointer'
+    import { recentlyOpened, remember } from '@/lib/recent.svelte'
     import { themeState } from '@/lib/theme.svelte'
     import { cn } from '@/lib/utils'
     import { page, router } from '@inertiajs/svelte'
@@ -53,14 +44,14 @@
         User,
         Users
     } from '@lucide/svelte'
-    import { tick } from 'svelte'
+    import { tick, untrack } from 'svelte'
     import { fade } from 'svelte/transition'
 
     type Row =
         { id: string; type: 'item'; item: PaletteItem } | { id: string; type: 'more'; kind: PaletteKind; label: string }
     type Section = { key: string; heading: string; rows: Row[]; note?: string }
 
-    let { open = $bindable(false) }: { open?: boolean } = $props()
+    let { open = $bindable(false), seed = '' }: { open?: boolean; seed?: string } = $props()
 
     const theme = themeState()
 
@@ -183,7 +174,7 @@
 
         const current = subject ? byId.get(subject) : undefined
         const context = current ? destinations(current).filter((destination) => !here(destination.href)) : []
-        const recent = readRecent(team)
+        const recent = recentlyOpened(team)
             .filter((id) => id !== subject)
             .map((id) => byId.get(id))
             .filter((item): item is PaletteItem => item !== undefined)
@@ -213,7 +204,7 @@
         }
 
         returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-        query = ''
+        query = untrack(() => seed)
         highlighted = 0
         expanded = null
         focus = null

@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\Moves\Servers\CaddyCertificates;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Collection;
@@ -19,6 +20,8 @@ use InvalidArgumentException;
 final class RemovedApplicationFolders
 {
     public const KEEP_DAYS = 7;
+
+    public function __construct(private readonly CaddyCertificates $certificates) {}
 
     /**
      * @return Collection<int, Application>
@@ -51,6 +54,7 @@ final class RemovedApplicationFolders
     public function clear(SSHConnection $connection, Server $server): int
     {
         $cleared = 0;
+        $hosts = [];
 
         foreach ($this->due($server) as $application) {
             try {
@@ -62,7 +66,12 @@ final class RemovedApplicationFolders
             }
 
             $application->forceFill(['folder_removed_at' => now()])->saveQuietly();
+            $hosts = [...$hosts, ...$application->allDomains()];
             $cleared++;
+        }
+
+        if ($hosts !== []) {
+            rescue(fn(): array => $this->certificates->forget($connection, $hosts), [], report: true);
         }
 
         if ($cleared > 0) {

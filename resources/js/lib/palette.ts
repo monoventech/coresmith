@@ -28,7 +28,6 @@ export type PaletteGroup = {
 export const GROUP_LIMIT = 5
 export const EXPANDED_LIMIT = 50
 export const DEFAULT_LIMIT = 4
-export const RECENT_KEEP = 10
 
 const ORDER: PaletteKind[] = ['app', 'server', 'project', 'database', 'page', 'action']
 
@@ -227,28 +226,4 @@ export function destinations(item: PaletteItem): Destination[] {
 
 export function hasDestinations(item: PaletteItem): boolean {
     return item.kind === 'app' || item.kind === 'server' || item.kind === 'database'
-}
-
-function recentKey(team: string): string {
-    return `coresmith:recent:${team}`
-}
-
-export function readRecent(team: string): string[] {
-    try {
-        const stored = JSON.parse(window.localStorage.getItem(recentKey(team)) ?? '[]') as unknown
-
-        return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : []
-    } catch {
-        return []
-    }
-}
-
-export function remember(team: string, id: string): void {
-    try {
-        const kept = [id, ...readRecent(team).filter((each) => each !== id)].slice(0, RECENT_KEEP)
-
-        window.localStorage.setItem(recentKey(team), JSON.stringify(kept))
-    } catch {
-        return
-    }
 }

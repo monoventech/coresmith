@@ -1,5 +1,40 @@
 # Changelog
 
+## v0.8.50 (2026-12-02)
+
+### Added
+- feat: the explorer names each problem on its row and stays short with hundreds of apps or dozens of projects, the team name switches teams, and the rail counts running deploys and can pause live updates (#237)
+- feat: Express, Elysia and Hono are frameworks of their own, Express and Hono on Node, Bun or Deno and Elysia on Bun (#236)
+
+### Fixed
+- fix: a removed or moved app's www certificates leave the server with it, and the daily clean-up takes off routes a server still kept for removed apps (#238)
+- fix: an app's certificates leave a server with it, an app added with its own domain gets no default address, and adding a bare domain asks about its www name (#235)
+
+## What's new
+
+- **Express, Elysia and Hono are frameworks of their own.** Add an app picks them from package.json. Express and Hono run on Node, Bun or Deno, and Elysia on Bun, the only runtime the picker offers for it. An app with no start script starts from its entry, such as `src/index.ts`, so Hono's `bun create hono` template deploys as it is. On Node and Bun, if the entry writes a port, such as `.listen(3000)`, Add an app names the file and line to change. On Deno, a written port is fine, and an app that only exports itself, as Hono's templates do, runs as it is.
+- **Adding a bare domain asks about its www name.** In Add an app and Add domain, **Redirect www.example.com to example.com** shows ticked under a domain like `example.com`. Untick it to leave the www name out. On the app's Domains card, a redirect can be removed, and one that's off can be added back with **Add the redirect**.
+- **The explorer names each problem on its row and stays short.** One field, **Find an app, server or project**, narrows the list, and when nothing matches, Enter searches everything. A row says what's wrong or under way at its right edge, such as unreachable or deploying, and each section header counts the rows that need attention. **Apps**, **Servers** and each project show 20 rows plus anything that needs attention, the page you're on and what you opened lately, with **Show 12 more** or however many are left. With many projects, the ones you haven't opened start folded. The rows are one stop for the Tab key, with the arrow keys inside, and every page starts with **Skip to content**.
+- **Switch teams from the team name** at the top of the explorer, or in the header on a phone. **Team settings** is at the end of the list.
+- **Pause live updates** with **Live** at the foot of the rail. It reads **Paused** until you choose it again or reload the page, and either way the page catches up at once. Deploy logs and terminals keep streaming.
+
+## Changed
+
+- While setup is unfinished, **Setup** leads the rail, and phones show it as a chip in the header. **Deploys** on the rail shows how many deploys are running.
+- An app someone stopped on purpose no longer counts as needing attention, and a database Coresmith couldn't create now does. The explorer's own **Needs attention** section is gone: the status in the top bar keeps the list.
+- An app added with its own domain no longer gets a default address, on Coresmith Cloud or under your team's default domain. To add one later, choose **Add the address** on its Domains card. Apps added without a domain get theirs as before, and existing apps keep what they have.
+
+## Fixed
+
+- A removed app's certificates now leave the server with its files, 7 days after the removal, and a moved app's old copy takes its certificates with it, www names included. A certificate stays while the server still answers at its domain, such as for another app. Apps removed before this update lose theirs at a daily clean-up too.
+- If a server kept answering at a removed app's domains, for example because it was offline when the app was removed, the daily clean-up now takes those domains off it, certificates included.
+- Moving an app copies its wildcard and www certificates to the new server along with its other ones.
+- On a server's Runtimes card, the update button reads "Update to 1.4.5, from Bun 1.4.2" to screen readers, without the stray pause before the comma.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.49 (2026-12-02)
 
 ### Added

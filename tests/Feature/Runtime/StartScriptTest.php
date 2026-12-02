@@ -13,7 +13,7 @@ use Tests\Support\RepositoryFixture;
 
 function startScriptFacts(array $scripts): RepositoryFacts
 {
-    return new RepositoryFacts(['package.json' => (string) json_encode(['scripts' => $scripts, 'dependencies' => ['express' => '^5.1.0']])], ['package-lock.json'], complete: true);
+    return new RepositoryFacts(['package.json' => (string) json_encode(['scripts' => $scripts, 'dependencies' => ['fastify' => '^5.2.0']])], ['package-lock.json'], complete: true);
 }
 
 test('a start:prod script is what a JavaScript app runs, ahead of start', function () {
