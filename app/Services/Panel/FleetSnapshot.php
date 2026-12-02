@@ -310,7 +310,7 @@ final class FleetSnapshot
             ->whereIn('application_id', $this->applicationsQuery()->select('id'))
             ->whereIn('status', [DeploymentStatus::Succeeded->value, DeploymentStatus::Failed->value])
             ->with('application.server')
-            ->latest('created_at')
+            ->newestFirst()
             ->get()
             ->unique('application_id')
             ->filter(fn(Deployment $deployment): bool => $deployment->status === DeploymentStatus::Failed && $deployment->application !== null);
