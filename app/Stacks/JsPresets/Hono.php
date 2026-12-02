@@ -24,9 +24,4 @@ final class Hono extends ServerPreset
     {
         return 'hono';
     }
-
-    public function runtimes(): array
-    {
-        return ['bun'];
-    }
 }

@@ -11,6 +11,7 @@ namespace App\Services\Runtime;
 use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Stacks\JsPresets\JsPresets;
+use App\Stacks\JsPresets\ServerPreset;
 
 final readonly class JsTooling
 {
@@ -36,6 +37,7 @@ final readonly class JsTooling
         public bool $ssr = false,
         public ?string $main = null,
         public string $startScript = 'start',
+        public bool $serve = false,
     ) {}
 
     public static function declaredManager(RepositoryFacts $facts): ?string
@@ -82,14 +84,19 @@ final readonly class JsTooling
         $isJs = $application->type === ApplicationType::Js;
 
         if ($isJs && $application->js_runtime === 'deno') {
+            $server = app(JsPresets::class)->find((string) $application->framework) instanceof ServerPreset && !ServerPreset::denoTask($facts, 'start');
+            $main = $server ? self::safeMain(ServerPreset::denoFile($facts)) : null;
+            $build = trim((string) ($facts->json('package.json')['scripts']['build'] ?? ''));
+
             return new self(
                 'deno',
                 in_array('deno.lock', $facts->lockfiles, true),
-                $facts->denoTask('build'),
-                $facts->denoTask('start'),
+                $server ? ServerPreset::denoTask($facts, 'build') || ($build !== '' && !ServerPreset::compilesOnly($build)) : $facts->denoTask('build'),
+                !$server && $facts->denoTask('start'),
                 null,
                 $facts->has('deno.json') || $facts->has('deno.jsonc') || $facts->has('package.json'),
-                main: self::safeMain(app(JsPresets::class)->find((string) $application->framework)?->main($facts)),
+                main: $main,
+                serve: $main !== null && ServerPreset::handlerOnly($facts->file($main)),
             );
         }
 
@@ -165,7 +172,7 @@ final readonly class JsTooling
     }
 
     /**
-     * @return array{manager: string, locked: bool, build: bool, start: bool, manager_version: ?string, manifest: bool, ssr: bool, main: ?string, start_script: string}
+     * @return array{manager: string, locked: bool, build: bool, start: bool, manager_version: ?string, manifest: bool, ssr: bool, main: ?string, start_script: string, serve?: true}
      */
     public function toArray(): array
     {
@@ -179,6 +186,7 @@ final readonly class JsTooling
             'ssr' => $this->ssr,
             'main' => $this->main,
             'start_script' => $this->startScript,
+            ...($this->serve ? ['serve' => true] : []),
         ];
     }
 
@@ -203,6 +211,7 @@ final readonly class JsTooling
             (bool) ($data['ssr'] ?? false),
             self::safeMain($data['main'] ?? null),
             in_array($data['start_script'] ?? null, self::START_SCRIPTS, true) || preg_match(self::SERVER_SCRIPT, (string) ($data['start_script'] ?? '')) === 1 ? (string) $data['start_script'] : 'start',
+            (bool) ($data['serve'] ?? false),
         );
     }
 

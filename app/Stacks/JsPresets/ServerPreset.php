@@ -40,6 +40,9 @@ abstract class ServerPreset extends JsPreset
         if (!in_array($runtime, $runtimes, true)) {
             $runtime = $runtimes[0];
             $sources['js_runtime'] = "{$this->label()} runs on " . self::RUNTIME_LABELS[$runtime];
+        } elseif ($runtime !== 'bun' && $facts->lockfile() === null && !in_array('deno.lock', $facts->lockfiles, true) && self::runsBun($facts)) {
+            $runtime = 'bun';
+            $sources['js_runtime'] = 'No lockfile, and the app uses Bun';
         }
 
         $start = JsTooling::startScriptFor($facts);
@@ -64,8 +67,11 @@ abstract class ServerPreset extends JsPreset
 
         if ($start !== null) {
             $problem = JavaScriptDetection::startProblem($facts, $start);
+            $file = self::scriptFile($facts, $start);
 
-            return $problem === null ? self::listening($facts, self::scriptFile($facts, $start)) : [new Blocker('repository', $problem, 'Change the start script in package.json so it runs the app itself.')];
+            return $problem === null
+                ? self::listening($facts, $file !== null && $facts->file($file) !== null ? $file : self::entryIn($facts))
+                : [new Blocker('repository', $problem, 'Change the start script in package.json so it runs the app itself.')];
         }
 
         $entry = self::entryIn($facts);
@@ -79,9 +85,73 @@ abstract class ServerPreset extends JsPreset
     {
         $entry = $this->main($facts);
 
-        return $runtime === 'node' && $entry !== null && preg_match('/\.[cm]?ts$/', $entry) === 1
-            ? [new Blocker('js_runtime', "{$entry} is TypeScript, and Node doesn't run it without a build.", 'Pick Bun, which runs TypeScript as it is, or add a start script that runs the built JavaScript.')]
-            : [];
+        return match (true) {
+            $runtime !== 'node' || $entry === null => [],
+            preg_match('/\.[cm]?ts$/', $entry) === 1 => [new Blocker('js_runtime', "{$entry} is TypeScript, and Node doesn't run it without a build.", 'Pick Bun, which runs TypeScript as it is, or add a start script that runs the built JavaScript.')],
+            self::handlerOnly($facts->file($entry)) => [new Blocker('js_runtime', "{$entry} exports the app for the runtime to serve, which Node doesn't do.", 'Pick Bun or Deno, or start a server in it, such as serve() from @hono/node-server.')],
+            default => [],
+        };
+    }
+
+    /**
+     * @return list<Blocker>
+     */
+    public function denoBlockers(RepositoryFacts $facts): array
+    {
+        if (self::denoTask($facts, 'start')) {
+            return [];
+        }
+
+        $file = self::denoFile($facts);
+
+        if ($file === null) {
+            return [new Blocker('repository', 'There is no start task in deno.json and no entry file Coresmith knows, such as src/index.ts or main.ts.', 'Add a start task to deno.json, for example "start": "deno run --allow-net main.ts".')];
+        }
+
+        $source = $facts->file($file);
+        $build = trim((string) ($facts->json('package.json')['scripts']['build'] ?? ''));
+        $blockers = [];
+
+        if ($build !== '' && !self::compilesOnly($build)) {
+            $blockers[] = new Blocker('repository', "The build script runs {$build}, which needs Node, and Deno runs TypeScript as it is.", 'Pick Node or Bun, or take the build script out.');
+        }
+
+        if (str_ends_with($file, '.js') && ($facts->json('package.json')['type'] ?? null) !== 'commonjs' && $source !== null && preg_match('/\brequire\s*\(/', $source) === 1 && preg_match('/^\s*(?:import|export)\b/m', $source) !== 1) {
+            $blockers[] = new Blocker('js_runtime', "{$file} uses require, and Deno runs a .js file as an ES module unless package.json says \"type\": \"commonjs\".", 'Add "type": "commonjs" to package.json, or pick Node or Bun.');
+        }
+
+        return $blockers;
+    }
+
+    public static function denoFile(RepositoryFacts $facts): ?string
+    {
+        $start = JsTooling::startScriptFor($facts);
+        $file = $start === null ? null : self::scriptFile($facts, $start);
+
+        return $file !== null && preg_match('~^(?:dist|build|out)/~', $file) !== 1 ? $file : self::entryIn($facts);
+    }
+
+    public static function denoTask(RepositoryFacts $facts, string $name): bool
+    {
+        foreach (['deno.json', 'deno.jsonc'] as $file) {
+            if (isset($facts->json($file)['tasks'][$name])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public static function compilesOnly(string $build): bool
+    {
+        return preg_match('/^\s*tsc(?:\s+[^;&|]*)?$/', $build) === 1;
+    }
+
+    public static function handlerOnly(?string $source): bool
+    {
+        return $source !== null
+            && preg_match('/\bexport\s+default\b/', $source) === 1
+            && preg_match('/\b(?:Bun\.serve|Deno\.serve|serve)\s*\(|\.listen\s*\(/', $source) !== 1;
     }
 
     public static function entryIn(RepositoryFacts $facts): ?string
@@ -147,6 +217,20 @@ abstract class ServerPreset extends JsPreset
             "{$file} listens on port {$fixed['port']} (line {$fixed['line']}), but Coresmith gives each app its own port in PORT, so visitors would get a 502.",
             "Listen on PORT instead, for example .listen(process.env.PORT ?? {$fixed['port']}).",
         )];
+    }
+
+    private static function runsBun(RepositoryFacts $facts): bool
+    {
+        $manifest = $facts->json('package.json');
+        $scripts = array_filter((array) ($manifest['scripts'] ?? []), is_string(...));
+
+        foreach ($scripts as $command) {
+            if (preg_match('/(?:^|[\s;&|(])bunx?\s/', $command) === 1) {
+                return true;
+            }
+        }
+
+        return $facts->has('bunfig.toml') || $facts->dependency('@types/bun') !== null || $facts->dependency('bun-types') !== null;
     }
 
     private static function scriptFile(RepositoryFacts $facts, string $script): ?string

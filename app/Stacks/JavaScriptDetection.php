@@ -133,6 +133,11 @@ final readonly class JavaScriptDetection
     private function deno(RepositoryFacts $facts): array
     {
         $sources = ['type' => 'From deno.json', 'js_runtime' => 'From deno.json'];
+        $framework = self::denoFramework($facts);
+
+        if ($framework !== null) {
+            return Proposal::make('js', $framework, 'deno', null, [...$sources, 'framework' => "{$framework} in deno.json"]);
+        }
 
         if ($facts->denoTask('start') || $facts->exists('main.ts')) {
             return Proposal::make('js', '', 'deno', null, $sources);
@@ -141,6 +146,27 @@ final readonly class JavaScriptDetection
         $library = isset($facts->json('deno.json')['exports']) || isset($facts->json('deno.jsonc')['exports']);
 
         return Proposal::make('js', null, 'deno', null, $sources, ['framework' => $library ? self::DENO_LIBRARY : self::DENO_NO_START]);
+    }
+
+    private static function denoFramework(RepositoryFacts $facts): ?string
+    {
+        foreach (['deno.json', 'deno.jsonc'] as $file) {
+            foreach ((array) ($facts->json($file)['imports'] ?? []) as $specifier) {
+                if (!is_string($specifier)) {
+                    continue;
+                }
+
+                if (preg_match('~^(?:npm:hono|jsr:@hono/hono)(?:@|$)~', $specifier) === 1) {
+                    return 'hono';
+                }
+
+                if (preg_match('~^npm:express(?:@|$)~', $specifier) === 1) {
+                    return 'express';
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -43,12 +43,12 @@ test('the probe reads the files a server framework starts from', function () {
     expect(array_intersect(ServerPreset::ENTRIES, RepositoryProbe::FILES))->toBe(ServerPreset::ENTRIES);
 });
 
-test('Express, Elysia and Hono are framework choices, and Elysia and Hono run on Bun only', function () {
+test('Express, Elysia and Hono are framework choices, and Elysia runs on Bun only', function () {
     $choices = collect(app(JsPresets::class)->choices())->keyBy('value');
 
     expect($choices['express']['runtimes'])->toBe(['bun', 'node', 'deno'])
         ->and($choices['elysia']['runtimes'])->toBe(['bun'])
-        ->and($choices['hono']['runtimes'])->toBe(['bun'])
+        ->and($choices['hono']['runtimes'])->toBe(['bun', 'node', 'deno'])
         ->and($choices['express']['label'])->toBe('Express');
 });
 
@@ -66,15 +66,34 @@ test('express in package.json is an Express app on the runtime its lockfile name
     'no lockfile' => [null, 'node'],
 ]);
 
-test('Elysia and Hono are proposed on Bun whatever the lockfile says, and say why', function (string $package, string $label) {
-    $proposal = ApplicationType::Js->language()->detect(jsServerFacts(['scripts' => ['start' => 'bun src/index.ts'], 'dependencies' => [$package => '^1.0.0']], lockfile: 'package-lock.json'));
+test('Elysia is proposed on Bun whatever the lockfile says, and says why', function () {
+    $proposal = ApplicationType::Js->language()->detect(jsServerFacts(['scripts' => ['start' => 'bun src/index.ts'], 'dependencies' => ['elysia' => '^1.3.0']], lockfile: 'package-lock.json'));
 
-    expect($proposal['framework'])->toBe($package)
+    expect($proposal['framework'])->toBe('elysia')
         ->and($proposal['js_runtime'])->toBe('bun')
-        ->and($proposal['sources']['js_runtime'])->toBe("{$label} runs on Bun");
+        ->and($proposal['sources']['js_runtime'])->toBe('Elysia runs on Bun');
+});
+
+test('Hono runs on the runtime its lockfile names, like Express', function (string $lockfile, string $runtime) {
+    $proposal = ApplicationType::Js->language()->detect(jsServerFacts(['scripts' => ['start' => 'node dist/index.js'], 'dependencies' => ['hono' => '^4.13.16']], lockfile: $lockfile));
+
+    expect($proposal['framework'])->toBe('hono')
+        ->and($proposal['js_runtime'])->toBe($runtime);
 })->with([
-    'Elysia' => ['elysia', 'Elysia'],
-    'Hono' => ['hono', 'Hono'],
+    'package-lock.json' => ['package-lock.json', 'node'],
+    'bun.lock' => ['bun.lock', 'bun'],
+    'deno.lock' => ['deno.lock', 'deno'],
+]);
+
+test('with no lockfile, a server app that uses Bun is proposed on Bun, and one that does not on Node', function (array $package, string $runtime, string $source) {
+    $proposal = ApplicationType::Js->language()->detect(jsServerFacts($package, ['src/index.ts' => jsServerHono()], lockfile: null));
+
+    expect($proposal['js_runtime'])->toBe($runtime)
+        ->and($proposal['sources']['js_runtime'])->toBe($source);
+})->with([
+    "Hono's Bun template" => [['scripts' => ['dev' => 'bun run --hot src/index.ts'], 'dependencies' => ['hono' => '^4.13.16'], 'devDependencies' => ['@types/bun' => 'latest']], 'bun', 'No lockfile, and the app uses Bun'],
+    'Bun types only' => [['dependencies' => ['express' => '^5.1.0'], 'devDependencies' => ['@types/bun' => 'latest']], 'bun', 'No lockfile, and the app uses Bun'],
+    'nothing that names Bun' => [['scripts' => ['dev' => 'tsx watch src/index.ts'], 'dependencies' => ['hono' => '^4.13.16']], 'node', 'No lockfile, so Node, which every npm package supports'],
 ]);
 
 test("Hono's Bun template, with only a dev script, starts from src/index.ts on Bun", function () {
@@ -143,18 +162,26 @@ test('a start script running a development tool stops setup', function () {
         ->toStartWith("The start script runs nodemon, which isn't a production server.");
 });
 
-test('Elysia and Hono on Node or Deno are refused with the runtime to pick', function (string $framework, string $label, string $runtime) {
-    $facts = jsServerFacts(['dependencies' => [$framework => '^1.0.0']], ['src/index.ts' => jsServerHono()]);
-    $blockers = ApplicationType::Js->language()->checks(jsServerApp($framework, $runtime, $facts), $framework, $facts, null);
+test('Elysia on Node or Deno is refused with the runtime to pick', function (string $runtime) {
+    $facts = jsServerFacts(['dependencies' => ['elysia' => '^1.3.0']], ['src/index.ts' => "new Elysia().listen(process.env.PORT ?? 3000)\n"]);
+    $blockers = ApplicationType::Js->language()->checks(jsServerApp('elysia', $runtime, $facts), 'elysia', $facts, null);
 
     expect($blockers)->toHaveCount(1)
         ->and($blockers[0]->field)->toBe('js_runtime')
-        ->and($blockers[0]->reason)->toBe("{$label} runs on Bun.")
+        ->and($blockers[0]->reason)->toBe('Elysia runs on Bun.')
         ->and($blockers[0]->fix)->toBe('Pick Bun.');
-})->with([
-    'Elysia on Node' => ['elysia', 'Elysia', 'node'],
-    'Hono on Deno' => ['hono', 'Hono', 'deno'],
-]);
+})->with(['node', 'deno']);
+
+test("a start script that runs a build Coresmith can't read has its source entry checked for a port, as in Hono's Node template", function () {
+    $facts = jsServerFacts(
+        ['scripts' => ['dev' => 'tsx watch src/index.ts', 'build' => 'tsc', 'start' => 'node dist/index.js'], 'dependencies' => ['hono' => '^4.13.16', '@hono/node-server' => '^1.19.0']],
+        ['src/index.ts' => "import { serve } from '@hono/node-server'\nimport { Hono } from 'hono'\n\nconst app = new Hono()\n\nserve({\n  fetch: app.fetch,\n  port: 3000\n})\n"],
+        'package-lock.json',
+    );
+
+    expect(jsServerReasons(ApplicationType::Js->language()->checks(jsServerApp('hono', 'node', $facts), 'hono', $facts, null)))
+        ->toBe(['src/index.ts listens on port 3000 (line 8), but Coresmith gives each app its own port in PORT, so visitors would get a 502.']);
+});
 
 test('Express started from TypeScript needs a build on Node, and runs as it is on Bun', function () {
     $facts = jsServerFacts(['dependencies' => ['express' => '^5.1.0']], ['src/index.ts' => "app.listen(process.env.PORT)\n"]);
@@ -164,13 +191,78 @@ test('Express started from TypeScript needs a build on Node, and runs as it is o
         ->and(ApplicationType::Js->language()->checks(jsServerApp('express', 'bun', $facts), 'express', $facts, null))->toBe([]);
 });
 
-test('Express on Deno runs its entry with Deno, or its start script as a task', function () {
-    $entry = jsServerFacts(['dependencies' => ['express' => '^5.1.0']], ['index.js' => "app.listen(process.env.PORT)\n"], 'deno.lock');
-    $script = jsServerFacts(['scripts' => ['start' => 'node index.js'], 'dependencies' => ['express' => '^5.1.0']], ['index.js' => "app.listen(process.env.PORT)\n"], 'deno.lock');
+test('Express on Deno runs its entry, or the file its start script names, with Deno itself, since Deno apps have no node', function () {
+    $module = "import express from 'express'\nconst app = express()\napp.listen(process.env.PORT)\n";
+    $entry = jsServerFacts(['type' => 'module', 'dependencies' => ['express' => '^5.1.0']], ['index.js' => $module], 'deno.lock');
+    $script = jsServerFacts(['type' => 'module', 'scripts' => ['start' => 'node index.js'], 'dependencies' => ['express' => '^5.1.0']], ['index.js' => $module], 'deno.lock');
 
     expect(ApplicationType::Js->language()->checks(jsServerApp('express', 'deno', $entry), 'express', $entry, null))->toBe([])
         ->and(ApplicationType::Js->language()->webCommand(jsServerApp('express', 'deno', $entry)))->toEndWith('/bin/deno run --allow-net --allow-read --allow-env index.js')
-        ->and(ApplicationType::Js->language()->webCommand(jsServerApp('express', 'deno', $script)))->toEndWith('/bin/deno task start');
+        ->and(ApplicationType::Js->language()->checks(jsServerApp('express', 'deno', $script), 'express', $script, null))->toBe([])
+        ->and(ApplicationType::Js->language()->webCommand(jsServerApp('express', 'deno', $script)))->toEndWith('/bin/deno run --allow-net --allow-read --allow-env index.js');
+});
+
+test('CommonJS on Deno needs package.json to say so', function () {
+    $source = "const express = require('express')\nconst app = express()\napp.listen(process.env.PORT)\n";
+    $plain = jsServerFacts(['scripts' => ['start' => 'node index.js'], 'dependencies' => ['express' => '^5.1.0']], ['index.js' => $source], 'deno.lock');
+    $commonjs = jsServerFacts(['type' => 'commonjs', 'scripts' => ['start' => 'node index.js'], 'dependencies' => ['express' => '^5.1.0']], ['index.js' => $source], 'deno.lock');
+
+    expect(jsServerReasons(ApplicationType::Js->language()->checks(jsServerApp('express', 'deno', $plain), 'express', $plain, null)))
+        ->toBe(['index.js uses require, and Deno runs a .js file as an ES module unless package.json says "type": "commonjs".'])
+        ->and(ApplicationType::Js->language()->checks(jsServerApp('express', 'deno', $commonjs), 'express', $commonjs, null))->toBe([]);
+});
+
+test('a Hono app that only exports itself runs under deno serve on Deno, and is refused on Node, which would not serve it', function () {
+    $facts = jsServerFacts(['dependencies' => ['hono' => '^4.13.16']], ['src/index.js' => "import { Hono } from 'hono'\nconst app = new Hono()\nexport default app\n"], 'deno.lock');
+
+    expect(ApplicationType::Js->language()->checks(jsServerApp('hono', 'deno', $facts), 'hono', $facts, null))->toBe([])
+        ->and(ApplicationType::Js->language()->webCommand(jsServerApp('hono', 'deno', $facts)))->toEndWith('/bin/deno serve --allow-net --allow-read --allow-env src/index.js')
+        ->and(jsServerReasons(ApplicationType::Js->language()->checks(jsServerApp('hono', 'node', $facts), 'hono', $facts, null)))
+        ->toBe(["src/index.js exports the app for the runtime to serve, which Node doesn't do."]);
+});
+
+test('on Deno, a tsc build is skipped and the source runs, but a build that needs Node is refused', function () {
+    $source = ['src/index.ts' => "Deno.serve(app.fetch)\n"];
+    $tsc = jsServerFacts(['scripts' => ['build' => 'tsc', 'start' => 'node dist/index.js'], 'dependencies' => ['hono' => '^4.13.16']], $source, 'deno.lock');
+    $vite = jsServerFacts(['scripts' => ['build' => 'vite build', 'start' => 'node dist/index.js'], 'dependencies' => ['hono' => '^4.13.16']], $source, 'deno.lock');
+    $application = jsServerApp('hono', 'deno', $tsc);
+
+    expect(ApplicationType::Js->language()->checks($application, 'hono', $tsc, null))->toBe([])
+        ->and($application->stack['tooling']['build'])->toBeFalse()
+        ->and(ApplicationType::Js->language()->webCommand($application))->toEndWith('/bin/deno run --allow-net --allow-read --allow-env src/index.ts')
+        ->and(jsServerReasons(ApplicationType::Js->language()->checks(jsServerApp('hono', 'deno', $vite), 'hono', $vite, null)))
+        ->toBe(['The build script runs vite build, which needs Node, and Deno runs TypeScript as it is.']);
+});
+
+test("Hono's Deno template, with no package.json, is Hono on Deno and starts with its task", function () {
+    $facts = new RepositoryFacts(['deno.json' => (string) json_encode(['imports' => ['hono' => 'jsr:@hono/hono@^4.13.16'], 'tasks' => ['start' => 'deno run --allow-net main.ts']]), 'main.ts' => "Deno.serve(app.fetch)\n"], ['deno.lock'], markers: ['main.ts'], complete: true);
+    $proposal = ApplicationType::Js->language()->detect($facts);
+    $application = jsServerApp('hono', 'deno', $facts);
+
+    expect($proposal['framework'])->toBe('hono')
+        ->and($proposal['js_runtime'])->toBe('deno')
+        ->and($proposal['sources']['framework'])->toBe('hono in deno.json')
+        ->and(ApplicationType::Js->language()->checks($application, 'hono', $facts, null))->toBe([])
+        ->and(ApplicationType::Js->language()->webCommand($application))->toEndWith('/bin/deno task start');
+});
+
+test('on Deno, a port written into the entry passes, since Deno answers on the address Coresmith gives it', function (string $framework, string $source) {
+    $facts = jsServerFacts(['type' => 'module', 'dependencies' => [$framework => '^4.0.0']], ['src/index.ts' => $source], 'deno.lock');
+
+    expect(ApplicationType::Js->language()->checks(jsServerApp($framework, 'deno', $facts), $framework, $facts, null))->toBe([])
+        ->and(jsServerReasons(ApplicationType::Js->language()->checks(jsServerApp($framework, 'bun', $facts), $framework, $facts, null))[0])->toStartWith('src/index.ts listens on port 3000');
+})->with([
+    'Express listen' => ['express', "const app = express()\napp.listen(3000)\n"],
+    'Deno.serve' => ['hono', "Deno.serve({ port: 3000 }, app.fetch)\n"],
+    'a default export' => ['hono', "export default { port: 3000, fetch: app.fetch }\n"],
+    'node-server serve' => ['hono', "serve({ fetch: app.fetch, port: 3000 })\n"],
+]);
+
+test('a Deno app is told its address for Deno.serve as well as its PORT, and other runtimes get PORT alone', function () {
+    $facts = jsServerFacts(['dependencies' => ['hono' => '^4.13.16']]);
+
+    expect(ApplicationType::Js->language()->listenEnvironment(jsServerApp('hono', 'deno', $facts)))->toBe(['PORT' => '4300', 'HOST' => '127.0.0.1', 'HOSTNAME' => '127.0.0.1', 'DENO_SERVE_ADDRESS' => 'tcp:127.0.0.1:4300'])
+        ->and(ApplicationType::Js->language()->listenEnvironment(jsServerApp('hono', 'node', $facts)))->toBe(['PORT' => '4300', 'HOST' => '127.0.0.1', 'HOSTNAME' => '127.0.0.1']);
 });
 
 test('a Deno app with no framework still starts main.ts', function () {

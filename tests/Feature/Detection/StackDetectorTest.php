@@ -61,8 +61,8 @@ test('each repository gets the stack its files settle', function (string $fixtur
     'svelte from the rollup template' => ['svelte-rollup', 'ready', 'js', 'svelte', 'node', '/public'],
     'vite with its own outDir' => ['vite-outdir', 'unsure', 'static', '', null, null],
     'express with a start script' => ['express-api', 'ready', 'js', 'express', 'node', null],
-    'hono with a main file that is not there and no start script' => ['js-main-only', 'blocked', 'js', 'hono', 'bun', null],
-    'hono with neither a start script nor an entry' => ['js-no-start', 'blocked', 'js', 'hono', 'bun', null],
+    'hono with a main file that is not there and no start script' => ['js-main-only', 'blocked', 'js', 'hono', 'node', null],
+    'hono with neither a start script nor an entry' => ['js-no-start', 'blocked', 'js', 'hono', 'node', null],
     'a library with a main file, http-proxy-middleware' => ['js-library-main', 'unsure', 'js', null, 'node', null],
     'a GitHub action, actions-gh-pages' => ['js-github-action', 'unsure', 'js', null, 'node', null],
     'an electron app, Publii' => ['js-electron-start', 'unsure', 'js', null, 'node', null],
@@ -205,7 +205,7 @@ test('a field the files do not settle is left with the reason', function (string
     'an npm workspace' => ['npm-workspace-root', 'type', 'workspace'],
     'a custom outDir' => ['vite-outdir', 'web_directory', 'outDir'],
     'no stack at all' => ['empty-repository', 'type', 'composer.json'],
-    'no start script' => ['js-no-start', 'framework', 'no start script'],
+    'no start script' => ['koa-no-start', 'framework', 'no start script'],
     'only a main file' => ['js-library-main', 'framework', 'looks like a library'],
     'a desktop app' => ['js-electron-start', 'framework', 'electron'],
     'a framework the build does not build' => ['js-nuxt-docs-library', 'framework', 'nuxt build'],
@@ -236,8 +236,8 @@ test('a probe that did not finish settles nothing', function () {
 });
 
 test('a start-script server is named after the server package it uses', function () {
-    $detected = stackDetectorRun('express-api');
+    $detected = stackDetectorRun('koa-api');
 
-    expect($detected->serverPackage)->toBe('express')
-        ->and($detected->label(app(Catalog::class)))->toStartWith('Express');
+    expect($detected->serverPackage)->toBe('koa')
+        ->and($detected->label(app(Catalog::class)))->toStartWith('Koa');
 });

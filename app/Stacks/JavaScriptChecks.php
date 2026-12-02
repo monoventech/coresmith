@@ -44,7 +44,7 @@ final readonly class JavaScriptChecks
             }
 
             if ($preset instanceof ServerPreset) {
-                return $facts->denoTask('start') && JsTooling::startScriptFor($facts) === null ? [] : $preset->blockers($facts);
+                return $preset->denoBlockers($facts);
             }
 
             return $files || $facts->denoTask('start') || $facts->exists('main.ts')

@@ -1026,7 +1026,7 @@ test.describe('adding an application', () => {
         await expect(language.getByRole('option', { name: 'Static', exact: true })).toHaveAttribute('value', 'static')
     })
 
-    test('Express runs on Bun, Node or Deno, and Elysia and Hono only on Bun', async ({ page }) => {
+    test('Express and Hono run on Bun, Node or Deno, and Elysia only on Bun', async ({ page }) => {
         await openAddApp(page)
         await page.getByLabel('Language').selectOption('js')
 
@@ -1045,7 +1045,10 @@ test.describe('adding an application', () => {
         await expect(only).toHaveText('Elysia runs on Bun.')
 
         await framework.selectOption('hono')
-        await expect(only).toHaveText('Hono runs on Bun.')
+        await expect(runtime.getByRole('option')).toHaveText(['Bun', 'Node', 'Deno'])
+        await expect(only).toBeHidden()
+        await runtime.selectOption('deno')
+        await expect(runtime).toHaveValue('deno')
     })
 
     test('React, Vue and Svelte are JavaScript frameworks served from their build, so they ask for a web root', async ({
