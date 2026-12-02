@@ -72,7 +72,7 @@ test.describe('the rail', () => {
     test('it carries the Coresmith mark', async ({ page }) => {
         await page.goto('/dashboard')
 
-        await expect(nav(page).getByRole('link', { name: 'Coresmith', exact: true })).toBeVisible()
+        await expect(nav(page).getByRole('link', { name: 'Coresmith, back to your fleet', exact: true })).toBeVisible()
     })
 
     test('it starts dark, flips the theme and keeps it across a reload', async ({ page }) => {

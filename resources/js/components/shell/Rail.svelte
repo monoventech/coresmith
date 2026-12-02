@@ -96,7 +96,7 @@
                         aria-hidden="true"
                         data-testid="deploys-live">{running}</span
                     >
-                    <span id="rail-deploys-running" class="sr-only">{running} running</span>
+                    <span id="rail-deploys-running" hidden>{running} running</span>
                 {/if}
             </span>
             <span class="text-xs font-medium">{item.label}</span>
