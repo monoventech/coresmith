@@ -102,7 +102,7 @@ test.describe('adding an app from the explorer', () => {
     )
 
     test('the Projects and Apps headings create a project and add an app', async ({ page }) => {
-        const explorer = page.getByRole('complementary', { name: 'Explorer' })
+        const explorer = page.getByRole('navigation', { name: 'Explorer' })
 
         await page.goto('/dashboard')
         await explorer.getByRole('link', { name: 'Create a project' }).click()
@@ -110,7 +110,7 @@ test.describe('adding an app from the explorer', () => {
         await page.keyboard.press('Escape')
         await expect(dialog(page)).toHaveCount(0)
 
-        await explorer.getByRole('link', { name: 'Add an app' }).click()
+        await explorer.getByRole('link', { name: 'Add an app', exact: true }).click()
         await expect(main(page)).toContainText('Pick the server that runs it.')
     })
 })

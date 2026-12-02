@@ -47,7 +47,7 @@
                                 href={crumb.href}
                                 class={cn(
                                     'focus-ring truncate rounded-sm text-muted-foreground no-underline hover:text-foreground',
-                                    crumb.mono && 'font-mono text-[12.5px]'
+                                    crumb.mono && 'font-mono text-[13px]'
                                 )}>{crumb.label}</Link
                             >
                         {:else}
@@ -56,7 +56,7 @@
                                 class={cn(
                                     'truncate',
                                     last ? 'font-medium text-foreground' : 'text-muted-foreground',
-                                    crumb.mono && 'font-mono text-[12.5px]'
+                                    crumb.mono && 'font-mono text-[13px]'
                                 )}>{crumb.label}</span
                             >
                         {/if}

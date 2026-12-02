@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
-use App\Enums\PowerState;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Models\Application;
@@ -112,13 +111,13 @@ test('an app shared on its own is listed on the fleet and names its server witho
         ->assertInertia(fn(AssertableInertia $page) => $page->where('server.name', 'db')->where('server.href', null));
 });
 
-test('a stopped app shared on its own still needs their attention', function () {
+test('an app shared on its own whose last deploy failed still needs their attention', function () {
     ['team' => $team, 'db' => $db, 'api' => $api, 'member' => $member] = narrowedListsSetup();
-    $api->forceFill(['power_state' => PowerState::Stopped])->save();
+    $deployment = $api->deployments()->sole();
     app(TeamAccess::class)->grant($team, $member, $api);
 
-    expect(collect((new FleetSnapshot($team, $member))->attention())->where('summary', 'stopped')->values()->all())
-        ->toBe([['severity' => 'warning', 'subject' => 'api', 'summary' => 'stopped', 'href' => route('servers.applications.show', [$db, $api])]]);
+    expect(collect((new FleetSnapshot($team, $member))->attention())->where('subject', 'api')->values()->all())
+        ->toBe([['severity' => 'warning', 'subject' => 'api', 'summary' => 'last deploy failed', 'href' => route('servers.applications.deployments.show', [$db, $api, $deployment])]]);
 });
 
 test('a narrowed member with nothing shared gets the empty fleet that says so', function () {
