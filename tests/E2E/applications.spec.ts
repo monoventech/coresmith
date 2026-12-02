@@ -1031,7 +1031,7 @@ test.describe('adding an application', () => {
         await page.getByLabel('Language').selectOption('js')
 
         const framework = page.getByLabel('Framework')
-        const runtime = page.getByLabel('Runtime')
+        const runtime = page.getByLabel('Runtime', { exact: true })
         const only = page.getByTestId('runtime-only')
 
         await framework.selectOption('express')
