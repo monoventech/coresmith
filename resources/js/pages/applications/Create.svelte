@@ -21,7 +21,7 @@
     import type { Detection, DetectionRequest } from '@/lib/detection'
     import { detectionId, detectStack } from '@/lib/detection'
     import type { DnsTarget } from '@/lib/dns'
-    import { addressLabel, domainTwin, namedTargets } from '@/lib/dns'
+    import { addressLabel, domainTwin, namedTargets, pairedTwin } from '@/lib/dns'
     import type { GitHubPick, GitHubSource } from '@/lib/github'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { pickerRuntime } from '@/lib/runtimes'
@@ -152,9 +152,10 @@
     const picker = $derived(pickerRuntime(type, jsRuntime))
     let pickedSize = $state<string | null>(untrack(() => setup?.application.app_size ?? null))
     let domainName = $state('')
-    let twin = $state<string | null>(null)
+    let foundTwin = $state<string | null>(null)
     let redirectTwin = $state(true)
     const typedDomain = $derived(domainName.trim().toLowerCase())
+    const twin = $derived(pairedTwin(foundTwin, typedDomain))
     const domainRecords = $derived([
         ...namedTargets(server.dns_targets, typedDomain),
         ...(twin && redirectTwin ? namedTargets(server.dns_targets, twin) : [])
@@ -327,14 +328,14 @@
         const domain = typedDomain
 
         if (editing || domain === '') {
-            twin = null
+            foundTwin = null
 
             return
         }
 
         const lookup = new AbortController()
         const wait = setTimeout(async () => {
-            twin = await domainTwin(
+            foundTwin = await domainTwin(
                 route(
                     'servers.domain-twin',
                     untrack(() => server.id)

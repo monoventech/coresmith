@@ -43,7 +43,7 @@
     import type { CronCard, CronSend } from '@/lib/cron'
     import type { ExpectedDatabase } from '@/lib/databases'
     import type { DnsRecord, DnsTarget } from '@/lib/dns'
-    import { addressLabel, domainTwin, namedTargets } from '@/lib/dns'
+    import { addressLabel, domainTwin, namedTargets, pairedTwin } from '@/lib/dns'
     import type { EntityState } from '@/lib/fleet'
     import type { RuntimeChoices } from '@/lib/runtimes'
     import { explorerState, togglePin } from '@/lib/explorer.svelte'
@@ -262,8 +262,9 @@
     let domainInput = $state('')
     let domainError = $state<string | null>(null)
     let domainMode = $state<'address' | 'own'>('own')
-    let twin = $state<string | null>(null)
+    let foundTwin = $state<string | null>(null)
     let redirectTwin = $state(true)
+    const twin = $derived(pairedTwin(foundTwin, domainInput.trim().toLowerCase()))
     const addRecords = $derived([
         ...namedTargets(application.dns_targets, domainInput),
         ...(twin && redirectTwin ? namedTargets(application.dns_targets, twin) : [])
@@ -414,7 +415,7 @@
         const domain = domainInput.trim().toLowerCase()
 
         if (dialog !== 'domain' || domainMode !== 'own' || !DOMAIN.test(domain)) {
-            twin = null
+            foundTwin = null
 
             return
         }
@@ -431,7 +432,7 @@
             )
             const own = untrack(() => [application.domain, ...application.additional_domains])
 
-            twin = found !== null && !own.includes(found) ? found : null
+            foundTwin = found !== null && !own.includes(found) ? found : null
         }, 300)
 
         return () => {
@@ -562,7 +563,7 @@
     function openDomain() {
         domainInput = ''
         domainError = null
-        twin = null
+        foundTwin = null
         redirectTwin = true
         labelInput = ''
         labelError = null
