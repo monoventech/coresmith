@@ -231,7 +231,13 @@ final readonly class Go implements Language
 
     public function deployNotes(Application $application, RepositoryFacts $facts): array
     {
-        return [];
+        $bootstrap = $facts->file('bootstrap/app.go');
+
+        if ($application->framework !== GoFrameworks::LARAVEL || $bootstrap === null || str_contains($bootstrap, 'Proxies')) {
+            return [];
+        }
+
+        return ['laravel go: bootstrap/app.go trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add m.Proxies = []string{"127.0.0.1"} to its Middleware option, then deploy.'];
     }
 
     private function go(Stack $stack): ?string
