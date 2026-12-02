@@ -511,3 +511,12 @@ test('other Rust apps get neither, and PHP Laravel keeps artisan', function () {
         ->and(togglesService()->scheduleCommand($laravel))->toBe(SmartToggles::SCHEDULE_COMMAND)
         ->and(togglesService()->queueCommand($laravel))->toBe(SmartToggles::QUEUE_COMMAND);
 });
+
+test('Laravel and Laravel Rust stop a running schedule:run with their own interrupt command, and other apps have none', function () {
+    $toggles = togglesService();
+
+    expect($toggles->interruptCommand(togglesApp(['slug' => 'blog'])))->toBe('php artisan schedule:interrupt')
+        ->and($toggles->interruptCommand(togglesApp(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'php_version' => null, 'main_package' => 'shop-web'])))->toBe('shop-web schedule:interrupt')
+        ->and($toggles->interruptCommand(togglesApp(['type' => ApplicationType::Rust, 'framework' => 'axum', 'php_version' => null, 'main_package' => 'shop'])))->toBeNull()
+        ->and($toggles->interruptCommand(togglesApp(['framework' => 'symfony'])))->toBeNull();
+});

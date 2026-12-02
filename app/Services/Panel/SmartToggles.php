@@ -288,6 +288,15 @@ final class SmartToggles
         };
     }
 
+    public function interruptCommand(Application $application): ?string
+    {
+        return match (true) {
+            $this->laravelRust($application) => $application->main_package . ' schedule:interrupt',
+            $application->type === ApplicationType::Php && strtolower((string) $application->framework) === 'laravel' => 'php artisan schedule:interrupt',
+            default => null,
+        };
+    }
+
     public function scheduleCommand(Application $application): string
     {
         return match (true) {
