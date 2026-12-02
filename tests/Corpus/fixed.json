@@ -816,6 +816,18 @@
         "why": "A Dioxus 0.7 fullstack starter pinned to nightly Rust, which Coresmith refuses since it builds with stable Rust."
     },
     {
+        "name": "rust-laravel-skeleton",
+        "url": "https://github.com/laravel/rust.git",
+        "branch": "0.x",
+        "environment": "DB_CONNECTION=postgres\nDATABASE_URL=postgres://laravelrust:${CORPUS_LARAVEL_RUST_DB_PASSWORD}@127.0.0.1:5432/laravelrust",
+        "expect": {
+            "verdict": "ready",
+            "type": "rust",
+            "framework": "laravel-rust"
+        },
+        "why": "The Laravel Rust skeleton: a Vite front end built first, rust-version 1.99 and the 2024 edition, migrations run with the app's own binary against PostgreSQL, and a Cargo config that moves Cargo's build folder out of the target folder."
+    },
+    {
         "name": "spring-petclinic",
         "url": "https://github.com/spring-projects/spring-petclinic.git",
         "branch": "main",
