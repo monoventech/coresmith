@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.49 (2026-12-02)
+
+### Added
+- feat: a server's runtime list updates a version for every app on it, a Bun version pinned by packageManager says where to change it, and Bun's newest is 1.4.5 (#233)
+
+### Fixed
+- fix: a moved app's old copy loses every process it ran, and removing an app or an old copy takes its environment variables off the server (#232)
+- fix: a deploy script stopped by a private package host that refused its credentials says which host and what to change (#231)
+
 ## v0.8.48 (2026-12-01)
 
 ### Fixed
