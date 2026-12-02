@@ -9,6 +9,8 @@ use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Process\SystemdUnitBuilder;
 use App\Services\Runtime\NativeGoTools;
+use App\Services\Runtime\RepositoryFacts;
+use App\Services\Runtime\RepositoryProbe;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
 use App\Stacks\GoTooling;
@@ -123,3 +125,16 @@ test('cgo and the C libraries Go packages build against get their system package
         ])
         ->and($tools->find('/var/coresmith/apps/shop/releases/1'))->toContain("'/var/coresmith/apps/shop/releases/1/go.mod'");
 });
+
+test('a Laravel Go deploy notes that bootstrap/app.go should trust Coresmith as its proxy, and says nothing once it does or for other apps', function (string $framework, ?string $bootstrap, bool $noted) {
+    $facts = new RepositoryFacts($bootstrap === null ? [] : ['bootstrap/app.go' => $bootstrap], complete: true);
+    $notes = ApplicationType::Go->language()->deployNotes(goDeployApp(['framework' => $framework]), $facts);
+
+    expect($notes)->toBe($noted ? ['laravel go: bootstrap/app.go trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add m.Proxies = []string{"127.0.0.1"} to its Middleware option, then deploy.'] : [])
+        ->and(RepositoryProbe::FILES)->toContain('bootstrap/app.go');
+})->with([
+    'no proxy trusted' => ['laravel-go', "\t\tMiddleware: func(m *laravel.Middleware, cfg *config.Config) {\n\t\t\tm.Web.Append(auth.Session[models.User]{})\n\t\t},\n", true],
+    'proxy trusted' => ['laravel-go', "\t\tMiddleware: func(m *laravel.Middleware, cfg *config.Config) {\n\t\t\tm.Proxies = []string{\"127.0.0.1\"}\n\t\t},\n", false],
+    'no bootstrap/app.go to read' => ['laravel-go', null, false],
+    'another framework' => ['chi', "package bootstrap\n", false],
+]);
