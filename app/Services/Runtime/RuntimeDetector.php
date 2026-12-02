@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Runtime;
 
 use App\Models\Application;
+use App\Stacks\RustManifest;
 
 final class RuntimeDetector
 {
@@ -29,9 +30,10 @@ final class RuntimeDetector
         'python' => '.tool-versions, .python-version, pyproject.toml or runtime.txt',
         'go' => '.tool-versions or go.mod',
         'java' => '.tool-versions, .java-version, .sdkmanrc, system.properties, pom.xml or build.gradle',
+        'rust' => '.tool-versions, rust-toolchain.toml, rust-toolchain or rust-version in Cargo.toml',
     ];
 
-    private const TOOL_NAMES = ['php' => 'php', 'node' => 'nodejs', 'nodejs' => 'nodejs', 'bun' => 'bun', 'deno' => 'deno', 'ruby' => 'ruby', 'python' => 'python', 'golang' => 'go', 'go' => 'go', 'java' => 'java'];
+    private const TOOL_NAMES = ['php' => 'php', 'node' => 'nodejs', 'nodejs' => 'nodejs', 'bun' => 'bun', 'deno' => 'deno', 'ruby' => 'ruby', 'python' => 'python', 'golang' => 'go', 'go' => 'go', 'java' => 'java', 'rust' => 'rust'];
 
     private const NODE_CODENAMES = ['argon' => '4', 'boron' => '6', 'carbon' => '8', 'dubnium' => '10', 'erbium' => '12', 'fermium' => '14', 'gallium' => '16', 'hydrogen' => '18', 'iron' => '20', 'jod' => '22', 'krypton' => '24'];
 
@@ -148,8 +150,34 @@ final class RuntimeDetector
             'python' => $this->pythonVersion($facts, $notes) ?? $this->requiresPython($facts) ?? $this->poetryPython($facts) ?? $this->runtimeTxt($facts),
             'go' => $this->goMod($facts),
             'java' => $this->javaVersion($facts),
+            'rust' => $this->rustToolchain($facts) ?? $this->cargoRust($facts),
             default => null,
         };
+    }
+
+    private function rustToolchain(RepositoryFacts $facts): ?Requirement
+    {
+        [$file, $field] = $facts->has('rust-toolchain.toml') ? ['rust-toolchain.toml', 'the channel in rust-toolchain.toml'] : ['rust-toolchain', 'rust-toolchain'];
+        $raw = (string) $facts->file($file);
+        $channel = str_contains($raw, '[toolchain]') ? ($facts->toml($file, 'toolchain')['channel'] ?? '') : (preg_split('/\R/', trim($raw))[0] ?? '');
+        $channel = is_string($channel) ? trim($channel) : '';
+
+        return preg_match('/^\d+\.\d+(?:\.\d+)?$/', $channel) === 1 ? new Requirement('rust', $channel, $channel, $file, $field, 'npm') : null;
+    }
+
+    private function cargoRust(RepositoryFacts $facts): ?Requirement
+    {
+        $manifest = RustManifest::from($facts);
+
+        if ($manifest === null) {
+            return null;
+        }
+
+        if (preg_match('/^\d+\.\d+(?:\.\d+)?$/', (string) $manifest->rustVersion) === 1) {
+            return new Requirement('rust', '>=' . $manifest->rustVersion, 'rust-version = "' . $manifest->rustVersion . '"', 'Cargo.toml', 'rust-version in Cargo.toml', 'npm');
+        }
+
+        return $manifest->edition === '2024' ? new Requirement('rust', '>=1.85', 'edition = "2024"', 'Cargo.toml', 'the 2024 edition in Cargo.toml', 'npm') : null;
     }
 
     private function composerPhp(RepositoryFacts $facts): ?Requirement
