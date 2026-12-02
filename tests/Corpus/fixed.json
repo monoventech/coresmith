@@ -738,6 +738,18 @@
         "why": "A gRPC server with no HTTP server, proxied over HTTP/2 cleartext, beside a client package in the same module."
     },
     {
+        "name": "go-laravel-skeleton",
+        "url": "https://github.com/laravel/go.git",
+        "branch": "0.x",
+        "environment": "DATABASE_URL=postgres://laravelgo:${CORPUS_LARAVEL_GO_DB_PASSWORD}@127.0.0.1:5432/laravelgo",
+        "expect": {
+            "verdict": "ready",
+            "type": "go",
+            "framework": "laravel-go"
+        },
+        "why": "The Laravel Go skeleton: a Vite+ front end built first, go 1.27 with an ignore directive in go.mod, and migrations run with the app's own binary against PostgreSQL."
+    },
+    {
         "name": "rust-blessed",
         "url": "https://github.com/nicoburns/blessed-rs.git",
         "branch": "main",

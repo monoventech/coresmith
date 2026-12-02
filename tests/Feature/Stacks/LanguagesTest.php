@@ -56,7 +56,7 @@ test('Ruby, Python, Go and Rust name the system packages their dependencies buil
 });
 
 test('PHP and Rust seed shared storage from the release, Ruby from the live release, and the others share none', function () {
-    expect(array_map(fn(ApplicationType $type): StorageSeed => $type->language()->storageSeed(), ApplicationType::cases()))
+    expect(array_map(fn(ApplicationType $type): StorageSeed => $type->language()->storageSeed(new Application(['type' => $type])), ApplicationType::cases()))
         ->toBe([StorageSeed::FromRelease, StorageSeed::None, StorageSeed::FromLiveRelease, StorageSeed::None, StorageSeed::None, StorageSeed::None, StorageSeed::None, StorageSeed::FromRelease]);
 });
 

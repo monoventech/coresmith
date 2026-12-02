@@ -82,8 +82,25 @@ test('the framework comes from go.mod, whatever major version it is on', functio
     'Fiber v2' => [['github.com/gofiber/fiber/v2' => 'v2.52.6'], 'fiber', 'github.com/gofiber/fiber in go.mod'],
     'Chi v5' => [['github.com/go-chi/chi/v5' => 'v5.2.1'], 'chi', 'github.com/go-chi/chi in go.mod'],
     'Beego v2' => [['github.com/beego/beego/v2' => 'v2.3.4'], 'beego', 'github.com/beego/beego in go.mod'],
+    'Laravel Go' => [['go.laravel.com' => 'v0.1.0'], 'laravel-go', 'go.laravel.com in go.mod'],
+    'Laravel Go beside Gin' => [['github.com/gin-gonic/gin' => 'v1.10.0', 'go.laravel.com' => 'v0.1.0'], 'laravel-go', 'go.laravel.com in go.mod'],
     'a gRPC client only' => [['google.golang.org/grpc' => 'v1.70.0'], 'net-http', 'no web framework in go.mod'],
 ]);
+
+test("Laravel Go's skeleton is read past its one-line require and ignore directive, and runs the module root as app", function () {
+    $facts = goFacts([
+        'go.mod' => "module app\n\ngo 1.27\n\nignore ./node_modules\n\nrequire go.laravel.com v0.1.0\n\nrequire (\n\tgithub.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect\n\tgithub.com/jackc/pgx/v5 v5.12.0 // indirect\n)\n",
+        'main.go' => "package main\n\nimport (\n\tlaravel \"go.laravel.com\"\n\n\t\"app/bootstrap\"\n)\n\nfunc main() {\n\tlaravel.Run(bootstrap.Options())\n}\n",
+        'bootstrap/app.go' => "package bootstrap\n",
+    ]);
+    $detected = goDetect($facts);
+
+    expect($detected['framework'])->toBe('laravel-go')
+        ->and($detected['sources']['framework'])->toBe('go.laravel.com in go.mod')
+        ->and($detected['fields'])->toBe(['main_package' => '.'])
+        ->and(goToolingFor($facts, framework: 'laravel-go'))->toMatchArray(['mains' => ['.' => 'app'], 'web' => '.'])
+        ->and(goBlockers($facts, framework: 'laravel-go'))->toBe([]);
+});
 
 test('a cmd layout runs the package that starts a server, and every package main is built', function () {
     $facts = goFacts([

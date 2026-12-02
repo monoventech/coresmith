@@ -98,7 +98,7 @@ final class ManagedEnvironment
     {
         $domain = $application->openableDomain();
 
-        return in_array($application->framework, ['laravel', 'laravel-rust'], true) && $domain !== null ? ['APP_URL' => 'https://' . $domain] : [];
+        return in_array($application->framework, ['laravel', 'laravel-rust', 'laravel-go'], true) && $domain !== null ? ['APP_URL' => 'https://' . $domain] : [];
     }
 
     /**

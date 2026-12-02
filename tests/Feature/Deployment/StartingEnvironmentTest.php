@@ -109,8 +109,24 @@ test('the example says which database and whether Redis the app expects', functi
     'MySQL with a Redis queue' => ["DB_CONNECTION=mysql\nQUEUE_CONNECTION=redis\n", DatabaseType::Mysql, true],
     'MariaDB with a Redis cache' => ["DB_CONNECTION=mariadb\nCACHE_STORE=redis\n", DatabaseType::Mysql, true],
     'SQLite with Redis settings it does not use' => ["DB_CONNECTION=sqlite\nREDIS_HOST=127.0.0.1\n", null, false],
+    'PostgreSQL named only by DATABASE_URL' => ["DATABASE_URL=postgres://postgres@127.0.0.1/laravel\n", DatabaseType::Postgresql, false],
+    'MySQL named only by DATABASE_URL' => ["DATABASE_URL=mysql://root@127.0.0.1/shop\n", DatabaseType::Mysql, false],
+    'DB_CONNECTION over DATABASE_URL' => ["DB_CONNECTION=sqlite\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\n", null, false],
+    'a SQLite DATABASE_URL' => ["DATABASE_URL=sqlite:///var/data/shop.sqlite\n", null, false],
     'nothing' => ["APP_NAME=Shop\n", null, false],
 ]);
+
+test('a Laravel Go app starts from its .env.example with an APP_KEY of its own, and never its local run mode, listen port or connection', function () {
+    $example = "APP_NAME=Laravel\nAPP_ENV=local\nAPP_KEY=\nAPP_DEBUG=true\nLOG_CHANNEL=stderr\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\nSESSION_DRIVER=database\nQUEUE_CONNECTION=database\nSERVER_PORT=8000\n";
+    $variables = app(StartingEnvironment::class)->variables(startingFacts(['.env.example' => $example]), ApplicationType::Go, 'laravel-go', 'shop.example.com');
+
+    expect($variables)->toMatchArray(['APP_NAME' => 'Laravel', 'LOG_CHANNEL' => 'stderr', 'SESSION_DRIVER' => 'database', 'QUEUE_CONNECTION' => 'database'])
+        ->and($variables['APP_KEY'])->toStartWith('base64:')
+        ->and($variables)->not->toHaveKey('APP_ENV')
+        ->and($variables)->not->toHaveKey('APP_DEBUG')
+        ->and($variables)->not->toHaveKey('DATABASE_URL')
+        ->and($variables)->not->toHaveKey('SERVER_PORT');
+});
 
 test('the repository read collects the example files', function () {
     $output = '@@file .env.example ' . base64_encode("APP_NAME=Shop\n") . "\n@@done\n";

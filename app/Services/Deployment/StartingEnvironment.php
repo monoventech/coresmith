@@ -52,7 +52,8 @@ final readonly class StartingEnvironment
 
     public function database(?RepositoryFacts $facts): ?DatabaseType
     {
-        $connection = strtolower(trim($this->exampleVariables($facts)['DB_CONNECTION'] ?? ''));
+        $variables = $this->exampleVariables($facts);
+        $connection = strtolower(trim($variables['DB_CONNECTION'] ?? '')) ?: strtolower((string) parse_url(trim($variables['DATABASE_URL'] ?? ''), PHP_URL_SCHEME));
 
         return match ($connection) {
             'pgsql', 'postgres', 'postgresql' => DatabaseType::Postgresql,

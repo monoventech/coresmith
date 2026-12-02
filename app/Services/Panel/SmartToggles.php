@@ -22,6 +22,8 @@ use App\Services\Deployment\EnvironmentFile;
 use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Stack;
 use App\Services\Server\PortAllocator;
+use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
 use App\Stacks\Python;
 use App\Stacks\PythonTooling;
 use App\Stacks\RustTooling;
@@ -96,7 +98,7 @@ final class SmartToggles
     {
         $framework = strtolower((string) $application->framework);
         $rails = $application->type === ApplicationType::Ruby && $framework === 'rails';
-        $laravel = $framework === 'laravel' || $this->laravelRust($application);
+        $laravel = $framework === 'laravel' || $this->laravelRust($application) || $this->laravelGo($application);
 
         return array_values(array_filter([
             $framework === 'laravel' && ($this->ssrDetected($application) || ($this->ssrOn($application) && !$this->dropped($application, 'inertia'))) ? self::INERTIA_SSR : null,
@@ -153,7 +155,7 @@ final class SmartToggles
                 'key' => $key,
                 'label' => 'Queue worker',
                 'description' => match (true) {
-                    $this->laravelRust($application), $this->loco($application) => $this->queueCommand($application),
+                    $this->laravelRust($application), $this->laravelGo($application), $this->loco($application) => $this->queueCommand($application),
                     $this->horizon($application) => 'Detected: laravel/horizon',
                     $this->horizonInstalled($application) => 'php artisan queue:work · Horizon runs once QUEUE_CONNECTION is redis',
                     default => 'php artisan queue:work',
@@ -166,7 +168,7 @@ final class SmartToggles
             self::SCHEDULER => [
                 'key' => $key,
                 'label' => 'Scheduler',
-                'description' => ($this->laravelRust($application) ? $this->scheduleCommand($application) : 'artisan schedule:run') . ' ' . $this->schedulerPhrase($application) . ' · cron',
+                'description' => ($this->laravelRust($application) || $this->laravelGo($application) ? $this->scheduleCommand($application) : 'artisan schedule:run') . ' ' . $this->schedulerPhrase($application) . ' · cron',
                 'busy_on' => 'Adding the scheduler to the cron file…',
                 'busy_off' => 'Taking the scheduler out of the cron file…',
                 'on' => $this->isOn($application, $key),
@@ -279,6 +281,7 @@ final class SmartToggles
     {
         return match (true) {
             $this->laravelRust($application) => $application->main_package . ' queue:work',
+            $this->laravelGo($application) => $this->goBinary($application) . ' queue:work',
             $this->loco($application) => $application->main_package . ' start --worker --environment production',
             $this->horizon($application) => self::HORIZON_COMMAND,
             default => self::QUEUE_COMMAND,
@@ -287,12 +290,28 @@ final class SmartToggles
 
     public function scheduleCommand(Application $application): string
     {
-        return $this->laravelRust($application) ? $application->main_package . ' schedule:run' : self::SCHEDULE_COMMAND;
+        return match (true) {
+            $this->laravelRust($application) => $application->main_package . ' schedule:run',
+            $this->laravelGo($application) => $this->goBinary($application) . ' schedule:run',
+            default => self::SCHEDULE_COMMAND,
+        };
     }
 
     private function laravelRust(Application $application): bool
     {
         return $this->rustBinary($application, 'laravel-rust');
+    }
+
+    private function laravelGo(Application $application): bool
+    {
+        return $application->type === ApplicationType::Go && $application->framework === GoFrameworks::LARAVEL && $this->goBinary($application) !== null;
+    }
+
+    private function goBinary(Application $application): ?string
+    {
+        $tooling = ((array) $application->stack)['language_tooling'] ?? null;
+
+        return GoTooling::fromArray(is_array($tooling) ? $tooling : null)?->webBinary();
     }
 
     private function loco(Application $application): bool

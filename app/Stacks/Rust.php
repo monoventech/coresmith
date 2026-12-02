@@ -165,7 +165,7 @@ final readonly class Rust implements Language
         };
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::FromRelease;
     }

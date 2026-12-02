@@ -1132,7 +1132,7 @@ test.describe('adding an application', () => {
         ).toBeVisible()
     })
 
-    test('Go offers every framework it knows with plain net/http, asks for the main package, and has no web root', async ({
+    test('Go offers its frameworks with Laravel Go first and plain net/http last, asks for the main package, and has no web root', async ({
         page
     }) => {
         await openAddApp(page)
@@ -1140,8 +1140,9 @@ test.describe('adding an application', () => {
 
         const framework = page.getByLabel('Framework')
 
-        await expect(framework).toHaveValue('gin')
+        await expect(framework).toHaveValue('laravel-go')
         await expect(framework.locator('option')).toHaveText([
+            'Laravel Go',
             'Gin',
             'Echo',
             'Fiber',
