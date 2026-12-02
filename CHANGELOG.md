@@ -10,6 +10,20 @@
 ### Changed
 - test: the Rust, Trunk and Dioxus picker tests and the GitHub create test serve the repository list themselves, so the list's 30-a-minute limit can't fail the create test on fast browsers (#244)
 
+## What's new
+
+- **Laravel Go apps.** An app whose `go.mod` requires `go.laravel.com` is Laravel Go, and Coresmith deploys it the way it deploys Laravel Rust. It makes an `APP_KEY` when you add the app, runs `migrate --force` with the app's own binary before a release goes live, keeps `storage` between releases, and sets `APP_URL` to the app's primary domain. A database arrives as `DATABASE_URL` and Redis as `REDIS_URL`. Once the first deploy has named the app's binary, its page offers a **Queue worker** and a **Scheduler** that run it.
+- **Add an app reads `DATABASE_URL`.** When `.env.example` has no `DB_CONNECTION`, the database suggestion follows the scheme of `DATABASE_URL`, so the Laravel Go skeleton gets PostgreSQL. `DB_CONNECTION` still wins when both are set, and the note under **Database** says which one decided.
+
+## Changed
+
+- When the scheduler is on, a Laravel, Laravel Rust or Laravel Go deploy runs `schedule:interrupt` once the new release is live, so tasks that run more often than once a minute stop repeating on the old release.
+- When a Laravel Rust or Laravel Go app trusts no proxy, its deploy log says so and names the line to add: in `src/app.rs` for Laravel Rust, in `bootstrap/app.go` for Laravel Go. Until then the app sees every visitor as `127.0.0.1` and builds `http://` links.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.51 (2026-12-02)
 
 ### Added
