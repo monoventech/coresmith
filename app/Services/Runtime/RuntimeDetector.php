@@ -159,7 +159,7 @@ final class RuntimeDetector
     {
         [$file, $field] = $facts->has('rust-toolchain.toml') ? ['rust-toolchain.toml', 'the channel in rust-toolchain.toml'] : ['rust-toolchain', 'rust-toolchain'];
         $raw = (string) $facts->file($file);
-        $channel = str_contains($raw, '[toolchain]') ? ($facts->toml($file, 'toolchain')['channel'] ?? '') : (preg_split('/\R/', trim($raw))[0] ?? '');
+        $channel = str_contains($raw, '[toolchain]') ? ($facts->toml($file, 'toolchain')['channel'] ?? '') : (preg_split('/\r\n|\n|\r/', trim($raw))[0] ?? '');
         $channel = is_string($channel) ? trim($channel) : '';
 
         return preg_match('/^\d+\.\d+(?:\.\d+)?$/', $channel) === 1 ? new Requirement('rust', $channel, $channel, $file, $field, 'npm') : null;

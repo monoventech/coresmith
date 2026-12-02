@@ -71,7 +71,7 @@ final readonly class RustChecks
     {
         foreach (['rust-toolchain.toml', 'rust-toolchain'] as $file) {
             $raw = (string) $facts->file($file);
-            $channel = str_contains($raw, '[toolchain]') ? ($facts->toml($file, 'toolchain')['channel'] ?? '') : (preg_split('/\R/', trim($raw))[0] ?? '');
+            $channel = str_contains($raw, '[toolchain]') ? ($facts->toml($file, 'toolchain')['channel'] ?? '') : (preg_split('/\r\n|\n|\r/', trim($raw))[0] ?? '');
 
             if (is_string($channel) && preg_match('/^(nightly|beta)\b/', trim($channel), $matches) === 1) {
                 return [$file, $matches[1]];
