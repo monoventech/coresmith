@@ -1,0 +1,98 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Stacks;
+
+final class RustFrameworks
+{
+    public const PLAIN = 'other';
+
+    public const ALL = [
+        'laravel-rust' => ['Laravel Rust', ['laravel-rust'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port']],
+        'loco' => ['Loco', ['loco-rs'], ['LOCO_ENV' => 'production'], ['BINDING' => 'host', 'HOST' => 'url']],
+        'leptos' => ['Leptos', ['leptos_axum', 'leptos_actix'], ['LEPTOS_ENV' => 'PROD'], ['LEPTOS_SITE_ADDR' => 'address']],
+        'dioxus' => ['Dioxus', ['dioxus'], [], ['IP' => 'host']],
+        'rocket' => ['Rocket', ['rocket'], [], ['ROCKET_ADDRESS' => 'host', 'ROCKET_PORT' => 'port']],
+        'actix-web' => ['Actix Web', ['actix-web'], [], []],
+        'axum' => ['Axum', ['axum'], [], []],
+        'poem' => ['Poem', ['poem'], [], []],
+        'salvo' => ['Salvo', ['salvo'], [], []],
+        'warp' => ['Warp', ['warp'], [], []],
+        'ntex' => ['ntex', ['ntex'], [], []],
+        'tide' => ['Tide', ['tide'], [], []],
+        'pavex' => ['Pavex', ['pavex'], [], []],
+        'tonic' => ['tonic', ['tonic'], [], []],
+        'hyper' => ['hyper', ['hyper'], [], []],
+        self::PLAIN => ['Other server', [], [], []],
+    ];
+
+    public static function claiming(RustManifest $manifest, RustSource $source, ?string $web): string
+    {
+        foreach (self::ALL as $key => [, $crates]) {
+            if (self::found($manifest, $crates) === null) {
+                continue;
+            }
+
+            if ($key !== 'tonic' || ($web !== null && $source->grpcOnly($web))) {
+                return $key;
+            }
+        }
+
+        return self::PLAIN;
+    }
+
+    public static function evidence(string $key, RustManifest $manifest): string
+    {
+        $found = self::found($manifest, self::ALL[$key][1] ?? []);
+
+        return $found === null ? 'no web framework in Cargo.toml' : "{$found} in Cargo.toml";
+    }
+
+    public static function label(string $key): ?string
+    {
+        return self::ALL[$key][0] ?? null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function environment(string $key): array
+    {
+        return self::ALL[$key][2] ?? [];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function listen(string $key): array
+    {
+        return self::ALL[$key][3] ?? [];
+    }
+
+    /**
+     * @return list<array{value: string, label: string}>
+     */
+    public static function options(): array
+    {
+        return array_map(fn(string $key): array => ['value' => $key, 'label' => self::ALL[$key][0]], array_keys(self::ALL));
+    }
+
+    /**
+     * @param  list<string>  $crates
+     */
+    private static function found(RustManifest $manifest, array $crates): ?string
+    {
+        foreach ($crates as $crate) {
+            if ($manifest->depends($crate)) {
+                return $crate;
+            }
+        }
+
+        return null;
+    }
+}
