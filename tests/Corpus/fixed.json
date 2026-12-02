@@ -513,6 +513,7 @@
         "name": "elysia-no-start",
         "url": "https://github.com/amorriscode/elysia-starter.git",
         "branch": "main",
+        "environment": "DATABASE_URL=postgresql://corpus@127.0.0.1:5432/corpus",
         "expect": {
             "verdict": "ready",
             "type": "js",
@@ -520,7 +521,7 @@
             "js_runtime": "bun",
             "server": "Elysia"
         },
-        "why": "An Elysia starter on Bun with only a dev script, so Coresmith starts it from src/index.ts, which listens on PORT."
+        "why": "An Elysia starter on Bun with only a dev script, so Coresmith starts it from src/index.ts, which listens on PORT. It stops at start without DATABASE_URL, and pg connects only on the first query, so any URL lets it start."
     },
     {
         "name": "hono-bun-template",
