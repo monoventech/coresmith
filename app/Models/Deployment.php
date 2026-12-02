@@ -12,6 +12,7 @@ use App\Enums\DeploymentStatus;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Services\Address\DefaultAddress;
 use Database\Factories\DeploymentFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -29,6 +30,14 @@ class Deployment extends Model
     public function application(): BelongsTo
     {
         return $this->belongsTo(Application::class);
+    }
+
+    /**
+     * @param  Builder<Deployment>  $query
+     */
+    public function scopeNewestFirst(Builder $query): void
+    {
+        $query->latest('created_at')->latest('id');
     }
 
     public function server(): BelongsTo

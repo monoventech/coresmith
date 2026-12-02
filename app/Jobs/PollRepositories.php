@@ -86,7 +86,7 @@ final class PollRepositories implements ShouldQueue
                 ->select('status')
                 ->whereColumn('application_id', 'applications.id')
                 ->where('status', '!=', DeploymentStatus::Cancelled->value)
-                ->latest('created_at')
+                ->newestFirst()
                 ->limit(1)])
             ->lazyById();
     }
