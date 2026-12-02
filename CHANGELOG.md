@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.52 (2026-12-02)
+
+### Added
+- feat: a Laravel Go deploy notes when bootstrap/app.go trusts no proxy, and stops the last release's sub-minute scheduled tasks once the new one is live (#247)
+- feat: Laravel and Laravel Rust apps get schedule:interrupt once a new release is live, and a Laravel Rust deploy notes when src/app.rs trusts no proxy (#246)
+- feat: Laravel Go apps deploy natively, found from go.mod, with their own key, migrations through their binary, storage kept between releases, and a queue worker and scheduler (#245)
+
+### Changed
+- test: the Rust, Trunk and Dioxus picker tests and the GitHub create test serve the repository list themselves, so the list's 30-a-minute limit can't fail the create test on fast browsers (#244)
+
 ## v0.8.51 (2026-12-02)
 
 ### Added
