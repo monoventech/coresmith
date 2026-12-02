@@ -292,6 +292,7 @@ final class SmartToggles
     {
         return match (true) {
             $this->laravelRust($application) => $application->main_package . ' schedule:interrupt',
+            $this->laravelGo($application) => $this->goBinary($application) . ' schedule:interrupt',
             $application->type === ApplicationType::Php && strtolower((string) $application->framework) === 'laravel' => 'php artisan schedule:interrupt',
             default => null,
         };

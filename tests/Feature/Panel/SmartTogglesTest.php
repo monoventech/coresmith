@@ -486,6 +486,15 @@ test('a deployed Laravel Go app gets the queue worker and scheduler, run through
         ->and($described[SmartToggles::SCHEDULER]['description'])->toStartWith('app schedule:run ');
 });
 
+test('a deployed Laravel Go app stops a running schedule:run with the binary it built, and one not yet deployed has no interrupt command', function () {
+    $tooling = (new GoTooling(['.' => 'app'], '.', false, null, [], null, false, null))->toArray();
+    $deployed = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => ['language_tooling' => $tooling]]);
+    $fresh = togglesApp(['slug' => 'fresh', 'type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => null]);
+
+    expect(togglesService()->interruptCommand($deployed))->toBe('app schedule:interrupt')
+        ->and(togglesService()->interruptCommand($fresh))->toBeNull();
+});
+
 test('a Laravel Go app gets neither before its first deploy names its binary', function () {
     $application = togglesApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'php_version' => null, 'main_package' => '.', 'stack' => null]);
 
