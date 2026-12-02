@@ -999,3 +999,38 @@ test('a first deploy has no release before it to point previous at', function ()
 
     expect(implode("\n", $transport->commands()))->not->toContain('previous.tmp');
 });
+
+test('a deploy tells the last release\'s scheduler to stop repeating its sub-minute tasks once the new release is live', function () {
+    $deployment = Deployment::factory()->for(deployableApp(['cron_jobs' => [['schedule' => '* * * * *', 'command' => 'php artisan schedule:run']]]))->create();
+    $transport = healthyDeployTransport();
+
+    deploy($deployment, $transport);
+
+    $commands = collect($transport->commands());
+    $interrupt = $commands->search(fn(string $command): bool => str_contains($command, 'php artisan schedule:interrupt'));
+    $crontab = $commands->search(fn(string $command): bool => str_contains($command, 'crontab'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($interrupt)->toBeInt()
+        ->and($crontab)->toBeInt()
+        ->and($interrupt)->toBeGreaterThan($crontab)
+        ->and($commands[$interrupt])->toContain('/var/coresmith/apps/my-app/current')
+        ->and((string) $deployment->fresh()->log)->toContain('scheduler: the last release stops repeating tasks that run more often than once a minute');
+});
+
+test('a deploy without the scheduler interrupts nothing, and one whose Laravel has no schedule:interrupt still succeeds quietly', function () {
+    $without = Deployment::factory()->for(deployableApp())->create();
+    $transport = healthyDeployTransport();
+
+    deploy($without, $transport);
+
+    expect(implode("\n", $transport->commands()))->not->toContain('schedule:interrupt');
+
+    $old = Deployment::factory()->for(deployableApp(['slug' => 'old-app', 'domain' => 'old.example.com', 'base_port' => 8100, 'cron_jobs' => [['schedule' => '* * * * *', 'command' => 'php artisan schedule:run']]]))->create();
+    $failing = healthyDeployTransport()->respondTo('schedule:interrupt', "Command \"schedule:interrupt\" is not defined.\n", 1);
+
+    deploy($old, $failing);
+
+    expect($old->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and((string) $old->fresh()->log)->not->toContain('scheduler: the last release stops');
+});

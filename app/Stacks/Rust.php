@@ -292,6 +292,17 @@ final readonly class Rust implements Language
         return null;
     }
 
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        $configuration = $facts->file('src/app.rs');
+
+        if ($application->framework !== 'laravel-rust' || $configuration === null || str_contains($configuration, 'trust_proxies')) {
+            return [];
+        }
+
+        return ['laravel rust: src/app.rs trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add middleware.trust_proxies(["127.0.0.1"]) to it, then deploy.'];
+    }
+
     private function cargo(Stack $stack): ?string
     {
         $environment = $this->environment($stack);

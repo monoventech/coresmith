@@ -218,4 +218,9 @@ final readonly class Python implements Language
             default => "{$package} failed to build on Python {$python->version}, the version {$python->source} names. Update {$package} to a release that supports it, or name an older Python in {$python->source}.",
         };
     }
+
+    public function deployNotes(Application $application, RepositoryFacts $facts): array
+    {
+        return [];
+    }
 }
