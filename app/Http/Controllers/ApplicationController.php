@@ -344,7 +344,7 @@ final class ApplicationController extends Controller
                     ['label' => 'Folder', 'value' => $application->directory ?? '/'],
                     $application->type->language()->route($application)->servesFiles() ? ['label' => 'Web root', 'value' => $application->web_directory ?? '/'] : null,
                     $application->type === ApplicationType::Go ? ['label' => 'Main package', 'value' => $application->main_package ?? '.'] : null,
-                    $application->type === ApplicationType::Rust ? ['label' => 'Binary', 'value' => (string) $application->main_package] : null,
+                    $application->type === ApplicationType::Rust && filled($application->main_package) ? ['label' => 'Binary', 'value' => (string) $application->main_package] : null,
                     ['label' => 'Size', 'value' => ucfirst((string) $application->app_size)],
                 ])),
             ],

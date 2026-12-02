@@ -34,3 +34,15 @@ test('stored tooling never lets a name, a variable or a flag reach a command unl
         ->and(RustTooling::fromArray(null))->toBeNull()
         ->and(RustTooling::fromArray(['binaries' => [], 'flag' => '--listen 127.0.0.1:${PORT}'])->flag)->toBe('--listen 127.0.0.1:${PORT}');
 });
+
+test('a Leptos site and its hash file read back the same, and a stored hash file name never reaches a command unless it is a plain file name', function () {
+    $tooling = new RustTooling(['shop' => 'shop'], 'shop', true, [], null, false, true, 'hash.txt');
+    $stored = fn(array $changes): RustTooling => RustTooling::fromArray([...$tooling->toArray(), ...$changes]);
+
+    expect(RustTooling::fromArray($tooling->toArray()))->toEqual($tooling)
+        ->and($stored(['hash' => '../hash.txt'])->hash)->toBeNull()
+        ->and($stored(['hash' => 'hash.txt; reboot'])->hash)->toBeNull()
+        ->and($stored(['site' => false])->hash)->toBeNull()
+        ->and($stored(['site' => 'yes'])->site)->toBeFalse()
+        ->and($stored(['web' => 'missing'])->site)->toBeFalse();
+});

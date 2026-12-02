@@ -85,3 +85,28 @@ test('a crate with no binary is a library, and a folder without Cargo.toml is no
     expect(rustDetectionOf(['Cargo.toml' => "[package]\nname = \"helpers\"\n"], [])['unsettled']['type'])->toContain('looks like a library')
         ->and(rustDetectionOf(['go.mod' => "module shop\n"], []))->toBeNull();
 });
+
+test('a front end Trunk builds is a static site served from where Trunk writes it, with no binary to pick', function (array $files, array $markers, string $web, string $evidence) {
+    $detected = app(RustDetection::class)->detect(app(RepositoryProbe::class)->parse(ProbeOutput::for($files, markers: $markers) . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    yew::Renderer::<App>::new().render();\n}\n"]) . "@@done\n"));
+
+    expect($detected['type'])->toBe('rust')
+        ->and($detected['framework'])->toBe('trunk')
+        ->and($detected['web'])->toBe($web)
+        ->and($detected['fields'])->toBe(['main_package' => null])
+        ->and($detected['sources'])->toBe(['type' => 'From Cargo.toml', 'framework' => $evidence, 'web_directory' => "Trunk builds into {$web}"]);
+})->with([
+    'Trunk.toml' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nyew = { version = \"0.21\", features = [\"csr\"] }\n", 'Trunk.toml' => "[build]\ntarget = \"index.html\"\n"], ['index.html'], '/dist', 'From Trunk.toml'],
+    'its own dist folder' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nyew = \"0.21\"\n", 'Trunk.toml' => "[build]\ndist = \"site/out\"\n"], ['index.html'], '/site/out', 'From Trunk.toml'],
+    'a dist folder outside the app' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nyew = \"0.21\"\n", 'Trunk.toml' => "[build]\ndist = \"../out\"\n"], ['index.html'], '/dist', 'From Trunk.toml'],
+    'Yew and index.html' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nyew = \"0.21\"\n"], ['index.html'], '/dist', 'index.html and a front end in Cargo.toml'],
+    'client-side Leptos' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos = { version = \"0.8\", features = [\"csr\"] }\n"], ['index.html'], '/dist', 'index.html and a front end in Cargo.toml'],
+]);
+
+test('Yew without index.html, and Leptos rendered on the server, are not Trunk sites', function (array $files, array $markers) {
+    $detected = app(RustDetection::class)->detect(app(RepositoryProbe::class)->parse(ProbeOutput::for($files, markers: $markers) . ProbeOutput::rust(['src/main.rs' => rustDetectionAxum()]) . "@@done\n"));
+
+    expect($detected['framework'])->not->toBe('trunk');
+})->with([
+    'no index.html' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nyew = \"0.21\"\naxum = \"0.8\"\n"], []],
+    'Leptos on the server' => [['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos = { version = \"0.8\", features = [\"ssr\"] }\nleptos_axum = \"0.8\"\n"], ['index.html']],
+]);

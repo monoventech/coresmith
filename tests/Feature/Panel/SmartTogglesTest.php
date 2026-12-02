@@ -472,6 +472,16 @@ test('a Laravel Rust app gets the queue worker and scheduler, run through its ow
         ->and($described[SmartToggles::SCHEDULER]['description'])->toStartWith('shop-web schedule:run ');
 });
 
+test("a Loco app gets a queue worker that starts Loco's background worker through its own binary, and no scheduler", function () {
+    $application = togglesApp(['type' => ApplicationType::Rust, 'framework' => 'loco', 'php_version' => null, 'main_package' => 'shop-cli']);
+    $toggles = togglesService();
+    $described = collect($toggles->describe($application))->keyBy('key');
+
+    expect($toggles->available($application))->toContain(SmartToggles::QUEUE)->not->toContain(SmartToggles::SCHEDULER)
+        ->and($toggles->queueCommand($application))->toBe('shop-cli start --worker --environment production')
+        ->and($described[SmartToggles::QUEUE]['description'])->toBe('shop-cli start --worker --environment production');
+});
+
 test('other Rust apps get neither, and PHP Laravel keeps artisan', function () {
     $axum = togglesApp(['type' => ApplicationType::Rust, 'framework' => 'axum', 'php_version' => null, 'main_package' => 'shop']);
     $laravel = togglesApp(['slug' => 'blog']);

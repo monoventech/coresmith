@@ -50,3 +50,11 @@ test("a binary Cargo doesn't build is refused, and a folder without Cargo.toml i
         ->toBe([['main_package', "Cargo doesn't build a binary called admin here."]])
         ->and(rustChecksOf(['go.mod' => "module shop\n"], [])[0][0])->toBe('repository');
 });
+
+test('a Trunk front end has no server binary to check, while the toolchain and Shuttle checks still apply', function () {
+    $facts = app(RepositoryProbe::class)->parse(ProbeOutput::for(['Cargo.toml' => rustChecksCargo("yew = \"0.21\"\n"), 'rust-toolchain' => "nightly\n"]) . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    let listener = std::net::TcpListener::bind(\"0.0.0.0:3000\");\n}\n"]) . "@@done\n");
+    $clean = app(RepositoryProbe::class)->parse(ProbeOutput::for(['Cargo.toml' => rustChecksCargo("yew = \"0.21\"\n")]) . ProbeOutput::rust(['src/main.rs' => "fn main() {\n    let listener = std::net::TcpListener::bind(\"0.0.0.0:3000\");\n}\n"]) . "@@done\n");
+
+    expect(app(RustChecks::class)->checks('missing', $clean, trunk: true))->toBe([])
+        ->and(app(RustChecks::class)->checks(null, $facts, trunk: true)[0]->field)->toBe('runtime_version');
+});

@@ -23,6 +23,16 @@ final readonly class RustDetection
             return null;
         }
 
+        if (Trunk::builds($facts, $manifest)) {
+            $dist = '/' . Trunk::dist($facts);
+
+            return Proposal::make('rust', RustFrameworks::TRUNK, null, $dist, [
+                'type' => 'From Cargo.toml',
+                'framework' => $facts->file('Trunk.toml') !== null ? 'From Trunk.toml' : 'index.html and a front end in Cargo.toml',
+                'web_directory' => "Trunk builds into {$dist}",
+            ], [], ['main_package' => null]);
+        }
+
         $binaries = self::binaries($facts, $manifest);
 
         if ($binaries === []) {

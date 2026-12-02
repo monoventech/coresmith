@@ -67,7 +67,7 @@
         python_frameworks: { value: string; label: string }[]
         go_frameworks: { value: string; label: string }[]
         java_frameworks: { value: string; label: string }[]
-        rust_frameworks: { value: string; label: string }[]
+        rust_frameworks: { value: string; label: string; files: boolean }[]
         databases?: { choices: { value: string; name: string; type: string }[]; can_create: boolean }
         setup?: Setup | null
     } = $props()
@@ -158,7 +158,8 @@
     )
     let webDirectory = $state<string | null>(untrack(() => setup?.application.web_directory ?? null))
     const filesFramework = $derived(
-        type === 'js' && js_frameworks.some((choice) => choice.value === framework && choice.files)
+        (type === 'js' && js_frameworks.some((choice) => choice.value === framework && choice.files)) ||
+            (type === 'rust' && rust_frameworks.some((choice) => choice.value === framework && choice.files))
     )
     const servesFiles = $derived(SERVES_FILES.includes(type) || filesFramework)
     const webRoot = $derived(webDirectory ?? (filesFramework ? '/dist' : '/public'))
@@ -820,7 +821,7 @@
                             <p class="-mt-2.5 mb-0 text-[12px] text-warning-strong">{read.unsettled.runtime_version}</p>
                         {/if}
                     {/if}
-                    {#if type === 'go' || type === 'rust'}
+                    {#if type === 'go' || (type === 'rust' && !filesFramework)}
                         <div>
                             <Label for="main_package" class="mb-1.5"
                                 >{type === 'rust' ? 'Binary' : 'Main package'}</Label

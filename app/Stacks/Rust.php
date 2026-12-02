@@ -43,19 +43,31 @@ final readonly class Rust implements Language
     public function build(Application $application, Stack $stack): array
     {
         $tooling = RustTooling::fromArray($stack->languageTooling);
-        $cargo = $this->cargo($stack);
+        $environment = $this->environment($stack);
 
-        if ($tooling === null || $cargo === null || $tooling->binaries === []) {
+        if ($environment !== null && self::trunk($application)) {
+            return [...$this->js->build($application, $stack), Trunk::ensure(), $environment . ' ' . Trunk::binary() . ' build --release'];
+        }
+
+        if ($tooling === null || $environment === null || $tooling->binaries === []) {
             return [];
         }
 
+        if ($tooling->site && $tooling->web !== null) {
+            return [
+                ...$this->js->build($application, $stack),
+                CargoLeptos::ensure(),
+                $environment . ' LEPTOS_SITE_ROOT=' . CargoLeptos::SITE . ' ' . CargoLeptos::binary() . ' build --release',
+                self::copy([$tooling->web, ...($tooling->hash === null ? [] : [$tooling->hash])]),
+            ];
+        }
+
         $packages = array_values(array_unique($tooling->binaries));
-        $build = $cargo . ' build --release' . ($tooling->locked ? ' --locked' : '')
+        $build = $this->cargo($stack) . ' build --release' . ($tooling->locked ? ' --locked' : '')
             . implode('', array_map(fn(string $package): string => ' -p ' . escapeshellarg($package), $packages))
             . implode('', array_map(fn(string $binary): string => ' --bin ' . escapeshellarg($binary), array_keys($tooling->binaries)));
-        $copy = 'mkdir -p ' . self::BIN . implode('', array_map(fn(string $binary): string => ' && cp ' . self::TARGET . '/release/' . escapeshellarg($binary) . ' ' . self::BIN . '/' . escapeshellarg($binary), array_keys($tooling->binaries)));
 
-        return [...$this->js->build($application, $stack), $build, $copy];
+        return [...$this->js->build($application, $stack), $build, self::copy(array_keys($tooling->binaries))];
     }
 
     public function migrations(Application $application, Stack $stack): array
@@ -68,16 +80,27 @@ final readonly class Rust implements Language
 
     public function releaseChecks(Application $application, ReleasePaths $paths, string $release): array
     {
-        $binary = $this->saved($application)?->web;
+        if (self::trunk($application)) {
+            return [trim((string) $application->web_directory, '/') . '/' => 'test -d ' . escapeshellarg($paths->webRoot($release))];
+        }
 
-        return $binary === null ? [] : [self::BIN . "/{$binary}" => 'test -x ' . escapeshellarg($paths->appDirectory($release) . '/' . self::BIN . "/{$binary}")];
+        $tooling = $this->saved($application);
+
+        if ($tooling?->web === null) {
+            return [];
+        }
+
+        $directory = $paths->appDirectory($release);
+        $checks = [self::BIN . "/{$tooling->web}" => 'test -x ' . escapeshellarg($directory . '/' . self::BIN . "/{$tooling->web}")];
+
+        return $tooling->site ? [...$checks, CargoLeptos::SITE => 'test -d ' . escapeshellarg($directory . '/' . CargoLeptos::SITE)] : $checks;
     }
 
     public function webCommand(Application $application): ?string
     {
         $tooling = $this->saved($application);
 
-        if ($tooling?->web === null) {
+        if ($tooling?->web === null || self::trunk($application)) {
             return null;
         }
 
@@ -101,7 +124,11 @@ final readonly class Rust implements Language
 
     public function route(Application $application): Route
     {
-        return $this->saved($application)?->grpc === true ? Route::ReverseProxyHttp2 : Route::ReverseProxy;
+        return match (true) {
+            self::trunk($application) => Route::SinglePage,
+            $this->saved($application)?->grpc === true => Route::ReverseProxyHttp2,
+            default => Route::ReverseProxy,
+        };
     }
 
     public function storageSeed(): StorageSeed
@@ -121,11 +148,21 @@ final readonly class Rust implements Language
 
     public function processEnvironment(Application $application): array
     {
-        return RustFrameworks::environment((string) $application->framework);
+        $tooling = $this->saved($application);
+
+        return [
+            ...RustFrameworks::environment((string) $application->framework),
+            ...($tooling?->site === true ? ['LEPTOS_SITE_ROOT' => CargoLeptos::SITE] : []),
+            ...($tooling?->hash !== null ? ['LEPTOS_HASH_FILES' => 'true'] : []),
+        ];
     }
 
     public function listenEnvironment(Application $application): array
     {
+        if (self::trunk($application)) {
+            return [];
+        }
+
         $port = (string) $application->base_port;
         $domain = $application->openableDomain();
         $values = ['host' => '127.0.0.1', 'port' => $port, 'address' => "127.0.0.1:{$port}", 'url' => $domain === null ? "http://127.0.0.1:{$port}" : "https://{$domain}"];
@@ -147,7 +184,7 @@ final readonly class Rust implements Language
     {
         $binary = $choice->main_package;
 
-        return $this->checks->checks(is_string($binary) && $binary !== '' ? $binary : null, $facts);
+        return $this->checks->checks(is_string($binary) && $binary !== '' ? $binary : null, $facts, $framework === RustFrameworks::TRUNK);
     }
 
     public function versionDoubt(RepositoryFacts $facts, ?ResolvedRuntime $runtime): ?string
@@ -171,6 +208,7 @@ final readonly class Rust implements Language
         $chosen = is_string($application->main_package) && isset($binaries[$application->main_package]) ? $application->main_package : null;
         $web = $chosen ?? $this->detection->web($source, $binaries)[0] ?? null;
         $path = $web === null ? null : $binaries[$web]['path'];
+        $leptos = $web === null || $application->framework !== 'leptos' ? null : CargoLeptos::metadata($facts, $binaries[$web]['manifest'], $binaries[$web]['package']);
 
         return (new RustTooling(
             array_map(fn(array $binary): string => $binary['package'], $binaries),
@@ -179,6 +217,8 @@ final readonly class Rust implements Language
             $source->variables(),
             $path === null ? null : $source->flag($path),
             $path !== null && $source->grpcOnly($path),
+            $leptos !== null,
+            $leptos === null ? null : CargoLeptos::hashFile($leptos),
         ))->toArray();
     }
 
@@ -220,15 +260,34 @@ final readonly class Rust implements Language
 
     private function cargo(Stack $stack): ?string
     {
+        $environment = $this->environment($stack);
+
+        return $environment === null ? null : $environment . ' ' . escapeshellarg($this->bin((string) ($stack->versions()['rust'] ?? '')) . '/cargo');
+    }
+
+    private function environment(Stack $stack): ?string
+    {
         $version = $stack->versions()['rust'] ?? null;
 
-        if ($version === null) {
-            return null;
-        }
+        return $version === null ? null : 'PATH=' . escapeshellarg($this->bin($version)) . ':"$PATH" CARGO_TARGET_DIR=' . self::TARGET;
+    }
 
-        $bin = dirname($this->asdf->binaryPath('rust', $version, 'cargo'));
+    private function bin(string $version): string
+    {
+        return dirname($this->asdf->binaryPath('rust', $version, 'cargo'));
+    }
 
-        return 'PATH=' . escapeshellarg($bin) . ':"$PATH" CARGO_TARGET_DIR=' . self::TARGET . ' ' . escapeshellarg($bin . '/cargo');
+    /**
+     * @param  list<string>  $files
+     */
+    private static function copy(array $files): string
+    {
+        return 'mkdir -p ' . self::BIN . implode('', array_map(fn(string $file): string => ' && cp ' . self::TARGET . '/release/' . escapeshellarg($file) . ' ' . self::BIN . '/' . escapeshellarg($file), $files));
+    }
+
+    private static function trunk(Application $application): bool
+    {
+        return $application->framework === RustFrameworks::TRUNK;
     }
 
     private function saved(Application $application): ?RustTooling

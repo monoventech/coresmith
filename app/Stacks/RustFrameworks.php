@@ -12,6 +12,8 @@ final class RustFrameworks
 {
     public const PLAIN = 'other';
 
+    public const TRUNK = 'trunk';
+
     public const ALL = [
         'laravel-rust' => ['Laravel Rust', ['laravel-rust'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port'], '', 'migrate --force'],
         'loco' => ['Loco', ['loco-rs'], ['LOCO_ENV' => 'production'], ['BINDING' => 'host', 'HOST' => 'url'], 'start --environment production', 'db migrate --environment production'],
@@ -28,6 +30,7 @@ final class RustFrameworks
         'pavex' => ['Pavex', ['pavex'], [], [], '', ''],
         'tonic' => ['tonic', ['tonic'], [], [], '', ''],
         'hyper' => ['hyper', ['hyper'], [], [], '', ''],
+        self::TRUNK => ['Trunk', [], [], [], '', ''],
         self::PLAIN => ['Other server', [], [], [], '', ''],
     ];
 
@@ -84,12 +87,17 @@ final class RustFrameworks
         return self::ALL[$key][5] ?? '';
     }
 
+    public static function files(string $key): bool
+    {
+        return $key === self::TRUNK;
+    }
+
     /**
-     * @return list<array{value: string, label: string}>
+     * @return list<array{value: string, label: string, files: bool}>
      */
     public static function options(): array
     {
-        return array_map(fn(string $key): array => ['value' => $key, 'label' => self::ALL[$key][0]], array_keys(self::ALL));
+        return array_map(fn(string $key): array => ['value' => $key, 'label' => self::ALL[$key][0], 'files' => self::files($key)], array_keys(self::ALL));
     }
 
     /**

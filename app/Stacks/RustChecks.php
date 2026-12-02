@@ -18,7 +18,7 @@ final readonly class RustChecks
     /**
      * @return list<Blocker>
      */
-    public function checks(?string $binary, RepositoryFacts $facts): array
+    public function checks(?string $binary, RepositoryFacts $facts, bool $trunk = false): array
     {
         $manifest = RustManifest::from($facts);
 
@@ -34,6 +34,10 @@ final readonly class RustChecks
 
         if ($manifest->depends('shuttle-runtime')) {
             return [new Blocker('framework', "This app starts through Shuttle's runtime, which only Shuttle's own platform runs.", 'Start the app from a #[tokio::main] function that listens on the port in PORT, then deploy.')];
+        }
+
+        if ($trunk) {
+            return [];
         }
 
         $binaries = RustDetection::binaries($facts, $manifest);

@@ -298,3 +298,22 @@ test('a Laravel app without Horizon keeps the queue its example names when a Red
         ->and(storeDetectionApp()->processes)->toBeNull()
         ->and(storeDetectionApp()->cron_jobs)->toBeNull();
 });
+
+test('a Rust server needs its binary, while a Trunk front end needs only its web root', function () {
+    [$owner, $server] = storeDetectionServer();
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'axum', 'web_directory' => null, 'main_package' => null])
+        ->assertSessionHasErrors(['main_package' => 'Pick the binary that answers web requests.']);
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'axum', 'web_directory' => null, 'main_package' => '../shop'])
+        ->assertSessionHasErrors(['main_package' => 'Use the name of a binary Cargo builds, like server.']);
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'trunk', 'web_directory' => null, 'main_package' => null])
+        ->assertSessionHasErrors('web_directory')
+        ->assertSessionDoesntHaveErrors('main_package');
+
+    storeDetectionPost($owner, $server, ['type' => ApplicationType::Rust->value, 'framework' => 'trunk', 'web_directory' => '/dist', 'main_package' => null])
+        ->assertSessionHasNoErrors();
+
+    expect(storeDetectionApp())->framework->toBe('trunk')->web_directory->toBe('/dist')->main_package->toBeNull();
+});

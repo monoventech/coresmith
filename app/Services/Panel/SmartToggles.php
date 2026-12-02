@@ -100,7 +100,7 @@ final class SmartToggles
 
         return array_values(array_filter([
             $framework === 'laravel' && ($this->ssrDetected($application) || ($this->ssrOn($application) && !$this->dropped($application, 'inertia'))) ? self::INERTIA_SSR : null,
-            $laravel ? self::QUEUE : null,
+            $laravel || $this->loco($application) ? self::QUEUE : null,
             $laravel ? self::SCHEDULER : null,
             $framework === 'laravel' && (($this->packages($application)['reverb'] ?? false) === true || (app(Reverb::class)->on($application) && !$this->dropped($application, 'reverb'))) ? self::REVERB : null,
             $rails && $this->offers($application, self::SIDEKIQ) ? self::SIDEKIQ : null,
@@ -153,7 +153,7 @@ final class SmartToggles
                 'key' => $key,
                 'label' => 'Queue worker',
                 'description' => match (true) {
-                    $this->laravelRust($application) => $this->queueCommand($application),
+                    $this->laravelRust($application), $this->loco($application) => $this->queueCommand($application),
                     $this->horizon($application) => 'Detected: laravel/horizon',
                     $this->horizonInstalled($application) => 'php artisan queue:work · Horizon runs once QUEUE_CONNECTION is redis',
                     default => 'php artisan queue:work',
@@ -279,6 +279,7 @@ final class SmartToggles
     {
         return match (true) {
             $this->laravelRust($application) => $application->main_package . ' queue:work',
+            $this->loco($application) => $application->main_package . ' start --worker --environment production',
             $this->horizon($application) => self::HORIZON_COMMAND,
             default => self::QUEUE_COMMAND,
         };
@@ -291,7 +292,17 @@ final class SmartToggles
 
     private function laravelRust(Application $application): bool
     {
-        return $application->type === ApplicationType::Rust && $application->framework === 'laravel-rust' && preg_match(RustTooling::NAME, (string) $application->main_package) === 1;
+        return $this->rustBinary($application, 'laravel-rust');
+    }
+
+    private function loco(Application $application): bool
+    {
+        return $this->rustBinary($application, 'loco');
+    }
+
+    private function rustBinary(Application $application, string $framework): bool
+    {
+        return $application->type === ApplicationType::Rust && $application->framework === $framework && preg_match(RustTooling::NAME, (string) $application->main_package) === 1;
     }
 
     /**

@@ -9,14 +9,17 @@ declare(strict_types=1);
 use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Deployment\ReleasePaths;
 use App\Services\Runtime\NativeRustTools;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
+use App\Stacks\CargoLeptos;
 use App\Stacks\Route;
 use App\Stacks\Rust;
 use App\Stacks\RustTooling;
 use App\Stacks\StorageSeed;
+use App\Stacks\Trunk;
 use Tests\Support\ProbeOutput;
 
 const RUST_CARGO = "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" '/opt/asdf-data/installs/rust/1.100.1/bin/cargo'";
@@ -58,6 +61,52 @@ test('one release build makes every binary the app runs, into a target folder ke
         "mkdir -p .coresmith/bin && cp \"\$HOME/.cache/coresmith/target\"/release/'shop' .coresmith/bin/'shop' && cp \"\$HOME/.cache/coresmith/target\"/release/'worker' .coresmith/bin/'worker'",
     ]);
 });
+
+test('a Leptos site builds with cargo-leptos into the release, and only the server binary and its hash file are copied', function (?string $hash, string $copy) {
+    $tooling = rustDeployTooling(['site' => true, 'hash' => $hash]);
+
+    expect(ApplicationType::Rust->language()->build(rustDeployApp(['framework' => 'leptos'], $tooling), rustDeployStack($tooling)))->toBe([
+        CargoLeptos::ensure(),
+        "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" LEPTOS_SITE_ROOT=.coresmith/site \"\$HOME/.cache/coresmith/tools/cargo-leptos-0.3.11\"/cargo-leptos build --release",
+        $copy,
+    ]);
+})->with([
+    'no hashed files' => [null, "mkdir -p .coresmith/bin && cp \"\$HOME/.cache/coresmith/target\"/release/'shop' .coresmith/bin/'shop'"],
+    'hashed files' => ['hash.txt', "mkdir -p .coresmith/bin && cp \"\$HOME/.cache/coresmith/target\"/release/'shop' .coresmith/bin/'shop' && cp \"\$HOME/.cache/coresmith/target\"/release/'hash.txt' .coresmith/bin/'hash.txt'"],
+]);
+
+test('cargo-leptos comes from its release archive for the server, checked against the published checksum, once per app', function () {
+    expect(CargoLeptos::ensure())->toContain('if [ ! -x "$tool/cargo-leptos" ]')
+        ->toContain('https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.11/cargo-leptos-$target.tar.gz')
+        ->toContain('x86_64|amd64) target=x86_64-unknown-linux-musl')
+        ->toContain('aarch64|arm64) target=aarch64-unknown-linux-musl')
+        ->toContain('sha256sum -c -')
+        ->toContain('The cargo-leptos 0.3.11 download did not match its published checksum, so it was not used.');
+});
+
+test('a Leptos site runs with its site folder from the live release, its hash file when it has one, and the release must hold both', function () {
+    $tooling = rustDeployTooling(['site' => true, 'hash' => 'hash.txt']);
+    $application = rustDeployApp(['framework' => 'leptos'], $tooling);
+    $paths = new ReleasePaths($application);
+
+    expect(ApplicationType::Rust->language()->processEnvironment($application))->toBe(['LEPTOS_ENV' => 'PROD', 'LEPTOS_SITE_ROOT' => '.coresmith/site', 'LEPTOS_HASH_FILES' => 'true'])
+        ->and(ApplicationType::Rust->language()->processEnvironment(rustDeployApp(['framework' => 'leptos'])))->toBe(['LEPTOS_ENV' => 'PROD'])
+        ->and(array_keys(ApplicationType::Rust->language()->releaseChecks($application, $paths, '20261202120000')))->toBe(['.coresmith/bin/shop', '.coresmith/site']);
+});
+
+test('the Leptos settings come from the crate or from the workspace project that names it, only for apps set up as Leptos', function (string $framework, array $files, bool $site, ?string $hash) {
+    $facts = app(RepositoryProbe::class)->parse(ProbeOutput::for($files) . ProbeOutput::rust(['src/main.rs' => "#[tokio::main]\nasync fn main() {\n    leptos_axum::serve(app()).await;\n}\n"]) . "@@done\n");
+    $tooling = ApplicationType::Rust->language()->tooling(new Application(['type' => ApplicationType::Rust, 'framework' => $framework]), $facts);
+
+    expect($tooling['site'])->toBe($site)
+        ->and($tooling['hash'])->toBe($hash);
+})->with([
+    'the crate' => ['leptos', ['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos_axum = \"0.8\"\n\n[package.metadata.leptos]\noutput-name = \"shop\"\nsite-root = \"target/site\"\n"], true, null],
+    'hashed files' => ['leptos', ['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos_axum = \"0.8\"\n\n[package.metadata.leptos]\nhash-files = true\n"], true, 'hash.txt'],
+    'no metadata' => ['leptos', ['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos_axum = \"0.8\"\n"], false, null],
+    'set up as Axum' => ['axum', ['Cargo.toml' => "[package]\nname = \"shop\"\n\n[dependencies]\nleptos_axum = \"0.8\"\n\n[package.metadata.leptos]\noutput-name = \"shop\"\n"], false, null],
+    'the workspace' => ['leptos', ['Cargo.toml' => "[package]\nname = \"shop\"\n\n[workspace]\nmembers = []\n\n[[workspace.metadata.leptos]]\nname = \"shop\"\nbin-package = \"shop\"\nlib-package = \"front\"\nhash-files = true\nhash-file-name = \"files.txt\"\n"], true, 'files.txt'],
+]);
 
 test('the web process runs its binary from the live release, with the arguments its framework needs and the flag its source reads', function (string $framework, ?string $flag, string $command) {
     $application = rustDeployApp(['framework' => $framework], rustDeployTooling(['flag' => $flag]));
@@ -129,5 +178,32 @@ test('tooling comes from the repository: every binary with its package, the web 
         'listen' => ['BIND_ADDRESS' => 'address'],
         'flag' => null,
         'grpc' => false,
+        'site' => false,
+        'hash' => null,
     ]);
+});
+
+test('a Trunk front end builds with Trunk and is served as a single-page site, with no process of its own', function () {
+    $application = rustDeployApp(['framework' => 'trunk', 'web_directory' => '/dist', 'main_package' => null]);
+    $rust = ApplicationType::Rust->language();
+    $paths = new ReleasePaths($application);
+
+    expect($rust->build($application, rustDeployStack()))->toBe([
+        Trunk::ensure(),
+        "PATH='/opt/asdf-data/installs/rust/1.100.1/bin':\"\$PATH\" CARGO_TARGET_DIR=\"\$HOME/.cache/coresmith/target\" \"\$HOME/.cache/coresmith/tools/trunk-0.22.2\"/trunk build --release",
+    ])
+        ->and($rust->route($application))->toBe(Route::SinglePage)
+        ->and($rust->webCommand($application))->toBeNull()
+        ->and($rust->listenEnvironment($application))->toBe([])
+        ->and($rust->migrations($application, rustDeployStack()))->toBe([])
+        ->and($rust->releaseChecks($application, $paths, '20261202120000'))->toBe(['dist/' => 'test -d ' . escapeshellarg($paths->webRoot('20261202120000'))]);
+});
+
+test('Trunk comes from its release archive for the server, checked against the published checksum, once per app', function () {
+    expect(Trunk::ensure())->toContain('if [ ! -x "$tool/trunk" ]')
+        ->toContain('https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-$target.tar.gz')
+        ->toContain('x86_64|amd64) target=x86_64-unknown-linux-musl')
+        ->toContain('aarch64|arm64) target=aarch64-unknown-linux-musl')
+        ->toContain('sha256sum -c -')
+        ->toContain('The Trunk 0.22.2 download did not match its published checksum, so it was not used.');
 });
