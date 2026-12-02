@@ -119,7 +119,7 @@ test.describe('the explorer', () => {
 
         const atlas = explorer(page).getByTestId('explorer-project').filter({ hasText: 'Atlas' })
 
-        await expect(atlas.getByRole('link', { name: 'Atlas', exact: true })).toBeVisible()
+        await expect(atlas.getByRole('link', { name: /^Atlas, / })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas, production,/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas-staging, staging,/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas_production,/ })).toBeVisible()
@@ -893,7 +893,7 @@ asPartlyShared.describe('the explorer of a member a project is shared with in pa
         const project = explorer(page).getByTestId('explorer-project')
 
         await expect(project).toHaveCount(1)
-        await expect(project.getByRole('link', { name: 'Storefront', exact: true })).toBeVisible()
+        await expect(project.getByRole('link', { name: /^Storefront, / })).toBeVisible()
         await expect(project.getByRole('link', { name: /^storefront-staging, staging,/ })).toBeVisible()
         await expect(project.getByRole('link', { name: /^storefront, production,/ })).toHaveCount(0)
         await expect(explorer(page).getByTestId('explorer-servers')).toHaveCount(0)

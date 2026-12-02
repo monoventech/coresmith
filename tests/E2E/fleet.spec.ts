@@ -11,7 +11,10 @@ test.describe('the fleet', () => {
 
         await expect(page.getByRole('heading', { level: 1, name: 'Your fleet' })).toBeVisible()
         await expect(main(page).getByText(/^\d+ servers · \d+ apps/)).toBeVisible()
-        await expect(nav(page).getByRole('link', { name: 'Fleet' })).toHaveAttribute('aria-current', 'page')
+        await expect(nav(page).getByRole('link', { name: 'Fleet', exact: true })).toHaveAttribute(
+            'aria-current',
+            'page'
+        )
     })
 
     test('a deploy in progress is pinned above the fleet and opens the live deploy', async ({ page }) => {
