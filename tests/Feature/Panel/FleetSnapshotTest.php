@@ -571,3 +571,13 @@ test('this machine with password login off, or not read yet, needs no attention 
     'off' => [['ssh_hardening' => 'owner', 'ssh_passwords' => 'off']],
     'not read yet' => [['ssh_hardening' => 'owner']],
 ]);
+
+test('an app is judged by its newest deploy when two were made in the same second', function () {
+    $team = Team::factory()->create();
+    $application = Application::factory()->for($team)->for(fleetServer($team))->create(['name' => 'shop']);
+    $second = now()->startOfSecond();
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Failed, 'created_at' => $second]);
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'created_at' => $second]);
+
+    expect(collect((new FleetSnapshot($team))->attention())->where('subject', 'shop')->all())->toBe([]);
+});
