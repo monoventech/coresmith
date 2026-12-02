@@ -23,6 +23,9 @@ final class FrameworkVersion
         'next' => ['npm', 'next'],
         'nuxt' => ['npm', 'nuxt'],
         'astro' => ['npm', 'astro'],
+        'express' => ['npm', 'express'],
+        'elysia' => ['npm', 'elysia'],
+        'hono' => ['npm', 'hono'],
     ];
 
     /**

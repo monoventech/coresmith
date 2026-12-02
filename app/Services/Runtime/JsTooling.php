@@ -89,6 +89,7 @@ final readonly class JsTooling
                 $facts->denoTask('start'),
                 null,
                 $facts->has('deno.json') || $facts->has('deno.jsonc') || $facts->has('package.json'),
+                main: self::safeMain(app(JsPresets::class)->find((string) $application->framework)?->main($facts)),
             );
         }
 

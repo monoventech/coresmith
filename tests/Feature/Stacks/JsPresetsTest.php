@@ -41,23 +41,28 @@ test('only server presets name the file they start from, and only SvelteKit adds
         ->and(array_map(fn(JsPreset $preset): array => array_keys($preset->environment()), $presets))->toBe([['PROTOCOL_HEADER', 'HOST_HEADER', 'ADDRESS_HEADER'], [], [], [], ['LOG_LEVEL', 'SESSION_DRIVER'], [], [], [], [], []]);
 });
 
-test('Add an app offers the presets as JavaScript frameworks, by name, saying which ones are served as files', function () {
+test('Add an app offers the presets as JavaScript frameworks, by name, saying which ones are served as files and which runtimes they run on', function () {
+    $all = ['bun', 'node', 'deno'];
+
     expect(app(JsPresets::class)->choices())->toBe([
-        ['value' => 'sveltekit', 'label' => 'SvelteKit', 'files' => false],
-        ['value' => 'nextjs', 'label' => 'Next.js', 'files' => false],
-        ['value' => 'nuxt', 'label' => 'Nuxt', 'files' => false],
-        ['value' => 'astro', 'label' => 'Astro', 'files' => false],
-        ['value' => 'adonisjs', 'label' => 'AdonisJS', 'files' => false],
-        ['value' => 'angular', 'label' => 'Angular', 'files' => false],
-        ['value' => 'react', 'label' => 'React', 'files' => true],
-        ['value' => 'vue', 'label' => 'Vue', 'files' => true],
-        ['value' => 'svelte', 'label' => 'Svelte', 'files' => true],
+        ['value' => 'sveltekit', 'label' => 'SvelteKit', 'files' => false, 'runtimes' => $all],
+        ['value' => 'nextjs', 'label' => 'Next.js', 'files' => false, 'runtimes' => $all],
+        ['value' => 'nuxt', 'label' => 'Nuxt', 'files' => false, 'runtimes' => $all],
+        ['value' => 'astro', 'label' => 'Astro', 'files' => false, 'runtimes' => $all],
+        ['value' => 'adonisjs', 'label' => 'AdonisJS', 'files' => false, 'runtimes' => $all],
+        ['value' => 'angular', 'label' => 'Angular', 'files' => false, 'runtimes' => $all],
+        ['value' => 'react', 'label' => 'React', 'files' => true, 'runtimes' => $all],
+        ['value' => 'vue', 'label' => 'Vue', 'files' => true, 'runtimes' => $all],
+        ['value' => 'svelte', 'label' => 'Svelte', 'files' => true, 'runtimes' => $all],
+        ['value' => 'elysia', 'label' => 'Elysia', 'files' => false, 'runtimes' => ['bun']],
+        ['value' => 'hono', 'label' => 'Hono', 'files' => false, 'runtimes' => ['bun']],
+        ['value' => 'express', 'label' => 'Express', 'files' => false, 'runtimes' => $all],
     ]);
 });
 
 test('React, Vue and Svelte build to files Coresmith serves, so they run no process of their own', function () {
     expect(array_map(fn(JsPreset $preset): bool => $preset->servesFiles(), app(JsPresets::class)->all()))
-        ->toBe([false, false, false, false, false, false, true, true, true, false]);
+        ->toBe([false, false, false, false, false, false, true, true, true, false, false, false, false]);
 });
 
 test('a JavaScript framework is called by its preset name in detection and on the app page', function () {

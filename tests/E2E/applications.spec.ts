@@ -1018,12 +1018,34 @@ test.describe('adding an application', () => {
 
         await framework.selectOption({ label: 'Other server' })
         await expect(framework).toHaveValue('')
-        await expect(hint).toHaveText('Express, Hono, Elysia or any server its start script runs.')
+        await expect(hint).toHaveText('Fastify, Koa, NestJS or any server its start script runs.')
 
         await framework.selectOption('adonisjs')
         await expect(hint).toBeHidden()
 
         await expect(language.getByRole('option', { name: 'Static', exact: true })).toHaveAttribute('value', 'static')
+    })
+
+    test('Express runs on Bun, Node or Deno, and Elysia and Hono only on Bun', async ({ page }) => {
+        await openAddApp(page)
+        await page.getByLabel('Language').selectOption('js')
+
+        const framework = page.getByLabel('Framework')
+        const runtime = page.getByLabel('Runtime')
+        const only = page.getByTestId('runtime-only')
+
+        await framework.selectOption('express')
+        await runtime.selectOption('node')
+        await expect(runtime.getByRole('option')).toHaveText(['Bun', 'Node', 'Deno'])
+        await expect(only).toBeHidden()
+
+        await framework.selectOption('elysia')
+        await expect(runtime).toHaveValue('bun')
+        await expect(runtime.getByRole('option')).toHaveText(['Bun'])
+        await expect(only).toHaveText('Elysia runs on Bun.')
+
+        await framework.selectOption('hono')
+        await expect(only).toHaveText('Hono runs on Bun.')
     })
 
     test('React, Vue and Svelte are JavaScript frameworks served from their build, so they ask for a web root', async ({

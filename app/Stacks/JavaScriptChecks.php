@@ -15,9 +15,12 @@ use App\Services\Runtime\JsTooling;
 use App\Services\Runtime\RepositoryFacts;
 use App\Stacks\JsPresets\JsPreset;
 use App\Stacks\JsPresets\JsPresets;
+use App\Stacks\JsPresets\ServerPreset;
 
 final readonly class JavaScriptChecks
 {
+    private const RUNTIMES = ['bun' => 'Bun', 'node' => 'Node', 'deno' => 'Deno'];
+
     public function __construct(private JsPresets $presets, private Catalog $catalog) {}
 
     /**
@@ -29,9 +32,19 @@ final readonly class JavaScriptChecks
         $preset = $this->presets->find($framework);
         $files = $preset?->servesFiles() === true;
 
+        if ($preset !== null && !in_array($runtime, $preset->runtimes(), true)) {
+            $names = implode(' or ', array_map(fn(string $name): string => self::RUNTIMES[$name] ?? $name, $preset->runtimes()));
+
+            return [new Blocker('js_runtime', "{$preset->label()} runs on {$names}.", "Pick {$names}.")];
+        }
+
         if ($runtime === 'deno') {
             if (!$facts->has('deno.json') && !$facts->has('deno.jsonc') && !$facts->has('package.json')) {
                 return [new Blocker('js_runtime', 'There is no deno.json or package.json, so there is nothing for Deno to run.', 'Pick the runtime the repository uses.')];
+            }
+
+            if ($preset instanceof ServerPreset) {
+                return $facts->denoTask('start') && JsTooling::startScriptFor($facts) === null ? [] : $preset->blockers($facts);
             }
 
             return $files || $facts->denoTask('start') || $facts->exists('main.ts')
@@ -50,7 +63,7 @@ final readonly class JavaScriptChecks
         if ($files) {
             $blockers = $this->built($choice, $facts, $preset);
         } else {
-            $blockers = $preset?->blockers($facts) ?? $this->started($facts);
+            $blockers = [...($preset?->blockers($facts) ?? $this->started($facts)), ...($preset?->runtimeBlockers($facts, $runtime) ?? [])];
             $port = $this->fixedPort($facts);
             $blockers = $port === null ? $blockers : [...$blockers, $port];
         }
