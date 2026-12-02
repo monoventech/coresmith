@@ -59,6 +59,29 @@ test("goose runs its migrations only when the app's environment names goose's da
     'nothing' => ['', []],
 ]);
 
+test("Laravel Go runs its migrations with the app's own binary, and runs none before it knows which binary that is", function (?string $web, array $commands) {
+    $tooling = goDeployTooling(['mains' => ['.' => 'app'], 'web' => $web, 'goose' => 'v3.24.1']);
+    $application = goDeployApp(['framework' => 'laravel-go', 'env_variables' => "GOOSE_DRIVER=postgres\nGOOSE_DBSTRING=postgres://shop@localhost/shop\n"], $tooling);
+
+    expect(ApplicationType::Go->language()->migrations($application, goDeployStack($tooling)))->toBe($commands);
+})->with([
+    'its web binary' => ['.', [".coresmith/bin/'app' migrate --force"]],
+    'no web binary yet' => [null, []],
+]);
+
+test('a Laravel Go web unit listens on SERVER_HOST and SERVER_PORT and runs in production', function () {
+    $tooling = goDeployTooling(['mains' => ['.' => 'app'], 'web' => '.']);
+    $application = goDeployApp(['framework' => 'laravel-go'], $tooling);
+    $builder = app(SystemdUnitBuilder::class);
+    $web = $builder->build($application, 'web', (string) $builder->webCommand($application));
+
+    expect($web)->toContain('ExecStart=' . (new ReleasePaths($application))->appDirectory((new ReleasePaths($application))->current()) . '/.coresmith/bin/app' . "\n")
+        ->and($web)->toContain('Environment="SERVER_HOST=127.0.0.1"')
+        ->and($web)->toContain('Environment="SERVER_PORT=4400"')
+        ->and($web)->toContain('Environment="APP_ENV=production"')
+        ->and($web)->toContain('Environment="APP_DEBUG=false"');
+});
+
 test('the release is checked for the web binary before it goes live', function () {
     $paths = new ReleasePaths(goDeployApp());
 

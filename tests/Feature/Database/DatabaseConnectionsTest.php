@@ -72,6 +72,15 @@ test('a Laravel Rust app gets a DATABASE_URL and a REDIS_URL, though its .env.ex
         ->and($connections->variables($application, connectionsDatabase($server, 'redis', ['name' => 'jobs', 'port' => 6384])))->toBe(['REDIS_URL' => 'redis://:p%40ss%2Fword@127.0.0.1:6384']);
 });
 
+test('a Laravel Go app gets a DATABASE_URL and a REDIS_URL, even beside a DB_HOST someone added', function () {
+    $server = connectionsServer();
+    $connections = app(DatabaseConnections::class);
+    $application = connectionsApp($server, ['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'env_variables' => "DB_HOST=db\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"]);
+
+    expect($connections->variables($application, connectionsDatabase($server)))->toBe(['DATABASE_URL' => 'postgresql://shop:p%40ss%2Fword@127.0.0.1:5432/shop'])
+        ->and($connections->variables($application, connectionsDatabase($server, 'redis', ['name' => 'jobs', 'port' => 6384])))->toBe(['REDIS_URL' => 'redis://:p%40ss%2Fword@127.0.0.1:6384']);
+});
+
 test('a Spring Boot app gets the Spring datasource settings', function () {
     $server = connectionsServer();
 

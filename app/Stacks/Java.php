@@ -113,7 +113,7 @@ final readonly class Java implements Language
         return Route::ReverseProxy;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::None;
     }

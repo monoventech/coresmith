@@ -46,7 +46,7 @@ interface Language
 
     public function route(Application $application): Route;
 
-    public function storageSeed(): StorageSeed;
+    public function storageSeed(Application $application): StorageSeed;
 
     /**
      * @return array<string, string>

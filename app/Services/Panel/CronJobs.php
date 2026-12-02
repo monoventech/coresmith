@@ -88,7 +88,7 @@ final class CronJobs
     {
         $command = trim((string) ($entry['command'] ?? ''));
 
-        return $command === SmartToggles::SCHEDULE_COMMAND || preg_match('/^[A-Za-z0-9_][A-Za-z0-9_-]* schedule:run\z/', $command) === 1;
+        return $command === SmartToggles::SCHEDULE_COMMAND || preg_match('/^[A-Za-z0-9_][A-Za-z0-9_.-]* schedule:run\z/', $command) === 1;
     }
 
     public function hasScheduler(Application $application): bool

@@ -215,7 +215,7 @@ test('detection names the env example and the database and Redis it asks for, so
 
     stackEndpointGet($owner, $server, ['repository_url' => 'https://github.com/acme/shop.git', 'repository_branch' => 'main'])
         ->assertOk()
-        ->assertJsonPath('environment', ['example' => '.env.example', 'database' => 'postgresql', 'redis' => true, 'horizon' => false]);
+        ->assertJsonPath('environment', ['example' => '.env.example', 'database' => 'postgresql', 'database_setting' => 'DB_CONNECTION', 'redis' => true, 'horizon' => false]);
 });
 
 test('a Laravel repository with Horizon says so, so the form can pick a Redis for its queue', function () {
@@ -234,5 +234,5 @@ test('a repository without an env example suggests no database', function () {
 
     stackEndpointGet($owner, $server, ['repository_url' => 'https://github.com/laravel/laravel.git', 'repository_branch' => '13.x'])
         ->assertOk()
-        ->assertJsonPath('environment', ['example' => null, 'database' => null, 'redis' => false, 'horizon' => false]);
+        ->assertJsonPath('environment', ['example' => null, 'database' => null, 'database_setting' => null, 'redis' => false, 'horizon' => false]);
 });

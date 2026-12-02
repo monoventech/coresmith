@@ -8,6 +8,7 @@ use App\Exceptions\CronListRefused;
 use App\Jobs\SyncApplicationCron;
 use App\Models\Application;
 use App\Services\Panel\CronJobs;
+use App\Stacks\GoTooling;
 use Illuminate\Cache\Lock;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -360,6 +361,16 @@ test('a change that cannot get the list to itself says to try again and changes 
     expect(cronJobsLogged())->toBe(0);
     Queue::assertNothingPushed();
 });
+
+test('turning the scheduler on for a Laravel Go app runs the binary it built every minute, even one with a dot in its name', function (string $binary) {
+    $tooling = (new GoTooling(['.' => $binary], '.', false, null, [], null, false, null))->toArray();
+    $application = cronJobsApp(['type' => ApplicationType::Go, 'framework' => 'laravel-go', 'main_package' => '.', 'stack' => ['language_tooling' => $tooling], 'cron_jobs' => []]);
+
+    cronJobsService()->enableScheduler($application);
+
+    expect(collect($application->fresh()->cron_jobs)->pluck('command')->all())->toBe(["{$binary} schedule:run"])
+        ->and(cronJobsService()->hasScheduler($application->fresh()))->toBeTrue();
+})->with(['app', 'shop.api']);
 
 test('turning the scheduler on for a Laravel Rust app runs its own binary every minute', function () {
     $application = cronJobsApp(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'main_package' => 'shop-web', 'cron_jobs' => []]);

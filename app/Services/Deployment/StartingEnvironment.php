@@ -52,13 +52,23 @@ final readonly class StartingEnvironment
 
     public function database(?RepositoryFacts $facts): ?DatabaseType
     {
-        $connection = strtolower(trim($this->exampleVariables($facts)['DB_CONNECTION'] ?? ''));
+        return $this->databaseSetting($facts)[1];
+    }
 
-        return match ($connection) {
+    /**
+     * @return array{0: string, 1: ?DatabaseType}
+     */
+    private function databaseSetting(?RepositoryFacts $facts): array
+    {
+        $variables = $this->exampleVariables($facts);
+        $connection = strtolower(trim($variables['DB_CONNECTION'] ?? ''));
+        [$setting, $value] = $connection !== '' ? ['DB_CONNECTION', $connection] : ['DATABASE_URL', strtolower((string) parse_url(trim($variables['DATABASE_URL'] ?? ''), PHP_URL_SCHEME))];
+
+        return [$setting, match ($value) {
             'pgsql', 'postgres', 'postgresql' => DatabaseType::Postgresql,
             'mysql', 'mariadb' => DatabaseType::Mysql,
             default => null,
-        };
+        }];
     }
 
     public function wantsRedis(?RepositoryFacts $facts): bool
@@ -75,11 +85,13 @@ final readonly class StartingEnvironment
     }
 
     /**
-     * @return array{example: ?string, database: ?string, redis: bool}
+     * @return array{example: ?string, database: ?string, database_setting: ?string, redis: bool}
      */
     public function suggestion(?RepositoryFacts $facts): array
     {
-        return ['example' => $this->example($facts), 'database' => $this->database($facts)?->value, 'redis' => $this->wantsRedis($facts)];
+        [$setting, $database] = $this->databaseSetting($facts);
+
+        return ['example' => $this->example($facts), 'database' => $database?->value, 'database_setting' => $database === null ? null : $setting, 'redis' => $this->wantsRedis($facts)];
     }
 
     /**

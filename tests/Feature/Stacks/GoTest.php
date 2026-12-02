@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Services\Deployment\SharedStorage;
 use App\Services\Moves\MoveColumns;
 use App\Services\Panel\ApplicationPresenter;
 use App\Services\Runtime\ResolvedRuntime;
@@ -28,7 +29,7 @@ test('a Go app runs its own binary behind Caddy, with no PHP-FPM, no web root an
         ->and($language->usesFpm())->toBeFalse()
         ->and($language->route(goApp()))->toBe(Route::ReverseProxy)
         ->and($language->route(goApp())->servesFiles())->toBeFalse()
-        ->and($language->storageSeed())->toBe(StorageSeed::None);
+        ->and($language->storageSeed(goApp()))->toBe(StorageSeed::None);
 });
 
 test('a gRPC service is proxied over HTTP/2, since gRPC needs it end to end', function () {
@@ -51,9 +52,30 @@ test("a framework's production mode is set for its processes, and the app's envi
     'Gin' => ['gin', ['GIN_MODE' => 'release']],
     'Beego' => ['beego', ['BEEGO_RUNMODE' => 'prod']],
     'Buffalo' => ['buffalo', ['GO_ENV' => 'production']],
+    'Laravel Go' => ['laravel-go', ['APP_ENV' => 'production', 'APP_DEBUG' => 'false']],
     'Echo' => ['echo', []],
     'net/http' => ['net-http', []],
 ]);
+
+test('a Laravel Go app listens on SERVER_HOST and SERVER_PORT, starts with an APP_KEY of its own, and keeps storage between deploys', function () {
+    $language = ApplicationType::Go->language();
+    $key = $language->initialEnvironment('laravel-go')['APP_KEY'] ?? '';
+
+    expect($language->listenEnvironment(goApp(['framework' => 'laravel-go'])))->toBe(['PORT' => '4400', 'HOST' => '127.0.0.1', 'SERVER_HOST' => '127.0.0.1', 'SERVER_PORT' => '4400'])
+        ->and($key)->toStartWith('base64:')
+        ->and(strlen((string) base64_decode(substr($key, 7), true)))->toBe(32)
+        ->and($language->initialEnvironment('gin'))->toBe([])
+        ->and($language->storageSeed(goApp(['framework' => 'laravel-go'])))->toBe(StorageSeed::FromRelease)
+        ->and($language->frameworkLabel('laravel-go'))->toBe('Laravel Go');
+});
+
+test("a Laravel Go deploy copies the first release's storage into shared/storage, and another Go app's storage stays in its release", function () {
+    $script = fn(string $framework): string => app(SharedStorage::class)->script(goApp(['slug' => 'shop', 'framework' => $framework]), '/var/coresmith/apps/shop/releases/20261019-120000');
+
+    expect($script('laravel-go'))->toContain("cp -a '/var/coresmith/apps/shop/releases/20261019-120000/storage' '/var/coresmith/apps/shop/shared/storage.seed'")
+        ->and($script('laravel-go'))->toContain("ln -sfn '/var/coresmith/apps/shop/shared/storage' '/var/coresmith/apps/shop/releases/20261019-120000/storage'")
+        ->and($script('gin'))->not->toContain('cp -a');
+});
 
 test('the web process runs the web package binary from the live release, with the listen flag the app defines', function () {
     $web = ApplicationType::Go->language()->webCommand(goApp(['slug' => 'shop']));

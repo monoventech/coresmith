@@ -66,7 +66,7 @@ final readonly class StaticSite implements Language
         return Route::FileServer;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::None;
     }

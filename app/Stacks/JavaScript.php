@@ -89,7 +89,7 @@ final readonly class JavaScript implements Language
         return $this->servesFiles($application) ? Route::SinglePage : Route::ReverseProxy;
     }
 
-    public function storageSeed(): StorageSeed
+    public function storageSeed(Application $application): StorageSeed
     {
         return StorageSeed::None;
     }

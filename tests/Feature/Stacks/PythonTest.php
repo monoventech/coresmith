@@ -25,7 +25,7 @@ test('a Python app runs a web process of its own behind Caddy, with no PHP-FPM, 
         ->and($language->usesFpm())->toBeFalse()
         ->and($language->route(pythonApp()))->toBe(Route::ReverseProxy)
         ->and($language->route(pythonApp())->servesFiles())->toBeFalse()
-        ->and($language->storageSeed())->toBe(StorageSeed::None);
+        ->and($language->storageSeed(pythonApp()))->toBe(StorageSeed::None);
 });
 
 test('a Python app listens on its own port and writes its logs as they happen', function () {
