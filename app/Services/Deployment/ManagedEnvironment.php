@@ -115,7 +115,7 @@ final class ManagedEnvironment
 
         $on = $toggles->ssrOn($application) && $application->ssr_port !== null && $toggles->ssrBuilt($stack);
 
-        if ($toggles->laravelRustSsr($application)) {
+        if ($toggles->bundledSsr($application)) {
             return $on ? ['INERTIA_SSR' => 'true', 'INERTIA_SSR_URL' => 'http://127.0.0.1:' . $application->ssr_port, 'INERTIA_SSR_PORT' => (string) $application->ssr_port] : ['INERTIA_SSR' => 'false'];
         }
 

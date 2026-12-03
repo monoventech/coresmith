@@ -2201,31 +2201,36 @@ test.describe('what the repository installs', () => {
         await expect(toggle(page, 'Inertia SSR')).toBeChecked()
     })
 
-    test('a laravel rust app offers inertia ssr from package.json, and turning it on waits for the next deploy', async ({
-        page
-    }, testInfo) => {
-        const row = toggleRow(page, 'inertia_ssr')
+    for (const [framework, prefix] of [
+        ['laravel rust', 'rust-ssr'],
+        ['laravel go', 'go-ssr']
+    ] as const) {
+        test(`a ${framework} app offers inertia ssr from package.json, and turning it on waits for the next deploy`, async ({
+            page
+        }, testInfo) => {
+            const row = toggleRow(page, 'inertia_ssr')
 
-        await useTheme(page, 'light')
-        await gotoApplication(page, 'bench-01', own(testInfo, 'rust-ssr'))
+            await useTheme(page, 'light')
+            await gotoApplication(page, 'bench-01', own(testInfo, prefix))
 
-        await expect(row).toContainText(
-            'Detected from package.json · turning it on gives it a port from the next deploy'
-        )
-        expect(await blockingViolations(page)).toEqual([])
+            await expect(row).toContainText(
+                'Detected from package.json · turning it on gives it a port from the next deploy'
+            )
+            expect(await blockingViolations(page)).toEqual([])
 
-        await useTheme(page, 'dark')
-        await page.reload()
+            await useTheme(page, 'dark')
+            await page.reload()
 
-        await expect(row).toBeVisible()
-        expect(await blockingViolations(page)).toEqual([])
+            await expect(row).toBeVisible()
+            expect(await blockingViolations(page)).toEqual([])
 
-        await toggle(page, 'Inertia SSR').click()
+            await toggle(page, 'Inertia SSR').click()
 
-        await expect(toast(page)).toContainText('Saved. Inertia SSR starts with the next deploy.')
-        await expect(row).toContainText(/Starts with the next deploy, which builds the SSR bundle · port 137\d\d/)
-        await expect(toggle(page, 'Inertia SSR')).toBeChecked()
-    })
+            await expect(toast(page)).toContainText('Saved. Inertia SSR starts with the next deploy.')
+            await expect(row).toContainText(/Starts with the next deploy, which builds the SSR bundle · port 137\d\d/)
+            await expect(toggle(page, 'Inertia SSR')).toBeChecked()
+        })
+    }
 
     test("a toggle that is on says why the release no longer runs it, and one whose package is gone isn't listed", async ({
         page

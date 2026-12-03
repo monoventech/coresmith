@@ -60,9 +60,11 @@ final class SsrServer
     {
         $this->processes->removeUnits($connection, $application, [self::PROCESS]);
 
-        $this->toggles->failedToStart($application, SmartToggles::INERTIA_SSR, self::PROCESS, $this->toggles->laravelRustSsr($application)
-            ? "The SSR server didn't start on port {$application->ssr_port}, or the app couldn't reach it there. Check that build:ssr writes " . SmartToggles::RUST_SSR_BUNDLE . ', then deploy again.'
-            : "The SSR server did not start on port {$application->ssr_port}. It has to listen on the port in INERTIA_SSR_PORT: pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, or as ssr.port to inertia() in vite.config. Then deploy again.");
+        $this->toggles->failedToStart($application, SmartToggles::INERTIA_SSR, self::PROCESS, match (true) {
+            $this->toggles->laravelRustSsr($application) => "The SSR server didn't start on port {$application->ssr_port}, or the app couldn't reach it there. Check that build:ssr writes " . SmartToggles::SSR_BUNDLE . ', then deploy again.',
+            $this->toggles->bundledSsr($application) => "The SSR server didn't start on port {$application->ssr_port}. Check that build:ssr writes " . SmartToggles::SSR_BUNDLE . ', then deploy again.',
+            default => "The SSR server did not start on port {$application->ssr_port}. It has to listen on the port in INERTIA_SSR_PORT: pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, or as ssr.port to inertia() in vite.config. Then deploy again.",
+        });
     }
 
     private function answers(SSHConnection $connection, Application $application, string $unit): bool
