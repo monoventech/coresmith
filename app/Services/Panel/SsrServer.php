@@ -12,6 +12,7 @@ use App\Exceptions\ProcessDidNotStart;
 use App\Models\Application;
 use App\Services\Process\ProcessManager;
 use App\Services\Process\SystemdUnitBuilder;
+use App\Services\Server\PortAllocator;
 use App\Services\SSH\SSHConnection;
 
 final class SsrServer
@@ -59,7 +60,9 @@ final class SsrServer
     {
         $this->processes->removeUnits($connection, $application, [self::PROCESS]);
 
-        $this->toggles->failedToStart($application, SmartToggles::INERTIA_SSR, self::PROCESS, "The SSR server did not start on port {$application->ssr_port}. It has to listen on the port in INERTIA_SSR_PORT: pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, or as ssr.port to inertia() in vite.config. Then deploy again.");
+        $this->toggles->failedToStart($application, SmartToggles::INERTIA_SSR, self::PROCESS, $this->toggles->laravelRustSsr($application)
+            ? "The SSR server didn't start on port {$application->ssr_port}, or the app couldn't reach it there. Check that build:ssr writes " . SmartToggles::RUST_SSR_BUNDLE . ', then deploy again.'
+            : "The SSR server did not start on port {$application->ssr_port}. It has to listen on the port in INERTIA_SSR_PORT: pass Number(process.env.INERTIA_SSR_PORT) as the port in your SSR entry, or as ssr.port to inertia() in vite.config. Then deploy again.");
     }
 
     private function answers(SSHConnection $connection, Application $application, string $unit): bool
@@ -70,8 +73,13 @@ final class SsrServer
             return false;
         }
 
-        $health = 'http://127.0.0.1:' . $application->ssr_port . '/health';
+        $check = 'curl -fsS --max-time 2 --retry 3 --retry-delay 1 --retry-connrefused -o /dev/null ';
 
-        return $connection->execute('curl -fsS --max-time 2 --retry 3 --retry-delay 1 --retry-connrefused -o /dev/null ' . escapeshellarg($health))->successful();
+        if (!$connection->execute($check . escapeshellarg('http://127.0.0.1:' . $application->ssr_port . '/health'))->successful()) {
+            return false;
+        }
+
+        return !$this->toggles->laravelRustSsr($application)
+            || $connection->execute('runuser -u ' . escapeshellarg((string) $application->system_user) . ' -- ' . $check . escapeshellarg('http://127.0.0.1:' . PortAllocator::SSR_DEFAULT_PORT . '/health'), sudo: true)->successful();
     }
 }

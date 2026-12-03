@@ -129,7 +129,7 @@ final readonly class MoveTargets
 
     private function ssrNote(Application $application, Server $server): ?string
     {
-        if ((int) $application->ssr_port !== PortAllocator::SSR_DEFAULT_PORT || !app(SmartToggles::class)->ssrOn($application)) {
+        if ((int) $application->ssr_port !== PortAllocator::SSR_DEFAULT_PORT || !app(SmartToggles::class)->ssrOn($application) || app(SmartToggles::class)->laravelRustSsr($application)) {
             return null;
         }
 
