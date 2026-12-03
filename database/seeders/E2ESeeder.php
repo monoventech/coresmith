@@ -64,6 +64,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\Teams\TeamAccess;
 use App\Services\Updates\ReleaseLayout;
 use App\Services\Updates\UpdatePaths;
+use App\Stacks\GoFrameworks;
 use App\Stacks\RustFrameworks;
 use Carbon\CarbonImmutable;
 use Database\Seeders\Support\CloudCatalogs;
@@ -222,7 +223,9 @@ final class E2ESeeder extends Seeder
             $newPassword->forceFill(['current_team_id' => $newPasswordTeam->id])->save();
 
             $this->failedLatest($this->application("deploy-{$code}", 8100 + $index * 30));
-            $this->laravelRustSsr($this->application("scratch-{$code}", 8110 + $index * 30), "rust-ssr-{$code}", 8250 + $index * 10);
+            $scratch = $this->application("scratch-{$code}", 8110 + $index * 30);
+            $this->bundledSsr($scratch, "rust-ssr-{$code}", 8250 + $index * 10, ApplicationType::Rust);
+            $this->bundledSsr($scratch, "go-ssr-{$code}", 8850 + $index * 10, ApplicationType::Go);
             $this->application("doomed-{$code}", 8120 + $index * 30);
             $this->application("filed-{$code}", 9400 + $index * 10);
             $this->application("setup-{$code}", 9650 + $index * 10);
@@ -491,9 +494,10 @@ final class E2ESeeder extends Seeder
         $unused->forceFill(['ssh_port' => 1, 'meta' => [...(array) $unused->meta, 'installed_databases' => ['redis']]])->save();
     }
 
-    private function laravelRustSsr(Application $template, string $name, int $port): void
+    private function bundledSsr(Application $template, string $name, int $port, ApplicationType $type): void
     {
-        $attributes = MonovenTenant::stack(['rust' => ['1.100.1', 'Cargo.toml', '1.85'], 'nodejs' => ['24.11.1', 'package.json', '>=22']], tooling: new JsTooling('npm', true, true, false, ssr: true), packages: ['inertia' => true]);
+        $language = $type === ApplicationType::Rust ? ['rust' => ['1.100.1', 'Cargo.toml', '1.85']] : ['go' => ['1.27.0', 'go.mod', '1.27']];
+        $attributes = MonovenTenant::stack([...$language, 'nodejs' => ['24.11.1', 'package.json', '>=22']], tooling: new JsTooling('npm', true, true, false, ssr: true), packages: ['inertia' => true]);
 
         $template->replicate()->forceFill([
             'name' => $name,
@@ -503,8 +507,8 @@ final class E2ESeeder extends Seeder
             'domain' => $name . '.bench.monoven.io',
             'repository_url' => 'https://github.com/monoventech/' . $name,
             'base_port' => $port,
-            'type' => ApplicationType::Rust,
-            'framework' => RustFrameworks::LARAVEL,
+            'type' => $type,
+            'framework' => $type === ApplicationType::Rust ? RustFrameworks::LARAVEL : GoFrameworks::LARAVEL,
             'toggles' => [],
             'ssr_port' => null,
             ...$attributes,
