@@ -228,7 +228,7 @@ test('installing the preload puts it where the ssr process reads it, readable by
         ]);
 });
 
-test('the preload moves an Inertia server on 13714 to its own port on 127.0.0.1, and leaves the default port alone', function (string $port, string $listens) {
+test('the preload keeps an Inertia server on 127.0.0.1, on its own port or on the default one', function (string $port, string $listens) {
     $script = 'const http = require("node:http"); const real = http.Server.prototype.listen; http.Server.prototype.listen = function (...args) { console.log(JSON.stringify(args.filter((arg) => typeof arg !== "function"))); }; '
         . 'require(' . json_encode(resource_path('server/inertia-ssr-port.cjs')) . '); '
         . 'http.createServer().listen({ port: 13714, host: "0.0.0.0" }, () => {}); http.createServer().listen(13714, () => {});';
@@ -239,7 +239,7 @@ test('the preload moves an Inertia server on 13714 to its own port on 127.0.0.1,
         ->and($result->output())->toBe($listens);
 })->with([
     'its own port' => ['13700', "[{\"port\":13700,\"host\":\"127.0.0.1\"}]\n[13700,\"127.0.0.1\"]\n"],
-    'the default port' => ['13714', "[{\"port\":13714,\"host\":\"0.0.0.0\"}]\n[13714]\n"],
+    'the default port' => ['13714', "[{\"port\":13714,\"host\":\"127.0.0.1\"}]\n[13714,\"127.0.0.1\"]\n"],
 ]);
 
 test('a laravel rust ssr server is checked on its port and through the route its app uses', function () {
