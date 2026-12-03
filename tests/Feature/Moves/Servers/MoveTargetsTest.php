@@ -117,14 +117,17 @@ test('an app whose SSR is off, or already on a port of its own, gets no SSR note
     'on a port of its own' => [['toggles' => ['inertia_ssr' => true], 'ssr_port' => 13702]],
 ]);
 
-test('a laravel rust app moving next to another app on the default ssr port gets no note, since coresmith routes it to its own port', function () {
+test('a laravel rust or laravel go app moving next to another app on the default ssr port gets no note, since coresmith points it at its own port', function (ApplicationType $type, string $framework) {
     [$team, , $application] = moveTargetsTeam();
-    $application->forceFill(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'toggles' => ['inertia_ssr' => true], 'ssr_port' => 13714])->save();
+    $application->forceFill(['type' => $type, 'framework' => $framework, 'toggles' => ['inertia_ssr' => true], 'ssr_port' => 13714])->save();
     $taken = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
     Application::factory()->for($team)->for($taken)->create(['name' => 'beacon', 'ssr_port' => 13714]);
 
     expect(app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application)[0]['note'])->toBeNull();
-});
+})->with([
+    'laravel rust' => [ApplicationType::Rust, 'laravel-rust'],
+    'laravel go' => [ApplicationType::Go, 'laravel-go'],
+]);
 
 test('an app with a deploy running or a move under way is refused, and an idle one is not', function () {
     [$team, , $application] = moveTargetsTeam();

@@ -1276,7 +1276,9 @@ final class DeployApplication implements ShouldQueue
 
     private function prepareSsr(SSHConnection $connection, Application $application): void
     {
-        if ($application->ssr_port === null || !app(SmartToggles::class)->laravelRustSsr($application)) {
+        $toggles = app(SmartToggles::class);
+
+        if ($application->ssr_port === null || !$toggles->bundledSsr($application)) {
             return;
         }
 
@@ -1287,7 +1289,7 @@ final class DeployApplication implements ShouldQueue
                 $server->install($connection);
             }
 
-            $routed = app(SsrRoutes::class)->sync($connection, $application->server);
+            $routed = !$toggles->laravelRustSsr($application) || app(SsrRoutes::class)->sync($connection, $application->server);
         } catch (Throwable) {
             $routed = false;
         }

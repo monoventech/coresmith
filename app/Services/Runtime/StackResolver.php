@@ -10,6 +10,7 @@ namespace App\Services\Runtime;
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Stacks\GoFrameworks;
 use App\Stacks\RustFrameworks;
 use Closure;
 
@@ -64,7 +65,7 @@ final class StackResolver
         $frontend = array_keys([...(array) ($package['dependencies'] ?? []), ...(array) ($package['devDependencies'] ?? [])]);
         $adapter = array_intersect(self::INERTIA_ADAPTERS, $frontend) !== [];
 
-        if ($application->type === ApplicationType::Rust && $application->framework === RustFrameworks::LARAVEL) {
+        if (($application->type === ApplicationType::Rust && $application->framework === RustFrameworks::LARAVEL) || ($application->type === ApplicationType::Go && $application->framework === GoFrameworks::LARAVEL)) {
             return ['inertia' => $adapter];
         }
 
