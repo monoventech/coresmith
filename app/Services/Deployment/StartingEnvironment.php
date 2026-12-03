@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
+use App\Services\Panel\SmartToggles;
 use App\Services\Runtime\RepositoryFacts;
 
 final readonly class StartingEnvironment
@@ -128,6 +129,6 @@ final readonly class StartingEnvironment
 
         $stub = (new Application)->forceFill(['type' => $type, 'framework' => $framework, 'base_port' => 0]);
 
-        return [...array_keys($type->language()->listenEnvironment($stub)), ...array_keys($type->language()->processEnvironment($stub))];
+        return [...array_keys($type->language()->listenEnvironment($stub)), ...array_keys($type->language()->processEnvironment($stub)), ...(app(SmartToggles::class)->bundledSsr($stub) ? ['INERTIA_SSR'] : [])];
     }
 }

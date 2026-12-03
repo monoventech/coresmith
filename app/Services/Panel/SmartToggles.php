@@ -26,6 +26,7 @@ use App\Stacks\GoFrameworks;
 use App\Stacks\GoTooling;
 use App\Stacks\Python;
 use App\Stacks\PythonTooling;
+use App\Stacks\RustFrameworks;
 use App\Stacks\RustTooling;
 use InvalidArgumentException;
 use Spatie\Activitylog\Models\Activity;
@@ -53,6 +54,8 @@ final class SmartToggles
     public const INERTIA_SSR = 'inertia_ssr';
 
     public const SSR_COMMAND = 'php artisan inertia:start-ssr';
+
+    public const SSR_BUNDLE = 'bootstrap/ssr/app.js';
 
     public const SSR_NO_INERTIA = 'composer.json and package.json no longer include Inertia, so it does not start';
 
@@ -101,7 +104,7 @@ final class SmartToggles
         $laravel = $framework === 'laravel' || $this->laravelRust($application) || $this->laravelGo($application);
 
         return array_values(array_filter([
-            $framework === 'laravel' && ($this->ssrDetected($application) || ($this->ssrOn($application) && !$this->dropped($application, 'inertia'))) ? self::INERTIA_SSR : null,
+            ($framework === 'laravel' || $this->bundledSsr($application)) && ($this->ssrDetected($application) || ($this->ssrOn($application) && !$this->dropped($application, 'inertia'))) ? self::INERTIA_SSR : null,
             $laravel || $this->loco($application) ? self::QUEUE : null,
             $laravel ? self::SCHEDULER : null,
             $framework === 'laravel' && (($this->packages($application)['reverb'] ?? false) === true || (app(Reverb::class)->on($application) && !$this->dropped($application, 'reverb'))) ? self::REVERB : null,
@@ -411,6 +414,16 @@ final class SmartToggles
         return (((array) ($stack['packages'] ?? []))['inertia'] ?? false) === true;
     }
 
+    public function laravelRustSsr(Application $application): bool
+    {
+        return $application->type === ApplicationType::Rust && $application->framework === RustFrameworks::LARAVEL;
+    }
+
+    public function bundledSsr(Application $application): bool
+    {
+        return $this->laravelRustSsr($application) || ($application->type === ApplicationType::Go && $application->framework === GoFrameworks::LARAVEL);
+    }
+
     public function ssrOn(Application $application): bool
     {
         return (((array) $application->toggles)[self::INERTIA_SSR] ?? false) === true;
@@ -521,7 +534,9 @@ final class SmartToggles
     {
         $port = $application->ssr_port ?? ($on ? app(PortAllocator::class)->allocateSsrPort($application->server) : null);
 
-        $application->forceFill(['toggles' => [...(array) $application->toggles, self::INERTIA_SSR => $on], 'ssr_port' => $port])->save();
+        $variables = $this->bundledSsr($application) ? app(EnvironmentFile::class)->assign((string) $application->env_variables, 'INERTIA_SSR', $on ? 'true' : 'false') : null;
+
+        $application->forceFill(['toggles' => [...(array) $application->toggles, self::INERTIA_SSR => $on], 'ssr_port' => $port, ...($variables === null ? [] : ['env_variables' => $variables])])->save();
 
         if ($on) {
             return;
@@ -547,22 +562,34 @@ final class SmartToggles
 
     private function ssrCommand(Application $application): string
     {
-        $manager = ((array) $application->stack)['tooling']['manager'] ?? null;
+        $runtime = $this->ssrRuntime($application);
 
-        return 'INERTIA_SSR_PORT=' . $application->ssr_port . ' ' . self::SSR_COMMAND . ' --runtime=' . ($manager === 'bun' ? 'bun' : 'node');
+        if ($this->bundledSsr($application)) {
+            return 'INERTIA_SSR_PORT=' . $application->ssr_port . ' ' . $runtime . ($runtime === 'bun' ? ' --preload ' : ' --require ') . SsrServer::PRELOAD . ' ' . self::SSR_BUNDLE;
+        }
+
+        return 'INERTIA_SSR_PORT=' . $application->ssr_port . ' ' . self::SSR_COMMAND . ' --runtime=' . $runtime;
     }
 
     private function ssrDescription(Application $application): string
     {
         $port = $application->ssr_port;
         $live = collect((array) $application->processes)->contains(fn(mixed $process): bool => is_array($process) && ($process['name'] ?? null) === 'ssr');
+        $bundled = $this->bundledSsr($application);
 
         return match (true) {
             $this->ssrOn($application) && !$this->ssrDetected($application) => $this->ssrMissing((array) $application->stack),
+            $this->ssrOn($application) && $live && $bundled => $this->ssrRuntime($application) . ' ' . self::SSR_BUNDLE . " · port {$port} auto-allocated",
             $this->ssrOn($application) && $live => self::SSR_COMMAND . " · port {$port} auto-allocated" . ($port === PortAllocator::SSR_DEFAULT_PORT ? '' : ' · your SSR server must listen on INERTIA_SSR_PORT'),
             $this->ssrOn($application) => "Starts with the next deploy, which builds the SSR bundle · port {$port}",
+            $bundled => 'Detected from package.json · turning it on gives it a port from the next deploy',
             default => 'Detected from composer.json and package.json · turning it on gives it a port from the next deploy',
         };
+    }
+
+    private function ssrRuntime(Application $application): string
+    {
+        return (((array) $application->stack)['tooling']['manager'] ?? null) === 'bun' ? 'bun' : 'node';
     }
 
     private function reverb(Application $application, bool $on): void

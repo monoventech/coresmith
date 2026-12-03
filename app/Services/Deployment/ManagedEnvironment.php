@@ -48,9 +48,9 @@ final class ManagedEnvironment
             return null;
         }
 
-        $next = preg_replace_callback('/^([ \t]*(?:export[ \t]+)?APP_URL[ \t]*=[ \t]*)(["\']?)[^\r\n]*$/m', fn(array $match): string => $match[1] . $match[2] . $to . $match[2], $raw, 1, $count);
+        $next = $this->environment->assign($raw, 'APP_URL', $to);
 
-        if (!is_string($next) || $count !== 1) {
+        if ($next === null) {
             return null;
         }
 
@@ -113,7 +113,13 @@ final class ManagedEnvironment
             return [];
         }
 
-        if (!$toggles->ssrOn($application) || $application->ssr_port === null || !$toggles->ssrBuilt($stack)) {
+        $on = $toggles->ssrOn($application) && $application->ssr_port !== null && $toggles->ssrBuilt($stack);
+
+        if ($toggles->bundledSsr($application)) {
+            return $on ? ['INERTIA_SSR' => 'true', 'INERTIA_SSR_URL' => 'http://127.0.0.1:' . $application->ssr_port, 'INERTIA_SSR_PORT' => (string) $application->ssr_port] : ['INERTIA_SSR' => 'false'];
+        }
+
+        if (!$on) {
             return ['INERTIA_SSR_ENABLED' => 'false'];
         }
 
