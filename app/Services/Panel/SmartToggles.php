@@ -529,7 +529,9 @@ final class SmartToggles
     {
         $port = $application->ssr_port ?? ($on ? app(PortAllocator::class)->allocateSsrPort($application->server) : null);
 
-        $application->forceFill(['toggles' => [...(array) $application->toggles, self::INERTIA_SSR => $on], 'ssr_port' => $port])->save();
+        $variables = $this->laravelRustSsr($application) ? app(EnvironmentFile::class)->assign((string) $application->env_variables, 'INERTIA_SSR', $on ? 'true' : 'false') : null;
+
+        $application->forceFill(['toggles' => [...(array) $application->toggles, self::INERTIA_SSR => $on], 'ssr_port' => $port, ...($variables === null ? [] : ['env_variables' => $variables])])->save();
 
         if ($on) {
             return;

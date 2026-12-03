@@ -104,3 +104,16 @@ test('the file is created root only before its contents are written', function (
         "chown root:root '/etc/coresmith/env/shop.env' && chmod 600 '/etc/coresmith/env/shop.env'",
     ])->and($transport->uploads())->toBe(['/etc/coresmith/env/shop.env' => "APP_ENV=\"production\"\n"]);
 });
+
+test('assign rewrites a key where it stands and keeps its export and quotes', function (string $raw, string $expected) {
+    expect(environmentFile()->assign($raw, 'INERTIA_SSR', 'true'))->toBe($expected);
+})->with([
+    'plain' => ["APP_ENV=production\nINERTIA_SSR=false\nAPP_DEBUG=false\n", "APP_ENV=production\nINERTIA_SSR=true\nAPP_DEBUG=false\n"],
+    'double quoted' => ["INERTIA_SSR=\"false\"\n", "INERTIA_SSR=\"true\"\n"],
+    'exported and single quoted' => ["export INERTIA_SSR='false'\n", "export INERTIA_SSR='true'\n"],
+    'spaced' => ["INERTIA_SSR = false\n", "INERTIA_SSR = true\n"],
+]);
+
+test('assign leaves text without the key alone, even when a longer key starts with it', function () {
+    expect(environmentFile()->assign("APP_ENV=production\nINERTIA_SSR_URL=http://127.0.0.1:13714\n", 'INERTIA_SSR', 'true'))->toBeNull();
+});
