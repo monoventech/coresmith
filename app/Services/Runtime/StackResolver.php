@@ -10,6 +10,7 @@ namespace App\Services\Runtime;
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Stacks\RustFrameworks;
 use Closure;
 
 final class StackResolver
@@ -59,18 +60,24 @@ final class StackResolver
      */
     private function packages(Application $application, RepositoryFacts $facts): array
     {
+        $package = $facts->json('package.json');
+        $frontend = array_keys([...(array) ($package['dependencies'] ?? []), ...(array) ($package['devDependencies'] ?? [])]);
+        $adapter = array_intersect(self::INERTIA_ADAPTERS, $frontend) !== [];
+
+        if ($application->type === ApplicationType::Rust && $application->framework === RustFrameworks::LARAVEL) {
+            return ['inertia' => $adapter];
+        }
+
         if ($application->type !== ApplicationType::Php || strtolower((string) $application->framework) !== 'laravel') {
             return [];
         }
 
         $require = (array) ($facts->json('composer.json')['require'] ?? []);
-        $package = $facts->json('package.json');
-        $frontend = array_keys([...(array) ($package['dependencies'] ?? []), ...(array) ($package['devDependencies'] ?? [])]);
 
         return [
             'horizon' => array_key_exists('laravel/horizon', $require),
             'reverb' => array_key_exists('laravel/reverb', $require),
-            'inertia' => array_key_exists('inertiajs/inertia-laravel', $require) && array_intersect(self::INERTIA_ADAPTERS, $frontend) !== [],
+            'inertia' => array_key_exists('inertiajs/inertia-laravel', $require) && $adapter,
         ];
     }
 
