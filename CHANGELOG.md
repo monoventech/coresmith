@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.8.53 (2026-12-03)
+
+### Added
+- feat: Laravel Go apps can render on the server with Inertia SSR, on their own port, the way Laravel Rust apps do (#251)
+- feat: Laravel Rust apps get Inertia SSR, any number of them per server, with no change to their code (#250)
+- feat: Add an app shows the line to add when a Laravel Rust or Laravel Go app trusts no proxy (#249)
+
 ## v0.8.52 (2026-12-02)
 
 ### Added
