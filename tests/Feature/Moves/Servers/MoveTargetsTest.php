@@ -6,6 +6,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\ApplicationType;
 use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
@@ -115,6 +116,15 @@ test('an app whose SSR is off, or already on a port of its own, gets no SSR note
     'off' => [['toggles' => ['inertia_ssr' => false], 'ssr_port' => 13714]],
     'on a port of its own' => [['toggles' => ['inertia_ssr' => true], 'ssr_port' => 13702]],
 ]);
+
+test('a laravel rust app moving next to another app on the default ssr port gets no note, since coresmith routes it to its own port', function () {
+    [$team, , $application] = moveTargetsTeam();
+    $application->forceFill(['type' => ApplicationType::Rust, 'framework' => 'laravel-rust', 'toggles' => ['inertia_ssr' => true], 'ssr_port' => 13714])->save();
+    $taken = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
+    Application::factory()->for($team)->for($taken)->create(['name' => 'beacon', 'ssr_port' => 13714]);
+
+    expect(app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application)[0]['note'])->toBeNull();
+});
 
 test('an app with a deploy running or a move under way is refused, and an idle one is not', function () {
     [$team, , $application] = moveTargetsTeam();

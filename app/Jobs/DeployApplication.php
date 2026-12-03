@@ -68,6 +68,7 @@ use App\Services\Packages\StepSecretsInstaller;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\Reverb;
 use App\Services\Panel\SmartToggles;
+use App\Services\Panel\SsrRoutes;
 use App\Services\Panel\SsrServer;
 use App\Services\Process\CrashLoopWatch;
 use App\Services\Process\ProcessManager;
@@ -1249,6 +1250,7 @@ final class DeployApplication implements ShouldQueue
             $this->mark(DeploymentPhases::WATCH, 'starting ' . implode(', ', $units));
         }
 
+        $this->prepareSsr($connection, $application);
         $processes->refresh($connection, $application, $restart);
 
         $server = app(SsrServer::class);
@@ -1269,6 +1271,29 @@ final class DeployApplication implements ShouldQueue
 
         if ($ssr !== null && !$server->confirm($connection, $application, $ssr)) {
             $this->appendLog(self::SSR_STOPPED);
+        }
+    }
+
+    private function prepareSsr(SSHConnection $connection, Application $application): void
+    {
+        if ($application->ssr_port === null || !app(SmartToggles::class)->laravelRustSsr($application)) {
+            return;
+        }
+
+        $server = app(SsrServer::class);
+
+        try {
+            if ($server->unit($application) !== null) {
+                $server->install($connection);
+            }
+
+            $routed = app(SsrRoutes::class)->sync($connection, $application->server);
+        } catch (Throwable) {
+            $routed = false;
+        }
+
+        if (!$routed) {
+            $this->appendLog("ssr: couldn't point this app at its SSR server on port {$application->ssr_port}, so its pages render in the browser until the next deploy");
         }
     }
 

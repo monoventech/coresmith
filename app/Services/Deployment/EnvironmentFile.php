@@ -53,6 +53,13 @@ final class EnvironmentFile
         return $this->read($raw)['variables'];
     }
 
+    public function assign(string $raw, string $key, string $value): ?string
+    {
+        $next = preg_replace_callback('/^([ \t]*(?:export[ \t]+)?' . preg_quote($key, '/') . '[ \t]*=[ \t]*)(["\']?)[^\r\n]*$/m', fn(array $match): string => $match[1] . $match[2] . $value . $match[2], $raw, 1, $count);
+
+        return is_string($next) && $count === 1 ? $next : null;
+    }
+
     public function firstError(string $raw): ?string
     {
         return $this->read($raw)['error'];
