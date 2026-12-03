@@ -86,7 +86,7 @@ function rustSsrProcess(Application $application): ?string
     return collect((array) $application->fresh()->processes)->firstWhere('name', 'ssr')['command'] ?? null;
 }
 
-function rustSsrDeploy(Deployment $deployment): FakeSSHTransport
+function rustSsrDeploy(Deployment $deployment, bool $routes = true): FakeSSHTransport
 {
     $probe = ProbeOutput::for([
         'Cargo.toml' => "[package]\nname = \"ledger\"\nedition = \"2024\"\n\n[dependencies]\nlaravel-rust = \"0.1\"\n",
@@ -99,6 +99,10 @@ function rustSsrDeploy(Deployment $deployment): FakeSSHTransport
         ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, $probe)
         ->respondTo("ls -1 '/opt/asdf-data/installs/rust'", "1.100.1\n")
         ->respondTo("ls -1 '/opt/asdf-data/installs/nodejs'", "24.11.1\n");
+
+    if (!$routes) {
+        $transport->respondTo('coresmith_ssr', "nft: command failed\n", 1);
+    }
 
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 
@@ -317,4 +321,16 @@ test('a laravel rust deploy without ssr leaves the routes and the preload alone'
     expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
         ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith_ssr')))->toBeEmpty()
         ->and($transport->uploads())->not->toHaveKey(SsrServer::PRELOAD);
+});
+
+test("a laravel rust deploy whose routes can't be set still succeeds, and says its pages render in the browser", function () {
+    Queue::fake();
+    $application = rustSsrApp(['main_package' => 'ledger', 'toggles' => ['inertia_ssr' => true], 'ssr_port' => 13700]);
+    $application->server->forceFill(['os_name' => 'ubuntu'])->save();
+    $deployment = Deployment::factory()->for($application)->create();
+
+    rustSsrDeploy($deployment, routes: false);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and((string) $deployment->fresh()->log)->toContain("ssr: couldn't point this app at its SSR server on port 13700, so its pages render in the browser until the next deploy");
 });

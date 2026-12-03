@@ -1293,7 +1293,7 @@ final class DeployApplication implements ShouldQueue
         }
 
         if (!$routed) {
-            $this->appendLog("ssr: couldn't send this app's server-side rendering to port {$application->ssr_port}, so its pages render in the browser until the next deploy");
+            $this->appendLog("ssr: couldn't point this app at its SSR server on port {$application->ssr_port}, so its pages render in the browser until the next deploy");
         }
     }
 
