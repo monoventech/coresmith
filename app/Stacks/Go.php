@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Stacks;
 
+use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
@@ -231,13 +232,9 @@ final readonly class Go implements Language
 
     public function deployNotes(Application $application, RepositoryFacts $facts): array
     {
-        $bootstrap = $facts->file('bootstrap/app.go');
+        $missing = ProxyTrust::missing(ApplicationType::Go, $application->framework, $facts);
 
-        if ($application->framework !== GoFrameworks::LARAVEL || $bootstrap === null || str_contains($bootstrap, 'Proxies')) {
-            return [];
-        }
-
-        return ['laravel go: bootstrap/app.go trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add m.Proxies = []string{"127.0.0.1"} to its Middleware option, then deploy.'];
+        return $missing === null ? [] : ["laravel go: {$missing['file']} trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add {$missing['line']} to its Middleware option, then deploy."];
     }
 
     private function go(Stack $stack): ?string
