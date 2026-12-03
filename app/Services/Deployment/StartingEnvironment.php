@@ -12,6 +12,7 @@ use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Services\Runtime\RepositoryFacts;
+use App\Stacks\RustFrameworks;
 
 final readonly class StartingEnvironment
 {
@@ -104,7 +105,7 @@ final readonly class StartingEnvironment
             ? array_filter(['APP_NAME' => trim((string) $name), 'LOG_CHANNEL' => 'stack', 'LOG_LEVEL' => 'error'], fn(string $value): bool => $value !== '')
             : [];
 
-        foreach (array_diff_key($this->exampleVariables($facts), array_flip([...self::CONNECTION, ...self::MODES, ...self::MANAGED, ...$this->stackKeys($type, $framework)])) as $name => $value) {
+        foreach (array_diff_key($this->exampleVariables($facts), array_flip([...self::CONNECTION, ...self::MODES, ...self::MANAGED, ...$this->stackKeys($type, $framework), ...($type === ApplicationType::Rust && $framework === RustFrameworks::LARAVEL ? ['INERTIA_SSR'] : [])])) as $name => $value) {
             $variables[$name] = preg_match(self::SECRET, $name) === 1 ? '' : $value;
         }
 

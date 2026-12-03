@@ -14,6 +14,8 @@ use App\Models\Application;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\StackDefaults;
+use App\Services\Panel\SmartToggles;
+use App\Services\Panel\SsrRoutes;
 use App\Services\Php\PhpLimits;
 use App\Services\Runtime\AsdfManager;
 use App\Services\SafeName;
@@ -53,6 +55,7 @@ final class SystemdUnitBuilder
         $command = $process === 'web' ? $command : $this->workerCommand($command);
         $umask = AppAccount::UMASK;
         $sandbox = implode('', array_map(fn(string $property): string => $property . "\n", AppSandbox::properties($application->server)));
+        $routes = $process === 'web' && $application->ssr_port !== null && app(SmartToggles::class)->laravelRustSsr($application) ? 'ExecStartPre=-+/usr/sbin/nft -f ' . SsrRoutes::FILE . "\n" : '';
 
         return <<<UNIT
         [Unit]
@@ -70,7 +73,7 @@ final class SystemdUnitBuilder
         {$listen}{$production}EnvironmentFile={$envFile}
         BindPaths=-/home/{$user}
 
-        ExecStart={$command}
+        {$routes}ExecStart={$command}
 
         Restart=always
         RestartSec=5

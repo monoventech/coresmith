@@ -142,3 +142,11 @@ test('the repository read collects the example files', function () {
     expect(app(RepositoryProbe::class)->parse($output)->file('.env.example'))->toBe("APP_NAME=Shop\n")
         ->and(RepositoryProbe::FILES)->toContain('.env.sample', '.env.dist', '.env.template');
 });
+
+test("a laravel rust app leaves INERTIA_SSR to its switch, while other apps keep the example's line", function () {
+    $example = "APP_NAME=Ledger\nINERTIA_SSR=false\n";
+
+    expect(app(StartingEnvironment::class)->variables(startingFacts(['.env.example' => $example]), ApplicationType::Rust, 'laravel-rust', 'ledger.example.com'))->not->toHaveKey('INERTIA_SSR')
+        ->toHaveKey('APP_NAME')
+        ->and(app(StartingEnvironment::class)->variables(startingFacts(['.env.example' => $example]), ApplicationType::Js, null, null))->toMatchArray(['INERTIA_SSR' => 'false']);
+});

@@ -64,6 +64,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\Teams\TeamAccess;
 use App\Services\Updates\ReleaseLayout;
 use App\Services\Updates\UpdatePaths;
+use App\Stacks\RustFrameworks;
 use Carbon\CarbonImmutable;
 use Database\Seeders\Support\CloudCatalogs;
 use Database\Seeders\Support\DemoLog;
@@ -221,7 +222,7 @@ final class E2ESeeder extends Seeder
             $newPassword->forceFill(['current_team_id' => $newPasswordTeam->id])->save();
 
             $this->failedLatest($this->application("deploy-{$code}", 8100 + $index * 30));
-            $this->application("scratch-{$code}", 8110 + $index * 30);
+            $this->laravelRustSsr($this->application("scratch-{$code}", 8110 + $index * 30), "rust-ssr-{$code}", 8250 + $index * 10);
             $this->application("doomed-{$code}", 8120 + $index * 30);
             $this->application("filed-{$code}", 9400 + $index * 10);
             $this->application("setup-{$code}", 9650 + $index * 10);
@@ -488,6 +489,26 @@ final class E2ESeeder extends Seeder
 
         $unused = $this->server('vault-02', '127.0.0.1', ServerStatus::Active);
         $unused->forceFill(['ssh_port' => 1, 'meta' => [...(array) $unused->meta, 'installed_databases' => ['redis']]])->save();
+    }
+
+    private function laravelRustSsr(Application $template, string $name, int $port): void
+    {
+        $attributes = MonovenTenant::stack(['rust' => ['1.100.1', 'Cargo.toml', '1.85'], 'nodejs' => ['24.11.1', 'package.json', '>=22']], tooling: new JsTooling('npm', true, true, false, ssr: true), packages: ['inertia' => true]);
+
+        $template->replicate()->forceFill([
+            'name' => $name,
+            'slug' => $name,
+            'handle' => $name,
+            'system_user' => 'coresmith-app-' . $name,
+            'domain' => $name . '.bench.monoven.io',
+            'repository_url' => 'https://github.com/monoventech/' . $name,
+            'base_port' => $port,
+            'type' => ApplicationType::Rust,
+            'framework' => RustFrameworks::LARAVEL,
+            'toggles' => [],
+            'ssr_port' => null,
+            ...$attributes,
+        ])->saveQuietly();
     }
 
     private function bunApplication(Application $template, Server $server, string $name, int $port, string $detail): void

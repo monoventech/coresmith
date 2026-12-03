@@ -18,6 +18,8 @@ final class RustFrameworks
 
     public const DIOXUS_WEB = 'dioxus-web';
 
+    public const LARAVEL = 'laravel-rust';
+
     public const ALL = [
         'laravel-rust' => ['Laravel Rust', ['laravel-rust'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port'], '', 'migrate --force'],
         'loco' => ['Loco', ['loco-rs'], ['LOCO_ENV' => 'production'], ['BINDING' => 'host', 'HOST' => 'url'], 'start --environment production', 'db migrate --environment production'],
