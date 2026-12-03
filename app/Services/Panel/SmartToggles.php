@@ -557,9 +557,13 @@ final class SmartToggles
 
     private function ssrCommand(Application $application): string
     {
-        $manager = ((array) $application->stack)['tooling']['manager'] ?? null;
+        $runtime = $this->ssrRuntime($application);
 
-        return 'INERTIA_SSR_PORT=' . $application->ssr_port . ' ' . self::SSR_COMMAND . ' --runtime=' . ($manager === 'bun' ? 'bun' : 'node');
+        if ($this->laravelRustSsr($application)) {
+            return 'INERTIA_SSR_PORT=' . $application->ssr_port . ' ' . $runtime . ($runtime === 'bun' ? ' --preload ' : ' --require ') . SsrServer::PRELOAD . ' ' . self::RUST_SSR_BUNDLE;
+        }
+
+        return 'INERTIA_SSR_PORT=' . $application->ssr_port . ' ' . self::SSR_COMMAND . ' --runtime=' . $runtime;
     }
 
     private function ssrDescription(Application $application): string
@@ -570,7 +574,7 @@ final class SmartToggles
 
         return match (true) {
             $this->ssrOn($application) && !$this->ssrDetected($application) => $this->ssrMissing((array) $application->stack),
-            $this->ssrOn($application) && $live && $rust => $this->rustSsrRuntime($application) . ' ' . self::RUST_SSR_BUNDLE . " · port {$port} auto-allocated",
+            $this->ssrOn($application) && $live && $rust => $this->ssrRuntime($application) . ' ' . self::RUST_SSR_BUNDLE . " · port {$port} auto-allocated",
             $this->ssrOn($application) && $live => self::SSR_COMMAND . " · port {$port} auto-allocated" . ($port === PortAllocator::SSR_DEFAULT_PORT ? '' : ' · your SSR server must listen on INERTIA_SSR_PORT'),
             $this->ssrOn($application) => "Starts with the next deploy, which builds the SSR bundle · port {$port}",
             $rust => 'Detected from package.json · turning it on gives it a port from the next deploy',
@@ -578,7 +582,7 @@ final class SmartToggles
         };
     }
 
-    private function rustSsrRuntime(Application $application): string
+    private function ssrRuntime(Application $application): string
     {
         return (((array) $application->stack)['tooling']['manager'] ?? null) === 'bun' ? 'bun' : 'node';
     }

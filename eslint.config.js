@@ -89,6 +89,12 @@ export default ts.config(
         },
     },
     {
+        files: ['resources/server/**/*.cjs'],
+        rules: {
+            '@typescript-eslint/no-require-imports': 'off',
+        },
+    },
+    {
         ignores: [
             'vendor',
             'node_modules',

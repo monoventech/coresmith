@@ -16,6 +16,8 @@ use App\Services\SSH\SSHConnection;
 
 final class SsrServer
 {
+    public const PRELOAD = '/usr/local/lib/coresmith/inertia-ssr-port.cjs';
+
     private const PROCESS = 'ssr';
 
     public function __construct(
@@ -23,6 +25,15 @@ final class SsrServer
         private readonly SmartToggles $toggles,
         private readonly SystemdUnitBuilder $units,
     ) {}
+
+    public function install(SSHConnection $connection): void
+    {
+        $directory = escapeshellarg(dirname(self::PRELOAD));
+
+        $connection->execute("mkdir -p {$directory} && chmod 755 {$directory}", sudo: true)->throw();
+        $connection->uploadContent((string) file_get_contents(resource_path('server/inertia-ssr-port.cjs')), self::PRELOAD);
+        $connection->execute('chmod 644 ' . escapeshellarg(self::PRELOAD), sudo: true)->throw();
+    }
 
     public function unit(Application $application): ?string
     {
