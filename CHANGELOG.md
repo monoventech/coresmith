@@ -7,6 +7,19 @@
 - feat: Laravel Rust apps get Inertia SSR, any number of them per server, with no change to their code (#250)
 - feat: Add an app shows the line to add when a Laravel Rust or Laravel Go app trusts no proxy (#249)
 
+## What's new
+
+- **Server-side rendering for Laravel Rust and Laravel Go.** A Laravel Rust or Laravel Go app that uses Inertia and has a `build:ssr` script gets the **Inertia SSR** switch, and every such app on a server can have it on at once, with no change to the app's code. Each app's SSR server runs on a port of its own, and each app reaches its own server. An app that's already live shows the switch after its next deploy.
+- **Add an app names the proxy line.** When a Laravel Rust app's `src/app.rs` or a Laravel Go app's `bootstrap/app.go` doesn't trust Coresmith as its proxy yet, Add an app shows the line to add and where it goes. The app still deploys without it, and each deploy's log keeps saying so.
+
+## Changed
+
+- A new Laravel Rust or Laravel Go app no longer copies `INERTIA_SSR=false` from its `.env.example`, so the switch decides. For an app that already has that line, turning the switch on or off changes it.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.52 (2026-12-02)
 
 ### Added
