@@ -19,6 +19,21 @@ const READY = {
     blockers: []
 }
 
+const LARAVEL_RUST = {
+    ...READY,
+    id: 'r8vq2mz9xw4hpbn6tq8rjf3ylc5ds0gr',
+    fields: {
+        type: 'rust',
+        framework: 'laravel-rust',
+        js_runtime: null,
+        web_directory: null,
+        main_package: 'laravel-rust-skeleton',
+        version: '1.99.0'
+    },
+    sources: { type: 'From Cargo.toml', framework: 'laravel-rust in Cargo.toml' },
+    proxy: { file: 'src/app.rs', line: 'middleware.trust_proxies(["127.0.0.1"])' }
+}
+
 const EXPRESS = {
     id: 'e4vq2mz9xw4hpbn6tq8rjf3ylc5ds0gh',
     state: 'read',
@@ -427,6 +442,76 @@ test.describe('Stack detection on Add an app', () => {
             expect(await blockingViolations(page)).toEqual([])
         })
     }
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`a Laravel Rust repository whose code trusts no proxy names the line to add without blocking the app, in ${theme}`, async ({
+            page
+        }) => {
+            await useTheme(page, theme)
+            await answer(page, [LARAVEL_RUST])
+
+            await openAddApp(page)
+            await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/ledger.git')
+
+            const note = page.getByTestId('proxy-note')
+
+            await expect(note).toContainText(
+                "src/app.rs doesn't trust Coresmith as its proxy, so once it's live the app sees every visitor as 127.0.0.1 and builds http:// links. Add this line where the app sets up its middleware:"
+            )
+            await expect(note.getByTestId('proxy-line')).toHaveText('middleware.trust_proxies(["127.0.0.1"])')
+            await expect(note).toContainText(
+                "The app still deploys without the line, and each deploy's log says so until it's there."
+            )
+            await expect(detection(page)).toContainText('Filled in from the repository')
+            await expect(detection(page)).not.toContainText("This repository can't deploy as is")
+            expect(await blockingViolations(page)).toEqual([])
+        })
+    }
+
+    test('a Laravel Go repository whose code trusts no proxy names its own file and line, while Laravel Go stays picked', async ({
+        page
+    }) => {
+        await answer(page, [
+            {
+                ...LARAVEL_RUST,
+                fields: {
+                    ...LARAVEL_RUST.fields,
+                    type: 'go',
+                    framework: 'laravel-go',
+                    main_package: '.',
+                    version: '1.27.0'
+                },
+                sources: { type: 'From go.mod', framework: 'go.laravel.com in go.mod' },
+                proxy: { file: 'bootstrap/app.go', line: 'm.Proxies = []string{"127.0.0.1"}' }
+            }
+        ])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/orders.git')
+
+        const note = page.getByTestId('proxy-note')
+
+        await expect(note).toContainText(
+            "bootstrap/app.go doesn't trust Coresmith as its proxy, so once it's live the app sees every visitor as 127.0.0.1 and builds http:// links."
+        )
+        await expect(note.getByTestId('proxy-line')).toHaveText('m.Proxies = []string{"127.0.0.1"}')
+
+        await page.getByLabel('Framework').selectOption('gin')
+        await expect(note).toHaveCount(0)
+
+        await page.getByLabel('Framework').selectOption('laravel-go')
+        await expect(note).toBeVisible()
+    })
+
+    test('a repository that is neither Laravel Rust nor Laravel Go has no proxy note', async ({ page }) => {
+        await answer(page, [READY])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/shop.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository')
+        await expect(page.getByTestId('proxy-note')).toHaveCount(0)
+    })
 
     test('a Go module with several servers asks which package answers web requests, and lists every package main', async ({
         page

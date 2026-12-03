@@ -1,13 +1,22 @@
 <script lang="ts">
     import type { Detection } from '@/lib/detection'
-    import { FolderGit, KeyRound, TriangleAlert } from '@lucide/svelte'
+    import { FolderGit, KeyRound, Network, TriangleAlert } from '@lucide/svelte'
 
     let {
         detection,
         reading,
         server,
+        type,
+        framework,
         editing = false
-    }: { detection: Detection | null; reading: boolean; server: string; editing?: boolean } = $props()
+    }: {
+        detection: Detection | null
+        reading: boolean
+        server: string
+        type: string
+        framework: string
+        editing?: boolean
+    } = $props()
 
     const privateHosts = $derived(
         detection?.state === 'read' ? (detection.packages ?? []).map((found) => found.host) : []
@@ -15,6 +24,11 @@
     const packagesHref = $derived(detection?.state === 'read' ? (detection.packages_href ?? null) : null)
     const submodules = $derived(detection?.state === 'read' ? (detection.submodules ?? []) : [])
     const fetched = $derived(submodules.filter((module) => module.refused === null))
+    const proxy = $derived(
+        detection?.state === 'read' && detection.fields.type === type && detection.fields.framework === framework
+            ? (detection.proxy ?? null)
+            : null
+    )
 
     const blocked = $derived(
         detection?.state === 'read' && detection.verdict === 'blocked'
@@ -119,6 +133,26 @@
                 {#each submodules.filter((module) => module.refused !== null) as module (module.path)}
                     <p class="m-0 text-warning-strong">{module.refused}</p>
                 {/each}
+            </div>
+        </div>
+    {/if}
+
+    {#if !reading && proxy}
+        <div class="mt-2.5 flex gap-3 rounded-lg border border-border px-3.5 py-3" data-testid="proxy-note">
+            <Network class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <div class="flex min-w-0 flex-col gap-1.5 text-[13px]">
+                <p class="m-0">
+                    <span class="font-mono text-[12px] wrap-anywhere">{proxy.file}</span> doesn't trust Coresmith as its proxy,
+                    so once it's live the app sees every visitor as 127.0.0.1 and builds http:// links. Add this line where
+                    the app sets up its middleware:
+                </p>
+                <code class="font-mono text-[12px] wrap-break-word" data-testid="proxy-line"
+                    >{#each proxy.line.split(/(?<=\()/) as part, index (index)}{#if index > 0}<wbr
+                            />{/if}{part}{/each}</code
+                >
+                <p class="m-0">
+                    The app still deploys without the line, and each deploy's log says so until it's there.
+                </p>
             </div>
         </div>
     {/if}

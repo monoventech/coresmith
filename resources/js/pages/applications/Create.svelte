@@ -720,7 +720,14 @@
                             <FieldError message={errors.name} />
                         </div>
                     {/if}
-                    <StackDetection {detection} {reading} server={server.name} editing={editing !== null} />
+                    <StackDetection
+                        {detection}
+                        {reading}
+                        server={server.name}
+                        {type}
+                        {framework}
+                        editing={editing !== null}
+                    />
                     {#if editing && read}
                         <div>
                             <Button type="button" variant="outline" size="sm" onclick={useRead}

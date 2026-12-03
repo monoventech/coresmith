@@ -29,6 +29,7 @@ use App\Services\Packages\PrivateSources;
 use App\Services\Runtime\JsTooling;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\SafeName;
+use App\Stacks\ProxyTrust;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -78,6 +79,8 @@ final class StackDetectionController extends Controller
             $detected['unsettled']['type'] .= ' Pick the folder the app is in.';
         }
 
+        $type = ApplicationType::tryFrom((string) $detected['fields']['type']);
+
         return response()->json([
             'id' => $id,
             'state' => 'read',
@@ -88,6 +91,7 @@ final class StackDetectionController extends Controller
             'packages_href' => $server->team !== null && $request->user()->can('update', $server->team) ? route('source-providers.index') : null,
             'submodules' => $this->submodules((string) $read->facts->file('.gitmodules'), $access instanceof RepositoryAccess ? $access->url : ''),
             'builds_with' => $this->buildsWith($read->facts),
+            'proxy' => $type === null ? null : ProxyTrust::missing($type, $detected['fields']['framework'], $read->facts),
             'environment' => [...app(StartingEnvironment::class)->suggestion($read->facts), 'horizon' => AppDatabaseChoice::horizon($read->facts)],
         ]);
     }
