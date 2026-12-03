@@ -236,3 +236,25 @@ test('a repository without an env example suggests no database', function () {
         ->assertOk()
         ->assertJsonPath('environment', ['example' => null, 'database' => null, 'database_setting' => null, 'redis' => false, 'horizon' => false]);
 });
+
+test('a Laravel Rust or Laravel Go repository whose code trusts no proxy names the file and the line to add', function (string $fixture, string $framework, array $proxy) {
+    [$owner, $server] = stackEndpointServer();
+    stackEndpointAnswer($fixture);
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'https://github.com/acme/shop.git', 'repository_branch' => 'main'])
+        ->assertOk()
+        ->assertJsonPath('fields.framework', $framework)
+        ->assertJsonPath('proxy', $proxy);
+})->with([
+    'Laravel Rust' => ['rust-laravel-untrusted', 'laravel-rust', ['file' => 'src/app.rs', 'line' => 'middleware.trust_proxies(["127.0.0.1"])']],
+    'Laravel Go' => ['go-laravel-untrusted', 'laravel-go', ['file' => 'bootstrap/app.go', 'line' => 'm.Proxies = []string{"127.0.0.1"}']],
+]);
+
+test('a repository of another framework has no proxy line to add', function () {
+    [$owner, $server] = stackEndpointServer();
+    stackEndpointAnswer('laravel-13');
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'https://github.com/laravel/laravel.git', 'repository_branch' => '13.x'])
+        ->assertOk()
+        ->assertJsonPath('proxy', null);
+});
