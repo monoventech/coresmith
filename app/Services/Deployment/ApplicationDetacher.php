@@ -10,13 +10,15 @@ namespace App\Services\Deployment;
 
 use App\Models\Application;
 use App\Services\Caddy\CaddyApiClient;
+use App\Services\Panel\SmartToggles;
+use App\Services\Panel\SsrRoutes;
 use App\Services\Process\ProcessManager;
 use App\Services\Server\FirewallManagerFactory;
 use App\Services\SSH\SSHConnection;
 
 final readonly class ApplicationDetacher
 {
-    public function __construct(private ProcessManager $processes, private CaddyApiClient $caddy, private CrontabBuilder $crontab) {}
+    public function __construct(private ProcessManager $processes, private CaddyApiClient $caddy, private CrontabBuilder $crontab, private SmartToggles $toggles, private SsrRoutes $routes) {}
 
     public function detach(SSHConnection $connection, Application $application, bool $record = true): void
     {
@@ -24,6 +26,10 @@ final readonly class ApplicationDetacher
 
         $this->processes->uninstall($connection, $application, $record);
         $this->crontab->remove($connection, $application);
+
+        if ($application->ssr_port !== null && $this->toggles->laravelRustSsr($application)) {
+            $this->routes->sync($connection, $server, $application);
+        }
 
         if ($application->allDomains() !== []) {
             $this->caddy->removeSite($connection, $application);
