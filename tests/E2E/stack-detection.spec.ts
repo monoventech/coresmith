@@ -468,7 +468,9 @@ test.describe('Stack detection on Add an app', () => {
         })
     }
 
-    test('a Laravel Go repository whose code trusts no proxy names its own file and line', async ({ page }) => {
+    test('a Laravel Go repository whose code trusts no proxy names its own file and line, while Laravel Go stays picked', async ({
+        page
+    }) => {
         await answer(page, [
             {
                 ...LARAVEL_RUST,
@@ -493,6 +495,12 @@ test.describe('Stack detection on Add an app', () => {
             "bootstrap/app.go doesn't trust Coresmith as its proxy, so once it's live the app sees every visitor as 127.0.0.1 and builds http:// links."
         )
         await expect(note.getByTestId('proxy-line')).toHaveText('m.Proxies = []string{"127.0.0.1"}')
+
+        await page.getByLabel('Framework').selectOption('gin')
+        await expect(note).toHaveCount(0)
+
+        await page.getByLabel('Framework').selectOption('laravel-go')
+        await expect(note).toBeVisible()
     })
 
     test('a repository that is neither Laravel Rust nor Laravel Go has no proxy note', async ({ page }) => {

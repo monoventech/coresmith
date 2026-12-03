@@ -6,8 +6,17 @@
         detection,
         reading,
         server,
+        type,
+        framework,
         editing = false
-    }: { detection: Detection | null; reading: boolean; server: string; editing?: boolean } = $props()
+    }: {
+        detection: Detection | null
+        reading: boolean
+        server: string
+        type: string
+        framework: string
+        editing?: boolean
+    } = $props()
 
     const privateHosts = $derived(
         detection?.state === 'read' ? (detection.packages ?? []).map((found) => found.host) : []
@@ -15,7 +24,11 @@
     const packagesHref = $derived(detection?.state === 'read' ? (detection.packages_href ?? null) : null)
     const submodules = $derived(detection?.state === 'read' ? (detection.submodules ?? []) : [])
     const fetched = $derived(submodules.filter((module) => module.refused === null))
-    const proxy = $derived(detection?.state === 'read' ? (detection.proxy ?? null) : null)
+    const proxy = $derived(
+        detection?.state === 'read' && detection.fields.type === type && detection.fields.framework === framework
+            ? (detection.proxy ?? null)
+            : null
+    )
 
     const blocked = $derived(
         detection?.state === 'read' && detection.verdict === 'blocked'
