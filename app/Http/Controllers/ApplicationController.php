@@ -599,6 +599,7 @@ final class ApplicationController extends Controller
             'store_href' => route('servers.applications.cron-jobs.store', [$server, $application]),
             'sync_href' => route('servers.applications.cron-jobs.sync', [$server, $application]),
             'log_href' => route('servers.applications.cron-jobs.log', [$server, $application]),
+            'ai_href' => $application->team !== null && app(ModelSource::class)->status($application->team)->isOn() ? route('servers.applications.cron-jobs.ai.store', [$server, $application]) : null,
         ];
     }
 

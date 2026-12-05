@@ -11,6 +11,8 @@
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import { Textarea } from '@/components/ui/textarea'
+    import type { AiCronAnswer } from '@/lib/ai'
+    import { ask, follow } from '@/lib/ai'
     import { clock, cronExpression, readClock, readMinute, RUNS, WEEKDAYS } from '@/lib/cron'
     import type { CronJob, CronPresetKind, CronSend } from '@/lib/cron'
 
@@ -23,7 +25,8 @@
         example,
         zone = 'UTC',
         busy,
-        send
+        send,
+        aiHref = null
     }: {
         open: boolean
         job: CronJob | null
@@ -32,6 +35,7 @@
         zone?: string
         busy: boolean
         send: CronSend
+        aiHref?: string | null
     } = $props()
 
     let command = $state('')
@@ -42,6 +46,10 @@
     let expression = $state('')
     let description = $state('')
     let errors = $state<Errors>({})
+    let words = $state('')
+    let writing = $state(false)
+    let written = $state<string | null>(null)
+    let wordsError = $state<string | null>(null)
 
     $effect(() => {
         if (open) {
@@ -60,6 +68,66 @@
         expression = preset.kind === 'custom' ? (job?.schedule ?? '') : ''
         description = job?.description ?? ''
         errors = {}
+        words = ''
+        written = null
+        wordsError = null
+    }
+
+    function runs(answer: AiCronAnswer): string {
+        const format = new Intl.DateTimeFormat('en-GB', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+            timeZone: answer.timezone
+        })
+        const times = answer.next.map((moment) => {
+            const parts = Object.fromEntries(
+                format.formatToParts(new Date(moment)).map((part) => [part.type, part.value])
+            )
+
+            return `${parts.weekday} ${parts.day} ${parts.month} ${parts.hour}:${parts.minute}`
+        })
+
+        return `Next runs: ${times.join(', ')} (${answer.timezone})`
+    }
+
+    async function write() {
+        if (!aiHref || words.trim() === '' || writing) {
+            return
+        }
+
+        writing = true
+        written = null
+        wordsError = null
+
+        let state = await ask(aiHref, { words: words.trim() })
+
+        if (state.status === 'pending' && state.id) {
+            state = await new Promise((resolve) => {
+                const stop = follow(state.id as string, (next) => {
+                    if (next.status !== 'pending') {
+                        stop()
+                        resolve(next)
+                    }
+                })
+            })
+        }
+
+        writing = false
+
+        if (state.status === 'done' && state.answer) {
+            const answer = state.answer as AiCronAnswer
+
+            kind = 'custom'
+            expression = answer.expression
+            written = runs(answer)
+            clear('schedule')
+        } else {
+            wordsError = state.off?.message ?? state.error ?? "AI couldn't answer this time. Ask again in a minute."
+        }
     }
 
     function schedule(target: CronPresetKind): string | null {
@@ -157,6 +225,43 @@
                 </div>
 
                 <div class="flex flex-col gap-3">
+                    {#if aiHref}
+                        <div data-testid="cron-words">
+                            <Label for="cron-words-input" class="mb-1.5">Describe when it runs</Label>
+                            <div class="flex gap-2 max-sm:flex-col">
+                                <Input
+                                    id="cron-words-input"
+                                    bind:value={words}
+                                    maxlength={200}
+                                    autocomplete="off"
+                                    aria-describedby="cron-words-help"
+                                    aria-invalid={wordsError ? true : undefined}
+                                    onkeydown={(event) => {
+                                        if (event.key === 'Enter') {
+                                            event.preventDefault()
+                                            void write()
+                                        }
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    class="shrink-0"
+                                    disabled={writing || words.trim() === ''}
+                                    onclick={write}>{writing ? 'Writing…' : 'Write the schedule'}</Button
+                                >
+                            </div>
+                            <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
+                                For example: every weekday at 6am
+                            </p>
+                            {#if written}
+                                <p class="mt-1.5 mb-0 text-[12px]" role="status" data-testid="cron-next-runs">
+                                    {written}
+                                </p>
+                            {/if}
+                            <FieldError message={wordsError} />
+                        </div>
+                    {/if}
                     <div>
                         <Label for="cron-runs" class="mb-1.5">Runs</Label>
                         <NativeSelect

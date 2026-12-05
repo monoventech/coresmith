@@ -288,6 +288,7 @@
         storeHref={cron.store_href}
         example={cron.example}
         zone={cron.zone}
+        aiHref={cron.ai_href}
         {busy}
         {send}
     />

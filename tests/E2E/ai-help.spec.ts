@@ -307,3 +307,44 @@ test.describe('AI setup suggestions', () => {
         await expect(page.getByLabel('Framework')).toHaveValue(framework)
     })
 })
+
+test.describe('AI cron schedules', () => {
+    async function openCronDialog(page: Page) {
+        await gotoApplication(page, 'bench-01', 'cron-jobs')
+        await page.getByTestId('cron-jobs').getByRole('button', { name: 'Add cron job' }).click()
+    }
+
+    test('writes a schedule from words and shows the next runs', async ({ page }) => {
+        await openCronDialog(page)
+        await page.getByLabel('Describe when it runs').fill('every weekday at 6am')
+        await page.getByRole('button', { name: 'Write the schedule' }).click()
+
+        await expect(page.getByLabel('Expression')).toHaveValue('0 6 * * 1-5')
+        await expect(page.getByTestId('cron-next-runs')).toHaveText(/^Next runs: \w{3} \d{1,2} \w{3} 06:00, .+\(.+\)$/)
+    })
+
+    test('a schedule AI could not write leaves the fields as they were and says so', async ({ page }) => {
+        await page.route(/\/cron-jobs\/ai$/, (route) =>
+            route.fulfill({
+                json: {
+                    id: '01JF0000000000000000000003',
+                    status: 'failed',
+                    answer: null,
+                    model: null,
+                    seconds: 2,
+                    error: "AI couldn't turn that into a schedule. Try other words, or pick one below.",
+                    rating: null,
+                    off: null
+                }
+            })
+        )
+        await openCronDialog(page)
+        await page.getByLabel('Describe when it runs').fill('whenever it feels right')
+        await page.getByRole('button', { name: 'Write the schedule' }).click()
+
+        await expect(page.getByTestId('cron-words').getByRole('alert')).toHaveText(
+            "AI couldn't turn that into a schedule. Try other words, or pick one below."
+        )
+        await expect(page.getByLabel('Runs')).toHaveValue('daily')
+    })
+})

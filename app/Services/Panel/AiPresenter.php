@@ -120,6 +120,9 @@ final class AiPresenter
             null => $request->status === AiRequestStatus::Refused ? 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.' : null,
             'key_refused' => self::keyRefused($provider, $team !== null && $viewer->can('manageAi', $team)),
             'busy' => "{$provider} is busy right now. Ask again in a minute.",
+            'failed' => $request->task === AiTask::WriteCron && in_array('unchecked', array_column((array) $request->attempts, 'outcome'), true)
+                ? "AI couldn't turn that into a schedule. Try other words, or pick one below."
+                : "AI couldn't answer this time. Ask again in a minute.",
             'refused' => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
             'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
             'no_errors' => 'Those errors have left the logs Coresmith keeps. Ask about the errors on screen now.',
