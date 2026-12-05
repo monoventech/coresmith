@@ -55,6 +55,7 @@ use App\Services\Moves\Servers\AppMovePresenter;
 use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\Network\ServerAddresses;
 use App\Services\Panel\AddAppForm;
+use App\Services\Panel\AiPresenter;
 use App\Services\Panel\ApplicationPresenter;
 use App\Services\Panel\AppProcesses;
 use App\Services\Panel\AppRuntimes;
@@ -101,12 +102,16 @@ final class ApplicationController extends Controller
             ? Project::query()->where('team_id', $server->team_id)->where(fn($match) => $match->where('handle', $wanted)->orWhere('id', strtolower($wanted)))->value('id')
             : null;
 
+        $ai = AiPresenter::button($server->team, route('servers.repository-stack.ai.store', $server));
+
         return Inertia::render('applications/Create', [
             ...$form->props($request->user(), $server),
             'projects' => $choices,
             'project' => collect($choices)->firstWhere('id', $chosen)['id'] ?? null,
             'tag_suggestions' => AppTags::suggestions($request->user(), $server->team),
             'databases' => $form->databases($request->user(), $server),
+            'ai_suggest' => $ai['href'],
+            'ai_off' => $ai['off'],
         ]);
     }
 
@@ -577,6 +582,7 @@ final class ApplicationController extends Controller
     private function cron(Server $server, Application $application, CronJobs $cron): array
     {
         $card = $cron->describe($application);
+        $ai = AiPresenter::button($application->team, route('servers.applications.cron-jobs.ai.store', [$server, $application]));
         $runs = (array) $application->cron_runs;
         $timezone = CronJobs::timezone($application);
         $scheduled = app(CrontabBuilder::class)->runs($application);
@@ -597,6 +603,8 @@ final class ApplicationController extends Controller
             'store_href' => route('servers.applications.cron-jobs.store', [$server, $application]),
             'sync_href' => route('servers.applications.cron-jobs.sync', [$server, $application]),
             'log_href' => route('servers.applications.cron-jobs.log', [$server, $application]),
+            'ai_href' => $ai['href'],
+            'ai_off' => $ai['off'],
         ];
     }
 

@@ -18,6 +18,7 @@ use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Panel\AddAppForm;
+use App\Services\Panel\AiPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -50,10 +51,13 @@ final class ApplicationSetupController extends Controller
         abort_unless($application->server_id === $server->id, 404);
 
         $runtime = $application->type->runtime($application->js_runtime);
+        $ai = AiPresenter::button($application->team, route('servers.applications.setup.ai.store', [$server, $application]));
 
         return Inertia::render('applications/Create', [
             ...$form->props($request->user(), $server),
             'databases' => $this->databases($form, $request, $server, $application),
+            'ai_suggest' => $ai['href'],
+            'ai_off' => $ai['off'],
             'setup' => [
                 'action' => route('servers.applications.setup.update', [$server, $application]),
                 'back' => route('servers.applications.show', [$server, $application]),

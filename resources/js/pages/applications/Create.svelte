@@ -3,6 +3,7 @@
 </script>
 
 <script lang="ts">
+    import AiSuggestion from '@/components/ai/AiSuggestion.svelte'
     import AppHead from '@/components/AppHead.svelte'
     import RepositoryPicker from '@/components/applications/RepositoryPicker.svelte'
     import RuntimeVersionPicker from '@/components/applications/RuntimeVersionPicker.svelte'
@@ -43,7 +44,9 @@
         java_frameworks = [],
         rust_frameworks = [],
         databases = { choices: [], can_create: false },
-        setup = null
+        setup = null,
+        ai_suggest = null,
+        ai_off = null
     }: {
         server: {
             id: string
@@ -70,6 +73,8 @@
         rust_frameworks: { value: string; label: string; files: boolean; binary: boolean }[]
         databases?: { choices: { value: string; name: string; type: string }[]; can_create: boolean }
         setup?: Setup | null
+        ai_suggest?: string | null
+        ai_off?: string | null
     } = $props()
 
     type Setup = {
@@ -113,6 +118,8 @@
         rust: rust_frameworks,
         static: [{ value: '', label: 'No framework' }]
     })
+
+    const SUGGESTIBLE = ['type', 'framework', 'js_runtime', 'web_directory', 'main_package']
 
     const GIT_URL = 'url'
 
@@ -556,6 +563,22 @@
         return detected === null || detected === undefined || current[field] === detected
     }
 
+    function useSuggestion(field: string, value: string) {
+        if (field === 'type') {
+            type = value
+        } else if (field === 'framework') {
+            framework = value
+        } else if (field === 'js_runtime') {
+            jsRuntime = value
+        } else if (field === 'web_directory') {
+            webDirectory = value
+        } else if (field === 'main_package') {
+            mainPackage = value
+        }
+
+        touch(field)
+    }
+
     function touch(field: string) {
         touched = { ...touched, [field]: true }
     }
@@ -572,6 +595,15 @@
     {#if read && !touched[field] && asRead(field)}
         {#if read.unsettled[field]}
             <p class="mt-1.5 mb-0 text-[12px] text-warning-strong">{read.unsettled[field]}</p>
+            {#if (ai_suggest || ai_off) && SUGGESTIBLE.includes(field)}
+                <AiSuggestion
+                    url={ai_suggest}
+                    off={ai_off}
+                    detection={read.id}
+                    {field}
+                    onUse={(value) => useSuggestion(field, value)}
+                />
+            {/if}
         {:else if read.sources[field]}
             <p class="mt-1.5 mb-0 text-[12px] wrap-anywhere text-muted-foreground">{read.sources[field]}</p>
         {/if}

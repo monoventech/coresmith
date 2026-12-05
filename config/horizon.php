@@ -255,6 +255,20 @@ return [
             'nice' => 0,
         ],
 
+        'ai' => [
+            'connection' => 'redis',
+            'queue' => ['ai'],
+            'balance' => 'simple',
+            'autoScalingStrategy' => 'time',
+            'maxProcesses' => 2,
+            'maxTime' => 0,
+            'maxJobs' => 0,
+            'memory' => 128,
+            'tries' => 1,
+            'timeout' => 200,
+            'nice' => 0,
+        ],
+
         'terminals' => [
             'connection' => 'redis',
             'queue' => ['terminals'],
@@ -297,6 +311,10 @@ return [
             'terminals' => [
                 'maxProcesses' => $workers('HORIZON_TERMINALS_PROCESSES', 4),
             ],
+
+            'ai' => [
+                'maxProcesses' => $workers('HORIZON_AI_PROCESSES', 2),
+            ],
         ],
 
         'local' => [
@@ -318,6 +336,10 @@ return [
 
             'terminals' => [
                 'maxProcesses' => 2,
+            ],
+
+            'ai' => [
+                'maxProcesses' => 1,
             ],
         ],
     ],

@@ -6,6 +6,7 @@
     import { router } from '@inertiajs/svelte'
     import { CircleSlash, OctagonAlert, TriangleAlert } from '@lucide/svelte'
     import { onDestroy, onMount, untrack } from 'svelte'
+    import AiAnswerCard from '@/components/ai/AiAnswerCard.svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import StreamedLog from '@/components/logs/StreamedLog.svelte'
@@ -14,6 +15,8 @@
     import { Button } from '@/components/ui/button'
     import { realtime, realtimeConfigured } from '@/lib/echo'
     import type { EntityState } from '@/lib/fleet'
+    import type { AiPanel, AiState } from '@/lib/ai'
+    import { ask, follow } from '@/lib/ai'
     import { GAP_MS, LogFeed } from '@/lib/logs/feed'
     import { Reveal } from '@/lib/logs/reveal.svelte'
     import { cn } from '@/lib/utils'
@@ -53,7 +56,8 @@
         deployment_links,
         back,
         streaming,
-        can
+        can,
+        ai = null
     }: {
         server: { id: string; name: string; href: string | null }
         application: {
@@ -71,6 +75,7 @@
         back: { label: string; href: string }
         streaming: boolean
         can: { deploy: boolean }
+        ai?: AiPanel | null
     } = $props()
 
     const FOLLOW_MS = 1000
@@ -271,11 +276,49 @@
         }
     }
 
+    let answer = $state<AiState | null>(untrack(() => ai?.latest ?? null))
+    let asking = $state(false)
+    let log = $state<{ showLine: (index: number) => void } | null>(null)
+    let stopFollowing: (() => void) | null = null
+
+    function track(state: AiState) {
+        answer = state
+        stopFollowing?.()
+        stopFollowing = state.status === 'pending' && state.id ? follow(state.id, (next) => (answer = next)) : null
+    }
+
+    async function askAi(again = false) {
+        if (!ai?.ask || asking) {
+            return
+        }
+
+        asking = true
+        answer = {
+            id: null,
+            status: 'pending',
+            answer: null,
+            model: null,
+            seconds: null,
+            error: null,
+            rating: null,
+            off: null
+        }
+        const state = await ask(ai.ask, again ? { again: true } : {})
+
+        asking = false
+        track(state.status === 'off' ? { ...state, status: 'failed', error: state.off?.message ?? state.error } : state)
+    }
+
     onMount(() => {
         clock = setInterval(() => (now = Date.now()), 1000)
+
+        if (answer?.status === 'pending') {
+            track(answer)
+        }
     })
 
     onDestroy(() => {
+        stopFollowing?.()
         output.destroy()
 
         if (clock) {
@@ -389,7 +432,39 @@
                 {/if}
             {/if}
         </div>
+        {#if (ai?.ask || ai?.off?.disabled) && answer === null}
+            <Button
+                variant="outline"
+                size="sm"
+                class="ml-auto shrink-0 max-sm:hidden"
+                disabled={asking || !ai?.ask}
+                aria-describedby={ai?.off?.disabled ? 'ai-off' : undefined}
+                onclick={() => askAi()}>Ask AI why</Button
+            >
+        {/if}
     </div>
+    {#if (ai?.ask || ai?.off?.disabled) && answer === null}
+        <Button
+            variant="outline"
+            class="-mt-2 mb-3.5 w-full sm:hidden"
+            disabled={asking || !ai?.ask}
+            aria-describedby={ai?.off?.disabled ? 'ai-off' : undefined}
+            onclick={() => askAi()}>Ask AI why</Button
+        >
+    {/if}
+    {#if answer}
+        <AiAnswerCard state={answer} onAgain={() => askAi(true)} onLine={(line) => log?.showLine(line - 1)} />
+    {:else if ai?.off}
+        <p id="ai-off" class="-mt-2 mb-5 text-[13px] text-muted-foreground max-sm:mb-3.5" data-testid="ai-off">
+            {ai.off.message}
+            {#if ai.off.href && ai.off.action}
+                <a
+                    class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
+                    href={ai.off.href}>{ai.off.action}</a
+                >.
+            {/if}
+        </p>
+    {/if}
 {:else if live.status === 'cancelled'}
     <div
         class="mb-5 flex items-start gap-3 rounded-xl border border-border bg-card px-4.5 py-3.5 max-sm:mb-3.5 max-sm:gap-2.5 max-sm:px-3.5 max-sm:py-3"
@@ -448,6 +523,7 @@
     </div>
 
     <StreamedLog
+        bind:this={log}
         log={output}
         {running}
         {filename}

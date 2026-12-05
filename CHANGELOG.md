@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.54 (2026-12-05)
+
+### Added
+- feat: Billing shows the team's AI help allowance, AI buttons show disabled with the reason when a team's answers are used up, it's paused or read-only, and the Logs page reads winston, pino and bare Error levels (#254)
+- feat: AI help on your own Coresmith: connect Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter or a model you run under Settings › AI, then ask AI why a deploy failed, what an app's errors mean, which setup value to use, or for a cron schedule from words (#253)
+
+## What's new
+
+- **AI help.** Owners connect an AI provider under **Settings › AI**: Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter, or a model you run yourself with Ollama or any OpenAI-compatible server. After that, a failed deploy has **Ask AI why**, the Logs page has **Ask AI about these errors**, Add an app and Edit setup offer **Ask AI to suggest one** where Coresmith can't tell a setting from the repository, and the cron dialog writes a schedule from words like "every weekday at 6am". An answer about a deploy points to the log lines it's based on, and every answer asks whether it helped. Coresmith masks the app's secret values before anything goes to the provider.
+- **More error lines read as errors.** Lines that winston writes as `error:` or `warn:`, pino's numbered levels and errors thrown bare as `Error:` now show at their level on the Logs page. Ask AI about these errors also takes error lines that carry no time of their own.
+
+## Upgrading
+
+- Update from **Settings**, **General**. AI help stays off until an owner connects a provider.
+
 ## v0.8.53 (2026-12-03)
 
 ### Added

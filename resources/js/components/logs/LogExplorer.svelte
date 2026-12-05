@@ -3,11 +3,14 @@
     import { ArrowDown, Search, SlidersHorizontal } from '@lucide/svelte'
     import { onDestroy, onMount, untrack } from 'svelte'
     import { MediaQuery, SvelteSet } from 'svelte/reactivity'
+    import AiAnswerCard from '@/components/ai/AiAnswerCard.svelte'
     import StateDot from '@/components/StateDot.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { NativeSelect } from '@/components/ui/native-select'
     import * as Sheet from '@/components/ui/sheet'
+    import type { AiPanel, AiState } from '@/lib/ai'
+    import { ask, follow } from '@/lib/ai'
     import type { StateTone } from '@/lib/fleet'
     import { toneText } from '@/lib/fleet'
     import { cn } from '@/lib/utils'
@@ -74,7 +77,8 @@
         sources: initialSources,
         processes: initialProcesses,
         windows,
-        filters
+        filters,
+        ai = null
     }: {
         linesHref: string
         place: string
@@ -86,6 +90,7 @@
         processes: Process[]
         windows: Array<{ key: string; label: string }>
         filters: Filters
+        ai?: { panel: AiPanel; timezone: string } | null
     } = $props()
 
     const FOLLOW_MS = 2000
@@ -154,6 +159,46 @@
                   ? 'Reading the logs'
                   : 'Live, following'
     )
+
+    let answer = $state<AiState | null>(untrack(() => ai?.panel.latest ?? null))
+    let asking = $state(false)
+    let stopFollowing: (() => void) | null = null
+
+    const hasErrors = $derived(entries.some((entry) => entry.level === 'error'))
+
+    function track(state: AiState) {
+        answer = state
+        stopFollowing?.()
+        stopFollowing = state.status === 'pending' && state.id ? follow(state.id, (next) => (answer = next)) : null
+    }
+
+    async function askAi(again = false) {
+        if (!ai?.panel.ask || asking) {
+            return
+        }
+
+        asking = true
+        answer = {
+            id: null,
+            status: 'pending',
+            answer: null,
+            model: null,
+            seconds: null,
+            error: null,
+            rating: null,
+            off: null
+        }
+        const state = await ask(ai.panel.ask, {
+            window: span,
+            q: query.trim(),
+            around,
+            sources: chosen,
+            ...(again ? { again: true } : {})
+        })
+
+        asking = false
+        track(state.status === 'off' ? { ...state, status: 'failed', error: state.off?.message ?? state.error } : state)
+    }
 
     function params(): URLSearchParams {
         const search = new URLSearchParams()
@@ -537,10 +582,15 @@
     })
 
     onMount(() => {
+        if (answer?.status === 'pending') {
+            track(answer)
+        }
+
         void load(true)
     })
 
     onDestroy(() => {
+        stopFollowing?.()
         controller?.abort()
 
         for (const pendingTimer of [timer, searchTimer, copyTimer]) {
@@ -808,6 +858,31 @@
     <p class="tint-warning mb-3 rounded-lg border px-3.5 py-2.5 text-[13px]" role="alert" data-testid="logs-error">
         {error}
     </p>
+{/if}
+
+{#if ai?.panel.ask && hasErrors && answer?.status !== 'pending'}
+    <div class="mb-3 flex justify-end">
+        <Button
+            variant="outline"
+            size="sm"
+            class="max-sm:w-full"
+            disabled={asking}
+            onclick={() => askAi(answer !== null)}>Ask AI about these errors</Button
+        >
+    </div>
+{:else if ai?.panel.off?.disabled && hasErrors}
+    <div class="mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2" data-testid="ai-off">
+        <p id="logs-ai-off" class="m-0 min-w-0 flex-[1_1_18rem] text-[13px] text-muted-foreground sm:text-right">
+            {ai.panel.off.message}
+        </p>
+        <Button variant="outline" size="sm" class="max-sm:w-full" disabled aria-describedby="logs-ai-off"
+            >Ask AI about these errors</Button
+        >
+    </div>
+{/if}
+
+{#if answer && ai}
+    <AiAnswerCard state={answer} kind="errors" timezone={ai.timezone} onAgain={() => askAi(true)} />
 {/if}
 
 <div class="flex flex-wrap items-start gap-4">

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\AiTask;
 use App\Enums\DeploymentStatus;
 use App\Jobs\ReadAppLogs;
 use App\Models\Application;
@@ -15,6 +16,8 @@ use App\Models\Deployment;
 use App\Models\Server;
 use App\Services\Logs\AppLogs;
 use App\Services\Logs\LogQuery;
+use App\Services\Panel\AiPresenter;
+use App\Services\Panel\CronJobs;
 use App\Services\Panel\Formats;
 use App\Services\Panel\ServerProcesses;
 use Carbon\CarbonImmutable;
@@ -59,7 +62,18 @@ final class ApplicationLogsController extends Controller
             'processes' => $processes->ofApplication($application),
             'windows' => array_map(fn(string $key, string $label): array => ['key' => $key, 'label' => $label], array_keys(self::WINDOWS), self::WINDOWS),
             'filters' => ['window' => $query->window, 'q' => $query->search, 'sources' => $query->sources, 'level' => $query->level, 'around' => $query->around],
+            'ai' => $this->ai($request, $server, $application),
         ]);
+    }
+
+    /**
+     * @return array{panel: array<string, mixed>, timezone: string}|null
+     */
+    private function ai(Request $request, Server $server, Application $application): ?array
+    {
+        $panel = $application->team === null ? null : AiPresenter::panel($application, AiTask::ExplainErrors, $request->user(), $application->team, route('servers.applications.logs.ai.store', [$server, $application]));
+
+        return $panel === null || ($panel['ask'] === null && ($panel['off']['disabled'] ?? false) === false) ? null : ['panel' => $panel, 'timezone' => CronJobs::timezone($application)];
     }
 
     public function lines(Request $request, Server $server, Application $application, ServerProcesses $processes, AppLogs $logs): JsonResponse

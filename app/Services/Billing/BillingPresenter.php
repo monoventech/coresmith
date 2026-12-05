@@ -16,6 +16,7 @@ use App\Enums\ReadOnlyReason;
 use App\Models\Team;
 use App\Models\TeamInvoice;
 use App\Models\User;
+use App\Services\Ai\ModelSource;
 use App\Services\Panel\Formats;
 use Carbon\CarbonImmutable;
 
@@ -29,7 +30,7 @@ final class BillingPresenter
 
     private const SELF_HOSTING_URL = 'https://github.com/monoventech/coresmith#self-hosting';
 
-    public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard) {}
+    public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard, private readonly ModelSource $ai) {}
 
     /**
      * @return array<string, mixed>
@@ -75,6 +76,7 @@ final class BillingPresenter
                 ...$this->planCard($team, $status),
                 'primary' => $canManage ? $this->primary($status) : null,
                 'self_host' => $canManage && $status->state !== BillingState::Ending,
+                'ai' => $this->aiAllowance($team),
             ],
             'payment' => $card ? ['label' => $this->brand((string) $team->pm_type) . ' •••• ' . $team->pm_last_four, 'expires' => $team->pm_expires] : null,
             'portal' => $canManage && $team->stripe_id !== null,
@@ -180,6 +182,17 @@ final class BillingPresenter
                 ? "The plan stays active until {$this->day($status->endsAt)}. After that this team is read-only, and its servers and apps keep running."
                 : null,
         ];
+    }
+
+    private function aiAllowance(Team $team): ?string
+    {
+        $status = $this->ai->status($team);
+
+        if ($status->used === null || $status->limit === null || $status->resetsAt === null) {
+            return null;
+        }
+
+        return "AI help: {$status->used} of {$status->limit} answers used in {$status->resetsAt->subMonth()->format('F')}. Resets on {$status->resetsAt->format('j F')}.";
     }
 
     /**

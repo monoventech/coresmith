@@ -8,6 +8,9 @@ use App\Enums\ReadOnlyReason;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Models\AccessGrant;
+use App\Models\AiProvider;
+use App\Models\AiRequest;
+use App\Models\AiSetting;
 use App\Models\ApiToken;
 use App\Models\Application;
 use App\Models\BackupDestination;
@@ -249,6 +252,10 @@ test('deleting a team leaves its id in no table but the trial history', function
     $app = GitHubApp::factory()->for($team)->create();
     BackupDestination::factory()->for($team)->create();
     TeamInvitation::factory()->for($team)->create();
+    $aiProvider = AiProvider::factory()->for($team)->create();
+    AiProvider::factory()->for($team)->create(['deleted_at' => now()]);
+    AiSetting::factory()->for($team)->create(['main_provider_id' => $aiProvider->id]);
+    AiRequest::factory()->for($team)->create(['user_id' => $owner->id, 'subject_type' => $deployment->getMorphClass(), 'subject_id' => $deployment->id]);
     AccessGrant::query()->create(['team_id' => $team->id, 'user_id' => $owner->id, 'server_id' => $server->id]);
     $owner->createToken('ci');
     ApiToken::query()->where('tokenable_id', $owner->id)->update(['team_id' => $team->id]);
@@ -269,7 +276,7 @@ test('deleting a team leaves its id in no table but the trial history', function
         ->all();
 
     expect($holding)->toBe([])
-        ->and($tables->all())->toContain('servers', 'applications', 'databases', 'source_providers', 'cloud_providers', 'subscriptions', 'team_invoices', 'team_user', 'team_domains', 'team_sso_connections', 'sso_identities', 'github_apps', 'backup_destinations', 'team_invitations', 'access_grants', 'personal_access_tokens', 'trial_history')
+        ->and($tables->all())->toContain('servers', 'applications', 'databases', 'source_providers', 'cloud_providers', 'subscriptions', 'team_invoices', 'team_user', 'team_domains', 'team_sso_connections', 'sso_identities', 'github_apps', 'backup_destinations', 'team_invitations', 'access_grants', 'personal_access_tokens', 'trial_history', 'ai_providers', 'ai_settings', 'ai_requests')
         ->and(DB::table('trial_history')->where('team_id', $team->id)->exists())->toBeTrue()
         ->and(User::query()->where('current_team_id', $team->id)->exists())->toBeFalse()
         ->and(Deployment::query()->whereKey($deployment->id)->exists())->toBeFalse()

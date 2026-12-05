@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\AiTask;
 use App\Enums\CancelOutcome;
 use App\Enums\DeploymentStatus;
 use App\Jobs\DeployApplication;
@@ -22,6 +23,7 @@ use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Deployment\DeployGuard;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Panel\AiPresenter;
 use App\Services\Panel\DeploymentPresenter;
 use App\Services\Panel\Formats;
 use App\Services\Panel\Realtime;
@@ -105,6 +107,9 @@ final class DeploymentController extends Controller
             'back' => $this->back((string) $request->query('from'), $server, $application, $request->user()),
             'streaming' => Realtime::available(),
             'can' => ['deploy' => $request->user()->can('deploy', $application)],
+            'ai' => $deployment->status === DeploymentStatus::Failed && $request->user()->can('viewLogs', $application) && $application->team !== null
+                ? AiPresenter::panel($deployment, AiTask::ExplainDeploy, $request->user(), $application->team, route('servers.applications.deployments.ai.store', [$server, $application, $deployment]))
+                : null,
         ]);
     }
 
