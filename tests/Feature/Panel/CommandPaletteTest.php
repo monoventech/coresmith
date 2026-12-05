@@ -53,7 +53,7 @@ test('a team member can jump to every section and settings tab', function () {
     $team = Team::factory()->create();
     $pages = collect(paletteItems(paletteMember($team, TeamRole::Member), $team))->where('kind', 'page');
 
-    expect($pages->pluck('label')->all())->toBe(['Fleet', 'Deployments', 'Releases', 'Projects', 'Settings', 'Team', 'Git', 'Cloud providers', 'Notifications', 'API tokens', 'Profile', 'Security'])
+    expect($pages->pluck('label')->all())->toBe(['Fleet', 'Deployments', 'Releases', 'Projects', 'Settings', 'Team', 'Git', 'Cloud providers', 'AI', 'Notifications', 'API tokens', 'Profile', 'Security'])
         ->and($pages->firstWhere('label', 'Team')['href'])->toBe(route('teams.index'))
         ->and($pages->firstWhere('label', 'Team')['keywords'])->toContain('members');
 });
@@ -328,4 +328,15 @@ test('every page names the thing it is about, so the palette can offer that firs
         ->and($subject(route('servers.databases.show', [$server, $database])))->toBe('database:' . $database->id)
         ->and($subject(route('projects.show', $project)))->toBe('project:' . $project->id)
         ->and($subject(route('dashboard')))->toBeNull();
+});
+
+test('the AI tab is in the palette only on self-hosted Coresmith', function () {
+    $team = Team::factory()->create();
+    $member = paletteMember($team, TeamRole::Member);
+
+    expect(collect(paletteItems($member, $team))->firstWhere('label', 'AI'))->toMatchArray(['href' => route('settings.ai'), 'hint' => 'settings']);
+
+    config(['coresmith.edition' => 'cloud']);
+
+    expect(collect(paletteItems($member, $team))->firstWhere('label', 'AI'))->toBeNull();
 });
