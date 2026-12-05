@@ -77,3 +77,20 @@ it('refuses numeric forms of an address even when nothing resolves them', functi
 
     expect(AddressRules::problem($url))->not->toBeNull();
 })->with(['http://2852039166/', 'http://0xa9fea9fe/', 'http://0251.0376.0251.0376/', 'http://169.254.43518/', 'http://[::ffff:a9fe:a9fe]/', 'http://metadata.google.internal./']);
+
+it('refuses to pin a name it cannot resolve, so the request never resolves it later', function () {
+    app()->instance(AddressResolver::class, new class implements AddressResolver
+    {
+        public function addresses(string $host): array
+        {
+            return [];
+        }
+    });
+
+    expect(fn() => AddressRules::pin('http://models.example.invalid:8000/v1'))
+        ->toThrow(AiProviderRefused::class, "Coresmith couldn't find models.example.invalid. Check the address.");
+});
+
+it('refuses an address that ends in a dot', function () {
+    expect(AddressRules::problem('http://models.example.test.:8000/v1'))->toBe('Remove the dot at the end of the address.');
+});

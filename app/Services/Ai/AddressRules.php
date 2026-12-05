@@ -30,6 +30,10 @@ final class AddressRules
             return 'Use an address that starts with http:// or https://.';
         }
 
+        if (str_ends_with((string) ($parts['host'] ?? ''), '.')) {
+            return 'Remove the dot at the end of the address.';
+        }
+
         if (isset($parts['user']) || isset($parts['pass'])) {
             return 'Leave the user name and password out of the address. Put a key in API key instead.';
         }
@@ -65,7 +69,7 @@ final class AddressRules
         $addresses = self::addresses($host);
 
         if ($addresses === []) {
-            return ['allow_redirects' => false];
+            throw AiProviderRefused::because("Coresmith couldn't find {$host}. Check the address.");
         }
 
         $port = parse_url(trim($url), PHP_URL_PORT) ?: (strtolower((string) parse_url(trim($url), PHP_URL_SCHEME)) === 'https' ? 443 : 80);
