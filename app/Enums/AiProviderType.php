@@ -86,6 +86,13 @@ enum AiProviderType: string
         };
     }
 
+    public function consoleUrl(): ?string
+    {
+        $url = $this->keysUrl();
+
+        return $url === null ? null : 'https://' . parse_url($url, PHP_URL_HOST);
+    }
+
     /**
      * @return array{main: ?string, small: ?string}
      */

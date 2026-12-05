@@ -54,7 +54,7 @@ final class TeamModelSource implements ModelSource
             $provider->api_key,
             $provider->base_url,
             $model,
-            ModelLabels::for($provider->type, $model),
+            ModelLabels::for($model),
             ref: $provider->id,
         )];
     }

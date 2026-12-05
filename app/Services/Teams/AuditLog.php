@@ -52,6 +52,7 @@ final class AuditLog
     ];
 
     private const WORDS = [
+        'ai' => 'AI',
         'api' => 'API',
         'apparmor' => 'AppArmor',
         'application' => 'app',
