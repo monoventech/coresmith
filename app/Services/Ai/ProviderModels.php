@@ -112,7 +112,7 @@ final class ProviderModels
         $where = $type->needsAddress() ? AddressRules::display((string) $url) : null;
 
         try {
-            $response = $authorize(Http::timeout(10)->connectTimeout(5)->withoutRedirecting()->acceptJson())->get($endpoint);
+            $response = $authorize(Http::timeout(10)->connectTimeout(5)->withoutRedirecting()->acceptJson()->withOptions($where === null ? [] : AddressRules::pin((string) $url)))->get($endpoint);
         } catch (ConnectionException) {
             throw self::unreachable($type, $where);
         }

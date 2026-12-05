@@ -20,7 +20,31 @@ it('allows loopback and private addresses but refuses metadata, other schemes an
     ['ftp://10.0.0.12/', false],
     ['http://user:pass@10.0.0.12/', false],
     ['not an address', false],
+    ['http://metadata.google.internal./', false],
+    ['http://[::ffff:169.254.169.254]/', false],
+    ['http://[::ffff:a9fe:a9fe]/', false],
+    ['http://2852039166/', false],
+    ['http://0xa9fea9fe/', false],
+    ['http://0251.0376.0251.0376/', false],
 ]);
+
+it('pins a checked name to the addresses it resolved to and never follows a redirect', function () {
+    app()->instance(AddressResolver::class, new class implements AddressResolver
+    {
+        public function addresses(string $host): array
+        {
+            return $host === 'models.example.invalid' ? ['10.0.0.12', 'fd12::7'] : [];
+        }
+    });
+
+    expect(AddressRules::pin('http://models.example.invalid:8000/v1'))
+        ->toBe(['allow_redirects' => false, 'curl' => [CURLOPT_RESOLVE => ['models.example.invalid:8000:10.0.0.12,[fd12::7]']]])
+        ->and(AddressRules::pin('http://10.0.0.12:11434'))->toBe(['allow_redirects' => false]);
+});
+
+it('refuses to pin an address it would refuse', function () {
+    expect(fn() => AddressRules::pin('http://169.254.169.254/'))->toThrow(App\Exceptions\AiProviderRefused::class);
+});
 
 it('refuses a name that resolves to a metadata address', function () {
     app()->instance(AddressResolver::class, new class implements AddressResolver
@@ -40,3 +64,15 @@ it('says what is wrong with an address', function () {
     expect(AddressRules::problem('ftp://10.0.0.12/'))->toBe('Use an address that starts with http:// or https://.')
         ->and(AddressRules::problem('http://user:pass@10.0.0.12/'))->toBe('Leave the user name and password out of the address. Put a key in API key instead.');
 });
+
+it('refuses numeric forms of an address even when nothing resolves them', function (string $url) {
+    app()->instance(AddressResolver::class, new class implements AddressResolver
+    {
+        public function addresses(string $host): array
+        {
+            return [];
+        }
+    });
+
+    expect(AddressRules::problem($url))->not->toBeNull();
+})->with(['http://2852039166/', 'http://0xa9fea9fe/', 'http://0251.0376.0251.0376/', 'http://169.254.43518/', 'http://[::ffff:a9fe:a9fe]/', 'http://metadata.google.internal./']);
