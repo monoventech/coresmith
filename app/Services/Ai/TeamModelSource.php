@@ -59,6 +59,11 @@ final class TeamModelSource implements ModelSource
         )];
     }
 
+    public function refused(ModelChoice $choice): void
+    {
+        AiProvider::query()->whereKey($choice->ref)->update(['refused_at' => now()]);
+    }
+
     private function smallProvider(AiSetting $setting): ?AiProvider
     {
         return blank($setting->small_model) ? null : $setting->smallProvider;

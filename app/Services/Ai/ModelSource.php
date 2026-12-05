@@ -22,4 +22,6 @@ interface ModelSource
      * @return list<ModelChoice>
      */
     public function choose(Team $team, AiTask $task, int $inputTokens, array $avoid = []): array;
+
+    public function refused(ModelChoice $choice): void;
 }
