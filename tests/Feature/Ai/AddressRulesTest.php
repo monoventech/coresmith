@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\AiProviderRefused;
 use App\Services\Ai\AddressRules;
 use App\Services\Network\AddressResolver;
 
@@ -43,7 +44,7 @@ it('pins a checked name to the addresses it resolved to and never follows a redi
 });
 
 it('refuses to pin an address it would refuse', function () {
-    expect(fn() => AddressRules::pin('http://169.254.169.254/'))->toThrow(App\Exceptions\AiProviderRefused::class);
+    expect(fn() => AddressRules::pin('http://169.254.169.254/'))->toThrow(AiProviderRefused::class);
 });
 
 it('refuses a name that resolves to a metadata address', function () {
