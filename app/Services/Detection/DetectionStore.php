@@ -83,6 +83,13 @@ final class DetectionStore
         return new RepositoryRead($facts, $stored['commit'] ?? null, $stored['failure'] ?? null, (bool) ($stored['definitive'] ?? false), (array) ($stored['installed'] ?? []), (array) ($stored['extensions'] ?? []), is_string($stored['arch'] ?? null) ? $stored['arch'] : null);
     }
 
+    public function stored(?string $id, User $user, Server $server): ?RepositoryRead
+    {
+        $stored = $id === null || preg_match('/^[a-z0-9]{32}$/D', $id) !== 1 ? null : Cache::get(self::PREFIX . $id);
+
+        return is_array($stored) ? $this->find($id, $user, $server, (string) ($stored['repository'] ?? ''), (string) ($stored['branch'] ?? ''), (string) ($stored['directory'] ?? '')) : null;
+    }
+
     private function folder(string $directory): string
     {
         return '/' . trim($directory, '/');

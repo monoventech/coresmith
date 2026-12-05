@@ -1,0 +1,189 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Panel;
+
+use App\Enums\AiOffReason;
+use App\Enums\AiRequestStatus;
+use App\Enums\AiTask;
+use App\Enums\Edition;
+use App\Models\AiRequest;
+use App\Models\Application;
+use App\Models\Deployment;
+use App\Models\Team;
+use App\Models\User;
+use App\Services\Ai\AiRequests;
+use App\Services\Ai\AiStatus;
+use App\Services\Ai\ModelSource;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Route;
+
+final class AiPresenter
+{
+    public const LIMITED = "You've reached the limit on AI answers for now. Ask again later.";
+
+    private const SETTINGS = [
+        'environment' => ['Open Environment', 'environment'],
+        'deploy_script' => ['Open Deploy script', null],
+        'runtime' => ['Open Runtime', 'runtime'],
+        'php_limits' => ['Open PHP limits', 'runtime'],
+        'domains' => ['Open Domains', 'domains'],
+        'processes' => ['Open Processes', 'processes'],
+        'cron_jobs' => ['Open Cron jobs', 'schedule'],
+        'edit_setup' => ['Open Edit setup', null],
+        'git' => ['Open Git settings', null],
+    ];
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function request(AiRequest $request, User $viewer): array
+    {
+        $application = self::application($request);
+
+        if ($request->status === AiRequestStatus::Pending && $request->created_at?->lt(now()->subMinutes(AiRequests::PENDING_MINUTES)) === true) {
+            $request = (clone $request)->forceFill(['status' => AiRequestStatus::Failed, 'error' => 'failed']);
+        }
+
+        $finished = $request->status !== AiRequestStatus::Pending;
+
+        return [
+            'id' => $request->id,
+            'status' => $request->status->value,
+            'answer' => $request->status === AiRequestStatus::Done ? self::answer((array) $request->answer, $request->task, $application, $viewer) : null,
+            'model' => $request->model_label,
+            'seconds' => $finished && $request->created_at !== null && $request->updated_at !== null ? max(1, (int) round($request->created_at->diffInSeconds($request->updated_at))) : null,
+            'error' => $finished ? self::error($request, $viewer) : null,
+            'rating' => $request->rating,
+            'off' => null,
+        ];
+    }
+
+    /**
+     * @return array{ask: ?string, off: ?array{message: string, action: ?string, href: ?string}, latest: ?array<string, mixed>}|null
+     */
+    public static function panel(Model $subject, AiTask $task, User $viewer, Team $team, string $ask): ?array
+    {
+        $status = app(ModelSource::class)->status($team);
+
+        if (!$status->isOn()) {
+            $message = self::offMessage($status, $viewer, $team);
+
+            if ($message === null) {
+                return null;
+            }
+
+            $linked = $viewer->can('manageAi', $team) && Edition::current()->isSelfHosted() && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
+            [$lead, $action] = $linked ? explode('. ', $message, 2) + [1 => ''] : [$message, ''];
+
+            return ['ask' => null, 'off' => ['message' => $linked ? "{$lead}." : $message, 'action' => $linked ? rtrim($action, '.') : null, 'href' => $linked ? route('settings.ai') : null], 'latest' => null];
+        }
+
+        $latest = AiRequest::query()->forSubject($subject, $task)->where('team_id', $team->getKey())->latest()->latest('id')->first();
+
+        return ['ask' => $ask, 'off' => null, 'latest' => $latest === null ? null : self::request($latest, $viewer)];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function off(AiStatus $status, User $viewer, Team $team): array
+    {
+        return ['id' => null, 'status' => 'off', 'answer' => null, 'model' => null, 'seconds' => null, 'error' => null, 'rating' => null, 'off' => [...$status->toArray(), 'message' => self::offMessage($status, $viewer, $team)]];
+    }
+
+    public static function offMessage(AiStatus $status, User $viewer, Team $team): ?string
+    {
+        $owner = $viewer->can('manageAi', $team);
+
+        return match ($status->off) {
+            AiOffReason::NotSetUp => $owner ? 'AI can explain failures like this. Connect a provider in Settings › AI.' : null,
+            AiOffReason::KeyRefused => self::keyRefused((string) $status->provider, $owner),
+            AiOffReason::ReadOnly => 'Pick a plan to use AI help again.',
+            AiOffReason::Paused => 'AI help is paused for this team. Contact support to turn it back on.',
+            AiOffReason::AllowanceUsed => $status->limit === null || $status->resetsAt === null ? null : "Your team has used its {$status->limit} AI answers for {$status->resetsAt->subMonth()->format('F')}. More arrive on {$status->resetsAt->format('j F')}.",
+            default => null,
+        };
+    }
+
+    private static function error(AiRequest $request, User $viewer): ?string
+    {
+        $provider = (string) (collect((array) $request->attempts)->last(fn(mixed $attempt): bool => is_array($attempt) && ($attempt['outcome'] ?? null) === $request->error)['provider'] ?? 'The provider');
+        $team = $request->team;
+
+        return match ($request->error) {
+            null => $request->status === AiRequestStatus::Refused ? 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.' : null,
+            'key_refused' => self::keyRefused($provider, $team !== null && $viewer->can('manageAi', $team)),
+            'busy' => "{$provider} is busy right now. Ask again in a minute.",
+            'failed' => $request->task === AiTask::WriteCron && in_array('unchecked', array_column((array) $request->attempts, 'outcome'), true)
+                ? "AI couldn't turn that into a schedule. Try other words, or pick one below."
+                : "AI couldn't answer this time. Ask again in a minute.",
+            'refused' => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
+            'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
+            'no_errors' => 'Those errors are no longer in the logs Coresmith keeps. Ask about the errors on screen now.',
+            'nothing_stuck' => "Coresmith isn't stuck on that any more.",
+            'subject_gone' => "That's gone now, so there's nothing for AI to read.",
+            default => $team !== null && in_array($request->error, array_column(AiOffReason::cases(), 'value'), true)
+                ? self::offMessage(AiStatus::off(AiOffReason::from($request->error), $provider), $viewer, $team) ?? "AI couldn't answer this time. Ask again in a minute."
+                : "AI couldn't answer this time. Ask again in a minute.",
+        };
+    }
+
+    private static function keyRefused(string $provider, bool $owner): string
+    {
+        return $owner ? "{$provider} refused the key. Replace it in Settings › AI." : "{$provider} refused the key. Ask an owner to replace it in Settings › AI.";
+    }
+
+    /**
+     * @param  array<string, mixed>  $answer
+     * @return array<string, mixed>
+     */
+    private static function answer(array $answer, AiTask $task, ?Application $application, User $viewer): array
+    {
+        $link = fn(mixed $setting): ?array => self::setting(is_string($setting) ? $setting : 'none', $application, $viewer);
+
+        return match ($task) {
+            AiTask::ExplainDeploy => [...$answer, 'setting' => $link($answer['setting'] ?? null)],
+            AiTask::ExplainErrors => [...$answer, 'issues' => array_map(fn(array $issue): array => [...$issue, 'setting' => $link($issue['setting'] ?? null)], (array) ($answer['issues'] ?? []))],
+            default => $answer,
+        };
+    }
+
+    /**
+     * @return array{key: string, label: string, href: string}|null
+     */
+    private static function setting(string $setting, ?Application $application, User $viewer): ?array
+    {
+        if (!isset(self::SETTINGS[$setting]) || $application === null || $application->server === null) {
+            return null;
+        }
+
+        [$label, $anchor] = self::SETTINGS[$setting];
+        $route = [$application->server, $application];
+
+        $href = match ($setting) {
+            'deploy_script' => $viewer->can('update', $application) ? route('servers.applications.show', [...$route, 'script' => 'edit']) : null,
+            'edit_setup' => $viewer->can('update', $application) ? route('servers.applications.setup.edit', $route) : null,
+            'git' => Route::has('source-providers.index') ? route('source-providers.index') : null,
+            default => route('servers.applications.show', $route) . "#{$anchor}",
+        };
+
+        return $href === null ? null : ['key' => $setting, 'label' => $label, 'href' => $href];
+    }
+
+    private static function application(AiRequest $request): ?Application
+    {
+        $subject = $request->subject;
+
+        return match (true) {
+            $subject instanceof Deployment => $subject->application,
+            $subject instanceof Application => $subject,
+            default => null,
+        };
+    }
+}

@@ -47,6 +47,8 @@ enum Ability: string
     case OpenTerminal = 'terminal.open';
     case OpenRootTerminal = 'terminal.root';
 
+    case ManageAi = 'ai.manage';
+
     public function coversWholeTeam(): bool
     {
         return $this === self::UpdateTeam || $this === self::ManageProviders;

@@ -188,8 +188,13 @@
             return
         }
 
-        scrollToLine(firstError)
-        flashed = firstError
+        showLine(firstError)
+    }
+
+    export function showLine(index: number) {
+        scrollToLine(index)
+        flashed = index
+        terminal?.focus({ preventScroll: true })
 
         if (flashTimer) {
             clearTimeout(flashTimer)
