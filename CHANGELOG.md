@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.54 (2026-12-05)
+
+### Added
+- feat: Billing shows the team's AI help allowance, AI buttons show disabled with the reason when a team's answers are used up, it's paused or read-only, and the Logs page reads winston, pino and bare Error levels (#254)
+- feat: AI help on your own Coresmith: connect Claude, ChatGPT, Gemini, DeepSeek, Mistral, Grok, Groq, OpenRouter or a model you run under Settings › AI, then ask AI why a deploy failed, what an app's errors mean, which setup value to use, or for a cron schedule from words (#253)
+
 ## v0.8.53 (2026-12-03)
 
 ### Added
