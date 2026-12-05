@@ -94,6 +94,7 @@ final class CommandPalette
             $team ? self::page('team', 'Team', 'users', 'settings', route('teams.index'), ['members', 'roles', 'invite', 'access']) : null,
             $team ? self::page('git', 'Git', 'git-branch', 'settings', route('source-providers.index'), ['github', 'gitlab', 'bitbucket', 'repositories']) : null,
             $team ? self::page('cloud-providers', 'Cloud providers', 'cloud', 'settings', route('cloud-providers.index'), ['hetzner', 'digitalocean', 'vultr', 'linode']) : null,
+            $team && !$cloud ? self::page('ai', 'AI', 'sparkles', 'settings', route('settings.ai'), ['ai help', 'models', 'providers', 'claude', 'chatgpt', 'gemini', 'ollama']) : null,
             $team ? self::page('notifications', 'Notifications', 'bell', 'settings', route('settings.notifications'), ['alerts', 'email', 'slack']) : null,
             self::page('api-tokens', 'API tokens', 'key-round', 'settings', route('api-tokens.index'), ['keys']),
             $cloud ? self::page('billing', 'Billing', 'credit-card', $this->team === null ? Edition::Cloud->label() : app(BillingPresenter::class)->paletteHint($this->team), route('settings.billing'), ['plan', 'invoices', 'payment']) : null,

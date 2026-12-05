@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SourceProvider;
+use App\Services\Ai\ModelSource;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DatabaseConnections;
@@ -54,6 +55,7 @@ final class ApplicationSetupController extends Controller
         return Inertia::render('applications/Create', [
             ...$form->props($request->user(), $server),
             'databases' => $this->databases($form, $request, $server, $application),
+            'ai_suggest' => $application->team !== null && app(ModelSource::class)->status($application->team)->isOn() ? route('servers.applications.setup.ai.store', [$server, $application]) : null,
             'setup' => [
                 'action' => route('servers.applications.setup.update', [$server, $application]),
                 'back' => route('servers.applications.show', [$server, $application]),

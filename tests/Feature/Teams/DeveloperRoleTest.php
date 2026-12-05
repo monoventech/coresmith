@@ -44,6 +44,7 @@ function developerRoleTable(): array
         'manage projects' => [Ability::ManageProjects, true],
         "open a shell as an app's user" => [Ability::OpenTerminal, true],
         'open a root shell' => [Ability::OpenRootTerminal, false],
+        'manage AI help' => [Ability::ManageAi, false],
     ];
 }
 

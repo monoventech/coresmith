@@ -25,6 +25,7 @@ test('every queue from the spec is defined with its tries and timeout', function
     ['server-tasks', 'server-tasks', 3, 1320, 5],
     ['default', 'default', 3, 960, 3],
     ['terminals', 'terminals', 1, 4200, 4],
+    ['ai', 'ai', 1, 200, 2],
 ]);
 
 test('provisioning and deployments never auto retry', function () {
@@ -38,7 +39,7 @@ test('provisioning uses simple balancing so a long job is not rebalanced', funct
 
 test('both environments cover every supervisor', function (string $environment) {
     expect(array_keys(config("horizon.environments.{$environment}")))
-        ->toBe(['provisioning', 'deployments', 'server-tasks', 'default', 'terminals']);
+        ->toBe(['provisioning', 'deployments', 'server-tasks', 'default', 'terminals', 'ai']);
 })->with(['production', 'local']);
 
 test('a production supervisor keeps its workers until the environment raises them', function (string $supervisor, string $name, int $workers) {
@@ -56,6 +57,7 @@ test('a production supervisor keeps its workers until the environment raises the
     ['server-tasks', 'HORIZON_SERVER_TASKS_PROCESSES', 5],
     ['default', 'HORIZON_DEFAULT_PROCESSES', 3],
     ['terminals', 'HORIZON_TERMINALS_PROCESSES', 4],
+    ['ai', 'HORIZON_AI_PROCESSES', 2],
 ]);
 
 test('raising one supervisor leaves the others alone', function () {

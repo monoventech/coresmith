@@ -11,6 +11,9 @@ namespace App\Services\Teams;
 use App\Enums\DeploymentStatus;
 use App\Exceptions\GitProviderException;
 use App\Exceptions\TeamDeletionRefused;
+use App\Models\AiProvider;
+use App\Models\AiRequest;
+use App\Models\AiSetting;
 use App\Models\ApiToken;
 use App\Models\Application;
 use App\Models\CloudProvider;
@@ -169,6 +172,9 @@ final class TeamDeletion
 
         $this->log->forTeam($team)->delete();
 
+        AiRequest::query()->where('team_id', $id)->delete();
+        AiSetting::query()->where('team_id', $id)->delete();
+        AiProvider::withTrashed()->where('team_id', $id)->forceDelete();
         ApiToken::query()->where('team_id', $id)->delete();
         User::query()->where('current_team_id', $id)->update(['current_team_id' => null]);
         Deployment::query()->whereIn('application_id', $applications)->delete();

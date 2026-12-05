@@ -40,6 +40,11 @@ final class TeamPolicy
         return $user->hasTeamAbility($team, Ability::OpenRootTerminal);
     }
 
+    public function manageAi(User $user, Team $team): bool
+    {
+        return $user->hasTeamAbility($team, Ability::ManageAi);
+    }
+
     public function manageBilling(User $user, Team $team): bool
     {
         return $user->hasTeamAbility($team, Ability::ManageBilling);

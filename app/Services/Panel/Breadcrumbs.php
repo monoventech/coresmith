@@ -27,6 +27,7 @@ final class Breadcrumbs
         'teams.index' => 'Team',
         'source-providers.index' => 'Git',
         'cloud-providers.index' => 'Cloud providers',
+        'settings.ai' => 'AI',
         'settings.notifications' => 'Notifications',
         'api-tokens.index' => 'API tokens',
         'settings.billing' => 'Billing',

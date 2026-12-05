@@ -11,6 +11,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
 use App\Services\Address\EnvironmentFile;
+use App\Services\Ai\PinnedRequests;
 use App\Services\Cloud\Contracts\CloudApiFactory;
 use App\Services\Cloud\HttpCloudApiFactory;
 use App\Services\Database\CoresmithDatabase;
@@ -18,6 +19,7 @@ use App\Services\Dns\DnsResolver;
 use App\Services\Dns\NativeDnsResolver;
 use App\Services\Install\NativeProcessHandOff;
 use App\Services\Install\ProcessHandOff;
+use App\Services\Panel\AiPresenter;
 use App\Services\Panel\QueueHeartbeat;
 use App\Services\Sessions\SessionManager;
 use App\Services\SSH\SSHConnectionManager;
@@ -37,6 +39,7 @@ use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
@@ -86,6 +89,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Edition::current();
 
+        Http::globalOptions(fn(): array => PinnedRequests::options());
+
         if (PHP_SAPI === 'fpm-fcgi') {
             CompiledCodeCache::clearForNewRelease(base_path(), storage_path('framework'));
         }
@@ -101,6 +106,10 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
 
         RateLimiter::for('server-password', fn(Request $request): Limit|array => $this->serverPasswordLimits($request));
+        RateLimiter::for('ai', fn(Request $request): array => [
+            Limit::perHour(30)->by('ai-user:' . $request->user()?->getAuthIdentifier())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
+            Limit::perDay(300)->by('ai-team:' . app(TeamContext::class)->team()?->getKey())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
+        ]);
     }
 
     /**
