@@ -8,6 +8,12 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
+use App\Services\Ai\Tasks\AiTaskHandler;
+use App\Services\Ai\Tasks\ExplainDeployTask;
+use App\Services\Ai\Tasks\ExplainErrorsTask;
+use App\Services\Ai\Tasks\SuggestSetupTask;
+use App\Services\Ai\Tasks\WriteCronTask;
+
 enum AiTask: string
 {
     case ExplainDeploy = 'explain_deploy';
@@ -28,5 +34,15 @@ enum AiTask: string
             self::SuggestSetup => 1500,
             self::WriteCron => 200,
         };
+    }
+
+    public function handler(): AiTaskHandler
+    {
+        return app(match ($this) {
+            self::ExplainDeploy => ExplainDeployTask::class,
+            self::ExplainErrors => ExplainErrorsTask::class,
+            self::SuggestSetup => SuggestSetupTask::class,
+            self::WriteCron => WriteCronTask::class,
+        });
     }
 }
