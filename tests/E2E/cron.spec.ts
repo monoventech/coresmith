@@ -222,7 +222,7 @@ test.describe('changing cron jobs', () => {
 
             await gotoApplication(page, 'bench-01', own(testInfo, 'cron'))
             await addJob(page, command, async () => {
-                await dialog(page).getByLabel('Runs').selectOption(preset.value)
+                await dialog(page).getByLabel('Runs', { exact: true }).selectOption(preset.value)
                 await preset.fill(page)
             })
 
@@ -238,7 +238,7 @@ test.describe('changing cron jobs', () => {
 
         await gotoApplication(page, 'bench-01', own(testInfo, 'cron'))
         await addJob(page, command, async () => {
-            await dialog(page).getByLabel('Runs').selectOption('daily')
+            await dialog(page).getByLabel('Runs', { exact: true }).selectOption('daily')
             await dialog(page).getByLabel('Time, UTC').fill('04:30')
         })
 
@@ -247,10 +247,10 @@ test.describe('changing cron jobs', () => {
             .click()
         await expect(dialog(page)).toContainText('Edit cron job')
         await expect(dialog(page).getByLabel('Command')).toHaveValue(command)
-        await expect(dialog(page).getByLabel('Runs')).toHaveValue('daily')
+        await expect(dialog(page).getByLabel('Runs', { exact: true })).toHaveValue('daily')
         await expect(dialog(page).getByLabel('Time, UTC')).toHaveValue('04:30')
 
-        await dialog(page).getByLabel('Runs').selectOption('custom')
+        await dialog(page).getByLabel('Runs', { exact: true }).selectOption('custom')
         await expect(dialog(page).getByLabel('Expression')).toHaveValue('30 4 * * *')
         await dialog(page).getByLabel('Expression').fill('*/10 * * * *')
         await dialog(page).getByLabel('Description').fill(description)
@@ -315,7 +315,7 @@ test.describe('changing cron jobs', () => {
 
         await gotoApplication(page, 'bench-01', own(testInfo, 'cron'))
         await addJob(page, command, async () => {
-            await dialog(page).getByLabel('Runs').selectOption('custom')
+            await dialog(page).getByLabel('Runs', { exact: true }).selectOption('custom')
             await dialog(page).getByLabel('Expression').fill('15 9-17 * * 1-5')
         })
 
@@ -331,7 +331,7 @@ test.describe('changing cron jobs', () => {
         await gotoApplication(page, 'bench-01', own(testInfo, 'cron'))
         await cronCard(page).getByRole('button', { name: 'Add cron job' }).click()
         await dialog(page).getByLabel('Command').fill(command)
-        await dialog(page).getByLabel('Runs').selectOption('custom')
+        await dialog(page).getByLabel('Runs', { exact: true }).selectOption('custom')
         await expression.fill('61 * * * *')
         await dialog(page).getByRole('button', { name: 'Add job' }).click()
 
