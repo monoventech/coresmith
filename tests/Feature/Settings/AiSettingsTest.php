@@ -36,7 +36,7 @@ it('lets an owner connect a provider after listing its models', function () {
     $this->actingAs($team->owner)
         ->post(route('settings.ai.providers.store'), ['type' => 'anthropic', 'api_key' => 'sk-ant-api03-abcdefghijklmnop'])
         ->assertRedirect()
-        ->assertSessionHas('success', 'Connected. Found 2 models.');
+        ->assertSessionHas('success', 'Connected. Found 2 models. Pick a main model below, then save.');
 
     expect(AiProvider::query()->where('team_id', $team->id)->sole())
         ->key_hint->toBe('mnop')
@@ -63,6 +63,15 @@ it('refuses a metadata address for a server you run', function () {
         ->assertSessionHasErrors(['base_url' => "That address belongs to your cloud provider's internal services. Use your model server's address."]);
 
     Http::assertNothingSent();
+});
+
+it('just says what it found once a main model is chosen', function () {
+    $team = AiFixtures::team();
+    Http::fake(['127.0.0.1:8000/v1/models' => Http::response(['data' => [['id' => 'qwen3.5-32b']]])]);
+
+    $this->actingAs($team->owner)
+        ->post(route('settings.ai.providers.store'), ['type' => 'openai_compatible', 'base_url' => 'http://127.0.0.1:8000/v1'])
+        ->assertSessionHas('success', 'Connected. Found 1 model.');
 });
 
 it('connects each hosted provider once', function () {

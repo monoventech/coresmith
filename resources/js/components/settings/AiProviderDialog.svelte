@@ -37,6 +37,7 @@
               ? 'Coresmith checks the address again and refreshes its list of models.'
               : 'Coresmith checks the new key before it replaces the old one.'
     )
+    const target = $derived(type.value === 'openai_compatible' ? 'your model server' : type.name)
     const placeholder = $derived(type.value === 'ollama' ? 'http://10.0.0.12:11434' : 'http://10.0.0.12:8000/v1')
     const addressHelp = $derived(
         type.value === 'ollama'
@@ -112,7 +113,7 @@
                         />
                         <FieldError message={errors.api_key} />
                         <p id="ai-key-help" class="mt-2 mb-0 text-[12px] text-muted-foreground">
-                            Stored encrypted, and sent only to {type.name}.
+                            Stored encrypted, and sent only to {target}.
                             {#if type.keys_url}
                                 <a
                                     class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
@@ -135,7 +136,7 @@
                               ? type.needs_address
                                   ? 'Save'
                                   : 'Replace key'
-                              : `Connect ${type.name}`}</Button
+                              : `Connect ${target}`}</Button
                     >
                 </Dialog.Footer>
             {/snippet}

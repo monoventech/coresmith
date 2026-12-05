@@ -39,12 +39,7 @@
         </p>
     {/if}
 
-    <section
-        class="rounded-xl border border-border bg-card px-5.5 pt-4 pb-1.5 max-sm:px-4"
-        aria-labelledby="ai-help-heading"
-        data-testid="ai-help-card"
-    >
-        <h2 id="ai-help-heading" class="type-h3 m-0">AI help</h2>
+    <div class="rounded-xl border border-border bg-card px-5.5 py-1.5 max-sm:px-4" data-testid="ai-help-card">
         <ToggleRow
             label="AI help"
             {description}
@@ -52,9 +47,10 @@
             {busy}
             disabled={!ai.can_manage || (!ready && !ai.enabled)}
             onchange={change}
+            bordered="none"
             testid="ai-enabled"
         />
-    </section>
+    </div>
 
     <AiProvidersCard {ai} />
 

@@ -51,7 +51,9 @@ final class AiProviderController extends Controller
 
         $this->log($team, $request, 'ai_provider_connected', $type, $url);
 
-        return back()->with('success', 'Connected. ' . self::found($models));
+        $chosen = AiSetting::query()->where('team_id', $team->getKey())->whereNotNull('main_model')->exists();
+
+        return back()->with('success', 'Connected. ' . self::found($models) . ($chosen ? '' : ' Pick a main model below, then save.'));
     }
 
     public function update(UpdateAiProviderRequest $request, AiProvider $aiProvider): RedirectResponse
