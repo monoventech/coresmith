@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\AiTask;
 use App\Services\Ai\Brief;
+use App\Services\Ai\BriefScrubber;
 use App\Services\Ai\Tasks\ExplainDeployTask;
 use Tests\Support\AiFixtures;
 
@@ -59,11 +60,18 @@ it('cuts one huge line and says so', function () {
         ->and($brief->text)->toContain('[line cut]');
 });
 
-it('scrubs invalid bytes and terminal codes', function () {
-    $brief = explainDeployBrief(log: ['[09:15:40] build: building the release', "broken \xC3\x28 bytes \e[31mred\e[0m", '[09:15:52] deploy failed: Build assets failed']);
+it('takes terminal codes out of the deploy log', function () {
+    $brief = explainDeployBrief(log: ['[09:15:40] build: building the release', "colour \e[31mred\e[0m output", '[09:15:52] deploy failed: Build assets failed']);
 
-    expect(mb_check_encoding($brief->text, 'UTF-8'))->toBeTrue()
-        ->and($brief->text)->not->toContain("\e[");
+    expect($brief->text)->toContain('colour red output')->not->toContain("\e[");
+});
+
+it('scrubs invalid bytes from every line it sends', function () {
+    $lines = (new BriefScrubber(null))->lines([1 => "broken \xC3\x28 bytes", 2 => str_repeat("\xFF", 3000)]);
+
+    expect(mb_check_encoding(implode("\n", $lines), 'UTF-8'))->toBeTrue()
+        ->and($lines[1])->toStartWith('broken ')
+        ->and($lines[2])->toEndWith('[line cut]');
 });
 
 it('measures the brief for routing', function () {
