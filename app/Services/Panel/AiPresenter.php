@@ -11,12 +11,16 @@ namespace App\Services\Panel;
 use App\Enums\AiOffReason;
 use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
+use App\Enums\Edition;
 use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Ai\AiRequests;
 use App\Services\Ai\AiStatus;
+use App\Services\Ai\ModelSource;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Route;
 
 final class AiPresenter
@@ -41,6 +45,11 @@ final class AiPresenter
     public static function request(AiRequest $request, User $viewer): array
     {
         $application = self::application($request);
+
+        if ($request->status === AiRequestStatus::Pending && $request->created_at?->lt(now()->subMinutes(AiRequests::PENDING_MINUTES)) === true) {
+            $request = (clone $request)->forceFill(['status' => AiRequestStatus::Failed, 'error' => 'failed']);
+        }
+
         $finished = $request->status !== AiRequestStatus::Pending;
 
         return [
@@ -53,6 +62,31 @@ final class AiPresenter
             'rating' => $request->rating,
             'off' => null,
         ];
+    }
+
+    /**
+     * @return array{ask: ?string, off: ?array{message: string, action: ?string, href: ?string}, latest: ?array<string, mixed>}|null
+     */
+    public static function panel(Model $subject, AiTask $task, User $viewer, Team $team, string $ask): ?array
+    {
+        $status = app(ModelSource::class)->status($team);
+
+        if (!$status->isOn()) {
+            $message = self::offMessage($status, $viewer, $team);
+
+            if ($message === null) {
+                return null;
+            }
+
+            $linked = $viewer->can('manageAi', $team) && Edition::current()->isSelfHosted() && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
+            [$lead, $action] = $linked ? explode('. ', $message, 2) + [1 => ''] : [$message, ''];
+
+            return ['ask' => null, 'off' => ['message' => $linked ? "{$lead}." : $message, 'action' => $linked ? rtrim($action, '.') : null, 'href' => $linked ? route('settings.ai') : null], 'latest' => null];
+        }
+
+        $latest = AiRequest::query()->forSubject($subject, $task)->where('team_id', $team->getKey())->latest()->latest('id')->first();
+
+        return ['ask' => $ask, 'off' => null, 'latest' => $latest === null ? null : self::request($latest, $viewer)];
     }
 
     /**

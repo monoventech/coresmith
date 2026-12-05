@@ -54,3 +54,144 @@ export type AiSettings = {
 export function count(n: number, one: string, many: string): string {
     return `${new Intl.NumberFormat('en').format(n)} ${n === 1 ? one : many}`
 }
+
+export type AiSettingLink = { key: string; label: string; href: string } | null
+
+export type AiEvidence = { line: number; text: string }
+
+export type AiDeployAnswer = {
+    cause: string
+    steps: string[]
+    evidence: AiEvidence[]
+    confidence: 'high' | 'medium' | 'low'
+    setting: AiSettingLink
+}
+
+export type AiIssue = {
+    group: number
+    title: string
+    explanation: string
+    steps: string[]
+    setting: AiSettingLink
+    count: number
+    first: number | null
+    last: number | null
+}
+
+export type AiErrorsAnswer = { range: { from: number; to: number } | null; issues: AiIssue[] }
+
+export type AiSuggestion = { field: string; value: string; file: string; line: number | null; why: string }
+
+export type AiCronAnswer = { expression: string; timezone: string; next: string[] }
+
+export type AiState = {
+    id: string | null
+    status: 'pending' | 'done' | 'failed' | 'refused' | 'off'
+    answer: Record<string, unknown> | null
+    model: string | null
+    seconds: number | null
+    error: string | null
+    rating: 'up' | 'down' | null
+    off: (AiOff & { message: string | null }) | null
+}
+
+export type AiPanel = {
+    ask: string | null
+    off: { message: string; action: string | null; href: string | null } | null
+    latest: AiState | null
+}
+
+const UNREACHABLE = "Coresmith didn't answer. Check your connection, then ask again."
+
+function xsrf(): string {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/)
+
+    return match ? decodeURIComponent(match[1]) : ''
+}
+
+async function send(url: string, method: 'GET' | 'POST' | 'PUT', body?: unknown): Promise<Response> {
+    return fetch(url, {
+        method,
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+            'X-XSRF-TOKEN': xsrf()
+        },
+        body: body === undefined ? undefined : JSON.stringify(body)
+    })
+}
+
+function failed(error: string): AiState {
+    return { id: null, status: 'failed', answer: null, model: null, seconds: null, error, rating: null, off: null }
+}
+
+async function read(response: Response): Promise<AiState> {
+    const data = (await response.json().catch(() => null)) as (Partial<AiState> & { message?: string }) | null
+
+    if (!response.ok || data === null || data.status === undefined) {
+        return failed(data?.error ?? (response.status === 422 && data?.message ? data.message : UNREACHABLE))
+    }
+
+    return data as AiState
+}
+
+export async function ask(url: string, body: Record<string, unknown> = {}): Promise<AiState> {
+    try {
+        return await read(await send(url, 'POST', body))
+    } catch {
+        return failed(UNREACHABLE)
+    }
+}
+
+export function follow(id: string, onChange: (state: AiState) => void): () => void {
+    const started = Date.now()
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+
+    const poll = async () => {
+        if (stopped) {
+            return
+        }
+
+        let state: AiState
+
+        try {
+            state = await read(await send(route('ai.show', id), 'GET'))
+        } catch {
+            state = failed(UNREACHABLE)
+        }
+
+        if (stopped) {
+            return
+        }
+
+        onChange(state)
+
+        if (state.status === 'pending' && Date.now() - started < 300_000) {
+            timer = setTimeout(poll, Date.now() - started < 15_000 ? 1500 : 3000)
+        }
+    }
+
+    timer = setTimeout(poll, 1500)
+
+    return () => {
+        stopped = true
+
+        if (timer) {
+            clearTimeout(timer)
+        }
+    }
+}
+
+export async function rate(id: string, rating: 'up' | 'down'): Promise<'up' | 'down' | null> {
+    try {
+        const response = await send(route('ai.rating', id), 'PUT', { rating })
+        const data = (await response.json().catch(() => null)) as { rating?: 'up' | 'down' | null } | null
+
+        return response.ok ? (data?.rating ?? rating) : null
+    } catch {
+        return null
+    }
+}

@@ -229,6 +229,7 @@ final class E2ESeeder extends Seeder
 
             $this->failedLatest($this->application("deploy-{$code}", 8100 + $index * 30));
             $scratch = $this->application("scratch-{$code}", 8110 + $index * 30);
+            $this->aiDeployment($scratch, "ai-{$code}", 8950 + $index * 10);
             $this->bundledSsr($scratch, "rust-ssr-{$code}", 8250 + $index * 10, ApplicationType::Rust);
             $this->bundledSsr($scratch, "go-ssr-{$code}", 8850 + $index * 10, ApplicationType::Go);
             $this->application("doomed-{$code}", 8120 + $index * 30);
@@ -458,6 +459,51 @@ final class E2ESeeder extends Seeder
             'provider_monthly_cost' => '3.79',
             'provider_currency' => 'EUR',
             'host_key_fingerprint' => null,
+        ]);
+    }
+
+    private function aiDeployment(Application $template, string $name, int $port): void
+    {
+        $application = $template->replicate()->forceFill([
+            'name' => $name,
+            'slug' => $name,
+            'handle' => $name,
+            'system_user' => 'coresmith-app-' . $name,
+            'domain' => $name . '.bench.monoven.io',
+            'repository_url' => 'https://github.com/monoventech/' . $name,
+            'base_port' => $port,
+            'type' => ApplicationType::Js,
+            'framework' => 'vue',
+            'current_release' => null,
+        ]);
+        $application->saveQuietly();
+
+        $started = CarbonImmutable::now()->subMinutes(20);
+
+        Deployment::factory()->for($application)->create([
+            'release' => $started->format('Ymd-His'),
+            'branch' => 'main',
+            'commit_hash' => 'a1c4e5f' . substr(hash('sha1', $name), 0, 33),
+            'commit_message' => 'Add the sales chart',
+            'commit_author' => 'Priya Nair',
+            'status' => DeploymentStatus::Failed,
+            'log' => implode("\n", [
+                '[09:15:00] clone: fetching over https',
+                'Cloning into release ' . $started->format('Ymd-His'),
+                '[09:15:03] deps: installing dependencies',
+                '$ npm ci',
+                'added 312 packages in 9s',
+                '[09:15:40] build: building the release',
+                '$ npm run build',
+                '> vite build',
+                'transforming...',
+                'error during build:',
+                'Could not resolve "./components/Chart.vue" from "resources/js/app.js"',
+                '[09:15:52] deploy failed: Build assets failed',
+            ]),
+            'started_at' => $started,
+            'finished_at' => $started->addSeconds(52),
+            'created_at' => $started,
         ]);
     }
 
