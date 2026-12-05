@@ -83,8 +83,6 @@ use Spatie\Activitylog\Models\Activity;
 
 final class E2ESeeder extends Seeder
 {
-    public const AI_FAKE = 'http://127.0.0.1:8128/v1';
-
     public const OWNER_EMAIL = 'owner@coresmith.test';
 
     public const ADMIN_EMAIL = 'jonas@coresmith.test';
@@ -124,6 +122,11 @@ final class E2ESeeder extends Seeder
     private Server $bench;
 
     private SourceProvider $github;
+
+    public static function aiFake(): string
+    {
+        return 'http://127.0.0.1:' . (getenv('E2E_AI_PORT') ?: '8128') . '/v1';
+    }
 
     public static function terminalId(string $code): string
     {
@@ -512,7 +515,7 @@ final class E2ESeeder extends Seeder
         $provider = AiProvider::query()->create([
             'team_id' => $this->team->id,
             'type' => AiProviderType::OpenAiCompatible,
-            'base_url' => self::AI_FAKE,
+            'base_url' => self::aiFake(),
             'models' => ['fake-large', 'fake-small'],
             'checked_at' => now(),
         ]);
