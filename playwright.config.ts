@@ -11,6 +11,7 @@ const installBaseURL = `http://127.0.0.1:${INSTALL_PORT}`
 const CLOUD_PORT = Number(process.env.E2E_CLOUD_PORT ?? 8127)
 const cloudBaseURL = `http://127.0.0.1:${CLOUD_PORT}`
 const STRIPE_PORT = Number(process.env.E2E_STRIPE_PORT ?? 8126)
+const AI_PORT = Number(process.env.E2E_AI_PORT ?? 8128)
 
 const cloudOwner = { baseURL: cloudBaseURL, storageState: 'tests/E2E/.auth/cloud-owner.json' }
 const plainTests = [/installer\.spec\.ts/, /tests\/E2E\/cloud\//]
@@ -130,6 +131,12 @@ export default defineConfig({
             command: `php artisan serve --no-reload --port=${CLOUD_PORT} --env=e2e-cloud`,
             env: { APP_URL: cloudBaseURL, CORESMITH_STRIPE_API_BASE: `http://127.0.0.1:${STRIPE_PORT}` },
             url: `${cloudBaseURL}/up`,
+            reuseExistingServer: !process.env.CI,
+            timeout: 30_000,
+        },
+        {
+            command: 'bun tests/E2E/support/ai-fake.ts',
+            url: `http://127.0.0.1:${AI_PORT}/health`,
             reuseExistingServer: !process.env.CI,
             timeout: 30_000,
         },

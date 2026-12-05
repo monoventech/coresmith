@@ -22,6 +22,9 @@
             href: route('cloud-providers.index'),
             current: path.startsWith('/settings/cloud-providers')
         },
+        ...(page.props.edition === 'cloud'
+            ? []
+            : [{ label: 'AI', href: route('settings.ai'), current: path.startsWith('/settings/ai') }]),
         {
             label: 'Notifications',
             href: route('settings.notifications'),
@@ -40,6 +43,10 @@
 
         if (path.startsWith('/settings/cloud-providers')) {
             return 'Accounts at Hetzner Cloud, DigitalOcean, Vultr and Linode that Coresmith can create servers in.'
+        }
+
+        if (path.startsWith('/settings/ai')) {
+            return 'Connect an AI provider, and Coresmith can explain failed deploys and app errors.'
         }
 
         if (path.startsWith('/settings/billing')) {

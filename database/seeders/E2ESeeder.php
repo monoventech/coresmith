@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Enums\AiProviderType;
 use App\Enums\ApplicationStatus;
 use App\Enums\ApplicationType;
 use App\Enums\DeploymentStatus;
@@ -22,6 +23,8 @@ use App\Exceptions\ProcessDidNotStart;
 use App\Jobs\CheckDefaultDomain;
 use App\Jobs\InstallRuntimes;
 use App\Jobs\ReadSchedulerLog;
+use App\Models\AiProvider;
+use App\Models\AiSetting;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\CloudProvider;
@@ -80,6 +83,8 @@ use Spatie\Activitylog\Models\Activity;
 
 final class E2ESeeder extends Seeder
 {
+    public const AI_FAKE = 'http://127.0.0.1:8128/v1';
+
     public const OWNER_EMAIL = 'owner@coresmith.test';
 
     public const ADMIN_EMAIL = 'jonas@coresmith.test';
@@ -297,6 +302,7 @@ final class E2ESeeder extends Seeder
         $this->shortOfMemory('hot-01', '198.51.100.71');
         $this->ssrDidNotStart($this->realtime('ssr-failed', 9220, [], Server::query()->where('name', 'hot-01')->sole()));
         $this->server('empty-server', '203.0.113.11', ServerStatus::Pending);
+        $this->aiFixtures();
         $this->connectFixtures();
         $this->tagFixtures();
         $this->processFixtures();
@@ -452,6 +458,26 @@ final class E2ESeeder extends Seeder
             'provider_monthly_cost' => '3.79',
             'provider_currency' => 'EUR',
             'host_key_fingerprint' => null,
+        ]);
+    }
+
+    private function aiFixtures(): void
+    {
+        $provider = AiProvider::query()->create([
+            'team_id' => $this->team->id,
+            'type' => AiProviderType::OpenAiCompatible,
+            'base_url' => self::AI_FAKE,
+            'models' => ['fake-large', 'fake-small'],
+            'checked_at' => now(),
+        ]);
+
+        AiSetting::query()->create([
+            'team_id' => $this->team->id,
+            'enabled' => true,
+            'main_provider_id' => $provider->id,
+            'main_model' => 'fake-large',
+            'small_provider_id' => $provider->id,
+            'small_model' => 'fake-small',
         ]);
     }
 
