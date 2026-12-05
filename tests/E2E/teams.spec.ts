@@ -44,7 +44,7 @@ test.describe('team addresses', () => {
             'page'
         )
 
-        await page.getByTestId('deployment-row').filter({ hasText: 'ledger' }).first().click()
+        await page.getByTestId('deployment-row').first().click()
         await page.waitForURL(/\/monoven\/servers\/[\w.-]+\/applications\/[\w.-]+\/deployments\/[\w.-]+/)
 
         await goWayBack(page, 'Deployments')
