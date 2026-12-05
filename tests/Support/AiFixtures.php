@@ -7,6 +7,7 @@ namespace Tests\Support;
 use App\Enums\AiProviderType;
 use App\Enums\AiTask;
 use App\Enums\DeploymentStatus;
+use App\Enums\TeamRole;
 use App\Models\AiProvider;
 use App\Models\AiRequest;
 use App\Models\AiSetting;
@@ -14,6 +15,7 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
 final class AiFixtures
@@ -88,5 +90,13 @@ final class AiFixtures
             'subject_id' => $subject->getKey(),
             'input' => $input,
         ]);
+    }
+
+    public static function member(Team $team, TeamRole $role = TeamRole::Member): User
+    {
+        $user = User::factory()->create(['current_team_id' => $team->id]);
+        $team->members()->attach($user, ['role' => $role->value, 'sees_everything' => true]);
+
+        return $user;
     }
 }

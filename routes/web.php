@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AddApplicationController;
+use App\Http\Controllers\AiRequestController;
 use App\Http\Controllers\ApplicationAddressController;
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\ApplicationCronJobController;
@@ -8,6 +9,7 @@ use App\Http\Controllers\ApplicationDatabaseController;
 use App\Http\Controllers\ApplicationDeployScriptController;
 use App\Http\Controllers\ApplicationDomainCheckController;
 use App\Http\Controllers\ApplicationDomainController;
+use App\Http\Controllers\ApplicationErrorsAiController;
 use App\Http\Controllers\ApplicationLogController;
 use App\Http\Controllers\ApplicationLogsController;
 use App\Http\Controllers\ApplicationMoveController;
@@ -22,11 +24,13 @@ use App\Http\Controllers\ApplicationToggleController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\Auth\ConfirmEmailController;
 use App\Http\Controllers\CloudServerController;
+use App\Http\Controllers\CronAiController;
 use App\Http\Controllers\CurrentTeamController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseRestoreController;
+use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
 use App\Http\Controllers\DomainTwinController;
@@ -50,6 +54,7 @@ use App\Http\Controllers\ServerTabsController;
 use App\Http\Controllers\ServerTagsController;
 use App\Http\Controllers\ServerTakeoverController;
 use App\Http\Controllers\ServerTunnelController;
+use App\Http\Controllers\SetupAiController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\SharedRedisController;
 use App\Http\Controllers\SshKeyController;
@@ -214,6 +219,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('servers/{server}/repository-stack', [StackDetectionController::class, 'show'])
         ->middleware('throttle:20,1,repository-stack')
         ->name('servers.repository-stack');
+    Route::post('servers/{server}/repository-stack/ai', [SetupAiController::class, 'create'])
+        ->middleware('throttle:ai')
+        ->name('servers.repository-stack.ai.store');
     Route::resource('servers.applications', ApplicationController::class)->except(['index', 'edit']);
     Route::get('servers/{server}/applications/{application}/releases', [ReleasesController::class, 'index'])
         ->name('servers.applications.releases.index');
@@ -222,6 +230,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('servers/{server}/applications/{application}/deployments/{deployment}/log', [DeploymentController::class, 'log'])
         ->middleware('throttle:120,1,deploy-log')
         ->name('servers.applications.deployments.log');
+    Route::post('servers/{server}/applications/{application}/deployments/{deployment}/ai', [DeploymentAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.applications.deployments.ai.store');
     Route::post('servers/{server}/applications/{application}/deployments/{deployment}/cancel', [DeploymentController::class, 'cancel'])
         ->middleware('throttle:10,1,deploy-cancel')
         ->name('servers.applications.deployments.cancel');
@@ -296,6 +307,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.applications.setup.edit');
     Route::put('servers/{server}/applications/{application}/setup', [ApplicationSetupController::class, 'update'])
         ->name('servers.applications.setup.update');
+    Route::post('servers/{server}/applications/{application}/setup/ai', [SetupAiController::class, 'edit'])
+        ->middleware('throttle:ai')
+        ->name('servers.applications.setup.ai.store');
     Route::put('servers/{server}/applications/{application}/deploy-script', [ApplicationDeployScriptController::class, 'update'])
         ->name('servers.applications.deploy-script.update');
     Route::delete('servers/{server}/applications/{application}/deploy-script', [ApplicationDeployScriptController::class, 'destroy'])
@@ -307,6 +321,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.applications.cron-jobs.store');
     Route::post('servers/{server}/applications/{application}/cron-jobs/sync', [ApplicationCronJobController::class, 'sync'])
         ->name('servers.applications.cron-jobs.sync');
+    Route::post('servers/{server}/applications/{application}/cron-jobs/ai', [CronAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.applications.cron-jobs.ai.store');
     Route::put('servers/{server}/applications/{application}/cron-jobs/{cronJob}', [ApplicationCronJobController::class, 'update'])
         ->where('cronJob', '[0-9a-f]{16}')
         ->name('servers.applications.cron-jobs.update');
@@ -323,6 +340,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('servers/{server}/applications/{application}/logs/lines', [ApplicationLogsController::class, 'lines'])
         ->middleware('throttle:90,1,app-log-lines')
         ->name('servers.applications.logs.lines');
+    Route::post('servers/{server}/applications/{application}/logs/ai', [ApplicationErrorsAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.applications.logs.ai.store');
+    Route::get('ai/{aiRequest}', [AiRequestController::class, 'show'])
+        ->middleware('throttle:240,1,ai-poll')
+        ->name('ai.show');
+    Route::put('ai/{aiRequest}/rating', [AiRequestController::class, 'rating'])
+        ->middleware('throttle:30,1,ai-rating')
+        ->name('ai.rating');
     Route::get('servers/{server}/applications/{application}/logs/recent', [ApplicationLogController::class, 'index'])
         ->middleware('throttle:30,1,app-logs')
         ->name('servers.applications.logs.recent');

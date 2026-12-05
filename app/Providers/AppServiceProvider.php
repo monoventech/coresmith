@@ -19,6 +19,7 @@ use App\Services\Dns\DnsResolver;
 use App\Services\Dns\NativeDnsResolver;
 use App\Services\Install\NativeProcessHandOff;
 use App\Services\Install\ProcessHandOff;
+use App\Services\Panel\AiPresenter;
 use App\Services\Panel\QueueHeartbeat;
 use App\Services\Sessions\SessionManager;
 use App\Services\SSH\SSHConnectionManager;
@@ -105,6 +106,10 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
 
         RateLimiter::for('server-password', fn(Request $request): Limit|array => $this->serverPasswordLimits($request));
+        RateLimiter::for('ai', fn(Request $request): array => [
+            Limit::perHour(30)->by('ai-user:' . $request->user()?->getAuthIdentifier())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
+            Limit::perDay(300)->by('ai-team:' . app(TeamContext::class)->team()?->getKey())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
+        ]);
     }
 
     /**
