@@ -176,6 +176,19 @@ it('asks about the errors on the Logs page from the cached read', function () {
     expect(AiRequest::query()->find($response->json('id'))->input)->toMatchArray(['window' => '1h', 'from' => $at * 1000, 'to' => ($at + 60) * 1000]);
 });
 
+it('asks about errors whose lines carry no time, at the time the Logs page places them', function () {
+    $team = AiFixtures::team();
+    $application = AiFixtures::application($team);
+    $at = now()->subMinutes(5)->timestamp;
+    Cache::put(ReadAppLogs::cacheKey($application, new LogQuery('1h')), ['entries' => [
+        ['id' => 'a', 'at' => null, 'sort' => (float) $at, 'source' => 'process:web', 'process' => 'web', 'level' => 'error', 'text' => 'TypeError: cart is undefined', 'more' => [], 'request' => null],
+    ], 'read_at' => now()->timestamp], 120);
+
+    $response = $this->actingAs($team->owner)->postJson(route('servers.applications.logs.ai.store', [$application->server, $application]), ['window' => '1h'])->assertOk();
+
+    expect(AiRequest::query()->find($response->json('id'))->input)->toMatchArray(['from' => $at * 1000, 'to' => $at * 1000]);
+});
+
 it('says when there are no errors on screen to explain', function () {
     $team = AiFixtures::team();
     $application = AiFixtures::application($team);

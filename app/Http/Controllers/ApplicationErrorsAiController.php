@@ -40,8 +40,8 @@ final class ApplicationErrorsAiController extends Controller
         $query = ExplainErrorsTask::query($input);
         $cached = Cache::get(ReadAppLogs::cacheKey($application, $query));
         $moments = collect(is_array($cached) ? (array) ($cached['entries'] ?? []) : [])
-            ->filter(fn(mixed $entry): bool => is_array($entry) && ($entry['level'] ?? null) === 'error' && isset($entry['at']) && $query->wants((string) ($entry['source'] ?? '')))
-            ->map(fn(array $entry): int => (int) round((float) $entry['at'] * 1000));
+            ->filter(fn(mixed $entry): bool => is_array($entry) && ($entry['level'] ?? null) === 'error' && ExplainErrorsTask::moment($entry) !== null && $query->wants((string) ($entry['source'] ?? '')))
+            ->map(fn(array $entry): int => (int) ExplainErrorsTask::moment($entry));
 
         if ($moments->isEmpty()) {
             return response()->json(['status' => 'failed', 'error' => 'There are no errors on screen to explain.'], 422);
