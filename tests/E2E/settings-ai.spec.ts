@@ -11,7 +11,7 @@ import {
     useTheme
 } from './support/fixtures'
 
-const FAKE = 'http://127.0.0.1:8128'
+const FAKE = `http://127.0.0.1:${process.env.E2E_AI_PORT ?? 8128}`
 
 function address(testInfo: TestInfo, kind: string): string {
     return `${FAKE}/${kind}-${testInfo.project.name}/v1`
