@@ -30,6 +30,7 @@ enum TeamRole: string
                     Ability::ManageBilling,
                     Ability::OpenTerminal,
                     Ability::OpenRootTerminal,
+                    Ability::ManageAi,
                 ], true),
             )),
             self::Developer => [
