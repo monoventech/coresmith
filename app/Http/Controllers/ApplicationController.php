@@ -37,6 +37,7 @@ use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomains;
 use App\Services\Address\DomainRouting;
 use App\Services\Address\DomainTwins;
+use App\Services\Ai\ModelSource;
 use App\Services\Billing\SubscriptionCheck;
 use App\Services\Cron\CronRunLine;
 use App\Services\Database\AppDatabaseChoice;
@@ -107,6 +108,7 @@ final class ApplicationController extends Controller
             'project' => collect($choices)->firstWhere('id', $chosen)['id'] ?? null,
             'tag_suggestions' => AppTags::suggestions($request->user(), $server->team),
             'databases' => $form->databases($request->user(), $server),
+            'ai_suggest' => $server->team !== null && app(ModelSource::class)->status($server->team)->isOn() ? route('servers.repository-stack.ai.store', $server) : null,
         ]);
     }
 

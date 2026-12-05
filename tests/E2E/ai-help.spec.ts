@@ -1,6 +1,17 @@
 import type { Page, TestInfo } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { blockingViolations, expect, gotoApplication, own, test, useTheme, withProps } from './support/fixtures'
+import {
+    blockingViolations,
+    expect,
+    gotoApplication,
+    gotoServer,
+    main,
+    own,
+    REPOSITORY_READS,
+    test,
+    useTheme,
+    withProps
+} from './support/fixtures'
 
 function runAiQueue() {
     execFileSync('php', ['artisan', 'queue:work', '--queue=ai', '--once', '--stop-when-empty', '--env=e2e'], {
@@ -214,5 +225,85 @@ test.describe('AI help on the Logs page', () => {
 
         await expect(page.getByTestId('logs-timeline')).toContainText('Processing SendReceipt')
         await expect(page.getByRole('button', { name: 'Ask AI about these errors' })).toHaveCount(0)
+    })
+})
+
+const UNSURE = {
+    id: 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
+    state: 'read',
+    commit: '9f3c2e1',
+    verdict: 'unsure',
+    fields: { type: 'js', framework: null, js_runtime: 'node', web_directory: null, version: '24.11.1' },
+    sources: { type: 'From package.json' },
+    unsettled: {
+        framework:
+            "next is in package.json, but the build script doesn't run next build, so Coresmith can't tell this is a Next.js app."
+    },
+    blockers: [],
+    folders: []
+}
+
+function suggested(url: RegExp) {
+    return (page: Page) =>
+        page.route(url, (route) =>
+            route.fulfill({
+                json: {
+                    id: '01JF0000000000000000000002',
+                    status: 'done',
+                    model: 'fake-large',
+                    seconds: 3,
+                    error: null,
+                    rating: null,
+                    off: null,
+                    answer: {
+                        suggestions: [
+                            {
+                                field: 'framework',
+                                value: 'nuxt',
+                                file: 'package.json',
+                                line: 4,
+                                why: 'The build script runs nuxt build.'
+                            }
+                        ]
+                    }
+                }
+            })
+        )
+}
+
+test.describe('AI setup suggestions', () => {
+    test('Add an app fills a field from the suggestion only when asked', async ({ page }) => {
+        await page.route(REPOSITORY_READS, (route) => route.fulfill({ json: UNSURE }))
+        await suggested(/\/repository-stack\/ai$/)(page)
+        await gotoServer(page, 'bench-01')
+        await main(page).getByRole('link', { name: 'Add an app' }).click()
+        await page.getByLabel('Source', { exact: true }).selectOption({ label: 'A Git URL' })
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/shop.git')
+
+        const suggestion = page.getByTestId('ai-suggestion')
+
+        await suggestion.getByRole('button', { name: 'Ask AI to suggest one' }).click()
+        await expect(suggestion).toContainText('AI suggests nuxt, from package.json, line 4.')
+        await expect(page.getByLabel('Framework')).not.toHaveValue('nuxt')
+
+        await suggestion.getByRole('button', { name: 'Use it' }).click()
+        await expect(page.getByLabel('Framework')).toHaveValue('nuxt')
+    })
+
+    test('Edit setup offers the same suggestion, and Dismiss leaves the field alone', async ({ page }, testInfo) => {
+        await page.route(REPOSITORY_READS, (route) => route.fulfill({ json: UNSURE }))
+        await suggested(/\/setup\/ai$/)(page)
+        await gotoApplication(page, 'bench-01', own(testInfo, 'setup'))
+        await page.getByRole('link', { name: 'Edit setup' }).first().click()
+
+        const suggestion = page.getByTestId('ai-suggestion')
+        const framework = await page.getByLabel('Framework').inputValue()
+
+        await suggestion.getByRole('button', { name: 'Ask AI to suggest one' }).click()
+        await expect(suggestion).toContainText('AI suggests nuxt, from package.json, line 4.')
+        await suggestion.getByRole('button', { name: 'Dismiss' }).click()
+
+        await expect(suggestion).toHaveCount(0)
+        await expect(page.getByLabel('Framework')).toHaveValue(framework)
     })
 })
