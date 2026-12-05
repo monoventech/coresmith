@@ -26,7 +26,7 @@ final class DeploymentAiController extends Controller
         $this->authorize('viewLogs', $application);
 
         abort_unless($application->server_id === $server->id && $deployment->application_id === $application->id, 404);
-        abort_unless($deployment->status === DeploymentStatus::Failed, 422, 'Only a failed deploy can be explained.');
+        abort_unless($deployment->status === DeploymentStatus::Failed, 422, 'AI help explains failed deploys only.');
 
         return $this->askAi($request, $application->team()->firstOrFail(), AiTask::ExplainDeploy, $deployment);
     }

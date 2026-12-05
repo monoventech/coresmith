@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\Route;
 
 final class AiPresenter
 {
-    public const LIMITED = "That's as many AI answers as Coresmith gives out for now. Ask again later.";
+    public const LIMITED = "You've reached the limit on AI answers for now. Ask again later.";
 
     private const SETTINGS = [
         'environment' => ['Open Environment', 'environment'],
@@ -125,7 +125,7 @@ final class AiPresenter
                 : "AI couldn't answer this time. Ask again in a minute.",
             'refused' => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
             'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
-            'no_errors' => 'Those errors have left the logs Coresmith keeps. Ask about the errors on screen now.',
+            'no_errors' => 'Those errors are no longer in the logs Coresmith keeps. Ask about the errors on screen now.',
             'nothing_stuck' => "Coresmith isn't stuck on that any more.",
             'subject_gone' => "That's gone now, so there's nothing for AI to read.",
             default => $team !== null && in_array($request->error, array_column(AiOffReason::cases(), 'value'), true)

@@ -35,7 +35,7 @@ final class AddressRules
         }
 
         if (isset($parts['user']) || isset($parts['pass'])) {
-            return 'Leave the user name and password out of the address. Put a key in API key instead.';
+            return 'Leave the user name and password out of the address. If the server needs a key, put it in API key.';
         }
 
         if (filter_var($host, FILTER_VALIDATE_IP) === false && preg_match('/^(0x[0-9a-f]+|[0-9.]+)$/i', $host) === 1) {

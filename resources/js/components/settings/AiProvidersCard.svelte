@@ -63,8 +63,8 @@
             {/if}
         </div>
         <p class="mt-1 mb-0 text-[12.5px] text-muted-foreground">
-            Coresmith checks each key by listing the provider's models, which costs nothing. Keys are stored encrypted
-            and never shown again.
+            Coresmith checks each key by listing the provider's models, which costs nothing. It stores keys encrypted
+            and never shows them again.
         </p>
     </div>
 

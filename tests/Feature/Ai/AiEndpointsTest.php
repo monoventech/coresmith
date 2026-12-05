@@ -136,7 +136,7 @@ it('limits a person to 30 an hour', function () {
 
     $this->postJson(aiEndpointsDeployUrl(AiFixtures::failedDeployment(team: $team)))
         ->assertTooManyRequests()
-        ->assertJson(['status' => 'failed', 'error' => "That's as many AI answers as Coresmith gives out for now. Ask again later."]);
+        ->assertJson(['status' => 'failed', 'error' => "You've reached the limit on AI answers for now. Ask again later."]);
 });
 
 it('answers a cron request inline', function () {

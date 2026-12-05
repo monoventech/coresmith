@@ -63,7 +63,7 @@ it('refuses a name that resolves to a metadata address', function () {
 
 it('says what is wrong with an address', function () {
     expect(AddressRules::problem('ftp://10.0.0.12/'))->toBe('Use an address that starts with http:// or https://.')
-        ->and(AddressRules::problem('http://user:pass@10.0.0.12/'))->toBe('Leave the user name and password out of the address. Put a key in API key instead.');
+        ->and(AddressRules::problem('http://user:pass@10.0.0.12/'))->toBe('Leave the user name and password out of the address. If the server needs a key, put it in API key.');
 });
 
 it('refuses numeric forms of an address even when nothing resolves them', function (string $url) {
