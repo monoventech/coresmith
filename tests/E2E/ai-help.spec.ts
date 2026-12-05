@@ -23,16 +23,25 @@ function runAiQueue() {
 async function openFailedDeploy(page: Page, testInfo: TestInfo) {
     await gotoApplication(page, 'bench-01', own(testInfo, 'ai'))
     await page.getByTestId('failed-banner').getByRole('link', { name: 'Read the log' }).click()
-    await expect(page.getByTestId('failure-banner')).toContainText('Build assets failed')
+    await expect(page.getByTestId('failure-banner')).toContainText('The build failed')
 }
 
 function askButton(page: Page) {
     return page.getByRole('button', { name: 'Ask AI why' }).locator('visible=true')
 }
 
+function asked(page: Page) {
+    return page.waitForResponse(
+        (response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/ai')
+    )
+}
+
 test.describe('AI help on a failed deploy', () => {
     test('explains the failure, links the log line and takes feedback', async ({ page }, testInfo) => {
         await openFailedDeploy(page, testInfo)
+
+        const first = asked(page)
+
         await askButton(page).click()
 
         const card = page.getByTestId('ai-answer')
@@ -40,6 +49,7 @@ test.describe('AI help on a failed deploy', () => {
         await expect(card).toHaveAttribute('aria-busy', 'true')
         await expect(card.getByRole('status')).toHaveText('Reading the log and asking AI.')
 
+        await first
         runAiQueue()
 
         await expect(card.getByRole('heading', { name: 'AI answer · fake-large' })).toBeVisible({ timeout: 15_000 })
@@ -55,8 +65,11 @@ test.describe('AI help on a failed deploy', () => {
         await card.getByRole('button', { name: 'Yes' }).click()
         await expect(card.getByRole('status')).toHaveText('Thanks.')
 
+        const again = asked(page)
+
         await card.getByRole('button', { name: 'Ask again' }).click()
         await expect(card).toHaveAttribute('aria-busy', 'true')
+        await again
         runAiQueue()
         await expect(card.getByRole('heading', { name: 'AI answer · fake-large' })).toBeVisible({ timeout: 15_000 })
     })
@@ -295,6 +308,7 @@ test.describe('AI setup suggestions', () => {
         await suggested(/\/setup\/ai$/)(page)
         await gotoApplication(page, 'bench-01', own(testInfo, 'setup'))
         await page.getByRole('link', { name: 'Edit setup' }).first().click()
+        await page.getByRole('button', { name: 'Use what Coresmith read' }).click()
 
         const suggestion = page.getByTestId('ai-suggestion')
         const framework = await page.getByLabel('Framework').inputValue()
@@ -309,6 +323,8 @@ test.describe('AI setup suggestions', () => {
 })
 
 test.describe('AI cron schedules', () => {
+    test.skip(({ isMobile }) => isMobile, 'The cron card is hidden on phones, as in the phone prototype')
+
     async function openCronDialog(page: Page) {
         await gotoApplication(page, 'bench-01', 'cron-jobs')
         await page.getByTestId('cron-jobs').getByRole('button', { name: 'Add cron job' }).click()
@@ -345,6 +361,6 @@ test.describe('AI cron schedules', () => {
         await expect(page.getByTestId('cron-words').getByRole('alert')).toHaveText(
             "AI couldn't turn that into a schedule. Try other words, or pick one below."
         )
-        await expect(page.getByLabel('Runs')).toHaveValue('daily')
+        await expect(page.getByLabel('Runs', { exact: true })).toHaveValue('daily')
     })
 })

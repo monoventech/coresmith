@@ -1,11 +1,9 @@
 import type { Page } from '@playwright/test'
-import { blockingViolations, expect, nav, test, useTheme } from './support/fixtures'
+import { blockingViolations, expect, gotoApplication, test, useTheme } from './support/fixtures'
 
 async function openAnsweredDeploy(page: Page) {
-    await page.goto('/dashboard')
-    await nav(page).getByRole('link', { name: 'Deploys', exact: true }).click()
-    await page.waitForURL(/\/deployments$/)
-    await page.getByTestId('deployment-row').filter({ hasText: 'answered-500' }).first().click()
+    await gotoApplication(page, 'bench-01', 'answered-500')
+    await page.getByTestId('recent-deploys').getByRole('link').first().click()
     await page.waitForURL(/\/deployments\/[^/]+/)
 }
 
