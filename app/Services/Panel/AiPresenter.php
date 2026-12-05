@@ -65,7 +65,7 @@ final class AiPresenter
     }
 
     /**
-     * @return array{ask: ?string, off: ?array{message: string, action: ?string, href: ?string}, latest: ?array<string, mixed>}|null
+     * @return array{ask: ?string, off: ?array{message: string, action: ?string, href: ?string, disabled: bool}, latest: ?array<string, mixed>}|null
      */
     public static function panel(Model $subject, AiTask $task, User $viewer, Team $team, string $ask): ?array
     {
@@ -81,7 +81,7 @@ final class AiPresenter
             $linked = $viewer->can('manageAi', $team) && Edition::current()->isSelfHosted() && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
             [$lead, $action] = $linked ? explode('. ', $message, 2) + [1 => ''] : [$message, ''];
 
-            return ['ask' => null, 'off' => ['message' => $linked ? "{$lead}." : $message, 'action' => $linked ? rtrim($action, '.') : null, 'href' => $linked ? route('settings.ai') : null], 'latest' => null];
+            return ['ask' => null, 'off' => ['message' => $linked ? "{$lead}." : $message, 'action' => $linked ? rtrim($action, '.') : null, 'href' => $linked ? route('settings.ai') : null, 'disabled' => self::blocked($status) !== null], 'latest' => null];
         }
 
         $latest = AiRequest::query()->forSubject($subject, $task)->where('team_id', $team->getKey())->latest()->latest('id')->first();
@@ -104,6 +104,23 @@ final class AiPresenter
         return match ($status->off) {
             AiOffReason::NotSetUp => $owner ? 'AI can explain failures like this. Connect a provider in Settings › AI.' : null,
             AiOffReason::KeyRefused => self::keyRefused((string) $status->provider, $owner),
+            default => self::blocked($status),
+        };
+    }
+
+    /**
+     * @return array{href: ?string, off: ?string}
+     */
+    public static function button(?Team $team, string $href): array
+    {
+        $status = $team === null ? null : app(ModelSource::class)->status($team);
+
+        return ['href' => $status?->isOn() === true ? $href : null, 'off' => $status === null ? null : self::blocked($status)];
+    }
+
+    private static function blocked(AiStatus $status): ?string
+    {
+        return match ($status->off) {
             AiOffReason::ReadOnly => 'Pick a plan to use AI help again.',
             AiOffReason::Paused => 'AI help is paused for this team. Contact support to turn it back on.',
             AiOffReason::AllowanceUsed => $status->limit === null || $status->resetsAt === null ? null : "Your team has used its {$status->limit} AI answers for {$status->resetsAt->subMonth()->format('F')}. More arrive on {$status->resetsAt->format('j F')}.",

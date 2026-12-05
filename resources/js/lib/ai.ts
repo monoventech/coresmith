@@ -97,7 +97,7 @@ export type AiState = {
 
 export type AiPanel = {
     ask: string | null
-    off: { message: string; action: string | null; href: string | null } | null
+    off: { message: string; action: string | null; href: string | null; disabled: boolean } | null
     latest: AiState | null
 }
 

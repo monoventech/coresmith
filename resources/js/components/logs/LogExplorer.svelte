@@ -870,6 +870,15 @@
             onclick={() => askAi(answer !== null)}>Ask AI about these errors</Button
         >
     </div>
+{:else if ai?.panel.off?.disabled && hasErrors}
+    <div class="mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2" data-testid="ai-off">
+        <p id="logs-ai-off" class="m-0 min-w-0 flex-[1_1_18rem] text-[13px] text-muted-foreground sm:text-right">
+            {ai.panel.off.message}
+        </p>
+        <Button variant="outline" size="sm" class="max-sm:w-full" disabled aria-describedby="logs-ai-off"
+            >Ask AI about these errors</Button
+        >
+    </div>
 {/if}
 
 {#if answer && ai}

@@ -9,10 +9,17 @@
 
     let {
         url,
+        off = null,
         detection,
         field,
         onUse
-    }: { url: string; detection: string; field: string; onUse: (value: string) => void } = $props()
+    }: {
+        url: string | null
+        off?: string | null
+        detection: string
+        field: string
+        onUse: (value: string) => void
+    } = $props()
 
     let current = $state<AiState | null>(null)
     let dismissed = $state(false)
@@ -25,6 +32,10 @@
     )
 
     async function suggest() {
+        if (url === null) {
+            return
+        }
+
         current = {
             id: null,
             status: 'pending',
@@ -48,7 +59,15 @@
 
 {#if !dismissed}
     <div class="mt-2 text-[12.5px]" data-testid="ai-suggestion">
-        {#if current === null}
+        {#if url === null}
+            <button
+                type="button"
+                class="m-0 cursor-not-allowed rounded-sm bg-transparent p-0 font-medium text-primary-strong opacity-50"
+                disabled
+                aria-describedby="ai-off-{field}">Ask AI to suggest one</button
+            >
+            <p id="ai-off-{field}" class="mt-0.5 mb-0 text-muted-foreground">{off}</p>
+        {:else if current === null}
             <button
                 type="button"
                 class="focus-ring min-h-11 cursor-pointer rounded-sm bg-transparent p-0 font-medium text-primary-strong underline-offset-2 hover:underline sm:min-h-0"

@@ -26,7 +26,8 @@
         zone = 'UTC',
         busy,
         send,
-        aiHref = null
+        aiHref = null,
+        aiOff = null
     }: {
         open: boolean
         job: CronJob | null
@@ -36,6 +37,7 @@
         busy: boolean
         send: CronSend
         aiHref?: string | null
+        aiOff?: string | null
     } = $props()
 
     let command = $state('')
@@ -225,7 +227,7 @@
                 </div>
 
                 <div class="flex flex-col gap-3">
-                    {#if aiHref}
+                    {#if aiHref || aiOff}
                         <div data-testid="cron-words">
                             <Label for="cron-words-input" class="mb-1.5">Describe when it runs</Label>
                             <div class="flex gap-2 max-sm:flex-col">
@@ -234,6 +236,7 @@
                                     bind:value={words}
                                     maxlength={200}
                                     autocomplete="off"
+                                    disabled={!aiHref}
                                     aria-describedby="cron-words-help"
                                     aria-invalid={wordsError ? true : undefined}
                                     onkeydown={(event) => {
@@ -247,12 +250,13 @@
                                     type="button"
                                     variant="outline"
                                     class="shrink-0"
-                                    disabled={writing || words.trim() === ''}
+                                    disabled={!aiHref || writing || words.trim() === ''}
+                                    aria-describedby={aiHref ? undefined : 'cron-words-help'}
                                     onclick={write}>{writing ? 'Writing…' : 'Write the schedule'}</Button
                                 >
                             </div>
                             <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
-                                For example: every weekday at 6am
+                                {aiHref ? 'For example: every weekday at 6am' : aiOff}
                             </p>
                             {#if written}
                                 <p class="mt-1.5 mb-0 text-[12px]" role="status" data-testid="cron-next-runs">
