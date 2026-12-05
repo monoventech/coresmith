@@ -115,3 +115,104 @@ test.describe('AI help on a failed deploy', () => {
         })
     }
 })
+
+function logLines(withErrors: boolean) {
+    const at = Date.now() - 60_000
+
+    return {
+        pending: false,
+        error: null,
+        capped: false,
+        entries: [
+            {
+                id: 'w1',
+                at,
+                source: 'process:worker',
+                process: 'worker',
+                level: 'info',
+                text: 'Processing SendReceipt, job 5521',
+                more: [],
+                request: null,
+                href: null
+            },
+            ...(withErrors
+                ? [
+                      {
+                          id: 'e1',
+                          at,
+                          source: 'framework',
+                          process: null,
+                          level: 'error',
+                          text: 'Undefined variable $cart',
+                          more: [],
+                          request: null,
+                          href: null
+                      }
+                  ]
+                : [])
+        ],
+        sources: [
+            { key: 'framework', label: 'Laravel log', count: withErrors ? 1 : 0 },
+            { key: 'process:worker', label: 'worker', count: 1 }
+        ],
+        stats: null,
+        processes: []
+    }
+}
+
+async function openLogs(page: Page, testInfo: TestInfo) {
+    await gotoApplication(page, 'forge-01', 'storefront')
+    await page.getByTestId(/mobile/.test(testInfo.project.name) ? 'open-logs-phone' : 'open-logs').click()
+    await page.waitForURL(/\/logs/)
+}
+
+test.describe('AI help on the Logs page', () => {
+    test('explains the errors on screen with code counting them', async ({ page }, testInfo) => {
+        await page.route(/\/logs\/lines/, (route) => route.fulfill({ json: logLines(true) }))
+        await page.route(/\/logs\/ai$/, (route) =>
+            route.fulfill({
+                json: {
+                    id: '01JF0000000000000000000001',
+                    status: 'done',
+                    model: 'fake-large',
+                    seconds: 6,
+                    error: null,
+                    rating: null,
+                    off: null,
+                    answer: {
+                        range: { from: Date.UTC(2026, 11, 5, 9, 12), to: Date.UTC(2026, 11, 5, 10, 40) },
+                        issues: [
+                            {
+                                group: 1,
+                                title: 'The cart is used before it is set',
+                                explanation: 'CheckoutController reads `$cart` before the session holds one.',
+                                steps: ['Start the cart in the session first.'],
+                                setting: null,
+                                count: 3,
+                                first: Date.UTC(2026, 11, 5, 9, 12),
+                                last: Date.UTC(2026, 11, 5, 10, 40)
+                            }
+                        ]
+                    }
+                }
+            })
+        )
+        await openLogs(page, testInfo)
+        await page.getByRole('button', { name: 'Ask AI about these errors' }).click()
+
+        const card = page.getByTestId('ai-answer')
+
+        await expect(card.getByTestId('ai-range')).toHaveText('Errors from 09:12 to 10:40')
+        await expect(card.getByTestId('ai-issues')).toContainText('The cart is used before it is set')
+        await expect(card.getByTestId('ai-issues')).toContainText('3 times')
+        await expect(card.locator('code').first()).toHaveText('$cart')
+    })
+
+    test('offers nothing when no errors are on screen', async ({ page }, testInfo) => {
+        await page.route(/\/logs\/lines/, (route) => route.fulfill({ json: logLines(false) }))
+        await openLogs(page, testInfo)
+
+        await expect(page.getByTestId('logs-timeline')).toContainText('Processing SendReceipt')
+        await expect(page.getByRole('button', { name: 'Ask AI about these errors' })).toHaveCount(0)
+    })
+})

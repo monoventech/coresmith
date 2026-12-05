@@ -7,6 +7,7 @@
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import LogExplorer from '@/components/logs/LogExplorer.svelte'
+    import type { AiPanel } from '@/lib/ai'
 
     type Explorer = ComponentProps<typeof LogExplorer>
 
@@ -16,7 +17,8 @@
         sources,
         processes,
         windows,
-        filters
+        filters,
+        ai = null
     }: {
         server: { id: string; name: string }
         application: { id: string; name: string; href: string; lines_href: string }
@@ -24,6 +26,7 @@
         processes: Explorer['processes']
         windows: Explorer['windows']
         filters: Explorer['filters']
+        ai?: { panel: AiPanel; timezone: string } | null
     } = $props()
 </script>
 
@@ -41,4 +44,5 @@
     {processes}
     {windows}
     {filters}
+    {ai}
 />
