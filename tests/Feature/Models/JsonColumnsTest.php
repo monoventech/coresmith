@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Models\AiProvider;
+use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Deployment;
@@ -44,6 +46,10 @@ test('a json column given the same object in another key order has not changed',
     'the stack of a deployment' => [fn(): Model => Deployment::factory()->create(['stack' => ['runtimes' => ['php' => ['runtime' => 'php', 'version' => '8.5.10', 'source' => 'default', 'detail' => null]], 'tooling' => null]]), 'stack'],
     'the preferences of a user' => [fn(): Model => User::factory()->create(['notification_preferences' => ['deploy_failed' => true, 'weekly_digest' => true, 'provisioning' => false]]), 'notification_preferences'],
     'the permissions of a github app' => [fn(): Model => GitHubApp::factory()->create(['permissions' => ['metadata' => 'read', 'contents' => 'read', 'statuses' => 'write']]), 'permissions'],
+    'the models of an AI provider' => [fn(): Model => AiProvider::factory()->create(['models' => ['claude-opus-5-5', 'claude-haiku-5-5']]), 'models'],
+    'the input of an AI request' => [fn(): Model => AiRequest::factory()->create(['input' => ['from' => '2026-12-05T09:12:00Z', 'to' => '2026-12-05T10:40:00Z']]), 'input'],
+    'the answer of an AI request' => [fn(): Model => AiRequest::factory()->create(['answer' => ['cause' => 'The import names Chart.vue.', 'steps' => ['Rename the file.'], 'confidence' => 'high', 'setting' => 'none']]), 'answer'],
+    'the attempts of an AI request' => [fn(): Model => AiRequest::factory()->create(['attempts' => [['driver' => 'anthropic', 'model' => 'claude-haiku-5-5', 'outcome' => 'answered', 'input' => 4000, 'output' => 300, 'ms' => 2100]]]), 'attempts'],
 ]);
 
 test('a json column still changes when a list is reordered, a key is added or dropped, or a value changes', function (Closure $change) {

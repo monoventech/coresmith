@@ -24,6 +24,7 @@ use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
 use App\Models\Application;
 use App\Models\InstanceSetting;
+use App\Models\AiRequest;
 use App\Models\MoveCode;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
@@ -214,6 +215,8 @@ Schedule::command('coresmith:prune-activity')->dailyAt('03:30')->name('coresmith
 Schedule::command('model:prune', ['--model' => [StripeEvent::class]])->dailyAt('05:00')->name('coresmith:prune-stripe-events');
 
 Schedule::command('model:prune', ['--model' => [MoveCode::class]])->dailyAt('05:10')->name('coresmith:prune-move-codes');
+
+Schedule::command('model:prune', ['--model' => [AiRequest::class]])->dailyAt('05:20')->name('coresmith:prune-ai-requests');
 
 Schedule::command('coresmith:trial-reminders')->dailyAt('09:00')->name('coresmith:trial-reminders')->withoutOverlapping();
 

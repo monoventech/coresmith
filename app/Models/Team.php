@@ -130,6 +130,16 @@ class Team extends Model
         return $this->hasMany(CloudProvider::class);
     }
 
+    public function aiProviders(): HasMany
+    {
+        return $this->hasMany(AiProvider::class);
+    }
+
+    public function aiSetting(): HasOne
+    {
+        return $this->hasOne(AiSetting::class);
+    }
+
     public function billingInvoices(): HasMany
     {
         return $this->hasMany(TeamInvoice::class)->orderByDesc('period_start');
