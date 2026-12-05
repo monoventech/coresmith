@@ -42,6 +42,22 @@ enum AiProviderType: string
         };
     }
 
+    public function name(): string
+    {
+        return match ($this) {
+            self::Anthropic => 'Anthropic',
+            self::OpenAi => 'OpenAI',
+            self::Gemini => 'Google',
+            self::DeepSeek => 'DeepSeek',
+            self::Mistral => 'Mistral',
+            self::Xai => 'xAI',
+            self::Groq => 'Groq',
+            self::OpenRouter => 'OpenRouter',
+            self::Ollama => 'Ollama',
+            self::OpenAiCompatible => 'Your model server',
+        };
+    }
+
     /**
      * @return 'required'|'optional'
      */
