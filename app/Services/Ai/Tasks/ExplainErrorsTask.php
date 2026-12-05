@@ -42,9 +42,9 @@ final class ExplainErrorsTask implements AiTaskHandler
             $this->entries($application, $query),
             fn(array $entry): bool => ($entry['level'] ?? null) === 'error'
                 && $query->wants((string) ($entry['source'] ?? ''))
-                && isset($entry['at'])
-                && (float) $entry['at'] * 1000 >= $from
-                && (float) $entry['at'] * 1000 <= $to,
+                && self::moment($entry) !== null
+                && self::moment($entry) >= $from
+                && self::moment($entry) <= $to,
         ));
 
         if ($entries === []) {
@@ -115,6 +115,16 @@ final class ExplainErrorsTask implements AiTaskHandler
             ->all();
 
         return $issues === [] ? null : ['range' => $brief->context['range'] ?? null, 'issues' => $issues];
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry
+     */
+    public static function moment(array $entry): ?int
+    {
+        $at = $entry['at'] ?? $entry['sort'] ?? null;
+
+        return is_numeric($at) ? (int) round((float) $at * 1000) : null;
     }
 
     /**

@@ -36,9 +36,13 @@ final class LogEntryParser
 
     private const CONTINUATION = '/^(?:\s|#\d+ |at |Stack trace|Caused by|Next [A-Z]|\[stacktrace\]|\[previous exception\]|\}|\]|\.\.\. \d+ more)/';
 
-    private const ERROR = '/\.(?:EMERGENCY|ALERT|CRITICAL|ERROR):|\b(?:FATAL|ERROR|CRITICAL|PANIC|EMERG)\b|\bFatal error\b|\bUncaught\b|Traceback \(most recent call last\)|^panic:|\[(?:error|crit|alert|emerg)\]|level=(?:error|fatal)|"level":"(?:error|fatal)"|^[EF], \[|\b[A-Z]\w*(?:Error|Exception): /';
+    private const ERROR = '/\.(?:EMERGENCY|ALERT|CRITICAL|ERROR):|\b(?:FATAL|ERROR|CRITICAL|PANIC|EMERG)\b|\bFatal error\b|\bUncaught\b|Traceback \(most recent call last\)|^panic:|\[(?:error|crit|alert|emerg)\]|level=(?:error|fatal)|"level":"(?:error|fatal)"|^[EF], \[|\b[A-Z]\w*(?:Error|Exception): |(?:^|\s)Error: |"level":(?:50|60)\b/';
 
-    private const WARNING = '/\.(?:WARNING|NOTICE):|\b(?:WARN|WARNING)\b|\bWarning:|\bDeprecated:|\[(?:warn|warning|notice)\]|level=warn|"level":"warn|^W, \[/';
+    private const WARNING = '/\.(?:WARNING|NOTICE):|\b(?:WARN|WARNING)\b|\bWarning:|\bDeprecated:|\[(?:warn|warning|notice)\]|level=warn|"level":"warn|"level":40\b|^W, \[/';
+
+    private const LOWER_ERROR = '/^(?:error|fatal):\s/';
+
+    private const LOWER_WARNING = '/^warn(?:ing)?:\s/';
 
     public function __construct(private readonly LogSanitizer $sanitizer, private readonly AccessLogReader $access) {}
 
@@ -316,7 +320,13 @@ final class LogEntryParser
 
     private function level(string $text): string
     {
-        return preg_match(self::ERROR, $text) === 1 ? 'error' : (preg_match(self::WARNING, $text) === 1 ? 'warning' : 'info');
+        $bare = (string) preg_replace(self::LEADING_TIME, '', $text);
+
+        if (preg_match(self::ERROR, $text) === 1 || preg_match(self::LOWER_ERROR, $bare) === 1) {
+            return 'error';
+        }
+
+        return preg_match(self::WARNING, $text) === 1 || preg_match(self::LOWER_WARNING, $bare) === 1 ? 'warning' : 'info';
     }
 
     private function unitLevel(string $text): ?string

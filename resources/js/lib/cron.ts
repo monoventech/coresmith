@@ -34,6 +34,7 @@ export type CronCard = {
     sync_href: string
     log_href: string
     ai_href?: string | null
+    ai_off?: string | null
 }
 
 export type CronSend = (visit: (finish: () => void) => void) => void

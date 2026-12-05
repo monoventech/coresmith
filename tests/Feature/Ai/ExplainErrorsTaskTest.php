@@ -52,6 +52,21 @@ it('sends the largest ten groups from the range on screen, without secrets', fun
         ->and($brief->context['groups'])->toHaveCount(10);
 });
 
+it('sends errors whose lines carry no time, at the time the Logs page places them', function () {
+    $application = AiFixtures::application();
+    $base = now()->subMinutes(10)->timestamp;
+    explainErrorsEntries($application, [
+        [...explainErrorsEntry($base, 'TypeError: cart is undefined'), 'at' => null],
+        [...explainErrorsEntry($base - 4000, 'An untimed error before the range'), 'at' => null],
+    ]);
+
+    $brief = app(ExplainErrorsTask::class)->brief(AiFixtures::request($application, AiTask::ExplainErrors, ['window' => '1h', 'sources' => [], 'from' => $base * 1000, 'to' => $base * 1000]));
+
+    expect($brief->text)->toContain('TypeError: cart is undefined')
+        ->toContain('first at unknown')
+        ->not->toContain('An untimed error before the range');
+});
+
 it('counts error groups in code, not from the model', function () {
     $application = AiFixtures::application();
     $base = now()->subMinutes(10)->timestamp;

@@ -152,6 +152,22 @@ test('a process\'s restarts and out-of-memory kills belong to that process', fun
         ->and($entries[0]['text'])->toBe('A process of this unit has been killed by the OOM killer.');
 });
 
+test('Node errors and warnings get their level from winston\'s lower-case words, pino\'s numbers and errors thrown bare', function () {
+    $entries = logParserRun("==b0undary== process web\n80 1795499999\n" . implode("\n", [
+        'error: connect ECONNREFUSED 127.0.0.1:5432',
+        '2026-11-25T10:00:00.000Z error: Payment provider timed out',
+        "Error: Cannot find module './routes'",
+        'Request failed: Error: socket hang up',
+        '{"level":50,"time":1795499999000,"pid":7,"msg":"Order sync failed"}',
+        'warn: Slow query took 812ms',
+        '{"level":40,"time":1795499999000,"pid":7,"msg":"Retrying the webhook"}',
+        'info: Listening on port 3000',
+        'Synced with 0 errors: nothing to retry',
+    ]) . "\n");
+
+    expect(array_column($entries, 'level'))->toBe(['error', 'error', 'error', 'error', 'error', 'warning', 'warning', 'info', 'info']);
+});
+
 test('secrets are masked and terminal codes are stripped before a line reaches the page', function () {
     $entries = logParserRun("==b0undary== process web\n80 1795499999\n\e[31mcharging with sk_live_abcdefghijklmnop\e[0m\n");
 
