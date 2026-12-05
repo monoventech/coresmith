@@ -149,7 +149,9 @@
                 <span class="text-[13px] text-muted-foreground">/ month · {plan.usage}</span>
             </div>
             {#if plan.ai}
-                <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground" data-testid="ai-allowance">{plan.ai}</p>
+                <p class="mt-3 mb-0 text-[12.5px] text-pretty text-muted-foreground" data-testid="ai-allowance">
+                    {plan.ai}
+                </p>
             {/if}
             {#if plan.note}
                 <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground">{plan.note}</p>

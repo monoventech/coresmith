@@ -66,7 +66,7 @@
                 disabled
                 aria-describedby="ai-off-{field}">Ask AI to suggest one</button
             >
-            <p id="ai-off-{field}" class="mt-0.5 mb-0 text-muted-foreground">{off}</p>
+            <p id="ai-off-{field}" class="mt-0.5 mb-0 text-pretty text-muted-foreground">{off}</p>
         {:else if current === null}
             <button
                 type="button"

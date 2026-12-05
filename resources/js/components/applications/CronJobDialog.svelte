@@ -255,7 +255,7 @@
                                     onclick={write}>{writing ? 'Writing…' : 'Write the schedule'}</Button
                                 >
                             </div>
-                            <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
+                            <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-pretty text-muted-foreground">
                                 {aiHref ? 'For example: every weekday at 6am' : aiOff}
                             </p>
                             {#if written}
