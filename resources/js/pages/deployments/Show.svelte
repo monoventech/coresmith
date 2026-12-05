@@ -432,25 +432,30 @@
                 {/if}
             {/if}
         </div>
-        {#if ai?.ask && answer === null}
+        {#if (ai?.ask || ai?.off?.disabled) && answer === null}
             <Button
                 variant="outline"
                 size="sm"
                 class="ml-auto shrink-0 max-sm:hidden"
-                disabled={asking}
+                disabled={asking || !ai?.ask}
+                aria-describedby={ai?.off?.disabled ? 'ai-off' : undefined}
                 onclick={() => askAi()}>Ask AI why</Button
             >
         {/if}
     </div>
-    {#if ai?.ask && answer === null}
-        <Button variant="outline" class="-mt-2 mb-3.5 w-full sm:hidden" disabled={asking} onclick={() => askAi()}
-            >Ask AI why</Button
+    {#if (ai?.ask || ai?.off?.disabled) && answer === null}
+        <Button
+            variant="outline"
+            class="-mt-2 mb-3.5 w-full sm:hidden"
+            disabled={asking || !ai?.ask}
+            aria-describedby={ai?.off?.disabled ? 'ai-off' : undefined}
+            onclick={() => askAi()}>Ask AI why</Button
         >
     {/if}
     {#if answer}
         <AiAnswerCard state={answer} onAgain={() => askAi(true)} onLine={(line) => log?.showLine(line - 1)} />
     {:else if ai?.off}
-        <p class="-mt-2 mb-5 text-[13px] text-muted-foreground max-sm:mb-3.5" data-testid="ai-off">
+        <p id="ai-off" class="-mt-2 mb-5 text-[13px] text-muted-foreground max-sm:mb-3.5" data-testid="ai-off">
             {ai.off.message}
             {#if ai.off.href && ai.off.action}
                 <a

@@ -65,6 +65,7 @@ export type BillingPage = {
         amount: string
         usage: string
         note: string | null
+        ai: string | null
         primary: 'change' | 'choose' | 'keep' | null
         self_host: boolean
     }

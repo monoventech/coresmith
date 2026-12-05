@@ -289,6 +289,7 @@
         example={cron.example}
         zone={cron.zone}
         aiHref={cron.ai_href}
+        aiOff={cron.ai_off}
         {busy}
         {send}
     />

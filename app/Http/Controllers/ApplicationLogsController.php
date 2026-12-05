@@ -73,7 +73,7 @@ final class ApplicationLogsController extends Controller
     {
         $panel = $application->team === null ? null : AiPresenter::panel($application, AiTask::ExplainErrors, $request->user(), $application->team, route('servers.applications.logs.ai.store', [$server, $application]));
 
-        return $panel === null || $panel['ask'] === null ? null : ['panel' => $panel, 'timezone' => CronJobs::timezone($application)];
+        return $panel === null || ($panel['ask'] === null && ($panel['off']['disabled'] ?? false) === false) ? null : ['panel' => $panel, 'timezone' => CronJobs::timezone($application)];
     }
 
     public function lines(Request $request, Server $server, Application $application, ServerProcesses $processes, AppLogs $logs): JsonResponse

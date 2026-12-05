@@ -45,7 +45,8 @@
         rust_frameworks = [],
         databases = { choices: [], can_create: false },
         setup = null,
-        ai_suggest = null
+        ai_suggest = null,
+        ai_off = null
     }: {
         server: {
             id: string
@@ -73,6 +74,7 @@
         databases?: { choices: { value: string; name: string; type: string }[]; can_create: boolean }
         setup?: Setup | null
         ai_suggest?: string | null
+        ai_off?: string | null
     } = $props()
 
     type Setup = {
@@ -593,9 +595,10 @@
     {#if read && !touched[field] && asRead(field)}
         {#if read.unsettled[field]}
             <p class="mt-1.5 mb-0 text-[12px] text-warning-strong">{read.unsettled[field]}</p>
-            {#if ai_suggest && SUGGESTIBLE.includes(field)}
+            {#if (ai_suggest || ai_off) && SUGGESTIBLE.includes(field)}
                 <AiSuggestion
                     url={ai_suggest}
+                    off={ai_off}
                     detection={read.id}
                     {field}
                     onUse={(value) => useSuggestion(field, value)}
