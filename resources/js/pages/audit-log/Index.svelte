@@ -8,7 +8,6 @@
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
-    import PlanNote from '@/components/settings/PlanNote.svelte'
     import { Button } from '@/components/ui/button'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
@@ -37,7 +36,7 @@
         pages?: Pages | null
         filters: Filters
         people?: { value: string; label: string }[]
-        export: { href: string | null; note: string | null }
+        export: { href: string }
     } = $props()
 
     const DEFAULTS: Filters = { period: '90', who: 'anyone', what: 'changes' }
@@ -104,19 +103,11 @@
             the filters show.
         </p>
     </div>
-    {#if download.href}
-        <Button variant="outline" href={download.href} download class="max-sm:w-full" data-testid="audit-export">
-            <Download class="size-4" aria-hidden="true" />
-            Export CSV
-        </Button>
-    {/if}
+    <Button variant="outline" href={download.href} download class="max-sm:w-full" data-testid="audit-export">
+        <Download class="size-4" aria-hidden="true" />
+        Export CSV
+    </Button>
 </div>
-
-{#if download.note}
-    <div class="mt-3">
-        <PlanNote note={download.note} />
-    </div>
-{/if}
 
 <div class="mt-5 grid grid-cols-3 gap-3 max-sm:grid-cols-2" role="group" aria-label="Filter the audit log">
     <div>

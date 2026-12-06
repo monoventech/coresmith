@@ -2,20 +2,23 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
+    import AiUpgradeLink from '@/components/ai/AiUpgradeLink.svelte'
     import { Button } from '@/components/ui/button'
-    import type { AiState, AiSuggestion } from '@/lib/ai'
+    import type { AiState, AiSuggestion, AiUpgrade } from '@/lib/ai'
     import { ask, follow } from '@/lib/ai'
     import { onDestroy } from 'svelte'
 
     let {
         url,
         off = null,
+        upgrade = null,
         detection,
         field,
         onUse
     }: {
         url: string | null
         off?: string | null
+        upgrade?: AiUpgrade | null
         detection: string
         field: string
         onUse: (value: string) => void
@@ -66,7 +69,10 @@
                 disabled
                 aria-describedby="ai-off-{field}">Ask AI to suggest one</button
             >
-            <p id="ai-off-{field}" class="mt-0.5 mb-0 text-pretty text-muted-foreground">{off}</p>
+            <p id="ai-off-{field}" class="mt-0.5 mb-0 text-pretty text-muted-foreground">
+                {off}
+                {#if upgrade}<AiUpgradeLink {upgrade} />{/if}
+            </p>
         {:else if current === null}
             <button
                 type="button"

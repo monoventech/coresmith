@@ -51,13 +51,14 @@ final class ApplicationSetupController extends Controller
         abort_unless($application->server_id === $server->id, 404);
 
         $runtime = $application->type->runtime($application->js_runtime);
-        $ai = AiPresenter::button($application->team, route('servers.applications.setup.ai.store', [$server, $application]));
+        $ai = AiPresenter::button($application->team, route('servers.applications.setup.ai.store', [$server, $application]), $request->user());
 
         return Inertia::render('applications/Create', [
             ...$form->props($request->user(), $server),
             'databases' => $this->databases($form, $request, $server, $application),
             'ai_suggest' => $ai['href'],
             'ai_off' => $ai['off'],
+            'ai_upgrade' => $ai['upgrade'],
             'setup' => [
                 'action' => route('servers.applications.setup.update', [$server, $application]),
                 'back' => route('servers.applications.show', [$server, $application]),

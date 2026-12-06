@@ -227,12 +227,16 @@ test('secrets in details are redacted', function () {
         ->not->toContain('hunter2hunter2');
 });
 
-test('audit export needs business on cloud', function () {
-    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+test('every cloud plan exports its audit log, and so does self-hosted', function () {
+    foreach ([Plan::Starter, Plan::Pro] as $plan) {
+        $team = Team::factory()->subscribed($plan)->owned()->create(['slug' => "{$plan->value}-team"]);
 
-    $this->actingAs(auditOwner($pro))->from(route('teams.index'))->get(route('audit-log.export'))
-        ->assertRedirect(route('teams.index'))
-        ->assertSessionHas('error', 'Audit log export is part of Business. Change the plan in Billing settings.');
+        auditExport($team)->assertOk()->assertDownload("coresmith-{$plan->value}-team-audit-2026-10-18.csv");
+    }
+
+    $trial = Team::factory()->onTrial()->owned()->create(['slug' => 'trying']);
+
+    auditExport($trial)->assertOk()->assertDownload('coresmith-trying-audit-2026-10-18.csv');
 
     config(['coresmith.edition' => 'self-hosted']);
     $plain = Team::factory()->owned()->create(['slug' => 'plain']);
@@ -240,12 +244,10 @@ test('audit export needs business on cloud', function () {
     auditExport($plain)->assertOk()->assertDownload('coresmith-plain-audit-2026-10-18.csv');
 });
 
-test('a read-only team cannot export, whatever plan it had', function () {
-    $lapsed = Team::factory()->trialEnded()->owned()->create();
+test('a read-only team can still export its audit log', function () {
+    $lapsed = Team::factory()->trialEnded()->owned()->create(['slug' => 'lapsed']);
 
-    $this->actingAs(auditOwner($lapsed))->from(route('teams.index'))->get(route('audit-log.export'))
-        ->assertRedirect(route('teams.index'))
-        ->assertSessionHas('error', "This team's trial has ended, so it is read-only. Servers and apps keep running. Choose a plan in Billing settings to make changes again.");
+    auditExport($lapsed)->assertOk()->assertDownload('coresmith-lapsed-audit-2026-10-18.csv');
 });
 
 test('deployers cannot export', function () {

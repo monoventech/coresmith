@@ -11,12 +11,14 @@ namespace Database\Seeders;
 use App\Enums\ApplicationStatus;
 use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
+use App\Enums\DeploymentStatus;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Subscription;
@@ -30,6 +32,7 @@ use App\Services\Moves\MoveCodes;
 use App\Services\Moves\MoveFile;
 use App\Services\SSH\KeyPairGenerator;
 use App\Services\Teams\TeamAccess;
+use Carbon\CarbonImmutable;
 use Database\Seeders\Support\MonovenTenant;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
@@ -270,6 +273,25 @@ final class CloudE2ESeeder extends Seeder
         foreach (['solo-01', 'solo-02', 'solo-03'] as $name) {
             Server::factory()->for($team)->create(['name' => $name, 'status' => ServerStatus::Active]);
         }
+
+        $shop = Application::factory()->for($team)->for($team->servers()->where('name', 'solo-01')->sole())->create(['name' => 'solo-shop', 'current_release' => null]);
+        $started = CarbonImmutable::now()->subMinutes(20);
+
+        Deployment::factory()->for($shop)->create([
+            'release' => $started->format('Ymd-His'),
+            'branch' => 'main',
+            'status' => DeploymentStatus::Failed,
+            'log' => implode("\n", [
+                '[09:15:00] clone: fetching over https',
+                '[09:15:40] build: building the release',
+                '$ npm run build',
+                'Could not resolve "./components/Chart.vue" from "resources/js/app.js"',
+                '[09:15:52] deploy failed: Build assets failed',
+            ]),
+            'started_at' => $started,
+            'finished_at' => $started->addSeconds(52),
+            'created_at' => $started,
+        ]);
     }
 
     private function fleetTeam(User $owner): void

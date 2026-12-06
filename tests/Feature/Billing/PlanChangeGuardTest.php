@@ -97,7 +97,7 @@ test('every blocker is listed, in order', function () {
 test('leaving business says what stops', function (Plan $plan) {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
 
-    expect(planChangeGuard()->notes($team, $plan))->toBe(['Database backups to S3 stop.', 'Audit log export goes away.']);
+    expect(planChangeGuard()->notes($team, $plan))->toBe(['Database backups to S3 stop.']);
 })->with([Plan::Pro, Plan::Starter]);
 
 test('plans without business features lose nothing by moving', function () {

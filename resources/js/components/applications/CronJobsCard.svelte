@@ -290,6 +290,7 @@
         zone={cron.zone}
         aiHref={cron.ai_href}
         aiOff={cron.ai_off}
+        aiUpgrade={cron.ai_upgrade}
         {busy}
         {send}
     />
