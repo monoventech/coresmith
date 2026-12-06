@@ -17,6 +17,7 @@ use App\Services\Ai\BriefScrubber;
 use App\Services\Ai\StackSummary;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\DeployScript;
+use App\Services\Deployment\DeployScriptChecks;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 
 final class ExplainDeployTask implements AiTaskHandler
@@ -52,6 +53,7 @@ final class ExplainDeployTask implements AiTaskHandler
         }
 
         $script = DeployScript::custom($application) ? $scrub->text((string) $application->custom_blueprint, 4096) : null;
+        $checks = $script === null ? [] : app(DeployScriptChecks::class)->check((string) $application->custom_blueprint, app(DeployScript::class)->stack($application));
 
         $text = implode("\n", array_filter([
             'A deploy failed on Coresmith, which deploys apps to the user\'s own Linux servers.',
@@ -61,6 +63,7 @@ final class ExplainDeployTask implements AiTaskHandler
             $deployment->failure_reason ? "Coresmith's own reading of the failure: " . $scrub->text((string) $deployment->failure_reason, 600) : null,
             $deployment->commit_message ? 'Commit message: ' . $scrub->text((string) strtok((string) $deployment->commit_message, "\n"), 200) : null,
             $script === null ? 'Deploy script: Coresmith\'s standard steps for this stack.' : "Custom deploy script:\n{$script}",
+            $checks === [] ? null : "Coresmith's checks on that script:\n" . implode("\n", array_map(fn(array $finding): string => "- line {$finding['line']}, {$finding['level']}: {$finding['message']}", $checks)),
             'Environment variable names (values are never sent): ' . (implode(', ', $scrub->variableNames()) ?: 'none'),
             '',
             'Log lines, numbered as on the deploy page:',

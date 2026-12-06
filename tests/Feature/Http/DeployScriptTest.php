@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Panel\ActivityFeed;
+use App\Services\Runtime\JsTooling;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
 use Inertia\Testing\AssertableInertia;
@@ -63,8 +64,11 @@ test("the app page shows Coresmith's default deploy script, read from what the l
             'from_deploy' => true,
             'migrations' => true,
             'migration_commands' => ['php artisan migrate --force'],
+            'findings' => [],
             'update_href' => route('servers.applications.deploy-script.update', [$server, $shop]),
             'reset_href' => route('servers.applications.deploy-script.destroy', [$server, $shop]),
+            'check_href' => route('servers.applications.deploy-script.check', [$server, $shop]),
+            'ai' => ['href' => null, 'off' => null, 'upgrade' => null],
             'migrations_href' => route('servers.applications.update', [$server, $shop]),
         ]));
 });
@@ -137,7 +141,9 @@ test('deployers read the script but cannot change it, and another server is not 
     $elsewhere = Server::factory()->for($team)->create();
 
     $this->actingAs($deployer)->get(route('servers.applications.show', [$server, $shop]))
-        ->assertInertia(fn(AssertableInertia $page) => $page->where('deploy_script.update_href', null)->where('deploy_script.reset_href', null)->where('deploy_script.migrations_href', null));
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('deploy_script.update_href', null)->where('deploy_script.reset_href', null)->where('deploy_script.migrations_href', null)->where('deploy_script.check_href', null)->where('deploy_script.ai', null));
+    $this->actingAs($deployer)->postJson(route('servers.applications.deploy-script.check', [$server, $shop]), ['script' => "sudo ls\n"])->assertForbidden();
+    $this->actingAs($deployer)->postJson(route('servers.applications.deploy-script.ai.store', [$server, $shop]), ['script' => "sudo ls\n"])->assertForbidden();
     $this->actingAs($deployer)->put(route('servers.applications.update', [$server, $shop]), ['run_migrations' => false])->assertForbidden();
     $this->actingAs($deployer)->put(route('servers.applications.deploy-script.update', [$server, $shop]), ['script' => "echo hi\n"])->assertForbidden();
     $this->actingAs($deployer)->delete(route('servers.applications.deploy-script.destroy', [$server, $shop]))->assertForbidden();
@@ -171,4 +177,48 @@ test('a stack without migrations offers no switch', function () {
 
     $this->actingAs($owner)->get(route('servers.applications.show', [$server, $site]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('deploy_script.migration_commands', []));
+});
+
+test("the app page lists Coresmith's checks on a custom script, and none on the default", function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = deployScriptFixture();
+    $shop->forceFill(['custom_blueprint' => "composer install --no-dev\nsudo php artisan migrate --force\n"])->save();
+
+    $this->actingAs($owner)->get(route('servers.applications.show', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('deploy_script.findings', [[
+            'rule' => 'sudo',
+            'level' => 'problem',
+            'line' => 2,
+            'text' => 'sudo php artisan migrate --force',
+            'message' => "Deploy scripts run as the app's own user and can't use sudo. Remove it, and do anything that needs root on the server yourself.",
+        ]]));
+
+    $shop->forceFill(['custom_blueprint' => null])->save();
+
+    $this->actingAs($owner)->get(route('servers.applications.show', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('deploy_script.findings', []));
+});
+
+test('a draft is checked against the stack the last deploy read, without saving it', function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = deployScriptFixture();
+    Deployment::factory()->for($shop)->create(['status' => DeploymentStatus::Succeeded, 'stack' => [...deployScriptStack(), 'tooling' => (new JsTooling('npm', true, true, false))->toArray()]]);
+
+    $this->actingAs($owner)->postJson(route('servers.applications.deploy-script.check', [$server, $shop]), ['script' => "npm install\r\nnpm run build\r\n"])
+        ->assertOk()
+        ->assertExactJson(['findings' => [[
+            'rule' => 'lockfile',
+            'level' => 'suggestion',
+            'line' => 1,
+            'text' => 'npm install',
+            'message' => 'This can install other versions than the lock file lists. Use `npm ci`, which installs exactly what the lock file holds.',
+        ]]]);
+
+    expect($shop->fresh()->custom_blueprint)->toBeNull();
+});
+
+test('a draft past the limit is not checked', function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = deployScriptFixture();
+
+    $this->actingAs($owner)->postJson(route('servers.applications.deploy-script.check', [$server, $shop]), ['script' => str_repeat('a', 10001)])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['script' => 'Keep the deploy script to 10,000 characters or fewer.']);
 });

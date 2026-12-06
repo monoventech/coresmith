@@ -11,6 +11,8 @@ namespace App\Http\Controllers;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Deployment\DeployScript;
+use App\Services\Deployment\DeployScriptChecks;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -37,6 +39,20 @@ final class ApplicationDeployScriptController extends Controller
         }
 
         return $this->store($request, $application, $script);
+    }
+
+    public function check(Request $request, Server $server, Application $application, DeployScript $scripts, DeployScriptChecks $checks): JsonResponse
+    {
+        $this->authorize('update', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        $validated = $request->validate([
+            'script' => ['present', 'nullable', 'string', 'max:' . DeployScript::LIMIT],
+        ], [
+            'script.max' => 'Keep the deploy script to 10,000 characters or fewer.',
+        ]);
+
+        return response()->json(['findings' => $checks->check((string) ($validated['script'] ?? ''), $scripts->stack($application))]);
     }
 
     public function destroy(Request $request, Server $server, Application $application): RedirectResponse
