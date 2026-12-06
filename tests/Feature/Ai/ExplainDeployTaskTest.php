@@ -129,3 +129,23 @@ it('keeps at most five steps of 300 characters', function () {
 
     expect($answer['steps'])->toHaveCount(5);
 });
+
+it("sends a script of the app's own with what Coresmith's checks found in it", function () {
+    $deployment = AiFixtures::failedDeployment();
+    $deployment->application->forceFill(['custom_blueprint' => "npm ci\nsudo npm run build\n"])->save();
+
+    $brief = app(ExplainDeployTask::class)->brief(AiFixtures::request($deployment, AiTask::ExplainDeploy, team: $deployment->application->team));
+
+    expect($brief->text)
+        ->toContain("Custom deploy script:\nnpm ci\nsudo npm run build")
+        ->toContain("Coresmith's checks on that script:\n- line 2, problem: Deploy scripts run as the app's own user and can't use sudo.");
+});
+
+it('adds no checks line when the script of its own has nothing to change', function () {
+    $deployment = AiFixtures::failedDeployment();
+    $deployment->application->forceFill(['custom_blueprint' => "npm ci\nnpm run build\n"])->save();
+
+    $brief = app(ExplainDeployTask::class)->brief(AiFixtures::request($deployment, AiTask::ExplainDeploy, team: $deployment->application->team));
+
+    expect($brief->text)->toContain("Custom deploy script:\nnpm ci\nnpm run build")->not->toContain("Coresmith's checks");
+});
