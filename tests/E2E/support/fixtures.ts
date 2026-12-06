@@ -345,7 +345,7 @@ export async function backToMonoven(page: Page) {
 export async function openSetupWith(page: Page, slug: string, github: Record<string, unknown>, delay = 0) {
     await page.route(`**/${slug}/setup**`, async (route) => {
         if (route.request().headers()['x-inertia'] === undefined) {
-            await route.continue()
+            await route.fallback()
 
             return
         }
@@ -382,7 +382,7 @@ type InertiaBody = { props: Record<string, unknown>; flash?: Record<string, unkn
 export async function withInertia(page: Page, url: RegExp, change: (body: InertiaBody) => void) {
     await page.route(url, async (route) => {
         if (route.request().headers()['x-inertia'] === undefined) {
-            await route.continue()
+            await route.fallback()
 
             return
         }
