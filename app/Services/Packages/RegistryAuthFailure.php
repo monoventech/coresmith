@@ -10,10 +10,14 @@ namespace App\Services\Packages;
 
 use App\Enums\PackageSource;
 use App\Models\Application;
+use App\Models\PackageCredential;
+use Illuminate\Support\Arr;
 
 final class RegistryAuthFailure
 {
     private const UNSET_VARIABLE = '/Failed to replace env in config: \$\{(?<variable>[A-Za-z_][A-Za-z0-9_]*)\}/';
+
+    private const NPM_REFUSED = '/^npm (?:error|ERR!) code E401\s*\R^npm (?:error|ERR!) (?:Incorrect or missing password\.|Unable to authenticate, your authentication token seems to be invalid\.)/m';
 
     private const GRADLE_MISSING = "/The following Gradle properties are missing for '(?<id>[A-Za-z0-9]+)' credentials/";
 
@@ -64,19 +68,39 @@ final class RegistryAuthFailure
             }
 
             if (!$this->held($application, $host, $id)) {
-                $subject = $id === null ? $host : "the Maven repository {$id} ({$host})";
-
-                return "The install needs credentials for {$subject}, and Coresmith has none. Add them to Private packages in Settings, Git, then deploy again.";
+                return self::missing($id === null ? $host : "the Maven repository {$id} ({$host})");
             }
 
             if (($match['status'] ?? '') === '403') {
                 return "{$host} accepted Coresmith's credentials, but they can't read this package. Give them access to it, then deploy again.";
             }
 
-            return "{$host} didn't accept the credentials Coresmith has for it. Check them in Private packages in Settings, Git, then deploy again.";
+            return self::refused($host);
         }
 
-        return null;
+        return preg_match(self::NPM_REFUSED, $output) === 1 ? $this->npmRefusal($application) : null;
+    }
+
+    private function npmRefusal(Application $application): string
+    {
+        $npm = array_filter($this->credentials->forApplication($application), fn(PackageCredential $credential): bool => $credential->source === PackageSource::Npm);
+        $hosts = array_values(array_unique(array_map(PackageCredentials::label(...), $npm)));
+
+        return match (count($hosts)) {
+            0 => self::missing('an npm registry'),
+            1 => self::refused($hosts[0]),
+            default => "An npm registry didn't accept the credentials Coresmith has for it, and npm didn't say which. Check the ones for " . Arr::join($hosts, ', ', ' and ') . ' in Private packages in Settings, Git, then deploy again.',
+        };
+    }
+
+    private static function missing(string $subject): string
+    {
+        return "The install needs credentials for {$subject}, and Coresmith has none. Add them to Private packages in Settings, Git, then deploy again.";
+    }
+
+    private static function refused(string $host): string
+    {
+        return "{$host} didn't accept the credentials Coresmith has for it. Check them in Private packages in Settings, Git, then deploy again.";
     }
 
     private function held(Application $application, string $host, ?string $id): bool
