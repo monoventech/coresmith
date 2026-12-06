@@ -47,7 +47,7 @@ final class Preferences
     public const DESCRIPTIONS = [
         self::DEPLOY_FAILED => 'Email immediately when any phase fails',
         self::DISK_PRESSURE => "When a server's disk passes its limit, again at 95%, and when it's back to normal",
-        self::SERVER_ALERTS => "A server stops answering or passes a monitor's limit, an app is killed for memory, or a certificate is about to expire",
+        self::SERVER_ALERTS => "A server stops answering or passes a monitor's limit, an app stops answering or is killed for memory, a cron job fails or doesn't start on time, a certificate is about to expire, or a database restore finishes or fails",
         self::PROVISIONING => "When a server is ready, provisioning stops partway, or its provider can't create, resize or destroy it",
         self::TOGGLE_CHANGES => 'When someone stops, starts or puts an app into maintenance',
         self::WEEKLY_DIGEST => 'Deploys, rollbacks and warnings, every Monday',
