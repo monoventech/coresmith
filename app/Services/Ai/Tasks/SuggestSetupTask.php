@@ -101,6 +101,10 @@ final class SuggestSetupTask implements AiTaskHandler
 
     public function check(array $answer, Brief $brief): ?array
     {
+        if (AnswerRules::echoes($answer, $this->instructions())) {
+            return null;
+        }
+
         $files = (array) ($brief->context['files'] ?? []);
 
         $suggestions = collect(is_array($answer['suggestions'] ?? null) ? $answer['suggestions'] : [])
