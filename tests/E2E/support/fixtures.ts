@@ -232,8 +232,8 @@ export async function useTheme(page: Page, theme: 'light' | 'dark') {
     await page.addInitScript((value) => window.localStorage.setItem('appearance', value), theme)
 }
 
-export async function gotoServer(page: Page, name: string) {
-    await page.goto('/dashboard')
+export async function gotoServer(page: Page, name: string, team?: string) {
+    await page.goto(team ? `/${team}/dashboard` : '/dashboard')
     await page.getByTestId('server-card').getByRole('link', { name, exact: true }).click()
     await page.waitForURL(/\/servers\/[\w.-]+$/)
     await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
@@ -266,8 +266,8 @@ export function databaseRow(page: Page, name: string): Locator {
         .filter({ has: page.getByText(name, { exact: true }) })
 }
 
-export async function gotoApplication(page: Page, server: string, name: string) {
-    await gotoServer(page, server)
+export async function gotoApplication(page: Page, server: string, name: string, team?: string) {
+    await gotoServer(page, server, team)
     await applicationRow(page, name).click()
     await page.waitForURL(/\/applications\/[\w.-]+$/)
     await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()

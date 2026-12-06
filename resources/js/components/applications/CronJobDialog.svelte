@@ -260,7 +260,7 @@
                             </div>
                             <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-pretty text-muted-foreground">
                                 {aiHref ? 'For example: every weekday at 6am' : aiOff}
-                                {#if !aiHref && aiUpgrade}<AiUpgradeLink upgrade={aiUpgrade} />{/if}
+                                {#if !aiHref && aiUpgrade}<AiUpgradeLink upgrade={aiUpgrade} />.{/if}
                             </p>
                             {#if written}
                                 <p class="mt-1.5 mb-0 text-[12px]" role="status" data-testid="cron-next-runs">
