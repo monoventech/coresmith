@@ -217,17 +217,24 @@ test('the export keeps the filters on the page', function () {
         ->and(implode("\n", $csv(['what' => 'everything'])))->toContain('ssh_command_executed');
 });
 
-test('the export button names what the plan lacks on cloud, and works everywhere self-hosted', function () {
-    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+test('every team gets the export button, on any plan, read-only or self-hosted', function () {
+    $teams = [
+        Team::factory()->subscribed(Plan::Starter)->owned()->create(),
+        Team::factory()->subscribed(Plan::Pro)->owned()->create(),
+        Team::factory()->onTrial()->owned()->create(),
+        Team::factory()->trialEnded()->owned()->create(),
+    ];
 
-    $this->actingAs(auditPageOwner($pro))->get(route('audit-log.index'))
-        ->assertInertia(fn(AssertableInertia $page) => $page->where('export.href', null)->where('export.note', fn($note): bool => is_string($note) && str_contains($note, 'Business')));
+    foreach ($teams as $team) {
+        $this->actingAs(auditPageOwner($team))->get(route('audit-log.index'))
+            ->assertInertia(fn(AssertableInertia $page) => $page->where('export', ['href' => route('audit-log.export', ['period' => '90'])]));
+    }
 
     config(['coresmith.edition' => 'self-hosted']);
     $plain = Team::factory()->owned()->create(['slug' => 'plain']);
 
     $this->actingAs(auditPageOwner($plain))->get(route('audit-log.index'))
-        ->assertInertia(fn(AssertableInertia $page) => $page->where('export.note', null)->where('export.href', route('audit-log.export', ['period' => '90'])));
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('export', ['href' => route('audit-log.export', ['period' => '90'])]));
 });
 
 test('the old export address sends you to the new one, keeping the period and everything it used to export', function () {

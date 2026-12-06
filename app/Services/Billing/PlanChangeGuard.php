@@ -42,7 +42,6 @@ final class PlanChangeGuard
 
         return array_values(array_filter([
             $loses(PlanFeature::OffsiteBackups) ? 'Database backups to S3 stop.' : null,
-            $loses(PlanFeature::AuditLogExport) ? 'Audit log export goes away.' : null,
             $loses(PlanFeature::AiHelp) && $this->ai->status($team)->off !== AiOffReason::Unavailable ? 'AI help stops.' : null,
         ]));
     }

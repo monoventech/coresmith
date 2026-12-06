@@ -107,7 +107,7 @@ enum Plan: string
         return match ($this) {
             self::Starter => "{$price} per month · {$this->serverLimit()} servers · one person",
             self::Pro => "{$price} per month · unlimited servers · teammates and roles",
-            self::Business => "{$price} per month · everything in Pro · single sign-on · database backups to S3 · audit log export",
+            self::Business => "{$price} per month · everything in Pro · single sign-on · database backups to S3",
             self::SelfHosted => 'On your own server · you install, update and back it up',
             self::Trial => 'Pro features on ' . $this->serverLimit() . ' server for ' . (int) config('coresmith.billing.trial_days', 14) . ' days',
         };

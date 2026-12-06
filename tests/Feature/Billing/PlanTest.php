@@ -69,7 +69,7 @@ test('every plan has its label and summary', function () {
     expect(array_map(fn(Plan $plan): string => $plan->label(), Plan::cases()))->toBe(['Trial', 'Starter', 'Pro', 'Business', 'Self-hosted'])
         ->and(Plan::Starter->summary())->toBe('$9 per month · 3 servers · one person')
         ->and(Plan::Pro->summary())->toBe('$19 per month · unlimited servers · teammates and roles')
-        ->and(Plan::Business->summary())->toBe('$39 per month · everything in Pro · single sign-on · database backups to S3 · audit log export')
+        ->and(Plan::Business->summary())->toBe('$39 per month · everything in Pro · single sign-on · database backups to S3')
         ->and(Plan::SelfHosted->summary())->toBe('On your own server · you install, update and back it up')
         ->and(Plan::Trial->summary())->toBe('Pro features on 1 server for 14 days');
 
@@ -83,7 +83,6 @@ test('every feature says which plans have it', function () {
         'Teammates and roles are part of Pro and Business.',
         'Single sign-on is part of Business.',
         'Database backups to S3 are part of Business.',
-        'Audit log export is part of Business.',
         'Changing monitor limits is part of Pro and Business.',
         'AI help is part of Pro and Business.',
     ]);
@@ -102,5 +101,5 @@ test('every read-only reason says why', function () {
 test('a plan can state a price other than the configured one', function () {
     expect(Plan::Starter->summary('$7'))->toBe('$7 per month · 3 servers · one person')
         ->and(Plan::Pro->summary('$15'))->toBe('$15 per month · unlimited servers · teammates and roles')
-        ->and(Plan::Business->summary('$29'))->toBe('$29 per month · everything in Pro · single sign-on · database backups to S3 · audit log export');
+        ->and(Plan::Business->summary('$29'))->toBe('$29 per month · everything in Pro · single sign-on · database backups to S3');
 });

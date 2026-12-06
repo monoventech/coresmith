@@ -10,7 +10,6 @@ namespace App\Services\Billing;
 
 use App\Enums\AiOffReason;
 use App\Enums\BillingState;
-use App\Enums\Edition;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
 use App\Enums\ReadOnlyReason;
@@ -360,11 +359,6 @@ final class BillingPresenter
     private function bannerOf(string $tone, string $title, string $body, ?string $action): array
     {
         return ['tone' => $tone, 'title' => $title, 'body' => $body, 'action' => $action];
-    }
-
-    public function featureNote(Team $team, PlanFeature $feature): ?string
-    {
-        return Edition::current()->isSelfHosted() ? null : $this->note($this->billing->status($team), $feature);
     }
 
     private function note(BillingStatus $status, PlanFeature $feature): ?string

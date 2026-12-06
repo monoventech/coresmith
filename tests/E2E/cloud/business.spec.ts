@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { dialog, expect, own, pageData, test, toast } from '../support/fixtures'
 
-test.describe('business features on coresmith cloud', () => {
+test.describe('the audit log on coresmith cloud', () => {
     test.afterEach(async ({ page }) => {
         await page.goto('/monoven/dashboard')
     })
@@ -21,12 +21,15 @@ test.describe('business features on coresmith cloud', () => {
         expect(lines.some((line) => line.includes('server_provisioned,server,atelier-01'))).toBe(true)
     })
 
-    test('a pro team reads its audit log and is told export is part of business', async ({ page }) => {
+    test('a pro team downloads its audit log too', async ({ page }) => {
         await page.goto('/monoven/audit-log')
 
         await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible()
-        await expect(page.getByTestId('plan-note')).toContainText('Audit log export is part of Business.')
-        await expect(page.getByTestId('audit-export')).toHaveCount(0)
+        await expect(page.getByTestId('plan-note')).toHaveCount(0)
+
+        const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('audit-export').click()])
+
+        expect(download.suggestedFilename()).toMatch(/^coresmith-monoven-audit-\d{4}-\d{2}-\d{2}\.csv$/)
     })
 })
 

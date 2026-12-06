@@ -70,7 +70,9 @@ test.describe('read-only teams on coresmith cloud', () => {
         ).toBeVisible()
     })
 
-    test('a plan that ended gives the reason on its cards and keeps the destination removable', async ({ page }) => {
+    test('a plan that ended gives the reason on its cards, keeps the destination removable and still exports the audit log', async ({
+        page
+    }) => {
         await page.goto('/ended-business/settings/team')
 
         const reason = "This team's plan has ended, so it is read-only."
@@ -85,8 +87,12 @@ test.describe('read-only teams on coresmith cloud', () => {
 
         await page.goto('/ended-business/audit-log')
 
-        await expect(page.getByTestId('plan-note')).toContainText(reason)
-        await expect(page.getByTestId('audit-export')).toHaveCount(0)
+        await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible()
+        await expect(page.getByTestId('plan-note')).toHaveCount(0)
+        await expect(page.getByTestId('audit-export')).toHaveAttribute(
+            'href',
+            /\/ended-business\/audit-log\/export\?period=90$/
+        )
         await expect(page.getByRole('main')).not.toContainText('part of Business')
     })
 

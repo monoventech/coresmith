@@ -259,8 +259,8 @@ test('leaving business is noted on the cheaper plans', function () {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
 
     expect(array_column(billingPagePlan($team)['plans'], 'notes'))->toBe([
-        ['Database backups to S3 stop.', 'Audit log export goes away.'],
-        ['Database backups to S3 stop.', 'Audit log export goes away.'],
+        ['Database backups to S3 stop.'],
+        ['Database backups to S3 stop.'],
         [],
     ]);
 });
