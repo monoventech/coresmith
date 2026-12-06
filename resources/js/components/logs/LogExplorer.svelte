@@ -872,11 +872,11 @@
         >
     </div>
 {:else if ai?.panel.off?.disabled && hasErrors}
-    <div class="mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-2" data-testid="ai-off">
+    <div class="mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-3.5" data-testid="ai-off">
         <p id="logs-ai-off" class="m-0 min-w-0 flex-[1_1_18rem] text-[13px] text-muted-foreground sm:text-right">
             {ai.panel.off.message}
             {#if ai.panel.off.href && ai.panel.off.action}
-                <AiUpgradeLink upgrade={{ label: ai.panel.off.action, href: ai.panel.off.href }} />
+                <AiUpgradeLink upgrade={{ label: ai.panel.off.action, href: ai.panel.off.href }} />.
             {/if}
         </p>
         <Button variant="outline" size="sm" class="max-sm:w-full" disabled aria-describedby="logs-ai-off"
