@@ -60,6 +60,7 @@ test('an active plan says when it renews', function () {
         'primary' => 'change',
         'self_host' => true,
         'ai' => null,
+        'upgrade' => null,
     ]);
 });
 

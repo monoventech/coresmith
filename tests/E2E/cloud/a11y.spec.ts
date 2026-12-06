@@ -33,6 +33,7 @@ const OTHER_TEAM_PAGES: [string, Visit][] = [
     ['Lapsed team', direct('/expired/dashboard')],
     ['Failed payment', direct('/overdue/dashboard')],
     ['Starter team settings', direct('/solo/settings/team')],
+    ['Billing on Starter, offering Pro for AI help', direct('/solo/settings/billing')],
     ['Billing on a trial', direct('/trial/settings/billing')],
     ['Billing waiting for stripe', direct('/trial/settings/billing?checkout=success')],
     ['Billing on an older price', direct('/old-price/settings/billing')],

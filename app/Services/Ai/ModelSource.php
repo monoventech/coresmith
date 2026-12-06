@@ -13,6 +13,7 @@ use App\Models\Team;
 use Illuminate\Container\Attributes\Bind;
 
 #[Bind(TeamModelSource::class)]
+#[Bind(E2eCloudModelSource::class, environments: 'e2e-cloud')]
 interface ModelSource
 {
     public function status(Team $team): AiStatus;

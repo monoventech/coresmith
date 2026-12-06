@@ -4,6 +4,7 @@
     // See LICENSE file in the project root.
     import { router } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
+    import AiUpgradeLink from '@/components/ai/AiUpgradeLink.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
@@ -11,7 +12,7 @@
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import { Textarea } from '@/components/ui/textarea'
-    import type { AiCronAnswer } from '@/lib/ai'
+    import type { AiCronAnswer, AiUpgrade } from '@/lib/ai'
     import { ask, follow } from '@/lib/ai'
     import { clock, cronExpression, readClock, readMinute, RUNS, WEEKDAYS } from '@/lib/cron'
     import type { CronJob, CronPresetKind, CronSend } from '@/lib/cron'
@@ -27,7 +28,8 @@
         busy,
         send,
         aiHref = null,
-        aiOff = null
+        aiOff = null,
+        aiUpgrade = null
     }: {
         open: boolean
         job: CronJob | null
@@ -38,6 +40,7 @@
         send: CronSend
         aiHref?: string | null
         aiOff?: string | null
+        aiUpgrade?: AiUpgrade | null
     } = $props()
 
     let command = $state('')
@@ -257,6 +260,7 @@
                             </div>
                             <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-pretty text-muted-foreground">
                                 {aiHref ? 'For example: every weekday at 6am' : aiOff}
+                                {#if !aiHref && aiUpgrade}<AiUpgradeLink upgrade={aiUpgrade} />{/if}
                             </p>
                             {#if written}
                                 <p class="mt-1.5 mb-0 text-[12px]" role="status" data-testid="cron-next-runs">

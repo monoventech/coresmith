@@ -1,6 +1,7 @@
 <script lang="ts">
     import { router } from '@inertiajs/svelte'
-    import { CreditCard, Download } from '@lucide/svelte'
+    import { CreditCard, Download, Sparkles } from '@lucide/svelte'
+    import { onMount } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import ChangePlanDialog from '@/components/settings/ChangePlanDialog.svelte'
     import { Badge } from '@/components/ui/badge'
@@ -37,7 +38,8 @@
         plans = [],
         self_hosting,
         move = null,
-        checkout = null
+        checkout = null,
+        choose = null
     }: BillingPage = $props()
 
     let dialogOpen = $state(false)
@@ -73,6 +75,12 @@
         selection = choice
         dialogOpen = true
     }
+
+    onMount(() => {
+        if (can_manage && choose) {
+            openDialog(choose)
+        }
+    })
 
     function primary() {
         if (plan.primary === 'keep') {
@@ -152,6 +160,22 @@
                 <p class="mt-3 mb-0 text-[12.5px] text-pretty text-muted-foreground" data-testid="ai-allowance">
                     {plan.ai}
                 </p>
+            {/if}
+            {#if plan.upgrade}
+                {@const upgrade = plan.upgrade}
+                <div class="tint-primary mt-4 rounded-lg border px-4 py-3.5" data-testid="ai-upgrade">
+                    <p class="m-0 flex items-center gap-2 text-[13.5px] font-medium">
+                        <Sparkles class="size-4 shrink-0 text-primary-strong" aria-hidden="true" />{upgrade.title}
+                    </p>
+                    <p class="mt-1 mb-0 text-[12.5px] text-pretty text-muted-foreground">{upgrade.body}</p>
+                    {#if can_manage}
+                        <Button size="sm" class="mt-3 max-sm:w-full" onclick={() => openDialog(upgrade.plan)}
+                            >Switch to Pro</Button
+                        >
+                    {:else}
+                        <p class="mt-2 mb-0 text-[12.5px] text-muted-foreground">Ask an owner to switch to Pro.</p>
+                    {/if}
+                </div>
             {/if}
             {#if plan.note}
                 <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground">{plan.note}</p>

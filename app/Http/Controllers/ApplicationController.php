@@ -102,7 +102,7 @@ final class ApplicationController extends Controller
             ? Project::query()->where('team_id', $server->team_id)->where(fn($match) => $match->where('handle', $wanted)->orWhere('id', strtolower($wanted)))->value('id')
             : null;
 
-        $ai = AiPresenter::button($server->team, route('servers.repository-stack.ai.store', $server));
+        $ai = AiPresenter::button($server->team, route('servers.repository-stack.ai.store', $server), $request->user());
 
         return Inertia::render('applications/Create', [
             ...$form->props($request->user(), $server),
@@ -112,6 +112,7 @@ final class ApplicationController extends Controller
             'databases' => $form->databases($request->user(), $server),
             'ai_suggest' => $ai['href'],
             'ai_off' => $ai['off'],
+            'ai_upgrade' => $ai['upgrade'],
         ]);
     }
 
@@ -326,7 +327,7 @@ final class ApplicationController extends Controller
                 'problem' => $application->address_problem,
                 'href' => route('servers.applications.addresses.update', [$server, $application]),
             ],
-            'cron' => $this->cron($server, $application, $cron),
+            'cron' => $this->cron($server, $application, $cron, $user),
             'php' => PhpLimitsCard::describe($application),
             'can' => [
                 'update' => $user->can('update', $application),
@@ -579,10 +580,10 @@ final class ApplicationController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function cron(Server $server, Application $application, CronJobs $cron): array
+    private function cron(Server $server, Application $application, CronJobs $cron, User $viewer): array
     {
         $card = $cron->describe($application);
-        $ai = AiPresenter::button($application->team, route('servers.applications.cron-jobs.ai.store', [$server, $application]));
+        $ai = AiPresenter::button($application->team, route('servers.applications.cron-jobs.ai.store', [$server, $application]), $viewer);
         $runs = (array) $application->cron_runs;
         $timezone = CronJobs::timezone($application);
         $scheduled = app(CrontabBuilder::class)->runs($application);
@@ -605,6 +606,7 @@ final class ApplicationController extends Controller
             'log_href' => route('servers.applications.cron-jobs.log', [$server, $application]),
             'ai_href' => $ai['href'],
             'ai_off' => $ai['off'],
+            'ai_upgrade' => $ai['upgrade'],
         ];
     }
 

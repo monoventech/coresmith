@@ -2,6 +2,8 @@
 // Licensed under the Elastic License v2 (ELv2).
 // See LICENSE file in the project root.
 
+import type { AiUpgrade } from '@/lib/ai'
+
 export type CronPresetKind = 'minute' | 'hourly' | 'daily' | 'weekly' | 'custom'
 
 export type CronPreset = { kind: CronPresetKind; minute: number; hour: number; weekday: number }
@@ -35,6 +37,7 @@ export type CronCard = {
     log_href: string
     ai_href?: string | null
     ai_off?: string | null
+    ai_upgrade?: AiUpgrade | null
 }
 
 export type CronSend = (visit: (finish: () => void) => void) => void
