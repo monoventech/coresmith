@@ -17,6 +17,7 @@ use App\Models\Team;
 use App\Models\TeamInvoice;
 use App\Models\User;
 use App\Services\Ai\ModelSource;
+use App\Services\Ai\PlanAnswers;
 use App\Services\Panel\Formats;
 use Carbon\CarbonImmutable;
 
@@ -30,7 +31,7 @@ final class BillingPresenter
 
     private const SELF_HOSTING_URL = 'https://github.com/monoventech/coresmith#self-hosting';
 
-    public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard, private readonly ModelSource $ai) {}
+    public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard, private readonly ModelSource $ai, private readonly PlanAnswers $answers) {}
 
     /**
      * @return array<string, mixed>
@@ -107,7 +108,7 @@ final class BillingPresenter
             'plans' => array_map(fn(Plan $option): array => [
                 'key' => $option->value,
                 'label' => $option->label(),
-                'summary' => $option->summary($status->plan === $option ? $this->paid($team) : null),
+                'summary' => $option->summary($status->plan === $option ? $this->paid($team) : null, $this->answers->monthly($option)),
                 'current' => $status->plan === $option && $status->state !== BillingState::Free,
                 'available' => $option->checkoutPrice() !== null,
                 'blockers' => $canManage ? $this->guard->blockers($team, $option) : [],

@@ -68,7 +68,7 @@ test('only starter, pro and business can be bought, in that order', function () 
 test('every plan has its label and summary', function () {
     expect(array_map(fn(Plan $plan): string => $plan->label(), Plan::cases()))->toBe(['Trial', 'Starter', 'Pro', 'Business', 'Self-hosted'])
         ->and(Plan::Starter->summary())->toBe('$9 per month · 3 servers · one person')
-        ->and(Plan::Pro->summary())->toBe('$19 per month · unlimited servers · teammates and roles')
+        ->and(Plan::Pro->summary())->toBe('$19 per month · unlimited servers · teammates and roles · your own alert limits')
         ->and(Plan::Business->summary())->toBe('$39 per month · everything in Pro · single sign-on · database backups to S3')
         ->and(Plan::SelfHosted->summary())->toBe('On your own server · you install, update and back it up')
         ->and(Plan::Trial->summary())->toBe('Pro features on 1 server for 14 days');
@@ -76,6 +76,13 @@ test('every plan has its label and summary', function () {
     config(['coresmith.billing.trial_days' => 30]);
 
     expect(Plan::Trial->summary())->toBe('Pro features on 1 server for 30 days');
+});
+
+test('pro and business name their AI answers when they have some, and starter never does', function () {
+    expect(Plan::Pro->summary(null, 500))->toBe('$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits')
+        ->and(Plan::Business->summary('$29', 2000))->toBe('$29 per month · everything in Pro · single sign-on · database backups to S3 · 2,000 AI answers a month')
+        ->and(Plan::Starter->summary(null, 100))->toBe('$9 per month · 3 servers · one person')
+        ->and(Plan::Pro->summary(null, 0))->toBe('$19 per month · unlimited servers · teammates and roles · your own alert limits');
 });
 
 test('every feature says which plans have it', function () {
@@ -100,6 +107,6 @@ test('every read-only reason says why', function () {
 
 test('a plan can state a price other than the configured one', function () {
     expect(Plan::Starter->summary('$7'))->toBe('$7 per month · 3 servers · one person')
-        ->and(Plan::Pro->summary('$15'))->toBe('$15 per month · unlimited servers · teammates and roles')
+        ->and(Plan::Pro->summary('$15'))->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits')
         ->and(Plan::Business->summary('$29'))->toBe('$29 per month · everything in Pro · single sign-on · database backups to S3');
 });

@@ -10,6 +10,7 @@ use App\Models\Subscription;
 use App\Models\Team;
 use App\Models\TeamInvoice;
 use App\Models\User;
+use App\Services\Ai\PlanAnswers;
 use App\Services\Panel\Formats;
 use Carbon\CarbonImmutable;
 use Database\Factories\SubscriptionFactory;
@@ -265,6 +266,34 @@ test('leaving business is noted on the cheaper plans', function () {
     ]);
 });
 
+test("the plan dialog names each plan's AI answers when Coresmith Cloud has some to sell", function () {
+    app()->instance(PlanAnswers::class, new class implements PlanAnswers
+    {
+        public function monthly(Plan $plan): ?int
+        {
+            return match ($plan) {
+                Plan::Pro => 500,
+                Plan::Business => 2000,
+                default => null,
+            };
+        }
+    });
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+
+    expect(array_column(billingPagePlan($team)['plans'], 'summary'))->toBe([
+        '$9 per month · 3 servers · one person',
+        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits',
+        '$39 per month · everything in Pro · single sign-on · database backups to S3 · 2,000 AI answers a month',
+    ]);
+});
+
+test('the plan dialog sells no AI answers until Coresmith Cloud has some', function () {
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+
+    expect(app(PlanAnswers::class)->monthly(Plan::Business))->toBeNull()
+        ->and(implode(' ', array_column(billingPagePlan($team)['plans'], 'summary')))->not->toContain('AI');
+});
+
 test('a plan without a price is shown as not available', function () {
     config(['coresmith.billing.plans.business.prices' => '']);
     $team = Team::factory()->onTrial()->owned()->create();
@@ -303,7 +332,7 @@ test('the plan card and the dialog show what the team pays, not the configured p
     expect($page['plan']['line'])->toBe('$15 per month · renews Nov 1')
         ->and($page['plan']['amount'])->toBe('$15')
         ->and($page['plans'][0]['summary'])->toBe('$9 per month · 3 servers · one person')
-        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles')
+        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits')
         ->and($page['plans'][2]['summary'])->toStartWith('$39 per month');
 });
 
