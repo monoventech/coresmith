@@ -12,6 +12,8 @@ use App\Enums\AiOffReason;
 use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
 use App\Enums\Edition;
+use App\Enums\Plan;
+use App\Enums\PlanFeature;
 use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\Deployment;
@@ -80,8 +82,14 @@ final class AiPresenter
 
             $linked = $viewer->can('manageAi', $team) && Edition::current()->isSelfHosted() && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
             [$lead, $action] = $linked ? explode('. ', $message, 2) + [1 => ''] : [$message, ''];
+            $upgrade = self::upgrade($status, $viewer, $team);
 
-            return ['ask' => null, 'off' => ['message' => $linked ? "{$lead}." : $message, 'action' => $linked ? rtrim($action, '.') : null, 'href' => $linked ? route('settings.ai') : null, 'disabled' => self::blocked($status) !== null], 'latest' => null];
+            return ['ask' => null, 'off' => [
+                'message' => $linked ? "{$lead}." : $message,
+                'action' => $linked ? rtrim($action, '.') : $upgrade['label'] ?? null,
+                'href' => $linked ? route('settings.ai') : $upgrade['href'] ?? null,
+                'disabled' => self::blocked($status) !== null,
+            ], 'latest' => null];
         }
 
         $latest = AiRequest::query()->forSubject($subject, $task)->where('team_id', $team->getKey())->latest()->latest('id')->first();
@@ -104,24 +112,48 @@ final class AiPresenter
         return match ($status->off) {
             AiOffReason::NotSetUp => $owner ? 'AI can explain failures like this. Connect a provider in Settings › AI.' : null,
             AiOffReason::KeyRefused => self::keyRefused((string) $status->provider, $owner),
-            default => self::blocked($status),
+            default => self::blockedFor($status, $viewer, $team),
         };
     }
 
     /**
-     * @return array{href: ?string, off: ?string}
+     * @return array{href: ?string, off: ?string, upgrade: array{label: string, href: string}|null}
      */
-    public static function button(?Team $team, string $href): array
+    public static function button(?Team $team, string $href, User $viewer): array
     {
         $status = $team === null ? null : app(ModelSource::class)->status($team);
 
-        return ['href' => $status?->isOn() === true ? $href : null, 'off' => $status === null ? null : self::blocked($status)];
+        return [
+            'href' => $status?->isOn() === true ? $href : null,
+            'off' => $status === null || $team === null ? null : self::blockedFor($status, $viewer, $team),
+            'upgrade' => $status === null || $team === null ? null : self::upgrade($status, $viewer, $team),
+        ];
+    }
+
+    /**
+     * @return array{label: string, href: string}|null
+     */
+    private static function upgrade(AiStatus $status, User $viewer, Team $team): ?array
+    {
+        return $status->off === AiOffReason::NotInPlan && $viewer->can('manageBilling', $team)
+            ? ['label' => 'Switch to Pro', 'href' => route('settings.billing', ['plan' => Plan::Pro->value])]
+            : null;
+    }
+
+    private static function blockedFor(AiStatus $status, User $viewer, Team $team): ?string
+    {
+        $message = self::blocked($status);
+
+        return $status->off === AiOffReason::NotInPlan && $message !== null && self::upgrade($status, $viewer, $team) === null
+            ? "{$message} Ask an owner to switch to Pro."
+            : $message;
     }
 
     private static function blocked(AiStatus $status): ?string
     {
         return match ($status->off) {
             AiOffReason::ReadOnly => 'Pick a plan to use AI help again.',
+            AiOffReason::NotInPlan => PlanFeature::AiHelp->note(),
             AiOffReason::Paused => 'AI help is paused for this team. Contact support to turn it back on.',
             AiOffReason::AllowanceUsed => $status->limit === null || $status->resetsAt === null ? null : "Your team has used its {$status->limit} AI answers for {$status->resetsAt->subMonth()->format('F')}. More arrive on {$status->resetsAt->format('j F')}.",
             default => null,

@@ -8,15 +8,17 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\Enums\AiOffReason;
 use App\Enums\BillingState;
-use App\Enums\Edition;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
 use App\Enums\ReadOnlyReason;
 use App\Models\Team;
 use App\Models\TeamInvoice;
 use App\Models\User;
+use App\Services\Ai\AiStatus;
 use App\Services\Ai\ModelSource;
+use App\Services\Ai\PlanAnswers;
 use App\Services\Panel\Formats;
 use Carbon\CarbonImmutable;
 
@@ -30,7 +32,7 @@ final class BillingPresenter
 
     private const SELF_HOSTING_URL = 'https://github.com/monoventech/coresmith#self-hosting';
 
-    public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard, private readonly ModelSource $ai) {}
+    public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard, private readonly ModelSource $ai, private readonly PlanAnswers $answers) {}
 
     /**
      * @return array<string, mixed>
@@ -60,7 +62,7 @@ final class BillingPresenter
     /**
      * @return array<string, mixed>
      */
-    public function page(Team $team, User $user, ?string $checkout = null): array
+    public function page(Team $team, User $user, ?string $checkout = null, ?string $choose = null): array
     {
         $status = $this->billing->status($team);
         $canManage = $user->can('manageBilling', $team);
@@ -69,6 +71,7 @@ final class BillingPresenter
         $invoices = $team->billingInvoices()->where('status', '!=', 'draft');
         $count = $canManage ? $invoices->clone()->count() : 0;
         $card = $canManage && is_string($team->pm_last_four) && $team->pm_last_four !== '';
+        $ai = $this->ai->status($team);
 
         return [
             'can_manage' => $canManage,
@@ -76,8 +79,10 @@ final class BillingPresenter
                 ...$this->planCard($team, $status),
                 'primary' => $canManage ? $this->primary($status) : null,
                 'self_host' => $canManage && $status->state !== BillingState::Ending,
-                'ai' => $this->aiAllowance($team),
+                'ai' => $this->aiAllowance($ai),
+                'upgrade' => $this->aiUpgrade($ai),
             ],
+            'choose' => $canManage ? $this->chosen($status, $choose) : null,
             'payment' => $card ? ['label' => $this->brand((string) $team->pm_type) . ' •••• ' . $team->pm_last_four, 'expires' => $team->pm_expires] : null,
             'portal' => $canManage && $team->stripe_id !== null,
             'payment_note' => match (true) {
@@ -107,7 +112,7 @@ final class BillingPresenter
             'plans' => array_map(fn(Plan $option): array => [
                 'key' => $option->value,
                 'label' => $option->label(),
-                'summary' => $option->summary($status->plan === $option ? $this->paid($team) : null),
+                'summary' => $option->summary($status->plan === $option ? $this->paid($team) : null, $this->answers->monthly($option)),
                 'current' => $status->plan === $option && $status->state !== BillingState::Free,
                 'available' => $option->checkoutPrice() !== null,
                 'blockers' => $canManage ? $this->guard->blockers($team, $option) : [],
@@ -184,15 +189,39 @@ final class BillingPresenter
         ];
     }
 
-    private function aiAllowance(Team $team): ?string
+    private function aiAllowance(AiStatus $status): ?string
     {
-        $status = $this->ai->status($team);
-
         if ($status->used === null || $status->limit === null || $status->resetsAt === null) {
             return null;
         }
 
         return "AI help: {$status->used} of {$status->limit} answers used in {$status->resetsAt->subMonth()->format('F')}. Resets on {$status->resetsAt->format('j F')}.";
+    }
+
+    /**
+     * @return array{title: string, body: string, plan: string}|null
+     */
+    private function aiUpgrade(AiStatus $status): ?array
+    {
+        if ($status->off !== AiOffReason::NotInPlan) {
+            return null;
+        }
+
+        $answers = $this->answers->monthly(Plan::Pro);
+        $lead = $answers === null || $answers <= 0 ? 'Pro adds AI help.' : 'Pro adds AI help, with ' . number_format($answers) . ' answers a month.';
+
+        return [
+            'title' => 'Get AI help with Pro',
+            'body' => "{$lead} It explains failed deploys and app errors, suggests setup values and writes cron schedules. Pro also lifts the server limit and lets you invite teammates.",
+            'plan' => Plan::Pro->value,
+        ];
+    }
+
+    private function chosen(BillingStatus $status, ?string $choose): ?string
+    {
+        $plan = Plan::tryFrom((string) $choose);
+
+        return $plan !== null && in_array($plan, Plan::purchasable(), true) && $plan !== $status->plan ? $plan->value : null;
     }
 
     /**
@@ -355,11 +384,6 @@ final class BillingPresenter
     private function bannerOf(string $tone, string $title, string $body, ?string $action): array
     {
         return ['tone' => $tone, 'title' => $title, 'body' => $body, 'action' => $action];
-    }
-
-    public function featureNote(Team $team, PlanFeature $feature): ?string
-    {
-        return Edition::current()->isSelfHosted() ? null : $this->note($this->billing->status($team), $feature);
     }
 
     private function note(BillingStatus $status, PlanFeature $feature): ?string

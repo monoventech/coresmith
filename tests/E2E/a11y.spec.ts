@@ -95,7 +95,7 @@ const PAGES: [string, Visit][] = [
 
             if ((page.viewportSize()?.width ?? 0) >= 640) {
                 await page.getByTestId('cron-jobs').getByRole('button', { name: 'Add cron job' }).click()
-                await page.getByRole('dialog').getByLabel('Runs').selectOption('custom')
+                await page.getByRole('dialog').getByLabel('Runs', { exact: true }).selectOption('custom')
                 await page.getByRole('dialog').getByLabel('Expression').waitFor()
             }
         }

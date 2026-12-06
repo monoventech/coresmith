@@ -96,6 +96,10 @@ final class ExplainErrorsTask implements AiTaskHandler
 
     public function check(array $answer, Brief $brief): ?array
     {
+        if (AnswerRules::echoes($answer, $this->instructions())) {
+            return null;
+        }
+
         $groups = (array) ($brief->context['groups'] ?? []);
 
         $issues = collect(is_array($answer['issues'] ?? null) ? $answer['issues'] : [])

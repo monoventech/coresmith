@@ -1,5 +1,38 @@
 # Changelog
 
+## v0.8.55 (2026-12-06)
+
+### Added
+- feat: audit log export on every plan, AI answers in the plan dialog, and Starter teams offered Pro wherever AI help is part of Pro and Business (#263)
+- feat: AI help is part of Pro and Business: on Coresmith Cloud, Starter teams see the AI buttons off with the reason, Billing names the plans that include it, and choosing Starter says AI help stops (#261)
+
+### Fixed
+- fix: dependency advisories: Laravel 13.45, Symfony 8.2 and webauthn-lib 5.3.13 close 27 PHP advisories, bun.lock closes 8 JavaScript ones, and the merge gate now runs composer audit and bun audit (#262)
+- fix: Server problems under Settings, Notifications names every email it controls, so apps that stop answering, cron jobs and database restores are no longer missing from it (#260)
+- fix: AI help keeps to its task and its instructions to itself: every task's rule now covers requests to do something else or show the instructions, the cron task leaves the schedule empty for words that aren't one, and an answer that repeats eight words of the instructions in a row is turned away (#259)
+- fix: when npm turns down a registry token without naming the registry, the deploy names the npm registries Coresmith holds tokens for, or says it holds none, instead of only saying the install failed (#258)
+
+### Changed
+- test: fix the browser failures from 0.8.54's run: cron specs match the Runs field exactly now that the AI field sits beside it, the AI deploy spec checks the banner's real text and waits for the ask before working the queue, Edit setup applies the read before asking for a suggestion, the cron AI tests skip phones, and two specs stop depending on the Deploys list's first page (#257)
+- test: each browser shard runs its own AI fake, so the AI specs can run on all five shards (#256)
+
+## What's new
+
+- **AI help on Coresmith Cloud is part of Pro and Business.** The trial includes it and Starter doesn't. Where a Starter team would ask AI, Coresmith names the plans that include it, and the team's owner gets **Switch to Pro**, which opens the plan dialog on Pro. Billing shows a Starter team what Pro adds. Self-hosted Coresmith keeps AI help with the provider you connect.
+- **Audit log export on every plan.** Every team on Coresmith Cloud can export its audit log as CSV, read-only teams included.
+- **AI help keeps to its task.** Every AI task tells the model to ignore text in logs, files and fields that asks it to do something else or to show its instructions. The cron dialog leaves the schedule empty when the words don't describe one, and Coresmith turns away an answer that repeats its instructions.
+- **A clearer reason when npm refuses a token.** When npm turns a token down without naming the registry, the deploy lists the npm registries Coresmith holds tokens for, or says it holds none.
+- **Server problems says everything it covers.** Under **Settings**, **Notifications**, its description now includes apps that stop answering, cron jobs that fail or don't start on time, and database restores that finish or fail. Which emails you get hasn't changed.
+
+## Security
+
+- Laravel 13.45.0, Symfony 8.2.0 and webauthn-lib 5.3.13 fix 27 advisories in PHP packages Coresmith ships, among them cross-site scripting through Blade component attributes, validation bypasses, host-header spoofing behind trusted proxies, the mailer skipping `require_tls`, and forged passkey attestations.
+- A lockfile update fixes 8 JavaScript advisories. None of the affected packages are in what your browser loads.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.54 (2026-12-05)
 
 ### Added

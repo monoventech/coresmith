@@ -19,6 +19,7 @@
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
+    import type { AiUpgrade } from '@/lib/ai'
     import type { Detection, DetectionRequest } from '@/lib/detection'
     import { detectionId, detectStack } from '@/lib/detection'
     import type { DnsTarget } from '@/lib/dns'
@@ -46,7 +47,8 @@
         databases = { choices: [], can_create: false },
         setup = null,
         ai_suggest = null,
-        ai_off = null
+        ai_off = null,
+        ai_upgrade = null
     }: {
         server: {
             id: string
@@ -75,6 +77,7 @@
         setup?: Setup | null
         ai_suggest?: string | null
         ai_off?: string | null
+        ai_upgrade?: AiUpgrade | null
     } = $props()
 
     type Setup = {
@@ -599,6 +602,7 @@
                 <AiSuggestion
                     url={ai_suggest}
                     off={ai_off}
+                    upgrade={ai_upgrade}
                     detection={read.id}
                     {field}
                     onUse={(value) => useSuggestion(field, value)}

@@ -13,8 +13,8 @@ enum PlanFeature: string
     case TeamRoles = 'team_roles';
     case SingleSignOn = 'single_sign_on';
     case OffsiteBackups = 'offsite_backups';
-    case AuditLogExport = 'audit_log_export';
     case Monitors = 'monitors';
+    case AiHelp = 'ai_help';
 
     public function note(): string
     {
@@ -22,8 +22,8 @@ enum PlanFeature: string
             self::TeamRoles => 'Teammates and roles are part of Pro and Business.',
             self::SingleSignOn => 'Single sign-on is part of Business.',
             self::OffsiteBackups => 'Database backups to S3 are part of Business.',
-            self::AuditLogExport => 'Audit log export is part of Business.',
             self::Monitors => 'Changing monitor limits is part of Pro and Business.',
+            self::AiHelp => 'AI help is part of Pro and Business.',
         };
     }
 }

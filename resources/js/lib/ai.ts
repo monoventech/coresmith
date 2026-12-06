@@ -31,6 +31,8 @@ export type AiModelPick = { provider_id: string; model: string }
 
 export type AiUsageRow = { model: string; label: string; answers: number; input: number; output: number }
 
+export type AiUpgrade = { label: string; href: string }
+
 export type AiOff = {
     on: boolean
     off: string | null

@@ -98,6 +98,10 @@ final class ExplainDeployTask implements AiTaskHandler
 
     public function check(array $answer, Brief $brief): ?array
     {
+        if (AnswerRules::echoes($answer, $this->instructions())) {
+            return null;
+        }
+
         $cause = AnswerRules::text($answer['cause'] ?? null, 600);
         $steps = AnswerRules::steps($answer['steps'] ?? null);
         $setting = AnswerRules::setting($answer['setting'] ?? null);

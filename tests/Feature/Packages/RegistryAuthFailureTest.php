@@ -74,6 +74,50 @@ test('credentials that are accepted but cannot read the package are told apart',
         ->toBe("npm.pkg.github.com accepted Coresmith's credentials, but they can't read this package. Give them access to it, then deploy again.");
 });
 
+dataset('registry failure npm refusals without a url', [
+    'basic challenge' => [implode("\n", [
+        'npm error code E401',
+        'npm error Incorrect or missing password.',
+        'npm error If you were trying to login, change your password, create an authentication token or enable two-factor authentication then that means you likely typed your password in incorrectly.',
+        'npm error Please try again, or recover your password at:',
+        'npm error   https://www.npmjs.com/forgot',
+        'npm error',
+        'npm error If you were doing some other operation then your saved credentials are probably out of date.',
+        'npm error To correct this please try logging in again with:',
+        'npm error   npm login',
+    ])],
+    'bearer challenge' => [implode("\n", [
+        'npm error code E401',
+        'npm error Unable to authenticate, your authentication token seems to be invalid.',
+        'npm error To correct this please try logging in again with:',
+        'npm error   npm login',
+    ])],
+    'older npm' => ["npm ERR! code E401\nnpm ERR! Unable to authenticate, your authentication token seems to be invalid."],
+]);
+
+test('an npm refusal that names no registry points at the one npm registry Coresmith has credentials for', function (string $output) {
+    $application = registryFailureApp();
+    PackageCredential::factory()->for($application->team)->npm('https://registry.acme.internal/npm/')->create();
+    PackageCredential::factory()->for($application->team)->create();
+
+    expect(app(RegistryAuthFailure::class)->reason($output, $application))
+        ->toBe("registry.acme.internal didn't accept the credentials Coresmith has for it. Check them in Private packages in Settings, Git, then deploy again.");
+})->with('registry failure npm refusals without a url');
+
+test('an npm refusal that names no registry lists every npm registry Coresmith has credentials for', function (string $output) {
+    $application = registryFailureApp();
+    PackageCredential::factory()->for($application->team)->npm('https://registry.acme.internal/npm/')->create();
+    PackageCredential::factory()->for($application->team)->npm('https://npm.pkg.github.com/', '@acme-labs')->create();
+
+    expect(app(RegistryAuthFailure::class)->reason($output, $application))
+        ->toBe("An npm registry didn't accept the credentials Coresmith has for it, and npm didn't say which. Check the ones for registry.acme.internal and npm.pkg.github.com in Private packages in Settings, Git, then deploy again.");
+})->with('registry failure npm refusals without a url');
+
+test('an npm refusal that names no registry asks for credentials when Coresmith has none', function (string $output) {
+    expect(app(RegistryAuthFailure::class)->reason($output, registryFailureApp()))
+        ->toBe('The install needs credentials for an npm registry, and Coresmith has none. Add them to Private packages in Settings, Git, then deploy again.');
+})->with('registry failure npm refusals without a url');
+
 test('a token variable the repository npmrc reads but nothing sets is named', function () {
     expect(app(RegistryAuthFailure::class)->reason('npm error Failed to replace env in config: ${NODE_AUTH_TOKEN}', registryFailureApp()))
         ->toBe("The repository's .npmrc reads NODE_AUTH_TOKEN, which isn't set. Add the registry's token to Private packages in Settings, Git, then deploy again.");
@@ -85,6 +129,7 @@ test('output without a registry refusal has no reason', function (string $output
     'a build error' => ['error during build: Rollup failed to resolve import "lodash/each"'],
     'a test hitting an api' => ['GET /api/user 401 in 12ms'],
     'a 404' => ['npm error 404 Not Found - GET https://registry.npmjs.org/left-padd - Not found'],
+    'a one-time password prompt' => ["npm error code E401\nnpm error This operation requires a one-time password from your authenticator."],
 ]);
 
 test('a gradle repository without credentials names the id to add them under', function () {

@@ -459,7 +459,7 @@
             {ai.off.message}
             {#if ai.off.href && ai.off.action}
                 <a
-                    class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
+                    class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
                     href={ai.off.href}>{ai.off.action}</a
                 >.
             {/if}

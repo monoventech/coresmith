@@ -50,3 +50,9 @@ test('billing shows no AI line for an allowance-free status', function () {
 
     billingAiLineSees(CloudBilling::owner(Team::factory()->subscribed(Plan::Pro)->owned()->create()), null);
 });
+
+test('billing leaves the AI line to the offer of Pro on a starter team', function () {
+    app()->instance(ModelSource::class, new FakeModelSource([], AiStatus::off(AiOffReason::NotInPlan)));
+
+    billingAiLineSees(CloudBilling::owner(Team::factory()->subscribed(Plan::Starter)->owned()->create()), null);
+});

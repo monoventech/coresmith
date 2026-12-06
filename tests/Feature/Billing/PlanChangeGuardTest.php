@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AiOffReason;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
@@ -9,8 +10,11 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\TeamDomain;
 use App\Models\TeamSsoConnection;
+use App\Services\Ai\AiStatus;
+use App\Services\Ai\ModelSource;
 use App\Services\Billing\PlanChangeGuard;
 use Tests\Support\CloudBilling;
+use Tests\Support\FakeModelSource;
 
 function planChangeGuard(): PlanChangeGuard
 {
@@ -93,7 +97,7 @@ test('every blocker is listed, in order', function () {
 test('leaving business says what stops', function (Plan $plan) {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
 
-    expect(planChangeGuard()->notes($team, $plan))->toBe(['Database backups to S3 stop.', 'Audit log export goes away.']);
+    expect(planChangeGuard()->notes($team, $plan))->toBe(['Database backups to S3 stop.']);
 })->with([Plan::Pro, Plan::Starter]);
 
 test('plans without business features lose nothing by moving', function () {
@@ -105,6 +109,28 @@ test('plans without business features lose nothing by moving', function () {
         ->and(planChangeGuard()->notes($trial, Plan::Starter))->toBe([])
         ->and(planChangeGuard()->notes($lapsed, Plan::Starter))->toBe([])
         ->and(planChangeGuard()->notes(Team::factory()->subscribed(Plan::Business)->owned()->create(), Plan::Business))->toBe([]);
+});
+
+test('moving to starter says AI help stops while AI help runs', function (AiStatus $status) {
+    app()->instance(ModelSource::class, new FakeModelSource([], $status));
+    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $business = Team::factory()->subscribed(Plan::Business)->owned()->create();
+
+    expect(planChangeGuard()->notes($pro, Plan::Starter))->toBe(['AI help stops.'])
+        ->and(planChangeGuard()->notes(Team::factory()->onTrial()->owned()->create(), Plan::Starter))->toBe(['AI help stops.'])
+        ->and(planChangeGuard()->notes($business, Plan::Starter))->toContain('AI help stops.')
+        ->and(planChangeGuard()->notes($business, Plan::Pro))->not->toContain('AI help stops.')
+        ->and(planChangeGuard()->notes($pro, Plan::Business))->toBe([]);
+})->with([
+    'on' => [AiStatus::on()],
+    'used up' => [AiStatus::off(AiOffReason::AllowanceUsed)],
+    'paused' => [AiStatus::off(AiOffReason::Paused)],
+]);
+
+test('moving to starter says nothing about AI help while Cloud has none', function () {
+    app()->instance(ModelSource::class, new FakeModelSource([], AiStatus::off(AiOffReason::Unavailable)));
+
+    expect(planChangeGuard()->notes(Team::factory()->subscribed(Plan::Pro)->owned()->create(), Plan::Starter))->toBe([]);
 });
 
 test('moving up is never blocked', function () {

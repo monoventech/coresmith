@@ -8,15 +8,17 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\Enums\AiOffReason;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\TeamSsoConnection;
+use App\Services\Ai\ModelSource;
 
 final class PlanChangeGuard
 {
-    public function __construct(private readonly TeamBilling $billing) {}
+    public function __construct(private readonly TeamBilling $billing, private readonly ModelSource $ai) {}
 
     /**
      * @return list<array{message: string, links: list<array{label: string, href: string}>}>
@@ -40,7 +42,7 @@ final class PlanChangeGuard
 
         return array_values(array_filter([
             $loses(PlanFeature::OffsiteBackups) ? 'Database backups to S3 stop.' : null,
-            $loses(PlanFeature::AuditLogExport) ? 'Audit log export goes away.' : null,
+            $loses(PlanFeature::AiHelp) && $this->ai->status($team)->off !== AiOffReason::Unavailable ? 'AI help stops.' : null,
         ]));
     }
 

@@ -41,6 +41,8 @@ gate() {
 static_checks() {
     say "Static analysis"
     gate pint php vendor/bin/pint --config=pint.json --test app config database routes tests
+    gate audit-php composer audit --locked --no-interaction --abandoned=report
+    gate audit-js bun audit --audit-level=critical
     gate lint bun run lint:check
     gate shellcheck bun run lint:sh
     gate prettier bun run format:check
@@ -76,6 +78,7 @@ ports_for() {
     export E2E_INSTALL_PORT=$((base + 1))
     export E2E_CLOUD_PORT=$((base + 2))
     export E2E_STRIPE_PORT=$((base + 3))
+    export E2E_AI_PORT=$((base + 4))
     export CORESMITH_STRIPE_API_BASE="http://127.0.0.1:$E2E_STRIPE_PORT"
 }
 

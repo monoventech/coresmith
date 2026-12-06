@@ -8,9 +8,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Enums\PlanFeature;
-use App\Services\Billing\BillingPresenter;
-use App\Services\Billing\PlanGate;
 use App\Services\Panel\Paging;
 use App\Services\Teams\AuditLog;
 use Closure;
@@ -25,7 +22,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class AuditLogController extends Controller
 {
-    public function index(Request $request, AuditLog $log, BillingPresenter $billing): Response|RedirectResponse
+    public function index(Request $request, AuditLog $log): Response|RedirectResponse
     {
         $team = $this->currentTeam();
 
@@ -42,18 +39,16 @@ final class AuditLogController extends Controller
             return redirect()->route('audit-log.index', $query);
         }
 
-        $note = $billing->featureNote($team, PlanFeature::AuditLogExport);
-
         return Inertia::render('audit-log/Index', [
             'events' => $shown['events'],
             'pages' => Paging::feed($page, $shown['more'], fn(int $number): string => route('audit-log.index', [...$query, 'page' => $number])),
             'filters' => $filters,
             'people' => $log->people($team),
-            'export' => ['href' => $note === null ? route('audit-log.export', AuditLog::exportQuery($filters)) : null, 'note' => $note],
+            'export' => ['href' => route('audit-log.export', AuditLog::exportQuery($filters))],
         ]);
     }
 
-    public function export(Request $request, AuditLog $log, PlanGate $plans): StreamedResponse
+    public function export(Request $request, AuditLog $log): StreamedResponse
     {
         $team = $this->currentTeam();
 
@@ -68,8 +63,6 @@ final class AuditLogController extends Controller
         ]);
 
         $filters = AuditLog::filters($request->query());
-
-        $plans->ensureIncludes($team, PlanFeature::AuditLogExport, $request->user());
 
         activity()->performedOn($team)->causedBy($request->user())->withProperties(AuditLog::exportQuery($filters))->log('audit_log_exported');
 

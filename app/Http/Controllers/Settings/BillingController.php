@@ -33,8 +33,9 @@ final class BillingController extends Controller
         abort_if($team === null, 404);
 
         $checkout = $request->query('checkout');
+        $choose = $request->query('plan');
 
-        return Inertia::render('settings/Billing', $billing->page($team, $request->user(), is_string($checkout) ? $checkout : null));
+        return Inertia::render('settings/Billing', $billing->page($team, $request->user(), is_string($checkout) ? $checkout : null, is_string($choose) ? $choose : null));
     }
 
     public function update(Request $request, PlanChanges $changes): HttpResponse

@@ -95,19 +95,20 @@ enum Plan: string
     {
         return match ($this) {
             self::SelfHosted, self::Business => true,
-            self::Pro, self::Trial => in_array($feature, [PlanFeature::TeamRoles, PlanFeature::Monitors], true),
+            self::Pro, self::Trial => in_array($feature, [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp], true),
             self::Starter => false,
         };
     }
 
-    public function summary(?string $price = null): string
+    public function summary(?string $price = null, ?int $answers = null): string
     {
         $price ??= "\${$this->amount()}";
+        $ai = $answers !== null && $answers > 0 ? ' · ' . number_format($answers) . ' AI answers a month' : '';
 
         return match ($this) {
             self::Starter => "{$price} per month · {$this->serverLimit()} servers · one person",
-            self::Pro => "{$price} per month · unlimited servers · teammates and roles",
-            self::Business => "{$price} per month · everything in Pro · single sign-on · database backups to S3 · audit log export",
+            self::Pro => "{$price} per month · unlimited servers · teammates and roles{$ai} · your own alert limits",
+            self::Business => "{$price} per month · everything in Pro · single sign-on · database backups to S3{$ai}",
             self::SelfHosted => 'On your own server · you install, update and back it up',
             self::Trial => 'Pro features on ' . $this->serverLimit() . ' server for ' . (int) config('coresmith.billing.trial_days', 14) . ' days',
         };
