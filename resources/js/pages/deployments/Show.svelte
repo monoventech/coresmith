@@ -455,11 +455,15 @@
     {#if answer}
         <AiAnswerCard state={answer} onAgain={() => askAi(true)} onLine={(line) => log?.showLine(line - 1)} />
     {:else if ai?.off}
-        <p id="ai-off" class="-mt-2 mb-5 text-[13px] text-muted-foreground max-sm:mb-3.5" data-testid="ai-off">
+        <p
+            id="ai-off"
+            class="-mt-2 mb-5 text-[13px] text-muted-foreground max-sm:mt-0 max-sm:mb-3.5"
+            data-testid="ai-off"
+        >
             {ai.off.message}
             {#if ai.off.href && ai.off.action}
                 <a
-                    class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+                    class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline max-sm:py-3.5"
                     href={ai.off.href}>{ai.off.action}</a
                 >.
             {/if}

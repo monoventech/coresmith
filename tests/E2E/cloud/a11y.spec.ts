@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { asGuest, blockingViolations, expect, test, useTheme } from '../support/fixtures'
+import { asGuest, blockingViolations, expect, gotoApplication, test, useTheme } from '../support/fixtures'
 
 test.use({ reducedMotion: 'reduce' })
 
@@ -10,6 +10,28 @@ const direct =
     async (page) => {
         await page.goto(path)
     }
+
+const STARTER_ERRORS = {
+    pending: false,
+    error: null,
+    capped: false,
+    entries: [
+        {
+            id: 'e1',
+            at: Date.now() - 60_000,
+            source: 'framework',
+            process: null,
+            level: 'error',
+            text: 'Undefined variable $cart',
+            more: [],
+            request: null,
+            href: null
+        }
+    ],
+    sources: [{ key: 'framework', label: 'Laravel log', count: 1 }],
+    stats: null,
+    processes: []
+}
 
 const PAGES: [string, Visit][] = [
     ['General settings', direct('/monoven/settings')],
@@ -34,6 +56,15 @@ const OTHER_TEAM_PAGES: [string, Visit][] = [
     ['Failed payment', direct('/overdue/dashboard')],
     ['Starter team settings', direct('/solo/settings/team')],
     ['Billing on Starter, offering Pro for AI help', direct('/solo/settings/billing')],
+    [
+        'Logs on Starter, offering Pro beside the errors',
+        async (page) => {
+            await page.route(/\/logs\/lines/, (route) => route.fulfill({ json: STARTER_ERRORS }))
+            await gotoApplication(page, 'solo-01', 'solo-shop', 'solo')
+            await page.goto(`${page.url()}/logs`)
+            await expect(page.getByTestId('ai-off')).toContainText('Switch to Pro')
+        }
+    ],
     ['Billing on a trial', direct('/trial/settings/billing')],
     ['Billing waiting for stripe', direct('/trial/settings/billing?checkout=success')],
     ['Billing on an older price', direct('/old-price/settings/billing')],

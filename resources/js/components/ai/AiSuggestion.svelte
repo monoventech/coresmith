@@ -71,7 +71,7 @@
             >
             <p id="ai-off-{field}" class="mt-0.5 mb-0 text-pretty text-muted-foreground">
                 {off}
-                {#if upgrade}<AiUpgradeLink {upgrade} />{/if}
+                {#if upgrade}<AiUpgradeLink {upgrade} />.{/if}
             </p>
         {:else if current === null}
             <button
