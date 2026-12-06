@@ -99,7 +99,7 @@
         >
         <p id="deploy-script-ai-off" class="m-0 mt-1.5 text-pretty text-muted-foreground">
             {off}
-            {#if upgrade}<AiUpgradeLink {upgrade} />{/if}
+            {#if upgrade}<AiUpgradeLink {upgrade} />.{/if}
         </p>
     {/if}
 

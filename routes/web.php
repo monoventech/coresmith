@@ -316,7 +316,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('servers/{server}/applications/{application}/deploy-script', [ApplicationDeployScriptController::class, 'destroy'])
         ->name('servers.applications.deploy-script.destroy');
     Route::post('servers/{server}/applications/{application}/deploy-script/check', [ApplicationDeployScriptController::class, 'check'])
-        ->middleware('throttle:60,1')
+        ->middleware('throttle:60,1,deploy-script-check')
         ->name('servers.applications.deploy-script.check');
     Route::post('servers/{server}/applications/{application}/deploy-script/ai', [DeployScriptAiController::class, 'store'])
         ->middleware('throttle:ai')
