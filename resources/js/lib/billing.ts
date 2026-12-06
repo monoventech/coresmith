@@ -66,6 +66,7 @@ export type BillingPage = {
         usage: string
         note: string | null
         ai: string | null
+        upgrade: { title: string; body: string; plan: string } | null
         primary: 'change' | 'choose' | 'keep' | null
         self_host: boolean
     }
@@ -87,6 +88,7 @@ export type BillingPage = {
     self_hosting: SelfHosting
     move: TeamMove | null
     checkout: CheckoutStatus | null
+    choose?: string | null
 }
 
 export type TeamMove = {

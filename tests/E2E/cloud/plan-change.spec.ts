@@ -61,7 +61,7 @@ test.describe('changing the plan on coresmith cloud', () => {
         await page.getByRole('button', { name: 'Change plan' }).click()
 
         await expect(dialog(page).locator('#plan-business-summary')).toHaveText(
-            '$39 per month · everything in Pro · single sign-on · database backups to S3 · audit log export'
+            '$39 per month · everything in Pro · single sign-on · database backups to S3'
         )
 
         const items = dialog(page).getByTestId('plan-summary-item')
