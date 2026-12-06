@@ -43,7 +43,7 @@ final class DeployScriptChecks
         $problems = [];
         $suggestions = [];
 
-        foreach (preg_split('/\R/', $script) ?: [] as $index => $raw) {
+        foreach (preg_split('/\r\n|\n|\r/', $script) ?: [] as $index => $raw) {
             $code = self::code(trim($raw));
 
             if ($code === '') {
