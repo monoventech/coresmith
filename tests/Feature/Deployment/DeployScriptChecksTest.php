@@ -67,6 +67,8 @@ test('lines that look alike but are fine are left alone', function (string $scri
     'a word containing sudo' => ['echo pseudo', null],
     'queue restart' => ['php artisan queue:restart', null],
     'reading the commit' => ['git rev-parse HEAD > REVISION', null],
+    'fetching tags without moving the commit' => ['git fetch --tags', null],
+    'cloning another repository into a folder' => ['git clone https://github.com/acme/theme.git themes/acme', null],
     'linking storage' => ['ln -s ../shared/storage storage', null],
     'redirecting output' => ['npm run build 2>&1', null],
     'chained commands' => ['npm ci && npm run build', deployScriptChecksStack('npm')],

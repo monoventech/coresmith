@@ -19,7 +19,7 @@ final class DeployScriptChecks
     private const PROBLEMS = [
         'sudo' => ['/' . self::AT . 'sudo(?:\s|$)/', null, "Deploy scripts run as the app's own user and can't use sudo. Remove it, and do anything that needs root on the server yourself."],
         'services' => ['/' . self::AT . '(?:systemctl\s|service\s+\S+\s+(?:start|stop|restart|reload)\b|supervisorctl\s|pm2\s+(?:start|restart|reload|stop|delete|resurrect)\b)/', null, "Coresmith starts and restarts the app's processes once the release is live, so this line fails or starts a second copy. Remove it, and add anything that keeps running under Processes."],
-        'git' => ['/' . self::AT . 'git\s+(?:pull|fetch|checkout|switch|reset|clone|merge|rebase)\b/', null, "Coresmith checks out the deploy's commit before the script runs, and this changes it, so the release no longer matches that commit. Remove it."],
+        'git' => ['/' . self::AT . 'git\s+(?:pull|checkout|switch|reset|merge|rebase)\b/', null, "Coresmith checks out the deploy's commit before the script runs, and this changes it, so the release no longer matches that commit. Remove it."],
         'go_live' => ['/' . self::AT . 'ln\s.*\bcurrent\b/', null, 'Coresmith moves visitors to the new release only after its health check, and this skips that check. Remove it.'],
         'background' => ['/(?:' . self::AT . '(?:nohup|setsid|screen|tmux)(?:\s|$)|(?<![&>|])&\s*$)/', null, 'Anything the script leaves running stops when the script ends. Run work that keeps going as a process under Processes instead.'],
         'crontab' => ['/' . self::AT . 'crontab(?:\s|$)/', null, "Coresmith writes the app's crontab from Cron jobs after each deploy, so this gets replaced. Add the job under Cron jobs instead."],
