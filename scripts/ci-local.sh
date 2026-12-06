@@ -41,6 +41,8 @@ gate() {
 static_checks() {
     say "Static analysis"
     gate pint php vendor/bin/pint --config=pint.json --test app config database routes tests
+    gate audit-php composer audit --locked --no-interaction --abandoned=report
+    gate audit-js bun audit --audit-level=critical
     gate lint bun run lint:check
     gate shellcheck bun run lint:sh
     gate prettier bun run format:check
