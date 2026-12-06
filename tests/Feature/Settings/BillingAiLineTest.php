@@ -50,3 +50,9 @@ test('billing shows no AI line for an allowance-free status', function () {
 
     billingAiLineSees(CloudBilling::owner(Team::factory()->subscribed(Plan::Pro)->owned()->create()), null);
 });
+
+test('billing tells a starter team which plans include AI help', function () {
+    app()->instance(ModelSource::class, new FakeModelSource([], AiStatus::off(AiOffReason::NotInPlan)));
+
+    billingAiLineSees(CloudBilling::owner(Team::factory()->subscribed(Plan::Starter)->owned()->create()), 'AI help is part of Pro and Business.');
+});

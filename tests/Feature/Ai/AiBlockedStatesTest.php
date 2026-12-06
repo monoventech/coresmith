@@ -21,6 +21,7 @@ dataset('blocked reasons', [
     'allowance used' => [AiOffReason::AllowanceUsed, 'Your team has used its 500 AI answers for December. More arrive on 1 January.'],
     'paused' => [AiOffReason::Paused, 'AI help is paused for this team. Contact support to turn it back on.'],
     'read-only' => [AiOffReason::ReadOnly, 'Pick a plan to use AI help again.'],
+    'not in the plan' => [AiOffReason::NotInPlan, 'AI help is part of Pro and Business.'],
 ]);
 
 it('shows the failure banner button disabled with the reason to everyone on the team', function (AiOffReason $reason, string $message) {

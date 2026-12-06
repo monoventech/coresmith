@@ -95,7 +95,7 @@ enum Plan: string
     {
         return match ($this) {
             self::SelfHosted, self::Business => true,
-            self::Pro, self::Trial => in_array($feature, [PlanFeature::TeamRoles, PlanFeature::Monitors], true),
+            self::Pro, self::Trial => in_array($feature, [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp], true),
             self::Starter => false,
         };
     }

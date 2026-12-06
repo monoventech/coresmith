@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\Enums\AiOffReason;
 use App\Enums\BillingState;
 use App\Enums\Edition;
 use App\Enums\Plan;
@@ -187,6 +188,10 @@ final class BillingPresenter
     private function aiAllowance(Team $team): ?string
     {
         $status = $this->ai->status($team);
+
+        if ($status->off === AiOffReason::NotInPlan) {
+            return PlanFeature::AiHelp->note();
+        }
 
         if ($status->used === null || $status->limit === null || $status->resetsAt === null) {
             return null;

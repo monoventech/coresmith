@@ -12,6 +12,7 @@ use App\Enums\AiOffReason;
 use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
 use App\Enums\Edition;
+use App\Enums\PlanFeature;
 use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\Deployment;
@@ -122,6 +123,7 @@ final class AiPresenter
     {
         return match ($status->off) {
             AiOffReason::ReadOnly => 'Pick a plan to use AI help again.',
+            AiOffReason::NotInPlan => PlanFeature::AiHelp->note(),
             AiOffReason::Paused => 'AI help is paused for this team. Contact support to turn it back on.',
             AiOffReason::AllowanceUsed => $status->limit === null || $status->resetsAt === null ? null : "Your team has used its {$status->limit} AI answers for {$status->resetsAt->subMonth()->format('F')}. More arrive on {$status->resetsAt->format('j F')}.",
             default => null,
