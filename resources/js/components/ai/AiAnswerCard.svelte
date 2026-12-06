@@ -2,6 +2,7 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
+    import CodeText from '@/components/CodeText.svelte'
     import { Button } from '@/components/ui/button'
     import type { AiDeployAnswer, AiErrorsAnswer, AiState } from '@/lib/ai'
     import { rate } from '@/lib/ai'
@@ -65,13 +66,6 @@
         }
     })
 
-    function pieces(text: string): Array<{ code: boolean; text: string }> {
-        return text
-            .split('`')
-            .map((part, index) => ({ code: index % 2 === 1, text: part }))
-            .filter((part) => part.text !== '')
-    }
-
     async function choose(value: 'up' | 'down') {
         if (!current.id || rating !== null) {
             return
@@ -84,12 +78,6 @@
         thanked = saved !== null
     }
 </script>
-
-{#snippet text(value: string)}
-    {#each pieces(value) as piece, index (index)}{#if piece.code}<code
-                class="rounded-sm bg-muted px-1 py-px font-mono text-[12.5px] wrap-anywhere">{piece.text}</code
-            >{:else}{piece.text}{/if}{/each}
-{/snippet}
 
 <section
     class={cn(
@@ -128,13 +116,13 @@
         </div>
     {:else if current.status === 'done' && deploy}
         <p class="m-0 max-w-[72ch] text-[14px] leading-[1.6] max-sm:text-[13.5px]" data-testid="ai-cause">
-            {@render text(deploy.cause)}
+            <CodeText text={deploy.cause} />
         </p>
         <div>
             <h3 class="m-0 mb-1.5 text-[13px] font-semibold">To fix it</h3>
             <ol class="m-0 flex list-decimal flex-col gap-1 pl-5 text-[13.5px] leading-[1.6]" data-testid="ai-steps">
                 {#each deploy.steps as step, index (index)}
-                    <li>{@render text(step)}</li>
+                    <li><CodeText text={step} /></li>
                 {/each}
             </ol>
         </div>
@@ -175,10 +163,10 @@
                             >{issue.count === 1 ? 'once' : `${issue.count} times`}</span
                         >
                     </h3>
-                    <p class="m-0 max-w-[72ch] text-[13.5px] leading-[1.6]">{@render text(issue.explanation)}</p>
+                    <p class="m-0 max-w-[72ch] text-[13.5px] leading-[1.6]"><CodeText text={issue.explanation} /></p>
                     <ol class="m-0 flex list-decimal flex-col gap-1 pl-5 text-[13.5px] leading-[1.6]">
                         {#each issue.steps as step, index (index)}
-                            <li>{@render text(step)}</li>
+                            <li><CodeText text={step} /></li>
                         {/each}
                     </ol>
                     {#if issue.setting}

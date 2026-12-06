@@ -166,13 +166,13 @@ final class AiPresenter
         $team = $request->team;
 
         return match ($request->error) {
-            null => $request->status === AiRequestStatus::Refused ? 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.' : null,
+            null => $request->status === AiRequestStatus::Refused ? self::declined($request->task) : null,
             'key_refused' => self::keyRefused($provider, $team !== null && $viewer->can('manageAi', $team)),
             'busy' => "{$provider} is busy right now. Ask again in a minute.",
             'failed' => $request->task === AiTask::WriteCron && in_array('unchecked', array_column((array) $request->attempts, 'outcome'), true)
                 ? "AI couldn't turn that into a schedule. Try other words, or pick one below."
                 : "AI couldn't answer this time. Ask again in a minute.",
-            'refused' => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
+            'refused' => self::declined($request->task),
             'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
             'no_errors' => 'Those errors are no longer in the logs Coresmith keeps. Ask about the errors on screen now.',
             'nothing_stuck' => "Coresmith isn't stuck on that any more.",
@@ -181,6 +181,13 @@ final class AiPresenter
                 ? self::offMessage(AiStatus::off(AiOffReason::from($request->error), $provider), $viewer, $team) ?? "AI couldn't answer this time. Ask again in a minute."
                 : "AI couldn't answer this time. Ask again in a minute.",
         };
+    }
+
+    private static function declined(AiTask $task): string
+    {
+        return $task === AiTask::ReviewDeployScript
+            ? 'The AI declined to read this script. That can happen when a script quotes attacks or exploits.'
+            : 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.';
     }
 
     private static function keyRefused(string $provider, bool $owner): string
