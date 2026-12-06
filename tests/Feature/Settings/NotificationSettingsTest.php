@@ -49,7 +49,7 @@ test('the notifications page lists every preference with its state and whether i
             ->where('toggles', [
                 ['key' => 'deploy_failed', 'label' => 'Deploy failed', 'description' => 'Email immediately when any phase fails', 'on' => true, 'locked' => true],
                 ['key' => 'disk_pressure', 'label' => 'Disk warnings', 'description' => "When a server's disk passes its limit, again at 95%, and when it's back to normal", 'on' => false, 'locked' => false],
-                ['key' => 'server_alerts', 'label' => 'Server problems', 'description' => "A server stops answering or passes a monitor's limit, an app is killed for memory, or a certificate is about to expire", 'on' => true, 'locked' => false],
+                ['key' => 'server_alerts', 'label' => 'Server problems', 'description' => "A server stops answering or passes a monitor's limit, an app stops answering or is killed for memory, a cron job fails or doesn't start on time, a certificate is about to expire, or a database restore finishes or fails", 'on' => true, 'locked' => false],
                 ['key' => 'provisioning', 'label' => 'Provisioning', 'description' => "When a server is ready, provisioning stops partway, or its provider can't create, resize or destroy it", 'on' => true, 'locked' => false],
                 ['key' => 'toggle_changes', 'label' => 'Toggle changes', 'description' => 'When someone stops, starts or puts an app into maintenance', 'on' => true, 'locked' => false],
                 ['key' => 'weekly_digest', 'label' => 'Weekly digest', 'description' => 'Deploys, rollbacks and warnings, every Monday', 'on' => false, 'locked' => false],
