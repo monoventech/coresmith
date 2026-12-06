@@ -42,6 +42,7 @@ final class WriteCronTask implements AiTaskHandler
         return implode("\n", [
             'You turn a plain description of when a job runs into a standard five-field cron expression: minute, hour, day of the month, month, day of the week.',
             'Use only digits and * / , - in each field, separated by single spaces. No names, no seconds and no @ shortcuts.',
+            'If the words don\'t say when a job should run, leave the expression empty.',
             AnswerRules::DATA,
         ]);
     }
@@ -53,6 +54,10 @@ final class WriteCronTask implements AiTaskHandler
 
     public function check(array $answer, Brief $brief): ?array
     {
+        if (AnswerRules::echoes($answer, $this->instructions())) {
+            return null;
+        }
+
         $expression = trim((string) preg_replace('/\s+/', ' ', is_string($answer['expression'] ?? null) ? $answer['expression'] : ''));
         $timezone = (string) ($brief->context['timezone'] ?? 'UTC');
 
