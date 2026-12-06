@@ -16,6 +16,23 @@
 - test: fix the browser failures from 0.8.54's run: cron specs match the Runs field exactly now that the AI field sits beside it, the AI deploy spec checks the banner's real text and waits for the ask before working the queue, Edit setup applies the read before asking for a suggestion, the cron AI tests skip phones, and two specs stop depending on the Deploys list's first page (#257)
 - test: each browser shard runs its own AI fake, so the AI specs can run on all five shards (#256)
 
+## What's new
+
+- **AI help on Coresmith Cloud is part of Pro and Business.** The trial includes it and Starter doesn't. Where a Starter team would ask AI, Coresmith names the plans that include it, and the team's owner gets **Switch to Pro**, which opens the plan dialog on Pro. Billing shows a Starter team what Pro adds. Self-hosted Coresmith keeps AI help with the provider you connect.
+- **Audit log export on every plan.** Every team on Coresmith Cloud can export its audit log as CSV, read-only teams included.
+- **AI help keeps to its task.** Every AI task tells the model to ignore text in logs, files and fields that asks it to do something else or to show its instructions. The cron dialog leaves the schedule empty when the words don't describe one, and Coresmith turns away an answer that repeats its instructions.
+- **A clearer reason when npm refuses a token.** When npm turns a token down without naming the registry, the deploy lists the npm registries Coresmith holds tokens for, or says it holds none.
+- **Server problems says everything it covers.** Under **Settings**, **Notifications**, its description now includes apps that stop answering, cron jobs that fail or don't start on time, and database restores that finish or fail. Which emails you get hasn't changed.
+
+## Security
+
+- Laravel 13.45.0, Symfony 8.2.0 and webauthn-lib 5.3.13 fix 27 advisories in PHP packages Coresmith ships, among them cross-site scripting through Blade component attributes, validation bypasses, host-header spoofing behind trusted proxies, the mailer skipping `require_tls`, and forged passkey attestations.
+- A lockfile update fixes 8 JavaScript advisories. None of the affected packages are in what your browser loads.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.54 (2026-12-05)
 
 ### Added
