@@ -53,7 +53,7 @@ it('runs the cron task small and the rest standard', function () {
 
 it('caps each task\'s answer length', function () {
     expect(collect(AiTask::cases())->mapWithKeys(fn(AiTask $task) => [$task->value => $task->maxOutputTokens()])->all())
-        ->toBe(['explain_deploy' => 2000, 'explain_errors' => 2500, 'suggest_setup' => 1500, 'write_cron' => 200]);
+        ->toBe(['explain_deploy' => 2000, 'explain_errors' => 2500, 'suggest_setup' => 1500, 'write_cron' => 200, 'review_deploy_script' => 5000]);
 });
 
 it('stores request states and off reasons by name', function () {

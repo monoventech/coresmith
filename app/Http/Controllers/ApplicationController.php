@@ -358,6 +358,8 @@ final class ApplicationController extends Controller
                 ...app(DeployScript::class)->present($application),
                 'update_href' => $user->can('update', $application) ? route('servers.applications.deploy-script.update', [$server, $application]) : null,
                 'reset_href' => $user->can('update', $application) ? route('servers.applications.deploy-script.destroy', [$server, $application]) : null,
+                'check_href' => $user->can('update', $application) ? route('servers.applications.deploy-script.check', [$server, $application]) : null,
+                'ai' => $user->can('update', $application) ? AiPresenter::button($application->team, route('servers.applications.deploy-script.ai.store', [$server, $application]), $user) : null,
                 'migrations_href' => $user->can('update', $application) ? route('servers.applications.update', [$server, $application]) : null,
             ],
             'held' => $this->held($application, $live),

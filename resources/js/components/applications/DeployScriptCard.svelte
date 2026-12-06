@@ -1,12 +1,18 @@
 <script lang="ts" module>
+    import type { AiUpgrade } from '@/lib/ai'
+    import type { DeployScriptFinding } from '@/lib/deployScript'
+
     export type DeployScript = {
         script: string
         custom: boolean
         from_deploy: boolean
         migrations: boolean
         migration_commands: string[]
+        findings: DeployScriptFinding[]
         update_href: string | null
         reset_href: string | null
+        check_href: string | null
+        ai: { href: string | null; off: string | null; upgrade: AiUpgrade | null } | null
         migrations_href: string | null
     }
 </script>
@@ -15,6 +21,8 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
+    import DeployScriptAiReview from '@/components/applications/DeployScriptAiReview.svelte'
+    import DeployScriptFindings from '@/components/applications/DeployScriptFindings.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import SectionCard, { bandX } from '@/components/SectionCard.svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
@@ -22,6 +30,7 @@
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Label } from '@/components/ui/label'
+    import { checkDeployScript } from '@/lib/deployScript'
     import { cn } from '@/lib/utils'
     import { page, router } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
@@ -39,16 +48,41 @@
     let resetting = $state(false)
     let migrating = $state(false)
     let gutter = $state<HTMLDivElement | null>(null)
+    let checked = $state<{ script: string; findings: DeployScriptFinding[] } | null>(null)
+    let checking = $state(false)
+    let checkError = $state<string | null>(null)
 
     const lines = $derived(script.script === '' ? [] : script.script.replace(/\n$/, '').split('\n'))
     const shown = $derived(lines.slice(0, PREVIEW))
     const migrate = $derived(script.migration_commands.join(' and '))
     const numbers = $derived(Array.from({ length: Math.max(1, draft.split('\n').length) }, (_, index) => index + 1))
+    const shownFindings = $derived(checked !== null && checked.script === draft ? checked.findings : null)
 
     function edit() {
         draft = script.script
         error = undefined
+        checked = script.custom ? { script: script.script, findings: script.findings } : null
+        checkError = null
         open = true
+    }
+
+    async function check() {
+        if (script.check_href === null) {
+            return
+        }
+
+        const sent = draft
+
+        checking = true
+        checkError = null
+        const result = await checkDeployScript(script.check_href, sent)
+        checking = false
+
+        if ('error' in result) {
+            checkError = result.error
+        } else {
+            checked = { script: sent, findings: result.findings }
+        }
     }
 
     $effect(() => {
@@ -160,6 +194,9 @@
                 Coresmith reads the repository on the first deploy. Until then, these are the steps it expects to run.
             </p>
         {/if}
+        {#if script.custom}
+            <DeployScriptFindings findings={script.findings} testid="deploy-script-findings" class="mt-3" />
+        {/if}
         {#if script.custom && script.migrations}
             <p class="m-0 mt-2 text-[12px] text-muted-foreground">
                 Your script decides whether migrations run, so add them to it if the app needs them.
@@ -184,7 +221,7 @@
 </SectionCard>
 
 <Dialog.Root bind:open>
-    <Dialog.Content class="sm:max-w-2xl">
+    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
         <form onsubmit={save} novalidate data-testid="deploy-script-dialog">
             <Dialog.Header>
                 <Dialog.Title class="wrap-anywhere">Deploy script for {name}</Dialog.Title>
@@ -218,7 +255,34 @@
                     onscroll={(event) => gutter && (gutter.scrollTop = event.currentTarget.scrollTop)}></textarea>
             </div>
             <FieldError message={error} />
+            {#if checkError}
+                <p class="m-0 mt-3 text-[12.5px] text-destructive-strong" role="alert">{checkError}</p>
+            {:else if shownFindings}
+                <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+                <div
+                    class="focus-ring mt-3 max-h-[30vh] overflow-y-auto rounded-sm"
+                    tabindex="0"
+                    role="region"
+                    aria-label="Coresmith's checks"
+                >
+                    <DeployScriptFindings findings={shownFindings} testid="deploy-script-dialog-findings" />
+                </div>
+            {/if}
+            {#if script.ai && (script.ai.href || script.ai.off)}
+                <DeployScriptAiReview
+                    href={script.ai.href}
+                    off={script.ai.off}
+                    upgrade={script.ai.upgrade}
+                    {draft}
+                    onUse={(next) => (draft = next)}
+                />
+            {/if}
             <Dialog.Footer>
+                {#if script.check_href}
+                    <Button variant="outline" type="button" class="sm:mr-auto" disabled={checking} onclick={check}
+                        >Check script</Button
+                    >
+                {/if}
                 <Button variant="ghost" type="button" onclick={() => (open = false)}>Cancel</Button>
                 <Button type="submit" disabled={saving}>Save script</Button>
             </Dialog.Footer>

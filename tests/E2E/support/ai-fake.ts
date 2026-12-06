@@ -52,6 +52,24 @@ function answer(properties: string[], prompt: string): Record<string, unknown> {
         }
     }
 
+    if (properties.includes('script')) {
+        const listed = prompt.split('The script, with line numbers:\n')[1] ?? ''
+
+        return {
+            summary: 'Installs exactly what the lock file lists and runs without sudo.',
+            changes: [{ line: 1, why: 'Use `npm ci`, which installs what package-lock.json holds.' }],
+            script: listed
+                .split('\n')
+                .map((line) =>
+                    line
+                        .replace(/^\d+: /, '')
+                        .replace(/^sudo /, '')
+                        .replace(/\bnpm install\b/, 'npm ci')
+                )
+                .join('\n')
+        }
+    }
+
     const evidence = /^(\d+) \| (.*Could not resolve.*)$/m.exec(prompt)
 
     return {

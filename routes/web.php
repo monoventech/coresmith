@@ -33,6 +33,7 @@ use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
+use App\Http\Controllers\DeployScriptAiController;
 use App\Http\Controllers\DomainTwinController;
 use App\Http\Controllers\EnvController;
 use App\Http\Controllers\HomeController;
@@ -314,6 +315,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.applications.deploy-script.update');
     Route::delete('servers/{server}/applications/{application}/deploy-script', [ApplicationDeployScriptController::class, 'destroy'])
         ->name('servers.applications.deploy-script.destroy');
+    Route::post('servers/{server}/applications/{application}/deploy-script/check', [ApplicationDeployScriptController::class, 'check'])
+        ->middleware('throttle:60,1')
+        ->name('servers.applications.deploy-script.check');
+    Route::post('servers/{server}/applications/{application}/deploy-script/ai', [DeployScriptAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.applications.deploy-script.ai.store');
     Route::put('servers/{server}/applications/{application}/toggles/{toggle}', [ApplicationToggleController::class, 'update'])
         ->where('toggle', '[a-z_]+')
         ->name('servers.applications.toggles.update');

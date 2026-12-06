@@ -17,7 +17,7 @@ final class DeployScript
 
     public const PREAMBLE = "set -e\n";
 
-    public function __construct(private readonly DeploymentCommands $commands) {}
+    public function __construct(private readonly DeploymentCommands $commands, private readonly DeployScriptChecks $checks) {}
 
     public static function prepared(string $script): string
     {
@@ -48,22 +48,24 @@ final class DeployScript
     }
 
     /**
-     * @return array{script: string, custom: bool, from_deploy: bool, migrations: bool, migration_commands: list<string>}
+     * @return array{script: string, custom: bool, from_deploy: bool, migrations: bool, migration_commands: list<string>, findings: list<array{rule: string, level: string, line: int, text: string, message: string}>}
      */
     public function present(Application $application): array
     {
         $custom = self::custom($application);
+        $script = $custom ? (string) $application->custom_blueprint : $this->default($application);
 
         return [
-            'script' => $custom ? (string) $application->custom_blueprint : $this->default($application),
+            'script' => $script,
             'custom' => $custom,
             'from_deploy' => $this->lastStack($application) !== null,
             'migrations' => (bool) $application->run_migrations,
             'migration_commands' => array_values($application->type->language()->migrations($application, $this->stack($application))),
+            'findings' => $custom ? $this->checks->check($script, $this->stack($application)) : [],
         ];
     }
 
-    private function stack(Application $application): Stack
+    public function stack(Application $application): Stack
     {
         return Stack::fromArray($this->lastStack($application) ?? (array) $application->stack);
     }
