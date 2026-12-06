@@ -59,5 +59,5 @@ it('caps each task\'s answer length', function () {
 it('stores request states and off reasons by name', function () {
     expect(array_column(AiRequestStatus::cases(), 'value'))->toBe(['pending', 'done', 'failed', 'refused'])
         ->and(array_column(AiOffReason::cases(), 'value'))
-        ->toBe(['not_set_up', 'turned_off', 'key_refused', 'read_only', 'allowance_used', 'paused', 'unavailable']);
+        ->toBe(['not_set_up', 'turned_off', 'key_refused', 'read_only', 'not_in_plan', 'allowance_used', 'paused', 'unavailable']);
 });

@@ -15,6 +15,7 @@ enum PlanFeature: string
     case OffsiteBackups = 'offsite_backups';
     case AuditLogExport = 'audit_log_export';
     case Monitors = 'monitors';
+    case AiHelp = 'ai_help';
 
     public function note(): string
     {
@@ -24,6 +25,7 @@ enum PlanFeature: string
             self::OffsiteBackups => 'Database backups to S3 are part of Business.',
             self::AuditLogExport => 'Audit log export is part of Business.',
             self::Monitors => 'Changing monitor limits is part of Pro and Business.',
+            self::AiHelp => 'AI help is part of Pro and Business.',
         };
     }
 }

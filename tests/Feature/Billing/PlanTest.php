@@ -12,8 +12,8 @@ test('each plan includes exactly the features it sells', function (Plan $plan, P
     $included = [
         Plan::SelfHosted->value => PlanFeature::cases(),
         Plan::Business->value => PlanFeature::cases(),
-        Plan::Pro->value => [PlanFeature::TeamRoles, PlanFeature::Monitors],
-        Plan::Trial->value => [PlanFeature::TeamRoles, PlanFeature::Monitors],
+        Plan::Pro->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp],
+        Plan::Trial->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp],
         Plan::Starter->value => [],
     ];
 
@@ -85,6 +85,7 @@ test('every feature says which plans have it', function () {
         'Database backups to S3 are part of Business.',
         'Audit log export is part of Business.',
         'Changing monitor limits is part of Pro and Business.',
+        'AI help is part of Pro and Business.',
     ]);
 });
 
