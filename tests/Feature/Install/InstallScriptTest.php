@@ -409,7 +409,7 @@ test('the local run checks everything continuous integration does', function () 
     $script = (string) file_get_contents(base_path('scripts/ci-local.sh'));
     $package = json_decode((string) file_get_contents(base_path('package.json')), true);
 
-    foreach (['pint', '--test', 'lint:check', 'lint:sh', 'format:check', 'lint:tailwind', 'types:check', 'run build', 'pest --parallel', 'DB_CONNECTION=pgsql', 'DB_CONNECTION=mysql', 'e2e:refresh', 'e2e:install-refresh', 'e2e:cloud-refresh', 'playwright test', '--shard='] as $step) {
+    foreach (['pint', '--test', 'composer audit --locked', 'bun audit --audit-level=critical', 'lint:check', 'lint:sh', 'format:check', 'lint:tailwind', 'types:check', 'run build', 'pest --parallel', 'DB_CONNECTION=pgsql', 'DB_CONNECTION=mysql', 'e2e:refresh', 'e2e:install-refresh', 'e2e:cloud-refresh', 'playwright test', '--shard='] as $step) {
         expect($script)->toContain($step);
     }
 

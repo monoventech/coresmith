@@ -791,7 +791,7 @@ test('the release gate is the full ci every pull request passes', function () {
     expect(releaseScriptBody())->toContain("gates() {\n    gate bun run ci\n")
         ->and(json_decode((string) file_get_contents(base_path('package.json')), true)['scripts']['ci'])->toBe('bash scripts/ci-local.sh');
 
-    foreach (['vendor/bin/pint', 'bun run lint:check', 'bun run lint:sh', 'bun run format:check', 'bun run lint:tailwind', 'bun run types:check', 'bun run build', 'vendor/bin/pest', 'bun run e2e:refresh', 'bun run e2e:install-refresh', 'bun run e2e:cloud-refresh', 'playwright test'] as $check) {
+    foreach (['vendor/bin/pint', 'composer audit', 'bun audit', 'bun run lint:check', 'bun run lint:sh', 'bun run format:check', 'bun run lint:tailwind', 'bun run types:check', 'bun run build', 'vendor/bin/pest', 'bun run e2e:refresh', 'bun run e2e:install-refresh', 'bun run e2e:cloud-refresh', 'playwright test'] as $check) {
         expect($ci)->toContain($check);
     }
 });
