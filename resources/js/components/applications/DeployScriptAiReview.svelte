@@ -90,12 +90,22 @@
 
 <div class="mt-4 text-[12.5px]" data-testid="deploy-script-ai">
     {#if href}
-        <Button variant="outline" size="sm" type="button" disabled={working || draft.trim() === ''} onclick={improve}
-            >Ask AI to improve it</Button
+        <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            class="max-sm:w-full"
+            disabled={working || draft.trim() === ''}
+            onclick={improve}>Ask AI to improve it</Button
         >
     {:else if off}
-        <Button variant="outline" size="sm" type="button" disabled aria-describedby="deploy-script-ai-off"
-            >Ask AI to improve it</Button
+        <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            class="max-sm:w-full"
+            disabled
+            aria-describedby="deploy-script-ai-off">Ask AI to improve it</Button
         >
         <p id="deploy-script-ai-off" class="m-0 mt-1.5 text-pretty text-muted-foreground">
             {off}
@@ -165,7 +175,7 @@
                     </ol>
                 </div>
                 <div>
-                    <Button size="sm" type="button" onclick={use}>Use this script</Button>
+                    <Button size="sm" type="button" class="max-sm:w-full" onclick={use}>Use this script</Button>
                 </div>
             {/if}
             <div class="flex flex-wrap items-center gap-2.5 border-t border-border pt-3">

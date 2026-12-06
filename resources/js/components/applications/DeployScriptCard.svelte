@@ -277,7 +277,7 @@
                     onUse={(next) => (draft = next)}
                 />
             {/if}
-            <Dialog.Footer>
+            <Dialog.Footer class="max-sm:flex-col">
                 {#if script.check_href}
                     <Button variant="outline" type="button" class="sm:mr-auto" disabled={checking} onclick={check}
                         >Check script</Button
