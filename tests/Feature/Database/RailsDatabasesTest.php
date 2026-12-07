@@ -74,6 +74,26 @@ test('a sqlite file outside storage would be lost on the next deploy, so it is m
         ->and($databases?->urls())->toBe(['DATABASE_URL' => 'sqlite3:storage/production.sqlite3']);
 });
 
+test('a sqlite database kept elsewhere in the app names where its data is and the setting that moves it to storage', function () {
+    $databases = RailsDatabases::parse("production:\n  primary:\n    adapter: sqlite3\n    database: db/production.sqlite3\n  cache:\n    adapter: sqlite3\n    database: storage/production_cache.sqlite3\n  queue:\n    adapter: sqlite3\n  analytics:\n    adapter: sqlite3\n    database: db/analytics.sqlite3\n");
+
+    expect($databases?->moved())->toBe([
+        ['from' => 'db/production.sqlite3', 'to' => 'production.sqlite3', 'variable' => 'DATABASE_URL', 'url' => 'sqlite3:storage/production.sqlite3'],
+        ['from' => 'db/analytics.sqlite3', 'to' => 'production_analytics.sqlite3', 'variable' => 'ANALYTICS_DATABASE_URL', 'url' => 'sqlite3:storage/production_analytics.sqlite3'],
+    ]);
+});
+
+test('a path that could leave the app or reach the shell is never copied', function (string $file) {
+    expect(RailsDatabases::parse("production:\n  adapter: sqlite3\n  database: \"{$file}\"\n")?->moved())->toBe([]);
+})->with([
+    'a parent folder' => ['../shared/production.sqlite3'],
+    'a folder further up' => ['db/../../production.sqlite3'],
+    'a hidden folder' => ['.data/production.sqlite3'],
+    'a space' => ['db/my production.sqlite3'],
+    'a quote' => ["db/it's.sqlite3"],
+    'a dollar sign' => ['db/$HOME.sqlite3'],
+]);
+
 test('a database the app places itself is left alone', function (string $database) {
     $databases = RailsDatabases::parse("production:\n  adapter: sqlite3\n  {$database}\n");
 
