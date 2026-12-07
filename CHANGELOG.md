@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.57 (2026-12-07)
+
+### Added
+- feat: SQLite kept across deploys by default for Rails and Django apps, with warnings when None would fail or lose data, and Edit setup saves apps that run their own server again (#273)
+
+### Fixed
+- fix: SQLite is refused for a Rails app whose config/database.yml uses PostgreSQL or MySQL, so Edit setup never confirms a switch that changed nothing (#274)
+
 ## v0.8.56 (2026-12-07)
 
 ### Added
