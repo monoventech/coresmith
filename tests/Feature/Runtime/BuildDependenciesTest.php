@@ -29,6 +29,18 @@ test('ruby gets a rust compiler, so it is built with yjit', function () {
         ->and(BuildDependencies::for('nodejs', 'rocky'))->not->toContain('rust');
 });
 
+test('a prebuilt ruby still gets the headers native gems build against, but not rust or patch, which only compiling ruby needs', function () {
+    expect(BuildDependencies::forPrebuilt('ruby', 'ubuntu'))->toContain('libssl-dev', 'libyaml-dev', 'libffi-dev', 'zlib1g-dev', 'libgmp-dev', 'libreadline-dev')
+        ->and(BuildDependencies::forPrebuilt('ruby', 'ubuntu'))->not->toContain('rustc')
+        ->and(BuildDependencies::forPrebuilt('ruby', 'ubuntu'))->not->toContain('patch')
+        ->and(BuildDependencies::forPrebuilt('ruby', 'rocky'))->toContain('openssl-devel', 'libyaml-devel')
+        ->and(BuildDependencies::forPrebuilt('ruby', 'rocky'))->not->toContain('rust')
+        ->and(BuildDependencies::compilingOnly('ruby', 'debian'))->toBe(['patch', 'rustc'])
+        ->and(BuildDependencies::compilingOnly('ruby', 'fedora'))->toBe(['patch', 'rust'])
+        ->and(BuildDependencies::compilingOnly('php', 'ubuntu'))->toBe([])
+        ->and(BuildDependencies::compilingOnly('ruby', 'arch'))->toBe([]);
+});
+
 test('ruby gets gmp and patch as well', function () {
     expect(BuildDependencies::for('ruby', 'ubuntu'))->toContain('libgmp-dev', 'patch')
         ->and(BuildDependencies::for('ruby', 'rocky'))->toContain('gmp-devel', 'patch');
