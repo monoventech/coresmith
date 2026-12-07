@@ -46,6 +46,16 @@ final class AsdfManager
 
     public const INSTALL_SECONDS = 1800;
 
+    private const RUBY_BUILDS = 'https://github.com/spinel-coop/rv-ruby/releases/latest/download';
+
+    private const COMPILES_INSTEAD = ', so Coresmith compiles it instead, usually 5–15 minutes the first time';
+
+    private const NO_RUBY_BUILD = 103;
+
+    private const RUBY_BUILD_MISMATCH = 104;
+
+    private const RUBY_BUILD_WONT_RUN = 105;
+
     private const BUILD_ENVIRONMENT = [
         'php' => [
             'PHP_BUILD_CONFIGURE_OPTS' => '--with-pgsql --with-pdo-pgsql',
@@ -159,6 +169,30 @@ final class AsdfManager
     mv "$stage/rust" "$CORESMITH_RUST_DIR/$CORESMITH_RUST"
     BASH;
 
+    private const RUBY_SCRIPT = <<<'BASH'
+    set -e
+    case "$(uname -m)" in
+      x86_64|amd64) arch=x86_64_linux ;;
+      aarch64|arm64) arch=arm64_linux ;;
+      *) echo "No prebuilt Ruby $CORESMITH_RUBY is published for $(uname -m) servers."; exit 103 ;;
+    esac
+    name="ruby-$CORESMITH_RUBY.$arch.tar.gz"
+    mkdir -p "$CORESMITH_RUBY_DIR"
+    stage="$(mktemp -d "$CORESMITH_RUBY_DIR/.coresmith-stage.XXXXXXXX")"
+    trap 'rm -rf "$stage"' EXIT
+    curl -fsSL -o "$stage/SHA256SUMS" "$CORESMITH_RUBY_BUILDS/SHA256SUMS"
+    sum="$(awk -v name="$name" '$2 == name { print $1 }' "$stage/SHA256SUMS")"
+    [ -n "$sum" ] || { echo "No prebuilt Ruby $CORESMITH_RUBY is published for this server."; exit 103; }
+    curl -fsSL -o "$stage/ruby.tar.gz" "$CORESMITH_RUBY_BUILDS/$name"
+    echo "$sum  $stage/ruby.tar.gz" | sha256sum -c - >/dev/null 2>&1 || { echo "The prebuilt Ruby $CORESMITH_RUBY did not match its published checksum, so it was not used."; exit 104; }
+    mkdir "$stage/ruby"
+    tar -xzf "$stage/ruby.tar.gz" -C "$stage/ruby" --strip-components=2
+    rm -f "$stage/ruby.tar.gz"
+    "$stage/ruby/bin/ruby" -ropenssl -rpsych -rzlib -e 'exit 0' >/dev/null 2>&1 || { echo "The prebuilt Ruby $CORESMITH_RUBY does not run on this server."; exit 105; }
+    rm -rf "${CORESMITH_RUBY_DIR:?}/${CORESMITH_RUBY:?}"
+    mv "$stage/ruby" "$CORESMITH_RUBY_DIR/$CORESMITH_RUBY"
+    BASH;
+
     private const JAVA_SCRIPT = <<<'BASH'
     set -e
     case "$(uname -m)" in
@@ -200,7 +234,10 @@ final class AsdfManager
         return trim($connection->execute("test -d {$path} && echo yes || echo no")->output) === 'yes';
     }
 
-    public function install(SSHConnection $connection, Server $server, string $runtime, string $version): void
+    /**
+     * @param  (callable(string): void)|null  $note
+     */
+    public function install(SSHConnection $connection, Server $server, string $runtime, string $version, ?callable $note = null): void
     {
         self::assertValid($runtime, $version);
 
@@ -249,17 +286,64 @@ final class AsdfManager
             return;
         }
 
-        $dependencies = BuildDependencies::for($runtime, $server->os_name);
+        if ($runtime === 'ruby') {
+            $this->installPackages($connection, $server, BuildDependencies::forPrebuilt($runtime, $server->os_name));
 
-        if ($dependencies !== []) {
-            $packages = PackageManagerFactory::for($server);
+            $fallback = $this->installPrebuiltRuby($connection, $version);
 
-            $this->refreshIndex($connection, $server, $packages->update());
-            $this->withDownloadRetries($connection, $packages->install($dependencies), SSHTransport::PACKAGE_SECONDS);
+            if ($fallback === null) {
+                return;
+            }
+
+            if ($note !== null) {
+                $note($fallback . self::COMPILES_INSTEAD);
+            }
+
+            $this->installPackages($connection, $server, BuildDependencies::compilingOnly($runtime, $server->os_name));
+        } else {
+            $this->installPackages($connection, $server, BuildDependencies::for($runtime, $server->os_name));
         }
 
         $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, 'asdf plugin update "$CORESMITH_RUNTIME"', ['CORESMITH_RUNTIME' => $runtime]), SSHTransport::COMMAND_SECONDS);
         $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'install', $runtime, $version, self::BUILD_ENVIRONMENT[$runtime] ?? []), self::INSTALL_SECONDS);
+    }
+
+    /**
+     * @param  list<string>  $dependencies
+     */
+    private function installPackages(SSHConnection $connection, Server $server, array $dependencies): void
+    {
+        if ($dependencies === []) {
+            return;
+        }
+
+        $packages = PackageManagerFactory::for($server);
+
+        $this->refreshIndex($connection, $server, $packages->update());
+        $this->withDownloadRetries($connection, $packages->install($dependencies), SSHTransport::PACKAGE_SECONDS);
+    }
+
+    private function installPrebuiltRuby(SSHConnection $connection, string $version): ?string
+    {
+        try {
+            $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::RUBY_SCRIPT, [
+                'CORESMITH_RUBY' => $version,
+                'CORESMITH_RUBY_DIR' => self::INSTALL_DIR . '/ruby',
+                'CORESMITH_RUBY_BUILDS' => self::RUBY_BUILDS,
+            ]), self::INSTALL_SECONDS);
+        } catch (SSHCommandFailedException $e) {
+            return match (true) {
+                $e->exitCode() === self::NO_RUBY_BUILD => "No prebuilt Ruby {$version} is published for this server",
+                $e->exitCode() === self::RUBY_BUILD_MISMATCH => "The prebuilt Ruby {$version} didn't match its published checksum",
+                $e->exitCode() === self::RUBY_BUILD_WONT_RUN => "The prebuilt Ruby {$version} doesn't run on this server",
+                $this->downloadFailed($e->output()) => "The prebuilt Ruby {$version} couldn't be downloaded",
+                default => "The prebuilt Ruby {$version} couldn't be installed",
+            };
+        }
+
+        $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'reshim', 'ruby', $version), SSHTransport::COMMAND_SECONDS);
+
+        return null;
     }
 
     public function uvPath(): string
