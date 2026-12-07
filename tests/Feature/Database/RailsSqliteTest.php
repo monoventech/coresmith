@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -159,6 +160,43 @@ test('Edit setup weighs the database picked against what the app used before the
 
     expect(app(AppDatabaseState::class)->database($application->fresh()))->toBe('sqlite');
 });
+
+test('sqlite is refused for a rails app whose config/database.yml uses postgresql, so nothing claims a switch that changed nothing', function (bool $editSetup) {
+    [$owner, $server] = railsSqliteServer();
+    $fixture = RepositoryFixture::facts('rails-sqlite-no-files');
+    $facts = new RepositoryFacts([...$fixture->files, 'config/database.yml' => "production:\n  adapter: postgresql\n  database: pinpoint_production\n"], $fixture->lockfiles, $fixture->locked, $fixture->markers, $fixture->envKeys, $fixture->complete);
+    $refusal = "config/database.yml uses PostgreSQL in production, so the app wouldn't use SQLite. Pick a PostgreSQL database, or switch config/database.yml to SQLite first.";
+
+    if (!$editSetup) {
+        $id = app(DetectionStore::class)->put($owner, $server, RepositoryAccess::public('https://github.com/acme/pinpoint.git'), 'main', '/', new RepositoryRead($facts));
+
+        railsSqliteAdd($owner, $server, ['detection' => $id, 'database' => 'sqlite'])->assertSessionHasErrors(['database' => $refusal]);
+
+        expect(Application::query()->where('name', 'Pinpoint')->exists())->toBeFalse();
+
+        return;
+    }
+
+    railsSqliteAdd($owner, $server, ['database' => 'none'])->assertSessionHasNoErrors();
+    $application = railsSqliteApp();
+    $application->forceFill(['stack' => [...(array) $application->stack, 'databases' => RailsDatabases::fromFacts($facts)?->toArray()]])->save();
+    $postgres = ManagedDatabase::factory()->for($server)->for($server->team)->postgres()->create(['name' => 'pinpoint', 'db_user' => 'pinpoint']);
+    $application->databases()->attach($postgres->getKey());
+
+    test()->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), [
+        'type' => ApplicationType::Ruby->value,
+        'framework' => 'rails',
+        'repository_url' => 'https://github.com/acme/pinpoint.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/',
+        'app_size' => 'small',
+        'database' => 'sqlite',
+    ])->assertSessionHasErrors(['database' => $refusal]);
+
+    expect(railsSqliteVariables($application->fresh()))->not->toHaveKey('DATABASE_URL')
+        ->and(app(AppDatabaseState::class)->connected($application->fresh(), false)?->is($postgres))->toBeTrue();
+})->with(['Add an app with a read' => [false], 'Edit setup with what an earlier read stored' => [true]]);
 
 test('a rails app whose config coresmith never read gets its primary database kept', function () {
     [$owner, $server] = railsSqliteServer();
