@@ -45,6 +45,12 @@ beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-18 12:00:00'));
 });
 
+test('the plan dialog is told whether checkout adds tax', function (bool $tax) {
+    config(['coresmith.billing.tax' => $tax]);
+
+    expect(billingPagePlan(Team::factory()->onTrial(9)->owned()->create())['tax'])->toBe($tax);
+})->with(['stripe tax on' => [true], 'stripe tax off' => [false]]);
+
 test('an active plan says when it renews', function () {
     $team = Team::factory()->owned()->create();
     billingPageSubscribed(Plan::Pro)->for($team, 'owner')->create(['renews_at' => CarbonImmutable::parse('2026-11-01')]);

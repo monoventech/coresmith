@@ -40,6 +40,7 @@ return [
         'trial_days' => (int) env('CORESMITH_TRIAL_DAYS', 14),
         'signups_per_hour' => (int) env('CORESMITH_SIGNUPS_PER_HOUR', 10),
         'stripe_api_base' => env('CORESMITH_STRIPE_API_BASE'),
+        'tax' => (bool) env('STRIPE_TAX', false),
         'plans' => [
             'starter' => ['amount' => 9, 'prices' => env('STRIPE_PRICE_STARTER')],
             'pro' => ['amount' => 19, 'prices' => env('STRIPE_PRICE_PRO')],
