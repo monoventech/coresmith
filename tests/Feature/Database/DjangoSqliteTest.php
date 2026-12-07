@@ -33,6 +33,11 @@ function djangoSqliteApp(array $stack = ['sqlite_file' => 'db.sqlite3']): Applic
     return Application::factory()->create(['slug' => 'shop', 'system_user' => 'coresmith-app-shop', 'type' => ApplicationType::Python, 'framework' => 'django', 'directory' => '/', 'stack' => $stack]);
 }
 
+function djangoSqliteRelease(): string
+{
+    return ReleasePaths::ROOT . '/shop/releases/20261019-120000';
+}
+
 function djangoSqliteRoot(): string
 {
     $root = realpath(sys_get_temp_dir()) . '/coresmith-django-' . Str::lower(Str::random(10));
@@ -117,18 +122,20 @@ test('a django deploy copies the live database into the shared folder once, then
     File::ensureDirectoryExists($live);
     symlink($live, $root . '/shop/current');
     djangoSqliteDatabase($live . '/db.sqlite3', ['kettle', 'teapot']);
-    $script = app(SharedStorage::class)->script(djangoSqliteApp(), '20261019-120000');
+    $script = app(SharedStorage::class)->script(djangoSqliteApp(), djangoSqliteRelease());
 
     try {
         $run = djangoSqliteRun($script, $root);
+        $copied = trim((string) file_get_contents($root . '/shop/shared/database/' . SharedStorage::COPIED));
         $again = djangoSqliteRun($script, $root);
 
         expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
             ->and(app(SharedStorage::class)->seededDatabase($run->getOutput()))->toBeTrue()
             ->and(djangoSqliteRows($root . '/shop/shared/database/db.sqlite3'))->toBe(['kettle', 'teapot'])
             ->and(readlink($root . '/shop/releases/20261019-120000/db.sqlite3'))->toBe($root . '/shop/shared/database/db.sqlite3')
-            ->and(trim((string) file_get_contents($root . '/shop/shared/database/' . SharedStorage::COPIED)))->toBe('db.sqlite3')
+            ->and($copied)->toBe('db.sqlite3')
             ->and($again->getExitCode())->toBe(0, $again->getErrorOutput())
+            ->and(file_exists($root . '/shop/shared/database/' . SharedStorage::COPIED))->toBeFalse()
             ->and(app(SharedStorage::class)->seededDatabase($again->getOutput()))->toBeFalse();
     } finally {
         File::deleteDirectory($root);
@@ -143,7 +150,7 @@ test('a first django deploy keeps the database its release brings, or starts an 
     }
 
     try {
-        $run = djangoSqliteRun(app(SharedStorage::class)->script(djangoSqliteApp(), '20261019-120000'), $root);
+        $run = djangoSqliteRun(app(SharedStorage::class)->script(djangoSqliteApp(), djangoSqliteRelease()), $root);
 
         expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
             ->and(is_link($root . '/shop/releases/20261019-120000/db.sqlite3'))->toBeTrue()
@@ -154,9 +161,9 @@ test('a first django deploy keeps the database its release brings, or starts an 
 })->with(['a database in the release' => [true], 'no database yet' => [false]]);
 
 test('a django app whose settings keep no sqlite file links nothing, and rolling back relinks only when there is one', function () {
-    expect(app(SharedStorage::class)->script(djangoSqliteApp([]), '20261019-120000'))->not->toContain('shared/database')
-        ->and(app(SharedStorage::class)->relinkDatabase(djangoSqliteApp([]), '20261019-120000'))->toBeNull()
-        ->and(app(SharedStorage::class)->relinkDatabase(djangoSqliteApp(), '20261019-120000'))->toBe("if [ -f '/var/coresmith/apps/shop/shared/database/db.sqlite3' ] && [ ! -L '/var/coresmith/apps/shop/releases/20261019-120000/db.sqlite3' ]; then ln -sfn '/var/coresmith/apps/shop/shared/database/db.sqlite3' '/var/coresmith/apps/shop/releases/20261019-120000/db.sqlite3' || exit 1; fi");
+    expect(app(SharedStorage::class)->script(djangoSqliteApp([]), djangoSqliteRelease()))->not->toContain('shared/database')
+        ->and(app(SharedStorage::class)->relinkDatabase(djangoSqliteApp([]), djangoSqliteRelease()))->toBeNull()
+        ->and(app(SharedStorage::class)->relinkDatabase(djangoSqliteApp(), djangoSqliteRelease()))->toBe("if [ -f '/var/coresmith/apps/shop/shared/database/db.sqlite3' ] && [ ! -L '/var/coresmith/apps/shop/releases/20261019-120000/db.sqlite3' ]; then ln -sfn '/var/coresmith/apps/shop/shared/database/db.sqlite3' '/var/coresmith/apps/shop/releases/20261019-120000/db.sqlite3' || exit 1; fi");
 });
 
 test('a stored file name that could reach the shell is never used', function () {
