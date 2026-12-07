@@ -97,7 +97,7 @@ test.describe('the deploy script', () => {
         await dialog(page).getByRole('button', { name: 'Check script' }).click()
         await expect(findings.getByRole('status')).toHaveText("Coresmith's checks found 1 problem.")
         await expect(findings.getByTestId('deploy-script-finding')).toHaveText([
-            /^Problem on line 1:\s+sudo npm ci\s+Deploy scripts run as the app's own user and can't use sudo\./
+            /^\s*Problem on line 1:\s+sudo npm ci\s+Deploy scripts run as the app's own user and can't use sudo\./
         ])
 
         await script.fill('npm ci\nnpm run build')
