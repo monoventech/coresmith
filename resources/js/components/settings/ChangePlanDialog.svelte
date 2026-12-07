@@ -19,13 +19,15 @@
         selected = $bindable(''),
         plans,
         selfHosting,
-        choosing
+        choosing,
+        tax = false
     }: {
         open?: boolean
         selected?: string
         plans: PlanOption[]
         selfHosting: SelfHosting
         choosing: boolean
+        tax?: boolean
     } = $props()
 
     let error = $state<string | undefined>(undefined)
@@ -33,6 +35,7 @@
     let code = $state('')
 
     const plan = $derived(plans.find((option) => option.key === selected) ?? null)
+    const billed = $derived(tax ? 'Billed monthly, per team, plus tax where it applies.' : 'Billed monthly, per team.')
     const selfHosted = $derived(selected === SELF_HOSTED)
     const moving = $derived(selfHosted && code.trim() !== '')
     const action = $derived(
@@ -113,7 +116,7 @@
     <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
         <Dialog.Header>
             <Dialog.Title>{choosing ? 'Choose a plan' : 'Change plan'}</Dialog.Title>
-            <Dialog.Description>Billed monthly, per team.</Dialog.Description>
+            <Dialog.Description class="text-pretty">{billed}</Dialog.Description>
         </Dialog.Header>
 
         <RadioGroup.Root value={selected} onValueChange={choose} aria-label="Plans" class="mt-4 gap-2">

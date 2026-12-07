@@ -39,6 +39,7 @@
         self_hosting,
         move = null,
         checkout = null,
+        tax = false,
         choose = null
     }: BillingPage = $props()
 
@@ -282,6 +283,7 @@
         bind:selected={selection}
         {plans}
         selfHosting={self_hosting}
+        {tax}
         choosing={plan.primary === 'choose'}
     />
 {/if}

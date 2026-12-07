@@ -48,6 +48,7 @@ test.describe('the billing tab on coresmith cloud', () => {
 
         await plan.getByRole('button', { name: 'Change plan' }).click()
 
+        await expect(dialog(page)).toHaveAccessibleDescription('Billed monthly, per team, plus tax where it applies.')
         await expect(dialog(page).getByRole('radio', { name: 'Pro', exact: true })).toHaveAccessibleDescription(
             /^\$15 per month/
         )
