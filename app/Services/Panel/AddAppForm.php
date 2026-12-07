@@ -16,6 +16,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SourceProvider;
 use App\Models\User;
+use App\Services\Database\AppDatabaseChoice;
 use App\Services\Network\ServerAddresses;
 use App\Services\Runtime\Catalog;
 use App\Services\Runtime\RuntimeDetector;
@@ -31,7 +32,7 @@ final class AddAppForm
     public function __construct(private readonly Catalog $catalog, private readonly RuntimeLifecycle $lifecycle) {}
 
     /**
-     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool}
+     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool, sqlite: list<string>}
      */
     public function databases(User $user, Server $server): array
     {
@@ -42,6 +43,7 @@ final class AddAppForm
                 ->values()
                 ->all(),
             'can_create' => $server->status === ServerStatus::Active && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
+            'sqlite' => AppDatabaseChoice::SQLITE_FRAMEWORKS,
         ];
     }
 

@@ -19,6 +19,10 @@ final class DatabaseFailure
 
     public static function reason(string $output, ApplicationType $type = ApplicationType::Php): ?string
     {
+        if ($type === ApplicationType::Ruby && str_contains($output, 'No database file specified')) {
+            return 'A production database in config/database.yml has no file, so migrations stopped and nothing was changed. In Edit setup, pick SQLite, kept across deploys, and Coresmith gives each production database a file it keeps.';
+        }
+
         foreach (self::REFUSED as $engine => $markers) {
             foreach ($markers as $marker) {
                 if (str_contains($output, $marker)) {

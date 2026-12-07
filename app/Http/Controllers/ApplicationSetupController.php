@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Http\Requests\Application\UpdateApplicationSetupRequest;
 use App\Models\Application;
@@ -17,6 +18,8 @@ use App\Models\SourceProvider;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DatabaseConnections;
+use App\Services\Database\DjangoSqlite;
+use App\Services\Database\RailsDatabases;
 use App\Services\Panel\AddAppForm;
 use App\Services\Panel\AiPresenter;
 use Illuminate\Http\RedirectResponse;
@@ -97,7 +100,7 @@ final class ApplicationSetupController extends Controller
             ...($request->linked() ? [] : ['repository_url' => $validated['repository_url']]),
             'repository_branch' => $validated['repository_branch'],
             'directory' => $validated['directory'],
-            'web_directory' => $validated['web_directory'] ?? null,
+            'web_directory' => $validated['web_directory'] ?? $application->web_directory,
             'main_package' => $validated['main_package'] ?? null,
             'app_size' => $validated['app_size'],
             'runtime_pins' => $line === null ? null : [$request->runtime() => $line],
@@ -105,6 +108,15 @@ final class ApplicationSetupController extends Controller
 
         $changed = array_values(array_filter(array_keys(self::LABELS), fn(string $field): bool => $application->isDirty($field)));
         $recheck = $checked === null && array_intersect($changed, self::CHECKED_FIELDS) !== [];
+        $database = $request->databaseChoice();
+
+        if ($checked !== null && in_array($application->type, [ApplicationType::Ruby, ApplicationType::Python], true)) {
+            $application->forceFill(['stack' => array_filter([
+                ...(array) $application->stack,
+                'databases' => $application->type === ApplicationType::Ruby ? RailsDatabases::fromFacts($checked->facts)?->toArray() : null,
+                'sqlite_file' => strtolower((string) $application->framework) === 'django' ? DjangoSqlite::file($checked->facts) ?? DjangoSqlite::kept($application) : null,
+            ], fn(mixed $value): bool => $value !== null) ?: null]);
+        }
 
         if ($checked !== null) {
             $application->forceFill(['repository_checked_at' => now(), 'repository_check_pending' => false, 'repository_check' => ['state' => 'passed', 'commit' => $checked->commit]]);
@@ -114,7 +126,7 @@ final class ApplicationSetupController extends Controller
 
         $application->save();
 
-        $connected = $this->connect($application, $request->databaseChoice(), $request->redisChoice());
+        $connected = $this->connect($application, $database, $request->redisChoice());
 
         if ($changed === [] && $connected === null) {
             return to_route('servers.applications.show', [$server, $application]);
@@ -131,7 +143,7 @@ final class ApplicationSetupController extends Controller
     }
 
     /**
-     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool}
+     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool, sqlite: list<string>}
      */
     private function databases(AddAppForm $form, Request $request, Server $server, Application $application): array
     {
@@ -208,7 +220,11 @@ final class ApplicationSetupController extends Controller
             $chosen !== null => "{$name} now uses {$chosen->name}{$kept}.",
             $choice === 'sqlite' => "{$name} now uses SQLite, kept across deploys{$kept}.",
             $choice === 'none' && $previous !== null => "{$previous->name} is no longer connected to {$name}.",
-            $choice === 'none' => "{$name} keeps using SQLite until you change DB_CONNECTION in its variables.",
+            $choice === 'none' => "{$name} keeps using SQLite until you change " . match (true) {
+                $application->type === ApplicationType::Ruby => 'DATABASE_URL in its variables.',
+                DjangoSqlite::kept($application) !== null => 'DATABASES in its settings.',
+                default => 'DB_CONNECTION in its variables.',
+            },
             default => null,
         };
     }

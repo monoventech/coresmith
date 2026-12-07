@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Database;
 
 use App\Enums\Ability;
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Enums\ServerStatus;
@@ -23,6 +24,8 @@ use App\Services\Runtime\RepositoryFacts;
 final readonly class AppDatabaseChoice
 {
     public const DATABASE = '/^(sqlite|none|new:(postgresql|mysql)|existing:[0-9A-Za-z]{26})$/D';
+
+    public const SQLITE_FRAMEWORKS = ['laravel', 'rails', 'django'];
 
     public const REDIS = '/^(none|new|existing:[0-9A-Za-z]{26})$/D';
 
@@ -69,8 +72,10 @@ final readonly class AppDatabaseChoice
         $database ??= 'none';
         $redis ??= 'none';
 
-        if ($database === 'sqlite' && strtolower((string) $application->framework) === 'laravel') {
-            $application->forceFill(['env_variables' => $this->defaults->fill((string) $application->env_variables, ['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => (new ReleasePaths($application))->shared() . '/database/database.sqlite'])])->save();
+        $sqlite = $database === 'sqlite' ? $this->sqlite($application) : [];
+
+        if ($sqlite !== []) {
+            $application->forceFill(['env_variables' => $this->defaults->fill((string) $application->env_variables, $sqlite)])->save();
         }
 
         $chosen = array_values(array_filter([$this->database($application, $database), $this->redis($application, $redis)]));
@@ -84,6 +89,18 @@ final readonly class AppDatabaseChoice
         }
 
         return $chosen;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function sqlite(Application $application): array
+    {
+        return match (true) {
+            strtolower((string) $application->framework) === 'laravel' => ['DB_CONNECTION' => 'sqlite', 'DB_DATABASE' => (new ReleasePaths($application))->shared() . '/database/database.sqlite'],
+            $application->type === ApplicationType::Ruby => RailsDatabases::fromArray(((array) $application->stack)['databases'] ?? null)?->urls() ?? ['DATABASE_URL' => 'sqlite3:storage/production.sqlite3'],
+            default => [],
+        };
     }
 
     public function create(Application $application, DatabaseType $type, PrivilegeLevel $privileges = PrivilegeLevel::Standard): ManagedDatabase
