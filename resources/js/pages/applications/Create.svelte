@@ -44,7 +44,7 @@
         go_frameworks = [],
         java_frameworks = [],
         rust_frameworks = [],
-        databases = { choices: [], can_create: false },
+        databases = { choices: [], can_create: false, sqlite: [] },
         setup = null,
         ai_suggest = null,
         ai_off = null,
@@ -73,7 +73,7 @@
         go_frameworks: { value: string; label: string }[]
         java_frameworks: { value: string; label: string }[]
         rust_frameworks: { value: string; label: string; files: boolean; binary: boolean }[]
-        databases?: { choices: { value: string; name: string; type: string }[]; can_create: boolean }
+        databases?: { choices: { value: string; name: string; type: string }[]; can_create: boolean; sqlite: string[] }
         setup?: Setup | null
         ai_suggest?: string | null
         ai_off?: string | null
@@ -242,6 +242,10 @@
     const ENGINES: Record<string, string> = { postgresql: 'PostgreSQL', mysql: 'MySQL', redis: 'Redis' }
     let pickedDatabase = $state<string | null>(editing?.application.database ?? null)
     let pickedRedis = $state<string | null>(editing?.application.redis ?? null)
+    const sqliteOffered = $derived(
+        databases.sqlite.includes(framework) &&
+            (framework !== 'django' || read?.environment?.sqlite === true || editing?.application.database === 'sqlite')
+    )
     const databaseOptions = $derived([
         ...(databases.can_create
             ? [
@@ -255,7 +259,7 @@
                 value: choice.value,
                 label: `${choice.name}, ${ENGINES[choice.type] ?? choice.type}`
             })),
-        ...(framework === 'laravel' ? [{ value: 'sqlite', label: 'SQLite, kept across deploys' }] : []),
+        ...(sqliteOffered ? [{ value: 'sqlite', label: 'SQLite, kept across deploys' }] : []),
         { value: 'none', label: "None, I'll set it up myself" }
     ])
     const redisOptions = $derived([
@@ -277,7 +281,12 @@
             return `new:${wanted}`
         }
 
-        return existing?.value ?? (framework === 'laravel' ? 'sqlite' : 'none')
+        return (
+            existing?.value ??
+            (framework === 'laravel' || (!wanted && databases.sqlite.includes(framework) && read?.environment?.sqlite)
+                ? 'sqlite'
+                : 'none')
+        )
     })
     const horizonWantsRedis = $derived(!editing && framework === 'laravel' && read?.environment?.horizon === true)
     const suggestedRedis = $derived(
@@ -297,6 +306,37 @@
             ? pickedRedis
             : suggestedRedis
     )
+    const unkept = $derived(databases.sqlite.includes(framework) ? (read?.environment?.unkept ?? []) : [])
+    const missing = $derived(databases.sqlite.includes(framework) ? (read?.environment?.missing ?? []) : [])
+    const databaseSource = $derived(
+        read?.environment?.database_setting === 'config/database.yml'
+            ? 'config/database.yml'
+            : `${read?.environment?.database_setting} in ${read?.environment?.example}`
+    )
+    const databaseWarning = $derived.by(() => {
+        if (database !== 'none') {
+            return null
+        }
+
+        if (missing.length > 0) {
+            return `config/database.yml leaves ${databaseNames(missing)} without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.`
+        }
+
+        if (unkept.length > 0) {
+            return `config/database.yml keeps ${databaseNames(unkept)} outside storage/, so every deploy loses what's in ${unkept.length === 1 ? 'it' : 'them'}. Pick SQLite, kept across deploys.`
+        }
+
+        const engine = !editing && read?.environment?.database ? ENGINES[read.environment.database] : null
+
+        return engine
+            ? `${databaseSource} expects ${engine}, so pick a ${engine} database here or set one up yourself before deploying.`
+            : null
+    })
+    const databaseFiles = $derived(
+        database === 'sqlite' && unkept.length > 0
+            ? `Coresmith puts ${databaseNames(unkept)} in storage/ so deploys keep ${unkept.length === 1 ? 'it' : 'them'}.`
+            : null
+    )
     const switchNote = $derived.by(() => {
         const before = editing?.application.database ?? 'none'
 
@@ -306,7 +346,7 @@
 
         if (before === 'sqlite') {
             return database === 'none'
-                ? 'The app keeps using SQLite until you change DB_CONNECTION in its variables.'
+                ? `The app keeps using SQLite until you change ${framework === 'laravel' ? 'DB_CONNECTION in its variables' : framework === 'django' ? 'DATABASES in its settings' : 'DATABASE_URL in its variables'}.`
                 : "The SQLite database keeps its data. Coresmith doesn't copy it to the database you picked."
         }
 
@@ -437,6 +477,10 @@
         folder = value
         touched = {}
         detectSoon(0)
+    }
+
+    function databaseNames(names: string[]): string {
+        return `the ${new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)} ${names.length === 1 ? 'database' : 'databases'}`
     }
 
     function forget() {
@@ -1053,9 +1097,17 @@
                                 >
                                     {switchNote}
                                 </p>
+                            {:else if databaseWarning}
+                                <p class="mt-1.5 mb-0 text-[12px] text-warning-strong" data-testid="database-warning">
+                                    {databaseWarning}
+                                </p>
+                            {:else if databaseFiles}
+                                <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="database-files">
+                                    {databaseFiles}
+                                </p>
                             {:else if !editing && read?.environment?.database && pickedDatabase === null}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
-                                    Picked from {read.environment.database_setting} in {read.environment.example}.
+                                    Picked from {databaseSource}.
                                 </p>
                             {:else if !editing && read && !read.environment?.example}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="env-example-hint">

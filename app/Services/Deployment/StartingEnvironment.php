@@ -11,6 +11,8 @@ namespace App\Services\Deployment;
 use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
+use App\Services\Database\DjangoSqlite;
+use App\Services\Database\RailsDatabases;
 use App\Services\Panel\SmartToggles;
 use App\Services\Runtime\RepositoryFacts;
 
@@ -86,13 +88,26 @@ final readonly class StartingEnvironment
     }
 
     /**
-     * @return array{example: ?string, database: ?string, database_setting: ?string, redis: bool}
+     * @return array{example: ?string, database: ?string, database_setting: ?string, sqlite: bool, unkept: list<string>, missing: list<string>, redis: bool}
      */
     public function suggestion(?RepositoryFacts $facts): array
     {
         [$setting, $database] = $this->databaseSetting($facts);
+        $rails = RailsDatabases::fromFacts($facts);
 
-        return ['example' => $this->example($facts), 'database' => $database?->value, 'database_setting' => $database === null ? null : $setting, 'redis' => $this->wantsRedis($facts)];
+        if ($database === null && $rails?->engine() !== null) {
+            [$setting, $database] = [RailsDatabases::FILE, $rails->engine()];
+        }
+
+        return [
+            'example' => $this->example($facts),
+            'database' => $database?->value,
+            'database_setting' => $database === null ? null : $setting,
+            'sqlite' => $rails?->sqlite() === true || DjangoSqlite::file($facts) !== null,
+            'unkept' => $database === null ? ($rails?->unkept() ?? []) : [],
+            'missing' => $database === null ? ($rails?->missing() ?? []) : [],
+            'redis' => $this->wantsRedis($facts),
+        ];
     }
 
     /**
