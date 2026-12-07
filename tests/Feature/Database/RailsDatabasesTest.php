@@ -99,6 +99,15 @@ test('a postgresql or mysql app names its engine and needs no sqlite files', fun
     'trilogy' => ['trilogy', DatabaseType::Mysql],
 ]);
 
+test('a config whose primary database uses postgresql or mysql says why sqlite would change nothing', function (string $adapter, ?string $refusal) {
+    expect(RailsDatabases::parse("production:\n  adapter: {$adapter}\n  database: shop_production\n")?->sqliteRefusal())->toBe($refusal);
+})->with([
+    'postgresql' => ['postgresql', "config/database.yml uses PostgreSQL in production, so the app wouldn't use SQLite. Pick a PostgreSQL database, or switch config/database.yml to SQLite first."],
+    'mysql2' => ['mysql2', "config/database.yml uses MySQL in production, so the app wouldn't use SQLite. Pick a MySQL database, or switch config/database.yml to SQLite first."],
+    'sqlite3' => ['sqlite3', null],
+    'an adapter from the environment' => ['<%= ENV["DB_ADAPTER"] %>', null],
+]);
+
 test('a config coresmith cannot read says nothing about the databases', function (string $yaml) {
     expect(RailsDatabases::parse($yaml))->toBeNull();
 })->with([

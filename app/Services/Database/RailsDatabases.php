@@ -106,6 +106,17 @@ final readonly class RailsDatabases
         return self::ENGINES[$this->primary()['adapter']] ?? null;
     }
 
+    public function sqliteRefusal(): ?string
+    {
+        $engine = match ($this->engine()) {
+            DatabaseType::Postgresql => 'PostgreSQL',
+            DatabaseType::Mysql => 'MySQL',
+            default => null,
+        };
+
+        return $engine === null ? null : "config/database.yml uses {$engine} in production, so the app wouldn't use SQLite. Pick a {$engine} database, or switch config/database.yml to SQLite first.";
+    }
+
     /**
      * @return list<string>
      */

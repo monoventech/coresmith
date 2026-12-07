@@ -108,6 +108,20 @@ const DJANGO_ELSEWHERE = {
     environment: { ...DJANGO_SQLITE.environment, sqlite: false }
 }
 
+const RAILS_POSTGRES = {
+    ...RAILS_SQLITE,
+    id: 'r6wq8mz9xw4hpbn6tq8rjf3ylc5ds0gc',
+    environment: {
+        example: null,
+        database: 'postgresql',
+        database_setting: 'config/database.yml',
+        sqlite: false,
+        unkept: [],
+        missing: [],
+        redis: false
+    }
+}
+
 const MONOREPO = {
     id: 'm4wq8mz9xw4hpbn6tq8rjf3ylc5ds0gf',
     state: 'read',
@@ -424,6 +438,21 @@ test.describe('Stack detection on Add an app', () => {
 
         await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
         await expect(page.getByLabel('Database', { exact: true })).toHaveValue('none')
+        await expect(
+            page.getByLabel('Database', { exact: true }).locator('option', { hasText: 'SQLite, kept across deploys' })
+        ).toHaveCount(0)
+    })
+
+    test('a Rails repository whose config/database.yml uses PostgreSQL says so and is offered no SQLite', async ({
+        page
+    }) => {
+        await answer(page, [RAILS_POSTGRES])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/pinpoint.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
+        await expect(page.getByText('Picked from config/database.yml.')).toBeVisible()
         await expect(
             page.getByLabel('Database', { exact: true }).locator('option', { hasText: 'SQLite, kept across deploys' })
         ).toHaveCount(0)

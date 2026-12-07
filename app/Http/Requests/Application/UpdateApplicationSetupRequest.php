@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Models\SourceProvider;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DjangoSqlite;
+use App\Services\Database\RailsDatabases;
 use App\Services\SafeName;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Validator;
@@ -79,6 +80,11 @@ final class UpdateApplicationSetupRequest extends StoreApplicationRequest
         $application = $this->application();
 
         return $application === null ? null : DjangoSqlite::kept($application);
+    }
+
+    protected function storedRailsDatabases(): ?RailsDatabases
+    {
+        return RailsDatabases::fromArray(((array) $this->application()?->stack)['databases'] ?? null);
     }
 
     protected function resolveRepository(Validator $validator): void

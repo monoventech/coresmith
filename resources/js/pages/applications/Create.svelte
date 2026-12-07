@@ -242,10 +242,21 @@
     const ENGINES: Record<string, string> = { postgresql: 'PostgreSQL', mysql: 'MySQL', redis: 'Redis' }
     let pickedDatabase = $state<string | null>(editing?.application.database ?? null)
     let pickedRedis = $state<string | null>(editing?.application.redis ?? null)
-    const sqliteOffered = $derived(
-        databases.sqlite.includes(framework) &&
-            (framework !== 'django' || read?.environment?.sqlite === true || editing?.application.database === 'sqlite')
-    )
+    const sqliteOffered = $derived.by(() => {
+        if (!databases.sqlite.includes(framework)) {
+            return false
+        }
+
+        if (editing?.application.database === 'sqlite') {
+            return true
+        }
+
+        if (framework === 'django') {
+            return read?.environment?.sqlite === true
+        }
+
+        return framework !== 'rails' || read?.environment?.database_setting !== 'config/database.yml'
+    })
     const databaseOptions = $derived([
         ...(databases.can_create
             ? [
