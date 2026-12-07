@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.56 (2026-12-07)
+
+### Added
+- feat: Stripe Tax at checkout: with STRIPE_TAX on, checkout adds tax where it applies, asks for a tax ID and keeps the billing address, the plan dialog says so, and billing-check confirms Stripe Tax, its registrations and prices that exclude tax (#271)
+- feat: Ruby installs from a prebuilt build in seconds, checked against its published checksum and run once first, and compiles as before when no prebuilt build runs on the server (#269)
+- feat: a deploy script of your own gets Coresmith's checks on its card and in the editor, and Ask AI to improve it drafts a better one shown as a diff (#266)
+
+### Fixed
+- fix: server rendering works: a full page load gives the render server its route list, error pages included, so pages render there instead of in the browser after an error (#268)
+- fix: Switch to Pro reads the same everywhere and keeps even lines on phones, with Coresmith Cloud specs for the Logs page, the cron dialog and Add an app (#265)
+
+### Changed
+- test: the deploy script check spec allows the space the finding's icon leaves before its text (#270)
+- test: the props helpers pass requests they don't rewrite to the next matching route, so a stub registered before them still answers (#267)
+
 ## v0.8.55 (2026-12-06)
 
 ### Added
