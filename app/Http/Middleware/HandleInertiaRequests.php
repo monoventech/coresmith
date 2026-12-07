@@ -17,6 +17,7 @@ use App\Services\Panel\Realtime;
 use App\Services\Panel\SetupProgress;
 use App\Services\Panel\TopBarDeploy;
 use App\Services\Teams\TeamContext;
+use App\Support\ServerRenderedRoutes;
 use Closure;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -70,6 +71,7 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request),
+            ...ServerRenderedRoutes::props($request),
             'auth' => [
                 'user' => $this->signedIn($request->user()),
             ],

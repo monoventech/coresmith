@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Responses;
 
+use App\Support\ServerRenderedRoutes;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Exceptions\InvalidSignatureException;
@@ -33,7 +34,7 @@ final readonly class ErrorPage
 
         try {
             return (new ExceptionResponse($exception, $request, $response, app(Router::class), app(Kernel::class)))
-                ->render('Error', ['status' => $status, 'expired' => $exception instanceof InvalidSignatureException])
+                ->render('Error', ['status' => $status, 'expired' => $exception instanceof InvalidSignatureException, ...ServerRenderedRoutes::props($request)])
                 ->toResponse($request);
         } catch (Throwable $failure) {
             report($failure);
