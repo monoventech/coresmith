@@ -137,7 +137,8 @@ final class SharedStorage
         };
 
         $laravel = $this->laravel($application);
-        $link = strtr(self::LINK, ['{shared}' => escapeshellarg($shared), '{local}' => escapeshellarg($local)]);
+        $keep = $this->keepsRailsStorage($application) ? '[ -e ' . escapeshellarg($shared) . ' ] || { mkdir -p ' . escapeshellarg($shared) . ' && chmod 700 ' . escapeshellarg($shared) . '; } || exit 1; ' : '';
+        $link = $keep . strtr(self::LINK, ['{shared}' => escapeshellarg($shared), '{local}' => escapeshellarg($local)]);
 
         $django = DjangoSqlite::kept($application);
         $moved = $this->movedRailsDatabases($application);
@@ -164,6 +165,21 @@ final class SharedStorage
         }
 
         return $copies;
+    }
+
+    private function keepsRailsStorage(Application $application): bool
+    {
+        if ($application->type !== ApplicationType::Ruby || strtolower((string) $application->framework) !== 'rails') {
+            return false;
+        }
+
+        foreach (app(EnvironmentFile::class)->parse((string) $application->env_variables) as $name => $value) {
+            if (preg_match('/^([A-Z][A-Z0-9_]*_)?DATABASE_URL$/', $name) === 1 && str_starts_with(trim($value), 'sqlite3:storage/')) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

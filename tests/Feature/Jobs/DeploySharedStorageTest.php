@@ -1198,3 +1198,64 @@ test('a rails deploy that copied its database says which file went where and rec
         ->and($deployment->fresh()->seeded_shared_database)->toBeTrue()
         ->and(substr_count((string) $deployment->fresh()->log, 'storage: copied db/production.sqlite3 from the live release into storage/production.sqlite3, which deploys keep. Changes made while this deploy runs stay in the previous release.'))->toBe(1);
 });
+
+function sharedStorageBareRoot(): string
+{
+    $root = realpath(sys_get_temp_dir()) . '/coresmith-storage-' . Str::lower(Str::random(10));
+    $live = $root . '/shop/releases/20261018-090000';
+
+    File::ensureDirectoryExists($root . '/shop/shared');
+    File::ensureDirectoryExists($root . '/shop/releases/20261019-120000/db');
+    File::ensureDirectoryExists($live . '/db');
+    symlink($live, $root . '/shop/current');
+
+    return $root;
+}
+
+test('a rails app on sqlite in storage gets a kept storage folder even when its repository has none, and its database is copied into it', function () {
+    $root = sharedStorageBareRoot();
+    sharedStorageDatabase($root . '/shop/releases/20261018-090000/db/production.sqlite3', ['kettle']);
+
+    try {
+        $run = sharedStorageRun(app(SharedStorage::class)->script(sharedStorageRailsApp(), '/var/coresmith/apps/shop/releases/20261019-120000'), $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(sprintf('%o', fileperms($root . '/shop/shared/storage') & 0777))->toBe('700')
+            ->and(readlink($root . '/shop/releases/20261019-120000/storage'))->toBe($root . '/shop/shared/storage')
+            ->and(sharedStorageRows($root . '/shop/shared/storage/production.sqlite3'))->toBe(['kettle']);
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+test('a rails app whose sqlite databases coresmith put in storage gets that folder kept even with nothing to copy', function (array $stack) {
+    $root = sharedStorageBareRoot();
+    $application = sharedStorageApp(['stack' => $stack, 'env_variables' => "DATABASE_URL=sqlite3:storage/production.sqlite3\nCACHE_DATABASE_URL=sqlite3:storage/production_cache.sqlite3\n"]);
+
+    try {
+        $run = sharedStorageRun(app(SharedStorage::class)->script($application, '/var/coresmith/apps/shop/releases/20261019-120000'), $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(readlink($root . '/shop/releases/20261019-120000/storage'))->toBe($root . '/shop/shared/storage')
+            ->and(sharedStorageEntries($root . '/shop/shared/storage'))->toBe([]);
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with([
+    'databases with no file' => [['databases' => [['name' => 'primary', 'adapter' => 'sqlite3', 'file' => null], ['name' => 'cache', 'adapter' => 'sqlite3', 'file' => null]]]],
+    'a config coresmith never read' => [[]],
+]);
+
+test('a rails app whose database lives elsewhere gets no storage folder it did not have', function () {
+    $root = sharedStorageBareRoot();
+
+    try {
+        $run = sharedStorageRun(app(SharedStorage::class)->script(sharedStorageRailsApp("DATABASE_URL=postgresql://shop@127.0.0.1/shop\n"), '/var/coresmith/apps/shop/releases/20261019-120000'), $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(file_exists($root . '/shop/shared/storage'))->toBeFalse()
+            ->and(file_exists($root . '/shop/releases/20261019-120000/storage'))->toBeFalse();
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
