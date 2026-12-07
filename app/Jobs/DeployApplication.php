@@ -980,6 +980,11 @@ final class DeployApplication implements ShouldQueue
             $this->appendLog("storage: copied the live release's SQLite files into shared/database. Changes made while this deploy runs stay in the previous release.");
         }
 
+        foreach ($storage->railsCopies($result->output) as $copy) {
+            $this->deployment->forceFill(['seeded_shared_database' => true])->save();
+            $this->appendLog("storage: copied {$copy['from']} from the live release into {$copy['to']}, which deploys keep. Changes made while this deploy runs stay in the previous release.");
+        }
+
         if (!$result->successful()) {
             $this->deployment->forceFill(['failed_step' => DeploymentPhases::STORAGE])->save();
         }

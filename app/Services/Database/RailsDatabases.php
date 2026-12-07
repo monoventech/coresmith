@@ -28,6 +28,8 @@ final readonly class RailsDatabases
 
     private const NAME = '/^[A-Za-z][A-Za-z0-9_]*$/';
 
+    private const RELATIVE = '#^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$#';
+
     /**
      * @param  array<string, array{adapter: string, file: ?string}>  $databases
      */
@@ -141,11 +143,38 @@ final readonly class RailsDatabases
         $urls = [];
 
         foreach ($this->unkept() as $name) {
-            $primary = $name === 'primary';
-            $urls[$primary ? 'DATABASE_URL' : strtoupper($name) . '_DATABASE_URL'] = 'sqlite3:storage/production' . ($primary ? '' : '_' . $name) . '.sqlite3';
+            $urls[$this->variable($name)] = 'sqlite3:storage/' . $this->storedAs($name);
         }
 
         return $urls;
+    }
+
+    /**
+     * @return list<array{from: string, to: string, variable: string, url: string}>
+     */
+    public function moved(): array
+    {
+        $moved = [];
+
+        foreach ($this->unkept() as $name) {
+            $file = $this->databases[$name]['file'];
+
+            if ($file !== null && preg_match(self::RELATIVE, $file) === 1) {
+                $moved[] = ['from' => $file, 'to' => $this->storedAs($name), 'variable' => $this->variable($name), 'url' => 'sqlite3:storage/' . $this->storedAs($name)];
+            }
+        }
+
+        return $moved;
+    }
+
+    private function variable(string $name): string
+    {
+        return $name === 'primary' ? 'DATABASE_URL' : strtoupper($name) . '_DATABASE_URL';
+    }
+
+    private function storedAs(string $name): string
+    {
+        return 'production' . ($name === 'primary' ? '' : '_' . $name) . '.sqlite3';
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Services\Database\DjangoSqlite;
+use App\Services\Database\RailsDatabases;
 use App\Services\SSH\SSHConnection;
 use App\Stacks\StorageSeed;
 use Throwable;
@@ -21,6 +22,8 @@ final class SharedStorage
     public const SEEDED = '@@shared-storage-seeded';
 
     public const SEEDED_DATABASE = '@@shared-database-seeded';
+
+    public const SEEDED_RAILS_DATABASE = '@@rails-database-seeded';
 
     public const COPIED = '.copied-from-live';
 
@@ -101,6 +104,26 @@ final class SharedStorage
     ln -sfn "$database" "$link" || fail "Could not link shared/database/{name} into the release."
     BASH;
 
+    private const RAILS_DATABASES = <<<'BASH'
+    if [ -d {shared} ]; then
+      rm -f {copied} || exit 1
+      made=() seed= vacuum=
+      fail() { rm -f "${made[@]}" "$seed" {copied}; echo "$1" >&2; exit 1; }
+      if version=$(sqlite3 -version 2>/dev/null) && printf '%s\n' 3.27.0 "${version%% *}" | sort -C -V; then vacuum=1; fi
+    {copies}
+    fi
+    BASH;
+
+    private const RAILS_COPY = <<<'BASH'
+      database={database} live={live} seed={database}.seed
+      if [ ! -e "$database" ] && [ -f "$live" ] && [ ! -L "$live" ]; then
+        rm -f "$seed" "$database-wal" "$database-shm" "$database-journal" || fail "Could not copy {from} from the live release."
+        if [ -n "$vacuum" ]; then statement="VACUUM INTO '$seed'"; else statement=".backup \"$seed\""; fi
+        { sqlite3 "$live" "$statement" && chmod 600 "$seed" && mv -f "$seed" "$database" && made+=("$database") && ( umask 077 && printf '%s\n' {to} >> {copied} ); } || fail "Could not copy {from} from the live release into storage/, so nothing was changed. Fix the error above, then deploy again."
+        echo {seeded} {from} storage/{to}
+      fi
+    BASH;
+
     public function script(Application $application, string $release): string
     {
         $paths = new ReleasePaths($application);
@@ -114,15 +137,88 @@ final class SharedStorage
         };
 
         $laravel = $this->laravel($application);
-        $link = strtr(self::LINK, ['{shared}' => escapeshellarg($shared), '{local}' => escapeshellarg($local)]);
+        $keep = $this->keepsRailsStorage($application) ? '[ -e ' . escapeshellarg($shared) . ' ] || { mkdir -p ' . escapeshellarg($shared) . ' && chmod 700 ' . escapeshellarg($shared) . '; } || exit 1; ' : '';
+        $link = $keep . strtr(self::LINK, ['{shared}' => escapeshellarg($shared), '{local}' => escapeshellarg($local)]);
 
         $django = DjangoSqlite::kept($application);
+        $moved = $this->movedRailsDatabases($application);
 
         return match (true) {
             $laravel => '[ -e ' . escapeshellarg($local) . ' ] || mkdir -p ' . escapeshellarg($local) . '; ' . $seed . $link . $this->laravelFolders($paths->appDirectory($release)) . "\n" . $this->database($paths, $release),
             $django !== null => $seed . $link . "\n" . $this->djangoDatabase($paths, $release, $django),
+            $moved !== [] => $seed . $link . "\n" . $this->railsDatabases($paths, $shared, $moved),
             default => $seed . $link,
         };
+    }
+
+    /**
+     * @return list<array{from: string, to: string}>
+     */
+    public function railsCopies(string $output): array
+    {
+        $copies = [];
+
+        foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
+            if (preg_match('#^' . preg_quote(self::SEEDED_RAILS_DATABASE, '#') . ' ([A-Za-z0-9_][A-Za-z0-9._/-]*) (storage/[A-Za-z0-9._-]+)$#', trim($line), $copy) === 1) {
+                $copies[] = ['from' => $copy[1], 'to' => $copy[2]];
+            }
+        }
+
+        return $copies;
+    }
+
+    private function keepsRailsStorage(Application $application): bool
+    {
+        if ($application->type !== ApplicationType::Ruby || strtolower((string) $application->framework) !== 'rails') {
+            return false;
+        }
+
+        foreach (app(EnvironmentFile::class)->parse((string) $application->env_variables) as $name => $value) {
+            if (preg_match('/^([A-Z][A-Z0-9_]*_)?DATABASE_URL$/', $name) === 1 && str_starts_with(trim($value), 'sqlite3:storage/')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @return list<array{from: string, to: string, variable: string, url: string}>
+     */
+    private function movedRailsDatabases(Application $application): array
+    {
+        if ($application->type !== ApplicationType::Ruby || strtolower((string) $application->framework) !== 'rails') {
+            return [];
+        }
+
+        $variables = app(EnvironmentFile::class)->parse((string) $application->env_variables);
+
+        return array_values(array_filter(
+            RailsDatabases::fromArray(((array) $application->stack)['databases'] ?? null)?->moved() ?? [],
+            fn(array $move): bool => trim($variables[$move['variable']] ?? '') === $move['url'],
+        ));
+    }
+
+    /**
+     * @param  list<array{from: string, to: string, variable: string, url: string}>  $moved
+     */
+    private function railsDatabases(ReleasePaths $paths, string $shared, array $moved): string
+    {
+        $live = $paths->appDirectory($paths->current());
+        $copies = array_map(fn(array $move): string => strtr(self::RAILS_COPY, [
+            '{database}' => escapeshellarg($shared . '/' . $move['to']),
+            '{live}' => escapeshellarg($live . '/' . $move['from']),
+            '{from}' => $move['from'],
+            '{to}' => $move['to'],
+            '{copied}' => escapeshellarg($shared . '/' . self::COPIED),
+            '{seeded}' => self::SEEDED_RAILS_DATABASE,
+        ]), $moved);
+
+        return strtr(self::RAILS_DATABASES, [
+            '{shared}' => escapeshellarg($shared),
+            '{copied}' => escapeshellarg($shared . '/' . self::COPIED),
+            '{copies}' => implode("\n", $copies),
+        ]);
     }
 
     public function relinkDatabase(Application $application, string $release): ?string
@@ -208,21 +304,28 @@ final class SharedStorage
         }
 
         if ($deployment->seeded_shared_database) {
-            $this->removeCopiedDatabases($connection, $deployment, $shared . '/database', DjangoSqlite::kept($application));
+            $this->removeCopiedDatabases($connection, $deployment, [$shared . '/database', $shared . '/storage'], DjangoSqlite::kept($application));
         }
     }
 
-    private function removeCopiedDatabases(SSHConnection $connection, Deployment $deployment, string $folder, ?string $django): void
+    /**
+     * @param  list<string>  $folders
+     */
+    private function removeCopiedDatabases(SSHConnection $connection, Deployment $deployment, array $folders, ?string $django): void
     {
         $log = app(DeploymentLog::class);
-        $quoted = escapeshellarg($folder);
-        $copied = escapeshellarg($folder . '/' . self::COPIED);
         $names = '*.sqlite|*.sqlite3' . ($django === null ? '' : '|' . escapeshellarg($django));
+        $removals = array_map(function (string $folder) use ($names): string {
+            $quoted = escapeshellarg($folder);
+            $copied = escapeshellarg($folder . '/' . self::COPIED);
+
+            return "if [ -f {$copied} ]; then while IFS= read -r name; do case \"\$name\" in *[!A-Za-z0-9._-]*) ;; {$names}) rm -f {$quoted}/\"\$name\" || exit 1 ;; esac; done < {$copied} && rm -f {$copied}; fi";
+        }, $folders);
 
         try {
-            $connection->execute("if [ -f {$copied} ]; then while IFS= read -r name; do case \"\$name\" in *[!A-Za-z0-9._-]*) ;; {$names}) rm -f {$quoted}/\"\$name\" || exit 1 ;; esac; done < {$copied} && rm -f {$copied}; fi", sudo: true)->throw();
+            $connection->execute(implode(' && ', $removals), sudo: true)->throw();
         } catch (Throwable) {
-            $log->append($deployment, "Could not remove the SQLite files this deploy copied from the live release into {$folder}. They are listed in {$folder}/" . self::COPIED . '. Remove those files by hand before deploying again, or the next deploy will use the copies instead of the live data.');
+            $log->append($deployment, 'Could not remove the SQLite files this deploy copied from the live release. They are listed in ' . implode(' and ', array_map(fn(string $folder): string => $folder . '/' . self::COPIED, $folders)) . '. Remove those files by hand before deploying again, or the next deploy will use the copies instead of the live data.');
 
             return;
         }
