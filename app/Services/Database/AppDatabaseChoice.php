@@ -72,10 +72,6 @@ final readonly class AppDatabaseChoice
         $database ??= 'none';
         $redis ??= 'none';
 
-        if ($database === 'sqlite' && $application->type === ApplicationType::Python && strtolower((string) $application->framework) === 'django' && DjangoSqlite::kept($application) === null) {
-            $application->forceFill(['stack' => [...(array) $application->stack, 'sqlite_file' => DjangoSqlite::DEFAULT]])->save();
-        }
-
         $sqlite = $database === 'sqlite' ? $this->sqlite($application) : [];
 
         if ($sqlite !== []) {

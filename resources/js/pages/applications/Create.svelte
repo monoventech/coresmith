@@ -242,6 +242,10 @@
     const ENGINES: Record<string, string> = { postgresql: 'PostgreSQL', mysql: 'MySQL', redis: 'Redis' }
     let pickedDatabase = $state<string | null>(editing?.application.database ?? null)
     let pickedRedis = $state<string | null>(editing?.application.redis ?? null)
+    const sqliteOffered = $derived(
+        databases.sqlite.includes(framework) &&
+            (framework !== 'django' || read?.environment?.sqlite === true || editing?.application.database === 'sqlite')
+    )
     const databaseOptions = $derived([
         ...(databases.can_create
             ? [
@@ -255,7 +259,7 @@
                 value: choice.value,
                 label: `${choice.name}, ${ENGINES[choice.type] ?? choice.type}`
             })),
-        ...(databases.sqlite.includes(framework) ? [{ value: 'sqlite', label: 'SQLite, kept across deploys' }] : []),
+        ...(sqliteOffered ? [{ value: 'sqlite', label: 'SQLite, kept across deploys' }] : []),
         { value: 'none', label: "None, I'll set it up myself" }
     ])
     const redisOptions = $derived([
@@ -279,7 +283,7 @@
 
         return (
             existing?.value ??
-            (framework === 'laravel' || (databases.sqlite.includes(framework) && read?.environment?.sqlite)
+            (framework === 'laravel' || (!wanted && databases.sqlite.includes(framework) && read?.environment?.sqlite)
                 ? 'sqlite'
                 : 'none')
         )

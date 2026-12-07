@@ -102,6 +102,12 @@ const DJANGO_SQLITE = {
     environment: { example: null, database: null, database_setting: null, sqlite: true, unkept: [], redis: false }
 }
 
+const DJANGO_ELSEWHERE = {
+    ...DJANGO_SQLITE,
+    id: 'd5wq8mz9xw4hpbn6tq8rjf3ylc5ds0gd',
+    environment: { ...DJANGO_SQLITE.environment, sqlite: false }
+}
+
 const MONOREPO = {
     id: 'm4wq8mz9xw4hpbn6tq8rjf3ylc5ds0gf',
     state: 'read',
@@ -406,6 +412,21 @@ test.describe('Stack detection on Add an app', () => {
         await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
         await expect(page.getByLabel('Database', { exact: true })).toHaveValue('sqlite')
         await expect(page.getByTestId('database-files')).toHaveCount(0)
+    })
+
+    test('a Django repository whose settings keep SQLite somewhere Coresmith cannot follow is offered no SQLite', async ({
+        page
+    }) => {
+        await answer(page, [DJANGO_ELSEWHERE])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/shop.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('none')
+        await expect(
+            page.getByLabel('Database', { exact: true }).locator('option', { hasText: 'SQLite, kept across deploys' })
+        ).toHaveCount(0)
     })
 
     test('a repository whose .env.example names PostgreSQL only in DATABASE_URL gets it picked, and says so', async ({

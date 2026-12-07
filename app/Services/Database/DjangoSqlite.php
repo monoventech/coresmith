@@ -16,7 +16,7 @@ final class DjangoSqlite
 {
     public const FILE = '/^[A-Za-z0-9][A-Za-z0-9._-]*$/';
 
-    public const DEFAULT = 'db.sqlite3';
+    public const UNKNOWN = "Coresmith can't tell which SQLite file this project's settings use, so it can't keep it across deploys. Name a file right under BASE_DIR in DATABASES, such as BASE_DIR / 'db.sqlite3', or pick None.";
 
     private const SETTINGS = ['*/settings.py', '*/settings/*.py'];
 

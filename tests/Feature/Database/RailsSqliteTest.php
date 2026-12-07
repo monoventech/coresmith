@@ -88,7 +88,7 @@ test('an env example that names a database still wins over config/database.yml',
         'config/database.yml' => "production:\n  adapter: sqlite3\n",
     ], markers: ['config/database.yml'], complete: true);
 
-    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => 'mysql', 'database_setting' => 'DATABASE_URL', 'sqlite' => false, 'unkept' => [], 'missing' => []]);
+    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => 'mysql', 'database_setting' => 'DATABASE_URL', 'sqlite' => true, 'unkept' => [], 'missing' => []]);
 });
 
 test('adding a rails app on sqlite gives each production database without a file one in storage, which deploys keep', function () {
@@ -135,6 +135,29 @@ test('a rails app added with None switches to sqlite in Edit setup, and each pro
     ])
         ->and($application->fresh()->web_directory)->toBe($application->web_directory)
         ->and(app(AppDatabaseState::class)->database($application->fresh()))->toBe('sqlite');
+});
+
+test('Edit setup weighs the database picked against what the app used before the new read, so a rails app left on None hears nothing about sqlite', function () {
+    [$owner, $server] = railsSqliteServer();
+    railsSqliteAdd($owner, $server, ['database' => 'none'])->assertSessionHasNoErrors();
+    $application = railsSqliteApp();
+    $fixture = RepositoryFixture::facts('rails-sqlite-no-files');
+    $facts = new RepositoryFacts([...$fixture->files, 'config/database.yml' => "production:\n  adapter: sqlite3\n  database: storage/production.sqlite3\n"], $fixture->lockfiles, $fixture->locked, $fixture->markers, $fixture->envKeys, $fixture->complete);
+    $id = app(DetectionStore::class)->put($owner, $server, RepositoryAccess::public('https://github.com/acme/pinpoint.git'), 'main', '/', new RepositoryRead($facts));
+
+    test()->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), [
+        'type' => ApplicationType::Ruby->value,
+        'framework' => 'rails',
+        'repository_url' => 'https://github.com/acme/pinpoint.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/',
+        'app_size' => 'medium',
+        'detection' => $id,
+        'database' => 'none',
+    ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success', 'Saved. The next deploy uses it.');
+
+    expect(app(AppDatabaseState::class)->database($application->fresh()))->toBe('sqlite');
 });
 
 test('a rails app whose config coresmith never read gets its primary database kept', function () {

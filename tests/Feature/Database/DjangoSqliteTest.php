@@ -7,7 +7,6 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
-use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DjangoSqlite;
 use App\Services\Deployment\ReleasePaths;
@@ -134,13 +133,54 @@ test('adding a django project on sqlite keeps the file its settings name, and re
         ->and(app(AppDatabaseState::class)->database($application))->toBe('sqlite');
 });
 
-test('picking sqlite for a django app coresmith never read keeps the file a new django project uses', function () {
-    $application = djangoSqliteApp([]);
+test('sqlite is refused for a django project whose sqlite file coresmith cannot find, so nothing claims to keep it', function (bool $read) {
+    $team = Team::factory()->owned()->create();
+    $owner = $team->owner->fresh();
+    $server = Server::factory()->for($team)->create(['name' => 'web-01']);
+    $facts = new RepositoryFacts([
+        'manage.py' => "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n",
+        'requirements.txt' => "Django==6.1.1\n",
+        'shop/settings.py' => "DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'data' / 'db.sqlite3'}}\n",
+        'shop/wsgi.py' => "application = get_wsgi_application()\n",
+    ], markers: ['manage.py', 'requirements.txt'], complete: true);
 
-    app(AppDatabaseChoice::class)->apply($application, 'sqlite', 'none');
+    test()->actingAs($owner)->post(route('servers.applications.store', $server), [
+        'name' => 'Shop',
+        'type' => ApplicationType::Python->value,
+        'framework' => 'django',
+        'repository_url' => 'https://github.com/acme/shop.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'app_size' => 'small',
+        'database' => 'sqlite',
+        ...($read ? ['detection' => app(DetectionStore::class)->put($owner, $server, RepositoryAccess::public('https://github.com/acme/shop.git'), 'main', '/', new RepositoryRead($facts))] : []),
+    ])->assertSessionHasErrors(['database' => "Coresmith can't tell which SQLite file this project's settings use, so it can't keep it across deploys. Name a file right under BASE_DIR in DATABASES, such as BASE_DIR / 'db.sqlite3', or pick None."]);
 
-    expect(DjangoSqlite::kept($application->fresh()))->toBe('db.sqlite3')
-        ->and(app(AppDatabaseState::class)->database($application->fresh()))->toBe('sqlite');
+    expect(Application::query()->where('name', 'Shop')->exists())->toBeFalse();
+})->with(['settings coresmith cannot follow' => [true], 'no read' => [false]]);
+
+test('a django app added before coresmith kept its database switches to sqlite in Edit setup, and is told so', function () {
+    $team = Team::factory()->owned()->create();
+    $owner = $team->owner->fresh();
+    $server = Server::factory()->for($team)->create(['name' => 'web-01']);
+    $application = Application::factory()->for($team)->for($server)->create(['name' => 'Shop', 'type' => ApplicationType::Python, 'framework' => 'django', 'repository_url' => 'https://github.com/acme/shop.git', 'repository_branch' => 'main', 'directory' => '/', 'stack' => null]);
+    $id = app(DetectionStore::class)->put($owner, $server, RepositoryAccess::public('https://github.com/acme/shop.git'), 'main', '/', new RepositoryRead(RepositoryFixture::facts('django-sqlite')));
+
+    expect(app(AppDatabaseState::class)->database($application))->toBe('none');
+
+    test()->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), [
+        'type' => ApplicationType::Python->value,
+        'framework' => 'django',
+        'repository_url' => 'https://github.com/acme/shop.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/',
+        'app_size' => 'small',
+        'detection' => $id,
+        'database' => 'sqlite',
+    ])->assertRedirect()->assertSessionHasNoErrors()->assertSessionHas('success', 'Saved. Shop now uses SQLite, kept across deploys. Deploy to switch over.');
+
+    expect(DjangoSqlite::kept($application->fresh()))->toBe('db.sqlite3');
 });
 
 test('a new read that finds no sqlite file in the settings keeps the file coresmith already keeps', function () {

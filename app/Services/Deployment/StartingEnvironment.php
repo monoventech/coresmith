@@ -103,7 +103,7 @@ final readonly class StartingEnvironment
             'example' => $this->example($facts),
             'database' => $database?->value,
             'database_setting' => $database === null ? null : $setting,
-            'sqlite' => $database === null && ($rails?->sqlite() === true || DjangoSqlite::file($facts) !== null),
+            'sqlite' => $rails?->sqlite() === true || DjangoSqlite::file($facts) !== null,
             'unkept' => $database === null ? ($rails?->unkept() ?? []) : [],
             'missing' => $database === null ? ($rails?->missing() ?? []) : [],
             'redis' => $this->wantsRedis($facts),

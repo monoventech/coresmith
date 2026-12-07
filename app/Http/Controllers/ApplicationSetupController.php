@@ -108,6 +108,7 @@ final class ApplicationSetupController extends Controller
 
         $changed = array_values(array_filter(array_keys(self::LABELS), fn(string $field): bool => $application->isDirty($field)));
         $recheck = $checked === null && array_intersect($changed, self::CHECKED_FIELDS) !== [];
+        $database = $request->databaseChoice();
 
         if ($checked !== null && in_array($application->type, [ApplicationType::Ruby, ApplicationType::Python], true)) {
             $application->forceFill(['stack' => array_filter([
@@ -125,7 +126,7 @@ final class ApplicationSetupController extends Controller
 
         $application->save();
 
-        $connected = $this->connect($application, $request->databaseChoice(), $request->redisChoice());
+        $connected = $this->connect($application, $database, $request->redisChoice());
 
         if ($changed === [] && $connected === null) {
             return to_route('servers.applications.show', [$server, $application]);
