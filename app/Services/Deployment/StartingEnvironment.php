@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
+use App\Services\Database\DjangoSqlite;
 use App\Services\Database\RailsDatabases;
 use App\Services\Panel\SmartToggles;
 use App\Services\Runtime\RepositoryFacts;
@@ -102,7 +103,7 @@ final readonly class StartingEnvironment
             'example' => $this->example($facts),
             'database' => $database?->value,
             'database_setting' => $database === null ? null : $setting,
-            'sqlite' => $database === null && $rails?->sqlite() === true,
+            'sqlite' => $database === null && ($rails?->sqlite() === true || DjangoSqlite::file($facts) !== null),
             'unkept' => $database === null ? ($rails?->unkept() ?? []) : [],
             'redis' => $this->wantsRedis($facts),
         ];

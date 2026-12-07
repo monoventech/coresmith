@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Services\Database\DjangoSqlite;
 use App\Services\SSH\SSHConnection;
 use App\Stacks\StorageSeed;
 use Throwable;
@@ -81,6 +82,25 @@ final class SharedStorage
     if [ -n "$seeded" ]; then echo {seeded}; fi
     BASH;
 
+    private const DJANGO_DATABASE = <<<'BASH'
+    mkdir -p {shared} && chmod 700 {shared} && rm -f {copied} || exit 1
+    database={shared}/{name} live={live} link={link} seed={shared}/{name}.seed
+    fail() { rm -f "$seed" {copied}; echo "$1" >&2; exit 1; }
+    if [ ! -e "$database" ]; then
+      if [ -f "$live" ] && [ ! -L "$live" ]; then
+        rm -f "$seed" && statement=".backup \"$seed\"" || fail "Could not copy {name} from the live release."
+        if version=$(sqlite3 -version 2>/dev/null) && printf '%s\n' 3.27.0 "${version%% *}" | sort -C -V; then statement="VACUUM INTO '$seed'"; fi
+        { sqlite3 "$live" "$statement" && chmod 600 "$seed" && mv -f "$seed" "$database" && ( umask 077 && printf '%s\n' {name} >> {copied} ); } || fail "Could not copy {name} from the live release into shared/database, so nothing was changed. Fix the error above, then deploy again."
+        echo {seeded}
+      elif [ -f "$link" ] && [ ! -L "$link" ]; then
+        { cp "$link" "$seed" && chmod 600 "$seed" && mv -f "$seed" "$database"; } || fail "Could not copy {name} from the release into shared/database, so nothing was changed. Fix the error above, then deploy again."
+      else
+        ( umask 077 && : > "$database" ) || fail "Could not create shared/database/{name}."
+      fi
+    fi
+    ln -sfn "$database" "$link" || fail "Could not link shared/database/{name} into the release."
+    BASH;
+
     public function script(Application $application, string $release): string
     {
         $paths = new ReleasePaths($application);
@@ -96,13 +116,27 @@ final class SharedStorage
         $laravel = $this->laravel($application);
         $link = strtr(self::LINK, ['{shared}' => escapeshellarg($shared), '{local}' => escapeshellarg($local)]);
 
-        return $laravel
-            ? '[ -e ' . escapeshellarg($local) . ' ] || mkdir -p ' . escapeshellarg($local) . '; ' . $seed . $link . $this->laravelFolders($paths->appDirectory($release)) . "\n" . $this->database($paths, $release)
-            : $seed . $link;
+        $django = DjangoSqlite::kept($application);
+
+        return match (true) {
+            $laravel => '[ -e ' . escapeshellarg($local) . ' ] || mkdir -p ' . escapeshellarg($local) . '; ' . $seed . $link . $this->laravelFolders($paths->appDirectory($release)) . "\n" . $this->database($paths, $release),
+            $django !== null => $seed . $link . "\n" . $this->djangoDatabase($paths, $release, $django),
+            default => $seed . $link,
+        };
     }
 
     public function relinkDatabase(Application $application, string $release): ?string
     {
+        $django = DjangoSqlite::kept($application);
+
+        if ($django !== null) {
+            $paths = new ReleasePaths($application);
+            $database = escapeshellarg($paths->shared() . '/database/' . $django);
+            $link = escapeshellarg($paths->appDirectory($release) . '/' . $django);
+
+            return "if [ -f {$database} ] && [ ! -L {$link} ]; then ln -sfn {$database} {$link} || exit 1; fi";
+        }
+
         if (!$this->laravel($application)) {
             return null;
         }
@@ -130,6 +164,18 @@ final class SharedStorage
             '{folder}' => escapeshellarg($paths->appDirectory($release) . '/database'),
             '{shared}' => escapeshellarg($paths->shared() . '/database'),
             '{live}' => escapeshellarg($paths->appDirectory($paths->current()) . '/database'),
+            '{copied}' => escapeshellarg($paths->shared() . '/database/' . self::COPIED),
+            '{seeded}' => self::SEEDED_DATABASE,
+        ]);
+    }
+
+    private function djangoDatabase(ReleasePaths $paths, string $release, string $name): string
+    {
+        return strtr(self::DJANGO_DATABASE, [
+            '{shared}' => escapeshellarg($paths->shared() . '/database'),
+            '{name}' => $name,
+            '{live}' => escapeshellarg($paths->appDirectory($paths->current()) . '/' . $name),
+            '{link}' => escapeshellarg($paths->appDirectory($release) . '/' . $name),
             '{copied}' => escapeshellarg($paths->shared() . '/database/' . self::COPIED),
             '{seeded}' => self::SEEDED_DATABASE,
         ]);
@@ -173,7 +219,7 @@ final class SharedStorage
         $copied = escapeshellarg($folder . '/' . self::COPIED);
 
         try {
-            $connection->execute("if [ -f {$copied} ]; then while IFS= read -r name; do case \"\$name\" in *[!A-Za-z0-9._-]*) ;; *.sqlite) rm -f {$quoted}/\"\$name\" || exit 1 ;; esac; done < {$copied} && rm -f {$copied}; fi", sudo: true)->throw();
+            $connection->execute("if [ -f {$copied} ]; then while IFS= read -r name; do case \"\$name\" in *[!A-Za-z0-9._-]*) ;; *.sqlite|*.sqlite3) rm -f {$quoted}/\"\$name\" || exit 1 ;; esac; done < {$copied} && rm -f {$copied}; fi", sudo: true)->throw();
         } catch (Throwable) {
             $log->append($deployment, "Could not remove the SQLite files this deploy copied from the live release into {$folder}. They are listed in {$folder}/" . self::COPIED . '. Remove those files by hand before deploying again, or the next deploy will use the copies instead of the live data.');
 

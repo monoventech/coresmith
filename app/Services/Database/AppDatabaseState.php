@@ -43,6 +43,7 @@ final readonly class AppDatabaseState
         return match (true) {
             strtolower((string) $application->framework) === 'laravel' => strtolower(trim($variables['DB_CONNECTION'] ?? '')) === 'sqlite' ? 'sqlite' : 'none',
             $application->type === ApplicationType::Ruby => $this->rubySqlite($application, trim($variables['DATABASE_URL'] ?? '')) ? 'sqlite' : 'none',
+            DjangoSqlite::kept($application) !== null => 'sqlite',
             default => 'none',
         };
     }

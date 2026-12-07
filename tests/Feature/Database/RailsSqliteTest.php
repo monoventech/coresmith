@@ -141,7 +141,7 @@ test('add an app offers sqlite kept across deploys for the frameworks coresmith 
     test()->actingAs($owner)->get(route('servers.applications.create', $server))
         ->assertInertia(fn($page) => $page->where('databases.sqlite', AppDatabaseChoice::SQLITE_FRAMEWORKS));
 
-    expect(AppDatabaseChoice::SQLITE_FRAMEWORKS)->toBe(['laravel', 'rails']);
+    expect(AppDatabaseChoice::SQLITE_FRAMEWORKS)->toBe(['laravel', 'rails', 'django']);
 });
 
 test('a rails migration that finds a production database with no file explains the fix', function () {

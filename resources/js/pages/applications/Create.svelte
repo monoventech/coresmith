@@ -338,7 +338,7 @@
 
         if (before === 'sqlite') {
             return database === 'none'
-                ? `The app keeps using SQLite until you change ${framework === 'laravel' ? 'DB_CONNECTION' : 'DATABASE_URL'} in its variables.`
+                ? `The app keeps using SQLite until you change ${framework === 'laravel' ? 'DB_CONNECTION in its variables' : framework === 'django' ? 'DATABASES in its settings' : 'DATABASE_URL in its variables'}.`
                 : "The SQLite database keeps its data. Coresmith doesn't copy it to the database you picked."
         }
 

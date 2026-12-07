@@ -25,7 +25,7 @@ final readonly class AppDatabaseChoice
 {
     public const DATABASE = '/^(sqlite|none|new:(postgresql|mysql)|existing:[0-9A-Za-z]{26})$/D';
 
-    public const SQLITE_FRAMEWORKS = ['laravel', 'rails'];
+    public const SQLITE_FRAMEWORKS = ['laravel', 'rails', 'django'];
 
     public const REDIS = '/^(none|new|existing:[0-9A-Za-z]{26})$/D';
 
