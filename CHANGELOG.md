@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.8.57 (2026-12-07)
+
+### Added
+- feat: SQLite kept across deploys by default for Rails and Django apps, with warnings when None would fail or lose data, and Edit setup saves apps that run their own server again (#273)
+
+### Fixed
+- fix: SQLite is refused for a Rails app whose config/database.yml uses PostgreSQL or MySQL, so Edit setup never confirms a switch that changed nothing (#274)
+
+## What's new
+
+- **SQLite kept across deploys for Rails apps.** **Add an app** now picks **SQLite, kept across deploys** for a Rails app whose `config/database.yml` uses SQLite in production, unless its `.env.example` names another database. Databases already in `storage/` stay there, since deploys keep that folder. A production database with no file, or with a file elsewhere in the app, gets one in `storage/` through `DATABASE_URL`, or `<NAME>_DATABASE_URL` for a named database such as `cache`. When no database is named `primary`, Coresmith treats the first one listed as the primary, as Rails does. Coresmith won't set a Rails app to SQLite when its `config/database.yml` uses PostgreSQL or MySQL in production, since the app wouldn't use it.
+- **Warnings before a Rails deploy fails or loses data.** If you pick **None** for a Rails app whose production databases have no file, or keep one elsewhere in the app, the note under the field says deploys would stop at migrations or lose that data every time. A deploy that stops with "No database file specified" now tells you to pick **SQLite, kept across deploys** in **Edit setup**.
+- **SQLite kept across deploys for Django apps.** **Add an app** picks it for a Django project whose settings keep its SQLite file right under `BASE_DIR`, such as `BASE_DIR / 'db.sqlite3'`, unless `.env.example` names another database. Every release then uses one kept copy of that file, which starts as the live release's copy, the one in your repository, or an empty file. Coresmith offers SQLite to a Django project only when it can find that file. Settings that put it in a folder, use an absolute path or read it from the environment are left to you.
+- **Edit setup saves apps that run their own server.** Since 0.8.19, saving **Edit setup** for an app that runs its own server, such as a Rails, Django, Node, Go, Rust or Java app, failed with a server error. It saves now.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- Apps added before 0.8.57 keep their database setting. Until now, each deploy left behind what a Django app wrote to its SQLite file, and the same happened to a Rails SQLite database kept in the app's folder outside `storage/`. To keep that data from now on, open the app's **Edit setup**, pick **SQLite, kept across deploys**, save and deploy. For a Django app, that deploy copies the live release's file once, so its data carries over. A Rails database that moves into `storage/` starts empty on that deploy.
+
 ## v0.8.56 (2026-12-07)
 
 ### Added

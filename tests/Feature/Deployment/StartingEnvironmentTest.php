@@ -119,7 +119,7 @@ test('the example says which database and whether Redis the app expects', functi
 test('the suggestion names the setting its database came from, so the form can say where', function () {
     $starting = app(StartingEnvironment::class);
 
-    expect($starting->suggestion(startingFacts(['.env.example' => "DATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"])))->toBe(['example' => '.env.example', 'database' => 'postgresql', 'database_setting' => 'DATABASE_URL', 'redis' => false])
+    expect($starting->suggestion(startingFacts(['.env.example' => "DATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"])))->toBe(['example' => '.env.example', 'database' => 'postgresql', 'database_setting' => 'DATABASE_URL', 'sqlite' => false, 'unkept' => [], 'missing' => [], 'redis' => false])
         ->and($starting->suggestion(startingFacts(['.env.example' => "DB_CONNECTION=mysql\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"]))['database_setting'])->toBe('DB_CONNECTION')
         ->and($starting->suggestion(startingFacts(['.env.example' => "DB_CONNECTION=sqlite\n"]))['database_setting'])->toBeNull();
 });

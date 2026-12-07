@@ -21,6 +21,8 @@ use App\Rules\AppAddressName;
 use App\Rules\DomainAvailable;
 use App\Rules\FillableProject;
 use App\Services\Database\AppDatabaseChoice;
+use App\Services\Database\DjangoSqlite;
+use App\Services\Database\RailsDatabases;
 use App\Services\Detection\DetectionStore;
 use App\Services\Detection\RepositoryRead;
 use App\Services\Detection\StackChecks;
@@ -223,6 +225,26 @@ class StoreApplicationRequest extends FormRequest
         foreach (app(AppDatabaseChoice::class)->problems($server, $this->user(), $this->databaseChoice(), $this->redisChoice()) as $field => $message) {
             $validator->errors()->add($field, $message);
         }
+
+        if ($validator->errors()->isEmpty() && $this->databaseChoice() === 'sqlite' && strtolower((string) $this->input('framework')) === 'django' && DjangoSqlite::file($this->checked?->facts) === null && $this->keptSqliteFile() === null) {
+            $validator->errors()->add('database', DjangoSqlite::UNKNOWN);
+        }
+
+        $refusal = $this->databaseChoice() === 'sqlite' && strtolower((string) $this->input('framework')) === 'rails' ? (RailsDatabases::fromFacts($this->checked?->facts) ?? $this->storedRailsDatabases())?->sqliteRefusal() : null;
+
+        if ($validator->errors()->isEmpty() && $refusal !== null) {
+            $validator->errors()->add('database', $refusal);
+        }
+    }
+
+    protected function storedRailsDatabases(): ?RailsDatabases
+    {
+        return null;
+    }
+
+    protected function keptSqliteFile(): ?string
+    {
+        return null;
     }
 
     public function databaseChoice(): ?string

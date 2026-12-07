@@ -45,7 +45,10 @@ export type DetectionRead = {
     environment?: {
         example: string | null
         database: 'postgresql' | 'mysql' | null
-        database_setting: 'DB_CONNECTION' | 'DATABASE_URL' | null
+        database_setting: 'DB_CONNECTION' | 'DATABASE_URL' | 'config/database.yml' | null
+        sqlite?: boolean
+        unkept?: string[]
+        missing?: string[]
         redis: boolean
         horizon: boolean
     }
