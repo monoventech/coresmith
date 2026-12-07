@@ -138,9 +138,11 @@ final class InstallRuntimes implements ShouldQueue
 
     private function install(SSHConnection $connection, Server $server, RuntimeInstaller $installer, DeploymentLog $log, string $runtime, string $version): void
     {
-        $how = in_array($runtime, ['php', 'ruby'], true)
-            ? 'compiling it, usually 5–15 minutes the first time'
-            : 'downloading it';
+        $how = match ($runtime) {
+            'php' => 'compiling it, usually 5–15 minutes the first time',
+            'ruby' => 'downloading a prebuilt build',
+            default => 'downloading it',
+        };
 
         $log->append($this->deployment, $log->stamp() . " deps: installing {$this->installing}, {$how}");
 

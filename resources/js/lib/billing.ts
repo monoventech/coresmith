@@ -88,6 +88,7 @@ export type BillingPage = {
     self_hosting: SelfHosting
     move: TeamMove | null
     checkout: CheckoutStatus | null
+    tax: boolean
     choose?: string | null
 }
 

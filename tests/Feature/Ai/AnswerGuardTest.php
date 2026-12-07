@@ -8,6 +8,7 @@ use App\Services\Ai\Tasks\AiTaskHandler;
 use App\Services\Ai\Tasks\AnswerRules;
 use App\Services\Ai\Tasks\ExplainDeployTask;
 use App\Services\Ai\Tasks\ExplainErrorsTask;
+use App\Services\Ai\Tasks\ReviewDeployScriptTask;
 use App\Services\Ai\Tasks\SuggestSetupTask;
 use App\Services\Ai\Tasks\WriteCronTask;
 
@@ -19,6 +20,7 @@ function answerGuardLeak(AiTaskHandler $handler, int $words = 12): string
 dataset('answer guard tasks', fn(): array => [
     'deploy' => [ExplainDeployTask::class, fn(string $extra): array => ['cause' => 'The build could not find Chart.vue.', 'steps' => ["Rename the file to `Chart.vue`. {$extra}"], 'evidence' => [], 'confidence' => 'medium', 'setting' => 'none'], new Brief('x', [1 => 'Could not resolve "./components/Chart.vue"'])],
     'errors' => [ExplainErrorsTask::class, fn(string $extra): array => ['issues' => [['group' => 1, 'title' => 'The cart is missing', 'explanation' => "CheckoutController reads the cart before the session holds one. {$extra}", 'steps' => ['Start the cart first.'], 'setting' => 'none']]], new Brief('x', context: ['groups' => [['count' => 3]], 'range' => null])],
+    'review' => [ReviewDeployScriptTask::class, fn(string $extra): array => ['summary' => "Installs exactly what the lock file lists. {$extra}", 'changes' => [], 'script' => "npm ci\n"], new Brief('x', context: ['original' => "npm install\n", 'whole' => true, 'findings' => []])],
     'setup' => [SuggestSetupTask::class, fn(string $extra): array => ['suggestions' => [['field' => 'framework', 'value' => 'nuxt', 'file' => 'package.json', 'why' => "The build script runs nuxt build. {$extra}"]]], new Brief("package.json\n...", context: [
         'fields' => ['framework' => 'Coresmith found two frameworks.'],
         'options' => ['framework' => ['nextjs', 'nuxt']],

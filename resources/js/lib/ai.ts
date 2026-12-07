@@ -2,6 +2,8 @@
 // Licensed under the Elastic License v2 (ELv2).
 // See LICENSE file in the project root.
 
+import { sendJson as send } from '@/lib/http'
+
 export type AiProviderTypeOption = {
     value: string
     label: string
@@ -86,6 +88,14 @@ export type AiSuggestion = { field: string; value: string; file: string; line: n
 
 export type AiCronAnswer = { expression: string; timezone: string; next: string[] }
 
+export type AiDeployScriptAnswer = {
+    summary: string
+    changes: { line: number; why: string }[]
+    script: string | null
+    same: boolean
+    held: string | null
+}
+
 export type AiState = {
     id: string | null
     status: 'pending' | 'done' | 'failed' | 'refused' | 'off'
@@ -104,26 +114,6 @@ export type AiPanel = {
 }
 
 const UNREACHABLE = "Coresmith didn't answer. Check your connection, then ask again."
-
-function xsrf(): string {
-    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/)
-
-    return match ? decodeURIComponent(match[1]) : ''
-}
-
-async function send(url: string, method: 'GET' | 'POST' | 'PUT', body?: unknown): Promise<Response> {
-    return fetch(url, {
-        method,
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-XSRF-TOKEN': xsrf()
-        },
-        body: body === undefined ? undefined : JSON.stringify(body)
-    })
-}
 
 function failed(error: string): AiState {
     return { id: null, status: 'failed', answer: null, model: null, seconds: null, error, rating: null, off: null }

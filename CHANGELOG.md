@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.8.56 (2026-12-07)
+
+### Added
+- feat: Stripe Tax at checkout: with STRIPE_TAX on, checkout adds tax where it applies, asks for a tax ID and keeps the billing address, the plan dialog says so, and billing-check confirms Stripe Tax, its registrations and prices that exclude tax (#271)
+- feat: Ruby installs from a prebuilt build in seconds, checked against its published checksum and run once first, and compiles as before when no prebuilt build runs on the server (#269)
+- feat: a deploy script of your own gets Coresmith's checks on its card and in the editor, and Ask AI to improve it drafts a better one shown as a diff (#266)
+
+### Fixed
+- fix: server rendering works: a full page load gives the render server its route list, error pages included, so pages render there instead of in the browser after an error (#268)
+- fix: Switch to Pro reads the same everywhere and keeps even lines on phones, with Coresmith Cloud specs for the Logs page, the cron dialog and Add an app (#265)
+
+### Changed
+- test: the deploy script check spec allows the space the finding's icon leaves before its text (#270)
+- test: the props helpers pass requests they don't rewrite to the next matching route, so a stub registered before them still answers (#267)
+
+## What's new
+
+- **Deploy script checks.** A deploy script of your own is checked before it breaks a deploy. The **Deploy script** card lists what Coresmith found, each with its line and the change to make: problems such as `sudo`, restarting services, `git pull` or `php artisan migrate` without `--force`, and safer ways to do the same thing, such as `npm ci` where the repository has a lock file. In the editor, **Check script** checks a draft before you save it. The checks never stop you from saving.
+- **Ask AI to improve it.** With AI help on, the deploy script editor can ask AI for a better script. AI explains each change, the editor shows the difference line by line, and **Use this script** puts it in the editor for you to check and save. Coresmith checks AI's script with the same rules and holds it back if it adds a problem your script didn't have. A failed deploy's **Ask AI why** also reads the checks' findings now.
+- **Ruby in seconds.** Ruby 3.2 and newer installs from a prebuilt build, checked against its published checksum and run once before Coresmith uses it, instead of compiling for 5–15 minutes. On Ubuntu 22.04, Debian 12, and Rocky or AlmaLinux 9 those builds don't run, so Coresmith compiles Ruby there as before. Ruby 3.1 and older is always compiled.
+- **Server rendering works.** With server rendering on, as on Coresmith Cloud, a full page load now hands the render server its route list, so Coresmith's pages render on the server instead of falling back to the browser. Error pages render there too. Installs with server rendering off, the default for self-hosted, see no change.
+- **Switch to Pro reads the same everywhere** on Coresmith Cloud, and keeps even lines on phones.
+- **Tax at checkout on Coresmith Cloud.** With `STRIPE_TAX` on, checkout adds tax where it applies, asks for a tax ID and saves the address Stripe needs. It's off by default, and `coresmith:billing-check` reports tax as unfinished until it's on.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.55 (2026-12-06)
 
 ### Added

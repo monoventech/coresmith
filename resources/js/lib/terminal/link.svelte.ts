@@ -3,6 +3,7 @@
 // See LICENSE file in the project root.
 
 import { realtime, realtimeConfigured } from '@/lib/echo'
+import { sendJson } from '@/lib/http'
 
 export type Change = { key: string; title: string; detail: string }
 export type Ended = {
@@ -27,25 +28,7 @@ const GAP_MS = 400
 const RESIZE_MS = 150
 const INPUT_CHARS = 2048
 
-function xsrf(): string {
-    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/)
-
-    return match ? decodeURIComponent(match[1]) : ''
-}
-
-export function send(url: string, method: 'GET' | 'POST' | 'DELETE', body?: unknown): Promise<Response> {
-    return fetch(url, {
-        method,
-        credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest',
-            'X-XSRF-TOKEN': xsrf()
-        },
-        body: body === undefined ? undefined : JSON.stringify(body)
-    })
-}
+export const send = sendJson
 
 export function encode(text: string): string {
     const bytes = new TextEncoder().encode(text)

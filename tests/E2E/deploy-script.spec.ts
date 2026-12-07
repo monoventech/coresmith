@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import {
     blockingViolations,
     dialog,
@@ -83,6 +84,75 @@ test.describe('the deploy script', () => {
         await expect(toast(page)).toContainText("Back to Coresmith's default.")
         await expect(card(page)).not.toContainText('Your own')
         await expect(card(page).getByTestId('deploy-script-preview')).toContainText('composer install')
+    })
+
+    test('checks a draft before it is saved, and the saved script on the card', async ({ page }, testInfo) => {
+        await gotoApplication(page, 'bench-01', own(testInfo, 'filed'))
+        await card(page).getByRole('button', { name: 'Edit script' }).click()
+
+        const script = dialog(page).getByRole('textbox', { name: 'Script' })
+        const findings = dialog(page).getByTestId('deploy-script-dialog-findings')
+
+        await script.fill('sudo npm ci\nnpm run build')
+        await dialog(page).getByRole('button', { name: 'Check script' }).click()
+        await expect(findings.getByRole('status')).toHaveText("Coresmith's checks found 1 problem.")
+        await expect(findings.getByTestId('deploy-script-finding')).toHaveText([
+            /^\s*Problem on line 1:\s+sudo npm ci\s+Deploy scripts run as the app's own user and can't use sudo\./
+        ])
+
+        await script.fill('npm ci\nnpm run build')
+        await expect(findings).toHaveCount(0)
+        await dialog(page).getByRole('button', { name: 'Check script' }).click()
+        await expect(findings.getByRole('status')).toHaveText("Coresmith's checks found nothing to change.")
+
+        await script.fill('sudo npm ci\nnpm run build')
+        await dialog(page).getByRole('button', { name: 'Save script' }).click()
+        await expect(toast(page)).toContainText('Saved. The next deploy runs it.')
+        await expect(card(page).getByTestId('deploy-script-findings').getByRole('status')).toHaveText(
+            "Coresmith's checks found 1 problem."
+        )
+
+        await card(page).getByRole('button', { name: 'Use the default' }).click()
+        await expect(toast(page)).toContainText("Back to Coresmith's default.")
+        await expect(card(page).getByTestId('deploy-script-findings')).toHaveCount(0)
+    })
+
+    test('AI improves a draft, shows each change, and puts its script in the editor', async ({ page }, testInfo) => {
+        await gotoApplication(page, 'bench-01', own(testInfo, 'filed'))
+        await card(page).getByRole('button', { name: 'Edit script' }).click()
+
+        const script = dialog(page).getByRole('textbox', { name: 'Script' })
+        const asked = page.waitForResponse(
+            (response) =>
+                response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/deploy-script/ai')
+        )
+
+        await script.fill('sudo npm install\nnpm run build')
+        await dialog(page).getByRole('button', { name: 'Ask AI to improve it' }).click()
+        await asked
+        execFileSync('php', ['artisan', 'queue:work', '--queue=ai', '--once', '--stop-when-empty', '--env=e2e'], {
+            stdio: 'ignore',
+            timeout: 60_000
+        })
+
+        const answer = dialog(page).getByTestId('deploy-script-ai-answer')
+
+        await expect(answer).toContainText('Installs exactly what the lock file lists and runs without sudo.')
+        await expect(answer).toContainText('Line 1: Use npm ci, which installs what package-lock.json holds.')
+        await expect(answer.getByTestId('deploy-script-ai-diff').getByRole('listitem')).toHaveText([
+            /Removed:\s*sudo npm install$/,
+            /Added:\s*npm ci$/,
+            /npm run build$/
+        ])
+
+        await answer.getByRole('button', { name: 'Use this script' }).click()
+
+        await expect(script).toHaveValue('npm ci\nnpm run build\n')
+        await expect(dialog(page).getByTestId('deploy-script-ai')).toContainText(
+            "The AI's script is in the editor. Check it, then save it."
+        )
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await expect(card(page)).not.toContainText('Your own')
     })
 
     for (const theme of ['light', 'dark'] as const) {

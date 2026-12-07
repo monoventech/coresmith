@@ -11,6 +11,7 @@ namespace App\Enums;
 use App\Services\Ai\Tasks\AiTaskHandler;
 use App\Services\Ai\Tasks\ExplainDeployTask;
 use App\Services\Ai\Tasks\ExplainErrorsTask;
+use App\Services\Ai\Tasks\ReviewDeployScriptTask;
 use App\Services\Ai\Tasks\SuggestSetupTask;
 use App\Services\Ai\Tasks\WriteCronTask;
 
@@ -20,6 +21,7 @@ enum AiTask: string
     case ExplainErrors = 'explain_errors';
     case SuggestSetup = 'suggest_setup';
     case WriteCron = 'write_cron';
+    case ReviewDeployScript = 'review_deploy_script';
 
     public function tier(): AiTier
     {
@@ -33,6 +35,7 @@ enum AiTask: string
             self::ExplainErrors => 2500,
             self::SuggestSetup => 1500,
             self::WriteCron => 200,
+            self::ReviewDeployScript => 5000,
         };
     }
 
@@ -43,6 +46,7 @@ enum AiTask: string
             self::ExplainErrors => ExplainErrorsTask::class,
             self::SuggestSetup => SuggestSetupTask::class,
             self::WriteCron => WriteCronTask::class,
+            self::ReviewDeployScript => ReviewDeployScriptTask::class,
         });
     }
 }

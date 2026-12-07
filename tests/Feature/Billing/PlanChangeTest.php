@@ -96,6 +96,33 @@ test('a trial team chooses pro at checkout and keeps its remaining days', functi
         ->and($started?->subject_id)->toBe($team->getKey());
 });
 
+test('with stripe tax on, checkout adds tax, asks for a tax id and keeps the billing address on the customer', function () {
+    config(['coresmith.billing.tax' => true]);
+    $team = Team::factory()->onTrial(9)->owned()->create(['name' => 'Acme Labs']);
+    planChangeCheckout();
+
+    $this->actingAs(planChangeOwner($team))->put(route('settings.billing.plan.update'), ['plan' => 'pro'])
+        ->assertRedirect('https://checkout.stripe.com/c/pay/cs_acme');
+
+    $session = planChangeSent('POST', 'checkout/sessions');
+
+    expect($session['automatic_tax'])->toBe(['enabled' => 'true'])
+        ->and($session['tax_id_collection'])->toBe(['enabled' => 'true'])
+        ->and($session['billing_address_collection'])->toBe('required')
+        ->and($session['customer_update'])->toBe(['address' => 'auto', 'name' => 'auto']);
+});
+
+test('with stripe tax off, checkout leaves tax out', function () {
+    config(['coresmith.billing.tax' => false]);
+    $team = Team::factory()->onTrial(9)->owned()->create(['name' => 'Acme Labs']);
+    planChangeCheckout();
+
+    $this->actingAs(planChangeOwner($team))->put(route('settings.billing.plan.update'), ['plan' => 'pro'])
+        ->assertRedirect('https://checkout.stripe.com/c/pay/cs_acme');
+
+    expect(planChangeSent('POST', 'checkout/sessions')->data())->not->toHaveKeys(['automatic_tax', 'tax_id_collection', 'billing_address_collection', 'customer_update']);
+});
+
 test('an inertia visit leaves for checkout with a full page load', function () {
     $team = Team::factory()->onTrial(9)->owned()->create();
     planChangeCheckout();
