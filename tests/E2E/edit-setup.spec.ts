@@ -116,7 +116,13 @@ test.describe("an app's setup", () => {
             route.fulfill({
                 json: {
                     ...READ,
-                    fields: { type: 'ruby', framework: 'rails', js_runtime: null, web_directory: null, version: '3.4.7' },
+                    fields: {
+                        type: 'ruby',
+                        framework: 'rails',
+                        js_runtime: null,
+                        web_directory: null,
+                        version: '3.4.7'
+                    },
                     sources: { type: 'From Gemfile and Gemfile.lock', framework: 'rails 8.1.2 in Gemfile.lock' },
                     environment: {
                         example: null,
@@ -164,6 +170,21 @@ test.describe("an app's setup", () => {
         await expect(page.getByTestId('stack-detection')).toContainText('Filled in from the repository at 4b1d9e7.')
         await expect(page.getByLabel('Database', { exact: true })).toHaveValue('none')
         await expect(page.getByTestId('database-warning')).toHaveCount(0)
+    })
+
+    test('saves the setup of apps that run their own server and have no web root', async ({ page }) => {
+        await page.route(REPOSITORY_READS, (route) => route.abort())
+
+        for (const name of ['solid-jobs', 'celery-tasks']) {
+            await gotoApplication(page, 'bench-01', name)
+            await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()
+            await expect(page.getByRole('heading', { level: 1, name: 'Edit setup' })).toBeVisible()
+
+            await page.getByRole('button', { name: 'Save setup' }).click()
+
+            await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible()
+            await expect(page).toHaveURL(new RegExp(`/applications/${name}$`))
+        }
     })
 
     test('shows the database the app uses, and warns that switching leaves its data behind', async ({ page }) => {

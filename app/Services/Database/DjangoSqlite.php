@@ -16,6 +16,8 @@ final class DjangoSqlite
 {
     public const FILE = '/^[A-Za-z0-9][A-Za-z0-9._-]*$/';
 
+    public const DEFAULT = 'db.sqlite3';
+
     private const SETTINGS = ['*/settings.py', '*/settings/*.py'];
 
     private const NAME = '/["\']NAME["\']\s*:\s*(?:str\(\s*)?(?:BASE_DIR\s*\/\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)["\']|os\.path\.join\(\s*BASE_DIR\s*,\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)["\']\s*\))\s*\)?(?:\s*#[^\n]*)?\s*[,}]/';

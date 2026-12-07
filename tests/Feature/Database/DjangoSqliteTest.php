@@ -7,6 +7,7 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
+use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DjangoSqlite;
 use App\Services\Deployment\ReleasePaths;
@@ -131,6 +132,43 @@ test('adding a django project on sqlite keeps the file its settings name, and re
 
     expect(((array) $application->stack)['sqlite_file'] ?? null)->toBe('db.sqlite3')
         ->and(app(AppDatabaseState::class)->database($application))->toBe('sqlite');
+});
+
+test('picking sqlite for a django app coresmith never read keeps the file a new django project uses', function () {
+    $application = djangoSqliteApp([]);
+
+    app(AppDatabaseChoice::class)->apply($application, 'sqlite', 'none');
+
+    expect(DjangoSqlite::kept($application->fresh()))->toBe('db.sqlite3')
+        ->and(app(AppDatabaseState::class)->database($application->fresh()))->toBe('sqlite');
+});
+
+test('a new read that finds no sqlite file in the settings keeps the file coresmith already keeps', function () {
+    $team = Team::factory()->owned()->create();
+    $owner = $team->owner->fresh();
+    $server = Server::factory()->for($team)->create(['name' => 'web-01']);
+    $application = Application::factory()->for($team)->for($server)->create(['name' => 'Shop', 'type' => ApplicationType::Python, 'framework' => 'django', 'repository_url' => 'https://github.com/acme/shop.git', 'repository_branch' => 'main', 'directory' => '/', 'stack' => ['sqlite_file' => 'db.sqlite3']]);
+    $facts = new RepositoryFacts([
+        'manage.py' => "os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'shop.settings')\n",
+        'requirements.txt' => "Django==6.1.1\n",
+        'shop/settings.py' => "DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.environ['DB_PATH']}}\n",
+        'shop/wsgi.py' => "application = get_wsgi_application()\n",
+    ], markers: ['manage.py', 'requirements.txt'], complete: true);
+    $id = app(DetectionStore::class)->put($owner, $server, RepositoryAccess::public('https://github.com/acme/shop.git'), 'main', '/', new RepositoryRead($facts));
+
+    test()->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), [
+        'type' => ApplicationType::Python->value,
+        'framework' => 'django',
+        'repository_url' => 'https://github.com/acme/shop.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/',
+        'app_size' => 'small',
+        'detection' => $id,
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(DjangoSqlite::kept($application->fresh()))->toBe('db.sqlite3')
+        ->and($application->fresh()->repository_checked_at)->not->toBeNull();
 });
 
 test('a django deploy copies the live database into the shared folder once, then links every release to it', function () {

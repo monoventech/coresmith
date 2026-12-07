@@ -108,6 +108,35 @@ test('adding a rails app on sqlite gives each production database without a file
         ->and(app(AppDatabaseState::class)->database($application))->toBe('sqlite');
 });
 
+test('a rails app added with None switches to sqlite in Edit setup, and each production database gets a kept file', function () {
+    [$owner, $server] = railsSqliteServer();
+    railsSqliteAdd($owner, $server, ['database' => 'none'])->assertSessionHasNoErrors();
+    $application = railsSqliteApp();
+    $id = app(DetectionStore::class)->put($owner, $server, RepositoryAccess::public('https://github.com/acme/pinpoint.git'), 'main', '/', new RepositoryRead(RepositoryFixture::facts('rails-sqlite-no-files')));
+
+    expect(app(AppDatabaseState::class)->database($application))->toBe('none');
+
+    test()->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), [
+        'type' => ApplicationType::Ruby->value,
+        'framework' => 'rails',
+        'repository_url' => 'https://github.com/acme/pinpoint.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/',
+        'app_size' => 'small',
+        'detection' => $id,
+        'database' => 'sqlite',
+    ])->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(railsSqliteVariables($application->fresh()))->toMatchArray([
+        'DATABASE_URL' => 'sqlite3:storage/production.sqlite3',
+        'CACHE_DATABASE_URL' => 'sqlite3:storage/production_cache.sqlite3',
+        'QUEUE_DATABASE_URL' => 'sqlite3:storage/production_queue.sqlite3',
+    ])
+        ->and($application->fresh()->web_directory)->toBe($application->web_directory)
+        ->and(app(AppDatabaseState::class)->database($application->fresh()))->toBe('sqlite');
+});
+
 test('a rails app whose config coresmith never read gets its primary database kept', function () {
     [$owner, $server] = railsSqliteServer();
 

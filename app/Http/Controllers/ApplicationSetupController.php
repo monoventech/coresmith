@@ -100,7 +100,7 @@ final class ApplicationSetupController extends Controller
             ...($request->linked() ? [] : ['repository_url' => $validated['repository_url']]),
             'repository_branch' => $validated['repository_branch'],
             'directory' => $validated['directory'],
-            'web_directory' => $validated['web_directory'] ?? null,
+            'web_directory' => $validated['web_directory'] ?? $application->web_directory,
             'main_package' => $validated['main_package'] ?? null,
             'app_size' => $validated['app_size'],
             'runtime_pins' => $line === null ? null : [$request->runtime() => $line],
@@ -113,7 +113,7 @@ final class ApplicationSetupController extends Controller
             $application->forceFill(['stack' => array_filter([
                 ...(array) $application->stack,
                 'databases' => $application->type === ApplicationType::Ruby ? RailsDatabases::fromFacts($checked->facts)?->toArray() : null,
-                'sqlite_file' => strtolower((string) $application->framework) === 'django' ? DjangoSqlite::file($checked->facts) : null,
+                'sqlite_file' => strtolower((string) $application->framework) === 'django' ? DjangoSqlite::file($checked->facts) ?? DjangoSqlite::kept($application) : null,
             ], fn(mixed $value): bool => $value !== null) ?: null]);
         }
 
