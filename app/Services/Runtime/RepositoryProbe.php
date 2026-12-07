@@ -25,7 +25,7 @@ final class RepositoryProbe
         'astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'vite.config.ts', 'vite.config.js', 'vite.config.mts', 'vite.config.mjs', 'vue.config.js', 'pnpm-workspace.yaml', 'angular.json',
         '.python-version', 'runtime.txt', 'pyproject.toml', 'requirements.txt', 'Pipfile', 'Procfile', 'manage.py',
         'app.py', 'main.py', 'wsgi.py', 'asgi.py', 'server.py', 'application.py', 'run.py', 'api.py', 'tasks.py', 'worker.py', 'celery_app.py',
-        'go.mod', 'go.work', 'conf/app.conf', 'bootstrap/app.go',
+        'go.mod', 'go.work', 'conf/app.conf', 'bootstrap/app.go', 'config/database.yml',
         'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain', 'Rocket.toml', 'Trunk.toml', 'src/app.rs', 'config/production.yaml',
         '.java-version', '.sdkmanrc', 'system.properties', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle/libs.versions.toml', '.yo-rc.json',
         '.npmrc', '.yarnrc.yml', 'bunfig.toml', '.gitmodules',

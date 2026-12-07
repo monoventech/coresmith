@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Http\Requests\Application\UpdateApplicationSetupRequest;
 use App\Models\Application;
@@ -17,6 +18,7 @@ use App\Models\SourceProvider;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\AppDatabaseState;
 use App\Services\Database\DatabaseConnections;
+use App\Services\Database\RailsDatabases;
 use App\Services\Panel\AddAppForm;
 use App\Services\Panel\AiPresenter;
 use Illuminate\Http\RedirectResponse;
@@ -106,6 +108,10 @@ final class ApplicationSetupController extends Controller
         $changed = array_values(array_filter(array_keys(self::LABELS), fn(string $field): bool => $application->isDirty($field)));
         $recheck = $checked === null && array_intersect($changed, self::CHECKED_FIELDS) !== [];
 
+        if ($checked !== null && $application->type === ApplicationType::Ruby) {
+            $application->forceFill(['stack' => array_filter([...(array) $application->stack, 'databases' => RailsDatabases::fromFacts($checked->facts)?->toArray()], fn(mixed $value): bool => $value !== null) ?: null]);
+        }
+
         if ($checked !== null) {
             $application->forceFill(['repository_checked_at' => now(), 'repository_check_pending' => false, 'repository_check' => ['state' => 'passed', 'commit' => $checked->commit]]);
         } elseif ($recheck) {
@@ -131,7 +137,7 @@ final class ApplicationSetupController extends Controller
     }
 
     /**
-     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool}
+     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool, sqlite: list<string>}
      */
     private function databases(AddAppForm $form, Request $request, Server $server, Application $application): array
     {
@@ -208,7 +214,7 @@ final class ApplicationSetupController extends Controller
             $chosen !== null => "{$name} now uses {$chosen->name}{$kept}.",
             $choice === 'sqlite' => "{$name} now uses SQLite, kept across deploys{$kept}.",
             $choice === 'none' && $previous !== null => "{$previous->name} is no longer connected to {$name}.",
-            $choice === 'none' => "{$name} keeps using SQLite until you change DB_CONNECTION in its variables.",
+            $choice === 'none' => "{$name} keeps using SQLite until you change " . ($application->type === ApplicationType::Ruby ? 'DATABASE_URL' : 'DB_CONNECTION') . ' in its variables.',
             default => null,
         };
     }

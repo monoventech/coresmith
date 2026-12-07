@@ -41,6 +41,7 @@ use App\Services\Billing\SubscriptionCheck;
 use App\Services\Cron\CronRunLine;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\ExpectedDatabases;
+use App\Services\Database\RailsDatabases;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeployScript;
@@ -154,7 +155,7 @@ final class ApplicationController extends Controller
             ]),
             'runtime_pins' => $line === null ? null : [$runtime => $line],
             'env_variables' => $initial === [] ? null : app(EnvironmentFile::class)->render($initial),
-            'stack' => $framework === null ? null : ['framework' => $framework],
+            'stack' => array_filter(['framework' => $framework, 'databases' => $type === ApplicationType::Ruby ? RailsDatabases::fromFacts($checked?->facts)?->toArray() : null]) ?: null,
             'repository_checked_at' => $checked === null ? null : now(),
             'repository_check_pending' => $request->hasRepository() && $checked === null,
             'server_id' => $server->id,

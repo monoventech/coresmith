@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
@@ -37,9 +38,24 @@ final readonly class AppDatabaseState
             return 'existing:' . $database->getKey();
         }
 
-        $connection = strtolower(trim($this->environment->parse((string) $application->env_variables)['DB_CONNECTION'] ?? ''));
+        $variables = $this->environment->parse((string) $application->env_variables);
 
-        return strtolower((string) $application->framework) === 'laravel' && $connection === 'sqlite' ? 'sqlite' : 'none';
+        return match (true) {
+            strtolower((string) $application->framework) === 'laravel' => strtolower(trim($variables['DB_CONNECTION'] ?? '')) === 'sqlite' ? 'sqlite' : 'none',
+            $application->type === ApplicationType::Ruby => $this->rubySqlite($application, trim($variables['DATABASE_URL'] ?? '')) ? 'sqlite' : 'none',
+            default => 'none',
+        };
+    }
+
+    private function rubySqlite(Application $application, string $url): bool
+    {
+        if ($url !== '') {
+            return str_starts_with(strtolower($url), 'sqlite3:');
+        }
+
+        $databases = RailsDatabases::fromArray(((array) $application->stack)['databases'] ?? null);
+
+        return $databases !== null && $databases->sqlite() && $databases->unkept() === [];
     }
 
     public function redis(Application $application): string

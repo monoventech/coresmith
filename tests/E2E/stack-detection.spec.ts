@@ -64,6 +64,25 @@ const UNSURE = {
     blockers: []
 }
 
+const RAILS_SQLITE = {
+    ...READY,
+    id: 'r4wq8mz9xw4hpbn6tq8rjf3ylc5ds0gc',
+    fields: { type: 'ruby', framework: 'rails', js_runtime: null, web_directory: null, version: '3.4.7' },
+    sources: {
+        type: 'From Gemfile and Gemfile.lock',
+        framework: 'rails 8.1.2 in Gemfile.lock',
+        runtime_version: 'Ruby 3.4.7 from .ruby-version'
+    },
+    environment: {
+        example: '.env.example',
+        database: null,
+        database_setting: null,
+        sqlite: true,
+        unkept: ['primary', 'cache', 'queue'],
+        redis: false
+    }
+}
+
 const MONOREPO = {
     id: 'm4wq8mz9xw4hpbn6tq8rjf3ylc5ds0gf',
     state: 'read',
@@ -309,6 +328,31 @@ test.describe('Stack detection on Add an app', () => {
         await page.getByLabel('Database', { exact: true }).selectOption('none')
 
         await expect(page.getByText('Picked from DB_CONNECTION in .env.example.')).toHaveCount(0)
+        await expect(page.getByTestId('database-warning')).toHaveText(
+            'DB_CONNECTION in .env.example expects PostgreSQL, so pick a PostgreSQL database here or set one up yourself before deploying.'
+        )
+    })
+
+    test('a Rails repository on SQLite gets SQLite kept across deploys picked, says which files Coresmith adds, and warns if None is picked', async ({
+        page
+    }) => {
+        await answer(page, [RAILS_SQLITE])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/pinpoint.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('sqlite')
+        await expect(page.getByTestId('database-files')).toHaveText(
+            'config/database.yml leaves primary, cache and queue without a file, so Coresmith puts each one in storage/, which deploys keep.'
+        )
+
+        await page.getByLabel('Database', { exact: true }).selectOption('none')
+
+        await expect(page.getByTestId('database-files')).toHaveCount(0)
+        await expect(page.getByTestId('database-warning')).toHaveText(
+            'config/database.yml leaves primary, cache and queue without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.'
+        )
     })
 
     test('a repository whose .env.example names PostgreSQL only in DATABASE_URL gets it picked, and says so', async ({
