@@ -303,7 +303,7 @@
             : suggestedRedis
     )
     const unkept = $derived(databases.sqlite.includes(framework) ? (read?.environment?.unkept ?? []) : [])
-    const unkeptNames = $derived(new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(unkept))
+    const missing = $derived(databases.sqlite.includes(framework) ? (read?.environment?.missing ?? []) : [])
     const databaseSource = $derived(
         read?.environment?.database_setting === 'config/database.yml'
             ? 'config/database.yml'
@@ -314,11 +314,15 @@
             return null
         }
 
-        if (unkept.length > 0) {
-            return `config/database.yml leaves ${unkeptNames} without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.`
+        if (missing.length > 0) {
+            return `config/database.yml leaves ${databaseNames(missing)} without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.`
         }
 
-        const engine = read?.environment?.database ? ENGINES[read.environment.database] : null
+        if (unkept.length > 0) {
+            return `config/database.yml keeps ${databaseNames(unkept)} outside storage/, so every deploy loses what's in ${unkept.length === 1 ? 'it' : 'them'}. Pick SQLite, kept across deploys.`
+        }
+
+        const engine = !editing && read?.environment?.database ? ENGINES[read.environment.database] : null
 
         return engine
             ? `${databaseSource} expects ${engine}, so pick a ${engine} database here or set one up yourself before deploying.`
@@ -326,7 +330,7 @@
     })
     const databaseFiles = $derived(
         database === 'sqlite' && unkept.length > 0
-            ? `config/database.yml leaves ${unkeptNames} without a file, so Coresmith puts ${unkept.length === 1 ? 'it' : 'each one'} in storage/, which deploys keep.`
+            ? `Coresmith puts ${databaseNames(unkept)} in storage/ so deploys keep ${unkept.length === 1 ? 'it' : 'them'}.`
             : null
     )
     const switchNote = $derived.by(() => {
@@ -469,6 +473,10 @@
         folder = value
         touched = {}
         detectSoon(0)
+    }
+
+    function databaseNames(names: string[]): string {
+        return `the ${new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)} ${names.length === 1 ? 'database' : 'databases'}`
     }
 
     function forget() {

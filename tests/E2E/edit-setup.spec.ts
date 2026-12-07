@@ -109,6 +109,63 @@ test.describe("an app's setup", () => {
         await expect(detection).not.toContainText('add the app')
     })
 
+    test('warns when config/database.yml leaves production databases without a file, so the app can switch to SQLite', async ({
+        page
+    }, testInfo) => {
+        await page.route(REPOSITORY_READS, (route) =>
+            route.fulfill({
+                json: {
+                    ...READ,
+                    fields: { type: 'ruby', framework: 'rails', js_runtime: null, web_directory: null, version: '3.4.7' },
+                    sources: { type: 'From Gemfile and Gemfile.lock', framework: 'rails 8.1.2 in Gemfile.lock' },
+                    environment: {
+                        example: null,
+                        database: null,
+                        database_setting: null,
+                        sqlite: true,
+                        unkept: ['primary', 'cache', 'queue'],
+                        missing: ['primary', 'cache', 'queue'],
+                        redis: false,
+                        horizon: false
+                    }
+                }
+            })
+        )
+        await gotoApplication(page, 'bench-01', own(testInfo, 'setup'))
+        await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()
+
+        await expect(page.getByTestId('stack-detection')).toContainText('Filled in from the repository at 4b1d9e7.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('none')
+        await expect(page.getByTestId('database-warning')).toHaveText(
+            'config/database.yml leaves the primary, cache and queue databases without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.'
+        )
+    })
+
+    test('leaves out the database an .env.example asks for, since the app may use one set up by hand', async ({
+        page
+    }, testInfo) => {
+        await page.route(REPOSITORY_READS, (route) =>
+            route.fulfill({
+                json: {
+                    ...READ,
+                    environment: {
+                        example: '.env.example',
+                        database: 'postgresql',
+                        database_setting: 'DB_CONNECTION',
+                        redis: false,
+                        horizon: false
+                    }
+                }
+            })
+        )
+        await gotoApplication(page, 'bench-01', own(testInfo, 'setup'))
+        await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()
+
+        await expect(page.getByTestId('stack-detection')).toContainText('Filled in from the repository at 4b1d9e7.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('none')
+        await expect(page.getByTestId('database-warning')).toHaveCount(0)
+    })
+
     test('shows the database the app uses, and warns that switching leaves its data behind', async ({ page }) => {
         await gotoApplication(page, 'forge-01', 'atlas')
         await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()

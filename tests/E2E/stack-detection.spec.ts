@@ -79,8 +79,15 @@ const RAILS_SQLITE = {
         database_setting: null,
         sqlite: true,
         unkept: ['primary', 'cache', 'queue'],
+        missing: ['primary', 'cache', 'queue'],
         redis: false
     }
+}
+
+const RAILS_DB_FOLDER = {
+    ...RAILS_SQLITE,
+    id: 'r5wq8mz9xw4hpbn6tq8rjf3ylc5ds0gc',
+    environment: { ...RAILS_SQLITE.environment, unkept: ['primary'], missing: [] }
 }
 
 const DJANGO_SQLITE = {
@@ -356,14 +363,35 @@ test.describe('Stack detection on Add an app', () => {
         await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
         await expect(page.getByLabel('Database', { exact: true })).toHaveValue('sqlite')
         await expect(page.getByTestId('database-files')).toHaveText(
-            'config/database.yml leaves primary, cache and queue without a file, so Coresmith puts each one in storage/, which deploys keep.'
+            'Coresmith puts the primary, cache and queue databases in storage/ so deploys keep them.'
         )
 
         await page.getByLabel('Database', { exact: true }).selectOption('none')
 
         await expect(page.getByTestId('database-files')).toHaveCount(0)
         await expect(page.getByTestId('database-warning')).toHaveText(
-            'config/database.yml leaves primary, cache and queue without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.'
+            'config/database.yml leaves the primary, cache and queue databases without a file, so deploys stop at migrations. Pick SQLite, kept across deploys.'
+        )
+    })
+
+    test('a Rails repository that keeps its database outside storage/ is warned that None loses its data on every deploy', async ({
+        page
+    }) => {
+        await answer(page, [RAILS_DB_FOLDER])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/pinpoint.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('sqlite')
+        await expect(page.getByTestId('database-files')).toHaveText(
+            'Coresmith puts the primary database in storage/ so deploys keep it.'
+        )
+
+        await page.getByLabel('Database', { exact: true }).selectOption('none')
+
+        await expect(page.getByTestId('database-warning')).toHaveText(
+            "config/database.yml keeps the primary database outside storage/, so every deploy loses what's in it. Pick SQLite, kept across deploys."
         )
     })
 

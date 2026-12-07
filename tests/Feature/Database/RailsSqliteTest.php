@@ -67,13 +67,19 @@ function railsSqliteVariables(Application $application): array
 test('the read suggests sqlite for a rails app whose config/database.yml uses it, and names the databases it leaves without a file', function () {
     $suggestion = app(StartingEnvironment::class)->suggestion(RepositoryFixture::facts('rails-sqlite-no-files'));
 
-    expect($suggestion)->toMatchArray(['database' => null, 'database_setting' => null, 'sqlite' => true, 'unkept' => ['primary', 'cache', 'queue']]);
+    expect($suggestion)->toMatchArray(['database' => null, 'database_setting' => null, 'sqlite' => true, 'unkept' => ['primary', 'cache', 'queue'], 'missing' => ['primary', 'cache', 'queue']]);
+});
+
+test('the read names a rails database kept outside storage as unkept, though it has a file', function () {
+    $facts = new RepositoryFacts(['config/database.yml' => "production:\n  adapter: sqlite3\n  database: db/production.sqlite3\n"], markers: ['config/database.yml'], complete: true);
+
+    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => null, 'sqlite' => true, 'unkept' => ['primary'], 'missing' => []]);
 });
 
 test('the read suggests the engine a rails app names in config/database.yml when its env example names none', function () {
     $facts = new RepositoryFacts(['config/database.yml' => "production:\n  adapter: postgresql\n  database: shop_production\n"], markers: ['config/database.yml'], complete: true);
 
-    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => 'postgresql', 'database_setting' => 'config/database.yml', 'sqlite' => false, 'unkept' => []]);
+    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => 'postgresql', 'database_setting' => 'config/database.yml', 'sqlite' => false, 'unkept' => [], 'missing' => []]);
 });
 
 test('an env example that names a database still wins over config/database.yml', function () {
@@ -82,7 +88,7 @@ test('an env example that names a database still wins over config/database.yml',
         'config/database.yml' => "production:\n  adapter: sqlite3\n",
     ], markers: ['config/database.yml'], complete: true);
 
-    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => 'mysql', 'database_setting' => 'DATABASE_URL', 'sqlite' => false, 'unkept' => []]);
+    expect(app(StartingEnvironment::class)->suggestion($facts))->toMatchArray(['database' => 'mysql', 'database_setting' => 'DATABASE_URL', 'sqlite' => false, 'unkept' => [], 'missing' => []]);
 });
 
 test('adding a rails app on sqlite gives each production database without a file one in storage, which deploys keep', function () {

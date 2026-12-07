@@ -49,6 +49,7 @@ test('a rails 8 app on sqlite keeps every production database in storage, so non
     expect($databases?->sqlite())->toBeTrue()
         ->and($databases?->engine())->toBeNull()
         ->and($databases?->unkept())->toBe([])
+        ->and($databases?->missing())->toBe([])
         ->and($databases?->urls())->toBe([]);
 });
 
@@ -57,6 +58,7 @@ test('sqlite databases with no file get one in storage, through the url rails re
 
     expect($databases?->sqlite())->toBeTrue()
         ->and($databases?->unkept())->toBe(['primary', 'cache', 'queue'])
+        ->and($databases?->missing())->toBe(['primary', 'cache', 'queue'])
         ->and($databases?->urls())->toBe([
             'DATABASE_URL' => 'sqlite3:storage/production.sqlite3',
             'CACHE_DATABASE_URL' => 'sqlite3:storage/production_cache.sqlite3',
@@ -68,6 +70,7 @@ test('a sqlite file outside storage would be lost on the next deploy, so it is m
     $databases = RailsDatabases::parse("production:\n  adapter: sqlite3\n  database: db/production.sqlite3\n");
 
     expect($databases?->unkept())->toBe(['primary'])
+        ->and($databases?->missing())->toBe([])
         ->and($databases?->urls())->toBe(['DATABASE_URL' => 'sqlite3:storage/production.sqlite3']);
 });
 

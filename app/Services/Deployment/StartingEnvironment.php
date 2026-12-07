@@ -88,7 +88,7 @@ final readonly class StartingEnvironment
     }
 
     /**
-     * @return array{example: ?string, database: ?string, database_setting: ?string, sqlite: bool, unkept: list<string>, redis: bool}
+     * @return array{example: ?string, database: ?string, database_setting: ?string, sqlite: bool, unkept: list<string>, missing: list<string>, redis: bool}
      */
     public function suggestion(?RepositoryFacts $facts): array
     {
@@ -105,6 +105,7 @@ final readonly class StartingEnvironment
             'database_setting' => $database === null ? null : $setting,
             'sqlite' => $database === null && ($rails?->sqlite() === true || DjangoSqlite::file($facts) !== null),
             'unkept' => $database === null ? ($rails?->unkept() ?? []) : [],
+            'missing' => $database === null ? ($rails?->missing() ?? []) : [],
             'redis' => $this->wantsRedis($facts),
         ];
     }

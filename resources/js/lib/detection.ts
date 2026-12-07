@@ -48,6 +48,7 @@ export type DetectionRead = {
         database_setting: 'DB_CONNECTION' | 'DATABASE_URL' | 'config/database.yml' | null
         sqlite?: boolean
         unkept?: string[]
+        missing?: string[]
         redis: boolean
         horizon: boolean
     }

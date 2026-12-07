@@ -108,6 +108,14 @@ final readonly class RailsDatabases
     }
 
     /**
+     * @return list<string>
+     */
+    public function missing(): array
+    {
+        return array_keys(array_filter($this->databases, fn(array $database): bool => $database['adapter'] === 'sqlite3' && $database['file'] === null));
+    }
+
+    /**
      * @return array<string, string>
      */
     public function urls(): array
