@@ -83,6 +83,13 @@ final class BuildDependencies
         ],
     ];
 
+    private const COMPILING_ONLY = [
+        'ruby' => [
+            'apt' => ['patch', 'rustc'],
+            'dnf' => ['patch', 'rust'],
+        ],
+    ];
+
     private const FAMILIES = [
         'ubuntu' => 'apt',
         'debian' => 'apt',
@@ -109,5 +116,23 @@ final class BuildDependencies
         }
 
         return self::DEPENDENCIES[$runtime][$family] ?? [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function forPrebuilt(string $runtime, ?string $osName): array
+    {
+        return array_values(array_diff(self::for($runtime, $osName), self::compilingOnly($runtime, $osName)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function compilingOnly(string $runtime, ?string $osName): array
+    {
+        $family = self::FAMILIES[$osName] ?? null;
+
+        return $family === null ? [] : self::COMPILING_ONLY[$runtime][$family] ?? [];
     }
 }

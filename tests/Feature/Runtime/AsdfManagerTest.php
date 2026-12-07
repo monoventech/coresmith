@@ -220,15 +220,83 @@ test('php is built with the postgresql drivers and phpredis, which php-build lea
         ->and($install)->toContain("PHP_BUILD_INSTALL_EXTENSION='redis'");
 });
 
-test('ruby is built without its documentation, which only slows the install', function () {
+test('ruby installs from a prebuilt build, with the headers native gems need, and nothing is compiled', function () {
     $transport = (new FakeSSHTransport)->queueResult("no\n", 0);
     $connection = asdfConnection($transport);
 
-    (new AsdfManager)->install($connection, $connection->server(), 'ruby', '3.4.10');
+    (new AsdfManager)->install($connection, $connection->server(), 'ruby', '4.0.1');
 
     $commands = $transport->commands();
+    $packages = asdfStep($commands, 'apt-get install -y');
+    $prebuilt = asdfStep($commands, 'CORESMITH_RUBY_BUILDS=');
+    $reshim = asdfStep($commands, 'asdf reshim "$CORESMITH_RUNTIME" "$CORESMITH_VERSION"');
 
-    expect($commands[asdfStep($commands, 'asdf install "$CORESMITH_RUNTIME" "$CORESMITH_VERSION"')])->toContain("RUBY_CONFIGURE_OPTS='--disable-install-doc'");
+    expect($commands[$packages])->toContain("'libyaml-dev'", "'libssl-dev'", "'libffi-dev'")
+        ->and($commands[$packages])->not->toContain("'rustc'")
+        ->and($commands[$packages])->not->toContain("'patch'")
+        ->and($commands[$prebuilt])->toContain("CORESMITH_RUBY='4.0.1'", "CORESMITH_RUBY_DIR='/opt/asdf-data/installs/ruby'", "CORESMITH_RUBY_BUILDS='https://github.com/spinel-coop/rv-ruby/releases/latest/download'", 'sudo -u coresmith')
+        ->and($commands[$reshim])->toContain("CORESMITH_RUNTIME='ruby'", "CORESMITH_VERSION='4.0.1'")
+        ->and($packages)->toBeLessThan($prebuilt)
+        ->and($prebuilt)->toBeLessThan($reshim)
+        ->and(implode("\n", $commands))->not->toContain('asdf install "$CORESMITH_RUNTIME"')
+        ->and(implode("\n", $commands))->not->toContain('asdf plugin update');
+});
+
+test('a prebuilt ruby is checked against its published checksum and run once before it takes the version folder', function () {
+    $transport = (new FakeSSHTransport)->queueResult("no\n", 0);
+    $connection = asdfConnection($transport);
+
+    (new AsdfManager)->install($connection, $connection->server(), 'ruby', '4.0.1');
+
+    $commands = $transport->commands();
+    $script = $commands[asdfStep($commands, 'CORESMITH_RUBY_BUILDS=')];
+
+    expect($script)->toContain('SHA256SUMS', 'sha256sum -c', 'x86_64_linux', 'arm64_linux', '-ropenssl -rpsych -rzlib')
+        ->and(strpos($script, 'sha256sum -c'))->toBeLessThan(strpos($script, '-ropenssl'))
+        ->and(strpos($script, '-ropenssl'))->toBeLessThan(strpos($script, 'mv "$stage/ruby"'));
+});
+
+test('with no prebuilt ruby that runs on the server, ruby is compiled without its documentation, after the packages only compiling needs, and the deploy log says why', function (string $output, int $exitCode, string $reason) {
+    $transport = (new FakeSSHTransport)->queueResult("no\n", 0)->respondTo('CORESMITH_RUBY_BUILDS=', $output, $exitCode);
+    $connection = asdfConnection($transport);
+    $notes = [];
+
+    (new AsdfManager)->install($connection, $connection->server(), 'ruby', '3.4.10', function (string $note) use (&$notes): void {
+        $notes[] = $note;
+    });
+
+    $commands = $transport->commands();
+    $prebuilt = asdfStep($commands, 'CORESMITH_RUBY_BUILDS=');
+    $compiling = asdfStep($commands, "'rustc'");
+    $install = asdfStep($commands, 'asdf install "$CORESMITH_RUNTIME" "$CORESMITH_VERSION"');
+
+    expect($commands[$compiling])->toContain('apt-get install -y', "'patch'")
+        ->and($commands[$install])->toContain("RUBY_CONFIGURE_OPTS='--disable-install-doc'")
+        ->and($prebuilt)->toBeLessThan($compiling)
+        ->and($compiling)->toBeLessThan($install)
+        ->and($notes)->toBe(["{$reason}, so Coresmith compiles it instead, usually 5–15 minutes the first time"]);
+})->with([
+    'none published for the server' => ['No prebuilt Ruby 3.4.10 is published for this server.', 103, 'No prebuilt Ruby 3.4.10 is published for this server'],
+    'a checksum that does not match' => ['The prebuilt Ruby 3.4.10 did not match its published checksum, so it was not used.', 104, "The prebuilt Ruby 3.4.10 didn't match its published checksum"],
+    'a build that does not run here' => ['The prebuilt Ruby 3.4.10 does not run on this server.', 105, "The prebuilt Ruby 3.4.10 doesn't run on this server"],
+    'something else that went wrong' => ['tar: write error: No space left on device', 2, "The prebuilt Ruby 3.4.10 couldn't be installed"],
+]);
+
+test('a prebuilt ruby that cannot be downloaded is tried twice more, then ruby is compiled', function () {
+    Sleep::fake();
+    $transport = (new FakeSSHTransport)->queueResult("no\n", 0)->respondTo('CORESMITH_RUBY_BUILDS=', 'curl: (6) Could not resolve host: github.com', 6);
+    $connection = asdfConnection($transport);
+    $notes = [];
+
+    (new AsdfManager)->install($connection, $connection->server(), 'ruby', '3.4.10', function (string $note) use (&$notes): void {
+        $notes[] = $note;
+    });
+
+    $commands = implode("\n", $transport->commands());
+
+    expect(substr_count($commands, 'CORESMITH_RUBY_BUILDS='))->toBe(3)
+        ->and($commands)->toContain('asdf install "$CORESMITH_RUNTIME" "$CORESMITH_VERSION"')
+        ->and($notes)->toBe(["The prebuilt Ruby 3.4.10 couldn't be downloaded, so Coresmith compiles it instead, usually 5–15 minutes the first time"]);
 });
 
 test('other runtimes are built without the php build settings', function () {

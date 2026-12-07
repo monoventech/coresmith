@@ -33,7 +33,7 @@ final readonly class RuntimeInstaller
                     $this->asdf->uninstall($connection, $runtime, $version);
                 }
 
-                $this->asdf->install($connection, $server, $runtime, $version);
+                $this->asdf->install($connection, $server, $runtime, $version, $note);
 
                 foreach ($this->binaries->ensure($connection, $runtime, $version) as $line) {
                     $note($line);

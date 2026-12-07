@@ -87,6 +87,33 @@ test('each missing runtime is installed, checked and recorded, then the deploy r
     Queue::assertPushedOn('deployments', DeployApplication::class, fn(DeployApplication $job): bool => (fn(): array => [$this->timestamp, $this->lockOwner])->call($job) === [INSTALL_RELEASE, 'owner-1']);
 });
 
+test('ruby downloads a prebuilt build, and the deploy log says so in place of the compile estimate', function () {
+    Queue::fake();
+    $deployment = installingDeployment();
+    $transport = installTransport();
+
+    installRun($deployment, $transport, [['runtime' => 'ruby', 'version' => '4.0.1']]);
+
+    $log = $deployment->fresh()->log;
+
+    expect($log)->toContain('deps: installing Ruby 4.0.1, downloading a prebuilt build')
+        ->and($log)->toContain('Ruby 4.0.1 is installed')
+        ->and($log)->not->toContain('compiling it')
+        ->and(implode("\n", $transport->commands()))->not->toContain('asdf install "$CORESMITH_RUNTIME"');
+});
+
+test('ruby with no prebuilt build for the server is compiled, and the deploy log says why and how long it takes', function () {
+    Queue::fake();
+    $deployment = installingDeployment();
+    $transport = installTransport()->respondTo('CORESMITH_RUBY_BUILDS=', 'No prebuilt Ruby 3.4.10 is published for this server.', 103);
+
+    installRun($deployment, $transport, [['runtime' => 'ruby', 'version' => '3.4.10']]);
+
+    expect($deployment->fresh()->log)->toContain('deps: installing Ruby 3.4.10, downloading a prebuilt build')
+        ->and($deployment->fresh()->log)->toContain('No prebuilt Ruby 3.4.10 is published for this server, so Coresmith compiles it instead, usually 5–15 minutes the first time')
+        ->and(implode("\n", $transport->commands()))->toContain('asdf install "$CORESMITH_RUNTIME"');
+});
+
 test('the reclaim deadline is pushed out when the install starts, not when it was queued', function () {
     Queue::fake();
     $deployment = installingDeployment();
