@@ -208,18 +208,19 @@ final class SharedStorage
         }
 
         if ($deployment->seeded_shared_database) {
-            $this->removeCopiedDatabases($connection, $deployment, $shared . '/database');
+            $this->removeCopiedDatabases($connection, $deployment, $shared . '/database', DjangoSqlite::kept($application));
         }
     }
 
-    private function removeCopiedDatabases(SSHConnection $connection, Deployment $deployment, string $folder): void
+    private function removeCopiedDatabases(SSHConnection $connection, Deployment $deployment, string $folder, ?string $django): void
     {
         $log = app(DeploymentLog::class);
         $quoted = escapeshellarg($folder);
         $copied = escapeshellarg($folder . '/' . self::COPIED);
+        $names = '*.sqlite|*.sqlite3' . ($django === null ? '' : '|' . escapeshellarg($django));
 
         try {
-            $connection->execute("if [ -f {$copied} ]; then while IFS= read -r name; do case \"\$name\" in *[!A-Za-z0-9._-]*) ;; *.sqlite|*.sqlite3) rm -f {$quoted}/\"\$name\" || exit 1 ;; esac; done < {$copied} && rm -f {$copied}; fi", sudo: true)->throw();
+            $connection->execute("if [ -f {$copied} ]; then while IFS= read -r name; do case \"\$name\" in *[!A-Za-z0-9._-]*) ;; {$names}) rm -f {$quoted}/\"\$name\" || exit 1 ;; esac; done < {$copied} && rm -f {$copied}; fi", sudo: true)->throw();
         } catch (Throwable) {
             $log->append($deployment, "Could not remove the SQLite files this deploy copied from the live release into {$folder}. They are listed in {$folder}/" . self::COPIED . '. Remove those files by hand before deploying again, or the next deploy will use the copies instead of the live data.');
 

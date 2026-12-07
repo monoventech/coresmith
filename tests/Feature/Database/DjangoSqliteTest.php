@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
 use App\Services\Database\AppDatabaseState;
@@ -15,10 +16,12 @@ use App\Services\Detection\DetectionStore;
 use App\Services\Detection\RepositoryAccess;
 use App\Services\Detection\RepositoryRead;
 use App\Services\Runtime\RepositoryFacts;
+use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
+use Tests\Support\FakeSSHTransport;
 use Tests\Support\RepositoryFixture;
 
 beforeEach(fn() => Queue::fake());
@@ -55,6 +58,11 @@ function djangoSqliteRun(string $script, string $root): Process
     return $process;
 }
 
+function djangoSqliteSudo(string $command): string
+{
+    return str_starts_with($command, 'sudo bash -c ') ? substr(str_replace("'\\''", "'", substr($command, strlen('sudo bash -c '))), 1, -1) : Str::after($command, 'sudo ');
+}
+
 function djangoSqliteRows(string $path): array
 {
     return (new PDO('sqlite:' . $path))->query('SELECT name FROM products ORDER BY rowid')->fetchAll(PDO::FETCH_COLUMN);
@@ -79,12 +87,21 @@ test('a django project on its default sqlite settings names the file it keeps', 
     'os.path.join' => ["os.path.join(BASE_DIR, 'db.sqlite3')"],
 ]);
 
+test('a django project whose sqlite file closes the settings entry is found too', function (string $settings) {
+    expect(DjangoSqlite::file(djangoSqliteFacts($settings)))->toBe('db.sqlite3');
+})->with([
+    'on one line' => ["DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'db.sqlite3'}}\n"],
+    'with no comma after it' => ["DATABASES = {\n    'default': {\n        'ENGINE': 'django.db.backends.sqlite3',\n        'NAME': BASE_DIR / 'db.sqlite3'\n    }\n}\n"],
+]);
+
 test('a django project that names its database another way is left to its settings', function (string $settings) {
     expect(DjangoSqlite::file(djangoSqliteFacts($settings)))->toBeNull();
 })->with([
     'postgresql' => ["DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql', 'NAME': 'shop'}}\n"],
     'a path from the environment' => ["DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.environ['DB_PATH']}}\n"],
     'an absolute path' => ["DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': '/var/lib/shop/db.sqlite3'}}\n"],
+    'a file in a folder under BASE_DIR' => ["DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': BASE_DIR / 'data' / 'db.sqlite3'}}\n"],
+    'os.path.join with a folder' => ["DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': os.path.join(BASE_DIR, 'data', 'db.sqlite3')}}\n"],
     'no databases at all' => ["DEBUG = False\n"],
 ]);
 
@@ -164,6 +181,36 @@ test('a django app whose settings keep no sqlite file links nothing, and rolling
     expect(app(SharedStorage::class)->script(djangoSqliteApp([]), djangoSqliteRelease()))->not->toContain('shared/database')
         ->and(app(SharedStorage::class)->relinkDatabase(djangoSqliteApp([]), djangoSqliteRelease()))->toBeNull()
         ->and(app(SharedStorage::class)->relinkDatabase(djangoSqliteApp(), djangoSqliteRelease()))->toBe("if [ -f '/var/coresmith/apps/shop/shared/database/db.sqlite3' ] && [ ! -L '/var/coresmith/apps/shop/releases/20261019-120000/db.sqlite3' ]; then ln -sfn '/var/coresmith/apps/shop/shared/database/db.sqlite3' '/var/coresmith/apps/shop/releases/20261019-120000/db.sqlite3' || exit 1; fi");
+});
+
+test('a django deploy that copied the live database and failed removes that copy, whatever the file is called', function () {
+    $application = djangoSqliteApp(['sqlite_file' => 'app.db']);
+    $deployment = Deployment::factory()->for($application)->create(['seeded_shared_database' => true]);
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app(SharedStorage::class)->discard(app(SSHConnectionManager::class)->for($application->server), $deployment);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    $removal = (string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'read -r name'));
+    $root = djangoSqliteRoot();
+    File::ensureDirectoryExists($root . '/shop/shared/database');
+    file_put_contents($root . '/shop/shared/database/app.db', 'a copy this deploy made');
+    file_put_contents($root . '/shop/shared/database/notes.db', 'listed, but not a database this app keeps');
+    file_put_contents($root . '/shop/shared/database/' . SharedStorage::COPIED, "app.db\nnotes.db\n");
+
+    try {
+        $run = djangoSqliteRun(djangoSqliteSudo($removal), $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(array_values(array_diff(scandir($root . '/shop/shared/database') ?: [], ['.', '..'])))->toBe(['notes.db'])
+            ->and($deployment->fresh()->seeded_shared_database)->toBeFalse();
+    } finally {
+        File::deleteDirectory($root);
+    }
 });
 
 test('a stored file name that could reach the shell is never used', function () {

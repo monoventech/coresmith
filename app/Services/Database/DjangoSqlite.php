@@ -18,7 +18,7 @@ final class DjangoSqlite
 
     private const SETTINGS = ['*/settings.py', '*/settings/*.py'];
 
-    private const NAME = '/["\']NAME["\']\s*:\s*(?:str\(\s*)?(?:BASE_DIR\s*\/\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)["\']|os\.path\.join\(\s*BASE_DIR\s*,\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)["\']\s*\))/';
+    private const NAME = '/["\']NAME["\']\s*:\s*(?:str\(\s*)?(?:BASE_DIR\s*\/\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)["\']|os\.path\.join\(\s*BASE_DIR\s*,\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)["\']\s*\))\s*\)?(?:\s*#[^\n]*)?\s*[,}]/';
 
     public static function file(?RepositoryFacts $facts): ?string
     {
