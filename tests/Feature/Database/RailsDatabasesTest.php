@@ -113,6 +113,19 @@ test('only names rails can turn into a url setting are kept', function () {
     expect($databases?->unkept())->toBe(['primary']);
 });
 
+test('the databases keep their order through a column that sorts JSON keys, so the first one stays primary', function () {
+    $stored = RailsDatabases::parse("production:\n  main:\n    adapter: sqlite3\n  analytics:\n    adapter: postgresql\n    database: shop_analytics\n")?->toArray() ?? [];
+    ksort($stored);
+    $stored = array_map(function (array $database): array {
+        ksort($database);
+
+        return $database;
+    }, $stored);
+
+    expect(RailsDatabases::fromArray($stored)?->sqlite())->toBeTrue()
+        ->and(RailsDatabases::fromArray($stored)?->unkept())->toBe(['main']);
+});
+
 test('the databases survive being stored on the app and read back', function () {
     $databases = RailsDatabases::parse(RAILS_DATABASES_NO_FILES);
 

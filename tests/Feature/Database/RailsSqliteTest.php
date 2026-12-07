@@ -104,7 +104,7 @@ test('adding a rails app on sqlite gives each production database without a file
         'CACHE_DATABASE_URL' => 'sqlite3:storage/production_cache.sqlite3',
         'QUEUE_DATABASE_URL' => 'sqlite3:storage/production_queue.sqlite3',
     ])
-        ->and(((array) $application->stack)['databases'] ?? null)->toBe(RailsDatabases::fromFacts(RepositoryFixture::facts('rails-sqlite-no-files'))?->toArray())
+        ->and(((array) $application->stack)['databases'] ?? null)->toEqual(RailsDatabases::fromFacts(RepositoryFixture::facts('rails-sqlite-no-files'))?->toArray())
         ->and(app(AppDatabaseState::class)->database($application))->toBe('sqlite');
 });
 
@@ -173,7 +173,7 @@ test('a rails app that keeps its sqlite files in storage already needs no settin
     $application = Application::factory()->create([
         'type' => ApplicationType::Ruby,
         'framework' => 'rails',
-        'stack' => ['databases' => ['primary' => ['adapter' => 'sqlite3', 'file' => 'storage/production.sqlite3']]],
+        'stack' => ['databases' => [['name' => 'primary', 'adapter' => 'sqlite3', 'file' => 'storage/production.sqlite3']]],
     ]);
 
     app(AppDatabaseChoice::class)->apply($application, 'sqlite', 'none');
@@ -188,8 +188,8 @@ test('a rails app reads as sqlite only when its settings or its config keep sqli
     expect(app(AppDatabaseState::class)->database($application))->toBe($state);
 })->with([
     'a sqlite url' => [[], "DATABASE_URL=sqlite3:storage/production.sqlite3\n", 'sqlite'],
-    'a postgresql url' => [['databases' => ['primary' => ['adapter' => 'sqlite3', 'file' => 'storage/production.sqlite3']]], "DATABASE_URL=postgresql://shop@127.0.0.1/shop\n", 'none'],
-    'sqlite with no file and no url' => [['databases' => ['primary' => ['adapter' => 'sqlite3', 'file' => null]]], '', 'none'],
+    'a postgresql url' => [['databases' => [['name' => 'primary', 'adapter' => 'sqlite3', 'file' => 'storage/production.sqlite3']]], "DATABASE_URL=postgresql://shop@127.0.0.1/shop\n", 'none'],
+    'sqlite with no file and no url' => [['databases' => [['name' => 'primary', 'adapter' => 'sqlite3', 'file' => null]]], '', 'none'],
     'nothing known' => [[], '', 'none'],
 ]);
 

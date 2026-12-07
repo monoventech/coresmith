@@ -68,25 +68,32 @@ final readonly class RailsDatabases
 
     public static function fromArray(mixed $stored): ?self
     {
-        if (!is_array($stored) || $stored === []) {
+        if (!is_array($stored) || $stored === [] || !array_is_list($stored)) {
             return null;
         }
 
-        foreach ($stored as $name => $database) {
-            if (!is_string($name) || preg_match(self::NAME, $name) !== 1 || !is_array($database) || !is_string($database['adapter'] ?? null) || !(is_string($database['file'] ?? null) || ($database['file'] ?? null) === null)) {
+        $databases = [];
+
+        foreach ($stored as $database) {
+            $name = is_array($database) ? ($database['name'] ?? null) : null;
+            $file = is_array($database) ? ($database['file'] ?? null) : null;
+
+            if (!is_string($name) || preg_match(self::NAME, $name) !== 1 || isset($databases[$name]) || !is_string($database['adapter'] ?? null) || !(is_string($file) || $file === null)) {
                 return null;
             }
+
+            $databases[$name] = ['adapter' => $database['adapter'], 'file' => $file];
         }
 
-        return new self(array_map(fn(array $database): array => ['adapter' => $database['adapter'], 'file' => $database['file']], $stored));
+        return new self($databases);
     }
 
     /**
-     * @return array<string, array{adapter: string, file: ?string}>
+     * @return list<array{name: string, adapter: string, file: ?string}>
      */
     public function toArray(): array
     {
-        return $this->databases;
+        return array_map(fn(string $name, array $database): array => ['name' => $name, ...$database], array_keys($this->databases), array_values($this->databases));
     }
 
     public function sqlite(): bool
