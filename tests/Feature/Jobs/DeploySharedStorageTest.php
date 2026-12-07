@@ -1075,3 +1075,126 @@ test('rolling back to a laravel release from before the shared database points t
     'with a shared database' => [true, 'current'],
     'before any deploy made one' => [false, 'stale'],
 ]);
+
+function sharedStorageRailsApp(string $variables = "DATABASE_URL=sqlite3:storage/production.sqlite3\n"): Application
+{
+    return sharedStorageApp(['stack' => ['databases' => [['name' => 'primary', 'adapter' => 'sqlite3', 'file' => 'db/production.sqlite3']]], 'env_variables' => $variables]);
+}
+
+function sharedStorageRailsLive(string $root): string
+{
+    $live = dirname(sharedStorageLive($root));
+    File::ensureDirectoryExists($live . '/db');
+
+    return $live . '/db/production.sqlite3';
+}
+
+test('a rails app moved to sqlite in storage copies the live release\'s database there once, then only links', function () {
+    $root = sharedStorageRoot();
+    $open = sharedStorageDatabase(sharedStorageRailsLive($root), ['kettle', 'teapot'], wal: true);
+    $script = app(SharedStorage::class)->script(sharedStorageRailsApp(), '/var/coresmith/apps/shop/releases/20261019-120000');
+
+    try {
+        $run = sharedStorageRun($script, $root);
+        $copied = trim((string) file_get_contents($root . '/shop/shared/storage/' . SharedStorage::COPIED));
+        $again = sharedStorageRun($script, $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(app(SharedStorage::class)->railsCopies($run->getOutput()))->toBe([['from' => 'db/production.sqlite3', 'to' => 'storage/production.sqlite3']])
+            ->and(sharedStorageRows($root . '/shop/shared/storage/production.sqlite3'))->toBe(['kettle', 'teapot'])
+            ->and(sprintf('%o', fileperms($root . '/shop/shared/storage/production.sqlite3') & 0777))->toBe('600')
+            ->and(readlink($root . '/shop/releases/20261019-120000/storage'))->toBe($root . '/shop/shared/storage')
+            ->and($copied)->toBe('production.sqlite3')
+            ->and($again->getExitCode())->toBe(0, $again->getErrorOutput())
+            ->and(app(SharedStorage::class)->railsCopies($again->getOutput()))->toBe([])
+            ->and(file_exists($root . '/shop/shared/storage/' . SharedStorage::COPIED))->toBeFalse();
+    } finally {
+        unset($open);
+        File::deleteDirectory($root);
+    }
+});
+
+test('a rails copy never replaces a database already in shared storage, and never follows a link in the live release', function (bool $link) {
+    $root = sharedStorageRoot();
+    $live = sharedStorageRailsLive($root);
+    File::ensureDirectoryExists($root . '/shop/shared/storage');
+    sharedStorageDatabase($root . '/shop/shared/storage/' . ($link ? 'elsewhere.sqlite3' : 'production.sqlite3'), ['current']);
+
+    if ($link) {
+        symlink($root . '/shop/shared/storage/elsewhere.sqlite3', $live);
+    } else {
+        sharedStorageDatabase($live, ['stale']);
+    }
+
+    try {
+        $run = sharedStorageRun(app(SharedStorage::class)->script(sharedStorageRailsApp(), '/var/coresmith/apps/shop/releases/20261019-120000'), $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(app(SharedStorage::class)->railsCopies($run->getOutput()))->toBe([])
+            ->and($link ? file_exists($root . '/shop/shared/storage/production.sqlite3') : sharedStorageRows($root . '/shop/shared/storage/production.sqlite3'))->toBe($link ? false : ['current']);
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with(['a database already there' => [false], 'a link in the live release' => [true]]);
+
+test('a rails database coresmith did not point at storage is never copied', function (string $variables) {
+    expect(app(SharedStorage::class)->script(sharedStorageRailsApp($variables), '/var/coresmith/apps/shop/releases/20261019-120000'))->not->toContain('db/production.sqlite3');
+})->with([
+    'its url changed by hand' => ["DATABASE_URL=postgresql://shop@127.0.0.1/shop\n"],
+    'no url at all' => [''],
+]);
+
+test('a rails copy that fails leaves nothing behind in shared storage and says which file', function () {
+    $root = sharedStorageRoot();
+    file_put_contents(sharedStorageRailsLive($root), 'not a database');
+    File::ensureDirectoryExists($root . '/shop/shared/storage');
+
+    try {
+        $run = sharedStorageRun(app(SharedStorage::class)->script(sharedStorageRailsApp(), '/var/coresmith/apps/shop/releases/20261019-120000'), $root);
+
+        expect($run->getExitCode())->not->toBe(0)
+            ->and($run->getErrorOutput())->toContain('Could not copy db/production.sqlite3 from the live release into storage/, so nothing was changed.')
+            ->and(sharedStorageEntries($root . '/shop/shared/storage'))->toBe([]);
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+test('a deploy that copied a rails database and failed removes that copy and nothing else in shared storage', function () {
+    $deployment = Deployment::factory()->for(sharedStorageRailsApp())->create(['seeded_shared_database' => true]);
+    $transport = sharedStorageTransport();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app(SharedStorage::class)->discard(app(SSHConnectionManager::class)->for($deployment->application->server), $deployment);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    $removal = (string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'read -r name'));
+    $root = sharedStorageRoot();
+    File::ensureDirectoryExists($root . '/shop/shared/storage');
+    file_put_contents($root . '/shop/shared/storage/production.sqlite3', 'a copy this deploy made');
+    file_put_contents($root . '/shop/shared/storage/production_cable.sqlite3', 'the app keeps this itself');
+    file_put_contents($root . '/shop/shared/storage/' . SharedStorage::COPIED, "production.sqlite3\n");
+
+    try {
+        $run = sharedStorageRun(sharedStorageSudo($removal), $root);
+
+        expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
+            ->and(sharedStorageEntries($root . '/shop/shared/storage'))->toBe(['production_cable.sqlite3'])
+            ->and($deployment->fresh()->seeded_shared_database)->toBeFalse();
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+test('a rails deploy that copied its database says which file went where and records it for clean-up', function () {
+    $deployment = Deployment::factory()->for(sharedStorageRailsApp())->create();
+
+    sharedStorageDeploy($deployment, sharedStorageTransport()->respondTo('/var/coresmith/apps/shop/current/db/production.sqlite3', SharedStorage::SEEDED_RAILS_DATABASE . " db/production.sqlite3 storage/production.sqlite3\n"));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->seeded_shared_database)->toBeTrue()
+        ->and(substr_count((string) $deployment->fresh()->log, 'storage: copied db/production.sqlite3 from the live release into storage/production.sqlite3, which deploys keep. Changes made while this deploy runs stay in the previous release.'))->toBe(1);
+});
