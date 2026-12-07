@@ -17,7 +17,23 @@ function billingCheckPrice(string $id, int $amount, array $overrides = []): arra
         'currency' => 'usd',
         'unit_amount' => $amount,
         'recurring' => ['interval' => 'month', 'interval_count' => 1, 'usage_type' => 'licensed'],
+        'tax_behavior' => 'exclusive',
     ], $overrides);
+}
+
+function billingCheckTaxSettings(array $overrides = []): array
+{
+    return array_replace_recursive([
+        'object' => 'tax.settings',
+        'status' => 'active',
+        'status_details' => ['active' => []],
+        'defaults' => ['tax_behavior' => 'exclusive', 'tax_code' => 'txcd_10103001'],
+    ], $overrides);
+}
+
+function billingCheckRegistration(string $country): array
+{
+    return ['id' => 'taxreg_' . strtolower($country), 'object' => 'tax.registration', 'country' => $country, 'status' => 'active'];
 }
 
 function billingCheckEndpoint(array $overrides = []): array
@@ -32,7 +48,7 @@ function billingCheckEndpoint(array $overrides = []): array
     ], $overrides);
 }
 
-function billingCheckStripe(array $prices = [], array $endpoints = []): void
+function billingCheckStripe(array $prices = [], array $endpoints = [], ?array $taxSettings = null, ?array $registrations = null): void
 {
     $prices += [
         'price_test_starter' => billingCheckPrice('price_test_starter', 900),
@@ -40,7 +56,11 @@ function billingCheckStripe(array $prices = [], array $endpoints = []): void
         'price_test_business' => billingCheckPrice('price_test_business', 3900),
     ];
 
-    $fakes = [FakeStripe::url('webhook_endpoints*') => Http::response(['object' => 'list', 'data' => $endpoints === [] ? [billingCheckEndpoint()] : $endpoints, 'has_more' => false])];
+    $fakes = [
+        FakeStripe::url('webhook_endpoints*') => Http::response(['object' => 'list', 'data' => $endpoints === [] ? [billingCheckEndpoint()] : $endpoints, 'has_more' => false]),
+        FakeStripe::url('tax/settings*') => Http::response($taxSettings ?? billingCheckTaxSettings()),
+        FakeStripe::url('tax/registrations*') => Http::response(['object' => 'list', 'data' => $registrations ?? [billingCheckRegistration('GB')], 'has_more' => false]),
+    ];
 
     foreach ($prices as $id => $price) {
         $fakes[FakeStripe::url("prices/{$id}*")] = Http::response($price);
@@ -61,7 +81,7 @@ function billingCheck(array $options = []): array
 
 beforeEach(function () {
     CloudBilling::enable();
-    config(['cashier.key' => 'pk_test_coresmith_fake_key', 'cashier.secret' => FakeStripe::SECRET, 'cashier.webhook.secret' => FakeStripe::WEBHOOK_SECRET]);
+    config(['cashier.key' => 'pk_test_coresmith_fake_key', 'cashier.secret' => FakeStripe::SECRET, 'cashier.webhook.secret' => FakeStripe::WEBHOOK_SECRET, 'coresmith.billing.tax' => true]);
     config(['mail.default' => 'smtp', 'mail.mailers.smtp.username' => 'mailer-login-e2e', 'mail.mailers.smtp.password' => 'mailer-password-e2e']);
 });
 
@@ -82,6 +102,8 @@ test('a panel ready for stripe passes every check', function () {
         ->and($output)->toContain('✓ Pro costs $19 a month in Stripe.')
         ->and($output)->toContain('✓ Business costs $39 a month in Stripe.')
         ->and($output)->toContain('✓ Stripe sends every event Coresmith needs to ' . route('cashier.webhook') . '.')
+        ->and($output)->toContain('✓ STRIPE_TAX is on, so checkout adds tax where it applies.')
+        ->and($output)->toContain('✓ Stripe Tax is set up, with 1 tax registration.')
         ->and($output)->toContain('✓ MAIL_MAILER is smtp, so Coresmith can send email.')
         ->and($output)->not->toContain('✗')
         ->and($output)->not->toContain(FakeStripe::SECRET)
@@ -185,6 +207,8 @@ test('a price stripe does not know is named', function () {
         FakeStripe::url('prices/price_test_starter*') => FakeStripe::error('invalid_request_error', 'No such price: price_test_starter', 404, 'resource_missing'),
         FakeStripe::url('prices/*') => Http::response(billingCheckPrice('price_test_pro', 1900)),
         FakeStripe::url('webhook_endpoints*') => Http::response(['object' => 'list', 'data' => [billingCheckEndpoint()], 'has_more' => false]),
+        FakeStripe::url('tax/settings*') => Http::response(billingCheckTaxSettings()),
+        FakeStripe::url('tax/registrations*') => Http::response(['object' => 'list', 'data' => [billingCheckRegistration('GB')], 'has_more' => false]),
     ]);
 
     [$code, $output] = billingCheck(['--live' => true]);
@@ -236,6 +260,57 @@ test('a disabled endpoint is named', function () {
     expect($code)->toBe(1)
         ->and($output)->toContain('✗ The Stripe webhook to ' . route('cashier.webhook') . ' is disabled. Turn it on in the Stripe dashboard.');
 });
+
+test('with STRIPE_TAX off the check fails, since checkout would charge no tax, and stripe is not asked about tax', function () {
+    config(['coresmith.billing.tax' => false]);
+    billingCheckStripe(['price_test_pro' => billingCheckPrice('price_test_pro', 1900, ['tax_behavior' => 'inclusive'])]);
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain('✗ STRIPE_TAX is off, so checkout charges no tax. Turn it on once Stripe Tax is set up.')
+        ->and($output)->toContain('✓ Pro costs $19 a month in Stripe.')
+        ->and($output)->not->toContain('✓ Stripe Tax')
+        ->and($output)->not->toContain('✗ Stripe Tax');
+
+    Http::assertNotSent(fn($request): bool => str_contains($request->url(), '/v1/tax/'));
+});
+
+test('stripe tax that is not set up fails the live check and names what stripe still needs', function () {
+    billingCheckStripe(taxSettings: billingCheckTaxSettings(['status' => 'pending', 'status_details' => ['pending' => ['missing_fields' => ['head_office', 'defaults.tax_code']]]]));
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain("✗ Stripe Tax isn't set up yet. Stripe still needs your head office and tax code, under Tax in its dashboard.");
+});
+
+test('stripe tax with no registrations fails the live check, since it would collect tax nowhere', function () {
+    billingCheckStripe(registrations: []);
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain("✗ Stripe Tax has no tax registrations, so it collects tax nowhere. Add the places you're registered under Tax, Registrations in Stripe's dashboard.");
+});
+
+test('stripe tax counts every registration', function () {
+    billingCheckStripe(registrations: [billingCheckRegistration('GB'), billingCheckRegistration('IE')]);
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(0)
+        ->and($output)->toContain('✓ Stripe Tax is set up, with 2 tax registrations.');
+});
+
+test('a price that does not exclude tax is named, since checkout adds tax on top', function (string $behavior) {
+    billingCheckStripe(['price_test_pro' => billingCheckPrice('price_test_pro', 1900, ['tax_behavior' => $behavior])]);
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain("✗ Pro's price in Stripe doesn't exclude tax, but checkout adds tax on top. Set Include tax in price to No.");
+})->with(['inclusive', 'unspecified']);
 
 test('self-hosted is not set up for billing', function () {
     config(['coresmith.edition' => 'self-hosted']);

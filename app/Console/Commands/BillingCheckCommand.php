@@ -13,6 +13,8 @@ use App\Enums\Plan;
 use App\Services\Panel\Formats;
 use App\Support\Mailer;
 use Illuminate\Console\Command;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 use Laravel\Cashier\Cashier;
 use Stripe\Exception\ApiErrorException;
 use Stripe\Exception\AuthenticationException;
@@ -42,6 +44,8 @@ final class BillingCheckCommand extends Command
             $this->check($plan->checkoutPrice() !== null, "{$plan->label()} has a price.", 'STRIPE_PRICE_' . strtoupper($plan->value) . ' is missing.');
         }
 
+        $this->check($this->taxed(), 'STRIPE_TAX is on, so checkout adds tax where it applies.', 'STRIPE_TAX is off, so checkout charges no tax. Turn it on once Stripe Tax is set up.');
+
         $mailer = Mailer::name();
         $failure = match (true) {
             $mailer === '' => 'MAIL_MAILER is not set, so sign-up, invitation and billing emails are never delivered. Set MAIL_MAILER and the other MAIL_* settings.',
@@ -67,6 +71,10 @@ final class BillingCheckCommand extends Command
             }
 
             $this->webhook();
+
+            if ($this->taxed()) {
+                $this->tax();
+            }
         } catch (AuthenticationException) {
             $this->check(false, '', 'Stripe refused STRIPE_SECRET, so the live checks stopped.');
         } catch (ApiErrorException) {
@@ -104,6 +112,7 @@ final class BillingCheckCommand extends Command
             $interval !== 'month' => "{$plan->label()} uses {$id}, which Stripe bills every {$interval}, not every month.",
             $currency !== 'USD' => "{$plan->label()} uses {$id}, which is in {$currency}, not USD.",
             (int) $price->unit_amount !== $plan->amount() * 100 => "{$plan->label()} costs {$amount} a month in Stripe, but Coresmith says {$expected}.",
+            $this->taxed() && $price->tax_behavior !== 'exclusive' => "{$plan->label()}'s price in Stripe doesn't exclude tax, but checkout adds tax on top. Set Include tax in price to No.",
             default => null,
         };
 
@@ -134,6 +143,34 @@ final class BillingCheckCommand extends Command
         };
 
         $this->check($failure === null, "Stripe sends every event Coresmith needs to {$url}.", (string) $failure);
+    }
+
+    private function tax(): void
+    {
+        $settings = Cashier::stripe()->tax->settings->retrieve();
+
+        if ($settings->status !== 'active') {
+            $missing = array_map(fn(string $field): string => str_replace('_', ' ', Str::afterLast($field, '.')), (array) ($settings->status_details->pending->missing_fields ?? []));
+
+            $this->check(false, '', $missing === []
+                ? "Stripe Tax isn't set up yet. Finish it under Tax in Stripe's dashboard."
+                : "Stripe Tax isn't set up yet. Stripe still needs your " . Arr::join($missing, ', ', ' and ') . ', under Tax in its dashboard.');
+
+            return;
+        }
+
+        $registrations = collect(Cashier::stripe()->tax->registrations->all(['status' => 'active', 'limit' => 100])->autoPagingIterator())->count();
+
+        $this->check(
+            $registrations > 0,
+            "Stripe Tax is set up, with {$registrations} tax " . Str::plural('registration', $registrations) . '.',
+            "Stripe Tax has no tax registrations, so it collects tax nowhere. Add the places you're registered under Tax, Registrations in Stripe's dashboard.",
+        );
+    }
+
+    private function taxed(): bool
+    {
+        return (bool) config('coresmith.billing.tax');
     }
 
     private function interval(Price $price): string

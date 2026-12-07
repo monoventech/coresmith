@@ -75,6 +75,7 @@ final class PlanChanges
                 'success_url' => route('settings.billing', ['checkout' => 'success']),
                 'cancel_url' => route('settings.billing', ['checkout' => 'cancelled']),
                 'client_reference_id' => $team->getKey(),
+                ...$this->tax(),
             ]);
         });
 
@@ -125,6 +126,16 @@ final class PlanChanges
         }
 
         return (string) $this->stripe($team, 'portal', fn() => $team->billingPortalUrl(route('settings.billing')));
+    }
+
+    /**
+     * @return array<string, array<string, bool|string>>
+     */
+    private function tax(): array
+    {
+        return config('coresmith.billing.tax')
+            ? ['automatic_tax' => ['enabled' => true], 'tax_id_collection' => ['enabled' => true], 'customer_update' => ['address' => 'auto']]
+            : [];
     }
 
     private function closePendingCheckout(Team $team): void

@@ -131,6 +131,7 @@ final class BillingPresenter
                 'can_cancel' => $canManage,
             ],
             'checkout' => $this->checkout($team, $status, $subscribed, $checkout),
+            'tax' => (bool) config('coresmith.billing.tax'),
         ];
     }
 
