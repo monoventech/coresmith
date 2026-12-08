@@ -169,6 +169,7 @@ final class E2ESeeder extends Seeder
         SshKey::factory()->for($developer)->create(['name' => 'lena@laptop', 'public_key' => $lenaKey, 'fingerprint' => (string) HostKeyFingerprint::fromPublicKey($lenaKey)]);
 
         $this->movers();
+        $this->twoFactorUsers($password);
 
         $this->bench = $this->server('bench-01', '198.51.100.40', ServerStatus::Active);
         $this->bench->forceFill(['meta' => [...(array) $this->bench->meta, 'cpu_model' => '-']])->save();
@@ -1115,6 +1116,31 @@ final class E2ESeeder extends Seeder
     public static function moverEmail(string $code): string
     {
         return "mover-{$code}@coresmith.test";
+    }
+
+    public static function twoFactorEmail(string $code): string
+    {
+        return "two-factor-{$code}@coresmith.test";
+    }
+
+    public static function twoFactorSecret(string $code): string
+    {
+        return str_pad('CORESMITHTWOFACTOR' . strtoupper($code), 32, 'A');
+    }
+
+    private function twoFactorUsers(string $password): void
+    {
+        foreach (array_values(self::PROJECTS) as $code) {
+            $user = User::factory()->withTwoFactor()->create([
+                'name' => "Two-factor {$code}",
+                'email' => self::twoFactorEmail($code),
+                'password' => $password,
+                'two_factor_secret' => encrypt(self::twoFactorSecret($code)),
+            ]);
+            $team = Team::factory()->create(['name' => "Two-factor {$code}", 'slug' => "two-factor-{$code}", 'owner_id' => $user->id]);
+            $team->members()->attach($user, ['role' => TeamRole::Owner->value]);
+            $user->forceFill(['current_team_id' => $team->id])->save();
+        }
     }
 
     private function movers(): void
