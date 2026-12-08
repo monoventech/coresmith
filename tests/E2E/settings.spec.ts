@@ -1,5 +1,7 @@
 import {
     asMember,
+    captureClipboard,
+    clipboardText,
     dialog,
     expect,
     expectTabInView,
@@ -182,6 +184,28 @@ test.describe('general settings', () => {
             page.getByTestId('remove-coresmith').getByRole('button', { name: 'Remove Coresmith' })
         ).toBeVisible()
         await expect(page.getByTestId('danger-zone').getByRole('button', { name: 'Delete this team' })).toHaveCount(0)
+    })
+
+    test('the delete-team dialog copies the name to paste into the field', async ({ page }) => {
+        await captureClipboard(page)
+        await withProps(page, /\/settings$/, (props) => {
+            props.team_deletion = {
+                name: 'Monoven',
+                servers: 2,
+                provider_servers: 0,
+                providers: [],
+                unconfirmed: [],
+                refusal: null
+            }
+        })
+        await gotoSettings(page, 'General')
+
+        await page.getByTestId('danger-zone').getByRole('button', { name: 'Delete this team' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Delete Monoven?' })).toBeVisible()
+        await dialog(page).getByRole('button', { name: 'Copy name' }).click()
+
+        await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe('Monoven')
     })
 
     test('the last owner of a team someone else could take over is told what has to happen first', async ({ page }) => {

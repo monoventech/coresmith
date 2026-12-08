@@ -5,6 +5,7 @@
     import type { BackupCopyState } from '@/components/settings/BackupCopy.svelte'
     import AppHead from '@/components/AppHead.svelte'
     import FieldError from '@/components/FieldError.svelte'
+    import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
@@ -484,15 +485,14 @@
                         </p>
                     {/each}
                     <div class="mt-4">
-                        <Label for="team-name" class="mb-1.5">Type {teamDeletion.name} to confirm</Label>
-                        <Input
+                        <TypeToConfirm
                             id="team-name"
                             name="name"
-                            autocomplete="off"
+                            expected={teamDeletion.name}
+                            label="Type {teamDeletion.name} to confirm"
+                            error={errors.name}
                             bind:value={typed}
-                            aria-invalid={errors.name ? true : undefined}
                         />
-                        <FieldError message={errors.name} />
                     </div>
                     <Dialog.Footer>
                         <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Keep the team</Button>

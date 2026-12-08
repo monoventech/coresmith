@@ -4,6 +4,7 @@
     import * as Dialog from '@/components/ui/dialog'
     import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
     import { Spinner } from '@/components/ui/spinner'
+    import { DIGITS, digits } from '@/lib/oneTimeCode'
     import { twoFactorAuthState } from '@/lib/twoFactorAuth.svelte'
     import { Form } from '@inertiajs/svelte'
     import { tick } from 'svelte'
@@ -26,6 +27,7 @@
     let code = $state('')
     let copied = $state(false)
     let otp = $state<HTMLDivElement>()
+    let refused = false
 
     const title = $derived(
         twoFactorEnabled
@@ -39,7 +41,7 @@
         twoFactorEnabled
             ? 'Sign-ins now ask for a code from your authenticator app as well as your password.'
             : verifying
-              ? 'Type the six-digit code your authenticator app shows for Coresmith.'
+              ? "Type the six-digit code your authenticator app shows for Coresmith. It's checked as soon as you type the last digit."
               : 'Scan the code with an authenticator app, or type the setup key in by hand.'
     )
 
@@ -54,6 +56,22 @@
 
         twoFactorAuth.clearSetupData()
         isOpen = false
+    }
+
+    function send() {
+        otp?.closest('form')?.requestSubmit()
+    }
+
+    async function finish() {
+        code = ''
+
+        if (!refused) {
+            return
+        }
+
+        refused = false
+        await tick()
+        otp?.querySelector('input')?.focus()
     }
 
     async function copyKey() {
@@ -142,14 +160,25 @@
             <Form
                 method="post"
                 action={route('two-factor.confirm')}
+                errorBag="confirmTwoFactorAuthentication"
                 resetOnError
-                onFinish={() => (code = '')}
+                onError={() => (refused = true)}
+                onFinish={finish}
                 onSuccess={() => (isOpen = false)}
             >
                 {#snippet children({ errors, processing }: { errors: FormErrors; processing: boolean })}
                     <input type="hidden" name="code" value={code} />
                     <div bind:this={otp} class="mt-4 flex flex-col items-center gap-2">
-                        <InputOTP bind:value={code} maxlength={6} disabled={processing} autofocus>
+                        <InputOTP
+                            bind:value={code}
+                            maxlength={6}
+                            pattern={DIGITS}
+                            pasteTransformer={digits}
+                            disabled={processing}
+                            autofocus
+                            aria-label="Code from your authenticator app"
+                            onComplete={send}
+                        >
                             {#snippet children({ cells })}
                                 <InputOTPGroup>
                                     {#each cells as cell, index (index)}
@@ -158,13 +187,15 @@
                                 </InputOTPGroup>
                             {/snippet}
                         </InputOTP>
-                        <FieldError message={errors['confirmTwoFactorAuthentication.code'] ?? errors.code} />
+                        <FieldError message={errors.code} />
                     </div>
                     <Dialog.Footer>
                         <Button type="button" variant="ghost" disabled={processing} onclick={() => (verifying = false)}
                             >Back</Button
                         >
-                        <Button type="submit" disabled={processing || code.length < 6}>Turn it on</Button>
+                        <Button type="submit" disabled={processing || code.length < 6}
+                            >{processing ? 'Turning it on…' : 'Turn it on'}</Button
+                        >
                     </Dialog.Footer>
                 {/snippet}
             </Form>

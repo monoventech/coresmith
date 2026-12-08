@@ -9,12 +9,10 @@
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
-    import FieldError from '@/components/FieldError.svelte'
+    import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import { Input } from '@/components/ui/input'
-    import { Label } from '@/components/ui/label'
     import { databaseState } from '@/lib/databases'
     import type { BackupList, BackupRow, RestoreApp, RestoreState } from '@/lib/databases'
 
@@ -414,15 +412,14 @@
                     >
                 </Dialog.Header>
                 <div class="mt-4">
-                    <Label for="delete-confirm" class="mb-1.5">Type {database.name} to confirm</Label>
-                    <Input
+                    <TypeToConfirm
                         id="delete-confirm"
                         name="confirm"
-                        autocomplete="off"
+                        expected={database.name}
+                        label="Type {database.name} to confirm"
+                        error={errors.confirm}
                         bind:value={typed}
-                        aria-invalid={errors.confirm ? true : undefined}
                     />
-                    <FieldError message={errors.confirm} />
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={stopDeleting}>Keep it</Button>

@@ -1,5 +1,15 @@
 import type { Page, Route } from '@playwright/test'
-import { blockingViolations, dialog, expect, gotoSettings, test, useTheme, withProps } from './support/fixtures'
+import {
+    blockingViolations,
+    captureClipboard,
+    clipboardText,
+    dialog,
+    expect,
+    gotoSettings,
+    test,
+    useTheme,
+    withProps
+} from './support/fixtures'
 
 const INSTALLER = 'curl -fsSL https://get.coresmith.io/install | sudo bash'
 
@@ -130,6 +140,19 @@ test.describe('removing Coresmith', () => {
         await dialog(page).getByLabel("Coresmith's address").fill('127.0.0.1')
         await expect(remove).toBeEnabled()
         await expect(dialog(page).getByLabel('Code from your authenticator app')).toHaveCount(0)
+    })
+
+    test('step 2 copies the address to paste into the field', async ({ page }) => {
+        await captureClipboard(page)
+        await removalShowing(page)
+        await openRemoval(page)
+        await dialog(page).getByRole('button', { name: 'Continue' }).click()
+
+        await expect(dialog(page).getByRole('heading', { name: 'Remove Coresmith for good?' })).toBeVisible()
+        await dialog(page).getByRole('button', { name: 'Copy address' }).click()
+
+        await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe('127.0.0.1')
     })
 
     test('an owner with two-factor on is asked for a code as well', async ({ page }) => {
