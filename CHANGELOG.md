@@ -6,6 +6,18 @@
 - feat: type-to-confirm dialogs copy the name, and two-factor codes go as soon as the last digit is typed (#277)
 - feat: a Rails app moved to SQLite in storage/ keeps its data: the first deploy copies each database it kept elsewhere in the app from the live release, and a repository without storage/ gets a kept folder (#276)
 
+## What's new
+
+- **Rails data carries over when an app switches to SQLite.** When you switch an existing Rails app to **SQLite, kept across deploys** in **Edit setup**, the next deploy copies each database the app kept elsewhere in its folder, such as `db/production.sqlite3`, from the live release into `storage/`, so its data carries over. Changes made while that deploy runs stay in the previous release. If the repository has no `storage/` folder, Coresmith makes a kept one, so the copy runs there too.
+- **Copy the name you're asked to type.** Dialogs that ask you to type a name to confirm have a **Copy name** button by the field: deleting a database or a team, destroying a server and restoring a database backup. **Remove Coresmith** has **Copy address**.
+- **Two-factor codes are checked on the last digit.** Coresmith checks a two-factor code as soon as you type or paste its sixth digit when you sign in, turn on two-factor or open a root terminal. **Remove Coresmith** still waits for you to choose **Remove Coresmith**.
+- **Turning on two-factor says why a code was refused.** Before, a wrong code only emptied the field.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- A Rails app you switched to SQLite on 0.8.57 keeps the database it has in `storage/` now. Coresmith never copies over a file that's already there.
+
 ## v0.8.57 (2026-12-07)
 
 ### Added
