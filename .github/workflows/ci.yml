@@ -55,6 +55,17 @@ jobs:
       - name: Tailwind canonical classes
         run: bun run lint:tailwind
 
+      - name: Use Azure's Ubuntu mirror
+        run: |
+          list=/etc/apt/apt-mirrors.txt
+          if grep -q '\.ec2\.archive\.ubuntu\.com/' "$list" 2>/dev/null; then
+            tmp=$(mktemp)
+            sed -E 's#^https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/#http://azure.archive.ubuntu.com/ubuntu/#' "$list" > "$tmp"
+            sudo cp "$tmp" "$list"
+            rm -f "$tmp"
+            cat "$list"
+          fi
+
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
 
@@ -262,6 +273,17 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+
+      - name: Use Azure's Ubuntu mirror
+        run: |
+          list=/etc/apt/apt-mirrors.txt
+          if grep -q '\.ec2\.archive\.ubuntu\.com/' "$list" 2>/dev/null; then
+            tmp=$(mktemp)
+            sed -E 's#^https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/#http://azure.archive.ubuntu.com/ubuntu/#' "$list" > "$tmp"
+            sudo cp "$tmp" "$list"
+            rm -f "$tmp"
+            cat "$list"
+          fi
 
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium firefox webkit

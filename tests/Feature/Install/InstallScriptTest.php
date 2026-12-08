@@ -447,6 +447,50 @@ test('continuous integration reports one browser result, whatever the shards did
         ->and(array_column($result['steps'] ?? [], 'run'))->toBe(['test "${{ needs.browser.result }}" = "success"']);
 });
 
+test('continuous integration fetches Ubuntu packages from Azure when a runner is given an AWS mirror', function () {
+    $mirror = null;
+
+    foreach (Yaml::parseFile(base_path('.github/workflows/ci.yml'))['jobs'] as $name => $job) {
+        $runs = array_map(fn(array $step): string => $step['run'] ?? '', $job['steps'] ?? []);
+        $installs = array_keys(array_filter($runs, fn(string $run): bool => str_contains($run, 'apt-get install') || str_contains($run, '--with-deps')));
+
+        if ($installs === []) {
+            continue;
+        }
+
+        $switch = array_search("Use Azure's Ubuntu mirror", array_map(fn(array $step): string => $step['name'] ?? '', $job['steps']), true);
+
+        expect($switch)->not->toBeFalse("{$name} installs Ubuntu packages before switching mirrors")
+            ->and($switch)->toBeLessThan(min($installs));
+
+        $mirror ??= $runs[$switch];
+
+        expect($runs[$switch])->toBe($mirror);
+    }
+
+    expect($mirror)->not->toBeNull();
+
+    $list = (string) tempnam(sys_get_temp_dir(), 'apt-mirrors-');
+    $script = "sudo() { \"\$@\"; }\n" . str_replace('/etc/apt/apt-mirrors.txt', $list, (string) $mirror);
+    $fallbacks = "https://archive.ubuntu.com/ubuntu/\tpriority:2\nhttps://security.ubuntu.com/ubuntu/\tpriority:3\n";
+    $rewrite = function (string $first) use ($list, $script, $fallbacks): string {
+        file_put_contents($list, "{$first}\tpriority:1\n{$fallbacks}");
+        (new Process(['bash', '-c', $script]))->mustRun();
+
+        return (string) file_get_contents($list);
+    };
+    $azure = "http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n{$fallbacks}";
+
+    expect($rewrite('http://us-west-2.ec2.archive.ubuntu.com/ubuntu/'))->toBe($azure)
+        ->and($rewrite('http://us-east-1.ec2.archive.ubuntu.com/ubuntu/'))->toBe($azure)
+        ->and($rewrite('http://azure.archive.ubuntu.com/ubuntu/'))->toBe($azure);
+
+    unlink($list);
+
+    expect((new Process(['bash', '-c', $script]))->run())->toBe(0)
+        ->and(file_exists($list))->toBeFalse();
+});
+
 test('the installer workflow proves the instance it built actually works', function () {
     $workflow = (string) file_get_contents(base_path('.github/workflows/installer.yml'));
 
