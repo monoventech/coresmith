@@ -30,6 +30,7 @@ function networkTabServer(array $addresses): Server
 }
 
 test('the Network tab lists the addresses and says IPv4 visitors come in through Cloudflare while the tunnel carries them', function () {
+    $this->travelTo(today()->setTime(12, 0));
     $server = networkTabServer(['ipv4' => '151.226.169.196', 'ipv4_open' => false, 'ipv6' => ['2a06:5902:360e:2700::1'], 'private' => ['192.168.0.248/24', '10.205.0.2/24'], 'checked_at' => now()->subMinutes(5)->toIso8601String()]);
     ServerTunnel::query()->create(['server_id' => $server->id, 'state' => ServerTunnel::OPEN, 'hosts' => ['beelink.coresmith.io'], 'checked_at' => now()]);
 
