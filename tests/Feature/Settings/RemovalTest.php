@@ -99,7 +99,7 @@ test('an owner with two-factor on gives a code too, and a recovery code works on
     $owner = removalOwner(['two_factor_secret' => encrypt($secret), 'two_factor_recovery_codes' => encrypt(json_encode(['recover-one', 'recover-two'])), 'two_factor_confirmed_at' => now()]);
 
     removalAsk($owner)->assertSessionHasErrors(['code' => 'Enter the code from your authenticator app.']);
-    removalAsk($owner, ['code' => '000000'])->assertSessionHasErrors(['code' => "That code isn't right."]);
+    removalAsk($owner, ['code' => '000000'])->assertSessionHasErrors(['code' => "That code isn't right. Type the one your authenticator app shows now."]);
 
     expect(file_exists("{$folder}/request"))->toBeFalse();
 
