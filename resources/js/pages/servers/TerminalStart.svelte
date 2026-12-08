@@ -15,6 +15,7 @@
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import * as RadioGroup from '@/components/ui/radio-group'
+    import { isWholeCode } from '@/lib/oneTimeCode'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
 
@@ -68,6 +69,12 @@
     })
     const ready = $derived(unavailable === null && (mode === 'root' ? modes.root.allowed : appUsable))
     const ask = $derived(asks[mode])
+
+    function sendCode(input: HTMLInputElement, processing: boolean) {
+        if (ready && !processing && isWholeCode(input.value)) {
+            input.form?.requestSubmit()
+        }
+    }
 </script>
 
 <AppHead title="Terminal · {server.name}" />
@@ -241,7 +248,16 @@
                         spellcheck={false}
                         class="max-w-80"
                         aria-invalid={errors.code ? true : undefined}
+                        aria-describedby="terminal-code-hint"
+                        oninput={(event) => sendCode(event.currentTarget, processing)}
                     />
+                    <p
+                        id="terminal-code-hint"
+                        class="m-0 mt-1.5 text-[12.5px] text-muted-foreground"
+                        data-testid="terminal-code-hint"
+                    >
+                        The terminal opens as soon as you type the last digit.
+                    </p>
                     <FieldError message={errors.code} />
                 </div>
             {/if}

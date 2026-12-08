@@ -9,6 +9,7 @@ import {
     gotoServer,
     isMobile,
     own,
+    PASSWORD,
     test,
     useTheme,
     withProps
@@ -302,6 +303,39 @@ test.describe('opening a terminal', () => {
         await page.getByTestId('terminal-mode-app').click()
         await expect(page.getByLabel('Code from your authenticator app')).toHaveCount(0)
         await expect(page.getByLabel('Your password')).toHaveCount(0)
+    })
+
+    test('the last digit of the code opens a root shell without a click', async ({ page }) => {
+        await startPanel(page, (props) => {
+            props.asks = { root: { password: true, code: true }, app: { password: false, code: false } }
+        })
+        await page.route(/\/servers\/[\w.-]+\/terminal$/, (route) =>
+            route.request().method() === 'POST'
+                ? route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+                : route.fallback()
+        )
+        const sent: string[] = []
+        page.on('request', (request) => {
+            if (request.method() === 'POST' && request.url().endsWith('/terminal')) {
+                sent.push(request.url())
+            }
+        })
+
+        await expect(page.getByTestId('terminal-code-hint')).toHaveText(
+            'The terminal opens as soon as you type the last digit.'
+        )
+        await page.getByLabel('Your password').fill(PASSWORD)
+        const field = page.getByLabel('Code from your authenticator app')
+        await field.pressSequentially('12345')
+        await expect(field).toHaveValue('12345')
+        expect(sent).toEqual([])
+
+        const opened = page.waitForRequest(
+            (request) => request.method() === 'POST' && request.url().endsWith('/terminal')
+        )
+        await field.pressSequentially('6')
+
+        expect((await opened).postDataJSON()).toMatchObject({ mode: 'root', password: PASSWORD, code: '123456' })
     })
 
     test("a server's own terminal page sends you back to the session you have open there", async ({

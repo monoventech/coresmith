@@ -1,10 +1,10 @@
 <script lang="ts">
     import { router } from '@inertiajs/svelte'
     import FieldError from '@/components/FieldError.svelte'
+    import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Button } from '@/components/ui/button'
     import { Checkbox } from '@/components/ui/checkbox'
     import * as Dialog from '@/components/ui/dialog'
-    import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import type { BackupRow, RestoreApp } from '@/lib/databases'
 
@@ -110,14 +110,14 @@
                 <Dialog.Description>There's no undo once it starts.</Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
-                <Label for="restore-confirm" class="sr-only">Type {databaseName} to restore it</Label>
-                <Input
+                <TypeToConfirm
                     id="restore-confirm"
-                    autocomplete="off"
+                    expected={databaseName}
+                    label="Type {databaseName} to restore it"
+                    hideLabel
+                    error={errors.name ?? errors.stamp}
                     bind:value={typed}
-                    aria-invalid={errors.name ? true : undefined}
                 />
-                <FieldError message={errors.name ?? errors.stamp} />
             </div>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={close}>Cancel</Button>

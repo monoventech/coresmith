@@ -13,6 +13,7 @@ use App\Models\Server;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
+use App\Rules\TwoFactorCode;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
 use App\Services\Git\GitHub\GitHubApps;
@@ -25,6 +26,8 @@ use App\Services\Teams\TeamAccess;
 use Database\Seeders\E2ESeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
+use PragmaRX\Google2FA\Google2FA;
 use Spatie\Activitylog\Models\Activity;
 
 function e2eSeedRoot(): string
@@ -223,4 +226,23 @@ test('the self-hosted browser seed gives every mover a team to send, one Cloud c
             ->and($away->moving_edition)->toBe('cloud')
             ->and($away->servers()->pluck('status')->all())->toBe([ServerStatus::Moving]);
     }
+});
+
+test('the browser seed gives every browser project its own user with two-factor on, whose secret gives codes Fortify accepts', function () {
+    e2eSeedRun();
+
+    $secrets = [];
+
+    foreach (E2ESeeder::PROJECTS as $code) {
+        $user = User::query()->where('email', E2ESeeder::twoFactorEmail($code))->firstOrFail();
+        $secret = decrypt($user->two_factor_secret);
+        $secrets[] = $secret;
+
+        expect($secret)->toBe(E2ESeeder::twoFactorSecret($code))
+            ->and(TwoFactorCode::required($user))->toBeTrue()
+            ->and($user->belongsToTeam(Team::query()->where('slug', "two-factor-{$code}")->firstOrFail()))->toBeTrue()
+            ->and(app(TwoFactorAuthenticationProvider::class)->verify($secret, app(Google2FA::class)->getCurrentOtp($secret)))->toBeTrue();
+    }
+
+    expect(array_unique($secrets))->toHaveCount(count(E2ESeeder::PROJECTS));
 });

@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Browser, Locator, Page, TestInfo } from '@playwright/test'
 import { test as base, expect } from '@playwright/test'
+import { createHmac } from 'node:crypto'
 
 export const REPOSITORY_READS = '**/repository-stack?**'
 
@@ -82,6 +83,32 @@ export function own(testInfo: TestInfo, prefix: string, separator = '-'): string
     const project = testInfo.project.name.replace(/^cloud-/, '')
 
     return `${prefix}${separator}${CODES[project] ?? project}`
+}
+
+export function twoFactorEmail(testInfo: TestInfo): string {
+    return `${own(testInfo, 'two-factor')}@coresmith.test`
+}
+
+export function twoFactorSecret(testInfo: TestInfo): string {
+    return `CORESMITHTWOFACTOR${own(testInfo, '', '').toUpperCase()}`.padEnd(32, 'A')
+}
+
+export function totp(secret: string, at = Date.now()): string {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+    const bits = [...secret].map((char) => alphabet.indexOf(char).toString(2).padStart(5, '0')).join('')
+    const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)))
+    const counter = Buffer.alloc(8)
+    counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)))
+    const hash = createHmac('sha1', key).update(counter).digest()
+    const offset = hash.readUInt8(hash.length - 1) & 0xf
+
+    return String((hash.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
+export function wrongCode(secret: string): string {
+    const near = [-30_000, 0, 30_000].map((shift) => totp(secret, Date.now() + shift))
+
+    return ['000000', '111111', '222222', '333333'].find((code) => !near.includes(code)) ?? '444444'
 }
 
 export function isMobile(testInfo: TestInfo): boolean {
