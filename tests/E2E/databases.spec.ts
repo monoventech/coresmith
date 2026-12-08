@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import {
     asMember,
     blockingViolations,
+    captureClipboard,
+    clipboardText,
     databaseRow,
     dialog,
     expect,
@@ -10,6 +12,7 @@ import {
     noSidewaysScroll,
     own,
     pageData,
+    refuseClipboard,
     test,
     toast,
     useTheme,
@@ -197,6 +200,28 @@ test.describe('databases', () => {
 
         await expect(toast(page)).toContainText(`Removed ${name}. The shared Redis on bench-01 keeps what's in it.`)
         await expect(databaseRow(page, name)).toHaveCount(0)
+    })
+
+    test('the delete dialog copies the name to paste into the field', async ({ page }) => {
+        await captureClipboard(page)
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await page.getByRole('button', { name: 'Delete this database' }).click()
+        await dialog(page).getByRole('button', { name: 'Copy name' }).click()
+
+        await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe('atlas_production')
+    })
+
+    test('when the browser refuses to copy, the delete dialog says to type the name', async ({ page }) => {
+        await refuseClipboard(page)
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await page.getByRole('button', { name: 'Delete this database' }).click()
+        await dialog(page).getByRole('button', { name: 'Copy name' }).click()
+
+        await expect(dialog(page)).toContainText('This browser blocked copying. Type the name instead.')
+        await expect(dialog(page).getByRole('button', { name: 'Copy name' })).toBeVisible()
     })
 
     test('a database Coresmith cannot drop from its server stays, and the page says why', async ({ page }) => {
@@ -489,6 +514,20 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         await expect(page.getByTestId('backups-loading')).toHaveText('Listing backups…')
+    })
+
+    test('the restore step copies the name to paste into the field', async ({ page }) => {
+        await captureClipboard(page)
+        await backupsShowing(page)
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await page.getByRole('button', { name: 'Restore the backup from Nov 10, 02:30' }).click()
+        await dialog(page).getByRole('button', { name: 'Continue' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Type atlas_production to restore it.' })).toBeVisible()
+        await dialog(page).getByRole('button', { name: 'Copy name' }).click()
+
+        await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe('atlas_production')
     })
 
     test('restoring takes two steps and names what is lost', async ({ page }) => {

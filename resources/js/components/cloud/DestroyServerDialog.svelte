@@ -2,11 +2,9 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import FieldError from '@/components/FieldError.svelte'
+    import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import { Input } from '@/components/ui/input'
-    import { Label } from '@/components/ui/label'
     import { Form } from '@inertiajs/svelte'
 
     let {
@@ -67,15 +65,14 @@
                     >.
                 </p>
                 <div class="mt-4">
-                    <Label for="destroy-confirm" class="mb-1.5">Type {server.name} to confirm</Label>
-                    <Input
+                    <TypeToConfirm
                         id="destroy-confirm"
                         name="confirm"
-                        autocomplete="off"
+                        expected={server.name}
+                        label="Type {server.name} to confirm"
+                        error={errors.confirm}
                         bind:value={typed}
-                        aria-invalid={errors.confirm ? true : undefined}
                     />
-                    <FieldError message={errors.confirm} />
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={close}>Keep it</Button>

@@ -3,6 +3,8 @@ import { DatabaseSync } from 'node:sqlite'
 import {
     asMember,
     backToMonoven,
+    captureClipboard,
+    clipboardText,
     dialog,
     expect,
     gotoServer,
@@ -378,6 +380,18 @@ test.describe('provisioning through a provider', () => {
 })
 
 test.describe('destroying a provider server', () => {
+    test('the destroy dialog copies the name to paste into the field', async ({ page }, testInfo) => {
+        const name = own(testInfo, 'destroy')
+
+        await captureClipboard(page)
+        await gotoServer(page, name)
+        await page.getByRole('button', { name: 'Destroy', exact: true }).click()
+        await dialog(page).getByRole('button', { name: 'Copy name' }).click()
+
+        await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe(name)
+    })
+
     test('destroying asks for the name and then marks the server destroying', async ({ page }, testInfo) => {
         const name = own(testInfo, 'destroy')
 

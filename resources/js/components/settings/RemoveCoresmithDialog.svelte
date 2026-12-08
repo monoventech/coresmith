@@ -1,6 +1,7 @@
 <script lang="ts">
     import { router } from '@inertiajs/svelte'
     import FieldError from '@/components/FieldError.svelte'
+    import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Input } from '@/components/ui/input'
@@ -123,15 +124,14 @@
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
                     <div>
-                        <Label for="removal-address" class="mb-1.5">Coresmith's address</Label>
-                        <Input
+                        <TypeToConfirm
                             id="removal-address"
-                            autocomplete="off"
-                            spellcheck={false}
+                            expected={removal.address}
+                            label="Coresmith's address"
+                            noun="address"
+                            error={errors.address}
                             bind:value={address}
-                            aria-invalid={errors.address ? true : undefined}
                         />
-                        <FieldError message={errors.address} />
                     </div>
                     <div>
                         <Label for="removal-password" class="mb-1.5">Your password</Label>
