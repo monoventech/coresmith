@@ -14,7 +14,7 @@ import {
     wrongCode
 } from './support/fixtures'
 
-const REFUSED = 'The provided two factor authentication code was invalid.'
+const REFUSED = "That code isn't right. Type the one your authenticator app shows now."
 
 async function challenge(page: Page, testInfo: TestInfo) {
     await page.goto('/login')

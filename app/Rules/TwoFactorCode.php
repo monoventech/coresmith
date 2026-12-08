@@ -42,7 +42,7 @@ final class TwoFactorCode implements ValidationRule, ValidatorAwareRule
         }
 
         if (!$this->accepts((string) $value)) {
-            $fail("That code isn't right.");
+            $fail(__('The provided two factor authentication code was invalid.'));
         }
     }
 
