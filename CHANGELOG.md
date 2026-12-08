@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.8.58 (2026-12-08)
+
+### Added
+- feat: type-to-confirm dialogs copy the name, and two-factor codes go as soon as the last digit is typed (#277)
+- feat: a Rails app moved to SQLite in storage/ keeps its data: the first deploy copies each database it kept elsewhere in the app from the live release, and a repository without storage/ gets a kept folder (#276)
+
 ## v0.8.57 (2026-12-07)
 
 ### Added
