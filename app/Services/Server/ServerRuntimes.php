@@ -27,7 +27,7 @@ final readonly class ServerRuntimes
     public function __construct(private Catalog $catalog, private RuntimeLifecycle $lifecycle, private TeamAccess $access) {}
 
     /**
-     * @return list<array{runtime: string, name: string, version: string, label: string, status: array{label: string, tone: string}, apps: list<array{name: string, href: string}>, hidden: int, kept: list<string>, remove_href: ?string, newest: ?string, moving: list<string>, staying: list<array{name: string, source: string}>, update_href: ?string}>
+     * @return list<array{runtime: string, name: string, version: string, label: string, status: array{label: string, tone: string}, apps: list<array{name: string, href: string}>, hidden: int, kept: list<string>, remove_href: ?string, newest: ?string, moving: list<string>, staying: list<array{name: string, source: ?string}>, update_href: ?string}>
      */
     public function inventory(Server $server, User $user): array
     {
@@ -60,7 +60,7 @@ final readonly class ServerRuntimes
             $onDisk = in_array($version, array_map('strval', (array) ($installed[$runtime] ?? [])), true);
             $newest = $runs->isEmpty() ? null : $this->newestPatch($runtime, $version);
             $moving = $newest !== null && $updatable ? $runs->filter(fn(Application $application): bool => $this->canMove($application, $user, $runtime, $visible)) : collect();
-            $pinned = $newest === null ? collect() : $runs->filter($seen)->filter(fn(Application $application): bool => $this->exactPin($application, $runtime) !== null);
+            $pinned = $newest === null ? collect() : $runs->filter($seen)->filter(fn(Application $application): bool => $this->stays($application, $runtime));
 
             return [
                 'runtime' => $runtime,
@@ -77,7 +77,7 @@ final readonly class ServerRuntimes
                 'remove_href' => $updatable && $onDisk && $runs->isEmpty() && $kept->isEmpty() ? route('servers.runtimes.destroy', [$server, $runtime, $version]) : null,
                 'newest' => $newest,
                 'moving' => $moving->map(fn(Application $application): string => $application->name)->values()->all(),
-                'staying' => $pinned->map(fn(Application $application): array => ['name' => $application->name, 'source' => (string) $this->exactPin($application, $runtime)])->values()->all(),
+                'staying' => $pinned->map(fn(Application $application): array => ['name' => $application->name, 'source' => $this->exactPin($application, $runtime)])->values()->all(),
                 'update_href' => $moving->isEmpty() ? null : route('servers.runtimes.update', [$server, $runtime, $version]),
             ];
         }, $keys);
@@ -175,6 +175,11 @@ final readonly class ServerRuntimes
      */
     private function canMove(Application $application, User $user, string $runtime, array $visible): bool
     {
-        return in_array((string) $application->getKey(), $visible, true) && $this->exactPin($application, $runtime) === null && $user->can('deploy', $application);
+        return in_array((string) $application->getKey(), $visible, true) && !$this->stays($application, $runtime) && $user->can('deploy', $application);
+    }
+
+    private function stays(Application $application, string $runtime): bool
+    {
+        return $this->exactPin($application, $runtime) !== null || $this->chosenExactly($application, $runtime) !== null;
     }
 }

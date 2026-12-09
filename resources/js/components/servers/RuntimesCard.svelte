@@ -14,7 +14,7 @@
         remove_href: string | null
         newest: string | null
         moving: string[]
-        staying: { name: string; source: string }[]
+        staying: { name: string; source: string | null }[]
         update_href: string | null
     }
 
@@ -49,9 +49,13 @@
     })
 
     function held(row: RuntimeVersion): string {
-        return row.staying.length > 0 && row.staying.length === row.apps.length && row.hidden === 0
+        if (row.staying.length === 0 || row.staying.length !== row.apps.length || row.hidden !== 0) {
+            return `${row.newest} is out.`
+        }
+
+        return row.staying.every((app) => app.source !== null)
             ? `${row.newest} is out, but every app on it asks for exactly ${row.version}.`
-            : `${row.newest} is out.`
+            : `${row.newest} is out, but every app on it stays on ${row.version}.`
     }
 
     function unseen(count: number): string {
@@ -190,8 +194,13 @@
             <div class="mt-4 flex flex-col gap-3 text-[13px] text-muted-foreground">
                 {#each updating.staying as app, index (index)}
                     <p class="m-0">
-                        <span class="whitespace-nowrap">{app.name}</span> stays on {updating.version}, because its
-                        <span class="font-mono whitespace-nowrap">{app.source}</span> asks for exactly that version.
+                        {#if app.source}
+                            <span class="whitespace-nowrap">{app.name}</span> stays on {updating.version}, because its
+                            <span class="font-mono whitespace-nowrap">{app.source}</span> asks for exactly that version.
+                        {:else}
+                            <span class="whitespace-nowrap">{app.name}</span> stays on {updating.version}, which was
+                            picked for it on its own page.
+                        {/if}
                     </p>
                 {/each}
                 <p class="m-0">
