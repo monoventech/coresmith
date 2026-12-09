@@ -41,6 +41,20 @@ function emailLayoutRender(MailMessage $message): array
     ];
 }
 
+/**
+ * @return array<string, string>
+ */
+function emailLayoutStyles(?DOMNode $node): array
+{
+    $style = $node instanceof DOMElement ? $node->getAttribute('style') : '';
+
+    return collect(explode(';', $style))
+        ->map(fn(string $declaration): array => array_map(trim(...), explode(':', $declaration, 2)))
+        ->filter(fn(array $pair): bool => count($pair) === 2 && $pair[0] !== '')
+        ->mapWithKeys(fn(array $pair): array => [strtolower($pair[0]) => $pair[1]])
+        ->all();
+}
+
 function emailLayoutFailedDeploy(): Deployment
 {
     $team = Team::factory()->create(['name' => 'Northwind']);
@@ -63,18 +77,39 @@ test('every email opens with the lockup for light and dark, linked to Coresmith'
 
     ['html' => $html] = emailLayoutRender((new ServerReachableNotification($server, '5 minutes'))->toMail(User::factory()->create()));
 
-    expect($html)->toMatch('~<a href="https://coresmith.example"[^>]*>\s*<img class="logo-light" src="https://coresmith.example/coresmith-lockup-on-light.png"[^>]*alt="Coresmith"~')
-        ->toMatch('~<img class="logo-dark" src="https://coresmith.example/coresmith-lockup-on-dark.png"[^>]*alt="Coresmith"[^>]*style="display: none;~')
+    expect($html)->toMatch('~<a href="https://coresmith.example"[^>]*>\s*<img class="logo-light" src="https://coresmith.example/coresmith-email-lockup-light.png" width="180" height="46"[^>]*alt="Coresmith"~')
+        ->toMatch('~<img class="logo-dark" src="https://coresmith.example/coresmith-email-lockup-dark.png" width="180" height="46"[^>]*alt="Coresmith"[^>]*style="display: none;~')
         ->toContain('<meta name="color-scheme" content="light dark">')
         ->toContain('@media (prefers-color-scheme: dark)');
 });
 
-test('the lockups the emails show are the brand kit files, in public', function (string $file) {
+test('the brand kit lockups stay in public for the emails already sent', function (string $file) {
     $path = public_path($file);
 
     expect(is_file($path))->toBeTrue()
         ->and(getimagesize($path))->toMatchArray([0 => 1200, 1 => 193, 'mime' => 'image/png']);
 })->with(['coresmith-lockup-on-light.png', 'coresmith-lockup-on-dark.png']);
+
+test('each email lockup sits on a rounded panel of the canvas it is drawn for, so a mail app that darkens the page cannot hide it', function (string $file, array $canvas, bool $darkInk) {
+    $path = public_path($file);
+
+    expect(is_file($path))->toBeTrue("{$file} is missing from public");
+
+    $image = imagecreatefrompng($path);
+    $rgba = function (int $x, int $y) use ($image): array {
+        $colour = imagecolorat($image, $x, $y);
+
+        return [($colour >> 16) & 0xFF, ($colour >> 8) & 0xFF, $colour & 0xFF, ($colour >> 24) & 0x7F];
+    };
+
+    expect(getimagesize($path))->toMatchArray([0 => 540, 1 => 138, 'mime' => 'image/png'])
+        ->and($rgba(0, 0)[3])->toBe(127)
+        ->and($rgba(12, 69))->toBe([...$canvas, 0])
+        ->and(max(array_slice($rgba(36, 69), 0, 3)) < 80)->toBe($darkInk);
+})->with([
+    'light' => ['coresmith-email-lockup-light.png', [245, 242, 237], true],
+    'dark' => ['coresmith-email-lockup-dark.png', [19, 17, 13], false],
+]);
 
 test('every email links only to the address Coresmith runs at, never to a local one', function () {
     emailLayoutAt('https://coresmith.example');
@@ -94,6 +129,34 @@ test('every email links only to the address Coresmith runs at, never to a local 
 
         expect($html . $text)->not->toMatch('~localhost|127\.0\.0\.1|\[::1\]~i', "{$name} names a local address");
     }
+});
+
+test('every button is one fill sized by its padding, so a mail app that darkens emails recolours all of it', function () {
+    $buttons = 0;
+
+    foreach (MailPreviews::all() as $name => [$notification, $notifiable]) {
+        ['html' => $html] = emailLayoutRender($notification->toMail($notifiable));
+
+        $document = new DOMDocument;
+        $document->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+
+        foreach ($xpath->query('//a[contains(concat(" ", normalize-space(@class), " "), " button ")]') ?: [] as $link) {
+            $buttons++;
+            $own = emailLayoutStyles($link);
+            $cell = emailLayoutStyles($xpath->query('ancestor::td[1]', $link)?->item(0));
+
+            $borders = collect($own)->keys()->filter(fn(string $property): bool => str_starts_with($property, 'border') && $property !== 'border-radius');
+
+            expect($borders->values()->all())->toBe([], "{$name} pads its button with borders")
+                ->and($own['padding'] ?? null)->toBe('12px 20px', "{$name} sizes its button without padding")
+                ->and($own['background-color'] ?? null)->toBe('#c05008')
+                ->and($cell['background-color'] ?? null)->toBe('#c05008', "{$name} leaves the cell behind its button unfilled")
+                ->and($cell['mso-padding-alt'] ?? null)->toBe('12px 20px', "{$name} gives Outlook no padding for its button");
+        }
+    }
+
+    expect($buttons)->toBeGreaterThan(20);
 });
 
 test('no email opens with a stock greeting or closes with a stock sign-off', function () {
