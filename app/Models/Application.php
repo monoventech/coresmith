@@ -158,6 +158,36 @@ class Application extends Model
         ], fn(?string $version): bool => $version !== null && $version !== '');
     }
 
+    /**
+     * @return list<string>
+     */
+    public function runtimeNames(): array
+    {
+        return array_values(array_unique(array_filter([$this->type?->runtime($this->js_runtime), ...array_keys($this->runtimeVersions())])));
+    }
+
+    public function pin(string $runtime): ?string
+    {
+        $pin = ((array) $this->runtime_pins)[$runtime] ?? null;
+
+        return is_string($pin) ? $pin : null;
+    }
+
+    /**
+     * @return array<string, string>|null
+     */
+    public function pinsWith(string $runtime, ?string $pin): ?array
+    {
+        $pins = array_filter((array) $this->runtime_pins, 'is_string');
+        unset($pins[$runtime]);
+
+        if ($pin !== null) {
+            $pins[$runtime] = $pin;
+        }
+
+        return $pins === [] ? null : $pins;
+    }
+
     public function server(): BelongsTo
     {
         return $this->belongsTo(Server::class);

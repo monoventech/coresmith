@@ -4,6 +4,7 @@
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Label } from '@/components/ui/label'
+    import { NativeSelect } from '@/components/ui/native-select'
     import * as RadioGroup from '@/components/ui/radio-group'
     import type { RuntimeChoices, RuntimeOption } from '@/lib/runtimes'
     import { untrack } from 'svelte'
@@ -16,12 +17,38 @@
     }: { runtime: RuntimeChoices; error?: string; value?: string | null; detected?: string | null } = $props()
 
     const REPOSITORY = 'repository'
+    const NEWEST = ''
 
-    let selected = $state(untrack(() => value) ?? REPOSITORY)
-    let previous = untrack(() => value) ?? REPOSITORY
+    const pinned = untrack(() => value)
+    const pinnedLine = untrack(() =>
+        pinned === null
+            ? null
+            : (runtime.options.find((option) => pinned === option.line || pinned.startsWith(`${option.line}.`))?.line ??
+              null)
+    )
+
+    let selected = $state(pinnedLine ?? REPOSITORY)
+    let previous = pinnedLine ?? REPOSITORY
+    let exact = $state(pinned !== null && pinned !== pinnedLine ? pinned : NEWEST)
     let acknowledged = $state(false)
     let pending = $state<RuntimeOption | null>(null)
     let group = $state<HTMLElement | null>(null)
+
+    const line = $derived(runtime.options.find((option) => option.line === selected) ?? null)
+    const releases = $derived.by(() => {
+        if (line === null) {
+            return []
+        }
+
+        const kept =
+            pinned !== null && pinned !== line.line && line.line === pinnedLine && !line.versions.includes(pinned)
+        const versions = kept ? [pinned, ...line.versions] : line.versions
+
+        return [
+            { value: NEWEST, label: `The newest (${line.version} today)` },
+            ...versions.map((version) => ({ value: version, label: version }))
+        ]
+    })
 
     function changed(value: string) {
         acknowledged = false
@@ -35,11 +62,13 @@
         }
 
         previous = value
+        exact = NEWEST
     }
 
     function keep() {
         acknowledged = true
         previous = selected
+        exact = NEWEST
         pending = null
     }
 
@@ -88,10 +117,24 @@
             </label>
         {/each}
     </RadioGroup.Root>
+    {#if line}
+        <div class="mt-3">
+            <Label for="runtime-version-release" class="mb-1.5">{`${runtime.label} ${line.line} release`}</Label>
+            <NativeSelect
+                id="runtime-version-release"
+                bind:value={exact}
+                options={releases}
+                aria-describedby="runtime-version-release-help"
+            />
+            <p id="runtime-version-release-help" class="mt-1.5 text-[12px] text-muted-foreground">
+                The newest moves up as releases come out. A release you pick stays until you change it.
+            </p>
+        </div>
+    {/if}
     <p class="mt-1.5 text-[12px] text-muted-foreground">
         Used as long as the repository's own version files allow it. If they don't, the deploy stops and says why.
     </p>
-    <input type="hidden" name="runtime_version" value={selected === REPOSITORY ? '' : selected} />
+    <input type="hidden" name="runtime_version" value={selected === REPOSITORY ? '' : exact || selected} />
     <input type="hidden" name="acknowledge_eol" value={acknowledged ? '1' : '0'} />
     <FieldError message={error} />
 </div>

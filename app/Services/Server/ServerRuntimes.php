@@ -142,6 +142,13 @@ final readonly class ServerRuntimes
         return $latest !== null && version_compare($latest, $version, '>') ? $latest : null;
     }
 
+    public function chosenExactly(Application $application, string $runtime): ?string
+    {
+        $pin = $application->pin($runtime);
+
+        return $pin !== null && preg_match(self::EXACT, $pin) === 1 ? $pin : null;
+    }
+
     public function exactPin(Application $application, string $runtime): ?string
     {
         $resolved = ((array) $application->stack)['runtimes'][$runtime] ?? null;

@@ -38,13 +38,14 @@ final class RuntimeLifecycle
     }
 
     /**
-     * @return list<array{line: string, version: string, status: array{state: string, label: string, tone: string}}>
+     * @return list<array{line: string, version: string, versions: list<string>, status: array{state: string, label: string, tone: string}}>
      */
     public function options(string $runtime): array
     {
         return array_map(fn(array $line): array => [
             'line' => $line['line'],
             'version' => $line['latest'],
+            'versions' => $this->catalog->exactVersions($runtime, $line['line']),
             'status' => $this->status($runtime, $line['latest'])->toArray(),
         ], $this->catalog->lines($runtime));
     }
