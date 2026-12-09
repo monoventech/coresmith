@@ -41,6 +41,51 @@ async function openEmail(page: Page, baseURL: string, name: string) {
     await page.setContent(readFileSync(join(previews(baseURL).folder, `${name}.html`), 'utf8'), { waitUntil: 'load' })
 }
 
+const DROPPED_BY_GMAIL =
+    /<style>(?:(?!<\/style>)[\s\S])*?(?:@font-face|prefers-color-scheme)[\s\S]*?<\/style>|<meta name="(?:color-scheme|supported-color-schemes)"[^>]*>/gi
+
+const DARKENS_ON_ITS_OWN = 'Only Chromium darkens a page on its own, like the Android WebView Gmail shows mail in'
+
+async function darkenLikeGmail(page: Page): Promise<void> {
+    const devtools = await page.context().newCDPSession(page)
+
+    await page.emulateMedia({ colorScheme: 'light' })
+    await devtools.send('Emulation.setAutoDarkModeOverride', { enabled: true })
+}
+
+async function openAsGmailShowsIt(page: Page, folder: string, name: string): Promise<void> {
+    await page.setContent(readFileSync(join(folder, `${name}.html`), 'utf8').replace(DROPPED_BY_GMAIL, ''), {
+        waitUntil: 'load'
+    })
+}
+
+async function coloursAt(reader: Page, shot: Buffer, width: number, points: [number, number][]): Promise<number[][]> {
+    return reader.evaluate(
+        async ({ data, width, points }) => {
+            const image = new Image()
+            image.src = `data:image/png;base64,${data}`
+            await image.decode()
+
+            const canvas = document.createElement('canvas')
+            canvas.width = image.width
+            canvas.height = image.height
+            const context = canvas.getContext('2d')
+
+            if (context === null) {
+                throw new Error('This browser gave no 2D canvas to read the screenshot with')
+            }
+
+            context.drawImage(image, 0, 0)
+            const scale = image.width / width
+
+            return points.map(([x, y]) =>
+                Array.from(context.getImageData(Math.floor(x * scale), Math.floor(y * scale), 1, 1).data.slice(0, 3))
+            )
+        },
+        { data: shot.toString('base64'), width, points }
+    )
+}
+
 test.afterAll(() => {
     if (rendered !== null) {
         rmSync(rendered.folder, { recursive: true, force: true })
@@ -90,4 +135,91 @@ test('every email fits the screen without scrolling sideways, and every link lea
             expect(href, name).toMatch(new RegExp(`^${escape(String(baseURL))}(/|$)`))
         }
     }
+})
+
+test('a mail app that darkens emails itself, as Gmail on Android does, darkens each button in one piece', async ({
+    page,
+    baseURL,
+    browserName
+}) => {
+    test.skip(browserName !== 'chromium', DARKENS_ON_ITS_OWN)
+    test.setTimeout(90_000)
+
+    const { folder, names } = previews(String(baseURL))
+    const reader = await page.context().newPage()
+    let checked = 0
+
+    await darkenLikeGmail(page)
+
+    for (const name of names) {
+        await openAsGmailShowsIt(page, folder, name)
+
+        const button = page.locator('a.button').first()
+
+        if ((await button.count()) === 0) {
+            continue
+        }
+
+        const box = await button.boundingBox()
+        expect(box, name).not.toBeNull()
+
+        const width = box?.width ?? 0
+        const height = box?.height ?? 0
+        const padding: [number, number][] = [
+            [6, height / 2],
+            [width - 6, height / 2],
+            [width / 2, 4],
+            [width / 2, height - 4]
+        ]
+        const aboveTheLabel: [number, number][] = [
+            [21, 13],
+            [width - 21, 13]
+        ]
+        const colours = await coloursAt(reader, await button.screenshot(), width, [...padding, ...aboveTheLabel])
+        const spread = [0, 1, 2].map((channel) => {
+            const values = colours.map((colour) => colour[channel] ?? 0)
+
+            return Math.max(...values) - Math.min(...values)
+        })
+
+        expect(Math.max(...spread), `${name}: ${JSON.stringify(colours)}`).toBeLessThanOrEqual(3)
+        checked++
+    }
+
+    expect(checked).toBeGreaterThan(20)
+    await reader.close()
+})
+
+test('a mail app that darkens emails itself still shows the logo, on a light panel of its own', async ({
+    page,
+    baseURL,
+    browserName
+}) => {
+    test.skip(browserName !== 'chromium', DARKENS_ON_ITS_OWN)
+
+    const { folder } = previews(String(baseURL))
+    const reader = await page.context().newPage()
+
+    await darkenLikeGmail(page)
+    await openAsGmailShowsIt(page, folder, 'team-invitation')
+
+    const logo = page.locator('img.logo-light')
+    const box = await logo.boundingBox()
+    expect(box).not.toBeNull()
+
+    const middle = (box?.height ?? 0) / 2
+    const [panel, ring] = await coloursAt(reader, await logo.screenshot(), box?.width ?? 0, [
+        [4, middle],
+        [12, middle]
+    ])
+
+    expect(
+        panel?.every((channel) => channel > 200),
+        `panel ${String(panel)}`
+    ).toBe(true)
+    expect(
+        ring?.every((channel) => channel < 80),
+        `ring ${String(ring)}`
+    ).toBe(true)
+    await reader.close()
 })
