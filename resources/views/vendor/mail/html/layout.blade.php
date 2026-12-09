@@ -19,7 +19,7 @@
 @media only screen and (max-width: 600px) {
 .frame { width: 100% !important; }
 .gutter { padding: 0 12px !important; }
-.brand { padding: 24px 20px 16px !important; }
+.brand { padding: 14px 10px 6px !important; }
 .card-cell { padding: 24px 20px 8px !important; }
 .footer { padding: 20px 20px 40px !important; }
 h1 { font-size: 24px !important; line-height: 30px !important; }
@@ -34,7 +34,8 @@ h1, p, .fact-value { color: #e8e5df !important; }
 .trail, .fact-label, .footer p { color: #96918c !important; }
 .facts-cell { background-color: #25221f !important; }
 a { color: #ffac7b !important; }
-.button { background-color: #fb864d !important; border-color: #fb864d !important; color: #16120e !important; }
+.button-cell, .button { background-color: #fb864d !important; }
+.button { color: #16120e !important; }
 .dot-danger { background-color: #de4e4b !important; }
 .dot-warning { background-color: #e8a127 !important; }
 .dot-success { background-color: #56ae6c !important; }
