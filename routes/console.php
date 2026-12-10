@@ -18,6 +18,7 @@ use App\Jobs\OpenCaddyTimeouts;
 use App\Jobs\PollRepositories;
 use App\Jobs\PruneRemovedApplications;
 use App\Jobs\ReadServerAddresses;
+use App\Jobs\RefreshRuntimeReleases;
 use App\Jobs\ResumeCloudTasks;
 use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerFrontDoor;
@@ -206,6 +207,8 @@ Schedule::job(new CheckGitHubWebhooks)->everyFifteenMinutes()->name('coresmith:c
 Schedule::job(new PollRepositories)->everyMinute()->name('coresmith:poll-repositories')->withoutOverlapping();
 
 Schedule::job(new ResumeCloudTasks)->everyMinute()->name('coresmith:resume-cloud-tasks')->withoutOverlapping();
+
+Schedule::job(new RefreshRuntimeReleases)->hourlyAt(50)->name('coresmith:refresh-runtime-releases')->withoutOverlapping()->when(fn(): bool => RefreshRuntimeReleases::due());
 
 Schedule::command('coresmith:sweep-terminals')->everyMinute()->name('coresmith:sweep-terminals')->withoutOverlapping();
 

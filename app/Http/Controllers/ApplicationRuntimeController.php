@@ -42,6 +42,7 @@ final class ApplicationRuntimeController extends Controller
         $pin = $runtimes->exactPin($application, $runtime);
         $refusal = match (true) {
             $pin !== null => "{$application->name}'s {$pin} asks for exactly {$label} {$from}. Change it there to move to {$to}.",
+            $runtimes->chosenExactly($application, $runtime) !== null => "You picked exactly {$label} {$from} for this app. Change version to move to {$to}.",
             $server->status !== ServerStatus::Active => 'This server is not ready yet, so nothing was installed.',
             (UpdateServerRuntime::state($server)['state'] ?? null) === 'installing' => 'Coresmith is already installing a runtime on this server. Try again once it finishes.',
             default => CloudTask::refusal($server, 'Update'),
@@ -65,13 +66,13 @@ final class ApplicationRuntimeController extends Controller
         $runtime = $request->runtime();
         abort_if($runtime === null, 404);
 
-        $line = $request->line();
-        $application->forceFill(['runtime_pins' => $line === null ? null : [$runtime => $line]])->save();
+        $pin = $request->pin();
+        $application->forceFill(['runtime_pins' => $application->pinsWith($runtime, $pin)])->save();
 
-        activity()->performedOn($application)->withProperties(['runtime' => $runtime, 'line' => $line])->log('runtime_chosen');
+        activity()->performedOn($application)->withProperties(['runtime' => $runtime, 'version' => $pin])->log('runtime_chosen');
 
-        return back()->with('success', $line === null
+        return back()->with('success', $pin === null
             ? 'Saved. The next deploy uses the version the repository asks for.'
-            : 'Saved. The next deploy uses ' . $catalog->label($runtime) . " {$line}.");
+            : 'Saved. The next deploy uses ' . $catalog->label($runtime) . " {$pin}.");
     }
 }

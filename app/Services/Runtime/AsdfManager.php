@@ -11,6 +11,7 @@ namespace App\Services\Runtime;
 use App\Exceptions\InvalidRuntimeException;
 use App\Exceptions\PackageSourceFailed;
 use App\Exceptions\SSHCommandFailedException;
+use App\Models\RuntimeRelease;
 use App\Models\Server;
 use App\Services\SafeName;
 use App\Services\Server\AptPackageManager;
@@ -46,7 +47,7 @@ final class AsdfManager
 
     public const INSTALL_SECONDS = 1800;
 
-    private const RUBY_BUILDS = 'https://github.com/spinel-coop/rv-ruby/releases/latest/download';
+    public const RUBY_BUILDS = 'https://github.com/spinel-coop/rv-ruby/releases/latest/download';
 
     private const COMPILES_INSTEAD = ', so Coresmith compiles it instead, usually 5–15 minutes the first time';
 
@@ -252,7 +253,7 @@ final class AsdfManager
         }
 
         if ($runtime === 'java') {
-            $build = config('coresmith.temurin_builds')[$version] ?? null;
+            $build = config('coresmith.temurin_builds')[$version] ?? RuntimeRelease::query()->where('runtime', 'java')->where('version', $version)->value('build');
 
             if (!is_string($build) || preg_match('/^\d+\z/', $build) !== 1) {
                 throw InvalidRuntimeException::version($version);

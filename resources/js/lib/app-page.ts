@@ -24,6 +24,7 @@ export type RuntimeRow = {
     source: string
     newest: string | null
     pinned: string | null
+    chosen: boolean
     update: { label: string; state: 'installing' | 'failed'; reason: string | null } | null
     update_href: string | null
 }

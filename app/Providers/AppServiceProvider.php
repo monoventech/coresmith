@@ -21,6 +21,7 @@ use App\Services\Install\NativeProcessHandOff;
 use App\Services\Install\ProcessHandOff;
 use App\Services\Panel\AiPresenter;
 use App\Services\Panel\QueueHeartbeat;
+use App\Services\Runtime\StoredReleases;
 use App\Services\Sessions\SessionManager;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\RouteKeys;
@@ -56,6 +57,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(RouteKeys::class);
+
+        $this->app->scoped(StoredReleases::class);
 
         $this->app->singleton(
             VaultEncryptor::class,

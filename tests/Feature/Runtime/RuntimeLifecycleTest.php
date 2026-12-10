@@ -39,6 +39,6 @@ test('each option in the picker carries its status', function () {
 
     $options = app(RuntimeLifecycle::class)->options('php');
 
-    expect($options[0])->toBe(['line' => '8.5', 'version' => '8.5.10', 'status' => ['state' => 'active', 'label' => 'Active until Dec 2027', 'tone' => 'success']])
+    expect($options[0])->toBe(['line' => '8.5', 'version' => '8.5.10', 'versions' => ['8.5.10'], 'status' => ['state' => 'active', 'label' => 'Active until Dec 2027', 'tone' => 'success']])
         ->and($options[4]['status'])->toBe(['state' => 'eol', 'label' => 'End of life', 'tone' => 'destructive']);
 });
