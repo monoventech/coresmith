@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
     import { Checkbox } from '@/components/ui/checkbox'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import type { MoveAway } from '@/lib/moves'
+    import { router } from '@inertiajs/svelte'
 
     let { away }: { away: MoveAway } = $props()
 

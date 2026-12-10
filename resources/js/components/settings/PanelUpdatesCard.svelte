@@ -2,16 +2,16 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Form, router } from '@inertiajs/svelte'
-    import { OctagonAlert } from '@lucide/svelte'
-    import { untrack } from 'svelte'
     import StateDot from '@/components/StateDot.svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import { createUpdatePoller, hasFailed, isActive } from '@/lib/panelUpdates.svelte'
     import type { PanelUpdates } from '@/lib/panelUpdates.svelte'
+    import { createUpdatePoller, hasFailed, isActive } from '@/lib/panelUpdates.svelte'
+    import { Form, router } from '@inertiajs/svelte'
+    import { OctagonAlert } from '@lucide/svelte'
+    import { untrack } from 'svelte'
 
     let { updates, canManage }: { updates: PanelUpdates; canManage: boolean } = $props()
 

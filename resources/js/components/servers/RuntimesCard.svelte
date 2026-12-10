@@ -25,10 +25,10 @@
 </script>
 
 <script lang="ts">
-    import { Link, router } from '@inertiajs/svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
+    import { Link, router } from '@inertiajs/svelte'
 
     let { server, runtimes }: { server: string; runtimes: Runtimes } = $props()
 

@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { Form, page, router } from '@inertiajs/svelte'
-    import { KeyRound } from '@lucide/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import FieldError from '@/components/FieldError.svelte'
@@ -9,6 +7,8 @@
     import * as Dialog from '@/components/ui/dialog'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
+    import { Form, page, router } from '@inertiajs/svelte'
+    import { KeyRound } from '@lucide/svelte'
 
     type Token = {
         id: number | string

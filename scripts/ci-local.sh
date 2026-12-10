@@ -47,6 +47,7 @@ static_checks() {
     gate shellcheck bun run lint:sh
     gate prettier bun run format:check
     gate tailwind bun run lint:tailwind
+    gate imports bun run lint:imports
     gate types bun run types:check
     gate build bun run build
     gate clean-build git diff --exit-code

@@ -36,6 +36,7 @@ Existing starter files don't need the header added; it goes on new files only.
 - JS/Svelte: `bun run lint` and `bun run format` rewrite files; `bun run lint:check` and `bun run format:check` only report.
 - Type-check Svelte with `bun run types:check`. It must finish with 0 errors and 0 warnings.
 - Tailwind classes use their canonical v4 form (`px-4.5`, not `px-[18px]`). `bun run lint:tailwind` reports any that are not, and `bun run lint:tailwind:fix` rewrites them with Tailwind's own canonicalisation, the same check VS Code's Tailwind extension shows as `suggestCanonicalClasses`.
+- Imports in JS, TS and Svelte files are in the order VS Code's Sort Imports puts them on save. `bun run lint:imports` reports files that are out of order and `bun run lint:imports:fix` sorts them. Files in `resources/js/components/ui` come from shadcn-svelte and are left as they are.
 - `composer ci:check` runs lint, format and type checks plus Pest in one go. The full list is under "Before you commit".
 
 ## Tests
@@ -61,7 +62,7 @@ A feature is done when both exist and both pass on every browser project. Server
 
 All of these must pass:
 
-`./vendor/bin/pint --test` · `bun run lint:check` · `bun run lint:sh` · `bun run format:check` · `bun run lint:tailwind` · `bun run types:check` · `bun run build` · `php artisan test` · `bun run test:e2e`
+`./vendor/bin/pint --test` · `bun run lint:check` · `bun run lint:sh` · `bun run format:check` · `bun run lint:tailwind` · `bun run lint:imports` · `bun run types:check` · `bun run build` · `php artisan test` · `bun run test:e2e`
 
 CI runs the same list. `bun run ci` runs it all on your machine: every check above, Pest on SQLite, PostgreSQL and MySQL, and the whole browser suite in parallel shards. It checks what HEAD would push, so commit first. It expects PostgreSQL on port 5432 and MySQL on port 3310 (`CI_PG_PORT`, `CI_MYSQL_PORT`, `CI_DB_DATABASE`, `CI_DB_USERNAME` and `CI_DB_PASSWORD` change that), and `CI_SHARDS` sets how many browser shards run at once. `bun run ci browser` runs only that stage, likewise `static` and `pest`.
 

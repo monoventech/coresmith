@@ -3,7 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { Link } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import ActivityRow from '@/components/fleet/ActivityRow.svelte'
     import Pager from '@/components/Pager.svelte'
@@ -12,6 +11,7 @@
     import type { Pages } from '@/lib/paging'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
 
     let {
         server,

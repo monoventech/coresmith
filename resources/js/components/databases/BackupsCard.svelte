@@ -1,8 +1,8 @@
 <script lang="ts">
     import Pager from '@/components/Pager.svelte'
     import { Button } from '@/components/ui/button'
-    import { restoreStep } from '@/lib/databases'
     import type { BackupList, BackupRow, RestoreState } from '@/lib/databases'
+    import { restoreStep } from '@/lib/databases'
     import { cn } from '@/lib/utils'
 
     let {

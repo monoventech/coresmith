@@ -1,10 +1,10 @@
 <script lang="ts">
-    import { Form, Link, page } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
+    import { Form, Link, page } from '@inertiajs/svelte'
 
     let {
         mustVerifyEmail,
