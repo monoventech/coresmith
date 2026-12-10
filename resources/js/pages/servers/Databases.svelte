@@ -3,7 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { Link, router } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
@@ -16,6 +15,7 @@
     import type { Pages } from '@/lib/paging'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
+    import { Link, router } from '@inertiajs/svelte'
 
     type DatabaseRow = {
         id: string

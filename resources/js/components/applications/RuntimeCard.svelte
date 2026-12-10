@@ -2,12 +2,12 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { router } from '@inertiajs/svelte'
     import SectionCard from '@/components/SectionCard.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import type { RuntimeRow } from '@/lib/app-page'
+    import { router } from '@inertiajs/svelte'
 
     let {
         runtimes,

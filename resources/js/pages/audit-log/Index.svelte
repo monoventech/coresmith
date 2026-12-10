@@ -2,9 +2,6 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Link, router } from '@inertiajs/svelte'
-    import { ChevronDown, Download } from '@lucide/svelte'
-    import { SvelteSet } from 'svelte/reactivity'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
@@ -13,6 +10,9 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import type { Pages } from '@/lib/paging'
     import { cn } from '@/lib/utils'
+    import { Link, router } from '@inertiajs/svelte'
+    import { ChevronDown, Download } from '@lucide/svelte'
+    import { SvelteSet } from 'svelte/reactivity'
 
     type Filters = { period: string; who: string; what: string }
     type Event = {

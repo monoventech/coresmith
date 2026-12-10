@@ -1,4 +1,4 @@
-import { asCloudDeveloper as test, blockingViolations, expect, useTheme } from '../support/fixtures'
+import { blockingViolations, expect, asCloudDeveloper as test, useTheme } from '../support/fixtures'
 
 test.describe('a developer on a Coresmith Cloud team', () => {
     test('sees the server shared with it, the server it added and its own app, and nothing else in the team', async ({

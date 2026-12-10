@@ -33,13 +33,13 @@
 </script>
 
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import { Switch } from '@/components/ui/switch'
+    import { router } from '@inertiajs/svelte'
 
     let { monitors }: { monitors: Monitors } = $props()
 

@@ -30,7 +30,9 @@
         "e2e:cloud-refresh": "php artisan migrate:fresh --seed --seeder=CloudE2ESeeder --env=e2e-cloud --force",
         "lint:sh": "shellcheck -S style scripts/*.sh tests/Machine/*.sh",
         "lint:tailwind": "node scripts/tailwind-canonical.mjs",
-        "lint:tailwind:fix": "node scripts/tailwind-canonical.mjs --write"
+        "lint:tailwind:fix": "node scripts/tailwind-canonical.mjs --write",
+        "lint:imports": "node scripts/sort-imports.mjs --all --check",
+        "lint:imports:fix": "node scripts/sort-imports.mjs --all"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.13.0",

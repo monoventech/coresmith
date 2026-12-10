@@ -2,7 +2,6 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Form, page, setLayoutProps } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import InputError from '@/components/InputError.svelte'
     import PasswordInput from '@/components/PasswordInput.svelte'
@@ -10,6 +9,7 @@
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
+    import { Form, page, setLayoutProps } from '@inertiajs/svelte'
 
     type Invitation = { team: string; email: string; role: string; inviter: string | null }
 

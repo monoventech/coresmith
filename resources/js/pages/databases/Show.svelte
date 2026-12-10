@@ -3,8 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { Form, Link, page, router } from '@inertiajs/svelte'
-    import { OctagonAlert } from '@lucide/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
@@ -13,8 +11,10 @@
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import { databaseState } from '@/lib/databases'
     import type { BackupList, BackupRow, RestoreApp, RestoreState } from '@/lib/databases'
+    import { databaseState } from '@/lib/databases'
+    import { Form, Link, page, router } from '@inertiajs/svelte'
+    import { OctagonAlert } from '@lucide/svelte'
 
     let {
         server,

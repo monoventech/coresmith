@@ -4,13 +4,13 @@
 
 <script lang="ts">
     import AppHead from '@/components/AppHead.svelte'
-    import AddressesCard from '@/components/servers/AddressesCard.svelte'
     import type { Addresses } from '@/components/servers/AddressesCard.svelte'
-    import FrontDoorCard from '@/components/servers/FrontDoorCard.svelte'
+    import AddressesCard from '@/components/servers/AddressesCard.svelte'
     import type { FrontDoor } from '@/components/servers/FrontDoorCard.svelte'
+    import FrontDoorCard from '@/components/servers/FrontDoorCard.svelte'
     import ServerHeaderView from '@/components/servers/ServerHeader.svelte'
-    import TunnelCard from '@/components/servers/TunnelCard.svelte'
     import type { Tunnel } from '@/components/servers/TunnelCard.svelte'
+    import TunnelCard from '@/components/servers/TunnelCard.svelte'
     import type { ServerHeader } from '@/lib/servers'
 
     let {

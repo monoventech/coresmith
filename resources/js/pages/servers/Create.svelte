@@ -3,8 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { Deferred, Form, router } from '@inertiajs/svelte'
-    import { TriangleAlert } from '@lucide/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import CloudConnectFields from '@/components/cloud/CloudConnectFields.svelte'
@@ -15,6 +13,8 @@
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import type { CloudCatalog, CloudChoices, CloudPicks } from '@/lib/cloud'
+    import { Deferred, Form, router } from '@inertiajs/svelte'
+    import { TriangleAlert } from '@lucide/svelte'
 
     let {
         teams = [],

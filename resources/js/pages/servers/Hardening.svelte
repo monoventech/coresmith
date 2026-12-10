@@ -3,8 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { Form, Link, router } from '@inertiajs/svelte'
-    import { onMount } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import Pager from '@/components/Pager.svelte'
@@ -20,6 +18,8 @@
     import type { Pages } from '@/lib/paging'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
+    import { Form, Link, router } from '@inertiajs/svelte'
+    import { onMount } from 'svelte'
 
     type Change = { id: number; action: string | null; port: number | null; from: string | null; at: string | null }
     type ProtectionState = 'on' | 'off' | 'pending' | 'busy' | 'yours'

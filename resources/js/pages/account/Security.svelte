@@ -1,7 +1,4 @@
 <script lang="ts">
-    import { Form } from '@inertiajs/svelte'
-    import ShieldCheck from '@lucide/svelte/icons/shield-check'
-    import { onDestroy } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import PasswordInput from '@/components/PasswordInput.svelte'
@@ -11,6 +8,9 @@
     import { Button } from '@/components/ui/button'
     import { Label } from '@/components/ui/label'
     import { twoFactorAuthState } from '@/lib/twoFactorAuth.svelte'
+    import { Form } from '@inertiajs/svelte'
+    import ShieldCheck from '@lucide/svelte/icons/shield-check'
+    import { onDestroy } from 'svelte'
 
     let {
         canManageTwoFactor = false,

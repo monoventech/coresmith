@@ -1,11 +1,11 @@
 <script lang="ts">
-    import { Form, setLayoutProps } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import InputError from '@/components/InputError.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp'
     import { DIGITS, digits } from '@/lib/oneTimeCode'
+    import { Form, setLayoutProps } from '@inertiajs/svelte'
     import { tick } from 'svelte'
 
     let showRecoveryInput = $state(false)
