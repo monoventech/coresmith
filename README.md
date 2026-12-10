@@ -7,7 +7,7 @@
 
 <br>
 
-Server management without the complexity. Coresmith sets up your own Linux servers and deploys your apps straight onto them from the browser, without Docker.
+Server management without the complexity. Coresmith sets up your own Linux servers and deploys your apps straight onto them from the browser, without containers.
 
 Apps in PHP, Ruby, Python, Go, Java, JavaScript and TypeScript, such as Laravel, Rails, Django, Spring Boot and Next.js, can all share one server with static sites.
 
