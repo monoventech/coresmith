@@ -14,6 +14,7 @@ use phpseclib3\Crypt\Common\PrivateKey;
 use phpseclib3\Exception\BadDecryptionException;
 use phpseclib3\Exception\ConnectionClosedException;
 use phpseclib3\Exception\UnableToConnectException;
+use RuntimeException;
 
 final class FakeSSHTransport implements ShellTransport, SSHTransport
 {
@@ -73,6 +74,9 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
 
     /** @var array<string, int> */
     private array $corruptions = [];
+
+    /** @var array<string, int> */
+    private array $writeFailures = [];
 
     /** @var array<string, string> */
     private array $timeouts = [];
@@ -174,6 +178,13 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
     public function corruptPacketOn(string $needle, int $times = 1): self
     {
         $this->corruptions[$needle] = $times;
+
+        return $this;
+    }
+
+    public function failWriteOn(string $needle, int $times = 1): self
+    {
+        $this->writeFailures[$needle] = $times;
 
         return $this;
     }
@@ -434,6 +445,7 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
         }
 
         $this->corrupt($command);
+        $this->failWrite($command);
 
         foreach ($this->timeouts as $needle => $partialOutput) {
             if (str_contains($command, $needle)) {
@@ -509,6 +521,7 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
     public function uploadContent(string $content, string $remotePath): void
     {
         $this->corrupt($remotePath);
+        $this->failWrite($remotePath);
         $this->uploads[$remotePath] = $content;
     }
 
@@ -545,6 +558,18 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
                 $this->corruptions[$needle] = $remaining - 1;
 
                 throw new BadDecryptionException('Derived authentication tag and supplied authentication tag do not match');
+            }
+        }
+    }
+
+    private function failWrite(string $subject): void
+    {
+        foreach ($this->writeFailures as $needle => $remaining) {
+            if ($remaining > 0 && str_contains($subject, $needle)) {
+                $this->writeFailures[$needle] = $remaining - 1;
+                $this->connected = false;
+
+                throw new RuntimeException('Unable to write 36 bytes');
             }
         }
     }
