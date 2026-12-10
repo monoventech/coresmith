@@ -1,6 +1,6 @@
 <script lang="ts">
-    import Toast from '@/components/panel/Toast.svelte'
     import CoresmithLogo from '@/components/brand/CoresmithLogo.svelte'
+    import Toast from '@/components/panel/Toast.svelte'
     import { Link } from '@inertiajs/svelte'
     import type { Snippet } from 'svelte'
 

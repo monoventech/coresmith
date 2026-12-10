@@ -3,9 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
-    import { CircleSlash, OctagonAlert, TriangleAlert } from '@lucide/svelte'
-    import { onDestroy, onMount, untrack } from 'svelte'
     import AiAnswerCard from '@/components/ai/AiAnswerCard.svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
@@ -13,13 +10,16 @@
     import PhaseIcon from '@/components/PhaseIcon.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
-    import { realtime, realtimeConfigured } from '@/lib/echo'
-    import type { EntityState } from '@/lib/fleet'
     import type { AiPanel, AiState } from '@/lib/ai'
     import { ask, follow } from '@/lib/ai'
+    import { realtime, realtimeConfigured } from '@/lib/echo'
+    import type { EntityState } from '@/lib/fleet'
     import { GAP_MS, LogFeed } from '@/lib/logs/feed'
     import { Reveal } from '@/lib/logs/reveal.svelte'
     import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
+    import { CircleSlash, OctagonAlert, TriangleAlert } from '@lucide/svelte'
+    import { onDestroy, onMount, untrack } from 'svelte'
 
     type Phase = { key: string; label: string; state: string; duration: string }
 

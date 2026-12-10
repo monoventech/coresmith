@@ -1,7 +1,4 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
-    import { TriangleAlert } from '@lucide/svelte'
-    import { untrack } from 'svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
@@ -9,6 +6,9 @@
     import { Spinner } from '@/components/ui/spinner'
     import type { MovePreview } from '@/lib/app-moves'
     import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
+    import { TriangleAlert } from '@lucide/svelte'
+    import { untrack } from 'svelte'
 
     let {
         open = $bindable(false),

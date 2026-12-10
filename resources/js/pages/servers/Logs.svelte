@@ -3,10 +3,10 @@
 </script>
 
 <script lang="ts">
-    import type { ComponentProps } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import LogExplorer from '@/components/logs/LogExplorer.svelte'
+    import type { ComponentProps } from 'svelte'
 
     type Explorer = ComponentProps<typeof LogExplorer>
 

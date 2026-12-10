@@ -2,9 +2,9 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { setLayoutProps } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import { Button } from '@/components/ui/button'
+    import { setLayoutProps } from '@inertiajs/svelte'
 
     type Copy = { head: string; title: string; description: string }
 

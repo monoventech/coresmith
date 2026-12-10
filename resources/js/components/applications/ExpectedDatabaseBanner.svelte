@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
-    import { TriangleAlert } from '@lucide/svelte'
     import { NativeSelect } from '@/components/ui/native-select'
     import type { ExpectedDatabase } from '@/lib/databases'
+    import { router } from '@inertiajs/svelte'
+    import { TriangleAlert } from '@lucide/svelte'
 
     let { banner, href }: { banner: ExpectedDatabase; href: string } = $props()
 

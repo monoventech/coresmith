@@ -8,8 +8,8 @@
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
-    import { packageFields } from '@/lib/packages'
     import type { PackageEntry, PackageSettings, PackageSourceValue } from '@/lib/packages'
+    import { packageFields } from '@/lib/packages'
     import { Form, router } from '@inertiajs/svelte'
     import { X } from '@lucide/svelte'
 

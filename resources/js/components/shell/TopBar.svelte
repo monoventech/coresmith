@@ -1,6 +1,6 @@
 <script lang="ts">
-    import CrumbSwitcher from '@/components/shell/CrumbSwitcher.svelte'
     import AttentionMenu from '@/components/shell/AttentionMenu.svelte'
+    import CrumbSwitcher from '@/components/shell/CrumbSwitcher.svelte'
     import { Button } from '@/components/ui/button'
     import { explorerInline, showExplorer } from '@/lib/explorer.svelte'
     import type { AppDeploy, Crumb, ExplorerProps } from '@/lib/panel'

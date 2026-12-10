@@ -3,8 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
-    import { Undo2 } from '@lucide/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
@@ -14,6 +12,8 @@
     import * as Dialog from '@/components/ui/dialog'
     import type { Pages } from '@/lib/paging'
     import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
+    import { Undo2 } from '@lucide/svelte'
 
     type Release = {
         id: string

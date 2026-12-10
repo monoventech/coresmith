@@ -3,8 +3,8 @@
     import PhaseSegments from '@/components/shell/PhaseSegments.svelte'
     import TeamSwitcher from '@/components/shell/TeamSwitcher.svelte'
     import { Input } from '@/components/ui/input'
-    import { elapsedSince, explorerState, foldProject, hideExplorer, toggleSection } from '@/lib/explorer.svelte'
     import { explorerEntries, FILTER_LIMIT, filterEntries, highlight } from '@/lib/explorer-filter'
+    import { elapsedSince, explorerState, foldProject, hideExplorer, toggleSection } from '@/lib/explorer.svelte'
     import { getInitials } from '@/lib/initials'
     import type {
         ExplorerAlert,

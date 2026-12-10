@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { Link } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
@@ -8,6 +7,7 @@
     import type { EntityState } from '@/lib/fleet'
     import type { Pages } from '@/lib/paging'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
 
     type Row = {
         id: string

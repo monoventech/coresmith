@@ -2,8 +2,8 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Link } from '@inertiajs/svelte'
     import type { AiUpgrade } from '@/lib/ai'
+    import { Link } from '@inertiajs/svelte'
 
     let { upgrade }: { upgrade: AiUpgrade } = $props()
 </script>

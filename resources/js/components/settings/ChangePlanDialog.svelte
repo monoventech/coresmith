@@ -2,7 +2,6 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Link, router } from '@inertiajs/svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
@@ -11,6 +10,7 @@
     import * as RadioGroup from '@/components/ui/radio-group'
     import type { PlanOption, SelfHosting } from '@/lib/billing'
     import { cn } from '@/lib/utils'
+    import { Link, router } from '@inertiajs/svelte'
 
     const SELF_HOSTED = 'self-hosted'
 

@@ -1,13 +1,13 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
-    import { CreditCard, Download, Sparkles } from '@lucide/svelte'
-    import { onMount } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import ChangePlanDialog from '@/components/settings/ChangePlanDialog.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import type { BillingPage } from '@/lib/billing'
     import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
+    import { CreditCard, Download, Sparkles } from '@lucide/svelte'
+    import { onMount } from 'svelte'
 
     const POLLS = 20
 

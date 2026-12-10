@@ -1,12 +1,12 @@
 <script lang="ts">
-    import { ArrowDown, ChevronDown, ChevronUp, Search } from '@lucide/svelte'
-    import { onDestroy, untrack } from 'svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { kindOf, matchesIn, pieces } from '@/lib/logs/lines'
     import type { Reveal } from '@/lib/logs/reveal.svelte'
     import { notify } from '@/lib/toast.svelte'
     import { cn } from '@/lib/utils'
+    import { ArrowDown, ChevronDown, ChevronUp, Search } from '@lucide/svelte'
+    import { onDestroy, untrack } from 'svelte'
 
     let {
         log,
