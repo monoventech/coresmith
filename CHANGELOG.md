@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.59 (2026-12-10)
+
+### Added
+- feat: Coresmith reads each runtime's newest versions once a day from where it installs them, and Change version holds any runtime an app runs on an exact release (#282)
+
+### Fixed
+- fix: email buttons are one fill and the logo sits on its own panel, so a mail app's dark mode no longer puts a box behind button text or hides the logo (#281)
+- fix: a refused two-factor or recovery code says what to try next, in the same words everywhere (#279)
+
+### Changed
+- docs: the README names Rust apps, runtime versions, AI help and moving apps, and catches up on backups, the scheduler and removing Coresmith with two-factor (#285)
+- Update README.md (#284)
+- ci: a browser shard keeps its report when a test attempt failed, retries included, and the report times every step (#283)
+- ci: a runner given Ubuntu's AWS mirror fetches packages from Azure's instead, so a browser shard no longer waits up to two hours for 129 MB (#280)
+
 ## v0.8.58 (2026-12-08)
 
 ### Added
