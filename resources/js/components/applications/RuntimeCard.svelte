@@ -13,12 +13,14 @@
         runtimes,
         app,
         server,
+        choosable = [],
         onchange = null
     }: {
         runtimes: RuntimeRow[]
         app: string
         server: string
-        onchange?: (() => void) | null
+        choosable?: string[]
+        onchange?: ((runtime: string) => void) | null
     } = $props()
 
     let confirming = $state<RuntimeRow | null>(null)
@@ -61,7 +63,7 @@
 {/snippet}
 
 <SectionCard title="Runtime" titleId="runtime-title" level={2} {description} testid="runtime-card">
-    {#each runtimes as row, index (row.runtime)}
+    {#each runtimes as row (row.runtime)}
         <div class="flex flex-col gap-3 border-t border-border px-5.5 py-4 max-sm:px-4" data-testid="runtime-row">
             <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <span class="font-mono text-[15px] font-semibold">{row.name} {row.version}</span>
@@ -69,12 +71,13 @@
                     <Badge variant={row.status.tone} dot>{row.status.label}</Badge>
                 {/if}
                 <span class="text-[12.5px] text-muted-foreground">{row.source}</span>
-                {#if index === 0 && onchange}
+                {#if onchange && choosable.includes(row.runtime)}
                     <Button
                         variant="outline"
                         size="sm"
                         class="ml-auto max-sm:ml-0 max-sm:min-h-11 max-sm:w-full"
-                        onclick={onchange}>Change version<span class="sr-only"> of {row.name}</span></Button
+                        onclick={() => onchange?.(row.runtime)}
+                        >Change version<span class="sr-only"> of {row.name}</span></Button
                     >
                 {/if}
             </div>
@@ -107,6 +110,8 @@
                             {#if row.pinned}
                                 Its <span class="font-mono">{row.pinned}</span> asks for exactly {row.version}. Change
                                 it there to move up.
+                            {:else if row.chosen}
+                                You picked exactly {row.version} for this app. Change version to move up.
                             {:else}
                                 Updating installs {row.newest} beside {row.version} and redeploys
                                 <span class="font-mono whitespace-nowrap">{app}</span>. Other apps on {row.version} move up

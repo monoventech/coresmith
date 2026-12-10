@@ -7,14 +7,17 @@
 
 <br>
 
-Server management without the complexity. Coresmith sets up your own Linux servers and deploys your apps straight onto them from the browser, without Docker.
+Server management without the complexity. Coresmith sets up your own Linux servers and deploys your apps straight onto them from the browser, without containers.
 
-Apps in PHP, Ruby, Python, Go, Java, JavaScript and TypeScript, such as Laravel, Rails, Django, Spring Boot and Next.js, can all share one server with static sites.
+Apps in PHP, Ruby, Python, Go, Rust, Java, JavaScript and TypeScript, such as Laravel, Rails, Django, Axum, Spring Boot and Next.js, can all share one server with static sites.
 
 - Add a server by running one command on it that gives Coresmith its own SSH key, or create one at a connected cloud provider. Coresmith then provisions it over SSH, hardens it with key-only SSH, fail2ban and a firewall, and checks those protections every hour.
 - Connect GitHub or your own Git host and push to deploy. Every deploy builds a new release beside the live one, health-checks it, then switches over in one step, and the previous release stays ready to roll back to.
 - Apps can install private packages, such as Laravel Nova or a GitHub Packages scope. Coresmith hands their credentials to installs and builds only, never to the running app.
 - HTTPS certificates, domains, environment variables, background processes, cron jobs, and MySQL, PostgreSQL and Redis databases are all set from the browser.
+- Each app gets its own runtime version, installed side by side on its server. Coresmith looks for new releases every day, offers the newest patch for one app or for every app on a version, and can hold an app on one exact release.
+- AI help explains a failed deploy or an app's errors, suggests setup values, writes cron schedules from plain words and drafts a better deploy script. Self-hosted, it uses a model you connect under Settings, AI. On Coresmith Cloud it comes with the Pro and Business plans.
+- Move an app to another server with its data, and visitors switch over once the new copy is live.
 
 ## Coresmith Cloud
 
@@ -82,7 +85,7 @@ Coresmith's **Finish setup** list walks you through the rest: connect GitHub (Co
 
 ### Running it
 
-    systemctl status caddy coresmith-horizon coresmith-reverb
+    systemctl status caddy coresmith-horizon coresmith-reverb coresmith-scheduler.timer
     tail -f /var/log/coresmith-horizon.log
     cd /opt/coresmith/app && sudo -u coresmith php artisan coresmith:health
 
@@ -97,8 +100,8 @@ Coresmith's **Finish setup** list walks you through the rest: connect GitHub (Co
 
 Send your backups to an S3 bucket. A backup kept on the machine it protects is lost with that machine, so the backups Coresmith keeps locally only cover you until S3 is set up.
 
-- **Your apps' databases.** In Settings, Team, **Database backups to S3** takes your bucket, and Coresmith copies every MySQL and PostgreSQL database there each night. On a database's page Coresmith restores it from any of its backups, in S3 or on its server. **Back up now** there saves a dump on the database's own server.
-- **Coresmith itself.** Every night at 04:00 Coresmith backs up its own database and `.env` to `/opt/coresmith/shared/storage/app/private/backups` on its own machine, keeping the latest 14, and Settings, General, Backups has **Back up now**. Copy these backups to another machine too.
+- **Your apps' databases.** In Settings, Team, **Database backups to S3** takes your bucket, and Coresmith copies every MySQL and PostgreSQL database there every night at 02:30, or every hour if you choose. On a database's page Coresmith restores it from any of its backups, in S3 or on its server. **Back up now** there saves a dump on the database's own server.
+- **Coresmith itself.** Every night at 04:00 Coresmith backs up its own database and `.env` to `/opt/coresmith/shared/storage/app/private/backups` on its own machine, keeping the latest 14, and Settings, General, Backups has **Back up now**. **Copy to S3** there sends each one to a bucket as well, without its keys. Keep `APP_KEY` and `CORESMITH_VAULT_KEY` from `/opt/coresmith/shared/.env` in your password manager, because restoring a copy needs both. See [Restore Coresmith on a new machine](https://coresmith.io/docs/self-hosting/backups-and-removal#restore-coresmith-on-a-new-machine).
 
 ### Email
 
@@ -118,7 +121,7 @@ From the shell:
 
 ### Removing Coresmith
 
-An owner can remove Coresmith from Settings, General: Remove Coresmith asks twice, and the second time for Coresmith's address and your password. Installs set up before 0.7.1 need the installer run once first. From the server itself:
+An owner can remove Coresmith from Settings, General: Remove Coresmith asks twice, and the second time for Coresmith's address, your password and, if you use two-factor, a code from your authenticator app. Installs set up before 0.7.1 need the installer run once first. From the server itself:
 
     cd /opt/coresmith/app && sudo php artisan coresmith:uninstall
 

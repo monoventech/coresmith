@@ -22,7 +22,7 @@ final readonly class AppRuntimes
     public function __construct(private Catalog $catalog, private RuntimeLifecycle $lifecycle, private ServerRuntimes $runtimes) {}
 
     /**
-     * @return list<array{runtime: string, name: string, version: string, status: array{label: string, tone: string}, source: string, newest: ?string, pinned: ?string, update: array{label: string, state: string, reason: ?string}|null, update_href: ?string}>
+     * @return list<array{runtime: string, name: string, version: string, status: array{label: string, tone: string}, source: string, newest: ?string, pinned: ?string, chosen: bool, update: array{label: string, state: string, reason: ?string}|null, update_href: ?string}>
      */
     public function rows(Application $application, User $user): array
     {
@@ -39,6 +39,7 @@ final readonly class AppRuntimes
             $resolved = ((array) $application->stack)['runtimes'][$runtime] ?? [];
             $newest = $this->runtimes->newestPatch($runtime, $version);
             $pinned = $this->runtimes->exactPin($application, $runtime);
+            $chosen = $this->runtimes->chosenExactly($application, $runtime) !== null;
             $mine = is_array($state) && $state['runtime'] === $runtime && in_array($application->getKey(), $state['applications'] ?? [], true);
 
             $rows[] = [
@@ -49,8 +50,9 @@ final readonly class AppRuntimes
                 'source' => $this->source(is_array($resolved) ? $resolved : []),
                 'newest' => $newest,
                 'pinned' => $pinned,
+                'chosen' => $chosen,
                 'update' => $mine ? ['label' => $state['label'], 'state' => $state['state'], 'reason' => $state['reason'] ?? null] : null,
-                'update_href' => $updatable && $newest !== null && $pinned === null
+                'update_href' => $updatable && $newest !== null && $pinned === null && !$chosen
                     ? route('servers.applications.runtime.patch', [app(RouteKeys::class)->server($application->server_id), $application])
                     : null,
             ];

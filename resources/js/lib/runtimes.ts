@@ -3,6 +3,7 @@ import type { BadgeVariant } from '@/components/ui/badge'
 export type RuntimeOption = {
     line: string
     version: string
+    versions: string[]
     status: { state: string; label: string; tone: BadgeVariant }
 }
 

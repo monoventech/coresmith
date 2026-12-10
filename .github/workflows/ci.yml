@@ -55,6 +55,17 @@ jobs:
       - name: Tailwind canonical classes
         run: bun run lint:tailwind
 
+      - name: Use Azure's Ubuntu mirror
+        run: |
+          list=/etc/apt/apt-mirrors.txt
+          if grep -q '\.ec2\.archive\.ubuntu\.com/' "$list" 2>/dev/null; then
+            tmp=$(mktemp)
+            sed -E 's#^https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/#http://azure.archive.ubuntu.com/ubuntu/#' "$list" > "$tmp"
+            sudo cp "$tmp" "$list"
+            rm -f "$tmp"
+            cat "$list"
+          fi
+
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
 
@@ -263,6 +274,17 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
+      - name: Use Azure's Ubuntu mirror
+        run: |
+          list=/etc/apt/apt-mirrors.txt
+          if grep -q '\.ec2\.archive\.ubuntu\.com/' "$list" 2>/dev/null; then
+            tmp=$(mktemp)
+            sed -E 's#^https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/#http://azure.archive.ubuntu.com/ubuntu/#' "$list" > "$tmp"
+            sudo cp "$tmp" "$list"
+            rm -f "$tmp"
+            cat "$list"
+          fi
+
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium firefox webkit
 
@@ -280,7 +302,7 @@ jobs:
         run: bun run test:e2e --shard=${{ matrix.shard }}/12
 
       - name: Upload failure report
-        if: failure()
+        if: failure() || hashFiles('test-results/**/error-context.md') != ''
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.shard }}

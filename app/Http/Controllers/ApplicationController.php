@@ -131,7 +131,7 @@ final class ApplicationController extends Controller
         $slug = $slugs->fromName($request->string('name')->value(), $server);
 
         $runtime = $request->runtime();
-        $line = $request->runtimeLine();
+        $pin = $request->runtimePin();
 
         $connection = $request->githubConnection();
         $repository = $request->githubRepository();
@@ -154,7 +154,7 @@ final class ApplicationController extends Controller
                 'source_provider_id' => $connection->getKey(),
                 'repository_id' => $repository['id'],
             ]),
-            'runtime_pins' => $line === null ? null : [$runtime => $line],
+            'runtime_pins' => $pin === null ? null : [$runtime => $pin],
             'env_variables' => $initial === [] ? null : app(EnvironmentFile::class)->render($initial),
             'stack' => array_filter([
                 'framework' => $framework,
@@ -197,8 +197,8 @@ final class ApplicationController extends Controller
 
         $access->grant($server->team, $request->user(), $application);
 
-        if ($line !== null && $request->isEndOfLife((string) $runtime, $line)) {
-            activity()->performedOn($application)->withProperties(['runtime' => $runtime, 'line' => $line])->log('runtime_eol_chosen');
+        if ($pin !== null && $request->isEndOfLife((string) $runtime, $pin)) {
+            activity()->performedOn($application)->withProperties(['runtime' => $runtime, 'line' => $pin])->log('runtime_eol_chosen');
         }
 
         if ($server->status === ServerStatus::Active) {
@@ -345,7 +345,7 @@ final class ApplicationController extends Controller
             ],
             'move' => app(AppMovePresenter::class)->present($user, $server, $application),
             'move_href' => $user->can('move', $application) ? route('servers.applications.move.store', [$server, $application]) : null,
-            'runtime_choice' => $user->can('update', $application) ? $this->runtimeChoice($server, $application) : null,
+            'runtime_choices' => $user->can('update', $application) ? $this->runtimeChoices($server, $application) : [],
             'tag_suggestions' => $user->can('update', $application) ? AppTags::suggestions($user, $server->team) : [],
             'setup' => [
                 'href' => $user->can('update', $application) ? route('servers.applications.setup.edit', [$server, $application]) : null,
@@ -380,26 +380,21 @@ final class ApplicationController extends Controller
     }
 
     /**
-     * @return array<string, mixed>|null
+     * @return list<array<string, mixed>>
      */
-    private function runtimeChoice(Server $server, Application $application): ?array
+    private function runtimeChoices(Server $server, Application $application): array
     {
-        $runtime = $application->type?->runtime($application->js_runtime);
-
-        if ($runtime === null) {
-            return null;
-        }
-
         $catalog = app(Catalog::class);
 
-        return [
+        return array_map(fn(string $runtime): array => [
+            'runtime' => $runtime,
             'label' => $catalog->label($runtime),
             'recommended' => $catalog->recommendedLine($runtime),
             'sources' => RuntimeDetector::SOURCES[$runtime],
             'options' => app(RuntimeLifecycle::class)->options($runtime),
-            'pin' => is_string($application->runtime_pins[$runtime] ?? null) ? $application->runtime_pins[$runtime] : null,
+            'pin' => $application->pin($runtime),
             'href' => route('servers.applications.runtime', [$server, $application]),
-        ];
+        ], $application->runtimeNames());
     }
 
     /**

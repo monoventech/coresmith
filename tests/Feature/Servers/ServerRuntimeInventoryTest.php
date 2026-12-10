@@ -219,6 +219,20 @@ test('a version whose apps all ask for exactly that patch shows the newer one bu
     ]);
 });
 
+test('an app held on one release from its own page stays on it when the version updates', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    runtimeInventoryApp($server, 'shop', '8.4.1');
+    runtimeInventoryApp($server, 'docs', '8.4.1')->forceFill(['runtime_pins' => ['php' => '8.4.1']])->save();
+
+    expect(runtimeInventoryUpdates($server, $team->owner)['PHP 8.4.1'])->toBe([
+        'newest' => '8.4.9',
+        'moving' => ['shop'],
+        'staying' => [['name' => 'docs', 'source' => null]],
+        'update_href' => route('servers.runtimes.update', [$server, 'php', '8.4.1']),
+    ])
+        ->and(array_map(fn(Application $application): string => $application->name, app(ServerRuntimes::class)->movable($server, $team->owner, 'php', '8.4.1')))->toBe(['shop']);
+});
+
 test('someone who cannot change the server sees the newer patch but is offered no update', function () {
     [$team, $server] = runtimeInventoryFleet();
     runtimeInventoryApp($server, 'shop', '8.4.1');

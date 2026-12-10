@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.8.59 (2026-12-10)
+
+### Added
+- feat: Coresmith reads each runtime's newest versions once a day from where it installs them, and Change version holds any runtime an app runs on an exact release (#282)
+
+### Fixed
+- fix: email buttons are one fill and the logo sits on its own panel, so a mail app's dark mode no longer puts a box behind button text or hides the logo (#281)
+- fix: a refused two-factor or recovery code says what to try next, in the same words everywhere (#279)
+
+### Changed
+- docs: the README names Rust apps, runtime versions, AI help and moving apps, and catches up on backups, the scheduler and removing Coresmith with two-factor (#285)
+- Update README.md (#284)
+- ci: a browser shard keeps its report when a test attempt failed, retries included, and the report times every step (#283)
+- ci: a runner given Ubuntu's AWS mirror fetches packages from Azure's instead, so a browser shard no longer waits up to two hours for 129 MB (#280)
+
+## What's new
+
+- **Runtime versions keep up on their own.** Coresmith reads each runtime's releases once a day from where it installs them, so the newest version an app page offers stays current between Coresmith releases. This covers PHP, Node.js, Bun, Deno, Ruby, Go, Java and Rust. Python's versions still arrive with Coresmith updates.
+- **Hold a runtime on one exact release.** **Change version** shows on every runtime an app runs, such as Node.js beside PHP for a Laravel app. Under the line you pick, choose **The newest** to follow its patches, or one release to stay on it. **Add an app** and **Edit setup** take exact releases too. An app held on one release isn't offered **Update to**, and updating a runtime for a whole server leaves that app where it is and says why.
+- **Two-factor refusals say what to do next.** A wrong two-factor code gets the same message at sign-in, when you turn on two-factor, when you open a root terminal and in **Remove Coresmith**: type the code your authenticator app shows now. A refused recovery code says it may already have been used.
+- **Buttons and the logo hold up when a mail app darkens an email.** In mail apps that darken emails themselves, such as Gmail, buttons no longer show a darker box behind their text, and the Coresmith logo sits on a panel of its own, so it stays readable.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- Coresmith fetches its first release lists within an hour of the update, from the sites it installs runtimes from. If it can't reach one, that runtime keeps offering the versions this release ships with.
+
 ## v0.8.58 (2026-12-08)
 
 ### Added
