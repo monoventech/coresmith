@@ -532,11 +532,14 @@ final class SmartToggles
 
     private function ssr(Application $application, bool $on): void
     {
-        $port = $application->ssr_port ?? ($on ? app(PortAllocator::class)->allocateSsrPort($application->server) : null);
+        $ports = app(PortAllocator::class);
 
-        $variables = $this->bundledSsr($application) ? app(EnvironmentFile::class)->assign((string) $application->env_variables, 'INERTIA_SSR', $on ? 'true' : 'false') : null;
+        $ports->lock($application->server)->block(PortAllocator::LOCK_SECONDS, function () use ($application, $on, $ports): void {
+            $port = $application->ssr_port ?? ($on ? $ports->allocateSsrPort($application->server) : null);
+            $variables = $this->bundledSsr($application) ? app(EnvironmentFile::class)->assign((string) $application->env_variables, 'INERTIA_SSR', $on ? 'true' : 'false') : null;
 
-        $application->forceFill(['toggles' => [...(array) $application->toggles, self::INERTIA_SSR => $on], 'ssr_port' => $port, ...($variables === null ? [] : ['env_variables' => $variables])])->save();
+            $application->forceFill(['toggles' => [...(array) $application->toggles, self::INERTIA_SSR => $on], 'ssr_port' => $port, ...($variables === null ? [] : ['env_variables' => $variables])])->save();
+        });
 
         if ($on) {
             return;

@@ -19,10 +19,12 @@ use App\Services\Deployment\DeploymentCommands;
 use App\Services\Panel\RollbackHistory;
 use App\Services\Panel\SmartToggles;
 use App\Services\Runtime\RepositoryProbe;
+use App\Services\Server\PortAllocator;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -141,6 +143,21 @@ test('turning it on takes a port and waits for the next deploy', function () {
         ->and(ssrProcess($application))->toBeNull();
 
     Queue::assertNothingPushed();
+});
+
+test('turning it on while another app on the server is getting its ports says to try again, and leaves it off', function () {
+    Queue::fake();
+    Sleep::fake(syncWithCarbon: true);
+    $application = ssrApp();
+    $held = app(PortAllocator::class)->lock($application->server);
+    $held->get();
+
+    ssrPut($application, true)->assertSessionHas('error', 'Coresmith is still picking ports for another app on web-1. Try again in a minute.');
+
+    expect($application->fresh()->ssr_port)->toBeNull()
+        ->and($application->fresh()->toggles['inertia_ssr'] ?? false)->toBeFalse();
+
+    $held->release();
 });
 
 test('turning it on keeps a port the app already holds', function () {

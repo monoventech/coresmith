@@ -21,6 +21,7 @@ use App\Services\SafeName;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Spatie\Activitylog\Models\Activity;
 
 function appTeamMember(Team $team, TeamRole $role): User
@@ -68,6 +69,30 @@ test('an admin creating an app gets a slug, a system user and a port block', fun
         ->and($application->system_user)->toBe('coresmith-app-my-svelte-app')
         ->and($application->base_port)->toBe(PortAllocator::RANGE_START)
         ->and($application->team_id)->toBe($team->id);
+});
+
+test('adding an app while another app on the server is getting its ports says to try again, and another server is not held up', function () {
+    Sleep::fake(syncWithCarbon: true);
+    $team = Team::factory()->create();
+    $server = Server::factory()->for($team)->create(['name' => 'forge-01']);
+    $other = Server::factory()->for($team)->create();
+    $admin = appTeamMember($team, TeamRole::Admin);
+    $held = app(PortAllocator::class)->lock($server);
+    $held->get();
+
+    $this->actingAs($admin)
+        ->post(route('servers.applications.store', $server), payload())
+        ->assertSessionHas('error', 'Coresmith is still picking ports for another app on forge-01. Try again in a minute.');
+
+    expect(Application::count())->toBe(0);
+
+    $this->actingAs($admin)
+        ->post(route('servers.applications.store', $other), payload(['name' => 'elsewhere']))
+        ->assertSessionHasNoErrors();
+
+    expect(Application::sole()->server_id)->toBe($other->id);
+
+    $held->release();
 });
 
 test('an app added from a repository has auto deploy on, waiting for its first deploy, and one without a repository has it off', function () {
