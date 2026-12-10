@@ -338,6 +338,31 @@ test('a packet that fails its integrity check counts as a dropped connection, an
         ->and(array_count_values($transport->calls())['connect'] ?? 0)->toBe(2);
 })->with(['command', 'upload']);
 
+test('a write the server stops taking counts as a dropped connection, and the next command connects again', function (string $kind) {
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'ssh_user' => 'root']);
+    $transport = (new FakeSSHTransport)->failWriteOn($kind === 'command' ? 'git fetch' : '/etc/coresmith/unit');
+    $connection = connectTo($server, $transport);
+
+    expect(fn() => $kind === 'command' ? $connection->execute('git fetch') : $connection->uploadContent('x', '/etc/coresmith/unit'))
+        ->toThrow(ConnectionClosedException::class, "The SSH connection to {$server->name} broke while Coresmith was sending to it.");
+    expect($transport->connected())->toBeFalse();
+
+    $connection->execute('git fetch');
+
+    expect($transport->connected())->toBeTrue()
+        ->and(array_count_values($transport->calls())['connect'] ?? 0)->toBe(2);
+})->with(['command', 'upload']);
+
+test('an error that leaves the connection open is not taken for a dropped connection', function () {
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'ssh_user' => 'root']);
+    $transport = (new FakeSSHTransport)->onCommand('git fetch', fn() => throw new RuntimeException('Something else went wrong'));
+    $connection = connectTo($server, $transport);
+
+    expect(fn() => $connection->execute('git fetch'))
+        ->toThrow(fn(RuntimeException $e) => expect($e::class)->toBe(RuntimeException::class)->and($e->getMessage())->toBe('Something else went wrong'));
+    expect($transport->connected())->toBeTrue();
+});
+
 test('disconnecting closes the transport', function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null]);
     $transport = new FakeSSHTransport;

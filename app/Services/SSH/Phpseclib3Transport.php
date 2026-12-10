@@ -150,6 +150,11 @@ final class Phpseclib3Transport implements ShellTransport, SSHTransport
         $this->sftp = null;
     }
 
+    public function connected(): bool
+    {
+        return $this->ssh?->isConnected() ?? false;
+    }
+
     public function openShell(int $columns, int $rows, string $command): void
     {
         $ssh = $this->connection();
