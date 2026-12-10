@@ -12,6 +12,10 @@ use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Moves\Servers\CaddyCertificates;
+use App\Services\Php\PhpLimits;
+use App\Services\Process\FpmPoolBuilder;
+use App\Services\Process\LogRotateBuilder;
+use App\Services\Process\SystemdUnitBuilder;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Collection;
@@ -83,8 +87,16 @@ final class RemovedApplicationFolders
 
     public static function command(Application $application): string
     {
+        $slug = SafeName::assertSlug($application->slug);
         $paths = new ReleasePaths($application);
-        $folders = 'rm -rf ' . implode(' ', array_map(escapeshellarg(...), [$paths->base(), CrontabBuilder::RECORDS . '/' . SafeName::assertSlug($application->slug), $paths->envFile()]));
+        $folders = self::units($slug) . ' && rm -rf ' . implode(' ', array_map(escapeshellarg(...), [
+            $paths->base(),
+            CrontabBuilder::RECORDS . '/' . $slug,
+            $paths->envFile(),
+            app(FpmPoolBuilder::class)->poolPath($application),
+            PhpLimits::directory($application),
+            app(LogRotateBuilder::class)->path($application),
+        ]));
 
         if ($application->system_user === null) {
             return $folders;
@@ -93,5 +105,16 @@ final class RemovedApplicationFolders
         $user = escapeshellarg(SafeName::assertSystemUser($application->system_user));
 
         return "{$folders} && if id -u {$user} >/dev/null 2>&1; then pkill -KILL -u {$user}; userdel {$user}; fi && rm -rf " . escapeshellarg(AppAccount::home($application));
+    }
+
+    public static function units(string $slug): string
+    {
+        $prefix = 'coresmith-app-' . SafeName::assertSlug($slug) . '-';
+
+        return 'removed=; for unit in ' . escapeshellarg(SystemdUnitBuilder::UNIT_DIR . '/' . $prefix) . '*.service; do '
+            . '[ -e "$unit" ] || continue; name=${unit##*/}; process=${name#' . $prefix . '}; process=${process%.service}; '
+            . 'case $process in ""|*[!a-z0-9]*) continue ;; esac; '
+            . 'systemctl disable --now "$name" >/dev/null 2>&1 || true; rm -f "$unit" && removed="$removed $name"; done; '
+            . 'if [ -n "$removed" ]; then systemctl daemon-reload; for name in $removed; do systemctl reset-failed "$name" >/dev/null 2>&1 || true; done; fi';
     }
 }
