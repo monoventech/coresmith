@@ -60,12 +60,15 @@ final class AsdfManager
     private const BUILD_ENVIRONMENT = [
         'php' => [
             'PHP_BUILD_CONFIGURE_OPTS' => '--with-pgsql --with-pdo-pgsql --enable-calendar --enable-dba --with-gettext --enable-sysvmsg',
-            'PHP_BUILD_INSTALL_EXTENSION' => 'redis=6.3.0',
         ],
         'ruby' => [
             'RUBY_CONFIGURE_OPTS' => '--disable-install-doc',
         ],
     ];
+
+    private const STABLE_PHPREDIS = '6.3.0';
+
+    private const STABLE_PHPREDIS_UP_TO = '8.5';
 
     private const DOWNLOAD_ERRORS = ['curl: (', 'Could not resolve host', 'Failed to download', 'Connection timed out', 'Connection reset', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'unable to download', 'SSL_ERROR_SYSCALL', 'Temporary failure resolving', 'Could not connect to', 'Unable to connect to'];
 
@@ -306,7 +309,23 @@ final class AsdfManager
         }
 
         $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, 'asdf plugin update "$CORESMITH_RUNTIME"', ['CORESMITH_RUNTIME' => $runtime]), SSHTransport::COMMAND_SECONDS);
-        $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'install', $runtime, $version, self::BUILD_ENVIRONMENT[$runtime] ?? []), self::INSTALL_SECONDS);
+        $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'install', $runtime, $version, $this->buildEnvironment($runtime, $version)), self::INSTALL_SECONDS);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function buildEnvironment(string $runtime, string $version): array
+    {
+        $environment = self::BUILD_ENVIRONMENT[$runtime] ?? [];
+
+        if ($runtime !== 'php') {
+            return $environment;
+        }
+
+        $line = implode('.', array_slice(explode('.', $version), 0, 2));
+
+        return [...$environment, 'PHP_BUILD_INSTALL_EXTENSION' => version_compare($line, self::STABLE_PHPREDIS_UP_TO, '<=') ? 'redis=' . self::STABLE_PHPREDIS : 'redis'];
     }
 
     /**

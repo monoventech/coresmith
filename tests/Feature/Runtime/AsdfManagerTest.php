@@ -207,18 +207,21 @@ test('a network blip while installing build packages is tried again', function (
     'a mirror that refuses' => ["Err:1 http://ports.ubuntu.com/ubuntu-ports noble/main arm64 libonig5 arm64 6.9.9-1build1\n  Unable to connect to ports.ubuntu.com:http:\n"],
 ]);
 
-test('php is built with the postgresql drivers, calendar, dba, gettext, sysvmsg and a stable phpredis, which php-build leaves out', function () {
+test('php is built with the postgresql drivers, calendar, dba, gettext, sysvmsg and phpredis, which php-build leaves out', function (string $version, string $redis) {
     $transport = (new FakeSSHTransport)->queueResult("no\n", 0);
     $connection = asdfConnection($transport);
 
-    (new AsdfManager)->install($connection, $connection->server(), 'php', '8.5.5');
+    (new AsdfManager)->install($connection, $connection->server(), 'php', $version);
 
     $commands = $transport->commands();
     $install = $commands[asdfStep($commands, 'asdf install "$CORESMITH_RUNTIME" "$CORESMITH_VERSION"')];
 
     expect($install)->toContain("PHP_BUILD_CONFIGURE_OPTS='--with-pgsql --with-pdo-pgsql --enable-calendar --enable-dba --with-gettext --enable-sysvmsg'")
-        ->and($install)->toContain("PHP_BUILD_INSTALL_EXTENSION='redis=6.3.0'");
-});
+        ->and($install)->toContain("PHP_BUILD_INSTALL_EXTENSION='{$redis}'");
+})->with([
+    'php 8.5 takes the stable phpredis' => ['8.5.5', 'redis=6.3.0'],
+    "php 8.6 takes PECL's newest, since no stable phpredis builds against it yet" => ['8.6.0', 'redis'],
+]);
 
 test('ruby installs from a prebuilt build, with the headers native gems need, and nothing is compiled', function () {
     $transport = (new FakeSSHTransport)->queueResult("no\n", 0);
