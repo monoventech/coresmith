@@ -115,6 +115,7 @@ return [
             'line' => 'minor',
             'recommended' => '8.5',
             'versions' => [
+                ['line' => '8.6', 'latest' => '8.6.0', 'active_until' => '2028-12-31', 'eol_at' => '2030-12-31'],
                 ['line' => '8.5', 'latest' => '8.5.10', 'active_until' => '2027-12-31', 'eol_at' => '2029-12-31'],
                 ['line' => '8.4', 'latest' => '8.4.25', 'active_until' => '2026-12-31', 'eol_at' => '2028-12-31'],
                 ['line' => '8.3', 'latest' => '8.3.33', 'active_until' => '2025-12-31', 'eol_at' => '2027-12-31'],
