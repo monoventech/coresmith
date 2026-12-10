@@ -9,12 +9,14 @@ use App\Jobs\PruneRemovedApplications;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Deployment\RemovedApplicationFolders;
+use App\Services\Process\SystemdUnitBuilder;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
+use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
 function removedAppsRun(Server $server, string $job = PruneRemovedApplications::class, ?FakeSSHTransport $transport = null): FakeSSHTransport
@@ -40,6 +42,29 @@ function removedAppsApp(Server $server, string $slug, ?int $daysAgo): Applicatio
     }
 
     return $application;
+}
+
+function removedAppsUnitsRun(string $slug, array $units): array
+{
+    $root = sys_get_temp_dir() . '/coresmith-units-' . bin2hex(random_bytes(4));
+    mkdir("{$root}/units", 0755, true);
+    mkdir("{$root}/bin", 0755, true);
+
+    foreach ($units as $unit) {
+        touch("{$root}/units/coresmith-app-{$unit}.service");
+    }
+
+    file_put_contents("{$root}/bin/systemctl", "#!/bin/sh\necho \"\$*\" >> '{$root}/calls'\n");
+    chmod("{$root}/bin/systemctl", 0755);
+
+    try {
+        $process = new Process(['sh', '-c', str_replace(SystemdUnitBuilder::UNIT_DIR, "{$root}/units", RemovedApplicationFolders::units($slug))], env: ['PATH' => "{$root}/bin:/usr/bin:/bin"]);
+        $process->run();
+
+        return [$process, array_map(basename(...), glob("{$root}/units/*") ?: []), file_exists("{$root}/calls") ? file("{$root}/calls", FILE_IGNORE_NEW_LINES) : []];
+    } finally {
+        (new Process(['rm', '-rf', $root]))->run();
+    }
 }
 
 function removedAppsRemoves(FakeSSHTransport $transport, string $slug): bool
@@ -158,6 +183,57 @@ test('apps pruned before certificates were removed are picked again, so the next
     expect(implode("\n", removedAppsRun($server, transport: $transport)->commands()))->toContain("rm -rf certificates/*/'cleared.example.com'")
         ->and($live->fresh()->folder_removed_at)->not->toBeNull();
 });
+
+test('an app removed more than 7 days ago also loses its services, PHP pool, PHP limits and log rotation, with the services stopped first', function () {
+    $server = Server::factory()->create();
+    removedAppsApp($server, 'old-app', 8);
+
+    $command = collect(removedAppsRun($server)->commands())->first(fn(string $command): bool => str_contains($command, "rm -rf '/var/coresmith/apps/old-app'")) ?? '';
+
+    expect($command)->toStartWith(RemovedApplicationFolders::units('old-app') . " && rm -rf '/var/coresmith/apps/old-app' ")
+        ->and($command)->toContain("'/etc/php-fpm.d/coresmith-app-old-app.conf' '/etc/coresmith-php/old-app' '/etc/logrotate.d/coresmith-app-old-app'");
+});
+
+test('clearing a removed app stops and deletes only its own services, never those of an app whose name starts the same', function () {
+    [$process, $left, $calls] = removedAppsUnitsRun('old-app', ['old-app-web', 'old-app-fpm', 'old-app-queue', 'old-app-two-web', 'old-apps-web']);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and($left)->toBe(['coresmith-app-old-app-two-web.service', 'coresmith-app-old-apps-web.service'])
+        ->and($calls)->toBe([
+            'disable --now coresmith-app-old-app-fpm.service',
+            'disable --now coresmith-app-old-app-queue.service',
+            'disable --now coresmith-app-old-app-web.service',
+            'daemon-reload',
+            'reset-failed coresmith-app-old-app-fpm.service',
+            'reset-failed coresmith-app-old-app-queue.service',
+            'reset-failed coresmith-app-old-app-web.service',
+        ]);
+});
+
+test('a removed app with no services left asks systemd nothing', function () {
+    [$process, $left, $calls] = removedAppsUnitsRun('old-app', ['other-app-web']);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and($left)->toBe(['coresmith-app-other-app-web.service'])
+        ->and($calls)->toBe([]);
+});
+
+test('apps pruned before services were removed are picked again, so the next prune stops and deletes their services too', function () {
+    $server = Server::factory()->create();
+    $application = removedAppsApp($server, 'cleared-app', 30);
+    $application->forceFill(['folder_removed_at' => now()->subDays(20)])->saveQuietly();
+    $live = removedAppsApp($server, 'live-app', null);
+    $live->forceFill(['folder_removed_at' => now()->subDays(20)])->saveQuietly();
+
+    (require database_path('migrations/2026_12_10_130000_prune_removed_apps_units.php'))->up();
+
+    expect(collect(removedAppsRun($server)->commands())->contains(fn(string $command): bool => str_contains($command, "'/etc/systemd/system/coresmith-app-cleared-app-'*.service")))->toBeTrue()
+        ->and($live->fresh()->folder_removed_at)->not->toBeNull();
+});
+
+test('a slug that is not safe never reaches the services command', function () {
+    RemovedApplicationFolders::units('../etc');
+})->throws(UnsafeNameException::class);
 
 test('an app removed exactly 7 days ago keeps its folder', function () {
     $server = Server::factory()->create();
