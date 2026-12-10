@@ -59,8 +59,8 @@ final class AsdfManager
 
     private const BUILD_ENVIRONMENT = [
         'php' => [
-            'PHP_BUILD_CONFIGURE_OPTS' => '--with-pgsql --with-pdo-pgsql',
-            'PHP_BUILD_INSTALL_EXTENSION' => 'redis',
+            'PHP_BUILD_CONFIGURE_OPTS' => '--with-pgsql --with-pdo-pgsql --enable-calendar --enable-dba --with-gettext --enable-sysvmsg',
+            'PHP_BUILD_INSTALL_EXTENSION' => 'redis=6.3.0',
         ],
         'ruby' => [
             'RUBY_CONFIGURE_OPTS' => '--disable-install-doc',

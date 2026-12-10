@@ -207,7 +207,7 @@ test('a network blip while installing build packages is tried again', function (
     'a mirror that refuses' => ["Err:1 http://ports.ubuntu.com/ubuntu-ports noble/main arm64 libonig5 arm64 6.9.9-1build1\n  Unable to connect to ports.ubuntu.com:http:\n"],
 ]);
 
-test('php is built with the postgresql drivers and phpredis, which php-build leaves out', function () {
+test('php is built with the postgresql drivers, calendar, dba, gettext, sysvmsg and a stable phpredis, which php-build leaves out', function () {
     $transport = (new FakeSSHTransport)->queueResult("no\n", 0);
     $connection = asdfConnection($transport);
 
@@ -216,8 +216,8 @@ test('php is built with the postgresql drivers and phpredis, which php-build lea
     $commands = $transport->commands();
     $install = $commands[asdfStep($commands, 'asdf install "$CORESMITH_RUNTIME" "$CORESMITH_VERSION"')];
 
-    expect($install)->toContain("PHP_BUILD_CONFIGURE_OPTS='--with-pgsql --with-pdo-pgsql'")
-        ->and($install)->toContain("PHP_BUILD_INSTALL_EXTENSION='redis'");
+    expect($install)->toContain("PHP_BUILD_CONFIGURE_OPTS='--with-pgsql --with-pdo-pgsql --enable-calendar --enable-dba --with-gettext --enable-sysvmsg'")
+        ->and($install)->toContain("PHP_BUILD_INSTALL_EXTENSION='redis=6.3.0'");
 });
 
 test('ruby installs from a prebuilt build, with the headers native gems need, and nothing is compiled', function () {
