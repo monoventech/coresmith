@@ -753,7 +753,7 @@ test('the add-an-app page offers every runtime\'s versions with their status', f
         ->assertInertia(fn($page) => $page
             ->where('runtimes.php.label', 'PHP')
             ->where('runtimes.php.recommended', '8.5')
-            ->where('runtimes.php.options.0.line', '8.5')
+            ->where('runtimes.php.options.0.line', '8.6')
             ->where('runtimes.nodejs.sources', '.tool-versions, .nvmrc, .node-version or engines.node in package.json')
             ->has('runtimes.bun.options', 1)
             ->has('runtimes.deno.options', 1)

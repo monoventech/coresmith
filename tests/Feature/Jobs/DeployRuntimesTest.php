@@ -336,7 +336,7 @@ test('a runtime that is not installed hands the deploy to the installer, keeping
     $fresh = $deployment->fresh();
     $commands = implode("\n", $transport->commands());
 
-    Queue::assertPushedOn('provisioning', InstallRuntimes::class, fn(InstallRuntimes $job): bool => (fn(): array => $this->runtimes)->call($job) === [['runtime' => 'php', 'version' => '8.5.10']]);
+    Queue::assertPushedOn('provisioning', InstallRuntimes::class, fn(InstallRuntimes $job): bool => (fn(): array => $this->runtimes)->call($job) === [['runtime' => 'php', 'version' => '8.6.0']]);
     Queue::assertPushed(InstallRuntimes::class, fn(InstallRuntimes $job): bool => Cache::restoreLock('deploy:' . $application->id, (fn(): string => $this->lockOwner)->call($job))->isOwnedByCurrentProcess());
 
     expect($fresh->status)->toBe(DeploymentStatus::Running)
@@ -725,7 +725,7 @@ test('a version nothing can satisfy fails before anything is installed or change
 
     Queue::assertNotPushed(InstallRuntimes::class);
 
-    expect($deployment->fresh()->failure_reason)->toBe('require.php in composer.json asks for PHP >=9, which matches no version Coresmith can install (8.1–8.5). Change it, then deploy.')
+    expect($deployment->fresh()->failure_reason)->toBe('require.php in composer.json asks for PHP >=9, which matches no version Coresmith can install (8.1–8.6). Change it, then deploy.')
         ->and(implode("\n", $transport->commands()))->toContain('rm -rf /var/coresmith/apps/shop/releases/' . STACK_RELEASE);
 });
 
@@ -900,7 +900,7 @@ test('a lock that holds php back is named in the deploy log and kept on the depl
 
     stackDeploy($deployment, $transport);
 
-    expect($deployment->fresh()->stack['runtimes']['php'])->toMatchArray(['version' => '8.4.20', 'held_by' => ['nette/utils 4.0.5'], 'newest' => '8.5.10'])
+    expect($deployment->fresh()->stack['runtimes']['php'])->toMatchArray(['version' => '8.4.20', 'held_by' => ['nette/utils 4.0.5'], 'newest' => '8.6.0'])
         ->and($deployment->fresh()->log)->toContain('PHP 8.4.20, the newest your composer.lock allows: nette/utils 4.0.5 stops at 8.4');
 });
 
