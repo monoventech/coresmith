@@ -75,7 +75,7 @@ final class DeployScript
      */
     private function lastStack(Application $application): ?array
     {
-        $stack = $application->deployments()->whereNotNull('stack')->latest('created_at')->first()?->stack;
+        $stack = $application->deployments()->whereNotNull('stack')->newestFirst()->first()?->stack;
 
         return is_array($stack) && $stack !== [] ? $stack : null;
     }
