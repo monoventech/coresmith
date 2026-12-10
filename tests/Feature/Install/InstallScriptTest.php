@@ -438,6 +438,14 @@ test('continuous integration splits the browser suite across parallel shards tha
         ->and($steps->firstWhere('name', 'Upload failure report')['with']['name'] ?? null)->toBe('playwright-report-${{ matrix.shard }}');
 });
 
+test('continuous integration keeps a browser shard report when any attempt failed, even one a retry passed', function () {
+    $upload = collect(Yaml::parseFile(base_path('.github/workflows/ci.yml'))['jobs']['browser']['steps'] ?? [])->firstWhere('name', 'Upload failure report');
+
+    expect($upload['if'] ?? null)->toBe("failure() || hashFiles('test-results/**/error-context.md') != ''")
+        ->and($upload['with']['path'] ?? null)->toBe("playwright-report\ntest-results\n")
+        ->and((string) file_get_contents(base_path('playwright.config.ts')))->toContain("reporter: [[process.env.CI ? 'github' : 'list'], ['html', { open: 'never' }]],");
+});
+
 test('continuous integration reports one browser result, whatever the shards did', function () {
     $result = Yaml::parseFile(base_path('.github/workflows/ci.yml'))['jobs']['browser-result'] ?? null;
 

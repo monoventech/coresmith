@@ -302,7 +302,7 @@ jobs:
         run: bun run test:e2e --shard=${{ matrix.shard }}/12
 
       - name: Upload failure report
-        if: failure()
+        if: failure() || hashFiles('test-results/**/error-context.md') != ''
         uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ matrix.shard }}
