@@ -2,12 +2,12 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Link, router } from '@inertiajs/svelte'
     import SectionCard from '@/components/SectionCard.svelte'
     import { Button, buttonVariants } from '@/components/ui/button'
     import { Switch } from '@/components/ui/switch'
     import type { ProcessRow, Switchable } from '@/lib/app-page'
     import { cn } from '@/lib/utils'
+    import { Link, router } from '@inertiajs/svelte'
 
     let {
         processes,

@@ -2,13 +2,13 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { onDestroy } from 'svelte'
     import AiUpgradeLink from '@/components/ai/AiUpgradeLink.svelte'
     import CodeText from '@/components/CodeText.svelte'
     import { Button } from '@/components/ui/button'
     import type { AiDeployScriptAnswer, AiState, AiUpgrade } from '@/lib/ai'
     import { ask, follow, rate } from '@/lib/ai'
     import { lineDiff } from '@/lib/lineDiff'
+    import { onDestroy } from 'svelte'
 
     let {
         href,

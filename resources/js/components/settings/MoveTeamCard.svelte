@@ -1,10 +1,10 @@
 <script lang="ts">
-    import { Form, Link, router } from '@inertiajs/svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import type { MoveCode, Moves } from '@/lib/moves'
+    import { Form, Link, router } from '@inertiajs/svelte'
 
     let { moves, cloud = false }: { moves: Moves; cloud?: boolean } = $props()
 

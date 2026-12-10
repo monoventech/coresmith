@@ -2,18 +2,18 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Link, page } from '@inertiajs/svelte'
-    import { untrack } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import FleetHeader from '@/components/fleet/FleetHeader.svelte'
     import Pager from '@/components/Pager.svelte'
-    import StateDot from '@/components/StateDot.svelte'
     import AppTags from '@/components/projects/AppTags.svelte'
     import ProjectNameDialog from '@/components/projects/ProjectNameDialog.svelte'
+    import StateDot from '@/components/StateDot.svelte'
     import { Button } from '@/components/ui/button'
     import type { Pages } from '@/lib/paging'
     import type { ProjectCard } from '@/lib/projects'
+    import { Link, page } from '@inertiajs/svelte'
+    import { untrack } from 'svelte'
 
     let {
         counts,

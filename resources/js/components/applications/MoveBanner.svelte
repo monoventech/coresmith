@@ -1,10 +1,10 @@
 <script lang="ts">
-    import { Link, router } from '@inertiajs/svelte'
-    import { ArrowRightLeft, OctagonAlert, TriangleAlert } from '@lucide/svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import type { AppMove } from '@/lib/app-moves'
     import { cn } from '@/lib/utils'
+    import { Link, router } from '@inertiajs/svelte'
+    import { ArrowRightLeft, OctagonAlert, TriangleAlert } from '@lucide/svelte'
 
     let { move, name }: { move: AppMove; name: string } = $props()
 

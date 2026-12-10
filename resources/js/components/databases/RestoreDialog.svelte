@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import FieldError from '@/components/FieldError.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Button } from '@/components/ui/button'
@@ -7,6 +6,7 @@
     import * as Dialog from '@/components/ui/dialog'
     import { Label } from '@/components/ui/label'
     import type { BackupRow, RestoreApp } from '@/lib/databases'
+    import { router } from '@inertiajs/svelte'
 
     let {
         backup = $bindable(null),

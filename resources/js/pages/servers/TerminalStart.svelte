@@ -3,9 +3,6 @@
 </script>
 
 <script lang="ts">
-    import { Form } from '@inertiajs/svelte'
-    import { TriangleAlert } from '@lucide/svelte'
-    import { untrack } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import FieldError from '@/components/FieldError.svelte'
@@ -18,6 +15,9 @@
     import { isWholeCode } from '@/lib/oneTimeCode'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
+    import { Form } from '@inertiajs/svelte'
+    import { TriangleAlert } from '@lucide/svelte'
+    import { untrack } from 'svelte'
 
     type Mode = { allowed: boolean; reason: string | null }
     type App = { key: string; name: string; user: string }

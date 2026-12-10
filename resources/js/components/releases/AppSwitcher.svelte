@@ -2,10 +2,10 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { router } from '@inertiajs/svelte'
-    import { ChevronsUpDown } from '@lucide/svelte'
     import * as Command from '@/components/ui/command'
     import * as Popover from '@/components/ui/popover'
+    import { router } from '@inertiajs/svelte'
+    import { ChevronsUpDown } from '@lucide/svelte'
 
     type App = { id: string; name: string; server: string | null; project: string | null; href: string }
 

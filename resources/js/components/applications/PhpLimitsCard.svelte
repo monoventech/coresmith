@@ -13,7 +13,6 @@
 </script>
 
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import CardFact from '@/components/CardFact.svelte'
     import CardFacts from '@/components/CardFacts.svelte'
     import FieldError from '@/components/FieldError.svelte'
@@ -24,6 +23,7 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import * as RadioGroup from '@/components/ui/radio-group'
     import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
 
     let {
         php,
