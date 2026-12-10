@@ -33,6 +33,7 @@ use App\Services\Database\DatabaseConnections;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -92,22 +93,26 @@ final readonly class AppMoves
             $snapshot = MoveSnapshot::take($application);
             $notes = array_filter(['check' => $check->read ? null : $check->error, 'steps' => $state === ApplicationMove::COPYING ? $steps : null], fn(mixed $note): bool => $note !== null);
 
-            $move = DB::transaction(function () use ($application, $from, $to, $user, $state, $snapshot, $notes): ApplicationMove {
-                $this->switch($application, $to);
+            try {
+                $move = $this->ports->lock($to)->block(PortAllocator::LOCK_SECONDS, fn(): ApplicationMove => DB::transaction(function () use ($application, $from, $to, $user, $state, $snapshot, $notes): ApplicationMove {
+                    $this->switch($application, $to);
 
-                return ApplicationMove::create([
-                    'application_id' => $application->getKey(),
-                    'team_id' => $application->team_id,
-                    'from_server_id' => $from->getKey(),
-                    'to_server_id' => $to->getKey(),
-                    'user_id' => $user->getKey(),
-                    'state' => $state,
-                    'snapshot' => $snapshot,
-                    'notes' => $notes === [] ? null : $notes,
-                    'cut_over_at' => $state === ApplicationMove::FINISHED ? now() : null,
-                    'finished_at' => $state === ApplicationMove::FINISHED ? now() : null,
-                ]);
-            });
+                    return ApplicationMove::create([
+                        'application_id' => $application->getKey(),
+                        'team_id' => $application->team_id,
+                        'from_server_id' => $from->getKey(),
+                        'to_server_id' => $to->getKey(),
+                        'user_id' => $user->getKey(),
+                        'state' => $state,
+                        'snapshot' => $snapshot,
+                        'notes' => $notes === [] ? null : $notes,
+                        'cut_over_at' => $state === ApplicationMove::FINISHED ? now() : null,
+                        'finished_at' => $state === ApplicationMove::FINISHED ? now() : null,
+                    ]);
+                }));
+            } catch (LockTimeoutException) {
+                throw new MoveRefused(PortAllocator::busy($to));
+            }
 
             $deployed = $state !== ApplicationMove::FINISHED;
 

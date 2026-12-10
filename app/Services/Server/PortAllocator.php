@@ -13,8 +13,10 @@ use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\Server;
 use App\Services\Deployment\RemovedApplicationFolders;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 
 final class PortAllocator
 {
@@ -29,6 +31,18 @@ final class PortAllocator
     public const SSR_DEFAULT_PORT = 13714;
 
     public const SSR_RANGE_END = 13899;
+
+    public const LOCK_SECONDS = 30;
+
+    public function lock(Server $server): Lock
+    {
+        return Cache::lock('app-ports:' . $server->getKey(), self::LOCK_SECONDS);
+    }
+
+    public static function busy(Server $server): string
+    {
+        return "Coresmith is still picking ports for another app on {$server->name}. Try again in a minute.";
+    }
 
     /**
      * @param  list<int>  $inUse

@@ -19,8 +19,10 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Deployment\DeployGuard;
 use App\Services\Moves\Servers\CaddyCertificates;
+use App\Services\Server\PortAllocator;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Testing\TestResponse;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -78,6 +80,24 @@ test('an app that was never deployed moves at once', function () {
         ->and(Activity::query()->where('description', 'application_moved')->exists())->toBeTrue();
 
     Queue::assertNotPushed(MoveApplication::class);
+});
+
+test('a move to a server where another app is getting its ports says to try again, and nothing changes', function () {
+    Queue::fake();
+    Sleep::fake(syncWithCarbon: true);
+    [$from, $to, $application, $owner] = startMoveSetup(['current_release' => null]);
+    startMoveTransport();
+    $held = app(PortAllocator::class)->lock($to);
+    $held->get();
+
+    startMovePost($owner, $from, $application, $to)
+        ->assertSessionHasErrors(['server' => 'Coresmith is still picking ports for another app on forge-02. Try again in a minute.']);
+
+    expect($application->fresh()->server_id)->toBe($from->id)
+        ->and($application->fresh()->base_port)->toBe(8100)
+        ->and(ApplicationMove::query()->exists())->toBeFalse();
+
+    $held->release();
 });
 
 test("a deployed app's move switches it to the new server, keeps the old values, and queues the move", function () {

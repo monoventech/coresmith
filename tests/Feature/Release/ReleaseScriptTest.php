@@ -446,6 +446,43 @@ test('a pull request that is not opened keeps the pushed branch and says how to 
     File::deleteDirectory(dirname($body[1]));
 });
 
+test("the GitHub release keeps the What's new and Upgrading notes in the version's entry, and stops at the release before it", function () {
+    $sandbox = releaseScriptSandbox();
+    releaseTag($sandbox, 'v0.1.0');
+    releaseCommit($sandbox, 'dev', 'feat: deploy faster');
+
+    expect(releaseScriptRun($sandbox, ['1.0.0', '--yes', '--unsigned'])->getExitCode())->toBe(0);
+
+    releaseCommit($sandbox, 'release/v1.0.0', 'chore(release): v1.0.0 notes', 'CHANGELOG.md', implode("\n", [
+        '# Changelog',
+        '',
+        '## v1.0.0 (2026-12-10)',
+        '',
+        '### Added',
+        '- feat: deploy faster',
+        '',
+        "## What's new",
+        '',
+        '- Deploys are faster.',
+        '',
+        '## Upgrading',
+        '',
+        '- Update from Settings.',
+        '',
+        '## v0.1.0 (2026-11-01)',
+        '',
+        '### Added',
+        '- feat: the first release',
+        '',
+    ]));
+    releaseMergePr($sandbox, '1.0.0');
+
+    $process = releaseScriptRun($sandbox, ['publish', '1.0.0', '--yes', '--unsigned']);
+
+    expect($process->getExitCode())->toBe(0, releaseOutput($process))
+        ->and(file_get_contents($sandbox['notes']))->toBe("### Added\n- feat: deploy faster\n\n## What's new\n\n- Deploys are faster.\n\n## Upgrading\n\n- Update from Settings.\n");
+});
+
 test('publishing needs the release pull request merged', function (?string $state, string $message) {
     $sandbox = releaseScriptSandbox();
     releaseCommit($sandbox, 'dev', 'feat: deploy faster');
