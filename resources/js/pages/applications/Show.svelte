@@ -87,7 +87,7 @@
         cron,
         php = null,
         can,
-        runtime_choice = null,
+        runtime_choices = [],
         held = null,
         processes = [],
         runtimes = [],
@@ -212,7 +212,7 @@
         tag_suggestions: string[]
         deploy_script: DeployScript
         setup: AppSetup
-        runtime_choice: (RuntimeChoices & { pin: string | null; href: string }) | null
+        runtime_choices?: (RuntimeChoices & { runtime: string; pin: string | null; href: string })[]
         held: { current: string; newest: string; packages: string[]; command: string } | null
         processes?: ProcessRow[]
         runtimes?: RuntimeRow[]
@@ -256,6 +256,8 @@
 
     let busy = $state<Record<string, boolean>>({})
     let dialog = $state<'env' | 'domain' | 'remove' | 'runtime' | 'rename' | 'drop-domain' | null>(null)
+    let choosing = $state<string | null>(null)
+    const runtimeChoice = $derived(runtime_choices.find((choice) => choice.runtime === choosing) ?? null)
     let droppingDomain = $state<string | null>(null)
     let envText = $state('')
     let envError = $state<string | null>(null)
@@ -1190,7 +1192,8 @@
                     {runtimes}
                     app={application.name}
                     server={server.name}
-                    onchange={runtime_choice ? () => (dialog = 'runtime') : null}
+                    choosable={runtime_choices.map((choice) => choice.runtime)}
+                    onchange={(runtime) => ((choosing = runtime), (dialog = 'runtime'))}
                 />
             {:else}
                 <h2 id="runtime-title" class="sr-only">Runtime</h2>
@@ -1809,26 +1812,29 @@
     </Dialog.Content>
 </Dialog.Root>
 
-{#if runtime_choice}
+{#if runtimeChoice}
     <Dialog.Root open={dialog === 'runtime'} onOpenChange={(open) => !open && (dialog = null)}>
         <Dialog.Content>
             <Form
                 method="put"
-                action={runtime_choice.href}
+                action={runtimeChoice.href}
                 options={{ preserveScroll: true }}
                 onSuccess={() => (dialog = null)}
             >
                 {#snippet children({ processing, errors })}
                     <Dialog.Header>
-                        <Dialog.Title>{`Change the ${runtime_choice.label} version`}</Dialog.Title>
+                        <Dialog.Title>{`Change the ${runtimeChoice.label} version`}</Dialog.Title>
                         <Dialog.Description>Coresmith uses it from the next deploy.</Dialog.Description>
                     </Dialog.Header>
                     <div class="mt-4">
-                        <RuntimeVersionPicker
-                            runtime={runtime_choice}
-                            value={runtime_choice.pin}
-                            error={errors.runtime_version}
-                        />
+                        <input type="hidden" name="runtime" value={runtimeChoice.runtime} />
+                        {#key runtimeChoice.runtime}
+                            <RuntimeVersionPicker
+                                runtime={runtimeChoice}
+                                value={runtimeChoice.pin}
+                                error={errors.runtime_version}
+                            />
+                        {/key}
                     </div>
                     <Dialog.Footer>
                         <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>

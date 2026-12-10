@@ -96,7 +96,7 @@ class StoreApplicationRequest extends FormRequest
             'source_provider_id' => ['nullable', 'required_with:repository_id', 'string', Rule::exists('source_providers', 'id')->where('team_id', $server->team_id)->where('type', SourceProviderType::GitHubApp->value)->whereNull('deleted_at')],
             'repository_id' => ['nullable', 'required_with:source_provider_id', 'string', 'regex:/^[0-9]{1,20}\\z/'],
             'repository_branch' => ['required', 'string', 'max:255', 'regex:' . SafeName::BRANCH_PATTERN],
-            'runtime_version' => ['nullable', 'string', Rule::in($this->runtimeLines())],
+            'runtime_version' => ['nullable', 'string', Rule::in($this->runtimeChoices())],
             'acknowledge_eol' => ['boolean'],
             'directory' => ['required', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
             'web_directory' => [Rule::excludeIf(fn(): bool => !$this->servesFiles()), 'required', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
@@ -147,18 +147,16 @@ class StoreApplicationRequest extends FormRequest
         return ApplicationType::tryFrom(is_string($type) ? $type : '')?->runtime(is_string($js) ? $js : null);
     }
 
-    public function runtimeLine(): ?string
+    public function runtimePin(): ?string
     {
-        $line = $this->input('runtime_version');
+        $pin = $this->input('runtime_version');
 
-        return is_string($line) && $line !== '' && $this->runtime() !== null ? $line : null;
+        return is_string($pin) && $pin !== '' && $this->runtime() !== null ? $pin : null;
     }
 
-    public function isEndOfLife(string $runtime, string $line): bool
+    public function isEndOfLife(string $runtime, string $pin): bool
     {
-        $data = app(Catalog::class)->line($runtime, $line);
-
-        return $data !== null && app(RuntimeLifecycle::class)->status($runtime, $data['latest'])->isEol();
+        return app(RuntimeLifecycle::class)->status($runtime, $pin)->isEol();
     }
 
     public function githubConnection(): ?SourceProvider
@@ -192,14 +190,14 @@ class StoreApplicationRequest extends FormRequest
         return [
             function (Validator $validator): void {
                 $runtime = $this->runtime();
-                $line = $this->runtimeLine();
+                $pin = $this->runtimePin();
 
-                if ($runtime === null || $line === null || $this->boolean('acknowledge_eol') || $validator->errors()->has('runtime_version')) {
+                if ($runtime === null || $pin === null || $this->boolean('acknowledge_eol') || $validator->errors()->has('runtime_version')) {
                     return;
                 }
 
-                if ($this->isEndOfLife($runtime, $line)) {
-                    $validator->errors()->add('runtime_version', app(Catalog::class)->label($runtime) . " {$line} no longer gets security fixes. Confirm you want it, or pick another version.");
+                if ($this->isEndOfLife($runtime, $pin)) {
+                    $validator->errors()->add('runtime_version', app(Catalog::class)->label($runtime) . " {$pin} no longer gets security fixes. Confirm you want it, or pick another version.");
                 }
             },
             function (Validator $validator): void {
@@ -295,7 +293,8 @@ class StoreApplicationRequest extends FormRequest
             return;
         }
 
-        $line = $this->runtimeLine();
+        $runtime = $this->runtime();
+        $current = $this->route('application');
         $choice = new Application([
             'type' => $this->input('type'),
             'framework' => $this->input('framework'),
@@ -304,7 +303,7 @@ class StoreApplicationRequest extends FormRequest
             'directory' => $this->input('directory', '/'),
             'web_directory' => $this->input('web_directory'),
             'main_package' => $this->input('main_package'),
-            'runtime_pins' => $line === null ? null : [$this->runtime() => $line],
+            'runtime_pins' => $runtime === null ? null : ($current instanceof Application ? $current : new Application)->pinsWith($runtime, $this->runtimePin()),
         ]);
 
         $blockers = app(StackChecks::class)->blockers($choice, $read->facts, fn(string $runtime): array => $read->installed($runtime), extensions: fn(string $version): ?array => $read->extensions($version), arch: $read->arch);
@@ -411,11 +410,13 @@ class StoreApplicationRequest extends FormRequest
     /**
      * @return list<string>
      */
-    private function runtimeLines(): array
+    private function runtimeChoices(): array
     {
         $runtime = $this->runtime();
+        $current = $this->route('application');
+        $pin = $current instanceof Application && $runtime !== null ? $current->pin($runtime) : null;
 
-        return $runtime === null ? [] : array_column(app(Catalog::class)->lines($runtime), 'line');
+        return $runtime === null ? [] : [...app(Catalog::class)->choices($runtime), ...($pin === null ? [] : [$pin])];
     }
 
     protected function servesFiles(): bool

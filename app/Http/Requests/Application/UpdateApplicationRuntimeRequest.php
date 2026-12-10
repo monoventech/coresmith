@@ -32,23 +32,29 @@ final class UpdateApplicationRuntimeRequest extends FormRequest
         $runtime = $this->runtime();
 
         return [
-            'runtime_version' => ['nullable', 'string', Rule::in($runtime === null ? [] : array_column(app(Catalog::class)->lines($runtime), 'line'))],
+            'runtime' => ['nullable', 'string', Rule::in($this->runtimes())],
+            'runtime_version' => ['nullable', 'string', Rule::in($runtime === null ? [] : [...app(Catalog::class)->choices($runtime), ...$this->current($runtime)])],
             'acknowledge_eol' => ['boolean'],
         ];
     }
 
     public function runtime(): ?string
     {
-        $application = $this->route('application');
+        $asked = $this->input('runtime');
+        $runtimes = $this->runtimes();
 
-        return $application instanceof Application ? $application->type?->runtime($application->js_runtime) : null;
+        if (is_string($asked) && $asked !== '') {
+            return in_array($asked, $runtimes, true) ? $asked : null;
+        }
+
+        return $runtimes[0] ?? null;
     }
 
-    public function line(): ?string
+    public function pin(): ?string
     {
-        $line = $this->input('runtime_version');
+        $pin = $this->input('runtime_version');
 
-        return is_string($line) && $line !== '' ? $line : null;
+        return is_string($pin) && $pin !== '' ? $pin : null;
     }
 
     /**
@@ -59,18 +65,37 @@ final class UpdateApplicationRuntimeRequest extends FormRequest
         return [
             function (Validator $validator): void {
                 $runtime = $this->runtime();
-                $line = $this->line();
+                $pin = $this->pin();
 
-                if ($runtime === null || $line === null || $this->boolean('acknowledge_eol') || $validator->errors()->has('runtime_version')) {
+                if ($runtime === null || $pin === null || $this->boolean('acknowledge_eol') || $validator->errors()->has('runtime_version')) {
                     return;
                 }
 
-                $data = app(Catalog::class)->line($runtime, $line);
-
-                if ($data !== null && app(RuntimeLifecycle::class)->status($runtime, $data['latest'])->isEol()) {
-                    $validator->errors()->add('runtime_version', app(Catalog::class)->label($runtime) . " {$line} no longer gets security fixes. Confirm you want it, or pick another version.");
+                if (app(RuntimeLifecycle::class)->status($runtime, $pin)->isEol()) {
+                    $validator->errors()->add('runtime_version', app(Catalog::class)->label($runtime) . " {$pin} no longer gets security fixes. Confirm you want it, or pick another version.");
                 }
             },
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function runtimes(): array
+    {
+        $application = $this->route('application');
+
+        return $application instanceof Application ? $application->runtimeNames() : [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function current(string $runtime): array
+    {
+        $application = $this->route('application');
+        $pin = $application instanceof Application ? $application->pin($runtime) : null;
+
+        return $pin === null ? [] : [$pin];
     }
 }

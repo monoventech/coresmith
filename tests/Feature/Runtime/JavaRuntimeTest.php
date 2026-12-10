@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\ApplicationType;
 use App\Exceptions\InvalidRuntimeException;
 use App\Models\Application;
+use App\Models\RuntimeRelease;
 use App\Models\Server;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\Catalog;
@@ -50,6 +51,16 @@ test('Java installs from the Temurin archive, checked against the checksum publi
         ->and($commands)->toContain("CORESMITH_JAVA_BUILD='9'")
         ->and($commands)->toContain('--strip-components=1')
         ->and($commands)->toContain("CORESMITH_JAVA_DIR='/opt/asdf-data/installs/java'");
+});
+
+test('a Java version Coresmith read from Temurin installs with the build number Temurin gave it', function () {
+    RuntimeRelease::query()->create(['runtime' => 'java', 'version' => '25.0.5.1', 'line' => '25', 'build' => '2']);
+    $server = Server::factory()->create();
+    $transport = (new FakeSSHTransport)->respondTo('test -d', "no\n");
+
+    app(AsdfManager::class)->install(new SSHConnection($server, $transport), $server, 'java', '25.0.5.1');
+
+    expect(implode("\n", $transport->commands()))->toContain("CORESMITH_JAVA='25.0.5.1'")->toContain("CORESMITH_JAVA_BUILD='2'");
 });
 
 test('a Java version Coresmith has no Temurin build number for is refused before anything downloads', function () {

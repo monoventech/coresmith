@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\RuntimeRelease;
 use App\Services\Runtime\Catalog;
 
 test('lines are listed newest first', function () {
@@ -41,3 +42,43 @@ test('every runtime Coresmith installs has a label and at least one line', funct
     expect(app(Catalog::class)->label($runtime))->not->toBe($runtime)
         ->and(app(Catalog::class)->lines($runtime))->not->toBe([]);
 })->with(Catalog::RUNTIMES);
+
+function catalogStore(string $runtime, string $line, string ...$versions): void
+{
+    foreach ($versions as $version) {
+        RuntimeRelease::query()->create(['runtime' => $runtime, 'version' => $version, 'line' => $line]);
+    }
+}
+
+test('the newest patch of a line follows the releases Coresmith has read', function () {
+    catalogStore('ruby', '4.0', '4.0.8', '4.0.10');
+
+    expect(app(Catalog::class)->line('ruby', '4.0')['latest'])->toBe('4.0.10')
+        ->and(app(Catalog::class)->lines('ruby')[0]['latest'])->toBe('4.0.10')
+        ->and(app(Catalog::class)->versions('ruby')[0])->toBe('4.0.10');
+});
+
+test('a release older than the listed one never lowers the newest patch', function () {
+    catalogStore('ruby', '4.0', '4.0.5');
+
+    expect(app(Catalog::class)->line('ruby', '4.0')['latest'])->toBe('4.0.7');
+});
+
+test('a line lists every version Coresmith can install there, newest first', function () {
+    catalogStore('ruby', '4.0', '4.0.8', '4.0.10', '4.0.9');
+
+    expect(app(Catalog::class)->releases('ruby', '4.0'))->toBe(['4.0.10', '4.0.9', '4.0.8', '4.0.7'])
+        ->and(app(Catalog::class)->releases('ruby', '3.4'))->toBe(['3.4.10'])
+        ->and(app(Catalog::class)->releases('ruby', '2.7'))->toBe([]);
+});
+
+test('releases of a line Coresmith does not list yet stay out of its lines', function () {
+    catalogStore('php', '8.6', '8.6.0');
+
+    expect(array_column(app(Catalog::class)->lines('php'), 'line'))->toBe(['8.5', '8.4', '8.3', '8.2', '8.1'])
+        ->and(app(Catalog::class)->releases('php', '8.6'))->toBe([]);
+});
+
+test('the listed lines come from Coresmith itself, newest first', function () {
+    expect(app(Catalog::class)->listedLines('java'))->toBe(['25', '21', '17']);
+});

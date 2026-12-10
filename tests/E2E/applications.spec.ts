@@ -2300,4 +2300,28 @@ test.describe('the PHP version on an app page', () => {
         await dialog(page).getByRole('button', { name: 'Save' }).click()
         await expect(toast(page)).toContainText('Saved. The next deploy uses the version the repository asks for.')
     })
+
+    test('can be held on one release of a line, and handed back to the repository', async ({ page }, testInfo) => {
+        await gotoApplication(page, 'bench-01', own(testInfo, 'held'))
+        await page.getByRole('button', { name: 'Change version of PHP' }).click()
+
+        const picker = dialog(page).getByRole('radiogroup', { name: 'PHP version' })
+        const release = dialog(page).getByLabel('PHP 8.4 release')
+
+        await picker.getByRole('radio', { name: /^8\.4\.\d+/ }).click()
+        await expect(release).toHaveValue('')
+        await expect(release.locator('option').first()).toHaveText(/^The newest \(8\.4\.\d+ today\)$/)
+        await release.selectOption({ index: 1 })
+        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await expect(toast(page)).toContainText(/Saved\. The next deploy uses PHP 8\.4\.\d+\./)
+        await expect(dialog(page)).toHaveCount(0)
+
+        await page.getByRole('button', { name: 'Change version of PHP' }).click()
+        await expect(picker.getByRole('radio', { name: /^8\.4\.\d+/ })).toBeChecked()
+        await expect(release).toHaveValue(/^8\.4\.\d+$/)
+        await picker.getByRole('radio', { name: /^From the repository/ }).click()
+        await expect(release).toHaveCount(0)
+        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await expect(toast(page)).toContainText('Saved. The next deploy uses the version the repository asks for.')
+    })
 })

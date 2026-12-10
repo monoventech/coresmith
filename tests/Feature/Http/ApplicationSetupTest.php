@@ -232,6 +232,38 @@ test('saving the setup changes it for the next deploy and records what changed',
         ->and(collect(app(ActivityFeed::class)->forServer($server, viewer: $owner))->map(fn(array $entry): string => collect($entry['parts'])->pluck('text')->implode(''))->implode("\n"))->toContain('Setup changed on shop: framework, branch, size and runtime version');
 });
 
+test('saving the setup keeps the versions picked for the app\'s other runtimes, and takes an exact version', function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = setupFixture(['runtime_pins' => ['php' => '8.4', 'nodejs' => '22']]);
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['runtime_version' => '8.5.10']))
+        ->assertSessionHasNoErrors();
+
+    expect($shop->fresh()->runtime_pins)->toEqual(['php' => '8.5.10', 'nodejs' => '22']);
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['runtime_version' => '']))
+        ->assertSessionHasNoErrors();
+
+    expect($shop->fresh()->runtime_pins)->toEqual(['nodejs' => '22']);
+});
+
+test('saving the setup keeps a version the app already has, even one Coresmith has not listed', function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = setupFixture(['runtime_pins' => ['php' => '8.4.20']]);
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['runtime_version' => '8.4.20']))
+        ->assertSessionHasNoErrors();
+
+    expect($shop->fresh()->runtime_pins)->toBe(['php' => '8.4.20']);
+});
+
+test('saving the setup refuses a version Coresmith does not know', function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = setupFixture();
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['runtime_version' => '8.5.99']))
+        ->assertSessionHasErrors(['runtime_version']);
+
+    expect($shop->fresh()->runtime_pins)->toBeNull();
+});
+
 test('a setup change Coresmith could not check holds the next deploy until the repository is checked', function () {
     ['owner' => $owner, 'server' => $server, 'shop' => $shop] = setupFixture(['repository_check_pending' => false, 'repository_checked_at' => now()->subDay()]);
 

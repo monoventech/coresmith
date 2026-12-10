@@ -76,7 +76,7 @@ final class ApplicationSetupController extends Controller
                     'web_directory' => $application->web_directory,
                     'main_package' => $application->main_package,
                     'app_size' => $application->app_size,
-                    'runtime_version' => $runtime === null ? null : ((array) $application->runtime_pins)[$runtime] ?? null,
+                    'runtime_version' => $runtime === null ? null : $application->pin($runtime),
                     'database' => $state->database($application),
                     'redis' => $state->redis($application),
                     'horizon' => $state->horizon($application),
@@ -90,7 +90,7 @@ final class ApplicationSetupController extends Controller
         abort_unless($application->server_id === $server->id, 404);
 
         $validated = $request->validated();
-        $line = $request->runtimeLine();
+        $runtime = $request->runtime();
         $checked = $request->checkedRead();
 
         $application->forceFill([
@@ -103,7 +103,7 @@ final class ApplicationSetupController extends Controller
             'web_directory' => $validated['web_directory'] ?? $application->web_directory,
             'main_package' => $validated['main_package'] ?? null,
             'app_size' => $validated['app_size'],
-            'runtime_pins' => $line === null ? null : [$request->runtime() => $line],
+            'runtime_pins' => $runtime === null ? $application->runtime_pins : $application->pinsWith($runtime, $request->runtimePin()),
         ]);
 
         $changed = array_values(array_filter(array_keys(self::LABELS), fn(string $field): bool => $application->isDirty($field)));
