@@ -23,7 +23,7 @@ export default defineConfig({
     forbidOnly: !!process.env.CI,
     retries: process.env.CI ? 2 : 0,
     workers: 1,
-    reporter: process.env.CI ? 'github' : [['list'], ['html', { open: 'never' }]],
+    reporter: [[process.env.CI ? 'github' : 'list'], ['html', { open: 'never' }]],
     timeout: 30_000,
 
     use: {
