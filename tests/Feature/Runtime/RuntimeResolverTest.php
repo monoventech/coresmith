@@ -35,19 +35,19 @@ test('a range takes the newest installed version that fits, so nothing compiles'
 });
 
 test('a range with nothing installed takes the newest supported version', function () {
-    expect(app(RuntimeResolver::class)->resolve('php', resolverComposer('^8.3'), null, [])->version)->toBe('8.5.10');
+    expect(app(RuntimeResolver::class)->resolve('php', resolverComposer('^8.3'), null, [])->version)->toBe('8.6.0');
 });
 
 test('a range nothing can satisfy is refused with what to change', function () {
     app(RuntimeResolver::class)->resolve('php', resolverComposer('>=9'), null, []);
-})->throws(RuntimeUnavailable::class, 'require.php in composer.json asks for PHP >=9, which matches no version Coresmith can install (8.1–8.5). Change it, then deploy.');
+})->throws(RuntimeUnavailable::class, 'require.php in composer.json asks for PHP >=9, which matches no version Coresmith can install (8.1–8.6). Change it, then deploy.');
 
 test('a huge unsatisfiable requirement is quoted only up to sixty characters', function () {
     $raw = str_repeat('9', 80);
     $requirement = new Requirement('php', '>=9', $raw, 'composer.json', 'require.php in composer.json', 'composer');
 
     expect(fn() => app(RuntimeResolver::class)->resolve('php', $requirement, null, []))
-        ->toThrow(RuntimeUnavailable::class, 'require.php in composer.json asks for PHP ' . str_repeat('9', 60) . '..., which matches no version Coresmith can install (8.1–8.5). Change it, then deploy.');
+        ->toThrow(RuntimeUnavailable::class, 'require.php in composer.json asks for PHP ' . str_repeat('9', 60) . '..., which matches no version Coresmith can install (8.1–8.6). Change it, then deploy.');
 });
 
 test('a version older than anything Coresmith builds is refused before compiling', function () {
@@ -132,7 +132,7 @@ test('a lock that stops at 8.4 holds a range there, even with 8.5 installed', fu
 
     expect($resolved->version)->toBe('8.4.25')
         ->and($resolved->installed)->toBeFalse()
-        ->and($resolved->newest)->toBe('8.5.10')
+        ->and($resolved->newest)->toBe('8.6.0')
         ->and($resolved->heldBy)->toBe(['nette/schema 1.3.2', 'nette/utils 4.0.5'])
         ->and($resolved->describe('PHP'))->toBe('PHP 8.4.25, the newest your composer.lock allows: nette/schema 1.3.2 and nette/utils 4.0.5 stop at 8.4');
 });
