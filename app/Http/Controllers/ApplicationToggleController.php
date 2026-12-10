@@ -15,6 +15,8 @@ use App\Models\Server;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\Reverb;
 use App\Services\Panel\SmartToggles;
+use App\Services\Server\PortAllocator;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -51,6 +53,8 @@ final class ApplicationToggleController extends Controller
             $toggles->apply($application, $toggle, $on);
         } catch (CronListRefused $e) {
             return back()->with('error', $e->getMessage());
+        } catch (LockTimeoutException) {
+            return back()->with('error', PortAllocator::busy($server));
         }
 
         $message = match (true) {

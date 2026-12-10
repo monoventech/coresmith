@@ -81,6 +81,7 @@ use App\Services\SlugGenerator;
 use App\Services\SSH\HostKeyFingerprint;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -140,13 +141,7 @@ final class ApplicationController extends Controller
         $initial = app(StartingEnvironment::class)->variables($checked?->facts, $type, $request->input('framework'), $request->validated('domain'), $request->string('name')->value());
         $framework = $checked?->facts === null ? null : app(FrameworkVersion::class)->detect(new Application(['type' => $type, 'framework' => $request->input('framework')]), $checked->facts);
 
-        try {
-            $port = $ports->allocate($server);
-        } catch (PortExhaustedException $exhausted) {
-            return back()->withInput()->with('error', $exhausted->getMessage());
-        }
-
-        $application = Application::create([
+        $attributes = [
             ...$request->safe()->except(['runtime_version', 'acknowledge_eol', 'source_provider_id', 'repository_id', 'detection', 'database', 'redis', 'redirect_twin']),
             ...($connection === null || $repository === null ? [] : [
                 'repository_url' => 'https://github.com/' . $repository['full_name'] . '.git',
@@ -167,12 +162,19 @@ final class ApplicationController extends Controller
             'team_id' => $server->team_id,
             'slug' => $slug,
             'system_user' => $slugs->systemUser($slug),
-            'base_port' => $port,
             'status' => ApplicationStatus::Pending,
             'quick_deploy' => $request->hasRepository(),
             'default_domain_off' => filled($request->validated('domain')),
             'twins_off' => filled($request->validated('domain')) && $request->has('redirect_twin') && !$request->boolean('redirect_twin') ? [$request->validated('domain')] : null,
-        ]);
+        ];
+
+        try {
+            $application = $ports->lock($server)->block(PortAllocator::LOCK_SECONDS, fn(): Application => Application::create([...$attributes, 'base_port' => $ports->allocate($server)]));
+        } catch (PortExhaustedException $exhausted) {
+            return back()->withInput()->with('error', $exhausted->getMessage());
+        } catch (LockTimeoutException) {
+            return back()->withInput()->with('error', PortAllocator::busy($server));
+        }
 
         activity()->performedOn($application)->log('application_created');
 
