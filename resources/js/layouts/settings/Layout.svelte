@@ -1,5 +1,6 @@
 <script lang="ts">
     import PageTabs from '@/components/PageTabs.svelte'
+    import type { PlanOption } from '@/lib/billing'
     import type { PanelProps } from '@/lib/panel'
     import { appPath } from '@/lib/panel'
     import { page } from '@inertiajs/svelte'
@@ -50,7 +51,9 @@
         }
 
         if (path.startsWith('/settings/billing')) {
-            return 'Coresmith Cloud plans are billed monthly, per team.'
+            return (page.props.plans as PlanOption[] | undefined)?.some((plan) => plan.yearly_available)
+                ? 'Coresmith Cloud plans are billed per team, monthly or yearly.'
+                : 'Coresmith Cloud plans are billed monthly, per team.'
         }
 
         return page.props.edition === 'cloud'

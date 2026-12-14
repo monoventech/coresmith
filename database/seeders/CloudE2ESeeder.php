@@ -409,7 +409,7 @@ final class CloudE2ESeeder extends Seeder
         $pay = $this->ownedTeam($owner, "Pay {$code}", "pay-{$code}");
         $pay->forceFill(['stripe_id' => "cus_e2e_pay_{$code}", 'trial_ends_at' => now()->addDays(9)])->save();
 
-        foreach (['swap' => null, 'end' => null, 'keep' => now()->addDays(10)] as $prefix => $endsAt) {
+        foreach (['swap' => null, 'yearly' => null, 'end' => null, 'keep' => now()->addDays(10)] as $prefix => $endsAt) {
             $team = $this->ownedTeam($owner, ucfirst($prefix) . " {$code}", "{$prefix}-{$code}");
             $team->forceFill(['stripe_id' => "cus_e2e_{$prefix}_{$code}"])->save();
 

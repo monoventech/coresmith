@@ -15,6 +15,15 @@ final class CloudBilling
         config(['coresmith.edition' => 'cloud']);
     }
 
+    public static function yearly(): void
+    {
+        config([
+            'coresmith.billing.plans.starter.yearly.prices' => 'price_test_starter_yearly',
+            'coresmith.billing.plans.pro.yearly.prices' => 'price_test_pro_yearly',
+            'coresmith.billing.plans.business.yearly.prices' => 'price_test_business_yearly',
+        ]);
+    }
+
     public static function owner(Team $team): User
     {
         $owner = User::query()->findOrFail($team->owner_id);
