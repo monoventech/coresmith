@@ -25,6 +25,7 @@ export type Entry = {
     branch: string
     folder?: string
     environment?: string
+    database?: string
     expect?: Expectation
     why?: string
 }
@@ -268,6 +269,44 @@ async function deploy(page: Page, name: string): Promise<Deploy> {
     }
 }
 
+async function freshDatabase(name: string): Promise<void> {
+    if (!/^[a-z][a-z0-9_]*$/.test(name)) {
+        throw new Error(`${name} isn't a database the corpus can recreate`)
+    }
+
+    for (let attempt = 1; ; attempt++) {
+        try {
+            execFileSync(
+                process.env.LIMACTL ?? 'limactl',
+                [
+                    'shell',
+                    values.node ?? 'cs-node1',
+                    'sudo',
+                    '-u',
+                    'postgres',
+                    'psql',
+                    '-q',
+                    '-v',
+                    'ON_ERROR_STOP=1',
+                    '-c',
+                    `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`,
+                    '-c',
+                    `CREATE DATABASE ${name} OWNER ${name}`
+                ],
+                { stdio: 'pipe' }
+            )
+
+            return
+        } catch (error) {
+            if (attempt === 5) {
+                throw error
+            }
+
+            await new Promise((resolve) => setTimeout(resolve, 3_000))
+        }
+    }
+}
+
 async function remove(page: Page, name: string): Promise<void> {
     await page.goBack()
     await page.getByRole('heading', { level: 1, name, exact: true }).waitFor({ timeout: 30_000 })
@@ -370,6 +409,10 @@ for (const [index, entry] of entries.entries()) {
         let redeployed: Deploy | null = null
 
         if (verdict === 'ready' && !values.detectOnly) {
+            if (entry.database !== undefined) {
+                await freshDatabase(entry.database)
+            }
+
             await page.locator('#domain').fill(`${name}.internal`)
             await page.getByRole('button', { name: 'Add the app' }).click()
             await page.getByRole('heading', { level: 1, name, exact: true }).waitFor({ timeout: 60_000 })

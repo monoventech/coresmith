@@ -69,6 +69,14 @@ jobs:
             cat "$list"
           fi
 
+      - name: Drop Microsoft's apt repository
+        run: |
+          for source in /etc/apt/sources.list.d/*; do
+            if grep -q 'packages\.microsoft\.com' "$source" 2>/dev/null; then
+              sudo rm -f "$source"
+            fi
+          done
+
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
 
@@ -287,6 +295,14 @@ jobs:
             rm -f "$tmp"
             cat "$list"
           fi
+
+      - name: Drop Microsoft's apt repository
+        run: |
+          for source in /etc/apt/sources.list.d/*; do
+            if grep -q 'packages\.microsoft\.com' "$source" 2>/dev/null; then
+              sudo rm -f "$source"
+            fi
+          done
 
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium firefox webkit
