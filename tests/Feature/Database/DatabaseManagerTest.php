@@ -25,9 +25,9 @@ function databaseManager(): DatabaseManager
     return new DatabaseManager(new MysqlDriver, new PostgresDriver);
 }
 
-function databaseConnection(FakeSSHTransport $transport): SSHConnection
+function databaseConnection(FakeSSHTransport $transport, string $os = 'ubuntu'): SSHConnection
 {
-    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => 'ubuntu']);
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => $os]);
 
     return (new SSHConnection($server, $transport))->connect();
 }
@@ -134,41 +134,159 @@ test('a MySQL or PostgreSQL server binds to loopback only', function (DatabaseTy
     [DatabaseType::Postgresql, "listen_addresses = '127.0.0.1'"],
 ]);
 
-test('a database server restarts to bind to loopback only while it listens somewhere else', function (DatabaseType $type, string $listening, bool $restarts) {
+function databaseBindRun(string $command, array $environment): array
+{
     $directory = sys_get_temp_dir() . '/coresmith bind ' . Str::random(12);
-    File::ensureDirectoryExists($directory);
+    File::ensureDirectoryExists("{$directory}/conf");
 
     try {
         foreach ([
-            'sudo' => 'if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
-            'psql' => 'if [ "$1" = -Atc ]; then echo "$LISTENING"; else echo "psql $*" >> "$LOG"; fi',
-            'mysql' => 'if [ "$2" = -NBe ]; then echo "$LISTENING"; else echo "mysql $*" >> "$LOG"; fi',
-            'systemctl' => 'echo "systemctl $*" >> "$LOG"',
+            'sudo' => 'echo "sudo $*" >> "$LOG"; if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ] && [ "$2" = "SHOW listen_addresses" ]; then cat "$STATE"; else echo "psql $*" >> "$LOG"; fi',
+            'mysql' => 'if [ "$2" = -NBe ] && [ "$3" = "SELECT @@bind_address" ]; then cat "$STATE"; else echo "mysql $*" >> "$LOG"; fi',
+            'systemctl' => 'echo "systemctl $*" >> "$LOG"; if [ -z "$OVERRIDDEN" ]; then echo 127.0.0.1 > "$STATE"; fi',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
             chmod("{$directory}/{$name}", 0755);
         }
 
-        $command = $type === DatabaseType::Postgresql ? (new PostgresDriver)->bindToLoopback() : (new MysqlDriver)->bindToLoopback();
-        $process = new Process(['bash', '-c', $command], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTENING' => $listening, 'LOG' => "{$directory}/log"]);
+        File::put("{$directory}/state", $environment['LISTENING'] . "\n");
+        $command = str_replace(['/etc/mysql/conf.d', '/etc/my.cnf.d'], "{$directory}/conf", $command);
+        $process = new Process(['bash', '-c', 'bash -c ' . escapeshellarg($command)], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'STATE' => "{$directory}/state", 'OVERRIDDEN' => $environment['OVERRIDDEN'] ?? '']);
         $process->run();
-        $log = File::exists("{$directory}/log") ? File::get("{$directory}/log") : '';
 
-        expect($process->isSuccessful())->toBeTrue()
-            ->and(str_contains($log, "ALTER SYSTEM SET listen_addresses = '127.0.0.1';"))->toBe($restarts)
-            ->and(str_contains($log, 'systemctl restart postgresql'))->toBe($restarts)
-            ->and(str_contains($log, 'systemctl restart mysql'))->toBeFalse();
+        return [
+            'ok' => $process->isSuccessful(),
+            'error' => $process->getErrorOutput(),
+            'log' => File::exists("{$directory}/log") ? File::get("{$directory}/log") : '',
+            'file' => File::exists("{$directory}/conf/coresmith-bind.cnf") ? File::get("{$directory}/conf/coresmith-bind.cnf") : null,
+        ];
     } finally {
         File::deleteDirectory($directory);
     }
+}
+
+test('PostgreSQL restarts to bind to loopback only while it listens somewhere else', function (string $listening, bool $restarts) {
+    $run = databaseBindRun((new PostgresDriver)->bindToLoopback(), ['LISTENING' => $listening]);
+
+    expect($run['ok'])->toBeTrue($run['error'])
+        ->and(str_contains($run['log'], 'sudo -u postgres psql -Atc SHOW listen_addresses'))->toBeTrue()
+        ->and(str_contains($run['log'], "psql -c ALTER SYSTEM SET listen_addresses = '127.0.0.1';"))->toBe($restarts)
+        ->and(str_contains($run['log'], 'systemctl restart postgresql'))->toBe($restarts);
 })->with([
-    'PostgreSQL already on loopback' => [DatabaseType::Postgresql, '127.0.0.1', false],
-    'PostgreSQL on localhost' => [DatabaseType::Postgresql, 'localhost', true],
-    'MySQL already on loopback' => [DatabaseType::Mysql, '127.0.0.1', false],
+    'already on loopback' => ['127.0.0.1', false],
+    'on localhost' => ['localhost', true],
+    'on every address' => ['*', true],
 ]);
 
-test('a MySQL server that listens somewhere else gets the loopback file and a restart', function () {
-    expect((new MysqlDriver)->bindToLoopback())->toBe("test \"$(mysql --protocol=socket -NBe 'SELECT @@bind_address')\" = 127.0.0.1 || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }");
+test('MySQL writes its loopback file and restarts only while it listens somewhere else, on Debian and Red Hat layouts', function (bool $debian, string $listening, bool $restarts) {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback($debian), ['LISTENING' => $listening]);
+    $unit = $debian ? 'systemctl restart mysql' . "\n" : 'systemctl restart mysqld' . "\n";
+
+    expect($run['ok'])->toBeTrue($run['error'])
+        ->and(str_contains($run['log'], $unit))->toBe($restarts)
+        ->and($run['file'])->toBe($restarts ? "[mysqld]\nbind-address = 127.0.0.1\n" : null);
+})->with([
+    'Debian, already on loopback' => [true, '127.0.0.1', false],
+    'Debian, on every address' => [true, '*', true],
+    'Debian, on 0.0.0.0' => [true, '0.0.0.0', true],
+    'Debian, on two addresses' => [true, '127.0.0.1,::1', true],
+    'Red Hat, already on loopback' => [false, '127.0.0.1', false],
+    'Red Hat, on every address' => [false, '*', true],
+]);
+
+test('MySQL refuses to carry on when another setting keeps it off loopback after the restart', function () {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback(), ['LISTENING' => '*', 'OVERRIDDEN' => '1']);
+
+    expect($run['ok'])->toBeFalse()
+        ->and($run['error'])->toContain("MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in")
+        ->and($run['log'])->toContain('systemctl restart mysql');
+});
+
+test('on a Red Hat family server a new database server is started and bound the way that system lays it out', function (string $os, DatabaseType $type, array $starts, string $binds, string $debianOnly) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, $os), $type);
+
+    $commands = $transport->commands();
+    $install = collect($commands)->search(fn(string $command): bool => str_contains($command, 'dnf install -y'));
+    $start = collect($commands)->search(fn(string $command): bool => collect($starts)->every(fn(string $part): bool => str_contains($command, $part)));
+    $bind = collect($commands)->search(fn(string $command): bool => str_contains($command, $binds));
+
+    expect($install)->not->toBeFalse()
+        ->and($start)->not->toBeFalse()
+        ->and($bind)->not->toBeFalse()
+        ->and($install)->toBeLessThan($start)
+        ->and($start)->toBeLessThan($bind)
+        ->and(implode("\n", $commands))->not->toContain($debianOnly);
+})->with([
+    'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql', 'SHOW hba_file', 'scram-sha-256'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
+    'PostgreSQL on Fedora' => ['fedora', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
+    'MySQL on AlmaLinux' => ['almalinux', DatabaseType::Mysql, ['systemctl enable --now mysqld'], "'/etc/my.cnf.d/coresmith-bind.cnf' && systemctl restart mysqld", '/etc/mysql/conf.d'],
+]);
+
+test('on Debian and Ubuntu the packages start the database server, and MySQL keeps its Debian paths', function (DatabaseType $type) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, 'debian'), $type);
+
+    $commands = implode("\n", $transport->commands());
+
+    expect($commands)->not->toContain('enable --now')
+        ->and($commands)->not->toContain('postgresql-setup')
+        ->and($commands)->not->toContain('/etc/my.cnf.d');
+})->with([DatabaseType::Postgresql, DatabaseType::Mysql]);
+
+test('a Red Hat family PostgreSQL takes password logins over loopback once, and leaves its other rules alone', function () {
+    $directory = sys_get_temp_dir() . '/coresmith hba ' . Str::random(12);
+    $hba = "{$directory}/pg_hba.conf";
+    $rules = implode("\n", [
+        'local   all             all                                     peer',
+        'host    all             all             127.0.0.1/32            ident',
+        'host    all             all             ::1/128                 ident',
+        'local   replication     all                                     peer',
+        'host    replication     all             127.0.0.1/32            ident',
+        'host    replication     all             ::1/128                 ident',
+    ]) . "\n";
+    File::ensureDirectoryExists($directory);
+    File::put($hba, $rules);
+
+    try {
+        foreach ([
+            'sudo' => 'if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ]; then echo "$HBA"; else echo "psql $*" >> "$LOG"; fi',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $run = function () use ($directory, $hba): Process {
+            $process = new Process(['bash', '-c', (new PostgresDriver)->passwordLogins()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'HBA' => $hba, 'LOG' => "{$directory}/log"]);
+            $process->run();
+
+            return $process;
+        };
+
+        expect($run()->isSuccessful())->toBeTrue()
+            ->and(File::get($hba))->toBe(implode("\n", [
+                'local   all             all                                     peer',
+                'host    all             all             127.0.0.1/32            scram-sha-256',
+                'host    all             all             ::1/128                 scram-sha-256',
+                'local   replication     all                                     peer',
+                'host    replication     all             127.0.0.1/32            ident',
+                'host    replication     all             ::1/128                 ident',
+            ]) . "\n")
+            ->and(File::get("{$directory}/log"))->toContain("ALTER SYSTEM SET password_encryption = 'scram-sha-256';")
+            ->and(File::get("{$directory}/log"))->toContain('SELECT pg_reload_conf();')
+            ->and(File::exists("{$hba}.coresmith"))->toBeFalse();
+
+        $log = File::get("{$directory}/log");
+
+        expect($run()->isSuccessful())->toBeTrue()
+            ->and(File::get("{$directory}/log"))->toBe($log);
+    } finally {
+        File::deleteDirectory($directory);
+    }
 });
 
 test('a database server is only installed when missing', function () {

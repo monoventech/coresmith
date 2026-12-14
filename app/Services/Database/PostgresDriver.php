@@ -119,6 +119,22 @@ final class PostgresDriver
             . ' -d ' . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 --single-transaction -q';
     }
 
+    public function start(): string
+    {
+        return '{ test -s /var/lib/pgsql/data/PG_VERSION || postgresql-setup --initdb; } && systemctl enable --now postgresql';
+    }
+
+    public function passwordLogins(): string
+    {
+        $loopback = '^(host[[:space:]]+all[[:space:]]+all[[:space:]]+(127\\.0\\.0\\.1/32|::1/128)[[:space:]]+)ident[[:space:]]*$';
+
+        return 'hba="$(sudo -u postgres psql -Atc ' . escapeshellarg('SHOW hba_file') . ')"'
+            . ' && if grep -Eq ' . escapeshellarg($loopback) . ' "$hba"; then'
+            . ' sed -E ' . escapeshellarg("s#{$loopback}#\\1scram-sha-256#") . ' "$hba" > "$hba.coresmith"'
+            . ' && cat "$hba.coresmith" > "$hba" && rm -f "$hba.coresmith"'
+            . ' && sudo -u postgres psql -c ' . escapeshellarg("ALTER SYSTEM SET password_encryption = 'scram-sha-256';") . ' -c ' . escapeshellarg('SELECT pg_reload_conf();') . '; fi';
+    }
+
     public function bindToLoopback(): string
     {
         return 'test "$(sudo -u postgres psql -Atc ' . escapeshellarg('SHOW listen_addresses') . ')" = 127.0.0.1'
