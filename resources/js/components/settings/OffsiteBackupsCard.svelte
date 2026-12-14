@@ -25,8 +25,11 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import { Form, router } from '@inertiajs/svelte'
 
-    let { offsite = null, planNote = null }: { offsite?: OffsiteDestination | null; planNote?: string | null } =
-        $props()
+    let {
+        offsite = null,
+        planNote = null,
+        hourlyNote = null
+    }: { offsite?: OffsiteDestination | null; planNote?: string | null; hourlyNote?: string | null } = $props()
 
     let editing = $state(false)
     let removing = $state(false)
@@ -124,24 +127,33 @@
                     >
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
-                    <div>
-                        <Label for="offsite-frequency" class="mb-1.5">How often</Label>
-                        <NativeSelect
-                            id="offsite-frequency"
-                            name="frequency"
-                            bind:value={frequency}
-                            aria-describedby="offsite-frequency-hint"
-                            aria-invalid={errors.frequency ? true : undefined}
-                            options={[
-                                { value: 'daily', label: 'Every night at 02:30' },
-                                { value: 'hourly', label: 'Every hour' }
-                            ]}
-                        />
-                        <FieldError message={errors.frequency} />
-                        <p id="offsite-frequency-hint" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
-                            Hourly backups fill the bucket fast. Set a lifecycle rule to expire old ones.
-                        </p>
-                    </div>
+                    {#if hourlyNote}
+                        <div data-testid="offsite-nightly">
+                            <p class="m-0 mb-1 text-[13px] font-medium">How often</p>
+                            <p class="m-0 text-[13px]">Every night at 02:30</p>
+                            <input type="hidden" name="frequency" value="daily" />
+                            <div class="mt-1.5"><PlanNote note={hourlyNote} /></div>
+                        </div>
+                    {:else}
+                        <div>
+                            <Label for="offsite-frequency" class="mb-1.5">How often</Label>
+                            <NativeSelect
+                                id="offsite-frequency"
+                                name="frequency"
+                                bind:value={frequency}
+                                aria-describedby="offsite-frequency-hint"
+                                aria-invalid={errors.frequency ? true : undefined}
+                                options={[
+                                    { value: 'daily', label: 'Every night at 02:30' },
+                                    { value: 'hourly', label: 'Every hour' }
+                                ]}
+                            />
+                            <FieldError message={errors.frequency} />
+                            <p id="offsite-frequency-hint" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
+                                Hourly backups fill the bucket fast. Set a lifecycle rule to expire old ones.
+                            </p>
+                        </div>
+                    {/if}
                     <S3DestinationFields id="offsite" destination={offsite} {errors} bind:pathStyle />
                 </div>
                 <Dialog.Footer>

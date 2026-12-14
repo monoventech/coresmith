@@ -6,6 +6,7 @@ use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -266,10 +267,11 @@ test('the plan dialog lists each plan with what blocks it', function () {
 
 test('leaving business is noted on the cheaper plans', function () {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
 
     expect(array_column(billingPagePlan($team)['plans'], 'notes'))->toBe([
         ['Database backups to S3 stop.'],
-        ['Database backups to S3 stop.'],
+        ['Database backups to S3 go from every hour to every night.'],
         [],
     ]);
 });
@@ -290,8 +292,8 @@ test("the plan dialog names each plan's AI answers when Coresmith Cloud has some
 
     expect(array_column(billingPagePlan($team)['plans'], 'summary'))->toBe([
         '$9 per month · 3 servers · one person',
-        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits',
-        '$39 per month · everything in Pro · single sign-on · database backups to S3 · 2,000 AI answers a month',
+        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3',
+        '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · 2,000 AI answers a month',
     ]);
 });
 
@@ -340,7 +342,7 @@ test('the plan card and the dialog show what the team pays, not the configured p
     expect($page['plan']['line'])->toBe('$15 per month · renews Nov 1')
         ->and($page['plan']['amount'])->toBe('$15')
         ->and($page['plans'][0]['summary'])->toBe('$9 per month · 3 servers · one person')
-        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits')
+        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3')
         ->and($page['plans'][2]['summary'])->toStartWith('$39 per month');
 });
 
@@ -434,8 +436,8 @@ test('the plan dialog offers yearly billing with the months it saves', function 
     expect(array_column($plans, 'yearly_available'))->toBe([true, true, true])
         ->and(array_column($plans, 'yearly_summary'))->toBe([
             '$90 per year · 3 servers · one person',
-            '$190 per year · unlimited servers · teammates and roles · your own alert limits',
-            '$390 per year · everything in Pro · single sign-on · database backups to S3',
+            '$190 per year · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3',
+            '$390 per year · everything in Pro · single sign-on · hourly backups to S3',
         ])
         ->and(billingPagePlan($team))->toMatchArray(['interval' => null, 'yearly_note' => '2 months free', 'switch_note' => null]);
 });

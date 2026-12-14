@@ -267,7 +267,11 @@
 
 {#if can.update}
     <div class="mt-4">
-        <OffsiteBackupsCard {offsite} planNote={billing?.notes.offsite_backups} />
+        <OffsiteBackupsCard
+            {offsite}
+            planNote={billing?.notes.offsite_backups}
+            hourlyNote={billing?.notes.hourly_backups}
+        />
     </div>
 {/if}
 

@@ -37,6 +37,10 @@ final class OffsiteBackupController extends Controller
 
         $frequency = $validated['frequency'] ?? $existing?->frequency ?? BackupDestination::DAILY;
 
+        if ($frequency === BackupDestination::HOURLY && isset($validated['frequency'])) {
+            $plans->ensureIncludes($team, PlanFeature::HourlyBackups, $request->user());
+        }
+
         $team->backupDestination()->updateOrCreate([], [...S3DestinationInput::values($validated, $request), 'frequency' => $frequency]);
 
         activity()->performedOn($team)->causedBy($request->user())->withProperties(['bucket' => $validated['bucket']])->log('offsite_backups_configured');

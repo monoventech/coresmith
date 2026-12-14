@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\PlanFeature;
 use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\BackupDestination;
@@ -18,6 +19,7 @@ use App\Models\Team;
 use App\Models\TeamDomain;
 use App\Models\TeamInvitation;
 use App\Models\User;
+use App\Services\Billing\TeamBilling;
 use App\Services\Panel\Formats;
 use App\Services\Sso\SsoConnections;
 use App\Services\Teams\TeamAccess;
@@ -157,7 +159,7 @@ final class TeamController extends Controller
             'bucket' => $destination->bucket,
             'prefix' => $destination->prefix,
             'path_style' => $destination->path_style,
-            'frequency' => $destination->frequency,
+            'frequency' => $destination->frequency === BackupDestination::HOURLY && app(TeamBilling::class)->status($team)->allows(PlanFeature::HourlyBackups) ? BackupDestination::HOURLY : BackupDestination::DAILY,
             'last_run' => Formats::when($destination->last_run_at),
             'failing' => ManagedDatabase::query()->where('team_id', $team->getKey())->whereNotNull('last_offsite_error')->count(),
         ];
