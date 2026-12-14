@@ -15,6 +15,27 @@
 ### Changed
 - chore: imports in every Svelte, TS and JS file follow VS Code's Sort Imports, and the gate checks it (#289)
 
+## What's new
+
+- **PHP 8.6.** Coresmith installs and offers PHP 8.6. An app keeps the PHP its server already has while that still fits its `composer.json`. Otherwise it gets the newest PHP its `composer.json` allows, so `^8.3` now installs 8.6.0.
+- **PHP builds have calendar, dba, gettext and sysvmsg again.** PHP installed since 5 November was built without them, so a deploy stopped before it started when an app's `composer.json` required one. PHP up to 8.5 now gets phpredis 6.3.0, its newest stable release, instead of a release candidate. PHP 8.6 gets the newest phpredis, 6.4.0RC3 for now, because 6.3.0 doesn't build against it.
+- **Removed apps leave nothing running.** Seven days after an app is removed, Coresmith clears its files, and now its services, PHP pool and log rotation go with them. Services that earlier removals left behind go at the next nightly clean-up. If the connection to the server drops partway, the clean-up reconnects once and carries on.
+- **Apps added at the same moment get their own ports.** Two apps added to one server in the same second could get the same ports. Now Coresmith picks ports for one app at a time on each server. If another app's ports are still being picked after 30 seconds, adding an app, moving one or the server-side rendering switch says to try again in a minute.
+- **A deploy step retries after a broken connection.** When the connection breaks while Coresmith is sending to the server, the step reconnects and runs once more.
+- **The default deploy script follows the newest deploy.** When two deploys start in the same second, an app's page now shows the script for the later one.
+
+## Security
+
+- Laravel 13.46.0 fixes six medium advisories, among them links built from an untrusted `X-Forwarded-Prefix` that could point password reset emails at another host, and an open redirect bypass.
+- phpseclib 3.0.59 fixes three, one of them high: on the libsodium engine, ChaCha20-Poly1305 skipped its tag check. Coresmith uses phpseclib for every connection to your servers.
+- Guzzle 7.18.0 fixes a low advisory in which one response header line could be read as several headers.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- A PHP version already on a server keeps the extensions it was built with. Its next patch update installs a fresh build with calendar, dba, gettext and sysvmsg.
+- The first nightly clean-up after the update goes over every removed app once more, to stop and delete services left behind. On a server with many removed apps it can take a few minutes.
+
 ## v0.8.59 (2026-12-10)
 
 ### Added
