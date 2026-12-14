@@ -70,9 +70,15 @@ final class DatabaseManager
 
         $packages = PackageManagerFactory::for($server);
         $package = $this->packageFor($server->os_name, $type);
+        $debian = $this->debian($server->os_name);
 
         $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute($this->bindCommand($type), sudo: true)->throw();
+
+        if (!$debian) {
+            $connection->execute($this->startCommand($type), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        }
+
+        $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
 
         if (!in_array($type->value, $installed, true)) {
             $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
@@ -284,18 +290,32 @@ final class DatabaseManager
         }
     }
 
-    private function bindCommand(DatabaseType $type): string
+    private function startCommand(DatabaseType $type): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->bindToLoopback(),
+            DatabaseType::Mysql => $this->mysql->start(),
+            DatabaseType::Postgresql => $this->postgres->start() . ' && ' . $this->postgres->passwordLogins(),
+            DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
+        };
+    }
+
+    private function bindCommand(DatabaseType $type, bool $debian): string
+    {
+        return match ($type) {
+            DatabaseType::Mysql => $this->mysql->bindToLoopback($debian),
             DatabaseType::Postgresql => $this->postgres->bindToLoopback(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
     }
 
+    private function debian(?string $osName): bool
+    {
+        return in_array($osName, ['ubuntu', 'debian'], true);
+    }
+
     private function packageFor(?string $osName, DatabaseType $type): string
     {
-        $debian = in_array($osName, ['ubuntu', 'debian'], true);
+        $debian = $this->debian($osName);
 
         return match ($type) {
             DatabaseType::Mysql => $debian ? 'mysql-server' : 'mysql-server',

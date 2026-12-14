@@ -25,9 +25,9 @@ function databaseManager(): DatabaseManager
     return new DatabaseManager(new MysqlDriver, new PostgresDriver);
 }
 
-function databaseConnection(FakeSSHTransport $transport): SSHConnection
+function databaseConnection(FakeSSHTransport $transport, string $os = 'ubuntu'): SSHConnection
 {
-    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => 'ubuntu']);
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => $os]);
 
     return (new SSHConnection($server, $transport))->connect();
 }
@@ -169,6 +169,92 @@ test('a database server restarts to bind to loopback only while it listens somew
 
 test('a MySQL server that listens somewhere else gets the loopback file and a restart', function () {
     expect((new MysqlDriver)->bindToLoopback())->toBe("test \"$(mysql --protocol=socket -NBe 'SELECT @@bind_address')\" = 127.0.0.1 || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }");
+});
+
+test('on a Red Hat family server a new database server is started and bound the way that system lays it out', function (string $os, DatabaseType $type, array $starts, string $binds, string $debianOnly) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, $os), $type);
+
+    $commands = $transport->commands();
+    $install = collect($commands)->search(fn(string $command): bool => str_contains($command, 'dnf install -y'));
+    $start = collect($commands)->search(fn(string $command): bool => collect($starts)->every(fn(string $part): bool => str_contains($command, $part)));
+    $bind = collect($commands)->search(fn(string $command): bool => str_contains($command, $binds));
+
+    expect($install)->not->toBeFalse()
+        ->and($start)->not->toBeFalse()
+        ->and($bind)->not->toBeFalse()
+        ->and($install)->toBeLessThan($start)
+        ->and($start)->toBeLessThan($bind)
+        ->and(implode("\n", $commands))->not->toContain($debianOnly);
+})->with([
+    'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql', 'SHOW hba_file', 'scram-sha-256'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
+    'PostgreSQL on Fedora' => ['fedora', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
+    'MySQL on AlmaLinux' => ['almalinux', DatabaseType::Mysql, ['systemctl enable --now mysqld'], '/etc/my.cnf.d/coresmith-bind.cnf && systemctl restart mysqld', '/etc/mysql/conf.d'],
+]);
+
+test('on Debian and Ubuntu the packages start the database server, and MySQL keeps its Debian paths', function (DatabaseType $type) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, 'debian'), $type);
+
+    $commands = implode("\n", $transport->commands());
+
+    expect($commands)->not->toContain('enable --now')
+        ->and($commands)->not->toContain('postgresql-setup')
+        ->and($commands)->not->toContain('/etc/my.cnf.d');
+})->with([DatabaseType::Postgresql, DatabaseType::Mysql]);
+
+test('a Red Hat family PostgreSQL takes password logins over loopback once, and leaves its other rules alone', function () {
+    $directory = sys_get_temp_dir() . '/coresmith hba ' . Str::random(12);
+    $hba = "{$directory}/pg_hba.conf";
+    $rules = implode("\n", [
+        'local   all             all                                     peer',
+        'host    all             all             127.0.0.1/32            ident',
+        'host    all             all             ::1/128                 ident',
+        'local   replication     all                                     peer',
+        'host    replication     all             127.0.0.1/32            ident',
+        'host    replication     all             ::1/128                 ident',
+    ]) . "\n";
+    File::ensureDirectoryExists($directory);
+    File::put($hba, $rules);
+
+    try {
+        foreach ([
+            'sudo' => 'if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ]; then echo "$HBA"; else echo "psql $*" >> "$LOG"; fi',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $run = function () use ($directory, $hba): Process {
+            $process = new Process(['bash', '-c', (new PostgresDriver)->passwordLogins()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'HBA' => $hba, 'LOG' => "{$directory}/log"]);
+            $process->run();
+
+            return $process;
+        };
+
+        expect($run()->isSuccessful())->toBeTrue()
+            ->and(File::get($hba))->toBe(implode("\n", [
+                'local   all             all                                     peer',
+                'host    all             all             127.0.0.1/32            scram-sha-256',
+                'host    all             all             ::1/128                 scram-sha-256',
+                'local   replication     all                                     peer',
+                'host    replication     all             127.0.0.1/32            ident',
+                'host    replication     all             ::1/128                 ident',
+            ]) . "\n")
+            ->and(File::get("{$directory}/log"))->toContain("ALTER SYSTEM SET password_encryption = 'scram-sha-256';")
+            ->and(File::get("{$directory}/log"))->toContain('SELECT pg_reload_conf();')
+            ->and(File::exists("{$hba}.coresmith"))->toBeFalse();
+
+        $log = File::get("{$directory}/log");
+
+        expect($run()->isSuccessful())->toBeTrue()
+            ->and(File::get("{$directory}/log"))->toBe($log);
+    } finally {
+        File::deleteDirectory($directory);
+    }
 });
 
 test('a database server is only installed when missing', function () {

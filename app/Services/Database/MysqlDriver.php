@@ -97,10 +97,17 @@ final class MysqlDriver
         return 'gunzip -c ' . escapeshellarg($source) . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
     }
 
-    public function bindToLoopback(): string
+    public function start(): string
     {
+        return 'systemctl enable --now mysqld';
+    }
+
+    public function bindToLoopback(bool $debian = true): string
+    {
+        [$directory, $unit] = $debian ? ['/etc/mysql/conf.d', 'mysql'] : ['/etc/my.cnf.d', 'mysqld'];
+
         return 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1'
-            . " || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }";
+            . " || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > {$directory}/coresmith-bind.cnf && systemctl restart {$unit}; }";
     }
 
     public function command(string $sql): string
