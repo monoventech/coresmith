@@ -535,3 +535,19 @@ for (const theme of ['light', 'dark'] as const) {
         }
     })
 }
+
+test('reduced motion stops looping animations instead of speeding them up', async ({ page }) => {
+    await page.goto('/dashboard')
+
+    const spinner = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        probe.className = 'animate-spin'
+        document.body.append(probe)
+        const { animationName, animationIterationCount } = getComputedStyle(probe)
+        probe.remove()
+
+        return { animationName, animationIterationCount }
+    })
+
+    expect(spinner).toEqual({ animationName: 'spin', animationIterationCount: '1' })
+})
