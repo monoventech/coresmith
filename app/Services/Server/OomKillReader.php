@@ -22,7 +22,11 @@ final class OomKillReader
      */
     public function read(SSHConnection $connection, CarbonInterface $since, int $timeout = SSHTransport::COMMAND_SECONDS): array
     {
-        $command = "journalctl --since '@" . $since->getTimestamp() . "' --no-pager -o json -u 'coresmith-app-*' 2>/dev/null | grep -i 'oom' || true";
+        $units = 'systemctl list-units ' . escapeshellarg('coresmith-app-*') . ' --all --plain --no-legend 2>/dev/null' . " | awk '{print $1}'";
+        $command = 'units=$(' . $units . ') && [ -n "$units" ]'
+            . " && journalctl --since '@" . $since->getTimestamp() . "' --no-pager -o json"
+            . ' $(printf -- ' . escapeshellarg('-u %s ') . ' $units)'
+            . " 2>/dev/null | grep -i 'oom' || true";
 
         return $this->parse($connection->execute($command, sudo: true, timeout: $timeout)->output);
     }

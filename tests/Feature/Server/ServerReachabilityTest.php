@@ -470,7 +470,7 @@ test('a recovery mail that cannot be sent is reported and the collection carries
 
     expect($server->fresh()->unreachable_since)->toBeNull()
         ->and(Activity::query()->where('description', 'server_reachable')->count())->toBe(1)
-        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_starts_with($command, 'journalctl')))->toBeTrue();
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'journalctl --since')))->toBeTrue();
     Exceptions::assertReportedCount(1);
     Exceptions::assertReported(fn(RuntimeException $e): bool => $e->getMessage() === 'Queue is down');
 });

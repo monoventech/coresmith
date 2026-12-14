@@ -299,7 +299,11 @@ async function freshDatabase(name: string): Promise<void> {
             return
         } catch (error) {
             if (attempt === 5) {
-                throw error
+                const reason = String((error as { stderr?: unknown }).stderr ?? '').trim()
+
+                throw new Error(`Couldn't recreate the ${name} database: ${reason === '' ? String(error) : reason}`, {
+                    cause: error
+                })
             }
 
             await new Promise((resolve) => setTimeout(resolve, 3_000))

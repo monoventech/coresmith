@@ -97,10 +97,20 @@ final class MysqlDriver
         return 'gunzip -c ' . escapeshellarg($source) . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
     }
 
-    public function bindToLoopback(): string
+    public function start(): string
     {
-        return 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1'
-            . " || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }";
+        return 'systemctl enable --now mysqld';
+    }
+
+    public function bindToLoopback(bool $debian = true): string
+    {
+        [$directory, $unit] = $debian ? ['/etc/mysql/conf.d', 'mysql'] : ['/etc/my.cnf.d', 'mysqld'];
+        $file = "{$directory}/coresmith-bind.cnf";
+        $check = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1';
+        $overridden = "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in {$file}. Remove that setting, then try again.";
+
+        return "{$check} || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > " . escapeshellarg($file) . " && systemctl restart {$unit}"
+            . " && { {$check} || { echo " . escapeshellarg($overridden) . ' >&2; exit 1; }; }; }';
     }
 
     public function command(string $sql): string
