@@ -147,6 +147,7 @@ test('turning it on takes a port and waits for the next deploy', function () {
 
 test('turning it on while another app on the server is getting its ports says to try again, and leaves it off', function () {
     Queue::fake();
+    $this->freezeTime();
     Sleep::fake(syncWithCarbon: true);
     $application = ssrApp();
     $held = app(PortAllocator::class)->lock($application->server);

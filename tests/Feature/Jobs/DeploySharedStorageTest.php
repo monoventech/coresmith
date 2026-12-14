@@ -935,7 +935,7 @@ test('a laravel app that keeps several SQLite files under database/ keeps every 
         expect($run->getExitCode())->toBe(0, $run->getErrorOutput())
             ->and($run->getOutput())->toBe(SharedStorage::SEEDED_DATABASE . "\n")
             ->and(sharedStorageModes($root . '/shop/shared/database'))->toBe(['' => '700', SharedStorage::COPIED => '600', 'database.sqlite' => '600', 'shop.sqlite' => '600', 'shop_queue.sqlite' => '600'])
-            ->and(file_get_contents($root . '/shop/shared/database/' . SharedStorage::COPIED))->toBe("shop.sqlite\nshop_queue.sqlite\n")
+            ->and(collect(file($root . '/shop/shared/database/' . SharedStorage::COPIED, FILE_IGNORE_NEW_LINES))->sort()->values()->all())->toBe(['shop.sqlite', 'shop_queue.sqlite'])
             ->and(sharedStorageRows($root . '/shop/shared/database/shop.sqlite'))->toBe(['account'])
             ->and(sharedStorageRows($root . '/shop/shared/database/shop_queue.sqlite'))->toBe(['job'])
             ->and(sharedStorageLink($release . '/shop.sqlite'))->toBe($root . '/shop/shared/database/shop.sqlite')

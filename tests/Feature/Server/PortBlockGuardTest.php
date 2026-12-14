@@ -43,6 +43,7 @@ test('an app whose block another process uses moves to a free block and says why
 });
 
 test("the guard picks a new block only while it holds the server's ports, so it waits for another app getting its ports", function () {
+    $this->freezeTime();
     Sleep::fake(syncWithCarbon: true);
     $server = Server::factory()->create(['status' => ServerStatus::Active, 'host_key_fingerprint' => null]);
     $application = Application::factory()->for($server)->create(['base_port' => 8000, 'current_release' => null]);

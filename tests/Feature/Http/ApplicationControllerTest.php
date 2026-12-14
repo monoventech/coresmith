@@ -72,6 +72,7 @@ test('an admin creating an app gets a slug, a system user and a port block', fun
 });
 
 test('adding an app while another app on the server is getting its ports says to try again, and another server is not held up', function () {
+    $this->freezeTime();
     Sleep::fake(syncWithCarbon: true);
     $team = Team::factory()->create();
     $server = Server::factory()->for($team)->create(['name' => 'forge-01']);
