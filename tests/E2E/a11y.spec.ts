@@ -42,6 +42,14 @@ const PAGES: [string, Visit][] = [
         }
     ],
     ['Deployments', direct('/deployments')],
+    [
+        "An app's deployments",
+        async (page) => {
+            await gotoApplication(page, 'forge-01', 'atlas')
+            await page.getByTestId('recent-deploys').getByRole('link', { name: 'See all' }).click()
+            await expect(page.getByRole('heading', { level: 1, name: 'Deployments · atlas' })).toBeVisible()
+        }
+    ],
     ['Page not found', direct('/no-such-page')],
     ['Releases', direct('/releases')],
     ['Server apps', (page) => gotoServer(page, 'forge-01')],

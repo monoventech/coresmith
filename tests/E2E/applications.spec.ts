@@ -184,6 +184,39 @@ test.describe('an application', () => {
         await expect(dialog(page)).toHaveCount(0)
     })
 
+    test('the app page opens every deploy of the app, and a deploy opened there leads back to them', async ({
+        page
+    }, testInfo) => {
+        await gotoApplication(page, 'forge-01', 'atlas')
+
+        await page.getByTestId('recent-deploys').getByRole('link', { name: 'See all' }).click()
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Deployments · atlas' })).toBeVisible()
+
+        const rows = page.getByTestId('deployment-row')
+
+        await expect(rows.first()).toBeVisible()
+        await expect(
+            page.getByRole('navigation', { name: 'Filter deployments' }).getByRole('link', { name: /^All/ })
+        ).toHaveAttribute('aria-current', 'page')
+        await expect(page.getByRole('main').getByRole('combobox')).toHaveCount(0)
+
+        await rows.first().click()
+        await page.waitForURL(/\/deployments\/[^/]+\?from=app-deployments$/)
+
+        const back = page.getByTestId('back-link')
+
+        await expect(back).toHaveText('← Deployments')
+
+        if (isMobile(testInfo)) {
+            await back.click()
+        } else {
+            await page.goBack()
+        }
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Deployments · atlas' })).toBeVisible()
+    })
+
     test('the way back returns to the server', async ({ page }) => {
         await gotoApplication(page, 'forge-01', 'atlas')
 

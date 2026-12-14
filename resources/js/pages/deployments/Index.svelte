@@ -1,5 +1,6 @@
 <script lang="ts">
     import AppHead from '@/components/AppHead.svelte'
+    import BackLink from '@/components/BackLink.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
     import ProjectScopeSelect from '@/components/projects/ProjectScopeSelect.svelte'
@@ -28,26 +29,43 @@
         deployments = [],
         pages,
         scope = '',
-        scopes = []
+        scopes = [],
+        application = null
     }: {
         filter: string
         filters: { key: string; label: string; count: number; href: string }[]
         deployments: Row[]
         pages: Pages
-        scope: string
-        scopes: { value: string; label: string }[]
+        scope?: string
+        scopes?: { value: string; label: string }[]
+        application?: { name: string; href: string } | null
     } = $props()
 
-    const columns = 'grid grid-cols-[1fr_0.9fr_1.3fr_0.6fr_0.9fr_0.7fr_1fr] gap-3 max-[900px]:grid-cols-[1fr_auto]'
+    const columns = $derived(
+        application
+            ? 'grid grid-cols-[1.3fr_0.6fr_0.9fr_0.7fr_1fr] gap-3 max-[900px]:grid-cols-[1fr_auto]'
+            : 'grid grid-cols-[1fr_0.9fr_1.3fr_0.6fr_0.9fr_0.7fr_1fr] gap-3 max-[900px]:grid-cols-[1fr_auto]'
+    )
+    const from = $derived(application ? 'app-deployments' : 'deployments')
 </script>
 
-<AppHead title="Deployments" />
+<AppHead title={application ? `Deployments · ${application.name}` : 'Deployments'} />
+
+{#if application}
+    <BackLink href={application.href} label={application.name} />
+{/if}
 
 <div class="mb-6 flex flex-wrap items-end justify-between gap-6">
-    <div>
-        <h1 class="type-h1 m-0">Deployments</h1>
+    <div class="min-w-0">
+        <h1 class="type-h1 m-0 min-w-0 wrap-break-word">
+            {application ? 'Deployments · ' : 'Deployments'}{#if application}<span class="font-mono font-medium"
+                    >{application.name}</span
+                >{/if}
+        </h1>
         <p class="type-body-sm mt-1.5 text-muted-foreground">
-            Every deploy across the fleet. The running one is pinned on top.
+            {application
+                ? `Every deploy of ${application.name}, newest first. A running one is pinned on top.`
+                : 'Every deploy across the fleet. The running one is pinned on top.'}
         </p>
     </div>
 </div>
@@ -69,26 +87,36 @@
             </Link>
         {/each}
     </nav>
-    <ProjectScopeSelect
-        {scopes}
-        {scope}
-        href={route('deployments.index')}
-        keep={filter === 'all' ? {} : { status: filter }}
-        class="ml-auto w-56 max-sm:ml-0 max-sm:w-full"
-    />
+    {#if !application}
+        <ProjectScopeSelect
+            {scopes}
+            {scope}
+            href={route('deployments.index')}
+            keep={filter === 'all' ? {} : { status: filter }}
+            class="ml-auto w-56 max-sm:ml-0 max-sm:w-full"
+        />
+    {/if}
 </div>
 
 {#if deployments.length === 0}
     <EmptyState
-        title={filter === 'all' ? 'Nothing has been deployed yet.' : `No ${filter} deploys.`}
+        title={filter !== 'all'
+            ? `No ${filter} deploys.`
+            : application
+              ? `${application.name} hasn't been deployed yet.`
+              : 'Nothing has been deployed yet.'}
         description="Each deploy builds a new release while the current one keeps serving, then switches over when every phase passes."
     />
 {:else}
     <div class="overflow-hidden rounded-xl border border-border bg-card" data-testid="deployments-table">
         <div class={cn(columns, 'border-b border-border px-5.5 py-3')}>
-            <span class="type-caption text-muted-foreground">App</span>
-            <span class="type-caption text-muted-foreground max-[900px]:hidden">Server</span>
-            <span class="type-caption text-muted-foreground max-[900px]:hidden">Release</span>
+            {#if application}
+                <span class="type-caption text-muted-foreground">Release</span>
+            {:else}
+                <span class="type-caption text-muted-foreground">App</span>
+                <span class="type-caption text-muted-foreground max-[900px]:hidden">Server</span>
+                <span class="type-caption text-muted-foreground max-[900px]:hidden">Release</span>
+            {/if}
             <span class="type-caption text-muted-foreground max-[900px]:hidden">Branch</span>
             <span class="type-caption text-muted-foreground max-[900px]:hidden">When</span>
             <span class="type-caption text-muted-foreground max-[900px]:hidden">Duration</span>
@@ -96,20 +124,24 @@
         </div>
         {#each deployments as row (row.id)}
             <Link
-                href={row.href ? `${row.href}?from=deployments` : '#'}
+                href={row.href ? `${row.href}?from=${from}` : '#'}
                 class={cn(
                     columns,
                     'focus-ring min-h-13 w-full items-center border-b border-border px-5.5 py-2 text-left text-[13.5px] text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-muted'
                 )}
                 data-testid="deployment-row"
             >
-                <span class="truncate font-mono text-[13.5px] font-medium">{row.application}</span>
-                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                    >{row.server}</span
-                >
-                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                    >{row.release ?? '—'}</span
-                >
+                {#if application}
+                    <span class="truncate font-mono text-[13.5px] font-medium">{row.release ?? '—'}</span>
+                {:else}
+                    <span class="truncate font-mono text-[13.5px] font-medium">{row.application}</span>
+                    <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
+                        >{row.server}</span
+                    >
+                    <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
+                        >{row.release ?? '—'}</span
+                    >
+                {/if}
                 <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
                     >{row.branch ?? '—'}</span
                 >
