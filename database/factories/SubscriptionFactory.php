@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -51,9 +52,9 @@ class SubscriptionFactory extends Factory
         });
     }
 
-    public function plan(Plan $plan): static
+    public function plan(Plan $plan, BillingInterval $interval = BillingInterval::Monthly): static
     {
-        return $this->state(['stripe_price' => $plan->checkoutPrice()]);
+        return $this->state(['stripe_price' => $plan->checkoutPrice($interval)]);
     }
 
     public function status(string $status): static

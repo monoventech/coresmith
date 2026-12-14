@@ -8,11 +8,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Settings;
 
+use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Http\Controllers\Controller;
 use App\Models\Team;
 use App\Services\Billing\BillingPresenter;
 use App\Services\Billing\PlanChanges;
+use App\Services\Billing\TeamBilling;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -38,24 +40,35 @@ final class BillingController extends Controller
         return Inertia::render('settings/Billing', $billing->page($team, $request->user(), is_string($checkout) ? $checkout : null, is_string($choose) ? $choose : null));
     }
 
-    public function update(Request $request, PlanChanges $changes): HttpResponse
+    public function update(Request $request, PlanChanges $changes, TeamBilling $billing): HttpResponse
     {
         $team = $this->billingTeam();
         $choice = 'Choose Starter, Pro or Business.';
 
         $validated = $request->validate(
-            ['plan' => ['required', 'string', Rule::in(array_map(fn(Plan $plan): string => $plan->value, Plan::purchasable()))]],
-            ['plan.required' => $choice, 'plan.string' => $choice, 'plan.in' => $choice],
+            [
+                'plan' => ['required', 'string', Rule::in(array_map(fn(Plan $plan): string => $plan->value, Plan::purchasable()))],
+                'interval' => ['nullable', 'string', Rule::enum(BillingInterval::class)],
+            ],
+            ['plan.required' => $choice, 'plan.string' => $choice, 'plan.in' => $choice, 'interval.enum' => 'Choose monthly or yearly billing.', 'interval.string' => 'Choose monthly or yearly billing.'],
         );
 
         $plan = Plan::from($validated['plan']);
-        $url = $changes->change($team, $plan, $request->user());
+        $before = $billing->status($team);
+        $interval = isset($validated['interval']) ? BillingInterval::from($validated['interval']) : $before->interval;
+        $url = $changes->change($team, $plan, $request->user(), $interval);
 
         if ($url !== null) {
             return Inertia::location($url);
         }
 
-        return back()->with('success', "Saved. You're on {$plan->label()} now. The difference is prorated on your next invoice.");
+        return back()->with('success', match (true) {
+            $interval !== $before->interval => "Saved. You're on {$plan->label()}, billed {$interval->billed()}.",
+            $changes->chargesTheDifferenceNow($before, $interval) => $plan->amount($interval) > ($before->plan?->amount($interval) ?? 0)
+                ? "Saved. You're on {$plan->label()} now. Stripe charged the difference for the rest of your year."
+                : "Saved. You're on {$plan->label()} now. The difference for the rest of your year is credit toward your next invoices.",
+            default => "Saved. You're on {$plan->label()} now. The difference is prorated on your next invoice.",
+        });
     }
 
     public function destroy(Request $request, PlanChanges $changes): RedirectResponse

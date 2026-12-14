@@ -111,6 +111,15 @@ const OTHER_TEAM_PAGES: [string, Visit][] = [
             await page.getByRole('dialog').getByRole('radio', { name: 'Starter', exact: true }).click()
             await expect(page.getByRole('dialog').getByTestId('plan-blocker').first()).toBeVisible()
         }
+    ],
+    [
+        'Change plan dialog billed yearly',
+        async (page) => {
+            await page.goto('/fleet/settings/billing')
+            await page.getByRole('button', { name: 'Change plan' }).click()
+            await page.getByRole('dialog').getByRole('radio', { name: /^Yearly/ }).click()
+            await expect(page.getByRole('dialog').getByTestId('period-note')).toBeVisible()
+        }
     ]
 ]
 

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\BillingInterval;
 use App\Enums\Edition;
 use App\Enums\Plan;
 use App\Services\Panel\Formats;
@@ -44,6 +45,8 @@ final class BillingCheckCommand extends Command
             $this->check($plan->checkoutPrice() !== null, "{$plan->label()} has a price.", 'STRIPE_PRICE_' . strtoupper($plan->value) . ' is missing.');
         }
 
+        $this->yearly();
+
         $this->check($this->taxed(), 'STRIPE_TAX is on, so checkout adds tax where it applies.', 'STRIPE_TAX is off, so checkout charges no tax. Turn it on once Stripe Tax is set up.');
 
         $mailer = Mailer::name();
@@ -63,11 +66,34 @@ final class BillingCheckCommand extends Command
         return $this->failed ? self::FAILURE : self::SUCCESS;
     }
 
+    private function yearly(): void
+    {
+        $plans = Plan::purchasable();
+
+        if (array_filter($plans, fn(Plan $plan): bool => $plan->checkoutPrice(BillingInterval::Yearly) !== null) === []) {
+            $this->check(true, 'No yearly prices are set, so every plan is billed monthly.', '');
+
+            return;
+        }
+
+        foreach ($plans as $plan) {
+            $this->check(
+                $plan->checkoutPrice(BillingInterval::Yearly) !== null,
+                "{$plan->label()} has a yearly price.",
+                'STRIPE_PRICE_' . strtoupper($plan->value) . "_YEARLY is missing, so {$plan->label()} can only be billed monthly.",
+            );
+        }
+    }
+
     private function live(): void
     {
         try {
             foreach (Plan::purchasable() as $plan) {
-                $this->price($plan);
+                $this->price($plan, BillingInterval::Monthly);
+
+                if ($plan->checkoutPrice(BillingInterval::Yearly) !== null) {
+                    $this->price($plan, BillingInterval::Yearly);
+                }
             }
 
             $this->webhook();
@@ -82,9 +108,9 @@ final class BillingCheckCommand extends Command
         }
     }
 
-    private function price(Plan $plan): void
+    private function price(Plan $plan, BillingInterval $interval): void
     {
-        $id = $plan->checkoutPrice();
+        $id = $plan->checkoutPrice($interval);
 
         if ($id === null) {
             return;
@@ -102,21 +128,23 @@ final class BillingCheckCommand extends Command
             return;
         }
 
-        $interval = $this->interval($price);
+        $billed = $this->interval($price);
         $currency = strtoupper((string) $price->currency);
         $amount = Formats::cents((int) $price->unit_amount, 'usd');
-        $expected = Formats::cents($plan->amount() * 100, 'usd');
+        $expected = Formats::cents($plan->amount($interval) * 100, 'usd');
+        $name = $interval === BillingInterval::Yearly ? "{$plan->label()} yearly" : $plan->label();
+        $per = $interval === BillingInterval::Yearly ? 'a year' : 'a month';
 
         $failure = match (true) {
-            !$price->active => "{$plan->label()} uses {$id}, which is archived in Stripe.",
-            $interval !== 'month' => "{$plan->label()} uses {$id}, which Stripe bills every {$interval}, not every month.",
-            $currency !== 'USD' => "{$plan->label()} uses {$id}, which is in {$currency}, not USD.",
-            (int) $price->unit_amount !== $plan->amount() * 100 => "{$plan->label()} costs {$amount} a month in Stripe, but Coresmith says {$expected}.",
-            $this->taxed() && $price->tax_behavior !== 'exclusive' => "{$plan->label()}'s price in Stripe doesn't exclude tax, but checkout adds tax on top. Set Include tax in price to No.",
+            !$price->active => "{$name} uses {$id}, which is archived in Stripe.",
+            $billed !== $interval->value => "{$name} uses {$id}, which Stripe bills every {$billed}, not every {$interval->value}.",
+            $currency !== 'USD' => "{$name} uses {$id}, which is in {$currency}, not USD.",
+            (int) $price->unit_amount !== $plan->amount($interval) * 100 => "{$name} costs {$amount} {$per} in Stripe, but Coresmith says {$expected}.",
+            $this->taxed() && $price->tax_behavior !== 'exclusive' => "{$name}'s price in Stripe doesn't exclude tax, but checkout adds tax on top. Set Include tax in price to No.",
             default => null,
         };
 
-        $this->check($failure === null, "{$plan->label()} costs {$amount} a month in Stripe.", (string) $failure);
+        $this->check($failure === null, "{$name} costs {$amount} {$per} in Stripe.", (string) $failure);
     }
 
     private function webhook(): void

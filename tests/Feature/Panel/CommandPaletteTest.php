@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\BillingInterval;
 use App\Enums\DeploymentStatus;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
@@ -11,10 +12,12 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Subscription;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Panel\CommandPalette;
 use App\Services\Teams\TeamAccess;
+use Tests\Support\CloudBilling;
 
 function paletteMember(Team $team, TeamRole $role): User
 {
@@ -74,6 +77,15 @@ test('billing on cloud says what the team is on', function () {
 
     expect($hint($pro))->toBe('Pro · $19 / month')
         ->and($hint($trial))->toBe('trial · 9 days left');
+});
+
+test('billing on cloud says a yearly plan is paid by the year', function () {
+    config(['coresmith.edition' => 'cloud']);
+    CloudBilling::yearly();
+    $team = Team::factory()->owned()->create(['stripe_id' => 'cus_yearly']);
+    Subscription::factory()->for($team, 'owner')->plan(Plan::Business, BillingInterval::Yearly)->create();
+
+    expect(collect(paletteItems(User::query()->findOrFail($team->owner_id), $team))->firstWhere('label', 'Billing')['hint'])->toBe('Business · $390 / year');
 });
 
 test('billing on cloud says when a team is free', function () {

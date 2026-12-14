@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\BillingInterval;
 use App\Enums\BillingState;
 use App\Enums\Plan;
 use App\Enums\TeamRole;
@@ -91,7 +92,7 @@ test('the cloud browser seed has a paying team and a team on its trial', functio
         ->and($trying->trialDaysLeft())->toBe(9)
         ->and($trial->servers()->pluck('name')->all())->toBe(['forge-trial-01'])
         ->and($owner->teams()->pluck('slug')->reject(fn(string $slug): bool => str_contains($slug, '-'))->sort()->values()->all())->toBe(['atelier', 'ending', 'expired', 'fleet', 'free', 'monoven', 'overdue', 'solo', 'trial'])
-        ->and($owner->teams()->count())->toBe(16 + 10 * count(CloudE2ESeeder::PROJECTS))
+        ->and($owner->teams()->count())->toBe(16 + 11 * count(CloudE2ESeeder::PROJECTS))
         ->and($owner->current_team_id)->toBe($monoven->id);
 });
 
@@ -152,6 +153,8 @@ test('the cloud browser seed gives every browser its own plan change teams', fun
         expect($status("pay-{$code}")->state)->toBe(BillingState::Trialing)
             ->and($status("pay-{$code}")->plan)->toBe(Plan::Trial)
             ->and($status("swap-{$code}")->state)->toBe(BillingState::Active)
+            ->and($status("yearly-{$code}")->plan)->toBe(Plan::Pro)
+            ->and($status("yearly-{$code}")->interval)->toBe(BillingInterval::Monthly)
             ->and($status("end-{$code}")->plan)->toBe(Plan::Pro)
             ->and($status("keep-{$code}")->state)->toBe(BillingState::Ending)
             ->and($swap->stripe_id)->toBe("cus_e2e_swap_{$code}")
