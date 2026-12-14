@@ -161,6 +161,15 @@ final class DatabaseManager
         ])->save();
     }
 
+    private function changeRedisPassword(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
+    {
+        $memory = $this->redis->changePassword($connection, (int) $database->port, (string) $database->db_password, $password, $database->redisMemoryMb(), $database->redisRole());
+
+        if ($memory !== $database->redisMemoryMb()) {
+            $database->forceFill(['max_memory_mb' => $memory])->save();
+        }
+    }
+
     private function createRedis(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
     {
         $this->redis->create($connection, (int) $database->port, $password, $database->redisMemoryMb(), $database->redisRole());
@@ -179,7 +188,7 @@ final class DatabaseManager
             DatabaseType::Postgresql => $this->send($connection, $this->postgres->client(), $this->postgres->changePassword($user, $password)),
             DatabaseType::Redis => $database->onSharedRedis()
                 ? throw new LogicException('A Redis database on the shared instance has no password of its own to change.')
-                : $this->redis->changePassword($connection, (int) $database->port, $password, $database->redisMemoryMb(), $database->redisRole()),
+                : $this->changeRedisPassword($connection, $database, $password),
         };
     }
 

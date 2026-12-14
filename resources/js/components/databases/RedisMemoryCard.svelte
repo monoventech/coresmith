@@ -140,7 +140,7 @@
             </div>
 
             <div>
-                <Button type="submit" size="sm" disabled={!changed || saving}>Save</Button>
+                <Button type="submit" size="sm" disabled={(!changed && !redis.error) || saving}>Save</Button>
             </div>
         </form>
     {:else}

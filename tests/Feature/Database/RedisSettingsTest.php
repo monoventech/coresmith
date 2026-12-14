@@ -58,6 +58,11 @@ function redisSettingsTransport(FakeSSHTransport $transport): void
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 }
 
+function redisSettingsAofWritten(string $status = 'ok', int $rewriting = 0): string
+{
+    return "aof_enabled:1\r\naof_rewrite_in_progress:{$rewriting}\r\naof_rewrite_scheduled:0\r\naof_last_bgrewrite_status:{$status}\r\n";
+}
+
 afterEach(fn() => SSHConnectionManager::createTransportUsing(null));
 
 test('each role writes how Redis evicts and what it keeps on disk', function () {
@@ -99,12 +104,56 @@ test('a rotated password keeps the Redis settings in its config', function () {
     expect($transport->uploads()['/etc/coresmith-redis/6380.conf'])->toContain("maxmemory 300mb\nmaxmemory-policy allkeys-lru\nappendonly no\nsave \"\"\n");
 });
 
+test('rotating the password of a Redis without an append-only file loads its snapshot first, then turns the file on live', function () {
+    $transport = (new FakeSSHTransport)->respondTo('ping', "PONG\n")->respondTo('[ -e', '', 1)->respondTo('INFO memory', "used_memory:10485760\r\n")->respondTo('INFO persistence', redisSettingsAofWritten());
+    $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 300]);
+    $atRestart = null;
+    $transport->onCommand('systemctl restart', function () use ($transport, &$atRestart): void {
+        $atRestart = $transport->uploads()['/etc/coresmith-redis/6380.conf'];
+    });
+
+    app(DatabaseManager::class)->changePassword((new SSHConnection($database->server, $transport))->connect(), $database, 'N3wR3disPassw0rd');
+
+    expect($atRestart)->toContain("requirepass N3wR3disPassw0rd\n")
+        ->and($atRestart)->toContain("appendonly no\n")
+        ->and($transport->inputFor('INFO memory'))->toBe('R3disPassw0rdValue')
+        ->and(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'CONFIG SET')))->toContain('CONFIG SET appendonly "yes"')
+        ->and($transport->uploads()['/etc/coresmith-redis/6380.conf'])->toContain("maxmemory 300mb\nmaxmemory-policy volatile-lru\nappendonly yes\n");
+});
+
+test('rotating the password of a Redis that has its append-only file restarts straight onto it', function () {
+    $transport = (new FakeSSHTransport)->respondTo('ping', "PONG\n")->respondTo('INFO memory', "used_memory:10485760\r\n");
+    $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 300]);
+
+    app(DatabaseManager::class)->changePassword((new SSHConnection($database->server, $transport))->connect(), $database, 'N3wR3disPassw0rd');
+
+    expect($transport->uploads()['/etc/coresmith-redis/6380.conf'])->toContain("appendonly yes\n")
+        ->and(implode("\n", $transport->commands()))->not->toContain('CONFIG SET');
+});
+
+test('rotating the password never writes a limit below what Redis holds', function () {
+    $transport = (new FakeSSHTransport)->respondTo('ping', "PONG\n")->respondTo('INFO memory', "used_memory:524288000\r\n");
+    $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 64]);
+
+    app(DatabaseManager::class)->changePassword((new SSHConnection($database->server, $transport))->connect(), $database, 'N3wR3disPassw0rd');
+
+    expect($transport->uploads()['/etc/coresmith-redis/6380.conf'])->toContain("maxmemory 750mb\n")
+        ->and($database->fresh()->max_memory_mb)->toBe(750);
+});
+
 test('new settings reach a running Redis without a restart, with the password only on standard input', function () {
     $transport = (new FakeSSHTransport)->respondTo('INFO memory', "used_memory:10485760\r\n");
     redisSettingsTransport($transport);
     $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 128, 'redis_role' => RedisRole::Cache, 'redis_error' => 'old']);
+    $atSet = 'not run';
+    $transport->onCommand('CONFIG SET', function () use ($transport, &$atSet): void {
+        $atSet = $transport->uploads()['/etc/coresmith-redis/6380.conf'] ?? null;
+    });
 
     (new ApplyRedisSettings($database))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
+
+    expect($atSet)->toBeNull()
+        ->and($transport->uploads()['/etc/coresmith-redis/6380.conf'])->toContain("maxmemory 128mb\nmaxmemory-policy allkeys-lru\nappendonly no\n");
 
     $set = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'CONFIG SET'));
 
@@ -120,15 +169,19 @@ test('new settings reach a running Redis without a restart, with the password on
         ->and($database->fresh()->redis_error)->toBeNull();
 });
 
-test('a limit someone chose below what Redis holds is refused with what to do, and nothing changes', function () {
+test('a limit someone chose below what Redis holds is refused with what to do, and the last good limit stays', function () {
     $transport = (new FakeSSHTransport)->respondTo('INFO memory', "used_memory:524288000\r\n");
     redisSettingsTransport($transport);
     $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 64]);
 
-    (new ApplyRedisSettings($database))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
+    (new ApplyRedisSettings($database, ['max_memory_mb' => 600, 'redis_role' => 'mixed', 'redis_written_at' => '2026-12-14T10:00:00+00:00']))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
 
-    expect($database->fresh()->redis_error)->toBe('Redis holds 500 MB now, more than the 64 MB limit. Raise the limit, or clear keys it no longer needs, then save again.')
-        ->and($database->fresh()->redis_written_at)->toBeNull()
+    $fresh = $database->fresh();
+
+    expect($fresh->redis_error)->toBe('Redis holds 500 MB now, more than the 64 MB you chose, so Coresmith kept its limit at 600 MB. Choose a higher limit, or clear keys it no longer needs, then save again.')
+        ->and($fresh->max_memory_mb)->toBe(600)
+        ->and($fresh->redis_role)->toBe(RedisRole::Mixed)
+        ->and($fresh->redis_written_at?->toDateTimeString())->toBe('2026-12-14 10:00:00')
         ->and(implode("\n", $transport->commands()))->not->toContain('CONFIG SET');
 });
 
@@ -145,7 +198,7 @@ test('a cache-only Redis takes a limit below what it holds, since it drops keys 
 });
 
 test('the default limit never lands below what an existing Redis already holds', function () {
-    $transport = (new FakeSSHTransport)->respondTo('INFO memory', "used_memory:419430400\r\n");
+    $transport = (new FakeSSHTransport)->respondTo('INFO memory', "used_memory:419430400\r\n")->respondTo('INFO persistence', redisSettingsAofWritten());
     redisSettingsTransport($transport);
     $database = redisSettingsDatabase();
 
@@ -174,7 +227,47 @@ test('a Redis that refuses the settings is reported on its page', function () {
 
     (new ApplyRedisSettings($database))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
 
-    expect($database->fresh()->redis_error)->toStartWith("Coresmith couldn't change Redis on {$database->server->name}.")
+    expect($database->fresh()->redis_error)->toBe("Coresmith couldn't change Redis on {$database->server->name}. Redis refused the settings: ERR CONFIG SET failed")
+        ->and($database->fresh()->redis_written_at)->toBeNull();
+});
+
+test('a Redis Coresmith cannot reach, or one still writing its append-only file, is left for the catch-up with no error', function (Closure $transport) {
+    redisSettingsTransport($transport());
+    $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 300]);
+
+    (new ApplyRedisSettings($database))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
+
+    expect($database->fresh()->redis_error)->toBeNull()
+        ->and($database->fresh()->redis_written_at)->toBeNull();
+})->with([
+    'unreachable' => [fn() => (new FakeSSHTransport)->refuseConnections()],
+    'not answering' => [fn() => (new FakeSSHTransport)->respondTo('INFO memory', "used_memory:10485760\r\n")->respondTo('CONFIG SET', "Could not connect to Redis at 127.0.0.1:6380: Connection refused\n", 1)],
+    'still writing' => [fn() => (new FakeSSHTransport)->respondTo('INFO memory', "used_memory:10485760\r\n")->respondTo('INFO persistence', redisSettingsAofWritten(rewriting: 1))],
+]);
+
+test('a Redis that could not write its append-only file says to check the disk', function () {
+    redisSettingsTransport((new FakeSSHTransport)->respondTo('INFO memory', "used_memory:10485760\r\n")->respondTo('INFO persistence', redisSettingsAofWritten('err')));
+    $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 300]);
+
+    (new ApplyRedisSettings($database))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
+
+    expect($database->fresh()->redis_error)->toBe("Coresmith couldn't change Redis on {$database->server->name}. Redis on port 6380 couldn't write its append-only file. Check the server's disk has room, then save again.");
+});
+
+test('settings wait while the password of the same Redis is being changed', function () {
+    $transport = new FakeSSHTransport;
+    redisSettingsTransport($transport);
+    $database = redisSettingsDatabase(attributes: ['max_memory_mb' => 300]);
+    $lock = $database->credentialsLock();
+    $lock->get();
+
+    try {
+        (new ApplyRedisSettings($database))->handle(app(SSHConnectionManager::class), app(RedisInstance::class));
+    } finally {
+        $lock->release();
+    }
+
+    expect($transport->commands())->toBe([])
         ->and($database->fresh()->redis_written_at)->toBeNull();
 });
 
@@ -197,6 +290,20 @@ test('the catch-up picks up every own Redis that has not had its settings writte
     Queue::assertPushed(ApplyRedisSettings::class, fn(ApplyRedisSettings $job): bool => $job->database->is($due));
 });
 
+test('the catch-up sends at most twenty at a time', function () {
+    Queue::fake();
+    Cache::flush();
+    $server = redisSettingsServer();
+
+    foreach (range(1, ApplyRedisSettings::CATCH_UP_BATCH + 1) as $index) {
+        redisSettingsDatabase($server, ['name' => "cache_{$index}", 'port' => 6380 + $index]);
+    }
+
+    ApplyRedisSettings::catchUp();
+
+    Queue::assertPushed(ApplyRedisSettings::class, ApplyRedisSettings::CATCH_UP_BATCH);
+});
+
 test('an owner sets the memory limit and role, which are applied in the background and logged', function () {
     Queue::fake();
     $database = redisSettingsDatabase();
@@ -214,7 +321,7 @@ test('an owner sets the memory limit and role, which are applied in the backgrou
         ->and($fresh->redis_written_at)->toBeNull()
         ->and(Activity::query()->where('description', 'redis_settings_changed')->sole()->properties->all())->toEqual(['memory_mb' => 512, 'role' => 'cache']);
 
-    Queue::assertPushed(ApplyRedisSettings::class);
+    Queue::assertPushed(ApplyRedisSettings::class, fn(ApplyRedisSettings $job): bool => $job->previous === ['max_memory_mb' => null, 'redis_role' => null, 'redis_written_at' => null]);
 });
 
 test('a limit outside what the server allows, or an unknown role, is refused with what to enter', function (array $input, string $field, string $message) {

@@ -183,6 +183,25 @@ test.describe('databases', () => {
         await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
     })
 
+    test('a Redis whose new settings were refused can be saved again as it is', async ({ page }) => {
+        const refused =
+            'Redis holds 500 MB now, more than the 64 MB you chose, so Coresmith kept its limit at 819 MB. Choose a higher limit, or clear keys it no longer needs, then save again.'
+
+        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+            const memory = current.redis_memory as Record<string, unknown> | null
+
+            if (memory) {
+                Object.assign(memory, { read: true, used_mb: 500, applied: true, error: refused })
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'cache_production')
+
+        const memory = page.getByTestId('redis-memory')
+
+        await expect(memory.getByRole('alert')).toHaveText(refused)
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeEnabled()
+    })
+
     test('a database shows how to connect but never a password', async ({ page }) => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 

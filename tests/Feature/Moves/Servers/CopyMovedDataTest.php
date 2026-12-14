@@ -113,7 +113,7 @@ test('a database is copied under its own name, user and password, and the app sw
 
 test("an app's own Redis comes with its data, sent on standard input, and the shared Redis starts empty", function () {
     $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'atlas_cache', 'max_memory_mb' => 64]);
-    $transport = copyDataTransport()->respondTo('ping', "PONG\n")->respondTo('INFO memory', "used_memory:104857600\r\n");
+    $transport = copyDataTransport()->respondTo('ping', "PONG\n")->respondTo('INFO memory', "used_memory:104857600\r\n")->respondTo('INFO persistence', "aof_enabled:1\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_bgrewrite_status:ok\r\n");
     $loading = null;
     $transport->onCommand('systemctl stop coresmith-redis-6380', function () use ($transport, &$loading): void {
         $loading = $transport->uploads()['/etc/coresmith-redis/6380.conf'];

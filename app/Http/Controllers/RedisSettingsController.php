@@ -44,10 +44,12 @@ final class RedisSettingsController extends Controller
         $role = RedisRole::from($validated['role']);
         $memory = (int) $validated['memory_mb'];
 
+        $previous = ['max_memory_mb' => $database->max_memory_mb, 'redis_role' => $database->redis_role?->value, 'redis_written_at' => $database->redis_written_at?->toIso8601String()];
+
         $database->forceFill(['max_memory_mb' => $memory, 'redis_role' => $role, 'redis_written_at' => null, 'redis_error' => null])->save();
         $usage->forget($database);
 
-        ApplyRedisSettings::dispatch($database);
+        ApplyRedisSettings::dispatch($database, $previous);
 
         activity()->performedOn($database)->causedBy($request->user())->withProperties(['memory_mb' => $memory, 'role' => $role->value])->log('redis_settings_changed');
 

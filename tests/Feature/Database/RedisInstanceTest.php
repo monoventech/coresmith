@@ -112,7 +112,7 @@ test('a sudo user reaches the instance through sudo, with the password still onl
 test('a new password is written into the config the instance already has, then the instance restarts on it', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->changePassword(redisInstanceConnection($transport), 6380, 'N3wR3disPassw0rd', 256, RedisRole::Mixed);
+    app(RedisInstance::class)->changePassword(redisInstanceConnection($transport), 6380, '0ldR3disPassw0rd', 'N3wR3disPassw0rd', 256, RedisRole::Cache);
 
     expect($transport->uploads()['/etc/coresmith-redis/6380.conf'] ?? '')->toContain("requirepass N3wR3disPassw0rd\n")
         ->and($transport->commands())->toContain('systemctl restart coresmith-redis-6380.service')

@@ -11,7 +11,7 @@ namespace App\Jobs;
 use App\Enums\DatabaseType;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
-use App\Exceptions\SSHCommandFailedException;
+use App\Exceptions\RedisSettingsRefused;
 use App\Models\ManagedDatabase;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisMemory;
@@ -37,7 +37,10 @@ final class ApplyRedisSettings implements ShouldQueue
 
     public int $timeout = 120;
 
-    public function __construct(public readonly ManagedDatabase $database)
+    /**
+     * @param  array{max_memory_mb: int|null, redis_role: string|null, redis_written_at: string|null}|null  $previous
+     */
+    public function __construct(public readonly ManagedDatabase $database, public readonly ?array $previous = null)
     {
         $this->onQueue('server-tasks');
     }
@@ -78,17 +81,23 @@ final class ApplyRedisSettings implements ShouldQueue
             return;
         }
 
+        $lock = $database->credentialsLock();
+
+        if (!$lock->get()) {
+            return;
+        }
+
         $server = $database->server;
         $port = (int) $database->port;
         $password = $database->db_password;
-        $connection = $connections->for($server);
 
         try {
+            $connection = $connections->for($server);
             $used = $redis->usedMb($connection, $port, $password);
             $memory = $database->redisMemoryMb();
 
             if ($used !== null && $used > $memory && $database->max_memory_mb !== null && $database->redisRole() === RedisRole::Mixed) {
-                $database->forceFill(['redis_error' => "Redis holds {$used} MB now, more than the {$memory} MB limit. Raise the limit, or clear keys it no longer needs, then save again."])->save();
+                $this->refuse($database, $used, $memory);
 
                 return;
             }
@@ -108,10 +117,28 @@ final class ApplyRedisSettings implements ShouldQueue
                 'redis_written_at' => now(),
                 'redis_error' => null,
             ])->save();
-        } catch (SSHCommandFailedException | RuntimeException $e) {
-            $database->forceFill(['redis_error' => Str::limit("Coresmith couldn't change Redis on {$server->name}. " . SSHCommandFailedException::reason($e), 490)])->save();
+        } catch (RedisSettingsRefused $e) {
+            $database->forceFill(['redis_error' => Str::limit("Coresmith couldn't change Redis on {$server->name}. " . $e->getMessage(), 490)])->save();
+        } catch (RuntimeException) {
+            return;
         } finally {
             $connections->disconnect($server);
+            $lock->release();
         }
+    }
+
+    private function refuse(ManagedDatabase $database, int $used, int $chosen): void
+    {
+        $previous = $this->previous ?? ['max_memory_mb' => null, 'redis_role' => $database->redis_role?->value, 'redis_written_at' => null];
+
+        $database->forceFill([
+            'max_memory_mb' => $previous['max_memory_mb'],
+            'redis_role' => $previous['redis_role'],
+            'redis_written_at' => $previous['redis_written_at'],
+        ]);
+
+        $database->forceFill([
+            'redis_error' => "Redis holds {$used} MB now, more than the {$chosen} MB you chose, so Coresmith kept its limit at {$database->redisMemoryMb()} MB. Choose a higher limit, or clear keys it no longer needs, then save again.",
+        ])->save();
     }
 }
