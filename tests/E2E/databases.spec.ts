@@ -530,15 +530,29 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         const card = page.getByTestId('backups-card')
-        await expect(card.getByTestId('backups-empty')).toHaveText('No backups yet. The first one runs tonight at 02:30.')
+        await expect(card.getByTestId('backups-empty')).toHaveText(
+            'No backups yet. The first one runs tonight at 02:30.'
+        )
         await expect(card.getByRole('button', { name: 'Back up now' })).toBeVisible()
+    })
+
+    test('a database kept on its own server says when it was last backed up', async ({ page }) => {
+        await backupsShowing(page, {
+            offsite: null,
+            schedule: { every: 'night', kept: 7, last: 'today 02:31', error: null }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByTestId('backup-status')).toHaveText('Last backed up today 02:31')
+        await expect(page.getByTestId('offsite-status')).toHaveCount(0)
+        await expect(page.getByTestId('backups-schedule')).toContainText('keeps the newest 7 on forge-01.')
     })
 
     test('an hourly schedule, and a backup that went wrong, are on the card', async ({ page }) => {
         const error =
             "There isn't room on forge-01 for a backup of atlas_production: it would fill the disk past 85%. Free some space on it, then back up again."
 
-        await backupsShowing(page, { schedule: { every: 'hour', kept: 7, error } })
+        await backupsShowing(page, { schedule: { every: 'hour', kept: 7, last: null, error } })
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         const card = page.getByTestId('backups-card')

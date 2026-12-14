@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseType;
 use App\Enums\ServerStatus;
+use App\Exceptions\HostKeyChangedException;
 use App\Exceptions\SSHCommandFailedException;
+use App\Exceptions\SSHCommandTimedOut;
 use App\Jobs\BackupDatabase;
 use App\Jobs\SendBackupOffsite;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Services\Database\DatabaseManager;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
@@ -76,6 +79,47 @@ test('a backup that would fill the disk is skipped, says so on the database, and
     Queue::assertNothingPushed();
 });
 
+test('a backup waiting in the queue does nothing once a restore of its database has started', function () {
+    $database = backupJobDatabase();
+    $database->forceFill(['restore' => ['state' => 'running', 'stamp' => '20261214023000']])->save();
+    $transport = new FakeSSHTransport;
+
+    $path = backupJobRun(new BackupDatabase($database, '20261215023000'), $transport);
+
+    expect($path)->toBeNull()
+        ->and($transport->commands())->toBe([])
+        ->and($database->fresh()->last_backup_at)->toBeNull();
+});
+
+test('a backup that finds another one running on its server waits, then says so if it is still busy', function () {
+    $database = backupJobDatabase();
+    $busy = fn() => (new FakeSSHTransport)->respondTo('set -o pipefail', "coresmith-backup-busy\n", 76);
+
+    $first = (new BackupDatabase($database, '20261215023000'))->withFakeQueueInteractions();
+    backupJobRun($first, $busy());
+
+    $first->assertReleased(BackupDatabase::BUSY_DELAY_SECONDS);
+
+    expect($database->fresh()->last_backup_error)->toBeNull();
+
+    $last = (new BackupDatabase($database, '20261215023000'))->withFakeQueueInteractions();
+    $last->job->attempts = $last->tries;
+    backupJobRun($last, $busy());
+
+    $last->assertNotReleased();
+
+    expect($database->fresh()->last_backup_error)->toBe('Another backup on forge-01 was still running, so Coresmith skipped this one of shop. The next one runs on schedule, or back up now.');
+});
+
+test('a scheduled backup going to S3 sends its upload on the same queue', function () {
+    $database = backupJobDatabase();
+    $job = (new BackupDatabase($database, '20261215023000', offsite: true))->onQueue('backups');
+
+    backupJobRun($job, new FakeSSHTransport);
+
+    Queue::assertPushed(SendBackupOffsite::class, fn(SendBackupOffsite $upload): bool => $upload->queue === 'backups');
+});
+
 test('a backup that failed says what the server said, or to check the server is online', function () {
     $database = backupJobDatabase();
 
@@ -86,4 +130,12 @@ test('a backup that failed says what the server said, or to check the server is 
     (new BackupDatabase($database, '20261215023000'))->failed(new RuntimeException('Timed out'));
 
     expect($database->fresh()->last_backup_error)->toBe('The last backup of shop failed. Check that forge-01 is online, then back up again.');
+
+    (new BackupDatabase($database, '20261215023000'))->failed(new SSHCommandTimedOut('pg_dump', DatabaseManager::DUMP_SECONDS, ''));
+
+    expect($database->fresh()->last_backup_error)->toBe("The last backup of shop didn't finish within 20 minutes, so Coresmith stopped it. The older backups are still there.");
+
+    (new BackupDatabase($database, '20261215023000'))->failed(HostKeyChangedException::forServer('203.0.113.9', 'SHA256:old', 'SHA256:new'));
+
+    expect($database->fresh()->last_backup_error)->toBe("The last backup of shop didn't run. Host key for 203.0.113.9 has changed. That happens when a server is rebuilt, or when someone is intercepting the connection.");
 });

@@ -236,8 +236,7 @@ test('on Coresmith Cloud a bucket address that leads inside the network is refus
 
     Http::assertNothingSent();
 
-    expect(BackupCopy::status())->toMatchArray(['ok' => false])
-        ->and((string) (BackupCopy::status()['error'] ?? ''))->not->toBe('');
+    expect(BackupCopy::status())->toMatchArray(['ok' => false, 'error' => "The bucket's endpoint points at a private address, so Coresmith Cloud can't reach it. Use the bucket's public endpoint."]);
 });
 
 test('a copy runs where long uploads are allowed, and its upload ends before the job does', function () {

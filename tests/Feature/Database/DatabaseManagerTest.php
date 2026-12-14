@@ -381,12 +381,14 @@ test('a backup is compressed and readable only by root', function () {
         ->and($commands)->toContain('chmod 600');
 });
 
-test('a dump stops short of filling the disk past 85%, and one that failed or was cut off leaves no file', function (string $disk, string $dump, int $exit, bool $kept) {
+test('a dump waits its turn, stops short of filling the disk past 85%, and one that failed or was cut off leaves no file', function (string $disk, string $dump, int $lock, int $exit, bool $kept) {
     $root = sys_get_temp_dir() . '/coresmith dump ' . Str::random(12);
     File::ensureDirectoryExists("{$root}/bin");
     File::ensureDirectoryExists("{$root}/backups/shop");
-    File::put("{$root}/bin/df", "#!/bin/sh\nprintf 'Filesystem 1-blocks Used Available Capacity Mounted\\n/dev/vda1 {$disk} 0 0%% /\\n'\n");
+    File::put("{$root}/bin/df", "#!/bin/sh\nprintf 'Filesystem 1-blocks Used Available Capacity Mounted\\n/dev/vda1 {$disk} 0%% /\\n'\n");
+    File::put("{$root}/bin/flock", "#!/bin/sh\nexit {$lock}\n");
     chmod("{$root}/bin/df", 0755);
+    chmod("{$root}/bin/flock", 0755);
 
     try {
         $transport = new FakeSSHTransport;
@@ -400,16 +402,19 @@ test('a dump stops short of filling the disk past 85%, and one that failed or wa
 
         expect($process->getExitCode())->toBe($exit)
             ->and(file_exists("{$root}/backups/shop/shop-20261215023000.sql.gz"))->toBe($kept)
-            ->and(str_contains($process->getOutput(), 'coresmith-backup-would-fill-disk'))->toBe($exit === 75);
+            ->and(str_contains($process->getOutput(), 'coresmith-backup-would-fill-disk'))->toBe($exit === 75)
+            ->and(str_contains($process->getOutput(), 'coresmith-backup-busy'))->toBe($exit === 76);
     } finally {
         File::deleteDirectory($root);
     }
 })->with([
-    'room to spare' => ['1000000 100000', 'printf hello', 0, true],
-    'a disk of several terabytes' => ['8000000000000 1000000000', 'printf hello', 0, true],
-    'a disk already past 85%' => ['1000000 900000', 'printf hello', 75, false],
-    'a dump bigger than the room left' => ['1000000 840000', 'head -c 50000 /dev/urandom', 75, false],
-    'a dump that failed' => ['1000000 100000', 'false', 1, false],
+    'room to spare' => ['1000000 100000 900000', 'printf hello', 0, 0, true],
+    'a disk of several terabytes' => ['8000000000000 1000000000 7999000000000', 'printf hello', 0, 0, true],
+    'a disk already past 85%' => ['1000000 900000 100000', 'printf hello', 0, 75, false],
+    'past 85% of what can be used, with space held back for root' => ['1000000 820000 130000', 'printf hello', 0, 75, false],
+    'a dump bigger than the room left' => ['1000000 840000 160000', 'head -c 50000 /dev/urandom', 0, 75, false],
+    'a dump that failed' => ['1000000 100000 900000', 'false', 0, 1, false],
+    'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
 ]);
 
 test('a sqlite database is private to the app user', function () {

@@ -21,6 +21,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 final class OffsiteBackupsCommand extends Command
 {
+    public const QUEUE = 'backups';
+
     protected $signature = 'coresmith:backup-databases {--hourly : Back up the teams that send backups every hour}';
 
     protected $description = 'Back up every MySQL and PostgreSQL database on its server, and send them to S3 for teams with a bucket';
@@ -84,7 +86,7 @@ final class OffsiteBackupsCommand extends Command
                 return;
             }
 
-            BackupDatabase::dispatch($database, $timestamp, offsite: $offsite);
+            BackupDatabase::dispatch($database, $timestamp, offsite: $offsite)->onQueue(self::QUEUE);
             $queued++;
         });
 

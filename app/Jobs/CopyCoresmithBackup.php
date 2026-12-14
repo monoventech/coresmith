@@ -55,7 +55,9 @@ final class CopyCoresmithBackup implements ShouldQueue
             try {
                 $options = $outbound->options($url);
             } catch (RuntimeException $refused) {
-                BackupCopy::record(false, $key, $refused->getMessage());
+                BackupCopy::record(false, $key, $refused->getMessage() === OutboundAddress::UNRESOLVED
+                    ? "Coresmith Cloud couldn't find an address for the bucket's endpoint. Check the endpoint, then back up again."
+                    : "The bucket's endpoint points at a private address, so Coresmith Cloud can't reach it. Use the bucket's public endpoint.");
 
                 return;
             }

@@ -11,6 +11,7 @@ namespace App\Services\Database;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
+use App\Exceptions\BackupServerBusy;
 use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
@@ -33,7 +34,13 @@ final class DatabaseManager
 
     public const DISK_LIMIT_PERCENT = 85;
 
+    public const DUMP_SECONDS = 1200;
+
+    public const LOCK_SECONDS = 300;
+
     private const DISK_FULL = 'coresmith-backup-would-fill-disk';
+
+    private const BUSY = 'coresmith-backup-busy';
 
     private const SERVICES = [
         'mysql' => ['mysql', 'mysqld', 'mariadb'],
@@ -240,10 +247,14 @@ final class DatabaseManager
             return $destination;
         }
 
-        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination), sudo: true);
+        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination), sudo: true, timeout: self::DUMP_SECONDS);
 
         if (str_contains($result->output, self::DISK_FULL)) {
             throw BackupWouldFillDisk::on($database);
+        }
+
+        if (str_contains($result->output, self::BUSY)) {
+            throw BackupServerBusy::on($database);
         }
 
         $result->throw();
@@ -394,7 +405,9 @@ final class DatabaseManager
 
         return implode('; ', [
             'set -o pipefail',
-            'room=$(df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int(\$2 * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}')",
+            'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
+            'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
+            'room=$(df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}')",
             'if [ "$room" = 0 ]; then ' . $full . '; fi',
             'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
             'status=$?',

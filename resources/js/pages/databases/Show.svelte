@@ -218,7 +218,11 @@
             <p class="type-body-sm mt-1 text-muted-foreground" data-testid="offsite-status">
                 {offsite.sent
                     ? `Last sent to S3 ${offsite.sent}`
-                    : 'Not sent to S3 yet. Databases go every night at 02:30.'}
+                    : `Not sent to S3 yet. Databases go ${schedule?.every === 'hour' ? 'at half past every hour' : 'every night at 02:30'}.`}
+            </p>
+        {:else if !offsite && schedule?.last}
+            <p class="type-body-sm mt-1 text-muted-foreground" data-testid="backup-status">
+                Last backed up {schedule.last}
             </p>
         {/if}
     </div>

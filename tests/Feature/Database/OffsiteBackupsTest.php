@@ -392,7 +392,7 @@ test('a team without a bucket has each database backed up on its server every ni
     $this->artisan('coresmith:backup-databases')->assertSuccessful()->expectsOutput('Queued 2 database backups.');
 
     Queue::assertPushed(BackupDatabase::class, 2);
-    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($mysql) && !$job->offsite);
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($mysql) && !$job->offsite && $job->queue === 'backups');
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($postgres) && !$job->offsite);
     Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($redis) || $job->database->is($offline) || $job->database->is($restoring));
 });
