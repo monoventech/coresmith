@@ -244,16 +244,19 @@ test('the read script checks out only the probe\'s files from a real repository,
     $git('git config uploadpack.allowAnySHA1InWant true');
     $git('git add -A');
     $git('git commit --quiet -m start');
-    $leftover = fn(): int => count(glob('/tmp/coresmith-read.*') ?: []);
-    $before = $leftover();
-    $run = fn(string $directory) => Process::input(app(RepositoryReader::class)->script('file://' . $source, 'main', trim($directory, '/')))->run('bash -s');
+    $scratch = sys_get_temp_dir() . '/coresmith-reader-' . Str::random(8);
+    File::ensureDirectoryExists($scratch);
+    $leftover = fn(): int => count(glob($scratch . '/coresmith-read.*') ?: []);
+    $run = fn(string $directory) => Process::input(app(RepositoryReader::class)->script('file://' . $source, 'main', trim($directory, '/')))->env(['TMPDIR' => $scratch])->run('bash -s');
 
     $root = $run('/');
     $facts = app(RepositoryProbe::class)->parse($root->output());
     $web = app(RepositoryProbe::class)->parse($run('/apps/web')->output());
     $missing = $run('/apps/api')->output();
 
+    $left = $leftover();
     File::deleteDirectory($source);
+    File::deleteDirectory($scratch);
 
     expect($root->exitCode())->toBe(0)
         ->and($root->output())->toMatch('/^@@commit [0-9a-f]{40}$/m')
@@ -266,7 +269,7 @@ test('the read script checks out only the probe\'s files from a real repository,
         ->and($root->output())->not->toContain(base64_encode('<?php return "not part of the probe";'))
         ->and($web->script('start'))->toBeTrue()
         ->and($missing)->toContain('@@nodir')
-        ->and($leftover())->toBe($before);
+        ->and($left)->toBe(0);
 });
 
 test('the read lists the folders that hold an app, three folders deep at most, leaving out dependencies, hidden folders and build output', function () {
