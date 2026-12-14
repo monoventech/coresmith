@@ -22,6 +22,8 @@
         'receipts_to',
         'checkout',
         'plans',
+        'interval',
+        'switch_note',
         'self_hosting'
     ]
 
@@ -36,6 +38,9 @@
         invoices_note = null,
         receipts_to = null,
         plans = [],
+        interval = null,
+        yearly_note = null,
+        switch_note = null,
         self_hosting,
         move = null,
         checkout = null,
@@ -155,7 +160,9 @@
             <p class="mb-4 text-[12.5px] text-muted-foreground">{plan.line}</p>
             <div class="flex items-baseline gap-2">
                 <span class="font-mono text-[32px] font-medium">{plan.amount}</span>
-                <span class="text-[13px] text-muted-foreground">/ month · {plan.usage}</span>
+                <span class="text-[13px] text-muted-foreground"
+                    >/ {interval === 'year' ? 'year' : 'month'} · {plan.usage}</span
+                >
             </div>
             {#if plan.ai}
                 <p class="mt-3 mb-0 text-[12.5px] text-pretty text-muted-foreground" data-testid="ai-allowance">
@@ -282,6 +289,9 @@
         bind:open={dialogOpen}
         bind:selected={selection}
         {plans}
+        {interval}
+        yearlyNote={yearly_note}
+        switchNote={switch_note}
         selfHosting={self_hosting}
         {tax}
         choosing={plan.primary === 'choose'}

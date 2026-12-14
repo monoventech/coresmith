@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
 use App\Enums\ReadOnlyReason;
+use Tests\Support\CloudBilling;
 
 test('each plan includes exactly the features it sells', function (Plan $plan, PlanFeature $feature, bool $included) {
     expect($plan->includes($feature))->toBe($included);
@@ -109,4 +111,48 @@ test('a plan can state a price other than the configured one', function () {
     expect(Plan::Starter->summary('$7'))->toBe('$7 per month · 3 servers · one person')
         ->and(Plan::Pro->summary('$15'))->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits')
         ->and(Plan::Business->summary('$29'))->toBe('$29 per month · everything in Pro · single sign-on · database backups to S3');
+});
+
+test('yearly amounts are twelve months for the price of ten', function () {
+    expect(Plan::Starter->amount(BillingInterval::Yearly))->toBe(90)
+        ->and(Plan::Pro->amount(BillingInterval::Yearly))->toBe(190)
+        ->and(Plan::Business->amount(BillingInterval::Yearly))->toBe(390)
+        ->and(Plan::Trial->amount(BillingInterval::Yearly))->toBe(0)
+        ->and(Plan::SelfHosted->amount(BillingInterval::Yearly))->toBe(0);
+});
+
+test('a yearly price names its plan and its billing period', function () {
+    CloudBilling::yearly();
+    config(['coresmith.billing.plans.pro.yearly.prices' => 'price_pro_year, price_pro_year_old']);
+
+    expect(Plan::Pro->priceIds(BillingInterval::Yearly))->toBe(['price_pro_year', 'price_pro_year_old'])
+        ->and(Plan::Pro->checkoutPrice(BillingInterval::Yearly))->toBe('price_pro_year')
+        ->and(Plan::fromPriceId('price_pro_year_old'))->toBe(Plan::Pro)
+        ->and(Plan::intervalOf('price_pro_year_old'))->toBe(BillingInterval::Yearly)
+        ->and(Plan::fromPriceId('price_test_business_yearly'))->toBe(Plan::Business)
+        ->and(Plan::intervalOf('price_test_business_yearly'))->toBe(BillingInterval::Yearly)
+        ->and(Plan::intervalOf('price_test_pro'))->toBe(BillingInterval::Monthly)
+        ->and(Plan::intervalOf('price_unknown'))->toBeNull()
+        ->and(Plan::intervalOf(null))->toBeNull()
+        ->and(Plan::Pro->checkoutPrice())->toBe('price_test_pro');
+});
+
+test('without a yearly price a plan is only billed monthly', function () {
+    expect(Plan::Pro->priceIds(BillingInterval::Yearly))->toBe([])
+        ->and(Plan::Pro->checkoutPrice(BillingInterval::Yearly))->toBeNull()
+        ->and(Plan::Trial->checkoutPrice(BillingInterval::Yearly))->toBeNull();
+});
+
+test('a yearly summary shows the price per year and keeps AI answers per month', function () {
+    expect(Plan::Starter->summary(null, null, BillingInterval::Yearly))->toBe('$90 per year · 3 servers · one person')
+        ->and(Plan::Pro->summary(null, 500, BillingInterval::Yearly))->toBe('$190 per year · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits')
+        ->and(Plan::Business->summary('$350', null, BillingInterval::Yearly))->toBe('$350 per year · everything in Pro · single sign-on · database backups to S3');
+});
+
+test('each billing period reads the way people say it', function () {
+    expect(BillingInterval::Monthly->per())->toBe('per month')
+        ->and(BillingInterval::Yearly->per())->toBe('per year')
+        ->and(BillingInterval::Monthly->billed())->toBe('monthly')
+        ->and(BillingInterval::Yearly->billed())->toBe('yearly')
+        ->and(BillingInterval::from('year'))->toBe(BillingInterval::Yearly);
 });

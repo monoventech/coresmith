@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\Enums\BillingInterval;
 use App\Enums\BillingState;
 use App\Enums\Plan;
 use App\Models\Subscription;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Laravel\Cashier\Cashier;
 use Stripe\Exception\ApiErrorException;
+use Stripe\Exception\CardException;
 use Stripe\Exception\InvalidRequestException;
 
 final class PlanChanges
@@ -27,15 +29,19 @@ final class PlanChanges
 
     public function __construct(private readonly TeamBilling $billing, private readonly PlanChangeGuard $guard) {}
 
-    public function change(Team $team, Plan $plan, User $user): ?string
+    public function change(Team $team, Plan $plan, User $user, BillingInterval $interval = BillingInterval::Monthly): ?string
     {
         $status = $this->billing->status($team);
         $subscription = $team->subscription('default');
-        $price = $plan->checkoutPrice();
+        $price = $plan->checkoutPrice($interval);
+        $current = $status->plan === $plan && $status->interval === $interval;
 
         $refusal = match (true) {
             $status->state === BillingState::Free && $status->endsAt === null => "This team's plan is free with no last day, so there is nothing to choose.",
-            $status->plan === $plan && $status->state !== BillingState::Free => "The team is already on {$plan->label()}. Choose a different plan.",
+            $current && $status->state !== BillingState::Free => $interval === BillingInterval::Yearly
+                ? "The team is already on {$plan->label()}, billed yearly. Choose a different plan or billing period."
+                : "The team is already on {$plan->label()}. Choose a different plan.",
+            $price === null && $interval === BillingInterval::Yearly => "{$plan->label()} can't be billed yearly here yet. Choose monthly billing or another plan.",
             $price === null => "{$plan->label()} is not available here yet. Choose another plan.",
             $status->state === BillingState::PastDue, in_array($subscription?->stripe_status, self::PAYMENT_FAILED, true) => 'The last payment failed. Update the payment method first, then change the plan.',
             $status->state === BillingState::Ending => 'This plan is ending. Keep it first, then change it.',
@@ -47,11 +53,11 @@ final class PlanChanges
         }
 
         if ($subscription instanceof Subscription && $subscription->valid()) {
-            $this->stripe($team, 'swap', fn() => $subscription->swap($price));
+            $this->stripe($team, 'swap', fn() => $subscription->errorIfPaymentFails()->swap($price));
 
             $subscription->forceFill(['unit_amount' => null, 'currency' => null])->save();
 
-            activity()->performedOn($team)->causedBy($user)->withProperties(['from' => $status->plan?->value, 'to' => $plan->value])->log('plan_changed');
+            activity()->performedOn($team)->causedBy($user)->withProperties(['from' => $status->plan?->value, 'to' => $plan->value, 'interval' => $interval->value])->log('plan_changed');
 
             return null;
         }
@@ -81,7 +87,7 @@ final class PlanChanges
 
         $team->forceFill(['pending_checkout_id' => $checkout->id])->save();
 
-        activity()->performedOn($team)->causedBy($user)->withProperties(['plan' => $plan->value])->log('checkout_started');
+        activity()->performedOn($team)->causedBy($user)->withProperties(['plan' => $plan->value, 'interval' => $interval->value])->log('checkout_started');
 
         return (string) $checkout->url;
     }
@@ -172,6 +178,10 @@ final class PlanChanges
     {
         try {
             return $call();
+        } catch (CardException $exception) {
+            Log::info('Stripe declined the payment for a billing change.', ['team' => $team->getKey(), 'action' => $action, 'stripe' => $exception->getMessage()]);
+
+            $this->refuse("Stripe couldn't take the payment for the new billing period, so nothing changed. Update the payment method, then try again.");
         } catch (ApiErrorException $exception) {
             Log::warning('Stripe could not make a billing change.', ['team' => $team->getKey(), 'action' => $action, 'stripe' => $exception->getMessage()]);
 

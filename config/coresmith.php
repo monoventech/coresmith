@@ -42,9 +42,9 @@ return [
         'stripe_api_base' => env('CORESMITH_STRIPE_API_BASE'),
         'tax' => (bool) env('STRIPE_TAX', false),
         'plans' => [
-            'starter' => ['amount' => 9, 'prices' => env('STRIPE_PRICE_STARTER')],
-            'pro' => ['amount' => 19, 'prices' => env('STRIPE_PRICE_PRO')],
-            'business' => ['amount' => 39, 'prices' => env('STRIPE_PRICE_BUSINESS')],
+            'starter' => ['amount' => 9, 'prices' => env('STRIPE_PRICE_STARTER'), 'yearly' => ['amount' => 90, 'prices' => env('STRIPE_PRICE_STARTER_YEARLY')]],
+            'pro' => ['amount' => 19, 'prices' => env('STRIPE_PRICE_PRO'), 'yearly' => ['amount' => 190, 'prices' => env('STRIPE_PRICE_PRO_YEARLY')]],
+            'business' => ['amount' => 39, 'prices' => env('STRIPE_PRICE_BUSINESS'), 'yearly' => ['amount' => 390, 'prices' => env('STRIPE_PRICE_BUSINESS_YEARLY')]],
         ],
     ],
     'vault_key' => env('CORESMITH_VAULT_KEY'),
