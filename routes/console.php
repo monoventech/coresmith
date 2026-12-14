@@ -3,6 +3,7 @@
 use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Jobs\ApplyPhpLimits;
+use App\Jobs\ApplyRedisSettings;
 use App\Jobs\CheckAppsAnswering;
 use App\Jobs\CheckCertificates;
 use App\Jobs\CheckGitHubWebhooks;
@@ -60,6 +61,8 @@ Schedule::call(function (): void {
 })->everyFiveMinutes()->name('coresmith:check-apps')->withoutOverlapping();
 
 Schedule::call(fn() => ApplyPhpLimits::catchUp())->everyFiveMinutes()->name('coresmith:write-php-limits')->withoutOverlapping();
+
+Schedule::call(fn() => ApplyRedisSettings::catchUp())->everyFiveMinutes()->name('coresmith:write-redis-settings')->withoutOverlapping();
 
 Schedule::call(function (): void {
     Server::query()

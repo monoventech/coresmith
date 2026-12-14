@@ -52,6 +52,11 @@ final class ManagedDatabasePolicy
         return $this->added($user, $managedDatabase, Ability::RestoreDatabase);
     }
 
+    public function configure(User $user, ManagedDatabase $managedDatabase): Response|bool
+    {
+        return $this->added($user, $managedDatabase, Ability::DeleteDatabase);
+    }
+
     public function viewCredentials(User $user, ManagedDatabase $managedDatabase): Response|bool
     {
         return $this->within($user, $managedDatabase, Ability::ViewDatabaseCredentials);
