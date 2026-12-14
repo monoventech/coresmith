@@ -32,6 +32,9 @@
         <env name="STRIPE_PRICE_STARTER" value="price_test_starter"/>
         <env name="STRIPE_PRICE_PRO" value="price_test_pro"/>
         <env name="STRIPE_PRICE_BUSINESS" value="price_test_business"/>
+        <env name="STRIPE_PRICE_STARTER_YEARLY" value=""/>
+        <env name="STRIPE_PRICE_PRO_YEARLY" value=""/>
+        <env name="STRIPE_PRICE_BUSINESS_YEARLY" value=""/>
         <env name="DB_CONNECTION" value="sqlite"/>
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="DB_URL" value=""/>
