@@ -42,6 +42,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\NoTeamController;
 use App\Http\Controllers\ProjectContentsController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\RedisSettingsController;
 use App\Http\Controllers\ReleasesController;
 use App\Http\Controllers\RepositoryCheckController;
 use App\Http\Controllers\ServerController;
@@ -378,6 +379,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'update'])
         ->middleware('throttle:10,1,database-password-rotation')
         ->name('servers.databases.password.update');
+    Route::put('servers/{server}/databases/{database}/redis', [RedisSettingsController::class, 'update'])
+        ->middleware('throttle:10,1,redis-settings')
+        ->name('servers.databases.redis.update');
     Route::post('servers/{server}/databases/{database}/own-redis', [SharedRedisController::class, 'move'])
         ->middleware('throttle:10,1,shared-redis-move')
         ->name('servers.databases.own-redis');
