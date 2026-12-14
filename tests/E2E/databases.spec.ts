@@ -473,9 +473,10 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         const card = page.getByTestId('backups-card')
-        await expect(card).toContainText(
-            'Dumps on forge-01, and copies in S3. Restoring replaces everything in atlas_production.'
+        await expect(card.getByTestId('backups-schedule')).toHaveText(
+            'Coresmith backs up atlas_production every night at 02:30 and keeps the newest 7 on forge-01, with a copy of each in S3. Restoring replaces everything in atlas_production.'
         )
+        await expect(card.getByTestId('backup-error')).toHaveCount(0)
         await expect(card.getByTestId('backup-row')).toHaveText([
             'Nov 11, 02:00 · 2 KB · on forge-01 and in S3 Restore',
             'Nov 10, 02:30 · 1.5 MB · on forge-01 Restore',
@@ -488,8 +489,22 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         const card = page.getByTestId('backups-card')
-        await expect(card.getByTestId('backups-empty')).toHaveText('No backups yet. Back up now to make the first one.')
+        await expect(card.getByTestId('backups-empty')).toHaveText('No backups yet. The first one runs tonight at 02:30.')
         await expect(card.getByRole('button', { name: 'Back up now' })).toBeVisible()
+    })
+
+    test('an hourly schedule, and a backup that went wrong, are on the card', async ({ page }) => {
+        const error =
+            "There isn't room on forge-01 for a backup of atlas_production: it would fill the disk past 85%. Free some space on it, then back up again."
+
+        await backupsShowing(page, { schedule: { every: 'hour', kept: 7, error } })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('backups-card')
+        await expect(card.getByTestId('backups-schedule')).toContainText(
+            'Coresmith backs up atlas_production at half past every hour and keeps the newest 7 on forge-01'
+        )
+        await expect(card.getByTestId('backup-error')).toHaveText(error)
     })
 
     test('an unreachable server is named and S3 copies still show', async ({ page }) => {

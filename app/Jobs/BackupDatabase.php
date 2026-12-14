@@ -9,12 +9,16 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\DatabaseType;
+use App\Exceptions\BackupWouldFillDisk;
+use App\Exceptions\SSHCommandFailedException;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseManager;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Str;
+use Throwable;
 
 final class BackupDatabase implements ShouldQueue
 {
@@ -34,22 +38,42 @@ final class BackupDatabase implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, DatabaseBackups $backups): string
+    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, DatabaseBackups $backups): ?string
     {
         $server = $this->database->server;
         $connection = $connections->for($server);
 
         try {
             $path = $databases->backup($connection, $this->database, $this->timestamp);
+
+            if (!$this->offsite) {
+                rescue(fn() => $databases->prune($connection, $this->database, $path), report: false);
+            }
+        } catch (BackupWouldFillDisk $full) {
+            $this->database->forceFill(['last_backup_error' => $full->getMessage()])->save();
+
+            return null;
         } finally {
             $connections->disconnect($server);
             $backups->forget($this->database);
         }
+
+        $this->database->forceFill(['last_backup_at' => now(), 'last_backup_error' => null])->save();
 
         if ($this->offsite && in_array($this->database->type, [DatabaseType::Mysql, DatabaseType::Postgresql], true)) {
             SendBackupOffsite::dispatch($this->database, $path);
         }
 
         return $path;
+    }
+
+    public function failed(Throwable $exception): void
+    {
+        $output = $exception instanceof SSHCommandFailedException ? trim($exception->output()) : '';
+        $error = $output === ''
+            ? "The last backup of {$this->database->name} failed. Check that {$this->database->server?->name} is online, then back up again."
+            : "The last backup of {$this->database->name} failed: {$output}";
+
+        $this->database->forceFill(['last_backup_error' => Str::limit($error, 497)])->save();
     }
 }

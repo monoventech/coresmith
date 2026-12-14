@@ -151,6 +151,11 @@ final class DatabaseController extends Controller
                 'error' => $database->last_offsite_error,
             ],
             'backups' => $this->listedBackups($request, $database, $backups),
+            'schedule' => !$database->takesBackups() ? null : [
+                'every' => app(OffsiteBackups::class)->everyHour($database) ? 'hour' : 'night',
+                'kept' => DatabaseManager::KEEP_ON_SERVER,
+                'error' => $database->last_backup_error,
+            ],
             'restore' => $this->restoreState($database),
             'connected' => $database->applications()->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))

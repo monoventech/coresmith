@@ -5,6 +5,8 @@ export type BackupRow = { stamp: string; when: string; size: string; on_server: 
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
+export type BackupSchedule = { every: 'night' | 'hour'; kept: number; error: string | null }
+
 export type RestoreState = {
     state: 'running' | 'done' | 'failed'
     when: string

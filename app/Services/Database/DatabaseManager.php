@@ -11,6 +11,7 @@ namespace App\Services\Database;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
+use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
 use App\Exceptions\SSHCommandFailedException;
@@ -27,6 +28,12 @@ final class DatabaseManager
     public const PASSWORD_LENGTH = 32;
 
     public const BACKUP_ROOT = '/var/coresmith/backups';
+
+    public const KEEP_ON_SERVER = 7;
+
+    public const DISK_LIMIT_PERCENT = 85;
+
+    private const DISK_FULL = 'coresmith-backup-would-fill-disk';
 
     private const SERVICES = [
         'mysql' => ['mysql', 'mysqld', 'mariadb'],
@@ -196,18 +203,37 @@ final class DatabaseManager
 
         $connection->execute('mkdir -p ' . escapeshellarg($directory), sudo: true)->throw();
 
-        $command = match ($database->type) {
-            DatabaseType::Mysql => $this->mysql->backup($name, $destination),
-            DatabaseType::Postgresql => $this->postgres->backup($name, $destination),
+        $dump = match ($database->type) {
+            DatabaseType::Mysql => $this->mysql->dump($name),
+            DatabaseType::Postgresql => $this->postgres->dump($name),
             DatabaseType::Redis => null,
         };
 
-        if ($command !== null) {
-            $connection->execute($command, sudo: true)->throw();
-            $connection->execute('chmod 600 ' . escapeshellarg($destination), sudo: true)->throw();
+        if ($dump === null) {
+            return $destination;
         }
 
+        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination), sudo: true);
+
+        if (str_contains($result->output, self::DISK_FULL)) {
+            throw BackupWouldFillDisk::on($database);
+        }
+
+        $result->throw();
+        $connection->execute('chmod 600 ' . escapeshellarg($destination), sudo: true)->throw();
+
         return $destination;
+    }
+
+    public function prune(SSHConnection $connection, ManagedDatabase $database, string $dumpPath): void
+    {
+        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.sql\.gz$';
+
+        $connection->execute(
+            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.sql.gz 2>/dev/null | grep -E ' . escapeshellarg($pattern)
+            . ' | sort -r | tail -n +' . (self::KEEP_ON_SERVER + 1) . ' | while read -r dump; do rm -f -- "$dump"; done',
+            sudo: true,
+        );
     }
 
     public function restore(SSHConnection $connection, ManagedDatabase $database, string $source): void
@@ -332,6 +358,23 @@ final class DatabaseManager
             DatabaseType::Postgresql => $debian ? 'postgresql' : 'postgresql-server',
             DatabaseType::Redis => $debian ? 'redis-server' : 'redis',
         };
+    }
+
+    private function dumpWithinDisk(string $dump, string $directory, string $destination): string
+    {
+        $file = escapeshellarg($destination);
+        $full = 'rm -f ' . $file . '; echo ' . self::DISK_FULL . '; exit 75';
+
+        return implode('; ', [
+            'set -o pipefail',
+            'room=$(df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int(\$2 * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}')",
+            'if [ "$room" = 0 ]; then ' . $full . '; fi',
+            'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
+            'status=$?',
+            'if [ -n "$room" ] && [ "$(wc -c < ' . $file . ')" -ge "$room" ]; then ' . $full . '; fi',
+            'if [ $status -ne 0 ]; then rm -f ' . $file . '; fi',
+            'exit $status',
+        ]);
     }
 
     private function refuseCoresmithsOwn(ManagedDatabase $database): void

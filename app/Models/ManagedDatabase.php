@@ -101,6 +101,7 @@ class ManagedDatabase extends Model
             'extensions' => 'array',
             'is_external' => 'boolean',
             'last_offsite_at' => 'datetime',
+            'last_backup_at' => 'datetime',
             'credentials_shown_at' => 'datetime',
             'restore' => 'array',
         ];

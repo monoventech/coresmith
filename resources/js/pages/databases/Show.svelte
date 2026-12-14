@@ -11,7 +11,7 @@
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import type { BackupList, BackupRow, RestoreApp, RestoreState } from '@/lib/databases'
+    import type { BackupList, BackupRow, BackupSchedule, RestoreApp, RestoreState } from '@/lib/databases'
     import { databaseState } from '@/lib/databases'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
@@ -23,6 +23,7 @@
         can,
         offsite = null,
         backups = null,
+        schedule = null,
         restore = null,
         connected = [],
         apps = []
@@ -47,6 +48,7 @@
         can: { viewCredentials: boolean; backup: boolean; delete: boolean; restore: boolean; retry: boolean }
         offsite?: { sent: string | null; error: string | null } | null
         backups?: BackupList | null
+        schedule?: BackupSchedule | null
         restore?: RestoreState | null
         connected?: { name: string; href: string }[]
         apps?: RestoreApp[]
@@ -324,11 +326,12 @@
                 </div>
             {/if}
         </div>
-        {#if takesBackups}
+        {#if takesBackups && schedule}
             <BackupsCard
                 serverName={server.name}
                 databaseName={database.name}
                 {backups}
+                {schedule}
                 {restore}
                 s3={offsite !== null}
                 canRestore={can.restore}

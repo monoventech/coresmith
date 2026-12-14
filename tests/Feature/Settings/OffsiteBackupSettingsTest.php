@@ -314,6 +314,25 @@ test('the database page says when it was last sent to s3', function () {
     $this->get(route('servers.databases.show', [$server, $sent]))->assertInertia(fn($page) => $page->where('offsite', null));
 });
 
+test('the database page says how often it is backed up, how many stay on the server, and what went wrong last', function () {
+    $hourly = Team::factory()->subscribed(Plan::Business)->owned()->create();
+    BackupDestination::factory()->for($hourly)->create(['frequency' => BackupDestination::HOURLY]);
+    $hourlyServer = Server::factory()->for($hourly)->create();
+    $everyHour = ManagedDatabase::factory()->for($hourly)->for($hourlyServer)->create();
+    $starter = Team::factory()->subscribed(Plan::Starter)->owned()->create();
+    $starterServer = Server::factory()->for($starter)->create();
+    $nightly = ManagedDatabase::factory()->for($starter)->for($starterServer)->create(['last_backup_error' => "There isn't room on forge-01 for a backup of shop: it would fill the disk past 85%. Free some space on it, then back up again."]);
+    $redis = ManagedDatabase::factory()->redis()->for($starter)->for($starterServer)->create();
+
+    $this->actingAs(offsiteSettingsOwner($hourly))->get(route('servers.databases.show', [$hourlyServer, $everyHour]))
+        ->assertInertia(fn($page) => $page->where('schedule', ['every' => 'hour', 'kept' => 7, 'error' => null]));
+
+    $this->actingAs(offsiteSettingsOwner($starter))->get(route('servers.databases.show', [$starterServer, $nightly]))
+        ->assertInertia(fn($page) => $page->where('schedule', ['every' => 'night', 'kept' => 7, 'error' => "There isn't room on forge-01 for a backup of shop: it would fill the disk past 85%. Free some space on it, then back up again."]));
+
+    $this->get(route('servers.databases.show', [$starterServer, $redis]))->assertInertia(fn($page) => $page->where('schedule', null));
+});
+
 test('a backup started by hand goes to s3 when the team sends them there', function () {
     Queue::fake();
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
