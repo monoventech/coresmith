@@ -279,7 +279,7 @@
     },
     {
         "name": "sveltekit-node",
-        "url": "https://github.com/YakupEmreYerli/Convetta.git",
+        "url": "https://github.com/niro58/tivoku-web.git",
         "branch": "main",
         "expect": {
             "verdict": "ready",
@@ -287,7 +287,7 @@
             "framework": "sveltekit",
             "js_runtime": "node"
         },
-        "why": "SvelteKit on adapter-node."
+        "why": "SvelteKit on adapter-node with pnpm, beside a Dockerfile and two other adapters in package.json. The repository is archived, so it can't move to another adapter."
     },
     {
         "name": "sveltekit-static",
@@ -742,6 +742,7 @@
         "url": "https://github.com/laravel/go.git",
         "branch": "0.x",
         "environment": "DATABASE_URL=postgres://laravelgo:${CORPUS_LARAVEL_GO_DB_PASSWORD}@127.0.0.1:5432/laravelgo",
+        "database": "laravelgo",
         "expect": {
             "verdict": "ready",
             "type": "go",
@@ -833,6 +834,7 @@
         "url": "https://github.com/laravel/rust.git",
         "branch": "0.x",
         "environment": "DB_CONNECTION=postgres\nDATABASE_URL=postgres://laravelrust:${CORPUS_LARAVEL_RUST_DB_PASSWORD}@127.0.0.1:5432/laravelrust",
+        "database": "laravelrust",
         "expect": {
             "verdict": "ready",
             "type": "rust",

@@ -99,7 +99,8 @@ final class MysqlDriver
 
     public function bindToLoopback(): string
     {
-        return "printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql";
+        return 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1'
+            . " || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }";
     }
 
     public function command(string $sql): string

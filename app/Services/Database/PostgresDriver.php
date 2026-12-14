@@ -121,7 +121,8 @@ final class PostgresDriver
 
     public function bindToLoopback(): string
     {
-        return "sudo -u postgres psql -c \"ALTER SYSTEM SET listen_addresses = '127.0.0.1';\" && systemctl restart postgresql";
+        return 'test "$(sudo -u postgres psql -Atc ' . escapeshellarg('SHOW listen_addresses') . ')" = 127.0.0.1'
+            . " || { sudo -u postgres psql -c \"ALTER SYSTEM SET listen_addresses = '127.0.0.1';\" && systemctl restart postgresql; }";
     }
 
     public function command(string $sql, ?string $database = null): string

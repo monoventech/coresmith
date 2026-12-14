@@ -15,6 +15,8 @@ use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
 use App\Services\Database\SqliteDriver;
 use App\Services\SSH\SSHConnection;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
@@ -131,6 +133,43 @@ test('a MySQL or PostgreSQL server binds to loopback only', function (DatabaseTy
     [DatabaseType::Mysql, 'bind-address = 127.0.0.1'],
     [DatabaseType::Postgresql, "listen_addresses = '127.0.0.1'"],
 ]);
+
+test('a database server restarts to bind to loopback only while it listens somewhere else', function (DatabaseType $type, string $listening, bool $restarts) {
+    $directory = sys_get_temp_dir() . '/coresmith bind ' . Str::random(12);
+    File::ensureDirectoryExists($directory);
+
+    try {
+        foreach ([
+            'sudo' => 'if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ]; then echo "$LISTENING"; else echo "psql $*" >> "$LOG"; fi',
+            'mysql' => 'if [ "$2" = -NBe ]; then echo "$LISTENING"; else echo "mysql $*" >> "$LOG"; fi',
+            'systemctl' => 'echo "systemctl $*" >> "$LOG"',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $command = $type === DatabaseType::Postgresql ? (new PostgresDriver)->bindToLoopback() : (new MysqlDriver)->bindToLoopback();
+        $process = new Process(['bash', '-c', $command], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTENING' => $listening, 'LOG' => "{$directory}/log"]);
+        $process->run();
+        $log = File::exists("{$directory}/log") ? File::get("{$directory}/log") : '';
+
+        expect($process->isSuccessful())->toBeTrue()
+            ->and(str_contains($log, "ALTER SYSTEM SET listen_addresses = '127.0.0.1';"))->toBe($restarts)
+            ->and(str_contains($log, 'systemctl restart postgresql'))->toBe($restarts)
+            ->and(str_contains($log, 'systemctl restart mysql'))->toBeFalse();
+    } finally {
+        File::deleteDirectory($directory);
+    }
+})->with([
+    'PostgreSQL already on loopback' => [DatabaseType::Postgresql, '127.0.0.1', false],
+    'PostgreSQL on localhost' => [DatabaseType::Postgresql, 'localhost', true],
+    'MySQL already on loopback' => [DatabaseType::Mysql, '127.0.0.1', false],
+]);
+
+test('a MySQL server that listens somewhere else gets the loopback file and a restart', function () {
+    expect((new MysqlDriver)->bindToLoopback())->toBe("test \"$(mysql --protocol=socket -NBe 'SELECT @@bind_address')\" = 127.0.0.1 || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }");
+});
 
 test('a database server is only installed when missing', function () {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
