@@ -13,13 +13,14 @@ use App\Http\Controllers\Controller;
 use App\Models\BackupDestination;
 use App\Models\Team;
 use App\Services\Billing\PlanGate;
+use App\Services\Billing\TeamBilling;
 use App\Services\Database\S3DestinationInput;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 final class OffsiteBackupController extends Controller
 {
-    public function update(Request $request, PlanGate $plans): RedirectResponse
+    public function update(Request $request, PlanGate $plans, TeamBilling $billing): RedirectResponse
     {
         $team = $this->team();
 
@@ -41,11 +42,11 @@ final class OffsiteBackupController extends Controller
             $plans->ensureIncludes($team, PlanFeature::HourlyBackups, $request->user());
         }
 
-        $team->backupDestination()->updateOrCreate([], [...S3DestinationInput::values($validated, $request), 'frequency' => $frequency]);
+        $destination = $team->backupDestination()->updateOrCreate([], [...S3DestinationInput::values($validated, $request), 'frequency' => $frequency]);
 
         activity()->performedOn($team)->causedBy($request->user())->withProperties(['bucket' => $validated['bucket']])->log('offsite_backups_configured');
 
-        return back()->with('success', $frequency === BackupDestination::HOURLY ? 'Saved. Databases go to S3 every hour.' : 'Saved. Databases go to S3 every night at 02:30.');
+        return back()->with('success', $destination->runsHourly($billing->status($team)) ? 'Saved. Databases go to S3 every hour.' : 'Saved. Databases go to S3 every night at 02:30.');
     }
 
     public function destroy(Request $request): RedirectResponse

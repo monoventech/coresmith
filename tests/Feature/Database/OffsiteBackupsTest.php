@@ -372,6 +372,28 @@ test('on cloud the nightly run covers pro and business teams, and leaves starter
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->offsite && $job->timestamp === '20261018023000');
 });
 
+test('on cloud a trial is sent to S3 every night and never every hour, and a lapsed team is not sent at all', function () {
+    CloudBilling::enable();
+    Queue::fake();
+    $trial = Team::factory()->onTrial()->owned()->create(['slug' => 'trial']);
+    $lapsed = Team::factory()->trialEnded()->owned()->create(['slug' => 'lapsed']);
+    $trialDatabase = offsiteDatabase($trial, attributes: ['name' => 'trial_db']);
+    $lapsedDatabase = offsiteDatabase($lapsed, attributes: ['name' => 'lapsed_db']);
+    offsiteDestination($trial, ['frequency' => 'hourly']);
+    $lapsedDestination = offsiteDestination($lapsed);
+
+    $this->artisan('coresmith:backup-databases', ['--hourly' => true])->assertSuccessful();
+
+    Queue::assertNothingPushed();
+
+    $this->artisan('coresmith:backup-databases')->assertSuccessful();
+
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($trialDatabase) && $job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase));
+
+    expect($lapsedDestination->fresh()->last_run_at)->toBeNull();
+});
+
 test('self-hosted teams with a destination are backed up, except databases Coresmith has not finished creating', function () {
     Queue::fake();
     $team = Team::factory()->owned()->create();

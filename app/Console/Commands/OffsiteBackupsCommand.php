@@ -39,9 +39,7 @@ final class OffsiteBackupsCommand extends Command
                 return;
             }
 
-            $everyHour = $destination->frequency === BackupDestination::HOURLY && $status->allows(PlanFeature::HourlyBackups);
-
-            if ($hourly !== $everyHour) {
+            if ($hourly !== $destination->runsHourly($status)) {
                 return;
             }
 

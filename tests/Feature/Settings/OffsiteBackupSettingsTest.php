@@ -193,6 +193,55 @@ test('pro sends backups to s3 every night, and every hour is left to business', 
     expect($team->backupDestination()->value('frequency'))->toBe('daily');
 });
 
+test('a trial sends backups to s3 every night, and every hour is left to business', function () {
+    $team = Team::factory()->onTrial()->owned()->create();
+    $owner = offsiteSettingsOwner($team);
+
+    $this->actingAs($owner)->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm(['frequency' => 'hourly']))
+        ->assertSessionHas('error', 'Hourly backups to S3 are part of Business. Change the plan in Billing settings.');
+
+    $this->actingAs($owner)->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm(['frequency' => 'daily']))
+        ->assertSessionHas('success', 'Saved. Databases go to S3 every night at 02:30.');
+});
+
+test('a pro team that keeps an every-hour setting from business is told its backups go every night', function () {
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
+
+    $this->actingAs(offsiteSettingsOwner($team))->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm())
+        ->assertSessionHas('success', 'Saved. Databases go to S3 every night at 02:30.');
+
+    expect($team->backupDestination()->value('frequency'))->toBe('hourly');
+});
+
+test('a self-hosted team set to every hour is shown every hour', function () {
+    config(['coresmith.edition' => 'self-hosted']);
+    $team = Team::factory()->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
+
+    $this->actingAs(offsiteSettingsOwner($team))->get(route('teams.index'))
+        ->assertInertia(fn($page) => $page->where('offsite.frequency', 'hourly'));
+});
+
+test('back up now is limited to ten a minute', function () {
+    Queue::fake();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $server = Server::factory()->for($team)->create();
+    $database = ManagedDatabase::factory()->for($team)->for($server)->create();
+    $this->actingAs(offsiteSettingsOwner($team));
+
+    foreach (range(1, 10) as $ignored) {
+        $this->post(route('servers.databases.backup', [$server, $database]))->assertSessionHas('success', 'Backup started.');
+    }
+
+    $this->post(route('servers.databases.backup', [$server, $database]))->assertStatus(429);
+
+    Queue::assertPushed(BackupDatabase::class, 10);
+});
+
 test('deployers cannot change the destination', function () {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
     BackupDestination::factory()->for($team)->create();

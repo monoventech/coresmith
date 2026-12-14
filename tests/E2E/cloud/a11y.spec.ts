@@ -102,6 +102,14 @@ const OTHER_TEAM_PAGES: [string, Visit][] = [
             await expect(page.getByRole('dialog').getByLabel('Bucket')).toBeVisible()
         }
     ],
+    [
+        'Database backups to S3 dialog on Pro',
+        async (page) => {
+            await page.goto('/monoven/settings/team')
+            await page.getByTestId('offsite-backups-card').getByRole('button', { name: 'Set up' }).click()
+            await expect(page.getByRole('dialog').getByTestId('offsite-nightly')).toBeVisible()
+        }
+    ],
     ['Team settings sending backups to S3', direct('/atelier/settings/team')],
     [
         'Change plan dialog',
