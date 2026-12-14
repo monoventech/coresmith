@@ -134,41 +134,73 @@ test('a MySQL or PostgreSQL server binds to loopback only', function (DatabaseTy
     [DatabaseType::Postgresql, "listen_addresses = '127.0.0.1'"],
 ]);
 
-test('a database server restarts to bind to loopback only while it listens somewhere else', function (DatabaseType $type, string $listening, bool $restarts) {
+function databaseBindRun(string $command, array $environment): array
+{
     $directory = sys_get_temp_dir() . '/coresmith bind ' . Str::random(12);
-    File::ensureDirectoryExists($directory);
+    File::ensureDirectoryExists("{$directory}/conf");
 
     try {
         foreach ([
-            'sudo' => 'if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
-            'psql' => 'if [ "$1" = -Atc ]; then echo "$LISTENING"; else echo "psql $*" >> "$LOG"; fi',
-            'mysql' => 'if [ "$2" = -NBe ]; then echo "$LISTENING"; else echo "mysql $*" >> "$LOG"; fi',
-            'systemctl' => 'echo "systemctl $*" >> "$LOG"',
+            'sudo' => 'echo "sudo $*" >> "$LOG"; if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ] && [ "$2" = "SHOW listen_addresses" ]; then cat "$STATE"; else echo "psql $*" >> "$LOG"; fi',
+            'mysql' => 'if [ "$2" = -NBe ] && [ "$3" = "SELECT @@bind_address" ]; then cat "$STATE"; else echo "mysql $*" >> "$LOG"; fi',
+            'systemctl' => 'echo "systemctl $*" >> "$LOG"; if [ -z "$OVERRIDDEN" ]; then echo 127.0.0.1 > "$STATE"; fi',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
             chmod("{$directory}/{$name}", 0755);
         }
 
-        $command = $type === DatabaseType::Postgresql ? (new PostgresDriver)->bindToLoopback() : (new MysqlDriver)->bindToLoopback();
-        $process = new Process(['bash', '-c', $command], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTENING' => $listening, 'LOG' => "{$directory}/log"]);
+        File::put("{$directory}/state", $environment['LISTENING'] . "\n");
+        $command = str_replace(['/etc/mysql/conf.d', '/etc/my.cnf.d'], "{$directory}/conf", $command);
+        $process = new Process(['bash', '-c', 'bash -c ' . escapeshellarg($command)], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'STATE' => "{$directory}/state", 'OVERRIDDEN' => $environment['OVERRIDDEN'] ?? '']);
         $process->run();
-        $log = File::exists("{$directory}/log") ? File::get("{$directory}/log") : '';
 
-        expect($process->isSuccessful())->toBeTrue()
-            ->and(str_contains($log, "ALTER SYSTEM SET listen_addresses = '127.0.0.1';"))->toBe($restarts)
-            ->and(str_contains($log, 'systemctl restart postgresql'))->toBe($restarts)
-            ->and(str_contains($log, 'systemctl restart mysql'))->toBeFalse();
+        return [
+            'ok' => $process->isSuccessful(),
+            'error' => $process->getErrorOutput(),
+            'log' => File::exists("{$directory}/log") ? File::get("{$directory}/log") : '',
+            'file' => File::exists("{$directory}/conf/coresmith-bind.cnf") ? File::get("{$directory}/conf/coresmith-bind.cnf") : null,
+        ];
     } finally {
         File::deleteDirectory($directory);
     }
+}
+
+test('PostgreSQL restarts to bind to loopback only while it listens somewhere else', function (string $listening, bool $restarts) {
+    $run = databaseBindRun((new PostgresDriver)->bindToLoopback(), ['LISTENING' => $listening]);
+
+    expect($run['ok'])->toBeTrue($run['error'])
+        ->and(str_contains($run['log'], 'sudo -u postgres psql -Atc SHOW listen_addresses'))->toBeTrue()
+        ->and(str_contains($run['log'], "psql -c ALTER SYSTEM SET listen_addresses = '127.0.0.1';"))->toBe($restarts)
+        ->and(str_contains($run['log'], 'systemctl restart postgresql'))->toBe($restarts);
 })->with([
-    'PostgreSQL already on loopback' => [DatabaseType::Postgresql, '127.0.0.1', false],
-    'PostgreSQL on localhost' => [DatabaseType::Postgresql, 'localhost', true],
-    'MySQL already on loopback' => [DatabaseType::Mysql, '127.0.0.1', false],
+    'already on loopback' => ['127.0.0.1', false],
+    'on localhost' => ['localhost', true],
+    'on every address' => ['*', true],
 ]);
 
-test('a MySQL server that listens somewhere else gets the loopback file and a restart', function () {
-    expect((new MysqlDriver)->bindToLoopback())->toBe("test \"$(mysql --protocol=socket -NBe 'SELECT @@bind_address')\" = 127.0.0.1 || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > /etc/mysql/conf.d/coresmith-bind.cnf && systemctl restart mysql; }");
+test('MySQL writes its loopback file and restarts only while it listens somewhere else, on Debian and Red Hat layouts', function (bool $debian, string $listening, bool $restarts) {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback($debian), ['LISTENING' => $listening]);
+    $unit = $debian ? 'systemctl restart mysql' . "\n" : 'systemctl restart mysqld' . "\n";
+
+    expect($run['ok'])->toBeTrue($run['error'])
+        ->and(str_contains($run['log'], $unit))->toBe($restarts)
+        ->and($run['file'])->toBe($restarts ? "[mysqld]\nbind-address = 127.0.0.1\n" : null);
+})->with([
+    'Debian, already on loopback' => [true, '127.0.0.1', false],
+    'Debian, on every address' => [true, '*', true],
+    'Debian, on 0.0.0.0' => [true, '0.0.0.0', true],
+    'Debian, on two addresses' => [true, '127.0.0.1,::1', true],
+    'Red Hat, already on loopback' => [false, '127.0.0.1', false],
+    'Red Hat, on every address' => [false, '*', true],
+]);
+
+test('MySQL refuses to carry on when another setting keeps it off loopback after the restart', function () {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback(), ['LISTENING' => '*', 'OVERRIDDEN' => '1']);
+
+    expect($run['ok'])->toBeFalse()
+        ->and($run['error'])->toContain("MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in")
+        ->and($run['log'])->toContain('systemctl restart mysql');
 });
 
 test('on a Red Hat family server a new database server is started and bound the way that system lays it out', function (string $os, DatabaseType $type, array $starts, string $binds, string $debianOnly) {
@@ -190,7 +222,7 @@ test('on a Red Hat family server a new database server is started and bound the 
 })->with([
     'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql', 'SHOW hba_file', 'scram-sha-256'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
     'PostgreSQL on Fedora' => ['fedora', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
-    'MySQL on AlmaLinux' => ['almalinux', DatabaseType::Mysql, ['systemctl enable --now mysqld'], '/etc/my.cnf.d/coresmith-bind.cnf && systemctl restart mysqld', '/etc/mysql/conf.d'],
+    'MySQL on AlmaLinux' => ['almalinux', DatabaseType::Mysql, ['systemctl enable --now mysqld'], "'/etc/my.cnf.d/coresmith-bind.cnf' && systemctl restart mysqld", '/etc/mysql/conf.d'],
 ]);
 
 test('on Debian and Ubuntu the packages start the database server, and MySQL keeps its Debian paths', function (DatabaseType $type) {
