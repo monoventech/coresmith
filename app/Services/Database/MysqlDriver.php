@@ -113,12 +113,16 @@ final class MysqlDriver
             . " && { {$check} || { echo " . escapeshellarg($overridden) . ' >&2; exit 1; }; }; }';
     }
 
+    public const OPEN_ROOT = "SELECT COUNT(*) FROM mysql.user WHERE user = 'root' AND host = 'localhost' AND authentication_string = '' AND plugin NOT IN ('auth_socket', 'unix_socket')";
+
+    public const SOCKET_PLUGIN = "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'auth_socket' AND PLUGIN_STATUS = 'ACTIVE'";
+
     public function lockRoot(): string
     {
-        $open = 'runuser -u nobody -- ' . $this->client() . ' -uroot -NBe ' . escapeshellarg('SELECT 1') . ' >/dev/null 2>&1';
-        $loaded = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg("SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'auth_socket'") . ')" = 1';
+        $closed = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg(self::OPEN_ROOT) . ')" = 0';
+        $loaded = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg(self::SOCKET_PLUGIN) . ')" = 1';
 
-        return "! {$open} || { { {$loaded} || " . $this->command("INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'") . '; } && '
+        return "{$closed} || { { {$loaded} || " . $this->command("INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'") . '; } && '
             . $this->command("ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket") . '; }';
     }
 

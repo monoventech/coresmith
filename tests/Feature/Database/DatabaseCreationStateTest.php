@@ -67,7 +67,7 @@ test('a creation that gives up is marked not created, keeping a refusal that say
         ->and(Activity::query()->where('description', 'database_creation_failed')->sole()->subject_id)->toBe($database->id);
 })->with([
     'a refusal' => [new ExistingDatabaseServerRefused('MySQL is already running on forge-09, but Coresmith cannot create databases on it. Let root sign in through the local socket, then try again.'), 'MySQL is already running on forge-09, but Coresmith cannot create databases on it. Let root sign in through the local socket, then try again.'],
-    'a setup that failed' => [new DatabaseServerSetupFailed("Coresmith couldn't set up MySQL on forge-09. The server said: Error: Unable to find a match: mysql-server"), "Coresmith couldn't set up MySQL on forge-09. The server said: Error: Unable to find a match: mysql-server"],
+    'a setup that failed' => [new DatabaseServerSetupFailed('Setting up MySQL failed: Error: Unable to find a match: mysql-server. Fix that on the server, then try again.'), 'Setting up MySQL failed: Error: Unable to find a match: mysql-server. Fix that on the server, then try again.'],
     'anything else' => [new RuntimeException('ssh: connect to host 203.0.113.9 port 22: Connection timed out'), null],
 ]);
 

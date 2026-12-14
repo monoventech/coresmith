@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\SSHCommandFailedException;
 use App\Jobs\CreateDatabase;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
@@ -33,7 +34,9 @@ test('a mariadb server that was already running is used without installing or re
     expect($commands)->toContain("mysql --protocol=socket -e 'SELECT 1'")
         ->not->toContain('apt-get install')
         ->not->toContain('bind-address')
-        ->not->toContain('systemctl restart');
+        ->not->toContain('systemctl restart')
+        ->not->toContain('mysql.user')
+        ->not->toContain('auth_socket');
 });
 
 test('an existing server Coresmith cannot administer is refused with what to change', function () {
@@ -65,7 +68,7 @@ test('a setup that fails after the install is finished on the next try, not take
     $connection = existingDbConnection($failing, ['name' => 'forge-09', 'os_name' => 'rocky']);
 
     expect(fn() => app(DatabaseManager::class)->ensureServerInstalled($connection, DatabaseType::Mysql))
-        ->toThrow(DatabaseServerSetupFailed::class, "Coresmith couldn't set up MySQL on forge-09. The server said: MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in /etc/my.cnf.d/coresmith-bind.cnf. Remove that setting, then try again.");
+        ->toThrow(DatabaseServerSetupFailed::class, "Setting up MySQL failed: MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in /etc/my.cnf.d/coresmith-bind.cnf. Remove that setting, then try again.");
 
     $running = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 0);
     $again = (new SSHConnection($connection->server()->fresh(), $running))->connect();
@@ -73,7 +76,7 @@ test('a setup that fails after the install is finished on the next try, not take
     expect($connection->server()->fresh()->meta['installed_databases'])->toBe(['mysql'])
         ->and(app(DatabaseManager::class)->ensureServerInstalled($again, DatabaseType::Mysql))->toBeFalse()
         ->and(implode("\n", $running->commands()))->toContain('coresmith-bind.cnf')
-        ->and(implode("\n", $running->commands()))->toContain('runuser -u nobody');
+        ->and(implode("\n", $running->commands()))->toContain('mysql.user');
 });
 
 test('a setup step that fails with nothing to say asks for the server to be checked', function () {
@@ -82,8 +85,38 @@ test('a setup step that fails with nothing to say asks for the server to be chec
         ->respondTo('apt-get install', '', 100);
 
     expect(fn() => app(DatabaseManager::class)->ensureServerInstalled(existingDbConnection($transport, ['name' => 'forge-09']), DatabaseType::Postgresql))
-        ->toThrow(DatabaseServerSetupFailed::class, "Coresmith couldn't set up PostgreSQL on forge-09. Check the server is online, then try again.");
+        ->toThrow(DatabaseServerSetupFailed::class, 'Setting up PostgreSQL failed. Check the server is online, then try again.');
 });
+
+test('a failed start, root lock or bind stops the setup there, and the engine is still recorded for the retry', function (string $step, array $notAfter) {
+    $transport = (new FakeSSHTransport)
+        ->respondTo('systemctl is-active --quiet', '', 3)
+        ->respondTo($step, "Job for mysqld.service failed because the control process exited with error code.\nSee \"systemctl status mysqld.service\" for details.\n", 1);
+    $connection = existingDbConnection($transport, ['os_name' => 'rocky']);
+
+    expect(fn() => app(DatabaseManager::class)->ensureServerInstalled($connection, DatabaseType::Mysql))
+        ->toThrow(DatabaseServerSetupFailed::class, 'Setting up MySQL failed: Job for mysqld.service failed because the control process exited with error code. Fix that on the server, then try again.');
+
+    $after = array_slice($transport->commands(), (int) collect($transport->commands())->search(fn(string $command): bool => str_contains($command, $step)) + 1);
+
+    expect($connection->server()->fresh()->meta['installed_databases'])->toBe(['mysql']);
+
+    foreach ($notAfter as $later) {
+        expect(implode("\n", $after))->not->toContain($later);
+    }
+})->with([
+    'the start' => ['enable --now mysqld', ['mysql.user', 'coresmith-bind.cnf']],
+    'the root lock' => ['mysql.user', ['coresmith-bind.cnf']],
+    'the bind' => ['coresmith-bind.cnf', []],
+]);
+
+test('a setup error keeps the line that names the problem, without bytes that break the page', function (string $output, string $message) {
+    expect(DatabaseServerSetupFailed::on('MySQL', new SSHCommandFailedException($output, 1))->getMessage())->toBe($message);
+})->with([
+    'dnf' => ["Last metadata expiration check: 0:01:02 ago.\nNo match for argument: mysql-server\nError: Unable to find a match: mysql-server\n", 'Setting up MySQL failed: Error: Unable to find a match: mysql-server. Fix that on the server, then try again.'],
+    'apt' => ["Reading package lists...\nE: Unable to locate package mysql-server\n", 'Setting up MySQL failed: E: Unable to locate package mysql-server. Fix that on the server, then try again.'],
+    'broken bytes' => ["fatal: bad \xC3(\n", 'Setting up MySQL failed: fatal: bad ?(. Fix that on the server, then try again.'],
+]);
 
 test('a server that already has a coresmith managed database of that engine counts as coresmith installed', function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => 'ubuntu']);

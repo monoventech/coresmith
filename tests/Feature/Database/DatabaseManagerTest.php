@@ -210,14 +210,13 @@ function databaseLockRun(array $environment): array
 
     try {
         foreach ([
-            'runuser' => 'echo "runuser $*" >> "$LOG"; [ -n "$OPEN" ]',
-            'mysql' => 'if [ "$2" = -NBe ]; then echo "$LOADED"; else echo "mysql $*" >> "$LOG"; [ -z "$REFUSE" ]; fi',
+            'mysql' => 'if [ "$2 $3" = "-NBe $OPEN_ROOT" ]; then echo "$OPEN"; elif [ "$2 $3" = "-NBe $SOCKET_PLUGIN" ]; then echo "$LOADED"; elif [ "$2" = -e ]; then echo "mysql $*" >> "$LOG"; [ -z "$REFUSE" ]; else echo "unexpected mysql $*" >> "$LOG"; exit 1; fi',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
             chmod("{$directory}/{$name}", 0755);
         }
 
-        $process = new Process(['bash', '-c', (new MysqlDriver)->lockRoot()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'OPEN' => '', 'LOADED' => '0', 'REFUSE' => '', ...$environment]);
+        $process = new Process(['bash', '-c', (new MysqlDriver)->lockRoot()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'OPEN_ROOT' => MysqlDriver::OPEN_ROOT, 'SOCKET_PLUGIN' => MysqlDriver::SOCKET_PLUGIN, 'OPEN' => '0', 'LOADED' => '0', 'REFUSE' => '', ...$environment]);
         $process->run();
 
         return ['ok' => $process->isSuccessful(), 'log' => File::exists("{$directory}/log") ? File::get("{$directory}/log") : ''];
@@ -226,22 +225,23 @@ function databaseLockRun(array $environment): array
     }
 }
 
-test('a MySQL root that anyone on the server can sign in to is locked to the server\'s root user', function (array $environment, bool $installs, bool $locks) {
+test('a MySQL root without a password is locked to the server\'s root user', function (array $environment, string $log) {
     $run = databaseLockRun($environment);
 
     expect($run['ok'])->toBeTrue()
-        ->and($run['log'])->toStartWith("runuser -u nobody -- mysql --protocol=socket -uroot -NBe SELECT 1\n")
-        ->and(str_contains($run['log'], "mysql --protocol=socket -e INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'"))->toBe($installs)
-        ->and(str_contains($run['log'], "mysql --protocol=socket -e ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket"))->toBe($locks);
+        ->and($run['log'])->toBe($log);
 })->with([
-    'open, without the plugin' => [['OPEN' => '1'], true, true],
-    'open, with the plugin loaded' => [['OPEN' => '1', 'LOADED' => '1'], false, true],
-    'already closed' => [[], false, false],
+    'open, without the plugin' => [['OPEN' => '1'], "mysql --protocol=socket -e INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'\nmysql --protocol=socket -e ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket\n"],
+    'open, with the plugin loaded' => [['OPEN' => '1', 'LOADED' => '1'], "mysql --protocol=socket -e ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket\n"],
+    'already closed' => [[], ''],
 ]);
 
-test('a MySQL root that cannot be locked stops the setup', function () {
-    expect(databaseLockRun(['OPEN' => '1', 'LOADED' => '1', 'REFUSE' => '1'])['ok'])->toBeFalse();
-});
+test('a MySQL root that cannot be locked, or a MySQL that does not answer, stops the setup', function (array $environment) {
+    expect(databaseLockRun($environment)['ok'])->toBeFalse();
+})->with([
+    'the lock is refused' => [['OPEN' => '1', 'LOADED' => '1', 'REFUSE' => '1']],
+    'MySQL does not answer' => [['OPEN' => '', 'LOADED' => '', 'REFUSE' => '1']],
+]);
 
 test('MySQL root is locked after the server starts and before it binds, on Debian and Red Hat layouts, and PostgreSQL has no root to lock', function (string $os, DatabaseType $type, bool $locks) {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
@@ -249,7 +249,7 @@ test('MySQL root is locked after the server starts and before it binds, on Debia
     databaseManager()->ensureServerInstalled(databaseConnection($transport, $os), $type);
 
     $commands = collect($transport->commands());
-    $lock = $commands->search(fn(string $command): bool => str_contains($command, 'runuser -u nobody'));
+    $lock = $commands->search(fn(string $command): bool => str_contains($command, 'mysql.user'));
     $bind = $commands->search(fn(string $command): bool => str_contains($command, 'coresmith-bind.cnf') || str_contains($command, 'listen_addresses'));
     $start = $commands->search(fn(string $command): bool => str_contains($command, 'enable --now'));
 

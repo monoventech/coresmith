@@ -91,7 +91,7 @@ final class DatabaseManager
 
             $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
         } catch (SSHCommandFailedException $e) {
-            throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', (string) $server->name, $e);
+            throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
 
         return false;
