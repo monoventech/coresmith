@@ -136,8 +136,26 @@ final class DatabaseManager
         match ($database->type) {
             DatabaseType::Mysql => $this->createMysql($connection, $name, $user, $password, $level),
             DatabaseType::Postgresql => $this->createPostgres($connection, $name, $user, $password, $level, $database),
-            DatabaseType::Redis => $database->onSharedRedis() ? null : $this->redis->create($connection, (int) $database->port, $password),
+            DatabaseType::Redis => $database->onSharedRedis() ? null : $this->createRedis($connection, $database, $password),
         };
+    }
+
+    public function restoreRedis(SSHConnection $connection, ManagedDatabase $database, string $dump): void
+    {
+        $memory = $this->redis->restore($connection, (int) $database->port, (string) $database->db_password, $dump, $database->redisMemoryMb(), $database->redisRole());
+
+        $database->forceFill([
+            'max_memory_mb' => $memory === $database->redisMemoryMb() ? $database->max_memory_mb : $memory,
+            'redis_written_at' => now(),
+            'redis_error' => null,
+        ])->save();
+    }
+
+    private function createRedis(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
+    {
+        $this->redis->create($connection, (int) $database->port, $password, $database->redisMemoryMb(), $database->redisRole());
+
+        $database->forceFill(['redis_written_at' => now(), 'redis_error' => null])->save();
     }
 
     public function changePassword(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
@@ -151,7 +169,7 @@ final class DatabaseManager
             DatabaseType::Postgresql => $this->send($connection, $this->postgres->client(), $this->postgres->changePassword($user, $password)),
             DatabaseType::Redis => $database->onSharedRedis()
                 ? throw new LogicException('A Redis database on the shared instance has no password of its own to change.')
-                : $this->redis->changePassword($connection, (int) $database->port, $password),
+                : $this->redis->changePassword($connection, (int) $database->port, $password, $database->redisMemoryMb(), $database->redisRole()),
         };
     }
 

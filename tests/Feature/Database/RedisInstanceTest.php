@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\RedisRole;
 use App\Models\Server;
 use App\Services\Database\RedisInstance;
 use App\Services\SSH\SSHConnection;
@@ -29,7 +30,7 @@ beforeEach(function () {
 test('an instance runs as its own user, with data only it can enter and a config only it and root can read', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue');
+    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
 
     $commands = $transport->commands();
     $position = fn(string $needle): int|false => array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, $needle))) ?? false;
@@ -43,7 +44,7 @@ test('an instance runs as its own user, with data only it can enter and a config
 test('an instance listens on loopback only, on its own port, behind its own password', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue');
+    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
 
     expect($transport->uploads()['/etc/coresmith-redis/6380.conf'] ?? null)->toBe(implode("\n", [
         'bind 127.0.0.1',
@@ -53,13 +54,20 @@ test('an instance listens on loopback only, on its own port, behind its own pass
         'dir /var/lib/coresmith-redis/6380',
         'daemonize no',
         'logfile ""',
+        'maxmemory 256mb',
+        'maxmemory-policy volatile-lru',
+        'appendonly yes',
+        'appendfsync everysec',
+        'save 3600 1',
+        'save 300 100',
+        'save 60 10000',
     ]) . "\n");
 });
 
 test('an instance runs sandboxed so it can only write its own data', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue');
+    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
 
     $unit = $transport->uploads()['/etc/systemd/system/coresmith-redis-6380.service'] ?? '';
 
@@ -77,7 +85,7 @@ test('an instance runs sandboxed so it can only write its own data', function ()
 test('an instance is only ready once it answers its own password, checked without putting it on the command line', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue');
+    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
 
     expect($transport->sent())->toBe([[REDIS_INSTANCE_PING, 'R3disPassw0rdValue']])
         ->and(implode("\n", $transport->commands()))->not->toContain('R3disPassw0rdValue');
@@ -86,7 +94,7 @@ test('an instance is only ready once it answers its own password, checked withou
 test('an instance that never answers is reported, after a few tries', function () {
     $transport = (new FakeSSHTransport)->respondTo('redis-cli -p 6380 ping', "Could not connect to Redis at 127.0.0.1:6380: Connection refused\n");
 
-    expect(fn() => app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue'))
+    expect(fn() => app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed))
         ->toThrow(RuntimeException::class, "Redis on port 6380 didn't answer after it started. Its log is in journalctl -u coresmith-redis-6380.");
 
     expect(count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'redis-cli -p 6380 ping'))))->toBe(RedisInstance::ATTEMPTS);
@@ -95,7 +103,7 @@ test('an instance that never answers is reported, after a few tries', function (
 test('a sudo user reaches the instance through sudo, with the password still only on stdin', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->create(redisInstanceConnection($transport, 'deploy'), 6380, 'R3disPassw0rdValue');
+    app(RedisInstance::class)->create(redisInstanceConnection($transport, 'deploy'), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
 
     expect(array_column($transport->sent(), 1))->toContain('R3disPassw0rdValue')
         ->and(implode("\n", $transport->commands()))->not->toContain('R3disPassw0rdValue');
@@ -104,7 +112,7 @@ test('a sudo user reaches the instance through sudo, with the password still onl
 test('a new password is written into the config the instance already has, then the instance restarts on it', function () {
     $transport = redisInstanceAnswering();
 
-    app(RedisInstance::class)->changePassword(redisInstanceConnection($transport), 6380, 'N3wR3disPassw0rd');
+    app(RedisInstance::class)->changePassword(redisInstanceConnection($transport), 6380, 'N3wR3disPassw0rd', 256, RedisRole::Mixed);
 
     expect($transport->uploads()['/etc/coresmith-redis/6380.conf'] ?? '')->toContain("requirepass N3wR3disPassw0rd\n")
         ->and($transport->commands())->toContain('systemctl restart coresmith-redis-6380.service')

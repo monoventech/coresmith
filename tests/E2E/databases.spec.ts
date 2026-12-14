@@ -161,6 +161,28 @@ test.describe('databases', () => {
         )
     })
 
+    test('a Redis of its own shows its memory, and its limit and role can be changed', async ({ page }, testInfo) => {
+        await gotoDatabase(page, 'bench-01', own(testInfo, 'memo', '_'))
+
+        const memory = page.getByTestId('redis-memory')
+
+        await expect(memory).toContainText(
+            "How much memory this Redis may use on bench-01, and what it drops when it's full."
+        )
+        await expect(memory.getByRole('radio', { name: 'Cache, queues and sessions' })).toBeChecked()
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+        await memory.getByLabel('Memory limit').fill('256')
+        await memory.getByRole('radio', { name: 'Cache only' }).click()
+        await memory.getByRole('button', { name: 'Save' }).click()
+
+        await expect(toast(page)).toContainText('Saved. Redis takes the new settings in a moment, without a restart.')
+        await expect(memory.getByRole('status')).toContainText('Not on bench-01 yet.')
+        await expect(memory.getByLabel('Memory limit')).toHaveValue('256')
+        await expect(memory.getByRole('radio', { name: 'Cache only' })).toBeChecked()
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
+    })
+
     test('a database shows how to connect but never a password', async ({ page }) => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 

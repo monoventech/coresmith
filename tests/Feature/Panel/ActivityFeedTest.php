@@ -227,6 +227,20 @@ test('a database leaving the shared Redis, and the shared Redis turned off, are 
     ]);
 });
 
+test('new Redis settings are described with the limit and what Redis holds', function () {
+    [$team, $server] = feedFixture();
+    $database = ManagedDatabase::factory()->redis()->for($team)->for($server)->create(['name' => 'cache', 'port' => 6380]);
+
+    feedLog($database, 'redis_settings_changed', ['memory_mb' => 300, 'role' => 'cache']);
+    $this->travel(1)->second();
+    feedLog($database, 'redis_settings_changed', ['memory_mb' => 512, 'role' => 'mixed']);
+
+    expect(array_map(feedSentence(...), (new ActivityFeed)->forTeam($team)))->toBe([
+        'Memory limit of cache set to 512 MB, for cache, queues and sessions',
+        'Memory limit of cache set to 300 MB, for cache only',
+    ]);
+});
+
 test('another teams activity is never shown', function () {
     [$team] = feedFixture();
     [, $theirServer, $theirApplication] = feedFixture();

@@ -234,9 +234,7 @@ final readonly class MoveData
         $this->transfer->send($old, $new, $move, basename($dump));
 
         $this->databases->create($new, $copy, (string) $source->db_password);
-        $target = (int) $copy->port;
-        $user = RedisInstance::user($target);
-        $new->execute('systemctl stop ' . RedisInstance::unit($target) . " && install -m 600 -o {$user} -g {$user} " . escapeshellarg($dump) . ' ' . escapeshellarg(RedisInstance::dataPath($target) . '/dump.rdb') . ' && systemctl start ' . RedisInstance::unit($target), sudo: true)->throw();
+        $this->databases->restoreRedis($new, $copy->fresh() ?? $copy, $dump);
     }
 
     private static function size(int $bytes): string

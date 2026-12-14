@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DatabaseType;
+use App\Enums\RedisRole;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\RedisInstance;
@@ -62,8 +63,8 @@ test('two Redis databases on a real server are two instances that only open with
 
         expect(trim($connection->execute('ss -Hltn | grep -c ":6379 " || true')->output))->toBe('0');
 
-        $instances->create($connection, 6380, 'FirstInstancePassw0rdValue');
-        $instances->create($connection, 6381, 'SecondInstancePassw0rdValue');
+        $instances->create($connection, 6380, 'FirstInstancePassw0rdValue', 256, RedisRole::Mixed);
+        $instances->create($connection, 6381, 'SecondInstancePassw0rdValue', 256, RedisRole::Mixed);
 
         expect(liveRedisPing($connection, 6380, 'FirstInstancePassw0rdValue'))->toBe('PONG')
             ->and(liveRedisPing($connection, 6381, 'SecondInstancePassw0rdValue'))->toBe('PONG')
@@ -75,7 +76,7 @@ test('two Redis databases on a real server are two instances that only open with
             ->and($connection->execute('sudo -u nobody ls /var/lib/coresmith-redis/6380')->successful())->toBeFalse()
             ->and(trim($connection->execute("ps -eo args | grep -c '[F]irstInstancePassw0rdValue' || true")->output))->toBe('0');
 
-        $instances->changePassword($connection, 6380, 'RotatedInstancePassw0rdValue');
+        $instances->changePassword($connection, 6380, 'RotatedInstancePassw0rdValue', 256, RedisRole::Mixed);
 
         expect(liveRedisPing($connection, 6380, 'RotatedInstancePassw0rdValue'))->toBe('PONG')
             ->and(liveRedisPing($connection, 6380, 'FirstInstancePassw0rdValue'))->not->toBe('PONG');
