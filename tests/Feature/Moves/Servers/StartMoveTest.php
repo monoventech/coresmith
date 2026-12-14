@@ -84,6 +84,7 @@ test('an app that was never deployed moves at once', function () {
 
 test('a move to a server where another app is getting its ports says to try again, and nothing changes', function () {
     Queue::fake();
+    $this->freezeTime();
     Sleep::fake(syncWithCarbon: true);
     [$from, $to, $application, $owner] = startMoveSetup(['current_release' => null]);
     startMoveTransport();

@@ -15,6 +15,8 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
+use phpseclib3\Exception\ConnectionClosedException;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
@@ -234,6 +236,37 @@ test('apps pruned before services were removed are picked again, so the next pru
 test('a slug that is not safe never reaches the services command', function () {
     RemovedApplicationFolders::units('../etc');
 })->throws(UnsafeNameException::class);
+
+test('a connection that breaks partway is opened again once, and the prune clears the apps that were left', function () {
+    Sleep::fake();
+    $server = Server::factory()->create();
+    $first = removedAppsApp($server, 'first-app', 8);
+    $second = removedAppsApp($server, 'second-app', 8);
+    $transport = (new FakeSSHTransport)->corruptPacketOn("rm -rf '/var/coresmith/apps/second-app'");
+
+    $commands = removedAppsRun($server, transport: $transport)->commands();
+
+    expect($first->fresh()->folder_removed_at)->not->toBeNull()
+        ->and($second->fresh()->folder_removed_at)->not->toBeNull()
+        ->and(collect($commands)->filter(fn(string $command): bool => str_contains($command, "rm -rf '/var/coresmith/apps/first-app'"))->count())->toBe(1)
+        ->and(collect($commands)->filter(fn(string $command): bool => str_contains($command, "rm -rf '/var/coresmith/apps/second-app'"))->count())->toBe(2);
+
+    Sleep::assertSleptTimes(1);
+});
+
+test('a connection that breaks again on the retry stops the prune, and the app left waits for the next one', function () {
+    Sleep::fake();
+    $server = Server::factory()->create();
+    $first = removedAppsApp($server, 'first-app', 8);
+    $second = removedAppsApp($server, 'second-app', 8);
+    $transport = (new FakeSSHTransport)->corruptPacketOn("rm -rf '/var/coresmith/apps/second-app'", times: 2);
+
+    expect(fn() => removedAppsRun($server, transport: $transport))->toThrow(ConnectionClosedException::class);
+
+    expect($first->fresh()->folder_removed_at)->not->toBeNull()
+        ->and($second->fresh()->folder_removed_at)->toBeNull()
+        ->and(app(RemovedApplicationFolders::class)->due($server)->pluck('slug')->all())->toBe(['second-app']);
+});
 
 test('an app removed exactly 7 days ago keeps its folder', function () {
     $server = Server::factory()->create();
