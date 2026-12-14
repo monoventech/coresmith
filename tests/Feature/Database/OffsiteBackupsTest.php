@@ -410,7 +410,7 @@ test('the nightly run leaves out the database Coresmith itself uses', function (
     Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($own));
 });
 
-test('on cloud a trial is sent to S3 every night and never every hour, and a lapsed team is not sent at all', function () {
+test('on cloud a trial is sent to S3 every night and never every hour, and a lapsed team is backed up on its servers only', function () {
     CloudBilling::enable();
     Queue::fake();
     $trial = Team::factory()->onTrial()->owned()->create(['slug' => 'trial']);
@@ -427,7 +427,8 @@ test('on cloud a trial is sent to S3 every night and never every hour, and a lap
     $this->artisan('coresmith:backup-databases')->assertSuccessful();
 
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($trialDatabase) && $job->offsite);
-    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase));
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase) && !$job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase) && $job->offsite);
 
     expect($lapsedDestination->fresh()->last_run_at)->toBeNull();
 });
