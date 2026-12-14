@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\BillingInterval;
 use App\Enums\BillingState;
 use App\Enums\Plan;
+use App\Enums\PlanFeature;
 use App\Enums\TeamRole;
 use App\Models\ManagedDatabase;
 use App\Models\Team;
@@ -206,6 +207,12 @@ test('the cloud browser seed has a business team sending its databases to s3', f
         expect(app(TeamBilling::class)->status($vault)->plan)->toBe(Plan::Business)
             ->and($vault->backupDestination)->toBeNull()
             ->and(ManagedDatabase::query()->where('team_id', $vault->getKey())->pluck('name')->all())->toBe(['vault_main']);
+
+        $leftover = Team::query()->where('slug', "leftover-{$code}")->firstOrFail();
+
+        expect(app(TeamBilling::class)->status($leftover)->plan)->toBe(Plan::Starter)
+            ->and(app(TeamBilling::class)->status($leftover)->allows(PlanFeature::OffsiteBackups))->toBeFalse()
+            ->and($leftover->backupDestination?->bucket)->toBe('leftover-backups');
     }
 });
 

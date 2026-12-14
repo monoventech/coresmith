@@ -389,7 +389,7 @@ final class CloudE2ESeeder extends Seeder
         $team = $this->ownedTeam($owner, "Leftover {$code}", "leftover-{$code}");
         $team->forceFill(['stripe_id' => "cus_e2e_leftover_{$code}"])->save();
 
-        Subscription::factory()->for($team, 'owner')->plan(Plan::Pro)->create();
+        Subscription::factory()->for($team, 'owner')->plan(Plan::Starter)->create();
         BackupDestination::factory()->for($team)->create(['region' => 'eu-central-1', 'bucket' => 'leftover-backups', 'prefix' => null]);
     }
 
