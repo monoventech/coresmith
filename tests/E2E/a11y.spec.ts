@@ -259,6 +259,7 @@ const PAGES: [string, Visit][] = [
     ],
     ['Database', (page) => gotoDatabase(page, 'forge-01', 'atlas_production')],
     ['Database on an existing server', (page) => gotoDatabase(page, 'forge-01', 'legacy_reports')],
+    ['Redis database with its memory settings', (page) => gotoDatabase(page, 'forge-01', 'cache_production')],
     [
         'Provision a server',
         async (page) => {

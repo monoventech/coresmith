@@ -38,8 +38,8 @@ final class SharedRedisController extends Controller
             $connection = $connections->for($server);
             $port = $ports->lock($server)->block(RedisPorts::LOCK_SECONDS, function () use ($connection, $instances, $ports, $server, $database, $password): int {
                 $port = $ports->next($server, $ports->listening($connection));
-                $instances->create($connection, $port, $password);
-                $database->forceFill(['port' => $port, 'db_password' => $password, 'credentials_shown_at' => now()])->save();
+                $instances->create($connection, $port, $password, $database->redisMemoryMb(), $database->redisRole());
+                $database->forceFill(['port' => $port, 'db_password' => $password, 'credentials_shown_at' => now(), 'redis_written_at' => now()])->save();
 
                 return $port;
             });

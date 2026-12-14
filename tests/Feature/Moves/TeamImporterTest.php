@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
@@ -118,6 +119,21 @@ test('importing recreates the team with its servers waiting to be taken over', f
         ->and($code->fresh()->file)->toBeNull();
 
     Queue::assertPushed(TakeOverServer::class, 2);
+});
+
+test('a Redis of its own keeps its memory limit and what it holds, and one from an older file takes the defaults', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $redis = ['server' => 's2', 'type' => 'redis', 'name' => 'acme_cache', 'db_user' => null, 'db_password' => 'redis-password-moves', 'credentials_shown_at' => null, 'host' => '127.0.0.1', 'port' => 6380, 'status' => 'active', 'privilege_level' => 'standard', 'extensions' => [], 'is_external' => false, 'last_offsite_at' => null, 'last_offsite_key' => null, 'last_offsite_error' => null];
+    $older = [...$redis, 'name' => 'acme_jobs', 'port' => 6381];
+
+    $team = app(TeamImporter::class)->import(teamImporterPayload(['databases' => [[...$redis, 'redis_role' => 'cache', 'max_memory_mb' => 300], $older]]), teamImporterCode($owner), $owner);
+    $cache = ManagedDatabase::query()->where('team_id', $team->id)->where('name', 'acme_cache')->sole();
+    $jobs = ManagedDatabase::query()->where('team_id', $team->id)->where('name', 'acme_jobs')->sole();
+
+    expect($cache->redisRole())->toBe(RedisRole::Cache)
+        ->and($cache->max_memory_mb)->toBe(300)
+        ->and($jobs->redisRole())->toBe(RedisRole::Mixed)
+        ->and($jobs->max_memory_mb)->toBeNull();
 });
 
 test('teammates are invited with their roles and the importer is not', function () {

@@ -112,15 +112,26 @@ test('a database is copied under its own name, user and password, and the app sw
 ]);
 
 test("an app's own Redis comes with its data, sent on standard input, and the shared Redis starts empty", function () {
-    $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'atlas_cache']);
-    $transport = copyDataTransport();
+    $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'atlas_cache', 'max_memory_mb' => 64]);
+    $transport = copyDataTransport()->respondTo('ping', "PONG\n")->respondTo('INFO memory', "used_memory:104857600\r\n")->respondTo('INFO persistence', "aof_enabled:1\r\naof_rewrite_in_progress:0\r\naof_rewrite_scheduled:0\r\naof_last_bgrewrite_status:ok\r\n");
+    $loading = null;
+    $transport->onCommand('systemctl stop coresmith-redis-6380', function () use ($transport, &$loading): void {
+        $loading = $transport->uploads()['/etc/coresmith-redis/6380.conf'];
+    });
 
     copyDataRun($move);
+
+    $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole();
 
     expect(implode("\n", $transport->commands()))->toContain('redis-cli -p 6380 SAVE')
         ->and(implode("\n", $transport->commands()))->not->toContain('kept-secret')
         ->and($transport->inputFor('redis-cli -p 6380 SAVE'))->toBe("kept-secret\n")
-        ->and(ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole()->port)->toBe(6380);
+        ->and($copy->port)->toBe(6380)
+        ->and($copy->status)->toBe(ManagedDatabase::READY)
+        ->and($loading)->toContain("appendonly no\n")
+        ->and(collect($transport->commands())->last(fn(string $command): bool => str_contains($command, 'CONFIG SET')))->toContain('CONFIG SET appendonly "yes"')
+        ->and($transport->uploads()['/etc/coresmith-redis/6380.conf'])->toContain("maxmemory 150mb\nmaxmemory-policy volatile-lru\nappendonly yes\n")
+        ->and($copy->max_memory_mb)->toBe(150);
 
     $shared = copyDataMove(['database'], $sharedRedis, ['type' => DatabaseType::Redis, 'port' => ManagedDatabase::SHARED_REDIS_PORT, 'name' => 'ledger_cache', 'db_password' => null]);
     $transport = copyDataTransport();
