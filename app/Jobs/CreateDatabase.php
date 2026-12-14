@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\DatabaseType;
+use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseConnections;
@@ -66,7 +67,7 @@ final class CreateDatabase implements ShouldQueue
     {
         $this->database->forceFill([
             'status' => ManagedDatabase::FAILED,
-            'creation_error' => $exception instanceof ExistingDatabaseServerRefused ? Str::limit($exception->getMessage(), 490) : null,
+            'creation_error' => $exception instanceof ExistingDatabaseServerRefused || $exception instanceof DatabaseServerSetupFailed ? Str::limit($exception->getMessage(), 490) : null,
         ])->save();
 
         activity()->performedOn($this->database)->log('database_creation_failed');
