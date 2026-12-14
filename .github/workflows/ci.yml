@@ -58,7 +58,7 @@ jobs:
       - name: Sorted imports
         run: bun run lint:imports
 
-      - name: Use Azure's Ubuntu mirror
+      - name: Use Azure's Ubuntu mirror, without Microsoft's repository
         run: |
           list=/etc/apt/apt-mirrors.txt
           if grep -q '\.ec2\.archive\.ubuntu\.com/' "$list" 2>/dev/null; then
@@ -68,6 +68,11 @@ jobs:
             rm -f "$tmp"
             cat "$list"
           fi
+          for source in /etc/apt/sources.list.d/*; do
+            if grep -q 'packages\.microsoft\.com' "$source" 2>/dev/null; then
+              sudo rm -f "$source"
+            fi
+          done
 
       - name: Install shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
@@ -277,7 +282,7 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('bun.lock') }}
 
-      - name: Use Azure's Ubuntu mirror
+      - name: Use Azure's Ubuntu mirror, without Microsoft's repository
         run: |
           list=/etc/apt/apt-mirrors.txt
           if grep -q '\.ec2\.archive\.ubuntu\.com/' "$list" 2>/dev/null; then
@@ -287,6 +292,11 @@ jobs:
             rm -f "$tmp"
             cat "$list"
           fi
+          for source in /etc/apt/sources.list.d/*; do
+            if grep -q 'packages\.microsoft\.com' "$source" 2>/dev/null; then
+              sudo rm -f "$source"
+            fi
+          done
 
       - name: Install Playwright browsers
         run: bunx playwright install --with-deps chromium firefox webkit
