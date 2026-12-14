@@ -55,6 +55,9 @@ jobs:
       - name: Tailwind canonical classes
         run: bun run lint:tailwind
 
+      - name: Sorted imports
+        run: bun run lint:imports
+
       - name: Use Azure's Ubuntu mirror
         run: |
           list=/etc/apt/apt-mirrors.txt

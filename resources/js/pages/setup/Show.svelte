@@ -1,6 +1,4 @@
 <script lang="ts">
-    import { Deferred, Form, Link, router } from '@inertiajs/svelte'
-    import { Check, GitBranch } from '@lucide/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import CloudConnectFields from '@/components/cloud/CloudConnectFields.svelte'
     import CloudServerFields from '@/components/cloud/CloudServerFields.svelte'
@@ -17,6 +15,8 @@
     import type { GitHubSetup } from '@/lib/github'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
+    import { Deferred, Form, Link, router } from '@inertiajs/svelte'
+    import { Check, GitBranch } from '@lucide/svelte'
 
     let {
         steps = [],

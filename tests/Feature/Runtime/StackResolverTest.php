@@ -50,7 +50,7 @@ test('the stack holds php where composer.lock stops', function () {
 
     expect($stack->runtimes['php']->version)->toBe('8.4.25')
         ->and($stack->runtimes['php']->heldBy)->toBe(['nette/utils 4.0.5'])
-        ->and($stack->runtimes['php']->newest)->toBe('8.5.10');
+        ->and($stack->runtimes['php']->newest)->toBe('8.6.0');
 });
 
 test('notes from reading and from resolving are both carried on the stack', function () {

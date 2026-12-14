@@ -2,9 +2,6 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Link, page, router } from '@inertiajs/svelte'
-    import { ChevronRight, Search } from '@lucide/svelte'
-    import { untrack } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
@@ -15,6 +12,9 @@
     import { Input } from '@/components/ui/input'
     import type { Pages } from '@/lib/paging'
     import { cn } from '@/lib/utils'
+    import { Link, page, router } from '@inertiajs/svelte'
+    import { ChevronRight, Search } from '@lucide/svelte'
+    import { untrack } from 'svelte'
 
     type Row = {
         id: string

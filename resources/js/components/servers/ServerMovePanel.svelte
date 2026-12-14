@@ -1,8 +1,8 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import { Button } from '@/components/ui/button'
     import type { ServerMove } from '@/lib/moves'
     import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
 
     let { move, server }: { move: ServerMove; server: string } = $props()
 

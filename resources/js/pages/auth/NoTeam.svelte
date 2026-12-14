@@ -2,13 +2,13 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Form, setLayoutProps } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import TextLink from '@/components/TextLink.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Input } from '@/components/ui/input'
+    import { Form, setLayoutProps } from '@inertiajs/svelte'
 
     let { deleted, trial_days: trialDays }: { deleted: boolean; trial_days: number | null } = $props()
 

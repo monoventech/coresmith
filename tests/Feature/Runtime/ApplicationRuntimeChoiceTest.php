@@ -129,7 +129,7 @@ test('an exact version Coresmith has never seen is refused', function (string $v
     $this->actingAs($user)->put(runtimeChoiceRoute($application), ['runtime_version' => $version])->assertSessionHasErrors(['runtime_version']);
 
     expect($application->fresh()->runtime_pins)->toBeNull();
-})->with(['a patch not out yet' => '8.4.99', 'a line Coresmith does not list' => '8.6.0']);
+})->with(['a patch not out yet' => '8.4.99', 'a line Coresmith does not list' => '8.7.0']);
 
 test('an exact version past its security fixes needs confirming like its line', function () {
     [$user, $application] = runtimeChoiceApp();
@@ -174,8 +174,8 @@ test('the app page offers a choice for each runtime the app runs, with every ver
         ->assertInertia(fn(AssertableInertia $page) => $page
             ->has('runtime_choices', 2)
             ->where('runtime_choices.0.runtime', 'php')
-            ->where('runtime_choices.0.options.0.line', '8.5')
-            ->where('runtime_choices.0.options.0.versions', ['8.5.10', '8.5.9'])
+            ->where('runtime_choices.0.options.1.line', '8.5')
+            ->where('runtime_choices.0.options.1.versions', ['8.5.10', '8.5.9'])
             ->where('runtime_choices.1.runtime', 'nodejs')
             ->where('runtime_choices.1.label', 'Node.js')
             ->where('runtime_choices.1.pin', '24.21.0'));

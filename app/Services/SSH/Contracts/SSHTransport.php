@@ -37,4 +37,6 @@ interface SSHTransport
     public function getFile(string $remotePath, string $localPath): void;
 
     public function disconnect(): void;
+
+    public function connected(): bool;
 }

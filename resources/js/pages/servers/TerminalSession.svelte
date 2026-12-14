@@ -3,13 +3,11 @@
 </script>
 
 <script lang="ts">
-    import { ClipboardPaste, Copy, Maximize2, Minimize2, Search, TriangleAlert, X } from '@lucide/svelte'
-    import { onDestroy, onMount, untrack } from 'svelte'
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import StateDot from '@/components/StateDot.svelte'
-    import Shell from '@/components/terminal/Shell.svelte'
     import type { ShellApi } from '@/components/terminal/Shell.svelte'
+    import Shell from '@/components/terminal/Shell.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
@@ -19,6 +17,8 @@
     import type { Ended, Links } from '@/lib/terminal/link.svelte'
     import { TerminalLink } from '@/lib/terminal/link.svelte'
     import { cn } from '@/lib/utils'
+    import { ClipboardPaste, Copy, Maximize2, Minimize2, Search, TriangleAlert, X } from '@lucide/svelte'
+    import { onDestroy, onMount, untrack } from 'svelte'
 
     type Terminal = {
         id: string

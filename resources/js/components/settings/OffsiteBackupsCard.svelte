@@ -15,9 +15,9 @@
 </script>
 
 <script lang="ts">
+    import FieldError from '@/components/FieldError.svelte'
     import PlanNote from '@/components/settings/PlanNote.svelte'
     import S3DestinationFields from '@/components/settings/S3DestinationFields.svelte'
-    import FieldError from '@/components/FieldError.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'

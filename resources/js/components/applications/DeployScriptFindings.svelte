@@ -2,10 +2,10 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { Lightbulb, TriangleAlert } from '@lucide/svelte'
     import CodeText from '@/components/CodeText.svelte'
     import type { DeployScriptFinding } from '@/lib/deployScript'
     import { cn } from '@/lib/utils'
+    import { Lightbulb, TriangleAlert } from '@lucide/svelte'
 
     let {
         findings,

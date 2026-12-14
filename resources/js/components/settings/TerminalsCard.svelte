@@ -1,6 +1,6 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
+    import { router } from '@inertiajs/svelte'
 
     let { root, canChange }: { root: boolean; canChange: boolean } = $props()
 

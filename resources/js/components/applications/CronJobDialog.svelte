@@ -2,8 +2,6 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import { router } from '@inertiajs/svelte'
-    import { untrack } from 'svelte'
     import AiUpgradeLink from '@/components/ai/AiUpgradeLink.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import { Button } from '@/components/ui/button'
@@ -14,8 +12,10 @@
     import { Textarea } from '@/components/ui/textarea'
     import type { AiCronAnswer, AiUpgrade } from '@/lib/ai'
     import { ask, follow } from '@/lib/ai'
-    import { clock, cronExpression, readClock, readMinute, RUNS, WEEKDAYS } from '@/lib/cron'
     import type { CronJob, CronPresetKind, CronSend } from '@/lib/cron'
+    import { clock, cronExpression, readClock, readMinute, RUNS, WEEKDAYS } from '@/lib/cron'
+    import { router } from '@inertiajs/svelte'
+    import { untrack } from 'svelte'
 
     type Errors = { command?: string; schedule?: string; minute?: string; time?: string; description?: string }
 

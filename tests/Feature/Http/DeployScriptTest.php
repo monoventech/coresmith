@@ -15,6 +15,7 @@ use App\Services\Panel\ActivityFeed;
 use App\Services\Runtime\JsTooling;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 
@@ -71,6 +72,17 @@ test("the app page shows Coresmith's default deploy script, read from what the l
             'ai' => ['href' => null, 'off' => null, 'upgrade' => null],
             'migrations_href' => route('servers.applications.update', [$server, $shop]),
         ]));
+});
+
+test('of two deploys in the same second, the default script follows the one that came last', function () {
+    ['owner' => $owner, 'server' => $server, 'shop' => $shop] = deployScriptFixture();
+    [$earlier, $later] = collect([(string) Str::ulid(), (string) Str::ulid()])->sort()->values()->all();
+    $at = now()->startOfSecond();
+    Deployment::factory()->for($shop)->create(['id' => $later, 'created_at' => $at, 'status' => DeploymentStatus::Succeeded, 'stack' => deployScriptStack()]);
+    Deployment::factory()->for($shop)->create(['id' => $earlier, 'created_at' => $at, 'status' => DeploymentStatus::Succeeded, 'stack' => [...deployScriptStack(), 'tooling' => (new JsTooling('npm', true, true, false))->toArray()]]);
+
+    $this->actingAs($owner)->get(route('servers.applications.show', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('deploy_script.script', deployScriptDefault()));
 });
 
 test('before the first deploy the default is what Coresmith expects to run', function () {

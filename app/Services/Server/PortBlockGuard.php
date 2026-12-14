@@ -36,9 +36,12 @@ final class PortBlockGuard
                 continue;
             }
 
-            $to = $this->ports->allocate($application->server, array_keys($listeners), $application);
+            $to = $this->ports->lock($application->server)->block(PortAllocator::LOCK_SECONDS, function () use ($application, $listeners): int {
+                $to = $this->ports->allocate($application->server, array_keys($listeners), $application);
+                $application->forceFill(['base_port' => $to])->save();
 
-            $application->forceFill(['base_port' => $to])->save();
+                return $to;
+            });
 
             activity()
                 ->performedOn($application)

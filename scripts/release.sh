@@ -725,7 +725,7 @@ publish() {
         fail "${url} put VERSION ${merged:-nothing} on main, not ${VERSION}."
     fi
 
-    ENTRY="$(git show "${commit}:CHANGELOG.md" 2>/dev/null | awk -v head="## v${VERSION} (" 'index($0, head) == 1 { found = 1; print; next } found && /^## / { exit } found { print }' || true)"
+    ENTRY="$(git show "${commit}:CHANGELOG.md" 2>/dev/null | awk -v head="## v${VERSION} (" 'index($0, head) == 1 { found = 1; print; next } found && /^## v[0-9]/ { exit } found { print }' || true)"
 
     if [ -z "$ENTRY" ]; then
         fail "CHANGELOG.md on main has no entry for v${VERSION}."

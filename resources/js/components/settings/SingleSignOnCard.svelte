@@ -17,8 +17,8 @@
 </script>
 
 <script lang="ts">
-    import PlanNote from '@/components/settings/PlanNote.svelte'
     import FieldError from '@/components/FieldError.svelte'
+    import PlanNote from '@/components/settings/PlanNote.svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'

@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { router } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
-    import MonitorsCard from '@/components/settings/MonitorsCard.svelte'
     import type { Monitors } from '@/components/settings/MonitorsCard.svelte'
+    import MonitorsCard from '@/components/settings/MonitorsCard.svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
+    import { router } from '@inertiajs/svelte'
 
     type Toggle = { key: string; label: string; description: string; on: boolean; locked: boolean }
 

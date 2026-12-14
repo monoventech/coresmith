@@ -1,13 +1,13 @@
 <script lang="ts">
-    import { Form } from '@inertiajs/svelte'
     import AppHead from '@/components/AppHead.svelte'
-    import InputError from '@/components/InputError.svelte'
     import CoresmithLogo from '@/components/brand/CoresmithLogo.svelte'
+    import InputError from '@/components/InputError.svelte'
     import PasswordInput from '@/components/PasswordInput.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
+    import { Form } from '@inertiajs/svelte'
 
     let {
         setupToken,

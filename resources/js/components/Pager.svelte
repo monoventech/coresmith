@@ -1,9 +1,9 @@
 <script lang="ts">
-    import { Link } from '@inertiajs/svelte'
-    import { ChevronLeft, ChevronRight } from '@lucide/svelte'
     import { buttonVariants } from '@/components/ui/button'
     import type { Pages } from '@/lib/paging'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
+    import { ChevronLeft, ChevronRight } from '@lucide/svelte'
 
     let {
         pages,

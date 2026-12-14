@@ -212,6 +212,14 @@ final class SSHConnection
             $this->transport->disconnect();
 
             throw new ConnectionClosedException("The SSH connection to {$this->server->name} broke: a packet from the server failed its integrity check.", 0, $e);
+        } catch (RuntimeException $e) {
+            if ($e::class !== RuntimeException::class || !$this->authenticated || $this->transport->connected()) {
+                throw $e;
+            }
+
+            $this->authenticated = false;
+
+            throw new ConnectionClosedException("The SSH connection to {$this->server->name} broke while Coresmith was sending to it.", 0, $e);
         }
     }
 

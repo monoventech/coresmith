@@ -5,9 +5,9 @@
 </script>
 
 <script lang="ts">
-    import type { PanelProps } from '@/lib/panel'
     import type { Destination, PaletteKind } from '@/lib/palette'
-    import { DEFAULT_LIMIT, destinations, HEADINGS, hasDestinations, MACHINE, score, search } from '@/lib/palette'
+    import { DEFAULT_LIMIT, destinations, hasDestinations, HEADINGS, MACHINE, score, search } from '@/lib/palette'
+    import type { PanelProps } from '@/lib/panel'
     import { trackedPointer } from '@/lib/pointer'
     import { recentlyOpened, remember } from '@/lib/recent.svelte'
     import { themeState } from '@/lib/theme.svelte'
