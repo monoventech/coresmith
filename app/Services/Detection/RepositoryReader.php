@@ -42,7 +42,7 @@ final class RepositoryReader
     export GIT_TERMINAL_PROMPT=0
     limit=; if command -v timeout >/dev/null 2>&1; then limit='timeout 120'; fi
     {credentials}
-    dir=$(mktemp -d /tmp/coresmith-read.XXXXXXXX) || exit 70
+    dir=$(mktemp -d "${TMPDIR:-/tmp}/coresmith-read.XXXXXXXX") || exit 70
     trap 'rm -rf "$dir"' EXIT
     $limit git clone --quiet --depth 1 --filter=blob:none --no-checkout --single-branch --branch {branch} -- {url} "$dir/repo" 2>&1 || exit 71
     cd "$dir/repo" || exit 70
