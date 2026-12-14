@@ -185,7 +185,7 @@ test('MySQL writes its loopback file and restarts only while it listens somewher
 
     expect($run['ok'])->toBeTrue($run['error'])
         ->and(str_contains($run['log'], $unit))->toBe($restarts)
-        ->and($run['file'])->toBe($restarts ? "[mysqld]\nbind-address = 127.0.0.1\n" : null);
+        ->and($run['file'])->toBe($restarts ? "[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n" : null);
 })->with([
     'Debian, already on loopback' => [true, '127.0.0.1', false],
     'Debian, on every address' => [true, '*', true],
@@ -202,6 +202,72 @@ test('MySQL refuses to carry on when another setting keeps it off loopback after
         ->and($run['error'])->toContain("MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in")
         ->and($run['log'])->toContain('systemctl restart mysql');
 });
+
+function databaseLockRun(array $environment): array
+{
+    $directory = sys_get_temp_dir() . '/coresmith lock ' . Str::random(12);
+    File::ensureDirectoryExists($directory);
+
+    try {
+        foreach ([
+            'runuser' => 'echo "runuser $*" >> "$LOG"; [ -n "$OPEN" ]',
+            'mysql' => 'if [ "$2" = -NBe ]; then echo "$LOADED"; else echo "mysql $*" >> "$LOG"; [ -z "$REFUSE" ]; fi',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $process = new Process(['bash', '-c', (new MysqlDriver)->lockRoot()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'OPEN' => '', 'LOADED' => '0', 'REFUSE' => '', ...$environment]);
+        $process->run();
+
+        return ['ok' => $process->isSuccessful(), 'log' => File::exists("{$directory}/log") ? File::get("{$directory}/log") : ''];
+    } finally {
+        File::deleteDirectory($directory);
+    }
+}
+
+test('a MySQL root that anyone on the server can sign in to is locked to the server\'s root user', function (array $environment, bool $installs, bool $locks) {
+    $run = databaseLockRun($environment);
+
+    expect($run['ok'])->toBeTrue()
+        ->and($run['log'])->toStartWith("runuser -u nobody -- mysql --protocol=socket -uroot -NBe SELECT 1\n")
+        ->and(str_contains($run['log'], "mysql --protocol=socket -e INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'"))->toBe($installs)
+        ->and(str_contains($run['log'], "mysql --protocol=socket -e ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket"))->toBe($locks);
+})->with([
+    'open, without the plugin' => [['OPEN' => '1'], true, true],
+    'open, with the plugin loaded' => [['OPEN' => '1', 'LOADED' => '1'], false, true],
+    'already closed' => [[], false, false],
+]);
+
+test('a MySQL root that cannot be locked stops the setup', function () {
+    expect(databaseLockRun(['OPEN' => '1', 'LOADED' => '1', 'REFUSE' => '1'])['ok'])->toBeFalse();
+});
+
+test('MySQL root is locked after the server starts and before it binds, on Debian and Red Hat layouts, and PostgreSQL has no root to lock', function (string $os, DatabaseType $type, bool $locks) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, $os), $type);
+
+    $commands = collect($transport->commands());
+    $lock = $commands->search(fn(string $command): bool => str_contains($command, 'runuser -u nobody'));
+    $bind = $commands->search(fn(string $command): bool => str_contains($command, 'coresmith-bind.cnf') || str_contains($command, 'listen_addresses'));
+    $start = $commands->search(fn(string $command): bool => str_contains($command, 'enable --now'));
+
+    expect($lock !== false)->toBe($locks)
+        ->and($bind)->not->toBeFalse();
+
+    if ($locks) {
+        expect($lock)->toBeLessThan($bind);
+    }
+
+    if ($locks && $start !== false) {
+        expect($start)->toBeLessThan($lock);
+    }
+})->with([
+    'MySQL on Ubuntu' => ['ubuntu', DatabaseType::Mysql, true],
+    'MySQL on Rocky Linux' => ['rocky', DatabaseType::Mysql, true],
+    'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, false],
+]);
 
 test('on a Red Hat family server a new database server is started and bound the way that system lays it out', function (string $os, DatabaseType $type, array $starts, string $binds, string $debianOnly) {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);

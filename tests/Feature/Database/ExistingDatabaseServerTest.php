@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DatabaseType;
+use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
 use App\Jobs\CreateDatabase;
 use App\Models\Application;
@@ -55,6 +56,33 @@ test('an engine Coresmith installed is recorded, so it is never mistaken for an 
     $again = new SSHConnection($connection->server()->fresh(), $running);
 
     expect(app(DatabaseManager::class)->ensureServerInstalled($again->connect(), DatabaseType::Postgresql))->toBeFalse();
+});
+
+test('a setup that fails after the install is finished on the next try, not taken for an engine someone else runs', function () {
+    $failing = (new FakeSSHTransport)
+        ->respondTo('systemctl is-active --quiet', '', 3)
+        ->respondTo('coresmith-bind.cnf', "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in /etc/my.cnf.d/coresmith-bind.cnf. Remove that setting, then try again.\n", 1);
+    $connection = existingDbConnection($failing, ['name' => 'forge-09', 'os_name' => 'rocky']);
+
+    expect(fn() => app(DatabaseManager::class)->ensureServerInstalled($connection, DatabaseType::Mysql))
+        ->toThrow(DatabaseServerSetupFailed::class, "Coresmith couldn't set up MySQL on forge-09. The server said: MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in /etc/my.cnf.d/coresmith-bind.cnf. Remove that setting, then try again.");
+
+    $running = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 0);
+    $again = (new SSHConnection($connection->server()->fresh(), $running))->connect();
+
+    expect($connection->server()->fresh()->meta['installed_databases'])->toBe(['mysql'])
+        ->and(app(DatabaseManager::class)->ensureServerInstalled($again, DatabaseType::Mysql))->toBeFalse()
+        ->and(implode("\n", $running->commands()))->toContain('coresmith-bind.cnf')
+        ->and(implode("\n", $running->commands()))->toContain('runuser -u nobody');
+});
+
+test('a setup step that fails with nothing to say asks for the server to be checked', function () {
+    $transport = (new FakeSSHTransport)
+        ->respondTo('systemctl is-active --quiet', '', 3)
+        ->respondTo('apt-get install', '', 100);
+
+    expect(fn() => app(DatabaseManager::class)->ensureServerInstalled(existingDbConnection($transport, ['name' => 'forge-09']), DatabaseType::Postgresql))
+        ->toThrow(DatabaseServerSetupFailed::class, "Coresmith couldn't set up PostgreSQL on forge-09. Check the server is online, then try again.");
 });
 
 test('a server that already has a coresmith managed database of that engine counts as coresmith installed', function () {
