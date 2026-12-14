@@ -6,6 +6,9 @@ use App\Services\Logs\LogEntryParser;
 use App\Services\Logs\LogQuery;
 use App\Services\Logs\ServerLogs;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
+use Symfony\Component\Process\Process;
 
 function serverLogsRun(string $body): array
 {
@@ -32,10 +35,38 @@ test('the server read covers every app\'s requests, the web server, sign-ins, bl
         ->toContain("journalctl -o json --no-pager -n 500 -u caddy --since=@{$since}")
         ->toContain('-u ssh -u sshd')
         ->toContain("'/var/log/fail2ban.log'")
-        ->toContain("'--unit=coresmith-app-*'")
+        ->toContain("systemctl list-units 'coresmith-app-*' --all --plain --no-legend")
+        ->not->toContain('--unit=coresmith-app-*')
         ->toContain('-p warning')
         ->toContain(" | grep -F -i -e 'x'\\''y'");
 });
+
+test('the apps are read by the unit names systemd knows, because a unit pattern makes journalctl walk every unit it has ever logged', function (string $listed, string $expected) {
+    $directory = sys_get_temp_dir() . '/coresmith logs ' . Str::random(12);
+    File::ensureDirectoryExists($directory);
+
+    try {
+        foreach ([
+            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else exit 1; fi',
+            'journalctl' => 'echo "$*" >> "$LOG"',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $script = app(ServerLogs::class)->script(new LogQuery('15m', ''), 'b0undary');
+        $apps = collect(explode("\n", $script))->first(fn(string $line): bool => str_starts_with($line, "echo '==b0undary== apps'"));
+        $process = new Process(['bash', '-c', (string) $apps], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTED' => $listed, 'LOG' => "{$directory}/log"]);
+        $process->run();
+
+        expect(File::exists("{$directory}/log") ? trim(File::get("{$directory}/log")) : '')->toBe($expected === '' ? '' : $expected . ' --since=@' . now()->subMinutes(15)->getTimestamp());
+    } finally {
+        File::deleteDirectory($directory);
+    }
+})->with([
+    'two app units' => ['coresmith-app-shop-fpm.service loaded active running PHP\ncoresmith-app-shop-queue.service loaded inactive dead Queue\n', '-o json --no-pager -n 500 -u coresmith-app-shop-fpm.service -u coresmith-app-shop-queue.service'],
+    'no app units yet' => ['', ''],
+]);
 
 test('on a server, a request names the host it was for', function () {
     $line = json_encode(['ts' => 1795521601.0, 'request' => ['host' => 'shop.example.com', 'method' => 'GET', 'uri' => '/cart'], 'status' => 200, 'duration' => 0.02], JSON_UNESCAPED_SLASHES);

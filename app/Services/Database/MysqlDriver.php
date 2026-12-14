@@ -109,8 +109,21 @@ final class MysqlDriver
         $check = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1';
         $overridden = "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in {$file}. Remove that setting, then try again.";
 
-        return "{$check} || { printf '[mysqld]\\nbind-address = 127.0.0.1\\n' > " . escapeshellarg($file) . " && systemctl restart {$unit}"
+        return "{$check} || { printf '[mysqld]\\nbind-address = 127.0.0.1\\nloose-mysqlx-bind-address = 127.0.0.1\\n' > " . escapeshellarg($file) . " && systemctl restart {$unit}"
             . " && { {$check} || { echo " . escapeshellarg($overridden) . ' >&2; exit 1; }; }; }';
+    }
+
+    public const OPEN_ROOT = "SELECT COUNT(*) FROM mysql.user WHERE user = 'root' AND host = 'localhost' AND authentication_string = '' AND plugin NOT IN ('auth_socket', 'unix_socket')";
+
+    public const SOCKET_PLUGIN = "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'auth_socket' AND PLUGIN_STATUS = 'ACTIVE'";
+
+    public function lockRoot(): string
+    {
+        $closed = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg(self::OPEN_ROOT) . ')" = 0';
+        $loaded = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg(self::SOCKET_PLUGIN) . ')" = 1';
+
+        return "{$closed} || { { {$loaded} || " . $this->command("INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'") . '; } && '
+            . $this->command("ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket") . '; }';
     }
 
     public function command(string $sql): string

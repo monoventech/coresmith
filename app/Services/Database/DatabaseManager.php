@@ -11,7 +11,9 @@ namespace App\Services\Database;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
+use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\SSHCommandFailedException;
 use App\Models\ManagedDatabase;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\SSH\Contracts\SSHTransport;
@@ -72,16 +74,24 @@ final class DatabaseManager
         $package = $this->packageFor($server->os_name, $type);
         $debian = $this->debian($server->os_name);
 
-        $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        try {
+            $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
-        if (!$debian) {
-            $connection->execute($this->startCommand($type), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        }
+            if (!in_array($type->value, $installed, true)) {
+                $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
+            }
 
-        $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
+            if (!$debian) {
+                $connection->execute($this->startCommand($type), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            }
 
-        if (!in_array($type->value, $installed, true)) {
-            $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
+            if ($type === DatabaseType::Mysql) {
+                $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
+            }
+
+            $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
+        } catch (SSHCommandFailedException $e) {
+            throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
 
         return false;
