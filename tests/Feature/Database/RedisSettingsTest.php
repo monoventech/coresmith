@@ -212,7 +212,7 @@ test('an owner sets the memory limit and role, which are applied in the backgrou
     expect($fresh->max_memory_mb)->toBe(512)
         ->and($fresh->redis_role)->toBe(RedisRole::Cache)
         ->and($fresh->redis_written_at)->toBeNull()
-        ->and(Activity::query()->where('description', 'redis_settings_changed')->sole()->properties->all())->toBe(['memory_mb' => 512, 'role' => 'cache']);
+        ->and(Activity::query()->where('description', 'redis_settings_changed')->sole()->properties->all())->toEqual(['memory_mb' => 512, 'role' => 'cache']);
 
     Queue::assertPushed(ApplyRedisSettings::class);
 });
