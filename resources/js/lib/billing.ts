@@ -6,6 +6,7 @@ export type BillingNotes = {
     members: string | null
     single_sign_on: string | null
     offsite_backups: string | null
+    hourly_backups: string | null
 }
 
 export type BillingBannerProps = {

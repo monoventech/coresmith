@@ -56,6 +56,7 @@ final class BillingPresenter
                 'members' => $memberLimit !== null && $team->members()->count() >= $memberLimit ? "{$status->plan?->label()} is for one person." : null,
                 'single_sign_on' => $this->note($status, PlanFeature::SingleSignOn),
                 'offsite_backups' => $this->note($status, PlanFeature::OffsiteBackups),
+                'hourly_backups' => $this->note($status, PlanFeature::HourlyBackups),
             ],
         ];
     }
