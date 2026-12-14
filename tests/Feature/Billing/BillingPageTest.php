@@ -491,3 +491,18 @@ test('the dialog shows what a yearly team pays against its own billing period', 
         ->and($plans[1]['summary'])->toStartWith('$19 per month')
         ->and($plans[2]['yearly_summary'])->toStartWith('$390 per year');
 });
+
+test('a yearly team is told what a plan change within its year costs, and a monthly team is not', function () {
+    CloudBilling::yearly();
+    $yearly = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro, BillingInterval::Yearly)->for($yearly, 'owner')->create();
+    $monthly = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro)->for($monthly, 'owner')->create();
+
+    expect(array_column(billingPagePlan($yearly)['plans'], 'change_note'))->toBe([
+        'The difference for the rest of your year becomes credit toward your next invoices.',
+        null,
+        'Stripe charges the difference for the rest of your year now.',
+    ])
+        ->and(array_column(billingPagePlan($monthly)['plans'], 'change_note'))->toBe([null, null, null]);
+});

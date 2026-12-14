@@ -53,9 +53,15 @@ final class PlanChanges
         }
 
         if ($subscription instanceof Subscription && $subscription->valid()) {
-            $this->stripe($team, 'swap', fn() => $subscription->errorIfPaymentFails()->swap($price));
+            $this->stripe($team, 'swap', fn() => $this->chargesTheDifferenceNow($status, $interval)
+                ? $subscription->errorIfPaymentFails()->swapAndInvoice($price)
+                : $subscription->errorIfPaymentFails()->swap($price));
 
-            $subscription->forceFill(['unit_amount' => null, 'currency' => null])->save();
+            $subscription->forceFill([
+                'unit_amount' => null,
+                'currency' => null,
+                ...($status->state === BillingState::Active && $status->interval !== $interval ? ['renews_at' => $this->periodFromNow($interval)] : []),
+            ])->save();
 
             activity()->performedOn($team)->causedBy($user)->withProperties(['from' => $status->plan?->value, 'to' => $plan->value, 'interval' => $interval->value])->log('plan_changed');
 
@@ -90,6 +96,11 @@ final class PlanChanges
         activity()->performedOn($team)->causedBy($user)->withProperties(['plan' => $plan->value, 'interval' => $interval->value])->log('checkout_started');
 
         return (string) $checkout->url;
+    }
+
+    public function chargesTheDifferenceNow(BillingStatus $status, BillingInterval $interval): bool
+    {
+        return $status->state === BillingState::Active && $status->interval === BillingInterval::Yearly && $interval === BillingInterval::Yearly;
     }
 
     public function end(Team $team, User $user): CarbonImmutable
@@ -187,6 +198,11 @@ final class PlanChanges
 
             $this->refuse('Stripe could not make that change, so nothing changed. Try again in a minute.');
         }
+    }
+
+    private function periodFromNow(BillingInterval $interval): CarbonImmutable
+    {
+        return $interval === BillingInterval::Yearly ? CarbonImmutable::now()->addYearNoOverflow() : CarbonImmutable::now()->addMonthNoOverflow();
     }
 
     private function day(?CarbonImmutable $moment): string

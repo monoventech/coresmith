@@ -41,6 +41,7 @@ export type PlanOption = {
     current: boolean
     available: boolean
     yearly_available: boolean
+    change_note: string | null
     blockers: PlanBlocker[]
     notes: string[]
 }

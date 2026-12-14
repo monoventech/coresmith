@@ -54,17 +54,21 @@ final class BillingController extends Controller
         );
 
         $plan = Plan::from($validated['plan']);
-        $interval = BillingInterval::from($validated['interval'] ?? BillingInterval::Monthly->value);
-        $from = $billing->status($team)->interval;
+        $before = $billing->status($team);
+        $interval = isset($validated['interval']) ? BillingInterval::from($validated['interval']) : $before->interval;
         $url = $changes->change($team, $plan, $request->user(), $interval);
 
         if ($url !== null) {
             return Inertia::location($url);
         }
 
-        return back()->with('success', $interval === $from
-            ? "Saved. You're on {$plan->label()} now. The difference is prorated on your next invoice."
-            : "Saved. You're on {$plan->label()}, billed {$interval->billed()}.");
+        return back()->with('success', match (true) {
+            $interval !== $before->interval => "Saved. You're on {$plan->label()}, billed {$interval->billed()}.",
+            $changes->chargesTheDifferenceNow($before, $interval) => $plan->amount($interval) > ($before->plan?->amount($interval) ?? 0)
+                ? "Saved. You're on {$plan->label()} now. Stripe charged the difference for the rest of your year."
+                : "Saved. You're on {$plan->label()} now. The difference for the rest of your year is credit toward your next invoices.",
+            default => "Saved. You're on {$plan->label()} now. The difference is prorated on your next invoice.",
+        });
     }
 
     public function destroy(Request $request, PlanChanges $changes): RedirectResponse

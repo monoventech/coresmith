@@ -68,6 +68,27 @@ test.describe('changing the plan on coresmith cloud', () => {
         await expect(yearly).toBeChecked()
         await expect(dialog(page).getByRole('radio', { name: 'Pro', exact: true })).toBeChecked()
         await expect(dialog(page).getByRole('button', { name: 'Save' })).toBeDisabled()
+
+        await dialog(page).getByRole('radio', { name: 'Business', exact: true }).click()
+
+        await expect(dialog(page).getByTestId('period-note')).toHaveText(
+            'Stripe charges the difference for the rest of your year now.'
+        )
+    })
+
+    test('choosing the billing period that is already chosen keeps it chosen', async ({ page }) => {
+        await page.goto('/fleet/settings/billing')
+        await page.getByRole('button', { name: 'Change plan' }).click()
+
+        const monthly = dialog(page)
+            .getByRole('group', { name: 'Billing period' })
+            .getByRole('radio', { name: 'Monthly' })
+
+        await monthly.click()
+        await expect(monthly).toBeChecked()
+        await monthly.press('Space')
+        await expect(monthly).toBeChecked()
+        await expect(dialog(page)).toHaveAccessibleDescription('Billed monthly, per team, plus tax where it applies.')
     })
 
     test('the billing period is chosen with the arrow keys', async ({ page }) => {

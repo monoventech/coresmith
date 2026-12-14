@@ -118,6 +118,7 @@ final class BillingPresenter
                 'current' => $status->plan === $option && $status->state !== BillingState::Free,
                 'available' => $option->checkoutPrice() !== null,
                 'yearly_available' => $option->checkoutPrice(BillingInterval::Yearly) !== null,
+                'change_note' => $this->changeNote($status, $option),
                 'blockers' => $canManage ? $this->guard->blockers($team, $option) : [],
                 'notes' => $canManage ? $this->guard->notes($team, $option) : [],
             ], Plan::purchasable()),
@@ -304,6 +305,17 @@ final class BillingPresenter
     private function paidFor(Team $team, BillingStatus $status, Plan $option, BillingInterval $interval): ?string
     {
         return $status->plan === $option && $status->interval === $interval ? $this->paid($team) : null;
+    }
+
+    private function changeNote(BillingStatus $status, Plan $option): ?string
+    {
+        if ($status->state !== BillingState::Active || $status->interval !== BillingInterval::Yearly || $status->plan === null || $status->plan === $option) {
+            return null;
+        }
+
+        return $option->amount(BillingInterval::Yearly) > $status->plan->amount(BillingInterval::Yearly)
+            ? 'Stripe charges the difference for the rest of your year now.'
+            : 'The difference for the rest of your year becomes credit toward your next invoices.';
     }
 
     /**

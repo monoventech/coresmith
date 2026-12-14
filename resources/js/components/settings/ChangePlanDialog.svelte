@@ -67,11 +67,17 @@
     const blocked = $derived(
         selfHosted ? false : plan === null || isCurrent(plan) || !isAvailable(plan) || plan.blockers.length > 0
     )
-    const periodNote = $derived(
-        switchNote !== null && period === switchNote.to && plan !== null && isAvailable(plan) && !isCurrent(plan)
-            ? switchNote.note
-            : null
-    )
+    const periodNote = $derived.by(() => {
+        if (plan === null || !isAvailable(plan) || isCurrent(plan)) {
+            return null
+        }
+
+        if (period === (interval ?? 'month')) {
+            return plan.change_note
+        }
+
+        return switchNote !== null && period === switchNote.to ? switchNote.note : null
+    })
 
     $effect(() => {
         if (open) {
@@ -158,8 +164,7 @@
         {#if yearly}
             <ToggleGroup.Root
                 type="single"
-                value={period}
-                onValueChange={choosePeriod}
+                bind:value={() => period, choosePeriod}
                 spacing={2}
                 aria-label="Billing period"
                 class="mt-4 flex-wrap"

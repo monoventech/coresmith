@@ -227,6 +227,7 @@ test('a subscribed team swaps to business at once, prorated', function () {
         ->and($update['items'][1]['deleted'])->toBe('true')
         ->and($update['proration_behavior'])->toBe('create_prorations')
         ->and($subscription->fresh()->stripe_price)->toBe('price_test_business')
+        ->and($subscription->fresh()->renews_at?->toDateTimeString())->toBe($subscription->renews_at?->toDateTimeString())
         ->and($changed?->properties->all())->toBeInAnyKeyOrder(['from' => 'pro', 'to' => 'business', 'interval' => 'month'])
         ->and($changed?->causer_id)->toBe($owner->getKey());
 });
@@ -267,6 +268,7 @@ test('a monthly team moves to yearly billing at once and stripe takes the paymen
     expect($update['items'][0]['price'])->toBe('price_test_pro_yearly')
         ->and($update['payment_behavior'])->toBe('error_if_incomplete')
         ->and($subscription->fresh()->stripe_price)->toBe('price_test_pro_yearly')
+        ->and($subscription->fresh()->renews_at?->toDateTimeString())->toBe('2027-10-18 12:00:00')
         ->and(planChangeActivity('plan_changed')?->properties->all())->toBeInAnyKeyOrder(['from' => 'pro', 'to' => 'pro', 'interval' => 'year']);
 });
 
@@ -287,7 +289,53 @@ test('a yearly team moves back to monthly billing', function () {
         ->assertSessionHas('success', "Saved. You're on Business, billed monthly.");
 
     expect(planChangeSent('POST', "subscriptions/{$subscription->stripe_id}")['items'][0]['price'])->toBe('price_test_business')
-        ->and($subscription->fresh()->stripe_price)->toBe('price_test_business');
+        ->and($subscription->fresh()->stripe_price)->toBe('price_test_business')
+        ->and($subscription->fresh()->renews_at?->toDateTimeString())->toBe('2026-11-18 12:00:00');
+});
+
+test('a yearly team that changes plan pays or is credited the difference for the rest of its year at once', function (Plan $from, string $to, string $price, string $message) {
+    CloudBilling::yearly();
+    $team = Team::factory()->owned()->create(['stripe_id' => 'cus_yearly']);
+    Subscription::factory()->for($team, 'owner')->plan($from, BillingInterval::Yearly)->create(['renews_at' => now()->addMonths(7)]);
+    $subscription = $team->subscription('default');
+
+    FakeStripe::fake([
+        FakeStripe::url("subscriptions/{$subscription->stripe_id}*") => fn(Request $request) => Http::response(
+            $request->method() === 'GET' ? planChangeSubscription($team, (string) $from->checkoutPrice(BillingInterval::Yearly)) : FakeStripe::subscription($subscription->stripe_id, $team->stripe_id, $price),
+        ),
+    ]);
+
+    $this->actingAs(planChangeOwner($team))->from(route('settings.billing'))->put(route('settings.billing.plan.update'), ['plan' => $to, 'interval' => 'year'])
+        ->assertSessionHasNoErrors()
+        ->assertSessionHas('success', $message);
+
+    $update = planChangeSent('POST', "subscriptions/{$subscription->stripe_id}");
+
+    expect($update['items'][0]['price'])->toBe($price)
+        ->and($update['proration_behavior'])->toBe('always_invoice')
+        ->and($update['payment_behavior'])->toBe('error_if_incomplete')
+        ->and($subscription->fresh()->renews_at?->toDateTimeString())->toBe(now()->addMonths(7)->toDateTimeString());
+})->with([
+    'up to business' => [Plan::Pro, 'business', 'price_test_business_yearly', "Saved. You're on Business now. Stripe charged the difference for the rest of your year."],
+    'down to starter' => [Plan::Pro, 'starter', 'price_test_starter_yearly', "Saved. You're on Starter now. The difference for the rest of your year is credit toward your next invoices."],
+]);
+
+test("a plan change that doesn't name a billing period keeps the team's own", function () {
+    CloudBilling::yearly();
+    $team = Team::factory()->owned()->create(['stripe_id' => 'cus_yearly']);
+    Subscription::factory()->for($team, 'owner')->plan(Plan::Pro, BillingInterval::Yearly)->create();
+    $subscription = $team->subscription('default');
+
+    FakeStripe::fake([
+        FakeStripe::url("subscriptions/{$subscription->stripe_id}*") => fn(Request $request) => Http::response(
+            $request->method() === 'GET' ? planChangeSubscription($team, 'price_test_pro_yearly') : FakeStripe::subscription($subscription->stripe_id, $team->stripe_id, 'price_test_business_yearly'),
+        ),
+    ]);
+
+    $this->actingAs(planChangeOwner($team))->from(route('settings.billing'))->put(route('settings.billing.plan.update'), ['plan' => 'business'])
+        ->assertSessionHasNoErrors();
+
+    expect(planChangeSent('POST', "subscriptions/{$subscription->stripe_id}")['items'][0]['price'])->toBe('price_test_business_yearly');
 });
 
 test('a declined payment for the new billing period leaves the plan as it was', function () {
