@@ -6,6 +6,7 @@ export type BillingNotes = {
     members: string | null
     single_sign_on: string | null
     offsite_backups: string | null
+    hourly_backups: string | null
 }
 
 export type BillingBannerProps = {
@@ -31,14 +32,24 @@ export type PlanBlocker = {
     links: { label: string; href: string }[]
 }
 
+export type BillingPeriod = 'month' | 'year'
+
 export type PlanOption = {
     key: 'starter' | 'pro' | 'business'
     label: string
     summary: string
+    yearly_summary: string
     current: boolean
     available: boolean
+    yearly_available: boolean
+    change_note: string | null
     blockers: PlanBlocker[]
     notes: string[]
+}
+
+export type PeriodSwitch = {
+    to: BillingPeriod
+    note: string
 }
 
 export type SelfHosting = {
@@ -85,6 +96,9 @@ export type BillingPage = {
     invoices_note: string | null
     receipts_to: string | null
     plans: PlanOption[]
+    interval: BillingPeriod | null
+    yearly_note: string | null
+    switch_note: PeriodSwitch | null
     self_hosting: SelfHosting
     move: TeamMove | null
     checkout: CheckoutStatus | null

@@ -33,6 +33,81 @@ test.describe('changing the plan on coresmith cloud', () => {
         await expect(page.getByTestId('plan-card').getByRole('heading')).toHaveText('Business')
     })
 
+    test('a monthly plan moves to yearly billing', async ({ page }, testInfo) => {
+        await page.goto(`/${own(testInfo, 'yearly')}/settings/billing`)
+        await page.getByRole('button', { name: 'Change plan' }).click()
+
+        const period = dialog(page).getByRole('group', { name: 'Billing period' })
+        const yearly = period.getByRole('radio', { name: /^Yearly/ })
+
+        await expect(period.getByRole('radio', { name: 'Monthly' })).toBeChecked()
+        await expect(yearly).toHaveAccessibleName('Yearly · 2 months free')
+        await expect(dialog(page)).toHaveAccessibleDescription('Billed monthly, per team, plus tax where it applies.')
+        await expect(dialog(page).getByRole('button', { name: 'Save' })).toBeDisabled()
+
+        await yearly.click()
+
+        await expect(yearly).toBeChecked()
+        await expect(dialog(page)).toHaveAccessibleDescription('Billed yearly, per team, plus tax where it applies.')
+        await expect(dialog(page).getByRole('radio', { name: 'Pro', exact: true })).toHaveAccessibleDescription(
+            /^\$190 per year/
+        )
+        await expect(dialog(page).getByTestId('period-note')).toHaveText(
+            "Yearly billing starts today. Stripe charges for the year now, less the unused days you've already paid for."
+        )
+
+        await dialog(page).getByRole('button', { name: 'Save' }).click()
+
+        await expect(toast(page)).toContainText("Saved. You're on Pro, billed yearly.")
+        await expect(dialog(page)).toBeHidden()
+        await expect(page.getByTestId('plan-card')).toContainText('$190 per year · renews')
+        await expect(page.getByTestId('plan-card')).toContainText('/ year · 0 servers')
+
+        await page.getByRole('button', { name: 'Change plan' }).click()
+
+        await expect(yearly).toBeChecked()
+        await expect(dialog(page).getByRole('radio', { name: 'Pro', exact: true })).toBeChecked()
+        await expect(dialog(page).getByRole('button', { name: 'Save' })).toBeDisabled()
+
+        await dialog(page).getByRole('radio', { name: 'Business', exact: true }).click()
+
+        await expect(dialog(page).getByTestId('period-note')).toHaveText(
+            'Stripe charges the difference for the rest of your year now.'
+        )
+    })
+
+    test('choosing the billing period that is already chosen keeps it chosen', async ({ page }) => {
+        await page.goto('/fleet/settings/billing')
+        await page.getByRole('button', { name: 'Change plan' }).click()
+
+        const monthly = dialog(page)
+            .getByRole('group', { name: 'Billing period' })
+            .getByRole('radio', { name: 'Monthly' })
+
+        await monthly.click()
+        await expect(monthly).toBeChecked()
+        await monthly.press('Space')
+        await expect(monthly).toBeChecked()
+        await expect(dialog(page)).toHaveAccessibleDescription('Billed monthly, per team, plus tax where it applies.')
+    })
+
+    test('the billing period is chosen with the arrow keys', async ({ page }) => {
+        await page.goto('/fleet/settings/billing')
+        await page.getByRole('button', { name: 'Change plan' }).click()
+
+        const period = dialog(page).getByRole('group', { name: 'Billing period' })
+
+        await period.getByRole('radio', { name: 'Monthly' }).focus()
+        await page.keyboard.press('ArrowRight')
+        await expect(period.getByRole('radio', { name: /^Yearly/ })).toBeFocused()
+        await page.keyboard.press('Space')
+
+        await expect(period.getByRole('radio', { name: /^Yearly/ })).toBeChecked()
+        await expect(dialog(page).locator('#plan-business-summary')).toHaveText(
+            '$390 per year · everything in Pro · single sign-on · hourly backups to S3'
+        )
+    })
+
     test('a downgrade lists what has to go first', async ({ page }) => {
         await page.goto('/fleet/settings/billing')
         await page.getByRole('button', { name: 'Change plan' }).click()
@@ -61,7 +136,7 @@ test.describe('changing the plan on coresmith cloud', () => {
         await page.getByRole('button', { name: 'Change plan' }).click()
 
         await expect(dialog(page).locator('#plan-business-summary')).toHaveText(
-            '$39 per month · everything in Pro · single sign-on · database backups to S3'
+            '$39 per month · everything in Pro · single sign-on · hourly backups to S3'
         )
 
         const items = dialog(page).getByTestId('plan-summary-item')

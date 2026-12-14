@@ -202,6 +202,66 @@ test('a price stripe cannot bill monthly in dollars is named', function (array $
     'in euros' => [['currency' => 'eur'], '✗ Business uses price_test_business, which is in EUR, not USD.'],
 ]);
 
+test('without yearly prices every plan is billed monthly', function () {
+    FakeStripe::fake();
+
+    [$code, $output] = billingCheck();
+
+    expect($code)->toBe(0)
+        ->and($output)->toContain('✓ No yearly prices are set, so every plan is billed monthly.')
+        ->and($output)->not->toContain('yearly price.');
+});
+
+test('yearly prices are checked like the monthly ones', function () {
+    CloudBilling::yearly();
+    billingCheckStripe([
+        'price_test_starter_yearly' => billingCheckPrice('price_test_starter_yearly', 9000, ['recurring' => ['interval' => 'year']]),
+        'price_test_pro_yearly' => billingCheckPrice('price_test_pro_yearly', 19000, ['recurring' => ['interval' => 'year']]),
+        'price_test_business_yearly' => billingCheckPrice('price_test_business_yearly', 39000, ['recurring' => ['interval' => 'year']]),
+    ]);
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(0)
+        ->and($output)->toContain('✓ Starter has a yearly price.')
+        ->and($output)->toContain('✓ Business has a yearly price.')
+        ->and($output)->toContain('✓ Starter yearly costs $90 a year in Stripe.')
+        ->and($output)->toContain('✓ Pro yearly costs $190 a year in Stripe.')
+        ->and($output)->toContain('✓ Business yearly costs $390 a year in Stripe.')
+        ->and($output)->toContain('✓ Pro costs $19 a month in Stripe.')
+        ->and($output)->not->toContain('✗');
+});
+
+test('a yearly price that stripe bills another way is named', function (array $overrides, string $line) {
+    CloudBilling::yearly();
+    billingCheckStripe([
+        'price_test_starter_yearly' => billingCheckPrice('price_test_starter_yearly', 9000, ['recurring' => ['interval' => 'year']]),
+        'price_test_pro_yearly' => billingCheckPrice('price_test_pro_yearly', 19000, array_replace_recursive(['recurring' => ['interval' => 'year']], $overrides)),
+        'price_test_business_yearly' => billingCheckPrice('price_test_business_yearly', 39000, ['recurring' => ['interval' => 'year']]),
+    ]);
+
+    [$code, $output] = billingCheck(['--live' => true]);
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain($line);
+})->with([
+    'monthly' => [['recurring' => ['interval' => 'month']], '✗ Pro yearly uses price_test_pro_yearly, which Stripe bills every month, not every year.'],
+    'another amount' => [['unit_amount' => 22800], '✗ Pro yearly costs $228 a year in Stripe, but Coresmith says $190.'],
+    'archived' => [['active' => false], '✗ Pro yearly uses price_test_pro_yearly, which is archived in Stripe.'],
+]);
+
+test('a missing yearly price is named once any plan has one', function () {
+    CloudBilling::yearly();
+    config(['coresmith.billing.plans.business.yearly.prices' => null]);
+    FakeStripe::fake();
+
+    [$code, $output] = billingCheck();
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain('✓ Pro has a yearly price.')
+        ->and($output)->toContain('✗ STRIPE_PRICE_BUSINESS_YEARLY is missing, so Business can only be billed monthly.');
+});
+
 test('a price stripe does not know is named', function () {
     FakeStripe::fake([
         FakeStripe::url('prices/price_test_starter*') => FakeStripe::error('invalid_request_error', 'No such price: price_test_starter', 404, 'resource_missing'),

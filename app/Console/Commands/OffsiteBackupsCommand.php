@@ -29,10 +29,17 @@ final class OffsiteBackupsCommand extends Command
         $queued = 0;
         $timestamp = now()->format('YmdHis');
 
-        BackupDestination::query()->where('frequency', $this->option('hourly') ? BackupDestination::HOURLY : BackupDestination::DAILY)->with('team')->lazyById()->each(function (BackupDestination $destination) use ($billing, $timestamp, &$queued): void {
-            $team = $destination->team;
+        $hourly = (bool) $this->option('hourly');
 
-            if ($team === null || !$billing->status($team)->allows(PlanFeature::OffsiteBackups)) {
+        BackupDestination::query()->whereNotNull('team_id')->when($hourly, fn(Builder $query) => $query->where('frequency', BackupDestination::HOURLY))->with('team')->lazyById()->each(function (BackupDestination $destination) use ($billing, $timestamp, $hourly, &$queued): void {
+            $team = $destination->team;
+            $status = $team === null ? null : $billing->status($team);
+
+            if ($status === null || !$status->allows(PlanFeature::OffsiteBackups)) {
+                return;
+            }
+
+            if ($hourly !== $destination->runsHourly($status)) {
                 return;
             }
 

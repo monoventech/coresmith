@@ -11,6 +11,7 @@ namespace App\Services\Billing;
 use App\Enums\AiOffReason;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
+use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\TeamSsoConnection;
@@ -39,9 +40,11 @@ final class PlanChangeGuard
     {
         $current = $this->billing->status($team);
         $loses = fn(PlanFeature $feature): bool => $current->allows($feature) && !$plan->includes($feature);
+        $destination = $team->backupDestination()->first();
 
         return array_values(array_filter([
-            $loses(PlanFeature::OffsiteBackups) ? 'Database backups to S3 stop.' : null,
+            $destination !== null && $loses(PlanFeature::OffsiteBackups) ? 'Database backups to S3 stop.' : null,
+            $destination?->frequency === BackupDestination::HOURLY && !$loses(PlanFeature::OffsiteBackups) && $loses(PlanFeature::HourlyBackups) ? 'Database backups to S3 go from every hour to every night.' : null,
             $loses(PlanFeature::AiHelp) && $this->ai->status($team)->off !== AiOffReason::Unavailable ? 'AI help stops.' : null,
         ]));
     }

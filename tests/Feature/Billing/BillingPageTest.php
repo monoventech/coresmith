@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -35,9 +37,9 @@ function billingPagePlan(Team $team, ?User $viewer = null): array
     return $page;
 }
 
-function billingPageSubscribed(Plan $plan): SubscriptionFactory
+function billingPageSubscribed(Plan $plan, BillingInterval $interval = BillingInterval::Monthly): SubscriptionFactory
 {
-    return Subscription::factory()->plan($plan);
+    return Subscription::factory()->plan($plan, $interval);
 }
 
 beforeEach(function () {
@@ -265,10 +267,11 @@ test('the plan dialog lists each plan with what blocks it', function () {
 
 test('leaving business is noted on the cheaper plans', function () {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
 
     expect(array_column(billingPagePlan($team)['plans'], 'notes'))->toBe([
         ['Database backups to S3 stop.'],
-        ['Database backups to S3 stop.'],
+        ['Database backups to S3 go from every hour to every night.'],
         [],
     ]);
 });
@@ -289,8 +292,8 @@ test("the plan dialog names each plan's AI answers when Coresmith Cloud has some
 
     expect(array_column(billingPagePlan($team)['plans'], 'summary'))->toBe([
         '$9 per month · 3 servers · one person',
-        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits',
-        '$39 per month · everything in Pro · single sign-on · database backups to S3 · 2,000 AI answers a month',
+        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3',
+        '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · 2,000 AI answers a month',
     ]);
 });
 
@@ -339,7 +342,7 @@ test('the plan card and the dialog show what the team pays, not the configured p
     expect($page['plan']['line'])->toBe('$15 per month · renews Nov 1')
         ->and($page['plan']['amount'])->toBe('$15')
         ->and($page['plans'][0]['summary'])->toBe('$9 per month · 3 servers · one person')
-        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits')
+        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3')
         ->and($page['plans'][2]['summary'])->toStartWith('$39 per month');
 });
 
@@ -411,4 +414,97 @@ test('only an owner can go to stripe', function () {
 
     expect($page['portal'])->toBeFalse()
         ->and($page['payment_note'])->toBe('Only an owner can see and change the payment method.');
+});
+
+test('a yearly plan says its price per year and when it renews', function () {
+    CloudBilling::yearly();
+    $team = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro, BillingInterval::Yearly)->for($team, 'owner')->create(['renews_at' => CarbonImmutable::parse('2027-10-18')]);
+
+    $page = billingPagePlan($team);
+
+    expect($page['plan']['line'])->toBe('$190 per year · renews Oct 18, 2027')
+        ->and($page['plan']['amount'])->toBe('$190')
+        ->and($page['interval'])->toBe('year')
+        ->and(array_column($page['plans'], 'current'))->toBe([false, true, false]);
+});
+
+test('the plan dialog offers yearly billing with the months it saves', function () {
+    CloudBilling::yearly();
+    $plans = billingPagePlan($team = Team::factory()->onTrial(9)->owned()->create())['plans'];
+
+    expect(array_column($plans, 'yearly_available'))->toBe([true, true, true])
+        ->and(array_column($plans, 'yearly_summary'))->toBe([
+            '$90 per year · 3 servers · one person',
+            '$190 per year · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3',
+            '$390 per year · everything in Pro · single sign-on · hourly backups to S3',
+        ])
+        ->and(billingPagePlan($team))->toMatchArray(['interval' => null, 'yearly_note' => '2 months free', 'switch_note' => null]);
+});
+
+test('without yearly prices the plan dialog offers monthly billing only', function () {
+    $page = billingPagePlan(Team::factory()->onTrial(9)->owned()->create());
+
+    expect(array_column($page['plans'], 'yearly_available'))->toBe([false, false, false])
+        ->and($page['yearly_note'])->toBeNull();
+});
+
+test('the months saved are named only when every yearly price saves the same whole months', function (array $settings) {
+    CloudBilling::yearly();
+    config($settings);
+
+    expect(billingPagePlan(Team::factory()->onTrial(9)->owned()->create())['yearly_note'])->toBeNull();
+})->with([
+    'different savings' => [['coresmith.billing.plans.pro.yearly.amount' => 171]],
+    'part of a month' => [['coresmith.billing.plans.starter.yearly.amount' => 100, 'coresmith.billing.plans.pro.yearly.amount' => 211, 'coresmith.billing.plans.business.yearly.amount' => 433]],
+    'no saving' => [['coresmith.billing.plans.starter.yearly.amount' => 108, 'coresmith.billing.plans.pro.yearly.amount' => 228, 'coresmith.billing.plans.business.yearly.amount' => 468]],
+]);
+
+test('a running plan is told what changing its billing period does', function (BillingInterval $interval, array $note) {
+    CloudBilling::yearly();
+    $team = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro, $interval)->for($team, 'owner')->create();
+
+    expect(billingPagePlan($team)['switch_note'])->toBe($note);
+})->with([
+    'monthly' => [BillingInterval::Monthly, ['to' => 'year', 'note' => "Yearly billing starts today. Stripe charges for the year now, less the unused days you've already paid for."]],
+    'yearly' => [BillingInterval::Yearly, ['to' => 'month', 'note' => 'Monthly billing starts today. The unused part of your year pays for the coming months.']],
+]);
+
+test('a plan still in its stripe trial or ending has no charge to warn about', function () {
+    CloudBilling::yearly();
+    $trialing = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro)->trialing(CarbonImmutable::parse('2026-11-01'))->for($trialing, 'owner')->create();
+    $ending = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro)->ending(now()->addDays(10))->for($ending, 'owner')->create();
+
+    expect(billingPagePlan($trialing)['switch_note'])->toBeNull()
+        ->and(billingPagePlan($ending)['switch_note'])->toBeNull();
+});
+
+test('the dialog shows what a yearly team pays against its own billing period', function () {
+    CloudBilling::yearly();
+    $team = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro, BillingInterval::Yearly)->for($team, 'owner')->create(['unit_amount' => 17000, 'currency' => 'usd']);
+
+    $plans = billingPagePlan($team)['plans'];
+
+    expect($plans[1]['yearly_summary'])->toStartWith('$170 per year')
+        ->and($plans[1]['summary'])->toStartWith('$19 per month')
+        ->and($plans[2]['yearly_summary'])->toStartWith('$390 per year');
+});
+
+test('a yearly team is told what a plan change within its year costs, and a monthly team is not', function () {
+    CloudBilling::yearly();
+    $yearly = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro, BillingInterval::Yearly)->for($yearly, 'owner')->create();
+    $monthly = Team::factory()->owned()->create();
+    billingPageSubscribed(Plan::Pro)->for($monthly, 'owner')->create();
+
+    expect(array_column(billingPagePlan($yearly)['plans'], 'change_note'))->toBe([
+        'The difference for the rest of your year becomes credit toward your next invoices.',
+        null,
+        'Stripe charges the difference for the rest of your year now.',
+    ])
+        ->and(array_column(billingPagePlan($monthly)['plans'], 'change_note'))->toBe([null, null, null]);
 });

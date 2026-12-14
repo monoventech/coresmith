@@ -157,15 +157,89 @@ test('an owner sends databases every hour instead of every night, and the team t
     $this->get(route('teams.index'))->assertInertia(fn($page) => $page->where('offsite.frequency', 'hourly'));
 });
 
-test('pro cannot send backups to s3', function () {
+test('a pro team whose destination was set to every hour is shown every night, which is when it runs', function () {
     $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
+
+    $this->actingAs(offsiteSettingsOwner($team))->get(route('teams.index'))
+        ->assertInertia(fn($page) => $page->where('offsite.frequency', 'daily')->where('billing.notes.hourly_backups', 'Hourly backups to S3 are part of Business.'));
+});
+
+test('starter cannot send backups to s3', function () {
+    $team = Team::factory()->subscribed(Plan::Starter)->owned()->create();
 
     $this->actingAs(offsiteSettingsOwner($team))->from(route('teams.index'))
         ->put(route('settings.offsite-backups.update'), offsiteSettingsForm())
         ->assertRedirect(route('teams.index'))
-        ->assertSessionHas('error', 'Database backups to S3 are part of Business. Change the plan in Billing settings.');
+        ->assertSessionHas('error', 'Database backups to S3 are part of Pro and Business. Change the plan in Billing settings.');
 
     expect(BackupDestination::query()->count())->toBe(0);
+});
+
+test('pro sends backups to s3 every night, and every hour is left to business', function () {
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $owner = offsiteSettingsOwner($team);
+
+    $this->actingAs($owner)->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm(['frequency' => 'hourly']))
+        ->assertSessionHas('error', 'Hourly backups to S3 are part of Business. Change the plan in Billing settings.');
+
+    expect(BackupDestination::query()->count())->toBe(0);
+
+    $this->actingAs($owner)->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm(['frequency' => 'daily']))
+        ->assertSessionHas('success', 'Saved. Databases go to S3 every night at 02:30.');
+
+    expect($team->backupDestination()->value('frequency'))->toBe('daily');
+});
+
+test('a trial sends backups to s3 every night, and every hour is left to business', function () {
+    $team = Team::factory()->onTrial()->owned()->create();
+    $owner = offsiteSettingsOwner($team);
+
+    $this->actingAs($owner)->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm(['frequency' => 'hourly']))
+        ->assertSessionHas('error', 'Hourly backups to S3 are part of Business. Change the plan in Billing settings.');
+
+    $this->actingAs($owner)->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm(['frequency' => 'daily']))
+        ->assertSessionHas('success', 'Saved. Databases go to S3 every night at 02:30.');
+});
+
+test('a pro team that keeps an every-hour setting from business is told its backups go every night', function () {
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
+
+    $this->actingAs(offsiteSettingsOwner($team))->from(route('teams.index'))
+        ->put(route('settings.offsite-backups.update'), offsiteSettingsForm())
+        ->assertSessionHas('success', 'Saved. Databases go to S3 every night at 02:30.');
+
+    expect($team->backupDestination()->value('frequency'))->toBe('hourly');
+});
+
+test('a self-hosted team set to every hour is shown every hour', function () {
+    config(['coresmith.edition' => 'self-hosted']);
+    $team = Team::factory()->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'hourly']);
+
+    $this->actingAs(offsiteSettingsOwner($team))->get(route('teams.index'))
+        ->assertInertia(fn($page) => $page->where('offsite.frequency', 'hourly'));
+});
+
+test('back up now is limited to ten a minute', function () {
+    Queue::fake();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $server = Server::factory()->for($team)->create();
+    $database = ManagedDatabase::factory()->for($team)->for($server)->create();
+    $this->actingAs(offsiteSettingsOwner($team));
+
+    foreach (range(1, 10) as $ignored) {
+        $this->post(route('servers.databases.backup', [$server, $database]))->assertSessionHas('success', 'Backup started.');
+    }
+
+    $this->post(route('servers.databases.backup', [$server, $database]))->assertStatus(429);
+
+    Queue::assertPushed(BackupDatabase::class, 10);
 });
 
 test('deployers cannot change the destination', function () {
@@ -245,17 +319,17 @@ test('a backup started by hand goes to s3 when the team sends them there', funct
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
     $server = Server::factory()->for($team)->create();
     $database = ManagedDatabase::factory()->for($team)->for($server)->create();
-    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create();
-    $proServer = Server::factory()->for($pro)->create();
-    $proDatabase = ManagedDatabase::factory()->for($pro)->for($proServer)->create();
+    $starter = Team::factory()->subscribed(Plan::Starter)->owned()->create();
+    $starterServer = Server::factory()->for($starter)->create();
+    $starterDatabase = ManagedDatabase::factory()->for($starter)->for($starterServer)->create();
     BackupDestination::factory()->for($team)->create();
-    BackupDestination::factory()->for($pro)->create();
+    BackupDestination::factory()->for($starter)->create();
 
     $this->actingAs(offsiteSettingsOwner($team))->post(route('servers.databases.backup', [$server, $database]))->assertSessionHas('success', 'Backup started.');
-    $this->actingAs(offsiteSettingsOwner($pro))->post(route('servers.databases.backup', [$proServer, $proDatabase]))->assertSessionHas('success', 'Backup started.');
+    $this->actingAs(offsiteSettingsOwner($starter))->post(route('servers.databases.backup', [$starterServer, $starterDatabase]))->assertSessionHas('success', 'Backup started.');
 
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($database) && $job->offsite);
-    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($proDatabase) && !$job->offsite);
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($starterDatabase) && !$job->offsite);
 });
 
 test('the database page states s3 facts only for databases that go to s3', function (Closure $team, DatabaseType $type, bool $facts) {
@@ -270,7 +344,8 @@ test('the database page states s3 facts only for databases that go to s3', funct
     'postgresql on business' => [fn() => Team::factory()->subscribed(Plan::Business)->owned()->create(), DatabaseType::Postgresql, true],
     'mysql on business' => [fn() => Team::factory()->subscribed(Plan::Business)->owned()->create(), DatabaseType::Mysql, true],
     'redis on business' => [fn() => Team::factory()->subscribed(Plan::Business)->owned()->create(), DatabaseType::Redis, false],
-    'postgresql on pro with a destination left over' => [fn() => Team::factory()->subscribed(Plan::Pro)->owned()->create(), DatabaseType::Postgresql, false],
+    'postgresql on pro' => [fn() => Team::factory()->subscribed(Plan::Pro)->owned()->create(), DatabaseType::Postgresql, true],
+    'postgresql on starter with a destination left over' => [fn() => Team::factory()->subscribed(Plan::Starter)->owned()->create(), DatabaseType::Postgresql, false],
     'postgresql on a lapsed team' => [fn() => Team::factory()->trialEnded()->owned()->create(), DatabaseType::Postgresql, false],
 ]);
 

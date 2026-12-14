@@ -9,6 +9,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Casts\Vaulted;
+use App\Enums\PlanFeature;
+use App\Services\Billing\BillingStatus;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -34,6 +36,11 @@ class BackupDestination extends Model
     public function team(): BelongsTo
     {
         return $this->belongsTo(Team::class);
+    }
+
+    public function runsHourly(BillingStatus $status): bool
+    {
+        return $this->frequency === self::HOURLY && $status->allows(PlanFeature::HourlyBackups);
     }
 
     protected function casts(): array

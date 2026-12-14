@@ -64,21 +64,30 @@ test.describe('database backups to s3 on coresmith cloud', () => {
         await expect(card.getByRole('button', { name: 'Set up' })).toBeVisible()
     })
 
-    test('a pro team is told backups to s3 are part of business', async ({ page }) => {
+    test('a pro team sends backups to s3 every night, and every hour is part of business', async ({ page }) => {
         await page.goto('/monoven/settings/team')
 
         const card = page.getByTestId('offsite-backups-card')
 
-        await expect(card).toContainText('Database backups to S3 are part of Business.')
-        await expect(card.getByRole('button', { name: 'Set up' })).toHaveCount(0)
+        await expect(card).not.toContainText('Database backups to S3 are part of')
+        await card.getByRole('button', { name: 'Set up' }).click()
+
+        const nightly = dialog(page).getByTestId('offsite-nightly')
+
+        await expect(nightly).toContainText('Every night at 02:30')
+        await expect(nightly).toContainText('Hourly backups to S3 are part of Business.')
+        await expect(dialog(page).getByLabel('How often')).toHaveCount(0)
+
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await expect(dialog(page)).toBeHidden()
     })
 
-    test('a team below business can still see and remove its destination', async ({ page }, testInfo) => {
+    test('a team below pro can still see and remove its destination', async ({ page }, testInfo) => {
         await page.goto(`/${own(testInfo, 'leftover')}/settings/team`)
 
         const card = page.getByTestId('offsite-backups-card')
 
-        await expect(card).toContainText('Database backups to S3 are part of Business.')
+        await expect(card).toContainText('Database backups to S3 are part of Pro and Business.')
         await expect(card).toContainText('s3://leftover-backups/')
         await expect(card.getByText('On', { exact: true })).toHaveCount(0)
         await expect(card.getByRole('button', { name: 'Change' })).toHaveCount(0)
@@ -89,7 +98,7 @@ test.describe('database backups to s3 on coresmith cloud', () => {
 
         await expect(toast(page)).toContainText('Removed. Databases are no longer sent to S3.')
         await expect(card).not.toContainText('s3://leftover-backups/')
-        await expect(card).toContainText('Database backups to S3 are part of Business.')
+        await expect(card).toContainText('Database backups to S3 are part of Pro and Business.')
         await expect(card.getByRole('button', { name: 'Remove' })).toHaveCount(0)
     })
 
