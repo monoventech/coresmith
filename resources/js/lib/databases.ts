@@ -54,3 +54,17 @@ export function databaseState(status: string): { key: string; label: string; ton
             return { key: status, label: status, tone: 'default' }
     }
 }
+
+export type RedisSettings = {
+    role: string
+    roles: { value: string; label: string; description: string }[]
+    memory_mb: number
+    default_mb: number
+    smallest_mb: number
+    largest_mb: number
+    read: boolean
+    used_mb: number | null
+    applied: boolean
+    error: string | null
+    can_change: boolean
+}

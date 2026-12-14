@@ -6,12 +6,20 @@
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
+    import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import type { BackupList, BackupRow, BackupSchedule, RestoreApp, RestoreState } from '@/lib/databases'
+    import type {
+        BackupList,
+        BackupRow,
+        BackupSchedule,
+        RedisSettings,
+        RestoreApp,
+        RestoreState
+    } from '@/lib/databases'
     import { databaseState } from '@/lib/databases'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
@@ -26,7 +34,8 @@
         schedule = null,
         restore = null,
         connected = [],
-        apps = []
+        apps = [],
+        redis_memory = null
     }: {
         server: { id: string; name: string; href: string | null }
         place?: { label: string; href: string | null } | null
@@ -52,6 +61,7 @@
         restore?: RestoreState | null
         connected?: { name: string; href: string }[]
         apps?: RestoreApp[]
+        redis_memory?: RedisSettings | null
     } = $props()
 
     const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
@@ -113,6 +123,23 @@
     )
     const password = $derived(database.has_password ? (page.flash?.databasePassword ?? null) : null)
     const redis = $derived(database.type === 'redis')
+    const REDIS_POLLS = 20
+    let redisPolls = $state(0)
+
+    $effect(() => {
+        const waiting = redis_memory !== null && (!redis_memory.read || (!redis_memory.applied && !redis_memory.error))
+
+        if (!waiting || redisPolls >= REDIS_POLLS) {
+            return
+        }
+
+        const timer = setTimeout(() => {
+            redisPolls += 1
+            router.reload({ only: ['redis_memory'] })
+        }, 3000)
+
+        return () => clearTimeout(timer)
+    })
     const dsn = $derived(
         redis
             ? `redis://${password === null ? '' : `:${encodeURIComponent(password)}@`}${database.host}:${database.port}`
@@ -326,6 +353,15 @@
                 </div>
             {/if}
         </div>
+        {#if redis_memory}
+            {#key redis_memory.memory_mb + redis_memory.role}
+                <RedisMemoryCard
+                    redis={redis_memory}
+                    serverName={server.name}
+                    href={route('servers.databases.redis.update', [server.id, database.id])}
+                />
+            {/key}
+        {/if}
         {#if takesBackups && schedule}
             <BackupsCard
                 serverName={server.name}

@@ -161,6 +161,47 @@ test.describe('databases', () => {
         )
     })
 
+    test('a Redis of its own shows its memory, and its limit and role can be changed', async ({ page }, testInfo) => {
+        await gotoDatabase(page, 'bench-01', own(testInfo, 'memo', '_'))
+
+        const memory = page.getByTestId('redis-memory')
+
+        await expect(memory).toContainText(
+            "How much memory this Redis may use on bench-01, and what it drops when it's full."
+        )
+        await expect(memory.getByRole('radio', { name: 'Cache, queues and sessions' })).toBeChecked()
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+        await memory.getByLabel('Memory limit').fill('256')
+        await memory.getByRole('radio', { name: 'Cache only' }).click()
+        await memory.getByRole('button', { name: 'Save' }).click()
+
+        await expect(toast(page)).toContainText('Saved. Redis takes the new settings in a moment, without a restart.')
+        await expect(memory.getByRole('status')).toContainText('Not on bench-01 yet.')
+        await expect(memory.getByLabel('Memory limit')).toHaveValue('256')
+        await expect(memory.getByRole('radio', { name: 'Cache only' })).toBeChecked()
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
+    })
+
+    test('a Redis whose new settings were refused can be saved again as it is', async ({ page }) => {
+        const refused =
+            'Redis holds 500 MB now, more than the 64 MB you chose, so Coresmith kept its limit at 819 MB. Choose a higher limit, or clear keys it no longer needs, then save again.'
+
+        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+            const memory = current.redis_memory as Record<string, unknown> | null
+
+            if (memory) {
+                Object.assign(memory, { read: true, used_mb: 500, applied: true, error: refused })
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'cache_production')
+
+        const memory = page.getByTestId('redis-memory')
+
+        await expect(memory.getByRole('alert')).toHaveText(refused)
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeEnabled()
+    })
+
     test('a database shows how to connect but never a password', async ({ page }) => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
