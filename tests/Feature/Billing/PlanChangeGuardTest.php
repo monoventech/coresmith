@@ -6,6 +6,7 @@ use App\Enums\AiOffReason;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\BackupDestination;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\TeamDomain;
@@ -94,11 +95,27 @@ test('every blocker is listed, in order', function () {
     ]);
 });
 
-test('leaving business says what stops', function (Plan $plan) {
+test('leaving business says what happens to backups to s3, and only when the team sends them there', function (?string $frequency, array $toPro, array $toStarter) {
     $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
 
-    expect(planChangeGuard()->notes($team, $plan))->toBe(['Database backups to S3 stop.']);
-})->with([Plan::Pro, Plan::Starter]);
+    if ($frequency !== null) {
+        BackupDestination::factory()->for($team)->create(['frequency' => $frequency]);
+    }
+
+    expect(planChangeGuard()->notes($team, Plan::Pro))->toBe($toPro)
+        ->and(planChangeGuard()->notes($team, Plan::Starter))->toBe($toStarter);
+})->with([
+    'every hour' => ['hourly', ['Database backups to S3 go from every hour to every night.'], ['Database backups to S3 stop.']],
+    'every night' => ['daily', [], ['Database backups to S3 stop.']],
+    'no destination' => [null, [], []],
+]);
+
+test('pro moving to starter says its backups to s3 stop', function () {
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    BackupDestination::factory()->for($team)->create(['frequency' => 'daily']);
+
+    expect(planChangeGuard()->notes($team, Plan::Starter))->toBe(['Database backups to S3 stop.']);
+});
 
 test('plans without business features lose nothing by moving', function () {
     $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create();

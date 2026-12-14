@@ -343,30 +343,55 @@ test('the upload job fits its supervisor', function () {
         ->and(OffsiteBackups::UPLOAD_SECONDS + 60)->toBeLessThanOrEqual($job->timeout);
 });
 
-test('on cloud the nightly run covers business teams only', function () {
+test('on cloud the nightly run covers pro and business teams, and leaves starter out', function () {
     CloudBilling::enable();
     Queue::fake();
     $business = Team::factory()->subscribed(Plan::Business)->owned()->create(['slug' => 'atelier']);
-    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create(['slug' => 'pro']);
+    $starter = Team::factory()->subscribed(Plan::Starter)->owned()->create(['slug' => 'starter']);
     $mysql = offsiteDatabase($business);
     $postgres = offsiteDatabase($business, attributes: ['type' => DatabaseType::Postgresql, 'name' => 'reports']);
     $redis = offsiteDatabase($business, attributes: ['type' => DatabaseType::Redis, 'port' => 6379, 'name' => 'cache']);
     $stopped = offsiteDatabase($business, server: ['name' => 'forge-02', 'status' => ServerStatus::Disconnected], attributes: ['name' => 'archive']);
-    offsiteDatabase($pro, attributes: ['name' => 'pro_db']);
+    offsiteDatabase($starter, attributes: ['name' => 'starter_db']);
+    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create(['slug' => 'pro']);
+    $proDatabase = offsiteDatabase($pro, attributes: ['name' => 'pro_db']);
+    offsiteDestination($pro);
     $businessDestination = offsiteDestination($business);
-    $proDestination = offsiteDestination($pro);
+    $starterDestination = offsiteDestination($starter);
 
     $this->artisan('coresmith:backup-databases')->assertSuccessful();
 
     $pushed = collect(Queue::pushed(BackupDatabase::class))->map(fn(BackupDatabase $job) => $job->database->getKey())->sort()->values()->all();
 
-    expect($pushed)->toBe(collect([$mysql->getKey(), $postgres->getKey()])->sort()->values()->all())
+    expect($pushed)->toBe(collect([$mysql->getKey(), $postgres->getKey(), $proDatabase->getKey()])->sort()->values()->all())
         ->and($businessDestination->fresh()->last_run_at?->toDateTimeString())->toBe('2026-10-18 02:30:00')
-        ->and($proDestination->fresh()->last_run_at)->toBeNull()
+        ->and($starterDestination->fresh()->last_run_at)->toBeNull()
         ->and($redis->exists)->toBeTrue()
         ->and($stopped->exists)->toBeTrue();
 
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->offsite && $job->timestamp === '20261018023000');
+});
+
+test('on cloud a trial is sent to S3 every night and never every hour, and a lapsed team is not sent at all', function () {
+    CloudBilling::enable();
+    Queue::fake();
+    $trial = Team::factory()->onTrial()->owned()->create(['slug' => 'trial']);
+    $lapsed = Team::factory()->trialEnded()->owned()->create(['slug' => 'lapsed']);
+    $trialDatabase = offsiteDatabase($trial, attributes: ['name' => 'trial_db']);
+    $lapsedDatabase = offsiteDatabase($lapsed, attributes: ['name' => 'lapsed_db']);
+    offsiteDestination($trial, ['frequency' => 'hourly']);
+    $lapsedDestination = offsiteDestination($lapsed);
+
+    $this->artisan('coresmith:backup-databases', ['--hourly' => true])->assertSuccessful();
+
+    Queue::assertNothingPushed();
+
+    $this->artisan('coresmith:backup-databases')->assertSuccessful();
+
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($trialDatabase) && $job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase));
+
+    expect($lapsedDestination->fresh()->last_run_at)->toBeNull();
 });
 
 test('self-hosted teams with a destination are backed up, except databases Coresmith has not finished creating', function () {
@@ -402,6 +427,28 @@ test('hourly destinations go with the hourly run, and nightly ones with the nigh
 
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($nightly) && $job->offsite);
     Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($hourly));
+});
+
+test('on cloud a pro team runs every night even when it was set to every hour, and only business runs every hour', function () {
+    CloudBilling::enable();
+    Queue::fake();
+    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create(['slug' => 'pro']);
+    $business = Team::factory()->subscribed(Plan::Business)->owned()->create(['slug' => 'business']);
+    $proDatabase = offsiteDatabase($pro, attributes: ['name' => 'pro_db']);
+    $businessDatabase = offsiteDatabase($business, attributes: ['name' => 'business_db']);
+    offsiteDestination($pro, ['frequency' => 'hourly']);
+    offsiteDestination($business, ['frequency' => 'hourly']);
+
+    $this->artisan('coresmith:backup-databases', ['--hourly' => true])->assertSuccessful();
+
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($businessDatabase));
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($proDatabase));
+
+    Queue::fake();
+    $this->artisan('coresmith:backup-databases')->assertSuccessful();
+
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($proDatabase) && $job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($businessDatabase));
 });
 
 test('the hourly run is scheduled at half past every hour', function () {

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Billing;
 
+use App\Enums\BillingInterval;
 use App\Enums\BillingState;
 use App\Enums\Edition;
 use App\Enums\Plan;
@@ -32,12 +33,13 @@ final class TeamBilling
 
         if ($subscription instanceof Subscription && $subscription->valid()) {
             $plan = $this->plan($team, $subscription);
+            $interval = Plan::intervalOf($subscription->stripe_price) ?? BillingInterval::Monthly;
 
             return match (true) {
-                $subscription->onGracePeriod() => new BillingStatus(BillingState::Ending, $plan, endsAt: $this->moment($subscription->ends_at)),
-                $subscription->pastDue() => new BillingStatus(BillingState::PastDue, $plan, renewsAt: $this->moment($subscription->renews_at)),
-                $subscription->onTrial() => new BillingStatus(BillingState::Trialing, $plan, trialEndsAt: $this->moment($subscription->trial_ends_at)),
-                default => new BillingStatus(BillingState::Active, $plan, renewsAt: $this->moment($subscription->renews_at)),
+                $subscription->onGracePeriod() => new BillingStatus(BillingState::Ending, $plan, endsAt: $this->moment($subscription->ends_at), interval: $interval),
+                $subscription->pastDue() => new BillingStatus(BillingState::PastDue, $plan, renewsAt: $this->moment($subscription->renews_at), interval: $interval),
+                $subscription->onTrial() => new BillingStatus(BillingState::Trialing, $plan, trialEndsAt: $this->moment($subscription->trial_ends_at), interval: $interval),
+                default => new BillingStatus(BillingState::Active, $plan, renewsAt: $this->moment($subscription->renews_at), interval: $interval),
             };
         }
 

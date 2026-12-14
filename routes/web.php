@@ -367,6 +367,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::resource('servers.databases', DatabaseController::class)->except(['edit', 'update'])->withTrashed(['index']);
     Route::post('servers/{server}/databases/{database}/backup', [DatabaseController::class, 'backup'])
+        ->middleware('throttle:10,1,database-backup')
         ->name('servers.databases.backup');
     Route::post('servers/{server}/databases/{database}/retry', [DatabaseController::class, 'retry'])
         ->name('servers.databases.retry');
