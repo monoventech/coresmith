@@ -93,7 +93,7 @@ test("an app's deploys come in pages, and a page past the end goes to the last o
         ->assertRedirect(appDeploymentsUrl($shop, ['page' => 2]));
 });
 
-test("an app's deployments page is refused through another server, to another team and to a member who can't see the app", function () {
+test("an app's deployments page is not found through another server, in another team, or by a developer who can't see the app", function () {
     $team = Team::factory()->create();
     $shop = appDeploymentsApp($team, 'shop');
     $other = Server::factory()->for($team)->create(['name' => 'web-2']);
@@ -111,7 +111,7 @@ test("an app's deployments page is refused through another server, to another te
 
     $this->actingAs($developer)
         ->get(appDeploymentsUrl($shop))
-        ->assertForbidden();
+        ->assertNotFound();
 });
 
 test("the app page links to the app's deployments", function () {
