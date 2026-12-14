@@ -13,6 +13,7 @@ import {
     goWayBack,
     isMobile,
     main,
+    nav,
     own,
     pageData,
     tabs,
@@ -192,6 +193,13 @@ test.describe('an application', () => {
         await page.getByTestId('recent-deploys').getByRole('link', { name: 'See all' }).click()
 
         await expect(page.getByRole('heading', { level: 1, name: 'Deployments · atlas' })).toBeVisible()
+        await expect(nav(page).getByRole('link', { name: 'Deploys', exact: true })).toHaveAttribute(
+            'aria-current',
+            'page'
+        )
+        await expect(page.getByRole('main').getByRole('button', { name: 'Deploy', exact: true })).toBeVisible({
+            visible: isMobile(testInfo)
+        })
 
         const rows = page.getByTestId('deployment-row')
 

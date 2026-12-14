@@ -50,7 +50,7 @@ test("an app's deployments page lists only its own deploys, the running one firs
         ->assertOk()
         ->assertInertia(fn($page) => $page
             ->component('deployments/Index')
-            ->where('application', ['name' => 'shop', 'href' => route('servers.applications.show', [$shop->server, $shop])])
+            ->where('application', ['name' => 'shop', 'href' => route('servers.applications.show', [$shop->server, $shop]), 'deploy_href' => route('servers.applications.deploy', [$shop->server, $shop]), 'can_deploy' => true])
             ->where('deployments', fn($rows) => collect($rows)->pluck('id')->all() === [$running->id, $failed->id, $old->id])
             ->where('filters', fn($filters) => collect($filters)->map(fn($chip) => [$chip['key'], $chip['count'], $chip['href']])->all() === [
                 ['all', 3, appDeploymentsUrl($shop)],

@@ -5,10 +5,11 @@
     import Pager from '@/components/Pager.svelte'
     import ProjectScopeSelect from '@/components/projects/ProjectScopeSelect.svelte'
     import { Badge } from '@/components/ui/badge'
+    import { Button } from '@/components/ui/button'
     import type { EntityState } from '@/lib/fleet'
     import type { Pages } from '@/lib/paging'
     import { cn } from '@/lib/utils'
-    import { Link } from '@inertiajs/svelte'
+    import { Link, router } from '@inertiajs/svelte'
 
     type Row = {
         id: string
@@ -38,7 +39,7 @@
         pages: Pages
         scope?: string
         scopes?: { value: string; label: string }[]
-        application?: { name: string; href: string } | null
+        application?: { name: string; href: string; deploy_href: string; can_deploy: boolean } | null
     } = $props()
 
     const columns = $derived(
@@ -47,6 +48,16 @@
             : 'grid grid-cols-[1fr_0.9fr_1.3fr_0.6fr_0.9fr_0.7fr_1fr] gap-3 max-[900px]:grid-cols-[1fr_auto]'
     )
     const from = $derived(application ? 'app-deployments' : 'deployments')
+    let working = $state(false)
+
+    function deploy() {
+        if (!application) {
+            return
+        }
+
+        working = true
+        router.post(application.deploy_href, { from: 'app-deployments' }, { onFinish: () => (working = false) })
+    }
 </script>
 
 <AppHead title={application ? `Deployments · ${application.name}` : 'Deployments'} />
@@ -68,6 +79,9 @@
                 : 'Every deploy across the fleet. The running one is pinned on top.'}
         </p>
     </div>
+    {#if application?.can_deploy}
+        <Button disabled={working} onclick={deploy} class="sm:hidden">Deploy</Button>
+    {/if}
 </div>
 
 <div class="mb-4 flex flex-wrap items-center gap-2">

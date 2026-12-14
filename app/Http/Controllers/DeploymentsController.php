@@ -57,7 +57,12 @@ final class DeploymentsController extends Controller
             $request,
             fn(): Builder => Deployment::query()->where('application_id', $application->getKey()),
             fn(array $query): string => route('servers.applications.deployments.index', [$server, $application, ...$query]),
-            ['application' => ['name' => $application->name, 'href' => route('servers.applications.show', [$server, $application])]],
+            ['application' => [
+                'name' => $application->name,
+                'href' => route('servers.applications.show', [$server, $application]),
+                'deploy_href' => route('servers.applications.deploy', [$server, $application]),
+                'can_deploy' => $request->user()->can('deploy', $application),
+            ]],
         );
     }
 
