@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.60 (2026-12-14)
+
+### Added
+- feat: PHP 8.6 is a version line Coresmith installs and offers, supported until 31 December 2030 (#287)
+
+### Fixed
+- fix: the nightly clean-up of removed apps carries on after a dropped connection, and Laravel, phpseclib, Guzzle and Pint move past their security advisories (#293)
+- fix: of two deploys in the same second, the deploy script on an app's page reads the stack of the later one (#292)
+- fix: a deploy step whose SSH write fails reconnects and runs once more, like any dropped connection (#291)
+- fix: PHP builds include calendar, dba, gettext and sysvmsg again, and a removed app's services go with its files (#290)
+- fix: apps added to one server at the same moment get their own ports, and a published release keeps What's new and Upgrading (#288)
+
+### Changed
+- chore: imports in every Svelte, TS and JS file follow VS Code's Sort Imports, and the gate checks it (#289)
+
 ## v0.8.59 (2026-12-10)
 
 ### Added
