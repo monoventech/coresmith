@@ -291,6 +291,10 @@ test.describe('database backups to s3', () => {
         await dialog(page).getByLabel('Secret access key').fill('an-e2e-secret-access-key')
         await expect(dialog(page).getByLabel('How often')).toHaveValue('daily')
         await dialog(page).getByLabel('How often').selectOption('hourly')
+        await expect(dialog(page).getByLabel('Keep each backup for')).toHaveValue('30')
+        await expect(dialog(page)).toContainText(
+            'Coresmith deletes older ones after a new backup, so its key needs s3:DeleteObject. The newest three always stay.'
+        )
         await dialog(page).getByRole('button', { name: 'Save' }).click()
 
         await expect(toast(page)).toContainText('Saved. Databases go to S3 every hour.')
@@ -298,12 +302,21 @@ test.describe('database backups to s3', () => {
             'Every hour, each MySQL and PostgreSQL database goes from its server straight to your bucket.'
         )
         await expect(card).toContainText('s3://lab-backups/')
+        await expect(card.getByTestId('offsite-kept')).toHaveText(
+            'Backups stay in the bucket for 30 days. The newest three always stay.'
+        )
         await expect(card).toContainText('not run yet')
 
         const data = await pageData(page)
 
         expect(data).toContain('lab-backups')
         expect(data).not.toContain('an-e2e-secret-access-key')
+
+        await card.getByRole('button', { name: 'Change' }).click()
+        await dialog(page).getByLabel('Keep each backup for').selectOption({ label: 'Forever' })
+        await expect(dialog(page)).toContainText('Coresmith deletes nothing from the bucket.')
+        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await expect(card.getByTestId('offsite-kept')).toHaveText('Every backup stays in the bucket.')
 
         await card.getByRole('button', { name: 'Remove' }).click()
         await dialog(page).getByRole('button', { name: 'Remove destination' }).click()

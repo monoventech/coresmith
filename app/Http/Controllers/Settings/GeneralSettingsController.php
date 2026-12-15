@@ -167,7 +167,7 @@ final class GeneralSettingsController extends Controller
     }
 
     /**
-     * @return array{endpoint: ?string, region: string, bucket: string, prefix: ?string, path_style: bool, last: ?string, error: ?string}|null
+     * @return array{endpoint: ?string, region: string, bucket: string, prefix: ?string, path_style: bool, keep_days: ?int, cleanup_error: ?string, last: ?string, error: ?string}|null
      */
     private static function copy(): ?array
     {
@@ -185,6 +185,8 @@ final class GeneralSettingsController extends Controller
             'bucket' => $destination->bucket,
             'prefix' => $destination->prefix,
             'path_style' => $destination->path_style,
+            'keep_days' => $destination->keep_days,
+            'cleanup_error' => $destination->cleanup_error,
             'last' => $status !== null && $status['ok'] ? Formats::when(CarbonImmutable::parse($status['at'])) : null,
             'error' => $status !== null && !$status['ok'] ? $status['error'] : null,
         ];

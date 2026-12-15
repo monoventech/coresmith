@@ -10,6 +10,7 @@ namespace App\Jobs;
 
 use App\Models\BackupDestination;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\OffsiteRetention;
 use App\Services\Network\OutboundAddress;
 use App\Services\Panel\BackupCopy;
 use GuzzleHttp\Psr7\Utils;
@@ -38,7 +39,7 @@ final class CopyCoresmithBackup implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public function handle(OffsiteBackups $offsite, OutboundAddress $outbound): void
+    public function handle(OffsiteBackups $offsite, OutboundAddress $outbound, OffsiteRetention $retention): void
     {
         $destination = BackupDestination::forCoresmith();
 
@@ -68,6 +69,10 @@ final class CopyCoresmithBackup implements ShouldQueue
                 ->put($url);
 
             BackupCopy::record($response->successful(), $key, $response->successful() ? null : "The bucket refused the copy: {$response->status()}. Check the bucket name, region and keys.");
+
+            if ($response->successful()) {
+                rescue(fn() => $retention->afterCopy($destination, $key));
+            }
         } catch (Throwable) {
             BackupCopy::record(false, $key, "Coresmith couldn't reach the bucket. Check the endpoint and region, then back up again.");
         } finally {
