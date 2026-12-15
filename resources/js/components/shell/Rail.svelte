@@ -1,7 +1,7 @@
 <script lang="ts">
     import CoresmithLogo from '@/components/brand/CoresmithLogo.svelte'
     import { getInitials } from '@/lib/initials'
-    import { livePaused, pauseLive } from '@/lib/live.svelte'
+    import { livePaused } from '@/lib/live.svelte'
     import type { ExplorerProps, PanelProps, Section } from '@/lib/panel'
     import { appPath, sectionFor } from '@/lib/panel'
     import { themeState } from '@/lib/theme.svelte'
@@ -9,7 +9,7 @@
     import { Link, page } from '@inertiajs/svelte'
     import { FileClock, Layers, LayoutGrid, ListChecks, Moon, Pause, Rocket, Settings, Sun } from '@lucide/svelte'
 
-    let { onAccount }: { onAccount: () => void } = $props()
+    let { onAccount, onResume }: { onAccount: () => void; onResume: () => void } = $props()
 
     const theme = themeState()
 
@@ -19,7 +19,6 @@
     const section = $derived(sectionFor(appPath(page.url, panel?.base)))
     const dark = $derived(theme.resolvedAppearance() === 'dark')
     const running = $derived(explorer?.running ? explorer.running.more + 1 : 0)
-    const paused = $derived(livePaused())
 
     type Item = {
         id: Section
@@ -107,26 +106,18 @@
     {/each}
 
     <div class="mt-auto flex flex-col items-center gap-2 pt-3">
-        <button
-            type="button"
-            class={cn(
-                'focus-ring flex w-14 cursor-pointer flex-col items-center gap-1 rounded-lg bg-transparent pt-2 pb-1.5 text-xs font-medium transition-colors duration-(--dur-fast) hover:bg-muted',
-                paused ? 'text-warning-strong' : 'text-muted-foreground hover:text-foreground'
-            )}
-            aria-label={paused ? 'Paused, resume live updates' : 'Live, pause updates'}
-            title={paused ? 'Resume live updates' : 'Pause live updates'}
-            onclick={() => pauseLive(!paused)}
-            data-testid="live-toggle"
-        >
-            <span class="inline-flex size-5 items-center justify-center" aria-hidden="true">
-                {#if paused}
-                    <Pause class="size-4" />
-                {:else}
-                    <span class="size-2 rounded-full bg-success"></span>
-                {/if}
-            </span>
-            {paused ? 'Paused' : 'Live'}
-        </button>
+        {#if livePaused()}
+            <button
+                type="button"
+                class="focus-ring flex w-14 cursor-pointer flex-col items-center gap-1 rounded-lg bg-transparent pt-2 pb-1.5 text-xs font-medium text-warning-strong transition-colors duration-(--dur-fast) hover:bg-muted"
+                aria-label="Paused, resume live updates"
+                title="Resume live updates"
+                onclick={onResume}
+            >
+                <Pause class="size-5" aria-hidden="true" />
+                Paused
+            </button>
+        {/if}
         <button
             type="button"
             class="focus-ring inline-flex size-10 cursor-pointer items-center justify-center rounded-lg bg-transparent text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-muted hover:text-foreground"

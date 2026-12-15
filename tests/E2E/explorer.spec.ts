@@ -8,8 +8,10 @@ import {
     isMobile,
     main,
     nav,
+    runCommand,
     streamFleet,
     test,
+    toast,
     useTheme,
     withInertia
 } from './support/fixtures'
@@ -623,35 +625,45 @@ test.describe('the explorer', () => {
         await expect(nav(page).getByRole('link').nth(1)).toHaveAccessibleName('Finish setup, step 2 of 4')
     })
 
-    test('Live pauses what the page shows, and resuming catches up at once', async ({ page }) => {
-        let changed = false
-        const fleet = await streamFleet(page, (props) => {
-            if (changed) {
-                props.explorer?.servers.unshift(PUSHED)
-            }
+    const RESUME = {
+        'the rail': (page: Page) =>
+            nav(page).getByRole('button', { name: 'Paused, resume live updates', exact: true }).click(),
+        'the palette': (page: Page) => runCommand(page, 'Resume live updates')
+    }
+
+    for (const [place, resume] of Object.entries(RESUME)) {
+        test(`pausing live updates holds the page, and resuming from ${place} catches up at once`, async ({ page }) => {
+            let changed = false
+            const fleet = await streamFleet(page, (props) => {
+                if (changed) {
+                    props.explorer?.servers.unshift(PUSHED)
+                }
+            })
+
+            await page.goto('/dashboard')
+            await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
+            await page.waitForURL(/\/releases|\/applications\//)
+            await fleet.subscribed()
+
+            const paused = nav(page).getByText('Paused', { exact: true })
+            const pushed = explorer(page).getByRole('link', { name: /^pushed-01,/ })
+
+            await expect(paused).toHaveCount(0)
+            await runCommand(page, 'Pause live updates')
+            await expect(toast(page)).toContainText('Live updates paused.')
+            await expect(paused).toBeVisible()
+
+            changed = true
+            fleet.changed()
+            await page.waitForTimeout(2500)
+            await expect(pushed).toHaveCount(0)
+
+            await resume(page)
+            await expect(toast(page)).toContainText('Live updates resumed.')
+            await expect(paused).toHaveCount(0)
+            await expect(pushed).toBeVisible({ timeout: 10_000 })
         })
-
-        await page.goto('/dashboard')
-        await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
-        await page.waitForURL(/\/releases|\/applications\//)
-        await fleet.subscribed()
-
-        const live = nav(page).getByTestId('live-toggle')
-
-        await expect(live).toHaveAccessibleName('Live, pause updates')
-        await live.click()
-        await expect(live).toHaveAccessibleName('Paused, resume live updates')
-        await expect(live).toHaveText('Paused')
-
-        changed = true
-        fleet.changed()
-        await page.waitForTimeout(2500)
-        await expect(explorer(page).getByRole('link', { name: /^pushed-01,/ })).toHaveCount(0)
-
-        await live.click()
-        await expect(live).toHaveText('Live')
-        await expect(explorer(page).getByRole('link', { name: /^pushed-01,/ })).toBeVisible({ timeout: 10_000 })
-    })
+    }
 
     for (const theme of ['light', 'dark'] as const) {
         test(`the explorer with a filter typed and an app pinned is accessible in ${theme}`, async ({ page }) => {

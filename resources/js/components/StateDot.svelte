@@ -13,7 +13,7 @@
     const motion = $derived(
         ['deploying', 'provisioning', 'running', 'creating', 'destroying', 'resizing'].includes(state)
             ? 'status-dot-working'
-            : ['healthy', 'warning', 'memory', 'live'].includes(state)
+            : ['warning', 'memory', 'streaming'].includes(state)
               ? 'status-dot-pulse'
               : ''
     )
