@@ -111,6 +111,15 @@ test.describe('the fleet', () => {
         await expect(card(page, 'audit-server')).toContainText('Not provisioned')
     })
 
+    test('a healthy server has a still dot, and one that needs attention a moving one', async ({ page }) => {
+        await page.goto('/dashboard')
+
+        const dot = (name: string) => card(page, name).locator('.rounded-full').first()
+
+        await expect(dot('forge-01')).toHaveCSS('animation-name', 'none')
+        await expect(dot('outpost-01')).toHaveCSS('animation-name', 'status-pulse')
+    })
+
     test('a long server name wraps before its state label does on the narrowest phone', async ({ page }) => {
         await page.setViewportSize(NARROW_PHONE)
         await page.goto('/dashboard')

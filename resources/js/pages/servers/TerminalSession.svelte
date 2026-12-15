@@ -333,7 +333,7 @@
                     <StateDot
                         tone={status.tone}
                         size="sm"
-                        state={status.tone === 'success' ? 'live' : ''}
+                        state={status.tone === 'success' ? 'streaming' : ''}
                     />{status.text}
                 </span>
             </div>
