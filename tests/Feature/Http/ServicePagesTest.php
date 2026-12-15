@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\User;
 use App\Services\Logs\LogQuery;
+use App\Services\Panel\ServicePresenter;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -137,10 +138,53 @@ test("a service's page shows where it runs and what it can use", function () {
         ->where('service.agent', ['name' => 'Amp', 'awaits_sign_in' => true])
         ->where('service.home', '/home/coresmith-svc-amp')
         ->where('service.runtimes', fn($runtimes) => collect($runtimes)->contains(fn(string $runtime): bool => str_ends_with($runtime, '24.11.1')) && collect($runtimes)->doesntContain(fn(string $runtime): bool => str_ends_with($runtime, '22.21.0')))
-        ->where('service.local_network', ['allowed' => false, 'holds' => null, 'can_change' => false])
+        ->where('service.local_network', ['allowed' => false, 'holds' => null, 'names' => [], 'can_change' => false])
         ->where('variables', 'A=1')
         ->where('can', ['update' => true, 'delete' => true, 'logs' => true, 'terminal' => true]));
 });
+
+test('someone who can only look never gets the command, since it can hold a token', function () {
+    ['server' => $server, 'owner' => $owner] = servicePagesSetup();
+    $deployer = User::factory()->create(['current_team_id' => $server->team_id]);
+    $server->team->members()->attach($deployer, ['role' => TeamRole::Member->value]);
+    $service = Service::factory()->for($server)->create(['team_id' => $server->team_id, 'slug' => 'alerts', 'created_by' => $owner->id, 'command' => './bot --token=hunter2']);
+
+    $this->actingAs($deployer)->get(route('servers.services.show', [$server, $service]))->assertOk()->assertDontSee('hunter2')
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('service.command', null)->where('service.folder', null)->where('variables', null));
+    $this->actingAs($owner)->get(route('servers.services.show', [$server, $service]))->assertInertia(fn(AssertableInertia $page) => $page->where('service.command', './bot --token=hunter2'));
+});
+
+test("a service called Create gets an address of its own, not the form's", function () {
+    ['server' => $server, 'owner' => $owner] = servicePagesSetup();
+
+    $this->actingAs($owner)->post(route('servers.services.store', $server), servicePagesForm(['name' => 'Create']))->assertSessionHasNoErrors();
+
+    expect(Service::query()->sole()->slug)->toBe('create-2');
+});
+
+test('a refused form keeps its token and variables out of the session', function () {
+    ['server' => $server, 'owner' => $owner] = servicePagesSetup();
+
+    $this->actingAs($owner)->post(route('servers.services.store', $server), servicePagesForm(['name' => '', 'token' => 'sgamp_secret', 'variables' => 'A=secret']))->assertSessionHasErrors('name');
+
+    expect(session('_old_input'))->not->toHaveKey('token')->not->toHaveKey('variables');
+});
+
+test('a setup or a delete that never finished can be tried again after a while', function (ServiceStatus $status, string $label) {
+    ['server' => $server, 'owner' => $owner] = servicePagesSetup();
+    $service = Service::factory()->for($server)->create(['team_id' => $server->team_id, 'slug' => 'alerts', 'status' => $status]);
+
+    $this->actingAs($owner)->delete(route('servers.services.destroy', [$server, $service]))->assertStatus(409);
+
+    $this->travel(Service::STUCK_MINUTES + 1)->minutes();
+
+    expect(ServicePresenter::state($service->fresh()))->toBe(['key' => 'failed', 'label' => $label, 'tone' => 'destructive']);
+    $this->actingAs($owner)->delete(route('servers.services.destroy', [$server, $service]))->assertRedirect();
+    Queue::assertPushed(RemoveService::class, 1);
+})->with([
+    'a setup' => [ServiceStatus::Installing, 'Not set up'],
+    'a delete' => [ServiceStatus::Removing, 'Not deleted'],
+]);
 
 test("a service never answers through another server's address or another person's eyes", function () {
     ['server' => $server, 'owner' => $owner, 'developer' => $developer] = servicePagesSetup();

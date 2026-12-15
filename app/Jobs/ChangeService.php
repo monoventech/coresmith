@@ -28,7 +28,9 @@ final class ChangeService implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 180;
+    public int $timeout = 300;
+
+    public const LOCK_WAIT_SECONDS = 90;
 
     public function __construct(public readonly Service $service, public readonly ServiceAction $action)
     {
@@ -37,14 +39,20 @@ final class ChangeService implements ShouldQueue
 
     public function handle(SSHConnectionManager $connections, ServiceManager $services, ServiceStates $states): void
     {
-        $service = $this->service->refresh();
+        $service = $this->service;
         $server = $service->server;
 
-        if ($server === null || $service->trashed() || $service->status !== ServiceStatus::Ready) {
+        if ($server === null) {
             return;
         }
 
-        $service->changeLock()->block(InstallService::LOCK_WAIT_SECONDS, function () use ($connections, $services, $states, $service, $server): void {
+        $service->changeLock()->block(self::LOCK_WAIT_SECONDS, function () use ($connections, $services, $states, $service, $server): void {
+            $service->refresh();
+
+            if ($service->trashed() || $service->status !== ServiceStatus::Ready) {
+                return;
+            }
+
             try {
                 $connection = $connections->for($server);
 
@@ -52,11 +60,11 @@ final class ChangeService implements ShouldQueue
                     $services->write($connection, $service);
                 }
 
-                if ($this->action === ServiceAction::Stop) {
-                    $services->stop($connection, $service);
-                } elseif ($service->wanted) {
+                if ($service->wanted) {
                     $services->start($connection, $service);
                     Sleep::for(InstallService::SETTLE_SECONDS)->seconds();
+                } else {
+                    $services->stop($connection, $service);
                 }
 
                 $service->forceFill(['error' => null])->save();

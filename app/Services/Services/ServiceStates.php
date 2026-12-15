@@ -34,8 +34,8 @@ final class ServiceStates
         }
 
         $units = $services->map(fn(Service $service): string => escapeshellarg($service->unit() . '.service'))->implode(' ');
-        $output = $connection->execute('LC_ALL=C systemctl show --property=' . ProcessStates::PROPERTIES . ' ' . $units . ' 2>/dev/null || true', timeout: ProcessStates::SECONDS)->output;
-        $readings = collect(ProcessStates::parse($output, Service::USER_PREFIX))->keyBy('unit');
+        $output = $connection->execute('LC_ALL=C systemctl show --property=' . ProcessStates::PROPERTIES . ',Job ' . $units . ' 2>/dev/null || true', timeout: ProcessStates::SECONDS)->output;
+        $readings = collect(ProcessStates::parse($output, Service::USER_PREFIX, missing: true))->keyBy('unit');
 
         foreach ($services as $service) {
             $reading = $readings->get($service->unit());

@@ -22,6 +22,8 @@
 
     let { checkIns }: { checkIns: CheckInSettings } = $props()
 
+    const DAY = 1440
+
     const WATCHES: { value: Watches; label: string; about: string }[] = [
         { value: 'machine', label: 'The machine', about: 'Calls every minute while it is on and online.' },
         { value: 'program', label: 'A program on it', about: 'Calls every minute while the program is running.' },
@@ -43,6 +45,7 @@
 
     const shown = $derived(checkIns.rows.find((row) => row.id === linkOf) ?? null)
     const line = $derived(shown?.link ? cronLine(shown.link, watches, program) : '')
+    const tooSoon = $derived(watches === 'job' && (shown?.quiet_after_minutes ?? DAY) < DAY)
 
     $effect(() => {
         const opened = checkIns.opened
@@ -335,6 +338,25 @@
                             class="font-mono text-[13px]"
                             placeholder={watches === 'program' ? 'amp --no-tui' : '/home/me/backup.sh'}
                         />
+                    </div>
+                {/if}
+                {#if tooSoon}
+                    {@const row = shown}
+                    <div
+                        class="tint-warning flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-[13px]"
+                        role="status"
+                        data-testid="check-in-too-soon"
+                    >
+                        <p class="m-0 min-w-0 flex-1 basis-60">
+                            This link emails after {shown.waits} without a call, and the line below runs once a day. Change
+                            it to a day or longer.
+                        </p>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            class="max-sm:min-h-11"
+                            onclick={() => ((linkOf = null), edit(row))}>Change</Button
+                        >
                     </div>
                 {/if}
                 <div>

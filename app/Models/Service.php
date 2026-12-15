@@ -36,12 +36,18 @@ class Service extends Model
 
     public const DOWN = ['failed', 'inactive'];
 
+    public const STUCK_MINUTES = 25;
+
     protected $guarded = ['id'];
 
     protected $hidden = ['variables'];
 
     protected static function booted(): void
     {
+        static::creating(function (self $service): void {
+            $service->marker ??= (string) $service->getKey();
+        });
+
         static::saving(function (self $service): void {
             SafeName::assertSlug($service->slug);
             SafeName::assertSystemUser($service->system_user);
@@ -84,6 +90,11 @@ class Service extends Model
         return in_array($this->active_state, self::DOWN, true);
     }
 
+    public function isStuck(): bool
+    {
+        return in_array($this->status, [ServiceStatus::Installing, ServiceStatus::Removing], true) && $this->updated_at?->lt(now()->subMinutes(self::STUCK_MINUTES)) === true;
+    }
+
     public function forgetTrouble(): self
     {
         return $this->forceFill(['restart_times' => [], 'trouble_since' => null]);
@@ -118,6 +129,7 @@ class Service extends Model
             'started_at' => 'datetime',
             'read_at' => 'datetime',
             'trouble_since' => 'datetime',
+            'alerted_at' => 'datetime',
         ];
     }
 }

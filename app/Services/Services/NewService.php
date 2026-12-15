@@ -21,6 +21,8 @@ final class NewService
 {
     private const LOCK_SECONDS = 10;
 
+    private const ADD_PAGE = 'create';
+
     public function __construct(private readonly EnvironmentFile $variables) {}
 
     /**
@@ -69,7 +71,7 @@ final class NewService
         $base = trim(Str::substr(Str::slug($name), 0, Service::MAX_SLUG_LENGTH), '-');
         $slug = $base;
 
-        for ($number = 2; $server->services()->where('slug', $slug)->exists(); $number++) {
+        for ($number = 2; $slug === self::ADD_PAGE || $server->services()->where('slug', $slug)->exists(); $number++) {
             $slug = trim(Str::substr($base, 0, Service::MAX_SLUG_LENGTH - strlen("-{$number}")), '-') . "-{$number}";
         }
 

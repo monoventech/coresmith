@@ -80,6 +80,9 @@
         <p class="mb-3 text-[12.5px] text-muted-foreground">
             Coresmith Cloud runs Coresmith for you. Bring this team's servers, apps, databases and services there
             without setting the servers up again. Their apps keep serving the whole time.
+            {#if away.check_ins}
+                Check-in links stay here, so add new ones there and put them on your machines.
+            {/if}
         </p>
         <form class="mt-auto border-t border-border pt-3" onsubmit={start}>
             <Label for="move-away-code" class="mb-1.5">Move code</Label>

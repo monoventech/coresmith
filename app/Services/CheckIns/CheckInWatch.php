@@ -26,6 +26,8 @@ final class CheckInWatch
 {
     public const GAP_SECONDS = 180;
 
+    public const LATE_MINUTES = [60 => 10, 1440 => 120, 10080 => 240];
+
     private const LAST_LOOK = 'check-ins:looked-at';
 
     private const SINCE = 'check-ins:watching-since';
@@ -34,12 +36,10 @@ final class CheckInWatch
 
     public function heard(CheckIn $checkIn): void
     {
-        $since = $checkIn->quiet_since;
-
         CheckIn::query()->whereKey($checkIn->getKey())->toBase()->update(['last_at' => now()]);
 
-        if ($since !== null && CheckIn::query()->whereKey($checkIn->getKey())->whereNotNull('quiet_since')->toBase()->update(['quiet_since' => null]) === 1 && !$checkIn->paused) {
-            $last = CarbonImmutable::instance($checkIn->last_at ?? $since);
+        if (CheckIn::query()->whereKey($checkIn->getKey())->whereNotNull('quiet_since')->toBase()->update(['quiet_since' => null]) === 1 && !$checkIn->paused) {
+            $last = CarbonImmutable::instance($checkIn->last_at ?? now());
 
             $this->tell($checkIn, new CheckInCallingAgainNotification($checkIn, $last, Formats::downFor((int) $last->diffInSeconds(now()))));
         }
@@ -54,7 +54,7 @@ final class CheckInWatch
             foreach ($checkIns as $checkIn) {
                 $from = $checkIn->last_at->max($since);
 
-                if ($from->gt(now()->subMinutes($checkIn->quiet_after_minutes))) {
+                if ($from->gt(now()->subMinutes($checkIn->quiet_after_minutes + (self::LATE_MINUTES[$checkIn->quiet_after_minutes] ?? 0)))) {
                     continue;
                 }
 
@@ -76,14 +76,14 @@ final class CheckInWatch
         $last = Cache::get(self::LAST_LOOK);
         $since = Cache::get(self::SINCE);
 
-        if (!is_int($last) || !is_int($since) || $now->getTimestamp() - $last > self::GAP_SECONDS) {
+        if (!is_numeric($last) || !is_numeric($since) || $now->getTimestamp() - (int) $last > self::GAP_SECONDS) {
             $since = $now->getTimestamp();
             Cache::forever(self::SINCE, $since);
         }
 
         Cache::forever(self::LAST_LOOK, $now->getTimestamp());
 
-        return CarbonImmutable::createFromTimestamp($since);
+        return CarbonImmutable::createFromTimestamp((int) $since);
     }
 
     private function tell(CheckIn $checkIn, Notification $notification): void

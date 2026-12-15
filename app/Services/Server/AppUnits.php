@@ -14,11 +14,26 @@ final class AppUnits
 {
     public static function listed(): string
     {
-        return 'units=$(systemctl list-units ' . escapeshellarg('coresmith-app-*') . ' ' . escapeshellarg(Service::USER_PREFIX . '*') . " --all --plain --no-legend 2>/dev/null | awk '{print \$1}') && [ -n \"\$units\" ]";
+        return self::matching('coresmith-app-*');
     }
 
     public static function journalMatches(): string
     {
         return '$(printf -- ' . escapeshellarg('-u %s ') . ' $units)';
+    }
+
+    public static function servicesListed(): string
+    {
+        return self::matching(Service::USER_PREFIX . '*');
+    }
+
+    public static function serviceEvents(): string
+    {
+        return self::journalMatches() . ' _PID=1';
+    }
+
+    private static function matching(string $units): string
+    {
+        return 'units=$(systemctl list-units ' . escapeshellarg($units) . " --all --plain --no-legend 2>/dev/null | awk '{print \$1}') && [ -n \"\$units\" ]";
     }
 }

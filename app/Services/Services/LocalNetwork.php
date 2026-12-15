@@ -18,6 +18,8 @@ final readonly class LocalNetwork
 
     public const ITSELF = ['127.0.0.0/8', '::1/128'];
 
+    private const HOLDS = 'holds';
+
     private const SEPARATOR = '--';
 
     /**
@@ -29,8 +31,11 @@ final readonly class LocalNetwork
 
     public static function command(): string
     {
+        $connect = escapeshellarg('exec 3<>/dev/tcp/127.0.0.1/$0');
+
         return implode('; echo ' . self::SEPARATOR . '; ', [
-            'stat -fc %T /sys/fs/cgroup 2>/dev/null',
+            "port=\"\$(ss -ltnH 2>/dev/null | awk '\$4 ~ /^(0\\.0\\.0\\.0|\\*|127\\.0\\.0\\.1):[0-9]+\$/ { sub(/.*:/, \"\", \$4); print \$4; exit }')\"; "
+                . "if [ \"\$(stat -fc %T /sys/fs/cgroup 2>/dev/null)\" = cgroup2fs ] && ! { [ -n \"\$port\" ] && systemd-run --quiet --collect --wait --property=IPAddressDeny=any timeout 3 /bin/bash -c {$connect} \"\$port\" >/dev/null 2>&1; }; then echo " . self::HOLDS . '; fi',
             "ip -6 route show 2>/dev/null | awk '!/ via / && \$1 ~ /\\// { print \$1 }'",
             "ip -o addr show scope global 2>/dev/null | awk '{ sub(/\\/.*/, \"\", \$4); print \$4 }'",
             "awk '\$1 == \"nameserver\" { print \$2 }' /etc/resolv.conf 2>/dev/null",
@@ -45,7 +50,7 @@ final readonly class LocalNetwork
         );
 
         return new self(
-            ($parts[0][0] ?? '') === 'cgroup2fs',
+            ($parts[0][0] ?? '') === self::HOLDS,
             array_values(array_unique(array_filter($parts[1], self::isNearby(...)))),
             array_values(array_unique(array_filter($parts[2], self::isAddress(...)))),
             array_values(array_unique(array_filter($parts[3], self::isAddress(...)))),
@@ -81,6 +86,14 @@ final readonly class LocalNetwork
             'IPAddressDeny=' . implode(' ', [...self::PRIVATE, ...$this->near]),
             'IPAddressAllow=' . implode(' ', array_unique([...self::ITSELF, ...$this->own, ...$this->names])),
         ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function nearbyNames(): array
+    {
+        return array_values(array_filter(array_diff($this->names, $this->own), fn(string $address): bool => !str_starts_with($address, '127.') && $address !== '::1' && filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false));
     }
 
     private static function isAddress(mixed $value): bool

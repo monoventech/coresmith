@@ -27,9 +27,9 @@ final class ServiceLogs
      */
     public function read(SSHConnection $connection, Service $service, LogQuery $query): array
     {
-        $since = $query->since(now()->getTimestamp());
+        $since = max((int) $query->since(now()->getTimestamp()), (int) $service->created_at?->getTimestamp());
         $until = $query->until();
-        $range = ($since === null ? '' : ' --since=@' . $since) . ($until === null ? '' : ' --until=@' . $until);
+        $range = ' --since=@' . $since . ($until === null ? '' : ' --until=@' . $until);
         $search = $query->search === '' ? '' : ' | grep -F -i -e ' . escapeshellarg($query->search);
         $kept = AppLogs::newest(AppLogs::ordered($this->entries($connection, $service, AppLogs::JOURNAL_ENTRIES, $range, $search)));
 

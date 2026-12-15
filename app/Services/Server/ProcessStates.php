@@ -51,7 +51,7 @@ final class ProcessStates
     /**
      * @return list<array{unit: string, active: string, sub: string, restarts: int, memory: int|null, since: int|null}>
      */
-    public static function parse(string $output, string $prefix = 'coresmith-app-'): array
+    public static function parse(string $output, string $prefix = 'coresmith-app-', bool $missing = false): array
     {
         $readings = [];
 
@@ -65,13 +65,14 @@ final class ProcessStates
 
             $id = $values['Id'] ?? '';
 
-            if (!str_starts_with($id, $prefix) || !str_ends_with($id, '.service') || ($values['LoadState'] ?? 'loaded') === 'not-found') {
+            if (!str_starts_with($id, $prefix) || !str_ends_with($id, '.service') || (!$missing && ($values['LoadState'] ?? 'loaded') === 'not-found')) {
                 continue;
             }
 
+            $active = $values['ActiveState'] ?? 'unknown';
             $readings[] = [
                 'unit' => substr($id, 0, -strlen('.service')),
-                'active' => $values['ActiveState'] ?? 'unknown',
+                'active' => $active === 'inactive' && (int) ($values['Job'] ?? 0) > 0 ? 'activating' : $active,
                 'sub' => $values['SubState'] ?? 'unknown',
                 'restarts' => (int) ($values['NRestarts'] ?? 0),
                 'memory' => ctype_digit($values['MemoryCurrent'] ?? '') ? (int) $values['MemoryCurrent'] : null,

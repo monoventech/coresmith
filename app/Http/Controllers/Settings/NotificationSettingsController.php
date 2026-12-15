@@ -25,11 +25,12 @@ final class NotificationSettingsController extends Controller
     {
         $preferences = Preferences::for($request->user());
         $team = $this->currentTeam();
+        $opened = $request->session()->get('checkIn');
 
         return Inertia::render('settings/Notifications', [
             'email' => $request->user()->email,
             'monitors' => $team === null ? null : $monitors->forTeam($team, $request->user()),
-            'check_ins' => $team === null ? null : [...$checkIns->settings($team, $request->user(), Paging::page($request->query('check_ins_page'))), 'opened' => $request->session()->get('checkIn')],
+            'check_ins' => $team === null ? null : [...$checkIns->settings($team, $request->user(), Paging::page($request->query('check_ins_page')), $opened), 'opened' => $opened],
             'toggles' => array_map(fn(string $key): array => [
                 'key' => $key,
                 'label' => Preferences::LABELS[$key],

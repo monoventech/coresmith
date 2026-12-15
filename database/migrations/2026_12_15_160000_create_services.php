@@ -22,10 +22,11 @@ return new class extends Migration
             $table->string('name', 60);
             $table->string('slug', 18);
             $table->string('system_user', 32);
+            $table->string('marker', 26);
             $table->string('kind', 16);
             $table->text('command');
             $table->string('folder')->nullable();
-            $table->text('variables')->nullable();
+            $table->longText('variables')->nullable();
             $table->unsignedInteger('memory_mb');
             $table->boolean('local_network')->default(false);
             $table->string('status', 16)->default('installing');
@@ -41,6 +42,7 @@ return new class extends Migration
             $table->timestamp('started_at')->nullable();
             $table->timestamp('read_at')->nullable();
             $table->timestamp('trouble_since')->nullable();
+            $table->timestamp('alerted_at')->nullable();
             $table->timestamps();
             $table->softDeletes();
             $table->index(['server_id', 'slug']);

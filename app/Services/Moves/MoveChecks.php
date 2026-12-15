@@ -167,6 +167,8 @@ final class MoveChecks
             'name' => ['required', 'string', 'max:60'],
             'slug' => ['required', 'string', 'max:' . Service::MAX_SLUG_LENGTH, 'regex:' . SafeName::SLUG_PATTERN],
             'system_user' => ['required', Rule::in([Service::USER_PREFIX . $slug])],
+            'marker' => ['required', 'ulid'],
+            'created_at' => ['required', 'date'],
             'kind' => ['required', Rule::enum(ServiceKind::class)],
             'command' => ['required', 'string', 'max:' . ServiceRequest::COMMAND_LENGTH],
             'folder' => ['nullable', 'string', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],

@@ -64,7 +64,7 @@ export function explorerEntries(explorer: ExplorerProps): ExplorerEntry[] {
             tone: service.state.tone,
             note:
                 service.alert?.summary ??
-                (service.state.key === 'running'
+                (service.state.key === 'up'
                     ? `service${service.server ? ` · ${service.server}` : ''}`
                     : service.state.label.toLowerCase())
         })),

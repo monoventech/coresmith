@@ -17,7 +17,7 @@ use Illuminate\Support\Sleep;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
-const SERVICE_NETWORK = "cgroup2fs\n--\n--\n192.168.0.248\n--\n127.0.0.53\n";
+const SERVICE_NETWORK = "holds\n--\n--\n192.168.0.248\n--\n127.0.0.53\n";
 
 function serviceManagerService(array $attributes = []): Service
 {
@@ -61,6 +61,7 @@ test('setting up a service makes its user, writes its files and starts it', func
 
     expect($commands)
         ->toContain("useradd --system --create-home --home-dir '/home/coresmith-svc-price-bot' --shell /usr/sbin/nologin")
+        ->toContain("getent group 'coresmith-svc-price-bot' >/dev/null && echo '-g coresmith-svc-price-bot' || echo --user-group")
         ->toContain("chmod 700 '/home/coresmith-svc-price-bot'")
         ->toContain("install -m 0600 -o root -g root /dev/null '/etc/coresmith-services/price-bot.env'")
         ->toContain("install -m 0640 -o root -g coresmith-svc-price-bot /dev/null '/etc/coresmith-services/price-bot.sh'")
@@ -140,6 +141,17 @@ test('stopping keeps it off after a reboot, and starting or restarting brings it
     'restart' => [ServiceAction::Restart, true, "systemctl restart 'coresmith-svc-price-bot'"],
 ]);
 
+test('a restart that waited behind a stop leaves the service off', function () {
+    $service = serviceManagerService(['status' => ServiceStatus::Ready, 'wanted' => true]);
+    $restart = new ChangeService($service, ServiceAction::Restart);
+    Service::query()->whereKey($service->id)->update(['wanted' => false]);
+    $transport = (new FakeSSHTransport)->respondTo('systemctl show', serviceManagerState('inactive'));
+
+    serviceManagerRun($restart, $transport);
+
+    expect(implode("\n", $transport->commands()))->toContain('systemctl disable --now')->not->toContain('systemctl restart');
+});
+
 test('new settings are written, and a stopped service stays stopped', function () {
     $service = serviceManagerService(['status' => ServiceStatus::Ready, 'wanted' => false, 'command' => './other']);
     $transport = (new FakeSSHTransport)->respondTo('/sys/fs/cgroup', SERVICE_NETWORK)->respondTo('systemctl show', serviceManagerState('inactive'));
@@ -184,6 +196,26 @@ test("deleting one that never got its user leaves an earlier service's user and 
 
     expect(implode("\n", $transport->commands()))->not->toContain('userdel')->not->toContain('rm -')->not->toContain('systemctl')
         ->and($service->fresh()->trashed())->toBeTrue();
+});
+
+test("a service that ran here is never called deleted while a user or folder of its name isn't its own", function () {
+    $service = serviceManagerService(['status' => ServiceStatus::Removing]);
+    $transport = (new FakeSSHTransport)->respondTo('coresmith-owned', "coresmith-left\n");
+
+    serviceManagerRun(new RemoveService($service, ServiceStatus::Ready), $transport);
+
+    expect(implode("\n", $transport->commands()))->not->toContain('userdel')
+        ->and($service->fresh())->status->toBe(ServiceStatus::Ready)
+        ->error->toBe("web-1 has a user or a folder called coresmith-svc-price-bot that this service didn't set up. Remove them from a root terminal, then delete this service again.");
+});
+
+test('what a service set up is its own by the mark it left, also after a move gave it a new id', function () {
+    $service = serviceManagerService(['status' => ServiceStatus::Removing, 'marker' => '01JEAR1ER00000000000000000']);
+    $transport = (new FakeSSHTransport)->respondTo('coresmith-owned', "coresmith-owned\n");
+
+    expect(serviceManagerRun(new RemoveService($service, ServiceStatus::Ready), $transport))->toBeNull()
+        ->and($service->marker)->not->toBe($service->id)
+        ->and(implode("\n", $transport->commands()))->toContain("= '01JEAR1ER00000000000000000' ]")->toContain('userdel --remove');
 });
 
 test('a job left over from a detached server does nothing', function (string $job) {

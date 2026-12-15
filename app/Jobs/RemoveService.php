@@ -10,11 +10,13 @@ namespace App\Jobs;
 
 use App\Enums\ServiceStatus;
 use App\Events\FleetChanged;
+use App\Exceptions\ServiceSetupFailed;
 use App\Models\Service;
 use App\Services\Services\ServiceManager;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Str;
 use Throwable;
 
 final class RemoveService implements ShouldQueue
@@ -43,7 +45,7 @@ final class RemoveService implements ShouldQueue
 
         $service->changeLock()->block(InstallService::LOCK_WAIT_SECONDS, function () use ($connections, $services, $service, $server): void {
             try {
-                $services->remove($connections->for($server), $service);
+                $services->remove($connections->for($server), $service, $this->before === ServiceStatus::Ready);
             } finally {
                 $connections->disconnect($server);
             }
@@ -60,7 +62,9 @@ final class RemoveService implements ShouldQueue
     {
         $this->service->forceFill([
             'status' => $this->before,
-            'error' => "Coresmith couldn't delete it from {$this->serverName()}, so it's still there. Check the server is online, then delete it again.",
+            'error' => $exception instanceof ServiceSetupFailed
+                ? Str::limit($exception->getMessage(), 490)
+                : "Coresmith couldn't delete it from {$this->serverName()}, so it's still there. Check the server is online, then delete it again.",
         ])->save();
 
         FleetChanged::forService($this->service);

@@ -59,6 +59,16 @@ test("a service called after another one's shell shares none of its files or uni
         ->and(fnmatch($units->shellUnit($bot, '*'), $units->shellUnit($other, '01kcgq')))->toBeFalse();
 });
 
+test("a nearby DNS server is named as the one exception, and the machine's own or a public one isn't", function (array $names, array $named) {
+    expect((new LocalNetwork(true, [], ['192.168.0.248'], $names))->nearbyNames())->toBe($named);
+})->with([
+    'the router' => [['192.168.0.1'], ['192.168.0.1']],
+    'the metadata address' => [['169.254.169.254'], ['169.254.169.254']],
+    'a Tailscale one' => [['100.100.100.100'], ['100.100.100.100']],
+    'its own resolver' => [['127.0.0.53', '::1', '192.168.0.248'], []],
+    'a public one' => [['1.1.1.1', '2606:4700:4700::1111'], []],
+]);
+
 test("a name can't add lines or systemd codes to the unit", function () {
     expect(app(ServiceUnit::class)->build(serviceUnitFor(['name' => 'bot \\\\'])))->toContain("Description=Coresmith service: bot\nWants=");
 
@@ -125,7 +135,7 @@ test('everything the unit limits, the shell limits too', function () {
 
 test("what the server reports becomes the block, and what isn't an address is left out", function () {
     $output = implode("\n", [
-        'cgroup2fs',
+        'holds',
         '--',
         '2a02:c7c:1:2::/64',
         'fe80::/64',
@@ -147,7 +157,7 @@ test("what the server reports becomes the block, and what isn't an address is le
         'near' => ['2a02:c7c:1:2::/64'],
         'own' => ['192.168.0.248', '2a02:c7c:1:2::10'],
         'names' => ['127.0.0.53'],
-    ]);
+    ])->and(LocalNetwork::parse(str_replace('holds', '', $output))->holds)->toBeFalse();
 });
 
 test("a server whose kernel can't hold the block says so instead of pretending", function () {

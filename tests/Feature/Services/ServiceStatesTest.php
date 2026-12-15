@@ -116,6 +116,55 @@ test('one found stopped twice in a row while it should run is called not running
         ->and(Activity::query()->where('description', 'service_not_running')->count())->toBe(1);
 });
 
+test('starting it again by hand keeps the promised email, and sends no second alarm', function () {
+    $service = serviceStatesService();
+
+    serviceStatesRead($service, serviceStatesBlock(0, 'failed'));
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(0, 'failed'));
+    Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
+
+    $service->fresh()->forgetTrouble()->forceFill(['active_state' => null])->save();
+    $this->travel(1)->minutes();
+    $started = now()->getTimestamp();
+    $up = fn(): string => str_replace('@1795212000', "@{$started}", serviceStatesBlock(0));
+
+    serviceStatesRead($service, $up());
+    expect(ServicePresenter::state($service->fresh())['label'])->toBe('Running');
+    Notification::assertSentTimes(ServiceRunningAgainNotification::class, 0);
+
+    serviceStatesRead($service, serviceStatesBlock(5));
+    $this->travel(1)->minutes();
+    Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
+    expect(ServicePresenter::state($service->fresh())['label'])->toBe('Keeps stopping');
+
+    $this->travel(11)->minutes();
+    $started = now()->subMinutes(11)->getTimestamp();
+    serviceStatesRead($service, str_replace('NRestarts=0', 'NRestarts=5', $up()));
+
+    Notification::assertSentTo($service->team->members, ServiceRunningAgainNotification::class, fn(ServiceRunningAgainNotification $mail): bool => $mail->since->toDateTimeString() === '2026-12-16 10:01:00');
+    Notification::assertSentTimes(ServiceRunningAgainNotification::class, 1);
+    expect($service->fresh())->alerted_at->toBeNull()->trouble_since->toBeNull();
+});
+
+test('one whose unit is gone from the server is not running, and one waiting for the network is not down', function () {
+    $service = serviceStatesService();
+    $gone = str_replace('LoadState=loaded', 'LoadState=not-found', serviceStatesBlock(0, 'inactive'));
+    $waiting = serviceStatesBlock(0, 'inactive') . "\nJob=412";
+
+    serviceStatesRead($service, $waiting);
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, $waiting);
+    Notification::assertNothingSent();
+
+    serviceStatesRead($service, $gone);
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, $gone);
+
+    expect(ServicePresenter::state($service->fresh())['label'])->toBe('Not running');
+    Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
+});
+
 test('a service someone stopped is never trouble', function () {
     $service = serviceStatesService(['wanted' => false, 'trouble_since' => now()]);
 

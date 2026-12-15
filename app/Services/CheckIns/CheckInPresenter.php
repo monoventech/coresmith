@@ -51,8 +51,11 @@ final class CheckInPresenter
     /**
      * @return array<string, mixed>
      */
-    public function settings(Team $team, User $user, ?int $page): array
+    public function settings(Team $team, User $user, ?int $page, ?string $opened = null): array
     {
+        $ids = $this->access->checkIns($user, $team)->orderBy('name')->orderBy('id')->pluck('id');
+        $at = $opened === null ? false : $ids->search($opened, strict: true);
+        $page = $at === false ? min(max(1, (int) $page), max(1, (int) ceil($ids->count() / self::PER_PAGE))) : intdiv($at, self::PER_PAGE) + 1;
         $checkIns = $this->access->checkIns($user, $team)->with('creator')->orderBy('name')->orderBy('id')->paginate(self::PER_PAGE, pageName: 'check_ins_page', page: $page)->withQueryString()->fragment('check-ins');
 
         return [

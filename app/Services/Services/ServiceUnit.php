@@ -77,6 +77,7 @@ final class ServiceUnit
         ExecStart=/bin/bash {$script}
         Restart=always
         RestartSec=5
+        TimeoutStopSec=20
         {$properties}
 
         [Install]

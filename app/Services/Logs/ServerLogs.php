@@ -58,7 +58,7 @@ final class ServerLogs
             $mark('web') . '; ' . $journal('-u caddy'),
             $mark('signins') . '; ' . $journal('-u ssh -u sshd'),
             $mark('firewall') . '; ' . self::file(self::FIREWALL_LOG, $query->bytes(), $search),
-            $mark('apps') . '; ' . AppUnits::listed() . ' && ' . $journal(AppUnits::journalMatches()),
+            $mark('apps') . '; ' . AppUnits::listed() . ' && ' . $journal(AppUnits::journalMatches()) . '; ' . AppUnits::servicesListed() . ' && ' . $journal(AppUnits::serviceEvents()),
             $mark('system') . '; journalctl -o json --no-pager -r -p warning' . $range . ' 2>/dev/null | grep -v -F ' . escapeshellarg('"MESSAGE":"[UFW ') . $search . ' | head -n ' . self::JOURNAL_ENTRIES . ' | tac',
         ]);
     }

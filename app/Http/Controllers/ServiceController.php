@@ -133,7 +133,7 @@ final class ServiceController extends Controller
     public function retry(Server $server, Service $service): RedirectResponse
     {
         $this->authorize('update', $service);
-        abort_unless($service->status === ServiceStatus::Failed, 409);
+        abort_unless($service->status === ServiceStatus::Failed || ($service->status === ServiceStatus::Installing && $service->isStuck()), 409);
 
         $service->forceFill(['status' => ServiceStatus::Installing, 'step' => null, 'error' => null])->save();
         InstallService::dispatch($service);
@@ -144,9 +144,9 @@ final class ServiceController extends Controller
     public function destroy(Request $request, Server $server, Service $service): RedirectResponse
     {
         $this->authorize('delete', $service);
-        abort_if(in_array($service->status, [ServiceStatus::Installing, ServiceStatus::Removing], true), 409);
+        abort_if(in_array($service->status, [ServiceStatus::Installing, ServiceStatus::Removing], true) && !$service->isStuck(), 409);
 
-        $before = $service->status;
+        $before = $service->isStuck() ? ServiceStatus::Failed : $service->status;
         $service->forgetTrouble()->forceFill(['status' => ServiceStatus::Removing, 'error' => null])->save();
         RemoveService::dispatch($service, $before);
 

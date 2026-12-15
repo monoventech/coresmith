@@ -9,8 +9,10 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\CheckInCallingAgainNotification;
 use App\Notifications\CheckInQuietNotification;
+use App\Services\CheckIns\CheckInWatch;
 use App\Services\Panel\FleetSnapshot;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 
@@ -32,7 +34,15 @@ function checkInLook(int $minutes = 1): void
 {
     for ($minute = 0; $minute < $minutes; $minute++) {
         test()->travel(1)->minutes();
+        checkInAsRedisKeepsIt();
         test()->artisan('coresmith:watch-check-ins')->assertSuccessful();
+    }
+}
+
+function checkInAsRedisKeepsIt(): void
+{
+    foreach (['check-ins:looked-at', 'check-ins:watching-since'] as $key) {
+        Cache::forever($key, (string) Cache::get($key));
     }
 }
 
@@ -92,6 +102,38 @@ test('one that went quiet needs attention for the people who can see it, until i
 
     $checkIn->fresh()->forceFill(['paused' => true, 'quiet_since' => now()])->save();
     expect($attention($owner))->toBe([]);
+});
+
+test('a daily job may run a little late without a word, and a missed one is told', function (int $waits, int $silent, int $told) {
+    ['team' => $team] = checkInTeam();
+    CheckIn::factory()->for($team)->create(['last_at' => now(), 'quiet_after_minutes' => $waits]);
+    $look = function (int $minutes): void {
+        $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00:00')->addMinutes($minutes));
+        Cache::forever('check-ins:looked-at', (string) now()->subMinute()->getTimestamp());
+        $this->artisan('coresmith:watch-check-ins');
+    };
+
+    $look($silent);
+    Notification::assertNothingSent();
+
+    $look($told);
+    Notification::assertSentTimes(CheckInQuietNotification::class, 1);
+})->with([
+    'an hour' => [60, 69, 70],
+    'a day' => [1440, 1559, 1560],
+    'a week' => [10080, 10319, 10320],
+    'five minutes' => [5, 4, 5],
+]);
+
+test('a call that lands while the watch marks its link still ends the quiet', function () {
+    ['team' => $team] = checkInTeam();
+    $checkIn = CheckIn::factory()->for($team)->create(['last_at' => now()->subMinutes(6)]);
+    CheckIn::query()->whereKey($checkIn->id)->update(['quiet_since' => now()]);
+
+    app(CheckInWatch::class)->heard($checkIn);
+
+    expect($checkIn->fresh()->quiet_since)->toBeNull();
+    Notification::assertSentTimes(CheckInCallingAgainNotification::class, 1);
 });
 
 test('only the person who added it is emailed when they chose that', function () {

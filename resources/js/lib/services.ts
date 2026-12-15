@@ -4,6 +4,8 @@
 
 import type { EntityState } from '@/lib/fleet'
 
+export type LocalNetwork = { can_change: boolean; holds: boolean | null; names: string[] }
+
 export type ServiceRow = {
     id: string
     name: string
@@ -21,12 +23,12 @@ export type ServicePage = ServiceRow & {
     step: string | null
     error: string | null
     home: string
-    command: string
+    command: string | null
     folder: string | null
     memory_mb: number
     restarts_today: number
     trouble_since: string | null
-    local_network: { allowed: boolean; holds: boolean | null; can_change: boolean }
+    local_network: LocalNetwork & { allowed: boolean }
     runtimes: string[]
 }
 
@@ -42,6 +44,20 @@ export type ServiceKind = {
 export type MemoryOption = { value: string; label: string }
 
 export const CHANGING = ['installing', 'starting', 'removing']
+
+export function networkNote(server: string, network: LocalNetwork): string {
+    if (network.holds === false) {
+        return `${server} can't block it, so this service can reach your local network.`
+    }
+
+    if (!network.can_change) {
+        return `Only someone who manages ${server} can change this.`
+    }
+
+    const dns = network.names.length === 0 ? '' : ` The exception is ${network.names.join(' and ')}, for DNS.`
+
+    return `While this is off, it reaches the internet but not your router or other machines on the same network.${dns}`
+}
 
 const UNITS: [number, string][] = [
     [86400, 'day'],

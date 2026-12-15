@@ -116,13 +116,13 @@ test('a pass further apart than the lookback still reads from the cursor, not ju
         ->and(sinceTimestamp($sinces[1]))->toBeLessThan(now()->subSeconds(OomKillReader::LOOKBACK_SECONDS)->getTimestamp());
 });
 
-test('the journal is read for the app units systemd knows, by name, because a unit pattern makes journalctl walk every unit it has ever logged', function (string $listed, string $expected, bool $read) {
+test('the journal is read for the app units systemd knows, by name, because a unit pattern makes journalctl walk every unit it has ever logged', function (string $listed, string $services, array $expected, bool $read) {
     $directory = sys_get_temp_dir() . '/coresmith oom ' . Str::random(12);
     File::ensureDirectoryExists($directory);
 
     try {
         foreach ([
-            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* coresmith-svc-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else echo "systemctl $*" >&2; exit 1; fi',
+            'systemctl' => 'case "$*" in "list-units coresmith-app-* --all --plain --no-legend") printf "%b" "$LISTED" ;; "list-units coresmith-svc-* --all --plain --no-legend") printf "%b" "$SERVICES" ;; *) echo "systemctl $*" >&2; exit 1 ;; esac',
             'journalctl' => 'echo "$*" >> "$LOG"; echo \'{"MESSAGE":"oom-kill","UNIT":"coresmith-app-shop-fpm.service"}\'',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
@@ -133,18 +133,30 @@ test('the journal is read for the app units systemd knows, by name, because a un
         $server = Server::factory()->create(['status' => ServerStatus::Active, 'host_key_fingerprint' => null]);
         (new OomKillReader)->read((new SSHConnection($server, $transport))->connect(), now()->subMinutes(2));
         $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'journalctl'));
-        $process = new Process(['bash', '-c', 'bash -c ' . escapeshellarg((string) $command)], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTED' => $listed, 'LOG' => "{$directory}/log"]);
+        $process = new Process(['bash', '-c', 'bash -c ' . escapeshellarg((string) $command)], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTED' => $listed, 'SERVICES' => $services, 'LOG' => "{$directory}/log"]);
         $process->run();
-        $log = File::exists("{$directory}/log") ? File::get("{$directory}/log") : '';
+        $log = File::exists("{$directory}/log") ? explode("\n", trim(File::get("{$directory}/log"))) : [];
 
         expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
             ->and($command)->not->toContain("'coresmith-app-*' 2>/dev/null | grep")
             ->and(str_contains($process->getOutput(), 'oom-kill'))->toBe($read)
-            ->and($log === '' ? '' : trim(substr($log, strpos($log, '-o json') + 7)))->toBe($expected);
+            ->and(array_map(fn(string $line): string => trim(substr($line, strpos($line, '-o json') + 7)), $log))->toBe($expected);
     } finally {
         File::deleteDirectory($directory);
     }
 })->with([
-    'two app units' => ['coresmith-app-shop-fpm.service loaded active running PHP\\ncoresmith-app-shop-queue.service loaded inactive dead Queue\\n', '-u coresmith-app-shop-fpm.service -u coresmith-app-shop-queue.service', true],
-    'no app units yet' => ['', '', false],
+    'two app units' => ['coresmith-app-shop-fpm.service loaded active running PHP\\ncoresmith-app-shop-queue.service loaded inactive dead Queue\\n', '', ['-u coresmith-app-shop-fpm.service -u coresmith-app-shop-queue.service'], true],
+    'a service, of which only what systemd says is read' => ['', 'coresmith-svc-bot.service loaded active running Bot\\n', ['-u coresmith-svc-bot.service _PID=1'], true],
+    'nothing yet' => ['', '', [], false],
+]);
+
+test('words that only contain oom, and units named after it, are not kills', function (string $message, int $kills) {
+    $line = json_encode(['MESSAGE' => $message, 'UNIT' => 'coresmith-svc-zoom.service', '__REALTIME_TIMESTAMP' => '1796083200000000']);
+
+    expect((new OomKillReader)->parse((string) $line))->toHaveCount($kills);
+})->with([
+    'a chat room' => ['Ada joined room 12', 0],
+    'a unit called zoom' => ['coresmith-svc-zoom.service: Main process exited, code=exited, status=1/FAILURE', 0],
+    'a kill' => ['coresmith-svc-zoom.service: A process of this unit has been killed by the OOM killer.', 1],
+    'the result of one' => ["coresmith-svc-zoom.service: Failed with result 'oom-kill'.", 1],
 ]);

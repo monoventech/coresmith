@@ -38,7 +38,7 @@ final class MoveColumns
     ];
 
     public const SERVICES = [
-        'name', 'slug', 'system_user', 'kind', 'command', 'folder', 'variables', 'memory_mb', 'local_network', 'wanted', 'awaits_sign_in',
+        'name', 'slug', 'system_user', 'marker', 'kind', 'command', 'folder', 'variables', 'memory_mb', 'local_network', 'wanted', 'awaits_sign_in', 'created_at',
     ];
 
     public const CLOUD_PROVIDERS = ['type', 'name', 'account_label', 'api_token', 'verified_at'];

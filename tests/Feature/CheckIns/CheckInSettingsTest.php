@@ -108,3 +108,20 @@ test('Fleet lists the quiet ones first', function () {
         ->where('check_ins.rows.1.state.label', 'Calling')
         ->where('check_ins.more', 0));
 });
+
+test('a page past the last shows the last one, and a new link opens on the page it lands on', function () {
+    ['team' => $team, 'owner' => $owner] = checkInSettingsTeam();
+
+    foreach (range(1, 10) as $number) {
+        CheckIn::factory()->for($team)->create(['name' => sprintf('pi-%02d', $number), 'created_by' => $owner->id]);
+    }
+
+    $card = fn(array $query = []): array => $this->actingAs($owner)->get(route('settings.notifications', $query))->viewData('page')['props']['check_ins'];
+
+    expect($card(['check_ins_page' => 9])['rows'])->toHaveCount(10);
+
+    $this->actingAs($owner)->followingRedirects()->from(route('settings.notifications'))->post(route('settings.check-ins.store'), checkInForm(['name' => 'zz-nas']))
+        ->assertInertia(fn(AssertableInertia $page) => $page
+            ->where('check_ins.rows', fn($rows) => collect($rows)->pluck('name')->all() === ['zz-nas'])
+            ->where('check_ins.opened', CheckIn::query()->where('name', 'zz-nas')->value('id')));
+});

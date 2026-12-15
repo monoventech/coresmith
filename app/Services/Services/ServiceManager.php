@@ -34,6 +34,8 @@ final class ServiceManager
 
     private const OWNED = 'coresmith-owned';
 
+    private const LEFT = 'coresmith-left';
+
     public function __construct(private readonly ServiceUnit $units) {}
 
     /**
@@ -102,9 +104,15 @@ final class ServiceManager
         $connection->execute('systemctl disable --now ' . escapeshellarg($service->unit()), sudo: true)->throw();
     }
 
-    public function remove(SSHConnection $connection, Service $service): void
+    public function remove(SSHConnection $connection, Service $service, bool $wasSetUp): void
     {
-        if (!$this->owns($connection, $service)) {
+        $found = $this->found($connection, $service);
+
+        if ($found === self::LEFT && $wasSetUp) {
+            throw new ServiceSetupFailed("{$service->server->name} has a user or a folder called {$service->system_user} that this service didn't set up. Remove them from a root terminal, then delete this service again.");
+        }
+
+        if ($found !== self::OWNED) {
             return;
         }
 
@@ -126,12 +134,19 @@ final class ServiceManager
         )->throw();
     }
 
-    private function owns(SSHConnection $connection, Service $service): bool
+    private function found(SSHConnection $connection, Service $service): ?string
     {
+        $user = escapeshellarg($service->system_user);
+        $home = escapeshellarg($service->home());
         $marker = escapeshellarg($this->units->marker($service));
-        $id = escapeshellarg((string) $service->getKey());
+        $id = escapeshellarg($service->marker);
+        $output = $connection->execute("if [ \"\$(cat {$marker} 2>/dev/null)\" = {$id} ]; then echo " . self::OWNED . "; elif id -u {$user} >/dev/null 2>&1 || [ -e {$home} ]; then echo " . self::LEFT . '; fi', sudo: true)->throw()->output;
 
-        return str_contains($connection->execute("if [ \"\$(cat {$marker} 2>/dev/null)\" = {$id} ]; then echo " . self::OWNED . '; fi', sudo: true)->throw()->output, self::OWNED);
+        return match (true) {
+            str_contains($output, self::OWNED) => self::OWNED,
+            str_contains($output, self::LEFT) => self::LEFT,
+            default => null,
+        };
     }
 
     private function claimAccount(SSHConnection $connection, Service $service): void
@@ -139,13 +154,13 @@ final class ServiceManager
         $user = escapeshellarg($service->system_user);
         $home = escapeshellarg($service->home());
         $marker = escapeshellarg($this->units->marker($service));
-        $id = escapeshellarg((string) $service->getKey());
+        $id = escapeshellarg($service->marker);
 
         $output = $connection->execute(implode(' && ', [
             'install -d -m 0755 ' . escapeshellarg(ServiceUnit::DIRECTORY),
             "if { id -u {$user} >/dev/null 2>&1 || [ -e {$home} ]; } && [ \"\$(cat {$marker} 2>/dev/null)\" != {$id} ]; then echo " . self::TAKEN . '; exit 0; fi',
             "printf %s {$id} > {$marker}",
-            "{ id -u {$user} >/dev/null 2>&1 || useradd --system --create-home --home-dir {$home} --shell /usr/sbin/nologin \$(getent group {$user} >/dev/null && echo \"-g {$user}\" || echo --user-group) {$user}; }",
+            "{ id -u {$user} >/dev/null 2>&1 || useradd --system --create-home --home-dir {$home} --shell /usr/sbin/nologin \$(getent group {$user} >/dev/null && echo '-g {$service->system_user}' || echo --user-group) {$user}; }",
             "chmod 700 {$home}",
         ]), sudo: true)->throw()->output;
 
@@ -180,7 +195,7 @@ final class ServiceManager
 
     private function withLocalNetwork(SSHConnection $connection, Server $server): Server
     {
-        $network = LocalNetwork::parse($connection->execute(LocalNetwork::command())->output);
+        $network = LocalNetwork::parse($connection->execute(LocalNetwork::command(), sudo: true)->output);
         $fresh = $server->fresh() ?? $server;
 
         $fresh->forceFill(['meta' => [...(array) $fresh->meta, LocalNetwork::META => $network->toMeta()]])->save();

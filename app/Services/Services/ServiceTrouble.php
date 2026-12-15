@@ -32,7 +32,8 @@ final class ServiceTrouble
     public function judge(Service $service, bool $wasDown): void
     {
         if (!$service->wanted) {
-            $this->clear($service);
+            $this->clear($service, 'trouble_since');
+            $this->clear($service, 'alerted_at');
 
             return;
         }
@@ -43,7 +44,7 @@ final class ServiceTrouble
         if ($recent >= self::RESTARTS || ($wasDown && $service->isDown())) {
             $this->begin($service, $recent);
         } elseif ($recent === 0 && $service->active_state === 'active') {
-            $this->end($service);
+            $this->end($service, $service->started_at?->lte(now()->subSeconds(self::WINDOW_SECONDS)) === true);
         }
     }
 
@@ -86,27 +87,37 @@ final class ServiceTrouble
             return;
         }
 
-        $service->forceFill(['trouble_since' => $now])->syncOriginalAttribute('trouble_since');
+        $first = Service::query()->whereKey($service->getKey())->whereNull('alerted_at')->update(['alerted_at' => $now]) === 1;
 
+        $service->forceFill(['trouble_since' => $now, ...($first ? ['alerted_at' => $now] : [])])->syncOriginal();
         activity()->performedOn($service)->log($service->isDown() ? 'service_not_running' : 'service_keeps_stopping');
-        $this->send($service, new ServiceKeepsStoppingNotification($service, $service->isDown(), $restarts));
-    }
 
-    private function end(Service $service): void
-    {
-        $since = $service->trouble_since;
-
-        if ($since !== null && $this->clear($service)) {
-            activity()->performedOn($service)->log('service_running_again');
-            $this->send($service, new ServiceRunningAgainNotification($service, CarbonImmutable::instance($since), CarbonImmutable::instance($service->started_at ?? now())));
+        if ($first) {
+            $this->send($service, new ServiceKeepsStoppingNotification($service, $service->isDown(), $restarts));
+        } else {
+            FleetChanged::forService($service);
         }
     }
 
-    private function clear(Service $service): bool
+    private function end(Service $service, bool $stayedUp): void
     {
-        $cleared = Service::query()->whereKey($service->getKey())->whereNotNull('trouble_since')->update(['trouble_since' => null]) === 1;
+        $alerted = $service->alerted_at;
 
-        $service->forceFill(['trouble_since' => null])->syncOriginalAttribute('trouble_since');
+        if ($service->trouble_since !== null && $this->clear($service, 'trouble_since')) {
+            FleetChanged::forService($service);
+        }
+
+        if ($alerted !== null && $stayedUp && $this->clear($service, 'alerted_at')) {
+            activity()->performedOn($service)->log('service_running_again');
+            $this->send($service, new ServiceRunningAgainNotification($service, CarbonImmutable::instance($alerted), CarbonImmutable::instance($service->started_at ?? now())));
+        }
+    }
+
+    private function clear(Service $service, string $column): bool
+    {
+        $cleared = Service::query()->whereKey($service->getKey())->whereNotNull($column)->update([$column => null]) === 1;
+
+        $service->forceFill([$column => null])->syncOriginalAttribute($column);
 
         return $cleared;
     }

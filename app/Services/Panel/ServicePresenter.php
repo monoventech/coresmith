@@ -39,6 +39,7 @@ final class ServicePresenter
     public static function state(Service $service): array
     {
         [$key, $label, $tone] = match (true) {
+            $service->isStuck() => ['failed', $service->status === ServiceStatus::Removing ? 'Not deleted' : 'Not set up', 'destructive'],
             $service->status === ServiceStatus::Installing => ['installing', 'Setting up', 'accent'],
             $service->status === ServiceStatus::Failed => ['failed', 'Not set up', 'destructive'],
             $service->status === ServiceStatus::Removing => ['removing', 'Deleting', 'default'],
@@ -89,14 +90,15 @@ final class ServicePresenter
             'step' => $service->status === ServiceStatus::Installing ? sprintf(self::STEPS[$service->step] ?? 'Waiting to start.', $agent?->name) : null,
             'error' => $service->error,
             'home' => $service->home(),
-            'command' => $service->command,
-            'folder' => $service->folder,
+            'command' => $user->can('update', $service) ? $service->command : null,
+            'folder' => $user->can('update', $service) ? $service->folder : null,
             'memory_mb' => $service->memory_mb,
             'restarts_today' => $service->restartsToday(),
             'trouble_since' => Formats::when($service->trouble_since),
             'local_network' => [
                 'allowed' => $service->local_network,
-                'holds' => $network === null ? null : $network->holds,
+                'holds' => $network?->holds,
+                'names' => $network?->nearbyNames() ?? [],
                 'can_change' => $user->can('changeLocalNetwork', $service),
             ],
             'runtimes' => $this->runtimes($server),
@@ -124,7 +126,7 @@ final class ServicePresenter
                 ];
             }, ServiceKind::cases()),
             'memory' => $this->memoryOptions($server),
-            'local_network' => $user->can('update', $server),
+            'local_network' => ['can_change' => $user->can('update', $server), 'holds' => LocalNetwork::of($server)?->holds, 'names' => LocalNetwork::of($server)?->nearbyNames() ?? []],
             'plan_note' => $agents ? null : PlanFeature::Agents->note(),
             'ready' => $server->status === ServerStatus::Active,
         ];

@@ -35,19 +35,20 @@ test('the server read covers every app\'s requests, the web server, sign-ins, bl
         ->toContain("journalctl -o json --no-pager -n 500 -u caddy --since=@{$since}")
         ->toContain('-u ssh -u sshd')
         ->toContain("'/var/log/fail2ban.log'")
-        ->toContain("systemctl list-units 'coresmith-app-*' 'coresmith-svc-*' --all --plain --no-legend")
+        ->toContain("systemctl list-units 'coresmith-app-*' --all --plain --no-legend")
+        ->toContain("systemctl list-units 'coresmith-svc-*' --all --plain --no-legend")
         ->not->toContain('--unit=coresmith-app-*')
         ->toContain('-p warning')
         ->toContain(" | grep -F -i -e 'x'\\''y'");
 });
 
-test('the apps are read by the unit names systemd knows, because a unit pattern makes journalctl walk every unit it has ever logged', function (string $listed, string $expected) {
+test('the apps are read by the unit names systemd knows, because a unit pattern makes journalctl walk every unit it has ever logged, and of services only what systemd says', function (string $listed, string $services, array $expected) {
     $directory = sys_get_temp_dir() . '/coresmith logs ' . Str::random(12);
     File::ensureDirectoryExists($directory);
 
     try {
         foreach ([
-            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* coresmith-svc-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else exit 1; fi',
+            'systemctl' => 'case "$*" in "list-units coresmith-app-* --all --plain --no-legend") printf "%b" "$LISTED" ;; "list-units coresmith-svc-* --all --plain --no-legend") printf "%b" "$SERVICES" ;; *) exit 1 ;; esac',
             'journalctl' => 'echo "$*" >> "$LOG"',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
@@ -56,16 +57,17 @@ test('the apps are read by the unit names systemd knows, because a unit pattern 
 
         $script = app(ServerLogs::class)->script(new LogQuery('15m', ''), 'b0undary');
         $apps = collect(explode("\n", $script))->first(fn(string $line): bool => str_starts_with($line, "echo '==b0undary== apps'"));
-        $process = new Process(['bash', '-c', (string) $apps], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTED' => $listed, 'LOG' => "{$directory}/log"]);
+        $process = new Process(['bash', '-c', (string) $apps], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTED' => $listed, 'SERVICES' => $services, 'LOG' => "{$directory}/log"]);
         $process->run();
 
-        expect(File::exists("{$directory}/log") ? trim(File::get("{$directory}/log")) : '')->toBe($expected === '' ? '' : $expected . ' --since=@' . now()->subMinutes(15)->getTimestamp());
+        expect(File::exists("{$directory}/log") ? explode("\n", trim(File::get("{$directory}/log"))) : [])->toBe(array_map(fn(string $read): string => $read . ' --since=@' . now()->subMinutes(15)->getTimestamp(), $expected));
     } finally {
         File::deleteDirectory($directory);
     }
 })->with([
-    'two app units' => ['coresmith-app-shop-fpm.service loaded active running PHP\ncoresmith-app-shop-queue.service loaded inactive dead Queue\n', '-o json --no-pager -n 500 -u coresmith-app-shop-fpm.service -u coresmith-app-shop-queue.service'],
-    'no app units yet' => ['', ''],
+    'two app units' => ['coresmith-app-shop-fpm.service loaded active running PHP\ncoresmith-app-shop-queue.service loaded inactive dead Queue\n', '', ['-o json --no-pager -n 500 -u coresmith-app-shop-fpm.service -u coresmith-app-shop-queue.service']],
+    'an app and a service' => ['coresmith-app-shop-fpm.service loaded active running PHP\n', 'coresmith-svc-bot.service loaded active running Bot\n', ['-o json --no-pager -n 500 -u coresmith-app-shop-fpm.service', '-o json --no-pager -n 500 -u coresmith-svc-bot.service _PID=1']],
+    'nothing yet' => ['', '', []],
 ]);
 
 test('on a server, a request names the host it was for', function () {

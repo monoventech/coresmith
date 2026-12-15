@@ -27,6 +27,7 @@ export type Moves = {
 
 export type MoveAway = {
     machine: string | null
+    check_ins: boolean
     moving: {
         since: string
         to: string

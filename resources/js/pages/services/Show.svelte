@@ -21,7 +21,7 @@
     import { Textarea } from '@/components/ui/textarea'
     import { follow } from '@/lib/live.svelte'
     import type { MemoryOption, ServicePage } from '@/lib/services'
-    import { CHANGING, upFor } from '@/lib/services'
+    import { CHANGING, networkNote, upFor } from '@/lib/services'
     import { cn } from '@/lib/utils'
     import { REFRESH_HEADERS } from '@/lib/visits'
     import { router } from '@inertiajs/svelte'
@@ -66,7 +66,7 @@
     let lines = $state<Line[]>([])
     let logNote = $state<string | null>('Reading the log.')
 
-    let command = $state(untrack(() => service.command))
+    let command = $state(untrack(() => service.command ?? ''))
     let folder = $state(untrack(() => service.folder ?? ''))
     let limit = $state(untrack(() => String(service.memory_mb)))
     let env = $state(untrack(() => variables ?? ''))
@@ -75,20 +75,12 @@
     let saving = $state(false)
 
     const changed = $derived(
-        command !== service.command ||
+        command !== (service.command ?? '') ||
             folder !== (service.folder ?? '') ||
             limit !== String(service.memory_mb) ||
             env !== (variables ?? '') ||
             localNetwork !== service.local_network.allowed
     )
-    const networkNote = $derived(
-        service.local_network.holds === false
-            ? `${server.name} can't block it, so this service can reach your local network.`
-            : service.local_network.can_change
-              ? 'While this is off, it reaches the internet but not your router or other machines on the same network.'
-              : `Only someone who manages ${server.name} can change this.`
-    )
-
     onMount(() => follow({ only: ['service'], paused: () => working || saving }))
 
     onMount(() => {
@@ -494,7 +486,7 @@
                 </div>
                 <ToggleRow
                     label="Let it reach the local network"
-                    description={networkNote}
+                    description={networkNote(server.name, service.local_network)}
                     checked={localNetwork}
                     disabled={!service.local_network.can_change || service.local_network.holds === false}
                     onchange={(on) => (localNetwork = on)}

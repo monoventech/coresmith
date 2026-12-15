@@ -115,6 +115,15 @@ final class TeamExporter
             }
         }
 
+        $changing = Service::query()
+            ->whereIn('server_id', array_map(fn(Server $server): string => $server->id, $servers))
+            ->whereIn('status', [ServiceStatus::Installing->value, ServiceStatus::Removing->value])
+            ->first();
+
+        if ($changing !== null && !$changing->isStuck()) {
+            $this->refuse("{$changing->name} is being " . ($changing->status === ServiceStatus::Installing ? 'set up' : 'deleted') . '. Wait for it to finish, then download the move file.');
+        }
+
         $deploying = Deployment::query()
             ->whereIn('application_id', array_map(fn(Application $application): string => $application->id, $applications))
             ->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])

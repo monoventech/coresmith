@@ -15,7 +15,8 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import * as RadioGroup from '@/components/ui/radio-group'
     import { Textarea } from '@/components/ui/textarea'
-    import type { MemoryOption, ServiceKind } from '@/lib/services'
+    import type { LocalNetwork, MemoryOption, ServiceKind } from '@/lib/services'
+    import { networkNote } from '@/lib/services'
     import { cn } from '@/lib/utils'
     import { Form } from '@inertiajs/svelte'
     import { ChevronRight } from '@lucide/svelte'
@@ -25,14 +26,14 @@
         server,
         kinds,
         memory,
-        local_network = false,
+        local_network,
         plan_note = null,
         ready
     }: {
         server: { id: string; name: string; href: string }
         kinds: ServiceKind[]
         memory: MemoryOption[]
-        local_network?: boolean
+        local_network: LocalNetwork
         plan_note?: string | null
         ready: boolean
     } = $props()
@@ -44,13 +45,15 @@
             'Work with Claude Code on this server from claude.ai or the Claude app. Needs a Claude subscription.'
     }
 
-    const KEEPS = [
+    const KEEPS = $derived([
         ['A user of its own', "no root, and it can't read other apps or services"],
         ['A home folder that stays', 'through restarts, new settings and reboots'],
         ['A memory limit', "so it can't take the rest of the server down"],
         ['The runtimes on this server', 'the newest of each, ready to use'],
-        ['No way into your local network', 'it reaches the internet, not your router or other machines']
-    ]
+        ...(local_network.holds === false
+            ? []
+            : [['No way into your local network', 'it reaches the internet, not other machines nearby']])
+    ])
 
     let kind = $state(untrack(() => kinds[0]?.value ?? 'command'))
     let limit = $state(untrack(() => String(kinds[0]?.memory_mb ?? '')))
@@ -272,16 +275,14 @@
                                     <Checkbox
                                         id="local_network"
                                         bind:checked={allowed}
-                                        disabled={!local_network}
+                                        disabled={!local_network.can_change || local_network.holds === false}
                                         class="mt-0.5"
                                         aria-describedby="local-network-hint"
                                     />
                                     <div class="min-w-0">
                                         <Label for="local_network">Let it reach the local network</Label>
                                         <p id="local-network-hint" class="m-0 mt-1 text-[12.5px] text-muted-foreground">
-                                            {local_network
-                                                ? 'While this is off, it reaches the internet but not your router or other machines on the same network.'
-                                                : 'This is off. Only someone who manages this server can turn it on.'}
+                                            {networkNote(server.name, local_network)}
                                         </p>
                                     </div>
                                 </div>

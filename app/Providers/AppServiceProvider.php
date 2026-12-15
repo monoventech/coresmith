@@ -110,7 +110,10 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
 
         RateLimiter::for('server-password', fn(Request $request): Limit|array => $this->serverPasswordLimits($request));
-        RateLimiter::for('check-in', fn(Request $request): Limit => Limit::perMinute(30)->by('check-in:' . sha1((string) $request->route('token'))));
+        RateLimiter::for('check-in', fn(Request $request): array => [
+            Limit::perMinute(30)->by('check-in:' . sha1((string) $request->route('token'))),
+            Limit::perMinute(600)->by('check-in-from:' . $request->ip()),
+        ]);
         RateLimiter::for('ai', fn(Request $request): array => [
             Limit::perHour(30)->by('ai-user:' . $request->user()?->getAuthIdentifier())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
             Limit::perDay(300)->by('ai-team:' . app(TeamContext::class)->team()?->getKey())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
