@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
 use App\Enums\TeamRole;
+use App\Http\Controllers\DeploymentController;
 use App\Jobs\DeployApplication;
 use App\Jobs\RollbackApplication;
 use App\Models\Application;
@@ -94,7 +95,7 @@ test('the deploy screen remembers every known origin', function (string $from) {
         ->post(route('servers.applications.deploy', [$application->server, $application]), ['from' => $from]);
 
     $response->assertRedirect(screenUrl(Deployment::query()->sole(), ['from' => $from]));
-})->with(['fleet', 'deployments', 'app', 'releases', 'setup', 'project']);
+})->with(DeploymentController::ORIGINS);
 
 test('a missing or unknown origin sends the deploy screen back to the fleet', function (array $payload) {
     Queue::fake();
@@ -292,6 +293,7 @@ test('the back link follows where the deploy was started from', function (?strin
         'app' => route('servers.applications.show', [$application->server, $application]),
         'releases' => route('servers.applications.releases.index', [$application->server, $application]),
         'deployments' => route('deployments.index'),
+        'app-deployments' => route('servers.applications.deployments.index', [$application->server, $application]),
         default => route('dashboard'),
     };
 
@@ -301,6 +303,7 @@ test('the back link follows where the deploy was started from', function (?strin
 })->with([
     'the application' => ['app', 'Shop', 'app'],
     'the deployments list' => ['deployments', 'Deployments', 'deployments'],
+    "the app's deployments list" => ['app-deployments', 'Deployments', 'app-deployments'],
     'the releases list' => ['releases', 'Releases', 'releases'],
     'the fleet' => ['fleet', 'Fleet', 'fleet'],
     'setup' => ['setup', 'Fleet', 'fleet'],

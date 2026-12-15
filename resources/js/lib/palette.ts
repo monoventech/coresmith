@@ -137,6 +137,14 @@ export function destinations(item: PaletteItem): Destination[] {
                 icon: 'history',
                 href: route('servers.applications.releases.index', at)
             },
+            {
+                id: `${item.id}:deployments`,
+                kind: 'page',
+                label: 'Deployments',
+                hint: 'every deploy',
+                icon: 'rocket',
+                href: route('servers.applications.deployments.index', at)
+            },
             ...(item.can?.logs
                 ? [
                       {

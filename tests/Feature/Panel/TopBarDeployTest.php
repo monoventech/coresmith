@@ -26,7 +26,7 @@ function topBarDeployFixture(): array
     ];
 }
 
-test('the app page and its releases carry Deploy for the top bar, each going back where it started', function () {
+test('the app page, its releases and its deployments carry Deploy for the top bar, each going back where it started', function () {
     ['owner' => $owner, 'server' => $server, 'shop' => $shop] = topBarDeployFixture();
     $href = route('servers.applications.deploy', [$server, $shop]);
 
@@ -34,6 +34,8 @@ test('the app page and its releases carry Deploy for the top bar, each going bac
         ->assertInertia(fn(AssertableInertia $page) => $page->where('app_deploy', ['name' => 'shop', 'href' => $href, 'from' => 'app', 'running_href' => null, 'blocked' => false]));
     $this->actingAs($owner)->get(route('servers.applications.releases.index', [$server, $shop]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('app_deploy', ['name' => 'shop', 'href' => $href, 'from' => 'releases', 'running_href' => null, 'blocked' => false]));
+    $this->actingAs($owner)->get(route('servers.applications.deployments.index', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('app_deploy', ['name' => 'shop', 'href' => $href, 'from' => 'app-deployments', 'running_href' => null, 'blocked' => false]));
 });
 
 test('a running deploy turns it into a way to watch, and a pending repository check blocks it on the app page', function () {

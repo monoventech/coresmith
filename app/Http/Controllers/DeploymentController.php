@@ -39,7 +39,7 @@ final class DeploymentController extends Controller
 {
     public const LOG_PIECE_BYTES = 262_144;
 
-    public const ORIGINS = ['fleet', 'deployments', 'app', 'releases', 'setup', 'project'];
+    public const ORIGINS = ['fleet', 'deployments', 'app', 'app-deployments', 'releases', 'setup', 'project'];
 
     public function deploy(Request $request, Server $server, Application $application, DeployGuard $guard): RedirectResponse
     {
@@ -243,6 +243,7 @@ final class DeploymentController extends Controller
             'app' => $app,
             'project' => $project instanceof Project && app(TeamAccess::class)->canSeeProject($viewer, $project) ? ['label' => $project->name, 'href' => route('projects.show', $project)] : $app,
             'deployments' => ['label' => 'Deployments', 'href' => route('deployments.index')],
+            'app-deployments' => ['label' => 'Deployments', 'href' => route('servers.applications.deployments.index', [$server, $application])],
             'releases' => ['label' => 'Releases', 'href' => route('servers.applications.releases.index', [$server, $application])],
             default => ['label' => 'Fleet', 'href' => route('dashboard')],
         };
