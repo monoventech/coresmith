@@ -167,7 +167,7 @@ final class TeamController extends Controller
             'path_style' => $destination->path_style,
             'frequency' => $destination->runsHourly(app(TeamBilling::class)->status($team)) ? BackupDestination::HOURLY : BackupDestination::DAILY,
             'last_run' => Formats::when($destination->last_run_at),
-            'failing' => ManagedDatabase::query()->where('team_id', $team->getKey())->whereNotNull('last_offsite_error')->count(),
+            'failing' => $team->databases()->whereNotNull('last_offsite_error')->count(),
         ];
     }
 }

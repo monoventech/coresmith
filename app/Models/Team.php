@@ -97,12 +97,12 @@ class Team extends Model
 
     public function applications(): HasMany
     {
-        return $this->hasMany(Application::class);
+        return $this->hasMany(Application::class)->whereHas('server');
     }
 
     public function databases(): HasMany
     {
-        return $this->hasMany(ManagedDatabase::class);
+        return $this->hasMany(ManagedDatabase::class)->whereHas('server');
     }
 
     public function checkIns(): HasMany
@@ -112,7 +112,7 @@ class Team extends Model
 
     public function services(): HasMany
     {
-        return $this->hasMany(Service::class);
+        return $this->hasMany(Service::class)->whereHas('server');
     }
 
     public function packageCredentials(): HasMany

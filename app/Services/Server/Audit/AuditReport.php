@@ -17,8 +17,9 @@ final readonly class AuditReport
 
     /**
      * @param  list<AuditFinding>  $findings
+     * @param  list<string>  $returning
      */
-    public function __construct(array $findings)
+    public function __construct(array $findings, public array $returning = [])
     {
         usort($findings, fn(AuditFinding $a, AuditFinding $b): int => $a->severity->rank() <=> $b->severity->rank());
 

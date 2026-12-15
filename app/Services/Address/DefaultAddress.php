@@ -148,7 +148,11 @@ final readonly class DefaultAddress
 
     private static function released(Application $holder, ?string $teamId): bool
     {
-        return $holder->trashed() && ($holder->team_id === $teamId || (bool) $holder->deleted_at?->lt(now()->subDays(self::HOLD_DAYS)));
+        if ($holder->trashed()) {
+            return $holder->team_id === $teamId || (bool) $holder->deleted_at?->lt(now()->subDays(self::HOLD_DAYS));
+        }
+
+        return $holder->server === null && $holder->team_id === $teamId;
     }
 
     private static function followUrl(Application $application, string $from, string $to): void
@@ -213,7 +217,11 @@ final readonly class DefaultAddress
             return true;
         }
 
-        Application::onlyTrashed()->where('default_domain', $host)->whereKeyNot($application->getKey())->each(fn(Application $released) => $released->forceFill(['default_domain' => null])->saveQuietly());
+        Application::withTrashed()->where('default_domain', $host)->whereKeyNot($application->getKey())->each(function (Application $released) use ($host): void {
+            [$primary, $others] = self::without($released, $host);
+
+            $released->forceFill(['default_domain' => null, ...($released->trashed() ? [] : ['domain' => $primary, 'additional_domains' => $others === [] ? null : $others])])->saveQuietly();
+        });
 
         try {
             if ($zone !== null && $token !== null) {

@@ -28,7 +28,7 @@ final class NotifyProvisioning
             $event->server->team,
             Preferences::PROVISIONING,
             $event instanceof ServerProvisioned
-                ? new ServerProvisionedNotification($event->server, $event->durationSeconds)
+                ? new ServerProvisionedNotification($event->server, $event->durationSeconds, $event->back)
                 : new ProvisioningFailedNotification($event->server, $event->phase, $event->phaseName),
             about: $event->server,
         ), report: true);
