@@ -25,6 +25,8 @@ use App\Services\Panel\AiPresenter;
 use App\Services\Panel\QueueHeartbeat;
 use App\Services\Runtime\StoredReleases;
 use App\Services\Sessions\SessionManager;
+use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
@@ -85,6 +87,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(UpdatePaths::class, fn(): UpdatePaths => UpdatePaths::fromConfig());
 
         $this->app->bind(CloudApiFactory::class, HttpCloudApiFactory::class);
+
+        $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
 
         $this->app->bind(ProcessHandOff::class, NativeProcessHandOff::class);
 

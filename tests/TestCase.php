@@ -2,9 +2,11 @@
 
 namespace Tests;
 
+use App\Services\SSH\Contracts\SSHTransport;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Illuminate\Support\Facades\Http;
 use Laravel\Fortify\Features;
+use Tests\Support\FakeSSHTransport;
 
 abstract class TestCase extends BaseTestCase
 {
@@ -14,6 +16,7 @@ abstract class TestCase extends BaseTestCase
 
         $this->withoutVite();
         Http::preventStrayRequests();
+        $this->app->bind(SSHTransport::class, fn(): FakeSSHTransport => (new FakeSSHTransport)->refuseConnections());
     }
 
     protected function skipUnlessFortifyHas(string $feature, ?string $message = null): void
