@@ -446,6 +446,8 @@ final class ActivityFeed
             'database_connected' => [$this->mono($application?->name), $this->text(' connected to '), $this->mono((string) ($properties['database'] ?? ''))],
             'database_disconnected' => [$this->mono($application?->name), $this->text(' no longer connected to '), $this->mono((string) ($properties['database'] ?? ''))],
             'database_backed_up' => [$this->text('Backup taken of '), $this->mono($database?->name)],
+            'database_backup_downloaded' => [$this->text('Backup of '), $this->mono($database?->name), $this->text(' downloaded')],
+            'database_copied' => [$this->mono($database?->name), $this->text(' created from a backup of '), $this->mono((string) ($properties['of'] ?? ''))],
             'database_deleted' => [$this->text('Database '), $this->mono($database?->name), $this->text(' deleted')],
             'database_filed' => [$this->text('Database '), $this->mono($database?->name), $this->text($this->filing($properties))],
             'database_moved_off_shared_redis' => [$this->mono($database?->name), $this->text(' moved to a Redis of its own on port ' . (int) ($properties['port'] ?? 0))],

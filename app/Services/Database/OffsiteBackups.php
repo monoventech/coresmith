@@ -90,6 +90,11 @@ final class OffsiteBackups
         return $this->presigned($destination, 'GetObject', ['Key' => $key]);
     }
 
+    public function presignedDownload(BackupDestination $destination, string $key, string $file): string
+    {
+        return $this->presigned($destination, 'GetObject', ['Key' => $key, 'ResponseContentDisposition' => 'attachment; filename="' . self::safe($file) . '"']);
+    }
+
     /**
      * @return list<array{key: string, size: int, stamp: string}>
      */

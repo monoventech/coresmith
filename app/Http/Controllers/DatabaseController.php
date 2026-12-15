@@ -152,6 +152,7 @@ final class DatabaseController extends Controller
                 'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
                 'delete' => $user->can('delete', $database),
                 'restore' => $restore,
+                'copy' => $restore && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
                 'retry' => $this->mayRetry($user, $server, $database),
             ],
             'offsite' => !$this->goesToS3($database) ? null : [
@@ -247,7 +248,7 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{state: string, when: string, step: string|null, error: string|null}|null
+     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null}|null
      */
     private function restoreState(ManagedDatabase $database): ?array
     {
@@ -263,6 +264,7 @@ final class DatabaseController extends Controller
             'when' => Backup::at($restore['stamp'])->format('M j, H:i'),
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
+            'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
         ];
     }
 
@@ -348,7 +350,7 @@ final class DatabaseController extends Controller
 
     private function mayRetry(User $user, Server $server, ManagedDatabase $database): bool
     {
-        return $database->status === ManagedDatabase::FAILED && $server->status === ServerStatus::Active && $user->hasTeamAbility($server->team, Ability::CreateDatabase);
+        return $database->status === ManagedDatabase::FAILED && !isset(((array) $database->restore)['copy_of']) && $server->status === ServerStatus::Active && $user->hasTeamAbility($server->team, Ability::CreateDatabase);
     }
 
     private function assertBelongsTo(Server $server, ManagedDatabase $database): void

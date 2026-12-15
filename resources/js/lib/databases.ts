@@ -12,11 +12,12 @@ export type RestoreState = {
     when: string
     step: string | null
     error: string | null
+    copy_of: string | null
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
 
-export function restoreStep(step: string | null, database: string): string {
+export function restoreStep(step: string | null, database: string, copy = false): string {
     switch (step) {
         case 'backing_up':
             return `Backing up ${database} as it is now.`
@@ -25,7 +26,7 @@ export function restoreStep(step: string | null, database: string): string {
         case 'stopping':
             return 'Stopping apps.'
         case 'restoring':
-            return `Replacing what's in ${database}.`
+            return copy ? 'Loading the backup.' : `Replacing what's in ${database}.`
         case 'starting':
             return 'Starting apps again.'
         default:
