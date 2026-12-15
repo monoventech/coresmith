@@ -24,6 +24,7 @@ function configureGitLab(): void
 }
 
 beforeEach(function () {
+    Http::preventStrayRequests();
     config(['services.gitlab.client_id' => null, 'services.bitbucket.client_id' => null, 'services.github.client_id' => null]);
 });
 
@@ -123,7 +124,10 @@ test('state issued for one provider cannot be replayed against another', functio
 
 test('the state is single use', function () {
     configureGitLab();
-    Http::fake(['gitlab.com/oauth/token' => Http::response(['access_token' => 'at', 'refresh_token' => 'rt', 'expires_in' => 7200])]);
+    Http::fake([
+        'gitlab.com/oauth/token' => Http::response(['access_token' => 'at', 'refresh_token' => 'rt', 'expires_in' => 7200]),
+        'gitlab.com/api/v4/user' => Http::response(['username' => 'ada']),
+    ]);
     $team = Team::factory()->create();
     $user = connector($team, TeamRole::Owner);
     $session = [SourceProviderConnectController::STATE_KEY => ['state' => 'once', 'type' => 'gitlab', 'team' => $team->getKey()]];
