@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.63 (2026-12-15)
+
+### Added
+- feat: owners set up email in Settings, with a test before anything is saved (#311)
+
+### Fixed
+- fix: the forgotten-password page says when Coresmith can't email the link (#313)
+- fix: a form refused for trying too often stays open with what was typed (#312)
+- fix: Change in a check-in link's warning opens that link, a restore stops apps in a fixed order, and detaching Coresmith's machine names its services (#310)
+
 ## v0.8.62 (2026-12-15)
 
 ### Added
