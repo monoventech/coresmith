@@ -67,8 +67,8 @@ final class TerminalOpening
             'user_id' => $request->user()->id,
             'mode' => $mode,
             'status' => TerminalStatus::Starting,
-            'cols' => $request->integer('cols', 120),
-            'rows' => $request->integer('rows', 32),
+            'cols' => (int) ($request->input('cols') ?? 120),
+            'rows' => (int) ($request->input('rows') ?? 32),
             ...$about,
         ]);
 

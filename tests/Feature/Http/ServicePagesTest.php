@@ -180,6 +180,17 @@ test('new settings are saved and applied, and a token added later ends the wait 
     Queue::assertPushed(ChangeService::class, fn(ChangeService $job): bool => $job->action === ServiceAction::Apply);
 });
 
+test('a limit from before the server got smaller can stay, and a new one has to fit', function () {
+    ['server' => $server, 'owner' => $owner] = servicePagesSetup();
+    $service = Service::factory()->for($server)->create(['team_id' => $server->team_id, 'slug' => 'alerts', 'memory_mb' => 8192]);
+    $server->forceFill(['meta' => ['systemd' => 255, 'memory_mb' => 2048]])->save();
+    $save = fn(int $memory) => $this->actingAs($owner)->put(route('servers.services.update', [$server, $service]), ['command' => './bot', 'memory_mb' => $memory]);
+
+    $this->actingAs($owner)->get(route('servers.services.show', [$server, $service]))->assertInertia(fn(AssertableInertia $page) => $page->where('memory', fn($options) => collect($options)->pluck('value')->all() === ['256', '512', '1024', '8192']));
+    $save(8192)->assertSessionHasNoErrors();
+    $save(4096)->assertSessionHasErrors('memory_mb');
+});
+
 test('deleting asks the server first and goes back to the list', function () {
     ['server' => $server, 'owner' => $owner] = servicePagesSetup();
     $service = Service::factory()->for($server)->create(['team_id' => $server->team_id, 'name' => 'alerts', 'slug' => 'alerts']);

@@ -23,12 +23,12 @@ abstract class ServiceRequest extends FormRequest
     /**
      * @return array<string, mixed>
      */
-    protected function settings(Server $server, bool $commandOptional): array
+    protected function settings(Server $server, bool $commandOptional, ?int $currentMemory = null): array
     {
         return [
             'command' => [Rule::requiredIf(!$commandOptional), 'nullable', 'string', 'max:' . self::COMMAND_LENGTH, 'not_regex:/\x00/'],
             'folder' => ['nullable', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
-            'memory_mb' => ['required', 'integer', Rule::in(ServiceMemory::options($server))],
+            'memory_mb' => ['required', 'integer', Rule::in(ServiceMemory::options($server, $currentMemory))],
             'variables' => ['nullable', 'string', 'max:65535', function (string $attribute, mixed $value, Closure $fail): void {
                 $error = app(EnvironmentFile::class)->firstError((string) $value);
 

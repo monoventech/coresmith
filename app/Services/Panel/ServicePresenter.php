@@ -133,9 +133,9 @@ final class ServicePresenter
     /**
      * @return list<array{value: string, label: string}>
      */
-    public function memoryOptions(Server $server): array
+    public function memoryOptions(Server $server, ?int $current = null): array
     {
-        return array_map(fn(int $step): array => ['value' => (string) $step, 'label' => Formats::size($step)], ServiceMemory::options($server));
+        return array_map(fn(int $step): array => ['value' => (string) $step, 'label' => Formats::size($step)], ServiceMemory::options($server, $current));
     }
 
     /**

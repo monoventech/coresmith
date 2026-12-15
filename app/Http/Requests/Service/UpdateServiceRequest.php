@@ -26,6 +26,6 @@ final class UpdateServiceRequest extends ServiceRequest
     {
         $service = $this->route('service');
 
-        return $this->settings($service instanceof Service ? $service->server : abort(404), false);
+        return $service instanceof Service ? $this->settings($service->server, false, $service->memory_mb) : abort(404);
     }
 }

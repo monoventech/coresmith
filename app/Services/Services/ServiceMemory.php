@@ -23,12 +23,12 @@ final class ServiceMemory
     /**
      * @return non-empty-list<int>
      */
-    public static function options(Server $server): array
+    public static function options(Server $server, ?int $current = null): array
     {
         $largest = RedisMemory::largestFor($server);
-        $fitting = array_values(array_filter(self::STEPS, fn(int $step): bool => $step <= $largest));
+        $options = array_filter(self::STEPS, fn(int $step): bool => $step <= $largest || $step === $current);
 
-        return $fitting === [] ? [self::STEPS[0]] : $fitting;
+        return $options === [] ? [self::STEPS[0]] : array_values($options);
     }
 
     public static function defaultFor(Server $server, ServiceKind $kind): int

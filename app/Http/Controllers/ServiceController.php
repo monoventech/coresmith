@@ -98,7 +98,7 @@ final class ServiceController extends Controller
             'server' => ['id' => $server->id, 'key' => (string) $server->getRouteKey(), 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.services.index', $server) : null],
             'service' => $presenter->page($service->setRelation('server', $server), $user),
             'variables' => $user->can('update', $service) ? (string) $service->variables : null,
-            'memory' => $presenter->memoryOptions($server),
+            'memory' => $presenter->memoryOptions($server, $service->memory_mb),
             'terminal' => ['asks_password' => !$terminals->confirmed($request), 'unavailable' => $terminals->unavailable($server)],
             'can' => [
                 'update' => $user->can('update', $service),
