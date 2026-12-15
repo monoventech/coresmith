@@ -76,13 +76,14 @@ test('a server the team detached comes back with its apps, databases and service
     $old->delete();
 
     $new = returningAgain($team);
-    $finding = returningCheck($new)['returning'];
+    $findings = returningCheck($new);
 
-    expect($finding)->toMatchArray([
-        'severity' => 'info',
-        'title' => 'This is forge-01, which your team detached',
-        'detail' => "Provisioning keeps what's on it. Its 2 apps, 1 database and 1 service come back here when it finishes.",
-    ])
+    expect(collect($findings)->where('severity', 'info')->keys()->first())->toBe('returning')
+        ->and($findings['returning'])->toMatchArray([
+            'severity' => 'info',
+            'title' => 'This is forge-01, which your team detached',
+            'detail' => "Provisioning keeps what's on it. Its 2 apps, 1 database and 1 service come back here when it finishes.",
+        ])
         ->and($new->applications()->count())->toBe(0);
 
     expect(app(ReturningServer::class)->bringBack($new))->toBe(['applications' => 2, 'databases' => 1, 'services' => 1]);

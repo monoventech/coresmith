@@ -88,12 +88,14 @@ final class PreProvisioningAudit
         $returning = $earlier->isNotEmpty();
         $ports = $this->portFindings($listeners, $services, $ownMachine, $returning);
         $covered = array_filter(array_map(fn(AuditFinding $finding): ?string => $finding->fix, $ports));
+        $back = $this->returningFindings($earlier);
 
         return new AuditReport([
+            ...$back,
             ...(($sections['panel'] ?? []) !== [] ? [new AuditFinding('panel_host', AuditSeverity::Info, 'Coresmith runs on this machine', 'It keeps running beside your apps, which get users, folders and processes of their own.')] : []),
             ...$ports,
             ...$this->serviceFindings($services, $covered, (int) ($sections['docker'][0] ?? 0), $ownMachine, $returning),
-            ...$this->userFindings($users, $server, $earlier),
+            ...$this->userFindings($users, $server, $earlier->first(), $back !== []),
             ...$this->capacityFindings((int) ($sections['disk'][0] ?? 0), (int) ($sections['memory'][0] ?? 0)),
             ...$this->securityFindings((string) ($sections['selinux'][0] ?? ''), (string) ($sections['apparmor'][0] ?? '')),
             ...$this->runtimeFindings($sections['runtimes'] ?? [], $sections['managers'] ?? []),
@@ -237,22 +239,28 @@ final class PreProvisioningAudit
     }
 
     /**
-     * @param  list<string>  $users
      * @param  Collection<int, Server>  $earlier
      * @return list<AuditFinding>
      */
-    private function userFindings(array $users, Server $server, Collection $earlier): array
+    private function returningFindings(Collection $earlier): array
     {
-        $findings = [];
-        $detached = $earlier->first();
         $held = $this->returning->holds($earlier);
         $back = ReturningServer::describe($held);
 
-        if ($back !== null) {
-            $findings[] = new AuditFinding('returning', AuditSeverity::Info, "This is {$detached?->name}, which your team detached", "Provisioning keeps what's on it. Its {$back} " . (array_sum($held) === 1 ? 'comes' : 'come') . ' back here when it finishes.');
-        }
+        return $back === null ? [] : [
+            new AuditFinding('returning', AuditSeverity::Info, "This is {$earlier->first()?->name}, which your team detached", "Provisioning keeps what's on it. Its {$back} " . (array_sum($held) === 1 ? 'comes' : 'come') . ' back here when it finishes.'),
+        ];
+    }
 
-        if (in_array('coresmith', $users, true) && ($back === null || $server->runs_coresmith)) {
+    /**
+     * @param  list<string>  $users
+     * @return list<AuditFinding>
+     */
+    private function userFindings(array $users, Server $server, ?Server $detached, bool $announced): array
+    {
+        $findings = [];
+
+        if (in_array('coresmith', $users, true) && (!$announced || $server->runs_coresmith)) {
             $findings[] = match (true) {
                 (bool) $server->runs_coresmith => new AuditFinding('user_coresmith', AuditSeverity::Info, "The coresmith user is Coresmith's own here", 'Apps get users of their own, and runtimes belong to coresmith-runtime.'),
                 (int) ($server->provisioning_phase ?? 0) > 0 => new AuditFinding('user_coresmith', AuditSeverity::Info, 'The coresmith user exists from an earlier run', 'Provisioning keeps using it.'),
@@ -263,7 +271,7 @@ final class PreProvisioningAudit
 
         $apps = count(array_filter($users, fn(string $user): bool => str_starts_with($user, 'coresmith-app-')));
 
-        if ($apps > 0 && $back === null) {
+        if ($apps > 0 && !$announced) {
             $findings[] = new AuditFinding('app_users', AuditSeverity::Warning, $apps . ' app ' . ($apps === 1 ? 'account' : 'accounts') . ' from an earlier Coresmith setup', 'Coresmith may have set this server up before. Provisioning reuses ' . ($apps === 1 ? 'it.' : 'them.'));
         }
 
