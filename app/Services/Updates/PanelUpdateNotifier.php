@@ -19,7 +19,7 @@ final class PanelUpdateNotifier
 {
     public function mailable(): bool
     {
-        return !Mailer::writesToLog();
+        return rescue(fn(): bool => !Mailer::writesToLog(), true, false);
     }
 
     public function failed(UpdateStatus $status): bool

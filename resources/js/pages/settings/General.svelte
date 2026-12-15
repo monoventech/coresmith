@@ -6,6 +6,8 @@
     import BackupCopy from '@/components/settings/BackupCopy.svelte'
     import type { DefaultDomain } from '@/components/settings/DefaultDomainCard.svelte'
     import DefaultDomainCard from '@/components/settings/DefaultDomainCard.svelte'
+    import type { EmailSettings } from '@/components/settings/EmailCard.svelte'
+    import EmailCard from '@/components/settings/EmailCard.svelte'
     import MoveAwayCard from '@/components/settings/MoveAwayCard.svelte'
     import MoveTeamCard from '@/components/settings/MoveTeamCard.svelte'
     import PanelUpdatesCard from '@/components/settings/PanelUpdatesCard.svelte'
@@ -38,6 +40,7 @@
 
     let {
         instance,
+        email = null,
         address = null,
         default_domain: defaultDomain = null,
         backups,
@@ -59,6 +62,7 @@
             timezone: string
             notification_email: string | null
         }
+        email?: EmailSettings | null
         address?: Address | null
         default_domain?: DefaultDomain | null
         backups: {
@@ -96,6 +100,7 @@
             (moves ? 1 : 0) +
             (away ? 1 : 0) +
             (cloud ? 0 : 1) +
+            (email ? 1 : 0) +
             (address ? 1 : 0) +
             (defaultDomain ? 1 : 0)
     )
@@ -297,6 +302,10 @@
                 </div>
             {/if}
         </div>
+    {/if}
+
+    {#if email}
+        <EmailCard settings={email} canManage={can.manageInstance} />
     {/if}
 
     {#if address}

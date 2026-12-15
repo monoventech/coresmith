@@ -497,7 +497,7 @@ final class PanelUpdater
 
         $run->warn($this->notifier->mailable()
             ? "Coresmith couldn't email the owners about this."
-            : "Coresmith couldn't email the owners about this. No mail server is set up; add MAIL_MAILER and its settings to {$this->paths->shared()}/.env.");
+            : "Coresmith couldn't email the owners about this. No mail server is set up; add one under Email in Settings.");
     }
 
     private function duration(UpdateStatus $status): int
