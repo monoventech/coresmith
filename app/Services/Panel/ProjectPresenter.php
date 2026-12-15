@@ -269,8 +269,8 @@ final class ProjectPresenter
         }
 
         foreach ($databases as $database) {
-            if ($database->last_offsite_error !== null) {
-                $items[] = ['severity' => 'warning', 'subject' => $database->name, 'summary' => 'offsite backup failing', 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database])];
+            if ($database->last_offsite_error !== null || $database->backupsInTrouble()) {
+                $items[] = ['severity' => 'warning', 'subject' => $database->name, 'summary' => $database->last_offsite_error === null ? 'not backed up' : 'offsite backup failing', 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database])];
             }
         }
 

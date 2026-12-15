@@ -98,6 +98,7 @@ final class ReturningServer
                     'tags' => $server->tags === [] ? $each->tags : $server->tags,
                     'region' => $server->region ?? $each->region,
                     'installed_runtimes' => $server->installed_runtimes ?: $each->installed_runtimes,
+                    'meta' => [...Arr::only((array) $each->meta, ['installed_databases']), ...(array) $server->meta],
                 ]);
             }
 

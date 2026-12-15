@@ -61,7 +61,7 @@ function returningCheck(Server $server, ?string $probe = null): array
 
 test('a server the team detached comes back with its apps, databases and services', function () {
     $team = Team::factory()->create();
-    $old = returningMachine($team, ['tags' => ['production'], 'region' => 'Falkenstein', 'installed_runtimes' => ['php' => ['8.5.1']]]);
+    $old = returningMachine($team, ['tags' => ['production'], 'region' => 'Falkenstein', 'installed_runtimes' => ['php' => ['8.5.1']], 'meta' => ['installed_databases' => ['postgresql'], 'cpu_cores' => 2]]);
     $shop = Application::factory()->for($team)->for($old)->create(['name' => 'shop', 'slug' => 'shop']);
     Application::factory()->for($team)->for($old)->create(['name' => 'blog', 'slug' => 'blog']);
     $removed = Application::factory()->for($team)->for($old)->create(['name' => 'old', 'slug' => 'old']);
@@ -99,6 +99,7 @@ test('a server the team detached comes back with its apps, databases and service
         ->and($new->tags)->toBe(['production'])
         ->and($new->region)->toBe('Falkenstein')
         ->and($new->installed_runtimes)->toBe(['php' => ['8.5.1']])
+        ->and($new->meta)->toMatchArray(['installed_databases' => ['postgresql']])->not->toHaveKey('cpu_cores')
         ->and($member->fresh()->can('view', $new))->toBeTrue()
         ->and(Server::onlyTrashed()->whereKey($old->id)->exists())->toBeTrue();
 

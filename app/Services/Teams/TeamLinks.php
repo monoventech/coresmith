@@ -19,6 +19,11 @@ final readonly class TeamLinks
 {
     public function __construct(private TeamUrls $urls, private RouteKeys $keys) {}
 
+    public function fleet(?Team $team): string
+    {
+        return $this->under($team, route('dashboard', [], false));
+    }
+
     public function server(Server $server): string
     {
         return $this->under($server->team, route('servers.show', $server, false));

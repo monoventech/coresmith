@@ -215,6 +215,8 @@ Schedule::job(new RefreshRuntimeReleases)->hourlyAt(50)->name('coresmith:refresh
 
 Schedule::command('coresmith:sweep-terminals')->everyMinute()->name('coresmith:sweep-terminals')->withoutOverlapping();
 
+Schedule::command('coresmith:watch-backups')->cron('10,40 * * * *')->name('coresmith:watch-backups')->withoutOverlapping();
+
 Schedule::command('coresmith:watch-check-ins')->everyMinute()->name('coresmith:watch-check-ins')->withoutOverlapping();
 
 Schedule::command('coresmith:prune-metrics')->weeklyOn(0, '03:15')->name('coresmith:prune-metrics')->withoutOverlapping();

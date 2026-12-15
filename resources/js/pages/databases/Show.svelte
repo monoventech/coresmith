@@ -52,6 +52,7 @@
             is_external: boolean
             has_password: boolean
             password_shown: boolean
+            backups_failing: boolean
             shared_redis: boolean
         }
         can: { viewCredentials: boolean; backup: boolean; delete: boolean; restore: boolean; retry: boolean }
@@ -76,7 +77,7 @@
     let polls = $state(0)
 
     const LISTING_POLLS = 15
-    const badge = $derived(databaseState(database.status))
+    const badge = $derived(databaseState(database.status, database.backups_failing))
     const creating = $derived(database.status === 'creating')
 
     $effect(() => {
@@ -196,14 +197,7 @@
     <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-3">
             <h1 class="type-h1 m-0 font-mono font-medium">{database.name}</h1>
-            <Badge
-                variant={badge.tone === 'success'
-                    ? 'success'
-                    : badge.tone === 'destructive'
-                      ? 'destructive'
-                      : 'default'}
-                dot>{badge.label}</Badge
-            >
+            <Badge variant={badge.tone === 'accent' ? 'default' : badge.tone} dot>{badge.label}</Badge>
         </div>
         <p class="type-body-sm mt-1.5 text-muted-foreground">
             {ENGINES[database.type] ?? database.type} · on {server.name} · {database.is_external
