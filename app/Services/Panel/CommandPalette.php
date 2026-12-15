@@ -73,6 +73,7 @@ final class CommandPalette
             $this->can(Ability::CreateServer) ? self::action('provision', 'Provision a server', 'plus', 'about six minutes', route('servers.create')) : null,
             $this->can(Ability::ManageProjects) ? self::action('create-project', 'Create a project', 'folder', 'group apps and databases', route('projects.index', ['create' => 1])) : null,
             ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme'],
+            ['id' => 'action:live', 'kind' => 'action', 'label' => 'Pause live updates', 'icon' => 'pause', 'hint' => 'pages stop refreshing', 'action' => 'live', 'keywords' => ['paused', 'resume', 'refresh', 'freeze']],
         ]));
     }
 

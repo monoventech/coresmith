@@ -124,6 +124,10 @@ test.describe("an app's logs", () => {
         await expect(page.getByTestId('logs-glance')).toContainText('0.8%')
         await expect(page.getByTestId('logs-processes')).toContainText('Running since today 11:40, 96 MB')
         await expect(page.getByTestId('logs-status')).toHaveText('Live, following')
+        await expect(page.getByTestId('logs-status').locator('.rounded-full')).toHaveCSS(
+            'animation-name',
+            'status-pulse'
+        )
     })
 
     test('times under a millisecond read as under 1 ms', async ({ page }, testInfo) => {

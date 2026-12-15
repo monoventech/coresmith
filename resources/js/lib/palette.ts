@@ -11,7 +11,7 @@ export type PaletteItem = {
     hint: string
     icon: string
     href?: string
-    action?: 'theme'
+    action?: 'theme' | 'live'
     keywords?: string[]
     keys?: { server: string; app?: string }
     can?: { logs?: boolean; setup?: boolean; terminal?: boolean; root?: boolean }
