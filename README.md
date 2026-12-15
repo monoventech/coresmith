@@ -109,7 +109,9 @@ Send your backups to an S3 bucket. A backup kept on the machine it protects is l
 
 Coresmith emails invitations, password resets and alerts once it has a mail server. In Settings, General, **Email** takes the SMTP details from your email provider, sends you a test and saves them if it goes through. `MAIL_*` settings already in `/opt/coresmith/shared/.env` keep working until you save some there.
 
-Until then nothing reaches anyone: inviting someone without an account gives you a link to copy and send them yourself.
+Until then nothing reaches anyone, so you pass links on yourself. Inviting someone without an account gives you one, and in Settings, Team the key next to a person's name makes one that lets them choose a new password. If you're the only owner and can't sign in, make your own on Coresmith's server:
+
+    cd /opt/coresmith/app && sudo -u coresmith php artisan coresmith:password-link you@example.com
 
 ### Updating
 

@@ -31,21 +31,20 @@ class PasswordResetTest extends TestCase
         $response->assertOk();
     }
 
-    public function test_the_page_says_when_this_coresmith_cannot_email_the_link()
+    public function test_the_page_shows_the_server_command_only_while_email_is_off()
     {
-        $shown = fn(): array => $this->get(route('password.request'))->viewData('page')['props'];
+        $command = fn(): ?string => $this->get(route('password.request'))->viewData('page')['props']['serverCommand'];
 
-        $this->assertFalse($shown()['canEmail']);
-        $this->assertSame(60, $shown()['linkMinutes']);
+        $this->assertStringEndsWith('/app && sudo -u coresmith php artisan coresmith:password-link you@example.com', (string) $command());
 
         SavedMailServer::save(new MailServer('smtp.example.com', 587, 'coresmith', 'secret', 'coresmith@example.com'));
 
-        $this->assertTrue($shown()['canEmail']);
+        $this->assertNull($command());
 
         SavedMailServer::forget();
         CloudBilling::enable();
 
-        $this->assertTrue($shown()['canEmail']);
+        $this->assertNull($command());
     }
 
     public function test_reset_password_link_can_be_requested()
