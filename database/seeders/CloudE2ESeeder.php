@@ -389,7 +389,7 @@ final class CloudE2ESeeder extends Seeder
         $team = $this->ownedTeam($owner, "Leftover {$code}", "leftover-{$code}");
         $team->forceFill(['stripe_id' => "cus_e2e_leftover_{$code}"])->save();
 
-        Subscription::factory()->for($team, 'owner')->plan(Plan::Pro)->create();
+        Subscription::factory()->for($team, 'owner')->plan(Plan::Starter)->create();
         BackupDestination::factory()->for($team)->create(['region' => 'eu-central-1', 'bucket' => 'leftover-backups', 'prefix' => null]);
     }
 
@@ -409,7 +409,7 @@ final class CloudE2ESeeder extends Seeder
         $pay = $this->ownedTeam($owner, "Pay {$code}", "pay-{$code}");
         $pay->forceFill(['stripe_id' => "cus_e2e_pay_{$code}", 'trial_ends_at' => now()->addDays(9)])->save();
 
-        foreach (['swap' => null, 'end' => null, 'keep' => now()->addDays(10)] as $prefix => $endsAt) {
+        foreach (['swap' => null, 'yearly' => null, 'end' => null, 'keep' => now()->addDays(10)] as $prefix => $endsAt) {
             $team = $this->ownedTeam($owner, ucfirst($prefix) . " {$code}", "{$prefix}-{$code}");
             $team->forceFill(['stripe_id' => "cus_e2e_{$prefix}_{$code}"])->save();
 

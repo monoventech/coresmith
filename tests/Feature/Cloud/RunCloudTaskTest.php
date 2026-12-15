@@ -330,7 +330,8 @@ test('a task that fails emails the team members who want provisioning news', fun
 
     Notification::assertSentTo($wanting, CloudTaskFailedNotification::class, fn(CloudTaskFailedNotification $notice): bool => $notice->server->is($server)
         && $notice->type === 'probe'
-        && $notice->reason === 'Hetzner Cloud refused the request.');
+        && $notice->reason === 'Hetzner Cloud refused the request.'
+        && $notice->step === CloudTask::of($server->fresh())?->step);
     Notification::assertNotSentTo($optedOut, CloudTaskFailedNotification::class);
 });
 

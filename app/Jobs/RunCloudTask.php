@@ -176,7 +176,7 @@ final class RunCloudTask implements ShouldBeUniqueUntilProcessing, ShouldQueue
         rescue(fn() => app(TeamNotifier::class)->send(
             $fresh->team,
             Preferences::PROVISIONING,
-            new CloudTaskFailedNotification($fresh, $task->type, (string) $result->reason),
+            new CloudTaskFailedNotification($fresh, $task->type, (string) $result->reason, $task->step),
             about: $fresh,
         ), report: true);
     }

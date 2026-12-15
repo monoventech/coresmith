@@ -83,6 +83,7 @@ test('a rolled back update is emailed in plain words', function () {
 
     expect($mail->subject)->toBe("Coresmith couldn't update to v0.1.1")
         ->and($mail->introLines)->toBe(['The update failed while running migrations, so Coresmith rolled back to v0.1.0 and is running as before.', $status->message])
+        ->and($mail->viewData['bar']->summary)->toBe('Stopped at step 9 of 12, running migrations')
         ->and($mail->actionText)->toBe('Read the log')
         ->and($mail->actionUrl)->toBe(route('settings.general'))
         ->and((new PanelUpdateFailedNotification($status->toArray()))->via($this->owner))->toBe(['mail']);
@@ -111,7 +112,16 @@ test('an automatic update that did not run is emailed with why', function () {
     $mail = (new PanelUpdateFailedNotification(updatesFinished(UpdateStatus::ABORTED, 'A deploy of atlas is running. Wait for it to finish, then update.', 'preflight', 'auto')->toArray()))->toMail($this->owner);
 
     expect($mail->subject)->toBe("Tonight's update to v0.1.1 didn't run")
-        ->and($mail->introLines)->toBe(['A deploy of atlas is running. Wait for it to finish, then update.']);
+        ->and($mail->introLines)->toBe(['A deploy of atlas is running. Wait for it to finish, then update.'])
+        ->and($mail->viewData['bar']->summary)->toBe('Stopped at step 1 of 12, checking this server');
+});
+
+test('an update that stopped without naming a step shows the versions instead', function () {
+    $status = [...updatesFinished(UpdateStatus::ABORTED, 'Coresmith stopped.')->toArray(), 'from' => ['version' => '0.1.0']];
+    $mail = (new PanelUpdateFailedNotification($status))->toMail($this->owner);
+
+    expect($mail->viewData)->not->toHaveKey('bar')
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Running now' => 'v0.1.0', 'Not installed' => 'v0.1.1']);
 });
 
 test('the updater emails owners when an update is rolled back, and not when it succeeds', function () {

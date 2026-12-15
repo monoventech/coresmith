@@ -211,7 +211,7 @@ test('the title says when the certificate was checked, as of now', function () {
     $this->travel(3)->hours();
 
     expect(app(CertificateCheck::class)->forApplication($application)['domains']['a.example.com']['title'])->toBe('Valid until Nov 19, 2026 at 12:00 UTC, checked today 12:00')
-        ->and(app(CertificateCheck::class)->forApplication($application)['domains']['a.example.com']['days'])->toBe(29);
+        ->and(app(CertificateCheck::class)->forApplication($application)['domains']['a.example.com']['days'])->toBe(30);
 });
 
 test('an expiring certificate is logged and emailed once a day per domain', function () {
@@ -233,6 +233,7 @@ test('an expiring certificate is logged and emailed once a day per domain', func
         ]);
 
     Notification::assertSentToTimes($owner, CertificateExpiringNotification::class, 2);
+    Notification::assertSentTo($owner, CertificateExpiringNotification::class, fn(CertificateExpiringNotification $notification): bool => $notification->domain === 'a.example.com' && (int) floor(now()->diffInDays($notification->expires)) === 5);
 
     $this->travelTo(CarbonImmutable::parse('2026-10-21 05:30:00'));
 
@@ -481,6 +482,45 @@ test('the mail names the domain and what to check', function (int $days, string 
     'today' => [0, 'The certificate for a.example.com expires today'],
     'expired' => [-2, 'The certificate for a.example.com has expired'],
 ]);
+
+test('a certificate counts the days on the calendar, so today and tomorrow mean what they say', function (string $now, string $expires, int $days) {
+    Notification::fake();
+    $this->travelTo(CarbonImmutable::parse($now));
+    $application = certificateApp();
+    $transport = (new FakeSSHTransport)->respondTo('@@cert', certificateOutput(['@@cert a.example.com notAfter=' . CarbonImmutable::parse($expires)->format('M d H:i:s Y') . ' GMT']));
+
+    certificateRun($application->server, $transport);
+
+    expect(Activity::query()->where('description', 'certificate_expiring')->sole()->properties['days'])->toBe($days);
+})->with([
+    'the day after tomorrow, less than 48 hours away' => ['2026-11-11 14:00:00', '2026-11-13 12:00:00', 2],
+    'tomorrow, less than 24 hours away' => ['2026-11-11 05:30:00', '2026-11-12 04:00:00', 1],
+    'later today' => ['2026-11-11 05:30:00', '2026-11-11 23:00:00', 0],
+    'earlier today' => ['2026-11-11 05:30:00', '2026-11-11 04:00:00', -1],
+    'two days ago' => ['2026-11-11 05:30:00', '2026-11-09 05:30:00', -2],
+]);
+
+test('the mail shows how long the certificate has left and when it expires', function (int $days, string $expires, string $subject, array $facts) {
+    $this->travelTo(CarbonImmutable::parse('2026-11-11 14:00:00'));
+    $mail = (new CertificateExpiringNotification(certificateApp(), 'a.example.com', $days, CarbonImmutable::parse($expires)))->toMail(new User);
+
+    expect($mail->subject)->toBe("The certificate for a.example.com {$subject}")
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe($facts);
+})->with([
+    'days ahead' => [6, '2026-11-17 19:05:00', 'expires in 6 days', ['Time left' => '6 days 5 hours', 'Expires' => 'Nov 17, 19:05 UTC']],
+    'the day after tomorrow' => [2, '2026-11-13 12:00:00', 'expires in 2 days', ['Time left' => '1 day 22 hours', 'Expires' => 'Nov 13, 12:00 UTC']],
+    'today' => [0, '2026-11-11 23:30:00', 'expires today', ['Time left' => '9 hours 30 minutes', 'Expires' => 'Nov 11, 23:30 UTC']],
+    'expired' => [-2, '2026-11-09 14:00:00', 'has expired', ['Expired' => 'Nov 9, 14:00 UTC']],
+]);
+
+test('a mail sent a day late counts from the day it is sent', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-12 06:00:00'));
+    $mail = (new CertificateExpiringNotification(certificateApp(), 'a.example.com', 2, CarbonImmutable::parse('2026-11-13 12:00:00')))->toMail(new User);
+
+    expect($mail->subject)->toBe('The certificate for a.example.com expires tomorrow')
+        ->and($mail->viewData['trail']['tone'])->toBe('danger')
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Time left' => '1 day 6 hours', 'Expires' => 'Nov 13, 12:00 UTC']);
+});
 
 test('a probe that fails for a reason other than the connection is thrown', function () {
     $application = certificateApp();

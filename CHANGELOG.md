@@ -1,5 +1,53 @@
 # Changelog
 
+## v0.8.61 (2026-12-15)
+
+### Added
+- feat: every email opens on a dark header and shows the state behind it in one row: a deploy's steps and times, an app's last 30 days of checks, a disk against its limit (#305)
+- feat: an app's page opens every deploy of that app, filtered by status and paged, and a deploy opened there leads back to it (#304)
+- feat: live updates pause from the command palette, Paused shows only while they're paused, and healthy servers and live apps have still dots (#306)
+- feat: every PostgreSQL and MySQL database is backed up each night on every plan, the newest seven stay on its server, and a dump can't fill the disk or pass as a backup when it failed (#303)
+- feat: each Redis of its own has a memory limit and a role that sets what it drops and keeps, applied without a restart (#302)
+- feat: Pro sends database backups to S3 every night, and every hour stays part of Business (#301)
+- feat: Coresmith Cloud plans can be billed yearly, with two months free (#297)
+
+### Fixed
+- fix: MySQL root on Red Hat-family servers only lets in the server's root user, and a failed database setup reruns its steps on retry (#298)
+- fix: the design check catches Tailwind 4 gradients and six more template tells, and reduced motion stops looping animations instead of speeding them up (#299)
+- fix: managed databases work on Rocky Linux, AlmaLinux and Fedora, and server metrics stop timing out (#296)
+- fix: adding a database no longer restarts the server's PostgreSQL or MySQL when it already listens only on 127.0.0.1 (#295)
+
+### Changed
+- test: the repository read keeps its scratch folder under TMPDIR, so its cleanup check can't race another run (#300)
+
+## What's new
+
+- **Nightly backups on every plan.** Coresmith backs up every PostgreSQL and MySQL database every night at 02:30 and keeps the newest seven on the database's own server. Before, only teams sending backups to S3 had scheduled ones. A database's page says when it was last backed up and, if the last backup didn't work, why.
+- **A backup can't fill a server's disk.** It stops before the disk passes 85% and says so on the database's page. Backups on one server take turns, so each one sees the room left by the one before. A dump that fails no longer leaves an empty file that looks like a backup.
+- **Nightly backups to S3 on Pro.** Pro and the trial can now send every PostgreSQL and MySQL database to your own S3 bucket each night. Sending them every hour stays part of Business. On self-hosted Coresmith, both are still included.
+- **Redis has a memory limit.** Each Redis with an instance of its own can use a tenth of its server's memory, at least 64 MB, until you change it on the database's page. There you also say what it holds. **Cache, queues and sessions** drops only keys that expire and saves to disk every second. **Cache only** drops any key that hasn't been used lately and saves nothing. New settings don't restart it.
+- **Every deploy of an app.** **See all** on an app's Recent deploys lists all of that app's deploys, with the same filters as the Deployments page.
+- **Live updates pause from search.** The Live button is gone from the foot of the rail. To pause, open search (Cmd K or Ctrl K, or the search button on a phone) and choose **Pause live updates**. "Paused" shows only while updates are paused, and choosing it resumes them. This works on phones too, where you couldn't pause before.
+- **Healthy servers and live apps have still dots.** A moving dot now means a deploy is running, a server needs attention, or a log or terminal is streaming.
+- **Emails have a new layout.** Each one has a dark header, and under it what led to the email, such as a deploy's steps and times, an app's last 30 days of checks, or a disk against its limit.
+- **Databases on Rocky Linux, AlmaLinux and Fedora.** Coresmith now installs and starts PostgreSQL and MySQL there, reachable only from the server itself.
+
+Also fixed:
+
+- Adding a database no longer restarts the server's PostgreSQL or MySQL when it already listens only on the server itself.
+- A database setup that failed runs its steps again when you try again, and says which step went wrong.
+- Server readings no longer time out on servers with large system logs.
+- With reduced motion turned on, spinners and loading placeholders hold still.
+- The days left on a certificate follow the calendar, so "expires tomorrow" means tomorrow.
+- The email about a finished database restore names any app that didn't start again.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- The first backups run the night after you update. On a server whose disk is nearly full, check its databases' pages the next day: a backup that would pass 85% is skipped.
+- Each Redis with an instance of its own gets its memory limit within a few minutes, without a restart. One that already holds more than its limit gets one and a half times what it holds.
+- "Back up now" is limited to ten backups a minute for each person.
+
 ## v0.8.60 (2026-12-14)
 
 ### Added

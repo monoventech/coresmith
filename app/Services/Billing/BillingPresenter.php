@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Billing;
 
 use App\Enums\AiOffReason;
+use App\Enums\BillingInterval;
 use App\Enums\BillingState;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
@@ -55,6 +56,7 @@ final class BillingPresenter
                 'members' => $memberLimit !== null && $team->members()->count() >= $memberLimit ? "{$status->plan?->label()} is for one person." : null,
                 'single_sign_on' => $this->note($status, PlanFeature::SingleSignOn),
                 'offsite_backups' => $this->note($status, PlanFeature::OffsiteBackups),
+                'hourly_backups' => $this->note($status, PlanFeature::HourlyBackups),
             ],
         ];
     }
@@ -112,12 +114,18 @@ final class BillingPresenter
             'plans' => array_map(fn(Plan $option): array => [
                 'key' => $option->value,
                 'label' => $option->label(),
-                'summary' => $option->summary($status->plan === $option ? $this->paid($team) : null, $this->answers->monthly($option)),
+                'summary' => $option->summary($this->paidFor($team, $status, $option, BillingInterval::Monthly), $this->answers->monthly($option)),
+                'yearly_summary' => $option->summary($this->paidFor($team, $status, $option, BillingInterval::Yearly), $this->answers->monthly($option), BillingInterval::Yearly),
                 'current' => $status->plan === $option && $status->state !== BillingState::Free,
                 'available' => $option->checkoutPrice() !== null,
+                'yearly_available' => $option->checkoutPrice(BillingInterval::Yearly) !== null,
+                'change_note' => $this->changeNote($status, $option),
                 'blockers' => $canManage ? $this->guard->blockers($team, $option) : [],
                 'notes' => $canManage ? $this->guard->notes($team, $option) : [],
             ], Plan::purchasable()),
+            'interval' => $subscribed ? $status->interval->value : null,
+            'yearly_note' => $this->monthsFree(),
+            'switch_note' => $subscribed && $status->state === BillingState::Active ? $this->switchNote($status->interval) : null,
             'self_hosting' => [
                 'has_subscription' => $subscribed,
                 'ends_on' => $subscribed ? $this->dayOrNull($status->renewsAt ?? $status->trialEndsAt) : null,
@@ -150,7 +158,7 @@ final class BillingPresenter
             },
             $status->state === BillingState::Trialing => "{$label} · first charge {$this->day($status->trialEndsAt)}",
             $status->state === BillingState::Free => $status->endsAt === null ? "{$label} · free" : "{$label} · free until {$this->day($status->endsAt)}",
-            default => "{$label} · {$this->price($team, $status->plan)} / month",
+            default => "{$label} · {$this->price($team, $status->plan, $status->interval)} / {$status->interval->value}",
         };
     }
 
@@ -160,16 +168,17 @@ final class BillingPresenter
     private function planCard(Team $team, BillingStatus $status): array
     {
         $plan = $status->plan;
-        $price = $this->price($team, $plan);
+        $price = $this->price($team, $plan, $status->interval);
+        $per = $status->interval->per();
         $read = ['label' => 'Read-only', 'tone' => 'destructive'];
 
         [$label, $badge, $line] = match (true) {
-            $status->state === BillingState::Active => [$plan?->label(), ['label' => 'Active', 'tone' => 'accent'], "{$price} per month · renews {$this->day($status->renewsAt)}"],
+            $status->state === BillingState::Active => [$plan?->label(), ['label' => 'Active', 'tone' => 'accent'], "{$price} {$per} · renews {$this->day($status->renewsAt)}"],
             $status->state === BillingState::Free => [$plan?->label(), ['label' => 'Free', 'tone' => 'success'], $status->endsAt === null ? 'Free of charge' : "Free until {$this->day($status->endsAt)}"],
             $status->state === BillingState::Trialing && $plan === Plan::Trial => ['Trial', ['label' => 'Trial', 'tone' => 'accent'], 'Pro features on 1 server · trial ends ' . $this->day($status->trialEndsAt)],
-            $status->state === BillingState::Trialing => [$plan?->label(), ['label' => 'Trial', 'tone' => 'accent'], "{$price} per month · first charge {$this->day($status->trialEndsAt)}"],
-            $status->state === BillingState::PastDue => [$plan?->label(), ['label' => 'Payment failed', 'tone' => 'destructive'], "{$price} per month · payment failed"],
-            $status->state === BillingState::Ending => [$plan?->label(), ['label' => 'Ending', 'tone' => 'warning'], "{$price} per month · ends {$this->day($status->endsAt)}"],
+            $status->state === BillingState::Trialing => [$plan?->label(), ['label' => 'Trial', 'tone' => 'accent'], "{$price} {$per} · first charge {$this->day($status->trialEndsAt)}"],
+            $status->state === BillingState::PastDue => [$plan?->label(), ['label' => 'Payment failed', 'tone' => 'destructive'], "{$price} {$per} · payment failed"],
+            $status->state === BillingState::Ending => [$plan?->label(), ['label' => 'Ending', 'tone' => 'warning'], "{$price} {$per} · ends {$this->day($status->endsAt)}"],
             $status->reason === ReadOnlyReason::TrialEnded => ['Trial', $read, "Trial ended {$this->day($status->trialEndsAt)} · this team is read-only"],
             $status->reason === ReadOnlyReason::PlanEnded => ['No plan', $read, "Ended {$this->day($status->endsAt)} · this team is read-only"],
             $status->reason === ReadOnlyReason::PaymentFailed => ['No plan', $read, 'Payments failed · this team is read-only'],
@@ -289,9 +298,45 @@ final class BillingPresenter
         return self::BRANDS[$type] ?? ucfirst(str_replace('_', ' ', $type));
     }
 
-    private function price(Team $team, ?Plan $plan): string
+    private function price(Team $team, ?Plan $plan, BillingInterval $interval = BillingInterval::Monthly): string
     {
-        return $this->paid($team) ?? Formats::cents(($plan?->amount() ?? 0) * 100, 'usd');
+        return $this->paid($team) ?? Formats::cents(($plan?->amount($interval) ?? 0) * 100, 'usd');
+    }
+
+    private function paidFor(Team $team, BillingStatus $status, Plan $option, BillingInterval $interval): ?string
+    {
+        return $status->plan === $option && $status->interval === $interval ? $this->paid($team) : null;
+    }
+
+    private function changeNote(BillingStatus $status, Plan $option): ?string
+    {
+        if ($status->state !== BillingState::Active || $status->interval !== BillingInterval::Yearly || $status->plan === null || $status->plan === $option) {
+            return null;
+        }
+
+        return $option->amount(BillingInterval::Yearly) > $status->plan->amount(BillingInterval::Yearly)
+            ? 'Stripe charges the difference for the rest of your year now.'
+            : 'The difference for the rest of your year becomes credit toward your next invoices.';
+    }
+
+    /**
+     * @return array{to: string, note: string}
+     */
+    private function switchNote(BillingInterval $current): array
+    {
+        return $current === BillingInterval::Monthly
+            ? ['to' => BillingInterval::Yearly->value, 'note' => "Yearly billing starts today. Stripe charges for the year now, less the unused days you've already paid for."]
+            : ['to' => BillingInterval::Monthly->value, 'note' => 'Monthly billing starts today. The unused part of your year pays for the coming months.'];
+    }
+
+    private function monthsFree(): ?string
+    {
+        $free = collect(Plan::purchasable())
+            ->filter(fn(Plan $plan): bool => $plan->checkoutPrice(BillingInterval::Yearly) !== null && $plan->amount() > 0)
+            ->map(fn(Plan $plan): ?int => $plan->amount(BillingInterval::Yearly) % $plan->amount() === 0 ? 12 - intdiv($plan->amount(BillingInterval::Yearly), $plan->amount()) : null)
+            ->unique();
+
+        return $free->count() === 1 && $free->first() !== null && $free->first() > 0 ? ($free->first() === 1 ? '1 month free' : "{$free->first()} months free") : null;
     }
 
     private function paid(Team $team): ?string

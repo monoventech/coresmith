@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\BillingInterval;
 use App\Enums\BillingState;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
@@ -84,6 +85,23 @@ test('a paid plan is active', function () {
         ->and($status->serverLimit())->toBeNull()
         ->and($status->allows(PlanFeature::TeamRoles))->toBeTrue()
         ->and($status->allows(PlanFeature::SingleSignOn))->toBeFalse();
+});
+
+test('a plan knows whether it is billed monthly or yearly', function () {
+    CloudBilling::enable();
+    CloudBilling::yearly();
+    $monthly = Team::factory()->subscribed(Plan::Pro)->create();
+    $yearly = Team::factory()->create();
+    teamBillingSubscription($yearly)->plan(Plan::Business, BillingInterval::Yearly)->create();
+    $trialing = Team::factory()->create();
+    teamBillingSubscription($trialing)->plan(Plan::Pro, BillingInterval::Yearly)->trialing(now()->addDays(5))->create();
+
+    expect(teamBillingStatus($monthly)->interval)->toBe(BillingInterval::Monthly)
+        ->and(teamBillingStatus($yearly)->plan)->toBe(Plan::Business)
+        ->and(teamBillingStatus($yearly)->interval)->toBe(BillingInterval::Yearly)
+        ->and(teamBillingStatus($yearly)->state)->toBe(BillingState::Active)
+        ->and(teamBillingStatus($trialing)->interval)->toBe(BillingInterval::Yearly)
+        ->and(teamBillingStatus(Team::factory()->onTrial(5)->create())->interval)->toBe(BillingInterval::Monthly);
 });
 
 test('a new team on its trial is trialing pro features on one server', function () {

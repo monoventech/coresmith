@@ -11,12 +11,14 @@ namespace App\Http\Controllers;
 use App\Enums\Ability;
 use App\Enums\DatabaseType;
 use App\Enums\PowerState;
+use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Http\Requests\Database\DestroyDatabaseRequest;
 use App\Http\Requests\Database\StoreDatabaseRequest;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\ListDatabaseBackups;
+use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -31,6 +33,8 @@ use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\RedisMemory;
+use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
 use App\Services\Panel\Formats;
 use App\Services\Panel\Paging;
@@ -127,7 +131,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -141,7 +145,7 @@ final class DatabaseController extends Controller
             'place' => app(ProjectPresenter::class)->place($user, $database),
             'can' => [
                 'viewCredentials' => $user->can('viewCredentials', $database),
-                'backup' => $user->can('backup', $database) && $database->takesBackups(),
+                'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
                 'delete' => $user->can('delete', $database),
                 'restore' => $restore,
                 'retry' => $this->mayRetry($user, $server, $database),
@@ -151,6 +155,13 @@ final class DatabaseController extends Controller
                 'error' => $database->last_offsite_error,
             ],
             'backups' => $this->listedBackups($request, $database, $backups),
+            'schedule' => !$database->takesBackups() || $database->status !== ManagedDatabase::READY || app(CoresmithDatabase::class)->holds($database) ? null : [
+                'every' => app(OffsiteBackups::class)->everyHour($database) ? 'hour' : 'night',
+                'kept' => DatabaseManager::KEEP_ON_SERVER,
+                'last' => Formats::when($database->last_backup_at),
+                'error' => $database->last_backup_error,
+            ],
+            'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'connected' => $database->applications()->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
@@ -319,6 +330,32 @@ final class DatabaseController extends Controller
     private function assertBelongsTo(Server $server, ManagedDatabase $database): void
     {
         abort_unless($database->server_id === $server->id, 404);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function redis(ManagedDatabase $database, Server $server, RedisUsage $usage, bool $canChange): array
+    {
+        $reading = $usage->cached($database);
+
+        if ($reading === null) {
+            ReadRedisUsage::dispatch($database);
+        }
+
+        return [
+            'role' => $database->redisRole()->value,
+            'roles' => array_map(fn(RedisRole $role): array => ['value' => $role->value, 'label' => $role->label(), 'description' => $role->description()], RedisRole::cases()),
+            'memory_mb' => $database->redisMemoryMb(),
+            'default_mb' => RedisMemory::defaultFor($server),
+            'smallest_mb' => RedisMemory::SMALLEST_MB,
+            'largest_mb' => RedisMemory::largestFor($server),
+            'read' => $reading !== null,
+            'used_mb' => $reading['used_mb'] ?? null,
+            'applied' => $database->redis_written_at !== null,
+            'error' => $database->redis_error,
+            'can_change' => $canChange,
+        ];
     }
 
     /**

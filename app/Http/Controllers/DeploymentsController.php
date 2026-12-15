@@ -9,11 +9,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\DeploymentStatus;
+use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\Server;
 use App\Services\Panel\DeploymentPresenter;
 use App\Services\Panel\Paging;
 use App\Services\Projects\ProjectScope;
 use App\Services\Teams\TeamAccess;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -34,12 +37,43 @@ final class DeploymentsController extends Controller
     public function index(Request $request): Response|RedirectResponse
     {
         $team = $this->currentTeam();
-        $filter = array_key_exists((string) $request->query('status'), self::FILTERS) ? (string) $request->query('status') : 'all';
         $scope = ProjectScope::from($request, $request->user(), $team);
 
-        $base = fn(): Builder => Deployment::query()
-            ->whereIn('application_id', $team === null ? [] : $scope->apply(app(TeamAccess::class)->applications($request->user(), $team))->select('id'));
+        return $this->page(
+            $request,
+            fn(): Builder => Deployment::query()
+                ->whereIn('application_id', $team === null ? [] : $scope->apply(app(TeamAccess::class)->applications($request->user(), $team))->select('id')),
+            fn(array $query): string => route('deployments.index', [...$query, ...$scope->query()]),
+            ['scope' => $scope->value(), 'scopes' => ProjectScope::options($request->user(), $team)],
+        );
+    }
 
+    public function application(Request $request, Server $server, Application $application): Response|RedirectResponse
+    {
+        $this->authorize('view', $application);
+        abort_unless($application->server_id === $server->id, 404);
+
+        return $this->page(
+            $request,
+            fn(): Builder => Deployment::query()->where('application_id', $application->getKey()),
+            fn(array $query): string => route('servers.applications.deployments.index', [$server, $application, ...$query]),
+            ['application' => [
+                'name' => $application->name,
+                'href' => route('servers.applications.show', [$server, $application]),
+                'deploy_href' => route('servers.applications.deploy', [$server, $application]),
+                'can_deploy' => $request->user()->can('deploy', $application),
+            ]],
+        );
+    }
+
+    /**
+     * @param  Closure(): Builder<Deployment>  $base
+     * @param  Closure(array<string, string>): string  $href
+     * @param  array<string, mixed>  $props
+     */
+    private function page(Request $request, Closure $base, Closure $href, array $props): Response|RedirectResponse
+    {
+        $filter = array_key_exists((string) $request->query('status'), self::FILTERS) ? (string) $request->query('status') : 'all';
         $status = self::FILTERS[$filter];
 
         $deployments = $base()
@@ -60,12 +94,11 @@ final class DeploymentsController extends Controller
                 'key' => $key,
                 'label' => ucfirst($key),
                 'count' => $base()->when($each !== null, fn(Builder $query) => $query->where('status', $each->value))->count(),
-                'href' => route('deployments.index', [...($key === 'all' ? [] : ['status' => $key]), ...$scope->query()]),
+                'href' => $href($key === 'all' ? [] : ['status' => $key]),
             ])->values(),
             'deployments' => $deployments->getCollection()->map(fn(Deployment $deployment): array => DeploymentPresenter::row($deployment))->values(),
             'pages' => Paging::present($deployments),
-            'scope' => $scope->value(),
-            'scopes' => ProjectScope::options($request->user(), $team),
+            ...$props,
         ]);
     }
 }

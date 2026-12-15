@@ -262,6 +262,7 @@ final class E2ESeeder extends Seeder
             $this->bunApplication($pinned, $bunbox, "bun-pin-{$code}", 8010, 'bun@1.4.2');
 
             ManagedDatabase::factory()->redis()->for($this->team)->for($this->bench)->create(['name' => "doomed_{$code}", 'db_user' => "doomed_{$code}"]);
+            ManagedDatabase::factory()->redis()->for($this->team)->for($this->bench)->create(['name' => "memo_{$code}", 'db_user' => null, 'port' => 6400 + $index]);
             ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => "reveal_{$code}", 'db_user' => "reveal_{$code}"]);
             ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => "stuck_{$code}", 'db_user' => "stuck_{$code}", 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
 
@@ -1422,7 +1423,7 @@ final class E2ESeeder extends Seeder
 
         Cache::put(CertificateCheck::cacheKey($application), ['domains' => [
             'certs.monoven.io' => ['expires_at' => $now->addDays(60)->toIso8601String(), 'checked_at' => $checked],
-            'soon.monoven.io' => ['expires_at' => $now->addDays(3)->addHours(12)->toIso8601String(), 'checked_at' => $checked],
+            'soon.monoven.io' => ['expires_at' => $now->addDays(3)->toIso8601String(), 'checked_at' => $checked],
             'gone.monoven.io' => ['expires_at' => $now->subDays(2)->toIso8601String(), 'checked_at' => $checked],
             'dark.monoven.io' => ['expires_at' => null, 'checked_at' => $checked, 'missing_since' => $now->subHours(2)->toIso8601String()],
         ]], $now->addYear());

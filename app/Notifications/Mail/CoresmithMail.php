@@ -16,9 +16,16 @@ use Illuminate\Notifications\Messages\MailMessage;
 
 final class CoresmithMail extends MailMessage
 {
+    private const CONTENT_WIDTH = 552;
+
     public static function host(): string
     {
         return InstallationAddress::normalise((string) config('app.url'));
+    }
+
+    public static function columnWidth(int $columns, int $gap): string
+    {
+        return round((self::CONTENT_WIDTH - ($columns - 1) * $gap) / $columns / self::CONTENT_WIDTH * 100, 2) . '%';
     }
 
     public function trail(Tone $tone, ?string ...$crumbs): self
@@ -38,13 +45,50 @@ final class CoresmithMail extends MailMessage
         return $this;
     }
 
-    public function fact(string $label, string|int|null $value, bool $code = false): self
+    /**
+     * @param  list<Step>  $steps
+     */
+    public function steps(array $steps): self
+    {
+        if ($steps !== []) {
+            $this->viewData['steps'] = $steps;
+        }
+
+        return $this;
+    }
+
+    public function bar(?Bar $bar): self
+    {
+        if ($bar !== null) {
+            $this->viewData['bar'] = $bar;
+        }
+
+        return $this;
+    }
+
+    public function fact(string $label, string|int|null $value, bool $code = false, Fill $fill = Fill::Empty, bool $count = false): self
     {
         if ($value === null || trim((string) $value) === '') {
             return $this;
         }
 
-        $this->viewData['facts'][] = ['label' => $label, 'value' => (string) $value, 'code' => $code];
+        $this->viewData['facts'][] = ['label' => $label, 'value' => (string) $value, 'code' => $code, 'fill' => $fill, 'count' => $count];
+
+        return $this;
+    }
+
+    public function count(string $label, ?int $value, Fill $fill): self
+    {
+        return $this->fact($label, $value, fill: $value === 0 ? Fill::Empty : $fill, count: true);
+    }
+
+    public function commit(?string $hash, ?string $message, ?string $author, ?string $branch): self
+    {
+        $commit = ['hash' => $hash === null ? null : substr($hash, 0, 7), 'message' => $message, 'author' => $author, 'branch' => $branch];
+
+        if (array_filter($commit, filled(...)) !== []) {
+            $this->viewData['commit'] = $commit;
+        }
 
         return $this;
     }

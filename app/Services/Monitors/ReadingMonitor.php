@@ -92,7 +92,7 @@ final class ReadingMonitor
         $clear = $this->values($server, $kind, max($limit->duration, self::RECOVERY_MINUTES), $metric, $readings);
 
         if ($clear !== null && max($clear) < $limit->threshold) {
-            $this->recover($server, $open, $limit);
+            $this->recover($server, $open, $limit, self::value($kind, $metric, self::cores($server)));
         }
     }
 
@@ -157,7 +157,7 @@ final class ReadingMonitor
         FleetChanged::forServer($server);
     }
 
-    private function recover(Server $server, MonitorAlert $alert, MonitorLimit $limit): void
+    private function recover(Server $server, MonitorAlert $alert, MonitorLimit $limit, float $latest): void
     {
         if (!$alert->close()) {
             return;
@@ -166,7 +166,7 @@ final class ReadingMonitor
         $past = $alert->opened_at->diffInSeconds($alert->closed_at) + ($limit->duration - max($limit->duration, self::RECOVERY_MINUTES)) * 60;
         $minutes = max(1, (int) round($past / 60));
 
-        $this->notify($server, $alert->kind, new MonitorRecoveredNotification($server, $alert->kind, $minutes));
+        $this->notify($server, $alert->kind, new MonitorRecoveredNotification($server, $alert->kind, $minutes, $latest, $limit));
         activity()->performedOn($server)->withProperties(['kind' => $alert->kind->value, 'minutes' => $minutes])->log('monitor_recovered');
         FleetChanged::forServer($server);
     }

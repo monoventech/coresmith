@@ -93,12 +93,11 @@ final class PostgresDriver
         return "CREATE EXTENSION IF NOT EXISTS \"{$extension}\";";
     }
 
-    public function backup(string $database, string $destination): string
+    public function dump(string $database): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'sudo -u postgres pg_dump --no-owner --no-acl '
-            . escapeshellarg($database) . ' | gzip > ' . escapeshellarg($destination);
+        return 'sudo -u postgres pg_dump --no-owner --no-acl ' . escapeshellarg($database);
     }
 
     public function passfile(string $database, string $user, int $port, #[\SensitiveParameter] string $password): string
@@ -114,14 +113,31 @@ final class PostgresDriver
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return 'gunzip -c ' . escapeshellarg($source) . ' | awk ' . escapeshellarg(self::EXTENSION_COMMENTS)
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | awk ' . escapeshellarg(self::EXTENSION_COMMENTS)
             . ' | PGPASSFILE=' . escapeshellarg($passfile) . " psql -h 127.0.0.1 -p {$port} -U " . escapeshellarg($user)
             . ' -d ' . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 --single-transaction -q';
     }
 
+    public function start(): string
+    {
+        return '{ test -s /var/lib/pgsql/data/PG_VERSION || postgresql-setup --initdb; } && systemctl enable --now postgresql';
+    }
+
+    public function passwordLogins(): string
+    {
+        $loopback = '^(host[[:space:]]+all[[:space:]]+all[[:space:]]+(127\\.0\\.0\\.1/32|::1/128)[[:space:]]+)ident[[:space:]]*$';
+
+        return 'hba="$(sudo -u postgres psql -Atc ' . escapeshellarg('SHOW hba_file') . ')"'
+            . ' && if grep -Eq ' . escapeshellarg($loopback) . ' "$hba"; then'
+            . ' sed -E ' . escapeshellarg("s#{$loopback}#\\1scram-sha-256#") . ' "$hba" > "$hba.coresmith"'
+            . ' && cat "$hba.coresmith" > "$hba" && rm -f "$hba.coresmith"'
+            . ' && sudo -u postgres psql -c ' . escapeshellarg("ALTER SYSTEM SET password_encryption = 'scram-sha-256';") . ' -c ' . escapeshellarg('SELECT pg_reload_conf();') . '; fi';
+    }
+
     public function bindToLoopback(): string
     {
-        return "sudo -u postgres psql -c \"ALTER SYSTEM SET listen_addresses = '127.0.0.1';\" && systemctl restart postgresql";
+        return 'test "$(sudo -u postgres psql -Atc ' . escapeshellarg('SHOW listen_addresses') . ')" = 127.0.0.1'
+            . " || { sudo -u postgres psql -c \"ALTER SYSTEM SET listen_addresses = '127.0.0.1';\" && systemctl restart postgresql; }";
     }
 
     public function command(string $sql, ?string $database = null): string

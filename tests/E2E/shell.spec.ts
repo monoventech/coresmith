@@ -210,6 +210,23 @@ test.describe('the command palette', () => {
         await expect(page.getByRole('heading', { level: 1, name: /^Releases · atlas/ })).toBeVisible()
     })
 
+    test("an app's every deploy opens from the palette", async ({ page }) => {
+        await page.goto('/dashboard')
+        await openPalette(page)
+
+        await page.keyboard.type('atlas')
+
+        const atlas = group(page, 'Apps').getByRole('option', { name: /^atlas production/ })
+
+        await atlas.hover()
+        await atlas.getByTestId('palette-inside').click()
+        await group(page, 'atlas')
+            .getByRole('option', { name: /^Deployments/ })
+            .click()
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Deployments · atlas' })).toBeVisible()
+    })
+
     for (const theme of ['light', 'dark'] as const) {
         test(`the open palette has no serious or critical accessibility violations in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)

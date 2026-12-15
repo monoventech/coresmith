@@ -42,6 +42,14 @@ const PAGES: [string, Visit][] = [
         }
     ],
     ['Deployments', direct('/deployments')],
+    [
+        "An app's deployments",
+        async (page) => {
+            await gotoApplication(page, 'forge-01', 'atlas')
+            await page.getByTestId('recent-deploys').getByRole('link', { name: 'See all' }).click()
+            await expect(page.getByRole('heading', { level: 1, name: 'Deployments · atlas' })).toBeVisible()
+        }
+    ],
     ['Page not found', direct('/no-such-page')],
     ['Releases', direct('/releases')],
     ['Server apps', (page) => gotoServer(page, 'forge-01')],
@@ -251,6 +259,7 @@ const PAGES: [string, Visit][] = [
     ],
     ['Database', (page) => gotoDatabase(page, 'forge-01', 'atlas_production')],
     ['Database on an existing server', (page) => gotoDatabase(page, 'forge-01', 'legacy_reports')],
+    ['Redis database with its memory settings', (page) => gotoDatabase(page, 'forge-01', 'cache_production')],
     [
         'Provision a server',
         async (page) => {
@@ -535,3 +544,19 @@ for (const theme of ['light', 'dark'] as const) {
         }
     })
 }
+
+test('reduced motion stops looping animations instead of speeding them up', async ({ page }) => {
+    await page.goto('/dashboard')
+
+    const spinner = await page.evaluate(() => {
+        const probe = document.createElement('div')
+        probe.className = 'animate-spin'
+        document.body.append(probe)
+        const { animationName, animationIterationCount } = getComputedStyle(probe)
+        probe.remove()
+
+        return { animationName, animationIterationCount }
+    })
+
+    expect(spinner).toEqual({ animationName: 'spin', animationIterationCount: '1' })
+})

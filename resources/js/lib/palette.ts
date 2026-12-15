@@ -11,7 +11,7 @@ export type PaletteItem = {
     hint: string
     icon: string
     href?: string
-    action?: 'theme'
+    action?: 'theme' | 'live'
     keywords?: string[]
     keys?: { server: string; app?: string }
     can?: { logs?: boolean; setup?: boolean; terminal?: boolean; root?: boolean }
@@ -136,6 +136,14 @@ export function destinations(item: PaletteItem): Destination[] {
                 hint: 'and rollbacks',
                 icon: 'history',
                 href: route('servers.applications.releases.index', at)
+            },
+            {
+                id: `${item.id}:deployments`,
+                kind: 'page',
+                label: 'Deployments',
+                hint: 'every deploy',
+                icon: 'rocket',
+                href: route('servers.applications.deployments.index', at)
             },
             ...(item.can?.logs
                 ? [

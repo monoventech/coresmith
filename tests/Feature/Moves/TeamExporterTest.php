@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
+use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
@@ -73,6 +74,15 @@ function teamExporterTeam(): Team
 
     return $team->fresh();
 }
+
+test("the export carries a Redis's memory limit and what it holds", function () {
+    $team = teamExporterTeam();
+    ManagedDatabase::factory()->redis()->create(['team_id' => $team->id, 'server_id' => $team->servers()->first()->id, 'name' => 'acme_cache', 'port' => 6380, 'redis_role' => RedisRole::Cache, 'max_memory_mb' => 300]);
+
+    $redis = collect(app(TeamExporter::class)->payload($team, $team->owner)['databases'])->firstWhere('name', 'acme_cache');
+
+    expect($redis)->toMatchArray(['type' => 'redis', 'port' => 6380, 'redis_role' => 'cache', 'max_memory_mb' => 300]);
+});
 
 test('the export carries the team, its servers, apps and databases with their secrets in the clear', function () {
     config(['app.url' => 'https://app.coresmith.io']);

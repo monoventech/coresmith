@@ -17,7 +17,7 @@ use Illuminate\Routing\Route;
 
 final class TopBarDeploy
 {
-    private const PAGES = ['servers.applications.show' => 'app', 'servers.applications.releases.index' => 'releases'];
+    private const PAGES = ['servers.applications.show' => 'app', 'servers.applications.releases.index' => 'releases', 'servers.applications.deployments.index' => 'app-deployments'];
 
     /**
      * @return array{name: string, href: string, from: string, running_href: ?string, blocked: bool}|null

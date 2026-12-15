@@ -54,6 +54,8 @@ final class WeeklyDigestCommand extends Command
                 'failed' => (clone $deployments)->where('status', DeploymentStatus::Failed->value)->count(),
                 'rollbacks' => Activity::query()->where('description', 'application_rolled_back')->whereIn('subject_id', $applications)->where('created_at', '>=', $since)->count(),
                 'warnings' => Activity::query()->whereIn('description', self::WARNINGS)->whereIn('subject_id', $servers->concat($applications))->where('created_at', '>=', $since)->count(),
+                'servers' => Server::query()->whereIn('id', $servers)->count(),
+                'apps' => Application::query()->whereIn('id', $applications)->count(),
             ]));
 
             $sent++;

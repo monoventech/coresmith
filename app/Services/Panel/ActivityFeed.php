@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Panel;
 
 use App\Enums\DeploymentStatus;
+use App\Enums\RedisRole;
 use App\Http\Controllers\ApplicationDeployScriptController;
 use App\Http\Controllers\ApplicationSetupController;
 use App\Http\Controllers\ApplicationTagsController;
@@ -406,6 +407,7 @@ final class ActivityFeed
             'shared_redis_turned_off' => [$this->text('Shared Redis turned off on '), $this->mono($server?->name)],
             'database_password_shown' => [$this->text('Password of '), $this->mono($database?->name), $this->text(' shown')],
             'database_password_rotated' => [$this->text('Password of '), $this->mono($database?->name), $this->text(' rotated')],
+            'redis_settings_changed' => [$this->text('Memory limit of '), $this->mono($database?->name), $this->text(' set to ' . (int) ($properties['memory_mb'] ?? 0) . ' MB, for ' . mb_strtolower((RedisRole::tryFrom((string) ($properties['role'] ?? '')) ?? RedisRole::Mixed)->label()))],
             default => null,
         };
 

@@ -102,7 +102,7 @@ test('no page or layout says Made by Monoven', function () {
     expect($offenders)->toBe([], "Coresmith's footers carry no Made by Monoven mark. Offenders: " . implode(', ', $offenders));
 });
 
-test('the interface avoids the anti-patterns the design language names', function (string $pattern, string $why) {
+test('the interface avoids the patterns that make a page look generic', function (string $pattern, string $why) {
     $offenders = [];
 
     foreach (svelteSources() as $path => $source) {
@@ -112,12 +112,18 @@ test('the interface avoids the anti-patterns the design language names', functio
         }
     }
 
-    expect($offenders)->toBe([], "MONOVEN_DESIGN §12: {$why}. Offenders: " . implode(', ', $offenders));
+    expect($offenders)->toBe([], "{$why}. Offenders: " . implode(', ', $offenders));
 })->with([
-    ['/\bbg-gradient-to-|\bfrom-\[#|\bbg-\[linear-gradient/', 'no gradient meshes as the personality'],
-    ['/\bbackdrop-blur/', 'no glassmorphism as decoration'],
-    ['/\bshadow-2xl|\bdrop-shadow-2xl/', 'no heavy drop shadows, no cards floating for no reason'],
-    ['/\b(bg|text|border)-(black|white)\b/', 'colours come from the tokens, never hardcoded black or white'],
+    ['/\bbg-(gradient-to|linear|radial|conic)\b|\bfrom-\[#|^(?!.*\bmask).*(linear|radial|conic)-gradient\(/m', 'MONOVEN_DESIGN §12: no gradient meshes as the personality'],
+    ['/\bbackdrop-blur/', 'MONOVEN_DESIGN §12: no glassmorphism as decoration'],
+    ['/\bshadow-2xl|\bdrop-shadow-2xl/', 'MONOVEN_DESIGN §12: no heavy drop shadows, no cards floating for no reason'],
+    ['/\b(bg|text|border)-(black|white)\b/', 'MONOVEN_DESIGN §12: colours come from the tokens, never hardcoded black or white'],
+    ['/\bborder-[ls]-(?:[2-9]|[1-9]\d|\[|\()|border-(?:left|inline-start)(?:-width)?:\s*(?:[2-9]|[1-9]\d)/', 'no thick coloured bar down the side of a card, quote or alert'],
+    ['/\buppercase\b/', 'no uppercase labels over headings; labels and headings stay in sentence case'],
+    ['/>\s*0[1-9](?![\d:])\s*<|<h[1-6][^>]*>\s*0[1-9](?![\d:])/', 'no 01, 02, 03 for decoration; the layout gives the order'],
+    ['/\btransition-all\b|transition:\s*all\b/', 'transition the properties that change, never all of them'],
+    ['/\banimate-bounce\b/', 'no bouncing motion'],
+    ['/[\x{1F300}-\x{1FAFF}\x{2728}\x{26A1}]/u', 'no emoji as icons or decoration; icons come from Lucide'],
 ]);
 
 test('a dialog moves with opacity and scale only', function () {

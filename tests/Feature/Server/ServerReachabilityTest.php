@@ -295,7 +295,7 @@ test('three answers in a row end an outage and say how long it lasted', function
         ->and($reachable->subject_id)->toBe($server->id)
         ->and($reachable->properties->toArray())->toBe(['seconds' => $seconds]);
 
-    Notification::assertSentTo($member, ServerReachableNotification::class, fn(ServerReachableNotification $notification): bool => $notification->server->is($server) && $notification->downFor === $downFor);
+    Notification::assertSentTo($member, ServerReachableNotification::class, fn(ServerReachableNotification $notification): bool => $notification->server->is($server) && $notification->downFor === $downFor && (int) $notification->since?->diffInSeconds(CarbonImmutable::parse('2026-10-20 14:02:00')) === $seconds);
 
     reachabilitySequence($server, 'o');
 
@@ -470,7 +470,7 @@ test('a recovery mail that cannot be sent is reported and the collection carries
 
     expect($server->fresh()->unreachable_since)->toBeNull()
         ->and(Activity::query()->where('description', 'server_reachable')->count())->toBe(1)
-        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_starts_with($command, 'journalctl')))->toBeTrue();
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'journalctl --since')))->toBeTrue();
     Exceptions::assertReportedCount(1);
     Exceptions::assertReported(fn(RuntimeException $e): bool => $e->getMessage() === 'Queue is down');
 });
@@ -763,18 +763,20 @@ test('the mails say what happened and what to check', function () {
     $reason = 'The server took the connection but stopped answering. It may be overloaded or rebooting.';
 
     $down = (new ServerUnreachableNotification($server, $reason))->toMail(new User);
-    $up = (new ServerReachableNotification($server, '47m 00s'))->toMail(new User);
+    $up = (new ServerReachableNotification($server, '47m 00s', CarbonImmutable::parse('2026-10-20 13:13:00')))->toMail(new User);
 
     expect($down->subject)->toBe("web-1 isn't answering")
         ->and($down->introLines)->toBe([
-            "Coresmith hasn't reached web-1 over SSH since Oct 20, 2026 at 13:30 UTC. {$reason}",
+            "Coresmith can't reach web-1 over SSH. {$reason}",
             'Its apps may still be serving. Coresmith checks every minute and emails you again when it answers.',
         ])
-        ->and($down->viewData['facts'])->toBe([['label' => 'Address', 'value' => '192.0.2.10', 'code' => true]])
+        ->and(array_column($down->viewData['facts'], 'value', 'label'))->toBe(['Last answer' => 'Oct 20, 13:30 UTC', 'Without an answer' => '30m 00s', 'Address' => '192.0.2.10'])
         ->and($down->actionText)->toBe('Open web-1')
         ->and($down->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1')
         ->and($up->subject)->toBe('web-1 is answering again')
-        ->and($up->introLines)->toBe(['Coresmith reached it again after 47m 00s without an answer.'])
+        ->and($up->introLines)->toBe([])
+        ->and($up->viewData['preview'])->toBe('Coresmith reached it again after 47m 00s without an answer.')
+        ->and(array_column($up->viewData['facts'], 'value', 'label'))->toBe(['Stopped answering' => 'Oct 20, 13:13 UTC', 'Without an answer' => '47m 00s'])
         ->and($up->actionText)->toBe('Open web-1')
         ->and($up->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
 });
@@ -786,7 +788,7 @@ test('the unreachable mail says how often it stopped answering since the last ma
     $mail = (new ServerUnreachableNotification($server, $reason, $outages, $mailedHoursAgo === null ? null : now()->subHours($mailedHoursAgo)))->toMail(new User);
 
     expect($mail->introLines)->toBe(array_values(array_filter([
-        "Coresmith hasn't reached web-1 over SSH since Oct 20, 2026 at 13:57 UTC. {$reason}",
+        "Coresmith can't reach web-1 over SSH. {$reason}",
         $line,
         'Its apps may still be serving. Coresmith checks every minute and emails you again when it answers.',
     ])));
@@ -802,7 +804,7 @@ test('the unreachable mail counts from the outage itself when the server never a
 
     $mail = (new ServerUnreachableNotification($server, 'The server took the connection but stopped answering. It may be overloaded or rebooting.'))->toMail(new User);
 
-    expect($mail->introLines[0])->toStartWith("Coresmith hasn't reached web-1 over SSH since Oct 20, 2026 at 13:57 UTC.");
+    expect(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Not answering since' => 'Oct 20, 13:57 UTC', 'Without an answer' => '3m 00s', 'Address' => '192.0.2.10']);
 });
 
 test('the unreachable mail still reads as a sentence when no time was recorded', function () {
@@ -810,7 +812,8 @@ test('the unreachable mail still reads as a sentence when no time was recorded',
 
     $mail = (new ServerUnreachableNotification($server, 'The connection timed out.'))->toMail(new User);
 
-    expect($mail->introLines[0])->toBe("Coresmith can't reach web-1 over SSH. The connection timed out.");
+    expect($mail->introLines[0])->toBe("Coresmith can't reach web-1 over SSH. The connection timed out.")
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Address' => '192.0.2.10']);
 });
 
 test('both mails are queued emails and nothing else', function (object $notification) {

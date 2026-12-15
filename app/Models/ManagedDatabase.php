@@ -10,8 +10,10 @@ namespace App\Models;
 
 use App\Casts\Vaulted;
 use App\Enums\DatabaseType;
+use App\Enums\RedisRole;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
+use App\Services\Database\RedisMemory;
 use Database\Factories\ManagedDatabaseFactory;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -70,6 +72,21 @@ class ManagedDatabase extends Model
         return $this->type === DatabaseType::Redis && (int) $this->port === self::SHARED_REDIS_PORT;
     }
 
+    public function ownsRedis(): bool
+    {
+        return $this->type === DatabaseType::Redis && !$this->onSharedRedis();
+    }
+
+    public function redisRole(): RedisRole
+    {
+        return $this->redis_role instanceof RedisRole ? $this->redis_role : RedisRole::Mixed;
+    }
+
+    public function redisMemoryMb(): int
+    {
+        return $this->max_memory_mb === null ? RedisMemory::defaultFor($this->server) : (int) $this->max_memory_mb;
+    }
+
     public function hasPassword(): bool
     {
         return !$this->onSharedRedis();
@@ -101,8 +118,11 @@ class ManagedDatabase extends Model
             'extensions' => 'array',
             'is_external' => 'boolean',
             'last_offsite_at' => 'datetime',
+            'last_backup_at' => 'datetime',
             'credentials_shown_at' => 'datetime',
             'restore' => 'array',
+            'redis_role' => RedisRole::class,
+            'redis_written_at' => 'datetime',
         ];
     }
 

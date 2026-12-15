@@ -161,6 +161,47 @@ test.describe('databases', () => {
         )
     })
 
+    test('a Redis of its own shows its memory, and its limit and role can be changed', async ({ page }, testInfo) => {
+        await gotoDatabase(page, 'bench-01', own(testInfo, 'memo', '_'))
+
+        const memory = page.getByTestId('redis-memory')
+
+        await expect(memory).toContainText(
+            "How much memory this Redis may use on bench-01, and what it drops when it's full."
+        )
+        await expect(memory.getByRole('radio', { name: 'Cache, queues and sessions' })).toBeChecked()
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+        await memory.getByLabel('Memory limit').fill('256')
+        await memory.getByRole('radio', { name: 'Cache only' }).click()
+        await memory.getByRole('button', { name: 'Save' }).click()
+
+        await expect(toast(page)).toContainText('Saved. Redis takes the new settings in a moment, without a restart.')
+        await expect(memory.getByRole('status')).toContainText('Not on bench-01 yet.')
+        await expect(memory.getByLabel('Memory limit')).toHaveValue('256')
+        await expect(memory.getByRole('radio', { name: 'Cache only' })).toBeChecked()
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeDisabled()
+    })
+
+    test('a Redis whose new settings were refused can be saved again as it is', async ({ page }) => {
+        const refused =
+            'Redis holds 500 MB now, more than the 64 MB you chose, so Coresmith kept its limit at 819 MB. Choose a higher limit, or clear keys it no longer needs, then save again.'
+
+        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+            const memory = current.redis_memory as Record<string, unknown> | null
+
+            if (memory) {
+                Object.assign(memory, { read: true, used_mb: 500, applied: true, error: refused })
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'cache_production')
+
+        const memory = page.getByTestId('redis-memory')
+
+        await expect(memory.getByRole('alert')).toHaveText(refused)
+        await expect(memory.getByRole('button', { name: 'Save' })).toBeEnabled()
+    })
+
     test('a database shows how to connect but never a password', async ({ page }) => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
@@ -473,9 +514,10 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         const card = page.getByTestId('backups-card')
-        await expect(card).toContainText(
-            'Dumps on forge-01, and copies in S3. Restoring replaces everything in atlas_production.'
+        await expect(card.getByTestId('backups-schedule')).toHaveText(
+            'Coresmith backs up atlas_production every night at 02:30 and keeps the newest 7 on forge-01, with a copy of each in S3. Restoring replaces everything in atlas_production.'
         )
+        await expect(card.getByTestId('backup-error')).toHaveCount(0)
         await expect(card.getByTestId('backup-row')).toHaveText([
             'Nov 11, 02:00 · 2 KB · on forge-01 and in S3 Restore',
             'Nov 10, 02:30 · 1.5 MB · on forge-01 Restore',
@@ -488,8 +530,36 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         const card = page.getByTestId('backups-card')
-        await expect(card.getByTestId('backups-empty')).toHaveText('No backups yet. Back up now to make the first one.')
+        await expect(card.getByTestId('backups-empty')).toHaveText(
+            'No backups yet. The first one runs tonight at 02:30.'
+        )
         await expect(card.getByRole('button', { name: 'Back up now' })).toBeVisible()
+    })
+
+    test('a database kept on its own server says when it was last backed up', async ({ page }) => {
+        await backupsShowing(page, {
+            offsite: null,
+            schedule: { every: 'night', kept: 7, last: 'today 02:31', error: null }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByTestId('backup-status')).toHaveText('Last backed up today 02:31')
+        await expect(page.getByTestId('offsite-status')).toHaveCount(0)
+        await expect(page.getByTestId('backups-schedule')).toContainText('keeps the newest 7 on forge-01.')
+    })
+
+    test('an hourly schedule, and a backup that went wrong, are on the card', async ({ page }) => {
+        const error =
+            "There isn't room on forge-01 for a backup of atlas_production: it would fill the disk past 85%. Free some space on it, then back up again."
+
+        await backupsShowing(page, { schedule: { every: 'hour', kept: 7, last: null, error } })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('backups-card')
+        await expect(card.getByTestId('backups-schedule')).toContainText(
+            'Coresmith backs up atlas_production at half past every hour and keeps the newest 7 on forge-01'
+        )
+        await expect(card.getByTestId('backup-error')).toHaveText(error)
     })
 
     test('an unreachable server is named and S3 copies still show', async ({ page }) => {

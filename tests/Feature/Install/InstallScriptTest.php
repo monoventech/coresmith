@@ -499,6 +499,57 @@ test('continuous integration fetches Ubuntu packages from Azure when a runner is
         ->and(file_exists($list))->toBeFalse();
 });
 
+test('continuous integration drops Microsoft\'s apt repository before it installs Ubuntu packages, and keeps every other source', function () {
+    $drop = null;
+
+    foreach (Yaml::parseFile(base_path('.github/workflows/ci.yml'))['jobs'] as $name => $job) {
+        $runs = array_map(fn(array $step): string => $step['run'] ?? '', $job['steps'] ?? []);
+        $installs = array_keys(array_filter($runs, fn(string $run): bool => str_contains($run, 'apt-get') || str_contains($run, '--with-deps')));
+
+        if ($installs === []) {
+            continue;
+        }
+
+        $step = array_search("Drop Microsoft's apt repository", array_map(fn(array $step): string => $step['name'] ?? '', $job['steps']), true);
+
+        expect($step)->not->toBeFalse("{$name} runs apt before dropping Microsoft's repository")
+            ->and($step)->toBeLessThan(min($installs));
+
+        $drop ??= $runs[$step];
+
+        expect($runs[$step])->toBe($drop);
+    }
+
+    expect($drop)->not->toBeNull();
+
+    $sources = sys_get_temp_dir() . '/apt-sources-' . bin2hex(random_bytes(6));
+    mkdir($sources);
+    $script = "sudo() { \"\$@\"; }\n" . str_replace('/etc/apt/sources.list.d', $sources, (string) $drop);
+    $files = [
+        'microsoft-prod.list' => "deb [arch=amd64] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n",
+        'microsoft-edge.sources' => "Types: deb\nURIs: https://packages.microsoft.com/repos/edge\nSuites: stable\n",
+        'ubuntu.sources' => "Types: deb\nURIs: http://azure.archive.ubuntu.com/ubuntu/\nSuites: noble\n",
+        'ondrej-php.list' => "deb https://ppa.launchpadcontent.net/ondrej/php/ubuntu noble main\n",
+    ];
+
+    try {
+        expect((new Process(['bash', '-c', $script]))->run())->toBe(0);
+
+        foreach ($files as $file => $contents) {
+            file_put_contents("{$sources}/{$file}", $contents);
+        }
+
+        (new Process(['bash', '-c', $script]))->mustRun();
+        $left = array_values(array_diff((array) scandir($sources), ['.', '..']));
+        sort($left);
+
+        expect($left)->toBe(['ondrej-php.list', 'ubuntu.sources']);
+    } finally {
+        array_map('unlink', (array) glob("{$sources}/*"));
+        rmdir($sources);
+    }
+});
+
 test('the installer workflow proves the instance it built actually works', function () {
     $workflow = (string) file_get_contents(base_path('.github/workflows/installer.yml'));
 

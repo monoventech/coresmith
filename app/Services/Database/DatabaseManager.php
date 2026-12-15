@@ -11,7 +11,11 @@ namespace App\Services\Database;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
+use App\Exceptions\BackupServerBusy;
+use App\Exceptions\BackupWouldFillDisk;
+use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\SSHCommandFailedException;
 use App\Models\ManagedDatabase;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\SSH\Contracts\SSHTransport;
@@ -25,6 +29,18 @@ final class DatabaseManager
     public const PASSWORD_LENGTH = 32;
 
     public const BACKUP_ROOT = '/var/coresmith/backups';
+
+    public const KEEP_ON_SERVER = 7;
+
+    public const DISK_LIMIT_PERCENT = 85;
+
+    public const DUMP_SECONDS = 1200;
+
+    public const LOCK_SECONDS = 300;
+
+    private const DISK_FULL = 'coresmith-backup-would-fill-disk';
+
+    private const BUSY = 'coresmith-backup-busy';
 
     private const SERVICES = [
         'mysql' => ['mysql', 'mysqld', 'mariadb'],
@@ -70,12 +86,26 @@ final class DatabaseManager
 
         $packages = PackageManagerFactory::for($server);
         $package = $this->packageFor($server->os_name, $type);
+        $debian = $this->debian($server->os_name);
 
-        $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute($this->bindCommand($type), sudo: true)->throw();
+        try {
+            $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
-        if (!in_array($type->value, $installed, true)) {
-            $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
+            if (!in_array($type->value, $installed, true)) {
+                $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
+            }
+
+            if (!$debian) {
+                $connection->execute($this->startCommand($type), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            }
+
+            if ($type === DatabaseType::Mysql) {
+                $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
+            }
+
+            $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
+        } catch (SSHCommandFailedException $e) {
+            throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
 
         return false;
@@ -130,8 +160,35 @@ final class DatabaseManager
         match ($database->type) {
             DatabaseType::Mysql => $this->createMysql($connection, $name, $user, $password, $level),
             DatabaseType::Postgresql => $this->createPostgres($connection, $name, $user, $password, $level, $database),
-            DatabaseType::Redis => $database->onSharedRedis() ? null : $this->redis->create($connection, (int) $database->port, $password),
+            DatabaseType::Redis => $database->onSharedRedis() ? null : $this->createRedis($connection, $database, $password),
         };
+    }
+
+    public function restoreRedis(SSHConnection $connection, ManagedDatabase $database, string $dump): void
+    {
+        $memory = $this->redis->restore($connection, (int) $database->port, (string) $database->db_password, $dump, $database->redisMemoryMb(), $database->redisRole());
+
+        $database->forceFill([
+            'max_memory_mb' => $memory === $database->redisMemoryMb() ? $database->max_memory_mb : $memory,
+            'redis_written_at' => now(),
+            'redis_error' => null,
+        ])->save();
+    }
+
+    private function changeRedisPassword(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
+    {
+        $memory = $this->redis->changePassword($connection, (int) $database->port, (string) $database->db_password, $password, $database->redisMemoryMb(), $database->redisRole());
+
+        if ($memory !== $database->redisMemoryMb()) {
+            $database->forceFill(['max_memory_mb' => $memory])->save();
+        }
+    }
+
+    private function createRedis(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
+    {
+        $this->redis->create($connection, (int) $database->port, $password, $database->redisMemoryMb(), $database->redisRole());
+
+        $database->forceFill(['redis_written_at' => now(), 'redis_error' => null])->save();
     }
 
     public function changePassword(SSHConnection $connection, ManagedDatabase $database, #[\SensitiveParameter] string $password): void
@@ -145,7 +202,7 @@ final class DatabaseManager
             DatabaseType::Postgresql => $this->send($connection, $this->postgres->client(), $this->postgres->changePassword($user, $password)),
             DatabaseType::Redis => $database->onSharedRedis()
                 ? throw new LogicException('A Redis database on the shared instance has no password of its own to change.')
-                : $this->redis->changePassword($connection, (int) $database->port, $password),
+                : $this->changeRedisPassword($connection, $database, $password),
         };
     }
 
@@ -180,18 +237,41 @@ final class DatabaseManager
 
         $connection->execute('mkdir -p ' . escapeshellarg($directory), sudo: true)->throw();
 
-        $command = match ($database->type) {
-            DatabaseType::Mysql => $this->mysql->backup($name, $destination),
-            DatabaseType::Postgresql => $this->postgres->backup($name, $destination),
+        $dump = match ($database->type) {
+            DatabaseType::Mysql => $this->mysql->dump($name),
+            DatabaseType::Postgresql => $this->postgres->dump($name),
             DatabaseType::Redis => null,
         };
 
-        if ($command !== null) {
-            $connection->execute($command, sudo: true)->throw();
-            $connection->execute('chmod 600 ' . escapeshellarg($destination), sudo: true)->throw();
+        if ($dump === null) {
+            return $destination;
         }
 
+        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination), sudo: true, timeout: self::DUMP_SECONDS);
+
+        if (str_contains($result->output, self::DISK_FULL)) {
+            throw BackupWouldFillDisk::on($database);
+        }
+
+        if (str_contains($result->output, self::BUSY)) {
+            throw BackupServerBusy::on($database);
+        }
+
+        $result->throw();
+        $connection->execute('chmod 600 ' . escapeshellarg($destination), sudo: true)->throw();
+
         return $destination;
+    }
+
+    public function prune(SSHConnection $connection, ManagedDatabase $database, string $dumpPath): void
+    {
+        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.sql\.gz$';
+
+        $connection->execute(
+            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.sql.gz 2>/dev/null | grep -E ' . escapeshellarg($pattern)
+            . ' | sort -r | tail -n +' . (self::KEEP_ON_SERVER + 1) . ' | while read -r dump; do rm -f -- "$dump"; done',
+            sudo: true,
+        );
     }
 
     public function restore(SSHConnection $connection, ManagedDatabase $database, string $source): void
@@ -284,24 +364,57 @@ final class DatabaseManager
         }
     }
 
-    private function bindCommand(DatabaseType $type): string
+    private function startCommand(DatabaseType $type): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->bindToLoopback(),
+            DatabaseType::Mysql => $this->mysql->start(),
+            DatabaseType::Postgresql => $this->postgres->start() . ' && ' . $this->postgres->passwordLogins(),
+            DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
+        };
+    }
+
+    private function bindCommand(DatabaseType $type, bool $debian): string
+    {
+        return match ($type) {
+            DatabaseType::Mysql => $this->mysql->bindToLoopback($debian),
             DatabaseType::Postgresql => $this->postgres->bindToLoopback(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
     }
 
+    private function debian(?string $osName): bool
+    {
+        return in_array($osName, ['ubuntu', 'debian'], true);
+    }
+
     private function packageFor(?string $osName, DatabaseType $type): string
     {
-        $debian = in_array($osName, ['ubuntu', 'debian'], true);
+        $debian = $this->debian($osName);
 
         return match ($type) {
             DatabaseType::Mysql => $debian ? 'mysql-server' : 'mysql-server',
             DatabaseType::Postgresql => $debian ? 'postgresql' : 'postgresql-server',
             DatabaseType::Redis => $debian ? 'redis-server' : 'redis',
         };
+    }
+
+    private function dumpWithinDisk(string $dump, string $directory, string $destination): string
+    {
+        $file = escapeshellarg($destination);
+        $full = 'rm -f ' . $file . '; echo ' . self::DISK_FULL . '; exit 75';
+
+        return implode('; ', [
+            'set -o pipefail',
+            'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
+            'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
+            'room=$(df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}')",
+            'if [ "$room" = 0 ]; then ' . $full . '; fi',
+            'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
+            'status=$?',
+            'if [ -n "$room" ] && [ "$(wc -c < ' . $file . ')" -ge "$room" ]; then ' . $full . '; fi',
+            'if [ $status -ne 0 ]; then rm -f ' . $file . '; fi',
+            'exit $status',
+        ]);
     }
 
     private function refuseCoresmithsOwn(ManagedDatabase $database): void

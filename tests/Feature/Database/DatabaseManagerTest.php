@@ -15,6 +15,8 @@ use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
 use App\Services\Database\SqliteDriver;
 use App\Services\SSH\SSHConnection;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
@@ -23,9 +25,9 @@ function databaseManager(): DatabaseManager
     return new DatabaseManager(new MysqlDriver, new PostgresDriver);
 }
 
-function databaseConnection(FakeSSHTransport $transport): SSHConnection
+function databaseConnection(FakeSSHTransport $transport, string $os = 'ubuntu'): SSHConnection
 {
-    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => 'ubuntu']);
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => $os]);
 
     return (new SSHConnection($server, $transport))->connect();
 }
@@ -132,6 +134,227 @@ test('a MySQL or PostgreSQL server binds to loopback only', function (DatabaseTy
     [DatabaseType::Postgresql, "listen_addresses = '127.0.0.1'"],
 ]);
 
+function databaseBindRun(string $command, array $environment): array
+{
+    $directory = sys_get_temp_dir() . '/coresmith bind ' . Str::random(12);
+    File::ensureDirectoryExists("{$directory}/conf");
+
+    try {
+        foreach ([
+            'sudo' => 'echo "sudo $*" >> "$LOG"; if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ] && [ "$2" = "SHOW listen_addresses" ]; then cat "$STATE"; else echo "psql $*" >> "$LOG"; fi',
+            'mysql' => 'if [ "$2" = -NBe ] && [ "$3" = "SELECT @@bind_address" ]; then cat "$STATE"; else echo "mysql $*" >> "$LOG"; fi',
+            'systemctl' => 'echo "systemctl $*" >> "$LOG"; if [ -z "$OVERRIDDEN" ]; then echo 127.0.0.1 > "$STATE"; fi',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        File::put("{$directory}/state", $environment['LISTENING'] . "\n");
+        $command = str_replace(['/etc/mysql/conf.d', '/etc/my.cnf.d'], "{$directory}/conf", $command);
+        $process = new Process(['bash', '-c', 'bash -c ' . escapeshellarg($command)], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'STATE' => "{$directory}/state", 'OVERRIDDEN' => $environment['OVERRIDDEN'] ?? '']);
+        $process->run();
+
+        return [
+            'ok' => $process->isSuccessful(),
+            'error' => $process->getErrorOutput(),
+            'log' => File::exists("{$directory}/log") ? File::get("{$directory}/log") : '',
+            'file' => File::exists("{$directory}/conf/coresmith-bind.cnf") ? File::get("{$directory}/conf/coresmith-bind.cnf") : null,
+        ];
+    } finally {
+        File::deleteDirectory($directory);
+    }
+}
+
+test('PostgreSQL restarts to bind to loopback only while it listens somewhere else', function (string $listening, bool $restarts) {
+    $run = databaseBindRun((new PostgresDriver)->bindToLoopback(), ['LISTENING' => $listening]);
+
+    expect($run['ok'])->toBeTrue($run['error'])
+        ->and(str_contains($run['log'], 'sudo -u postgres psql -Atc SHOW listen_addresses'))->toBeTrue()
+        ->and(str_contains($run['log'], "psql -c ALTER SYSTEM SET listen_addresses = '127.0.0.1';"))->toBe($restarts)
+        ->and(str_contains($run['log'], 'systemctl restart postgresql'))->toBe($restarts);
+})->with([
+    'already on loopback' => ['127.0.0.1', false],
+    'on localhost' => ['localhost', true],
+    'on every address' => ['*', true],
+]);
+
+test('MySQL writes its loopback file and restarts only while it listens somewhere else, on Debian and Red Hat layouts', function (bool $debian, string $listening, bool $restarts) {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback($debian), ['LISTENING' => $listening]);
+    $unit = $debian ? 'systemctl restart mysql' . "\n" : 'systemctl restart mysqld' . "\n";
+
+    expect($run['ok'])->toBeTrue($run['error'])
+        ->and(str_contains($run['log'], $unit))->toBe($restarts)
+        ->and($run['file'])->toBe($restarts ? "[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n" : null);
+})->with([
+    'Debian, already on loopback' => [true, '127.0.0.1', false],
+    'Debian, on every address' => [true, '*', true],
+    'Debian, on 0.0.0.0' => [true, '0.0.0.0', true],
+    'Debian, on two addresses' => [true, '127.0.0.1,::1', true],
+    'Red Hat, already on loopback' => [false, '127.0.0.1', false],
+    'Red Hat, on every address' => [false, '*', true],
+]);
+
+test('MySQL refuses to carry on when another setting keeps it off loopback after the restart', function () {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback(), ['LISTENING' => '*', 'OVERRIDDEN' => '1']);
+
+    expect($run['ok'])->toBeFalse()
+        ->and($run['error'])->toContain("MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in")
+        ->and($run['log'])->toContain('systemctl restart mysql');
+});
+
+function databaseLockRun(array $environment): array
+{
+    $directory = sys_get_temp_dir() . '/coresmith lock ' . Str::random(12);
+    File::ensureDirectoryExists($directory);
+
+    try {
+        foreach ([
+            'mysql' => 'if [ "$2 $3" = "-NBe $OPEN_ROOT" ]; then echo "$OPEN"; elif [ "$2 $3" = "-NBe $SOCKET_PLUGIN" ]; then echo "$LOADED"; elif [ "$2" = -e ]; then echo "mysql $*" >> "$LOG"; [ -z "$REFUSE" ]; else echo "unexpected mysql $*" >> "$LOG"; exit 1; fi',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $process = new Process(['bash', '-c', (new MysqlDriver)->lockRoot()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LOG' => "{$directory}/log", 'OPEN_ROOT' => MysqlDriver::OPEN_ROOT, 'SOCKET_PLUGIN' => MysqlDriver::SOCKET_PLUGIN, 'OPEN' => '0', 'LOADED' => '0', 'REFUSE' => '', ...$environment]);
+        $process->run();
+
+        return ['ok' => $process->isSuccessful(), 'log' => File::exists("{$directory}/log") ? File::get("{$directory}/log") : ''];
+    } finally {
+        File::deleteDirectory($directory);
+    }
+}
+
+test('a MySQL root without a password is locked to the server\'s root user', function (array $environment, string $log) {
+    $run = databaseLockRun($environment);
+
+    expect($run['ok'])->toBeTrue()
+        ->and($run['log'])->toBe($log);
+})->with([
+    'open, without the plugin' => [['OPEN' => '1'], "mysql --protocol=socket -e INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'\nmysql --protocol=socket -e ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket\n"],
+    'open, with the plugin loaded' => [['OPEN' => '1', 'LOADED' => '1'], "mysql --protocol=socket -e ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket\n"],
+    'already closed' => [[], ''],
+]);
+
+test('a MySQL root that cannot be locked, or a MySQL that does not answer, stops the setup', function (array $environment) {
+    expect(databaseLockRun($environment)['ok'])->toBeFalse();
+})->with([
+    'the lock is refused' => [['OPEN' => '1', 'LOADED' => '1', 'REFUSE' => '1']],
+    'MySQL does not answer' => [['OPEN' => '', 'LOADED' => '', 'REFUSE' => '1']],
+]);
+
+test('MySQL root is locked after the server starts and before it binds, on Debian and Red Hat layouts, and PostgreSQL has no root to lock', function (string $os, DatabaseType $type, bool $locks) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, $os), $type);
+
+    $commands = collect($transport->commands());
+    $lock = $commands->search(fn(string $command): bool => str_contains($command, 'mysql.user'));
+    $bind = $commands->search(fn(string $command): bool => str_contains($command, 'coresmith-bind.cnf') || str_contains($command, 'listen_addresses'));
+    $start = $commands->search(fn(string $command): bool => str_contains($command, 'enable --now'));
+
+    expect($lock !== false)->toBe($locks)
+        ->and($bind)->not->toBeFalse();
+
+    if ($locks) {
+        expect($lock)->toBeLessThan($bind);
+    }
+
+    if ($locks && $start !== false) {
+        expect($start)->toBeLessThan($lock);
+    }
+})->with([
+    'MySQL on Ubuntu' => ['ubuntu', DatabaseType::Mysql, true],
+    'MySQL on Rocky Linux' => ['rocky', DatabaseType::Mysql, true],
+    'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, false],
+]);
+
+test('on a Red Hat family server a new database server is started and bound the way that system lays it out', function (string $os, DatabaseType $type, array $starts, string $binds, string $debianOnly) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, $os), $type);
+
+    $commands = $transport->commands();
+    $install = collect($commands)->search(fn(string $command): bool => str_contains($command, 'dnf install -y'));
+    $start = collect($commands)->search(fn(string $command): bool => collect($starts)->every(fn(string $part): bool => str_contains($command, $part)));
+    $bind = collect($commands)->search(fn(string $command): bool => str_contains($command, $binds));
+
+    expect($install)->not->toBeFalse()
+        ->and($start)->not->toBeFalse()
+        ->and($bind)->not->toBeFalse()
+        ->and($install)->toBeLessThan($start)
+        ->and($start)->toBeLessThan($bind)
+        ->and(implode("\n", $commands))->not->toContain($debianOnly);
+})->with([
+    'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql', 'SHOW hba_file', 'scram-sha-256'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
+    'PostgreSQL on Fedora' => ['fedora', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
+    'MySQL on AlmaLinux' => ['almalinux', DatabaseType::Mysql, ['systemctl enable --now mysqld'], "'/etc/my.cnf.d/coresmith-bind.cnf' && systemctl restart mysqld", '/etc/mysql/conf.d'],
+]);
+
+test('on Debian and Ubuntu the packages start the database server, and MySQL keeps its Debian paths', function (DatabaseType $type) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    databaseManager()->ensureServerInstalled(databaseConnection($transport, 'debian'), $type);
+
+    $commands = implode("\n", $transport->commands());
+
+    expect($commands)->not->toContain('enable --now')
+        ->and($commands)->not->toContain('postgresql-setup')
+        ->and($commands)->not->toContain('/etc/my.cnf.d');
+})->with([DatabaseType::Postgresql, DatabaseType::Mysql]);
+
+test('a Red Hat family PostgreSQL takes password logins over loopback once, and leaves its other rules alone', function () {
+    $directory = sys_get_temp_dir() . '/coresmith hba ' . Str::random(12);
+    $hba = "{$directory}/pg_hba.conf";
+    $rules = implode("\n", [
+        'local   all             all                                     peer',
+        'host    all             all             127.0.0.1/32            ident',
+        'host    all             all             ::1/128                 ident',
+        'local   replication     all                                     peer',
+        'host    replication     all             127.0.0.1/32            ident',
+        'host    replication     all             ::1/128                 ident',
+    ]) . "\n";
+    File::ensureDirectoryExists($directory);
+    File::put($hba, $rules);
+
+    try {
+        foreach ([
+            'sudo' => 'if [ "$1" = -u ]; then shift 2; fi; exec "$@"',
+            'psql' => 'if [ "$1" = -Atc ]; then echo "$HBA"; else echo "psql $*" >> "$LOG"; fi',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $run = function () use ($directory, $hba): Process {
+            $process = new Process(['bash', '-c', (new PostgresDriver)->passwordLogins()], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'HBA' => $hba, 'LOG' => "{$directory}/log"]);
+            $process->run();
+
+            return $process;
+        };
+
+        expect($run()->isSuccessful())->toBeTrue()
+            ->and(File::get($hba))->toBe(implode("\n", [
+                'local   all             all                                     peer',
+                'host    all             all             127.0.0.1/32            scram-sha-256',
+                'host    all             all             ::1/128                 scram-sha-256',
+                'local   replication     all                                     peer',
+                'host    replication     all             127.0.0.1/32            ident',
+                'host    replication     all             ::1/128                 ident',
+            ]) . "\n")
+            ->and(File::get("{$directory}/log"))->toContain("ALTER SYSTEM SET password_encryption = 'scram-sha-256';")
+            ->and(File::get("{$directory}/log"))->toContain('SELECT pg_reload_conf();')
+            ->and(File::exists("{$hba}.coresmith"))->toBeFalse();
+
+        $log = File::get("{$directory}/log");
+
+        expect($run()->isSuccessful())->toBeTrue()
+            ->and(File::get("{$directory}/log"))->toBe($log);
+    } finally {
+        File::deleteDirectory($directory);
+    }
+});
+
 test('a database server is only installed when missing', function () {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
 
@@ -157,6 +380,42 @@ test('a backup is compressed and readable only by root', function () {
         ->and($commands)->toContain('gzip')
         ->and($commands)->toContain('chmod 600');
 });
+
+test('a dump waits its turn, stops short of filling the disk past 85%, and one that failed or was cut off leaves no file', function (string $disk, string $dump, int $lock, int $exit, bool $kept) {
+    $root = sys_get_temp_dir() . '/coresmith dump ' . Str::random(12);
+    File::ensureDirectoryExists("{$root}/bin");
+    File::ensureDirectoryExists("{$root}/backups/shop");
+    File::put("{$root}/bin/df", "#!/bin/sh\nprintf 'Filesystem 1-blocks Used Available Capacity Mounted\\n/dev/vda1 {$disk} 0%% /\\n'\n");
+    File::put("{$root}/bin/flock", "#!/bin/sh\nexit {$lock}\n");
+    chmod("{$root}/bin/df", 0755);
+    chmod("{$root}/bin/flock", 0755);
+
+    try {
+        $transport = new FakeSSHTransport;
+        $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'shop']);
+        databaseManager()->backup(databaseConnection($transport), $database, '20261215023000');
+        $script = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail'));
+        $script = str_replace([DatabaseManager::BACKUP_ROOT, "sudo -u postgres pg_dump --no-owner --no-acl 'shop'"], ["{$root}/backups", $dump], (string) $script);
+
+        $process = new Process(['bash', '-c', $script], null, ['PATH' => "{$root}/bin:" . getenv('PATH')]);
+        $process->run();
+
+        expect($process->getExitCode())->toBe($exit)
+            ->and(file_exists("{$root}/backups/shop/shop-20261215023000.sql.gz"))->toBe($kept)
+            ->and(str_contains($process->getOutput(), 'coresmith-backup-would-fill-disk'))->toBe($exit === 75)
+            ->and(str_contains($process->getOutput(), 'coresmith-backup-busy'))->toBe($exit === 76);
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with([
+    'room to spare' => ['1000000 100000 900000', 'printf hello', 0, 0, true],
+    'a disk of several terabytes' => ['8000000000000 1000000000 7999000000000', 'printf hello', 0, 0, true],
+    'a disk already past 85%' => ['1000000 900000 100000', 'printf hello', 0, 75, false],
+    'past 85% of what can be used, with space held back for root' => ['1000000 820000 130000', 'printf hello', 0, 75, false],
+    'a dump bigger than the room left' => ['1000000 840000 160000', 'head -c 50000 /dev/urandom', 0, 75, false],
+    'a dump that failed' => ['1000000 100000 900000', 'false', 0, 1, false],
+    'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
+]);
 
 test('a sqlite database is private to the app user', function () {
     $application = Application::factory()->create(['slug' => 'my-app', 'system_user' => 'coresmith-app-abcd']);
@@ -203,7 +462,7 @@ test('restoring mysql recreates the database as root, then runs the dump as its 
         "test -f '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz'",
         'mktemp',
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
-        "gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | mysql --defaults-file='/tmp/tmp.ReStOrE123' 'app_db'",
+        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | mysql --defaults-file='/tmp/tmp.ReStOrE123' 'app_db'",
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "[client]\nuser=\"app_user\"\npassword=\"S3cretPassw0rd\"\nprotocol=socket\n"]);
@@ -224,7 +483,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
         $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
-        "gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | awk " . escapeshellarg(PostgresDriver::EXTENSION_COMMENTS) . " | PGPASSFILE='/tmp/tmp.ReStOrE123' psql -h 127.0.0.1 -p 5432 -U 'app_user' -d 'app_db' -v ON_ERROR_STOP=1 --single-transaction -q",
+        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | awk " . escapeshellarg(PostgresDriver::EXTENSION_COMMENTS) . " | PGPASSFILE='/tmp/tmp.ReStOrE123' psql -h 127.0.0.1 -p 5432 -U 'app_user' -d 'app_db' -v ON_ERROR_STOP=1 --single-transaction -q",
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "127.0.0.1:5432:app_db:app_user:S3cretPassw0rd\n"]);
@@ -247,7 +506,7 @@ test('a dump never runs through the superuser', function (DatabaseType $type) {
 
     databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz');
 
-    $dump = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'gunzip -c'));
+    $dump = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail; gunzip -c'));
 
     expect($dump)->not->toContain('sudo -u postgres')
         ->and($dump)->not->toContain('mysql --protocol=socket')

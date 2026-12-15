@@ -179,7 +179,7 @@ final readonly class MoveData
         }
 
         $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->where('name', $source->name)->where('type', $source->type?->value)->first()
-            ?? $source->replicate(['last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'restore', 'creation_error'])->forceFill(['server_id' => $move->to_server_id, 'status' => ManagedDatabase::CREATING]);
+            ?? $source->replicate(['last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'restore', 'creation_error'])->forceFill(['server_id' => $move->to_server_id, 'status' => ManagedDatabase::CREATING]);
 
         if ($source->type === DatabaseType::Redis) {
             $this->redis($move, $source, $copy, $old, $new);
@@ -234,9 +234,7 @@ final readonly class MoveData
         $this->transfer->send($old, $new, $move, basename($dump));
 
         $this->databases->create($new, $copy, (string) $source->db_password);
-        $target = (int) $copy->port;
-        $user = RedisInstance::user($target);
-        $new->execute('systemctl stop ' . RedisInstance::unit($target) . " && install -m 600 -o {$user} -g {$user} " . escapeshellarg($dump) . ' ' . escapeshellarg(RedisInstance::dataPath($target) . '/dump.rdb') . ' && systemctl start ' . RedisInstance::unit($target), sudo: true)->throw();
+        $this->databases->restoreRedis($new, $copy->fresh() ?? $copy, $dump);
     }
 
     private static function size(int $bytes): string

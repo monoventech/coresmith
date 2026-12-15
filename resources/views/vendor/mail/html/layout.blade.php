@@ -18,30 +18,45 @@
 <style>
 @media only screen and (max-width: 600px) {
 .frame { width: 100% !important; }
-.gutter { padding: 0 12px !important; }
-.brand { padding: 14px 10px 6px !important; }
-.card-cell { padding: 24px 20px 8px !important; }
-.footer { padding: 20px 20px 40px !important; }
-h1 { font-size: 24px !important; line-height: 30px !important; }
+.gutter { padding: 16px 12px 40px !important; }
+.logo-cell { padding: 12px 12px 0 !important; }
+.header-text { padding: 10px 20px 20px !important; }
+h1 { font-size: 26px !important; line-height: 32px !important; }
+.body-cell { padding: 20px 8px 20px !important; }
+.footer { padding: 20px 8px 0 !important; }
+.steps, .steps tbody, .steps tr, .facts, .facts tbody, .facts tr { display: block !important; width: 100% !important; }
+.steps { border-top: 1px solid #e7e3de !important; }
+.step { border-bottom: 1px solid #e7e3de !important; box-sizing: border-box !important; display: block !important; overflow: hidden !important; padding: 10px 0 !important; width: 100% !important; }
+.step .fill { border-radius: 5px !important; float: left !important; height: 10px !important; line-height: 10px !important; margin: 5px 12px 0 0 !important; width: 10px !important; }
+.step-name { float: left !important; font-size: 14px !important; line-height: 20px !important; margin: 0 !important; }
+.step-status { float: right !important; font-size: 13px !important; line-height: 20px !important; margin: 0 !important; }
+.between { display: none !important; }
+.segment { width: auto !important; }
+.gap { width: 2px !important; }
+.gap-wide { width: 3px !important; }
+.facts { margin: 0 -12px -16px 0 !important; width: calc(100% + 12px) !important; }
+.facts tr { font-size: 0 !important; }
+.fact { box-sizing: border-box !important; display: inline-block !important; padding: 0 12px 16px 0 !important; width: 50% !important; }
+.fact-wide { width: 100% !important; }
 }
 </style>
 <style>
 :root { color-scheme: light dark; supported-color-schemes: light dark; }
 @media (prefers-color-scheme: dark) {
 body, .canvas { background-color: #13110d !important; }
-.card { background-color: #1b1815 !important; border-color: #2d2926 !important; }
-h1, p, .fact-value { color: #e8e5df !important; }
-.trail, .fact-label, .footer p { color: #96918c !important; }
-.facts-cell { background-color: #25221f !important; }
+.header-cell { border: 1px solid #2d2926 !important; }
+p { color: #e8e5df !important; }
+.trail, .quiet, .step-status, .note, .fact-label, .commit-by, .footer p { color: #96918c !important; }
+.failed { color: #ff9e96 !important; }
+.steps, .step, .footer { border-color: #2d2926 !important; }
 a { color: #ffac7b !important; }
 .button-cell, .button { background-color: #fb864d !important; }
 .button { color: #16120e !important; }
-.dot-danger { background-color: #de4e4b !important; }
-.dot-warning { background-color: #e8a127 !important; }
-.dot-success { background-color: #56ae6c !important; }
-.dot-neutral { background-color: #96918c !important; }
-.logo-light { display: none !important; }
-.logo-dark { display: block !important; max-height: none !important; }
+.fill-success { background-color: #56ae6c !important; }
+.fill-danger { background-color: #de4e4b !important; }
+.fill-warning { background-color: #e8a127 !important; }
+.fill-empty { background-color: #3a3530 !important; }
+.fill-stop { background-color: #5a2a27 !important; }
 }
 </style>
 {!! $head ?? '' !!}
@@ -53,17 +68,11 @@ a { color: #ffac7b !important; }
 <table class="canvas" width="100%" cellpadding="0" cellspacing="0" role="presentation">
 <tr>
 <td class="gutter" align="center">
-<table class="frame" width="560" cellpadding="0" cellspacing="0" role="presentation">
+<table class="frame" width="600" cellpadding="0" cellspacing="0" role="presentation">
 {!! $header ?? '' !!}
 <tr>
-<td>
-<table class="card" width="100%" cellpadding="0" cellspacing="0" role="presentation">
-<tr>
-<td class="card-cell">
+<td class="body-cell">
 {!! Illuminate\Mail\Markdown::parse($slot) !!}
-</td>
-</tr>
-</table>
 </td>
 </tr>
 {!! $footer ?? '' !!}

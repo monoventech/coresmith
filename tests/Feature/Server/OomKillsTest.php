@@ -10,7 +10,10 @@ use App\Services\Server\OomKillReader;
 use App\Services\SSH\SSHConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
+use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
 function sinceTimestamp(string $command): int
@@ -112,3 +115,36 @@ test('a pass further apart than the lookback still reads from the cursor, not ju
     expect(sinceTimestamp($sinces[1]))->toBe($stopped)
         ->and(sinceTimestamp($sinces[1]))->toBeLessThan(now()->subSeconds(OomKillReader::LOOKBACK_SECONDS)->getTimestamp());
 });
+
+test('the journal is read for the app units systemd knows, by name, because a unit pattern makes journalctl walk every unit it has ever logged', function (string $listed, string $expected, bool $read) {
+    $directory = sys_get_temp_dir() . '/coresmith oom ' . Str::random(12);
+    File::ensureDirectoryExists($directory);
+
+    try {
+        foreach ([
+            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else echo "systemctl $*" >&2; exit 1; fi',
+            'journalctl' => 'echo "$*" >> "$LOG"; echo \'{"MESSAGE":"oom-kill","UNIT":"coresmith-app-shop-fpm.service"}\'',
+        ] as $name => $body) {
+            File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");
+            chmod("{$directory}/{$name}", 0755);
+        }
+
+        $transport = new FakeSSHTransport;
+        $server = Server::factory()->create(['status' => ServerStatus::Active, 'host_key_fingerprint' => null]);
+        (new OomKillReader)->read((new SSHConnection($server, $transport))->connect(), now()->subMinutes(2));
+        $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'journalctl'));
+        $process = new Process(['bash', '-c', 'bash -c ' . escapeshellarg((string) $command)], null, ['PATH' => "{$directory}:" . getenv('PATH'), 'LISTED' => $listed, 'LOG' => "{$directory}/log"]);
+        $process->run();
+        $log = File::exists("{$directory}/log") ? File::get("{$directory}/log") : '';
+
+        expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+            ->and($command)->not->toContain("'coresmith-app-*' 2>/dev/null | grep")
+            ->and(str_contains($process->getOutput(), 'oom-kill'))->toBe($read)
+            ->and($log === '' ? '' : trim(substr($log, strpos($log, '-o json') + 7)))->toBe($expected);
+    } finally {
+        File::deleteDirectory($directory);
+    }
+})->with([
+    'two app units' => ['coresmith-app-shop-fpm.service loaded active running PHP\\ncoresmith-app-shop-queue.service loaded inactive dead Queue\\n', '-u coresmith-app-shop-fpm.service -u coresmith-app-shop-queue.service', true],
+    'no app units yet' => ['', '', false],
+]);

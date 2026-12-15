@@ -5,6 +5,8 @@ export type BackupRow = { stamp: string; when: string; size: string; on_server: 
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
+export type BackupSchedule = { every: 'night' | 'hour'; kept: number; last: string | null; error: string | null }
+
 export type RestoreState = {
     state: 'running' | 'done' | 'failed'
     when: string
@@ -51,4 +53,18 @@ export function databaseState(status: string): { key: string; label: string; ton
         default:
             return { key: status, label: status, tone: 'default' }
     }
+}
+
+export type RedisSettings = {
+    role: string
+    roles: { value: string; label: string; description: string }[]
+    memory_mb: number
+    default_mb: number
+    smallest_mb: number
+    largest_mb: number
+    read: boolean
+    used_mb: number | null
+    applied: boolean
+    error: string | null
+    can_change: boolean
 }

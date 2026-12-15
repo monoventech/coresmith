@@ -80,7 +80,7 @@ test('a job whose latest run failed opens one alert and mails its exit code once
     cronMonitorRun($server, $application);
 
     Notification::assertSentToTimes($member, CronJobNotification::class, 1);
-    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'failed' && $notification->exit === 3 && $notification->job === 'php artisan backup:run');
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'failed' && $notification->exit === 3 && $notification->seconds === 12 && $notification->job === 'php artisan backup:run');
     expect(MonitorAlert::query()->sole()->only(['kind', 'job', 'level']))->toBe(['kind' => MonitorKind::Cron, 'job' => cronMonitorId(), 'level' => 'failed'])
         ->and(Activity::query()->where('description', 'cron_failed')->sole()->properties->toArray())->toBeInAnyKeyOrder(['job' => 'php artisan backup:run', 'exit' => 3]);
 });
@@ -94,7 +94,7 @@ test('a job that did not run when due opens a missed alert naming the due time',
 
     $due = now()->setTime(3, 0)->getTimestamp();
 
-    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'missed' && $notification->moment === $due);
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'missed' && $notification->moment === $due && $notification->lastRan === now()->subDay()->setTime(3, 0, 1)->getTimestamp() && $notification->schedule === '0 3 * * *');
     expect(MonitorAlert::query()->sole()->level)->toBe('missed')
         ->and(Activity::query()->where('description', 'cron_missed')->sole()->properties->toArray())->toBeInAnyKeyOrder(['job' => 'php artisan backup:run', 'due' => $due]);
 });
@@ -170,16 +170,43 @@ test('a job due before the crontab was last written, or before the server booted
     Notification::assertNothingSent();
 })->with(['cron_written_at', 'booted_at']);
 
-test('the mails say what failed or was missed, and when it ran again', function (Closure $make, string $subject, array $lines) {
+test('the mails say what failed or was missed, and when it ran again', function (Closure $make, string $subject, array $lines, array $facts, string $preview) {
     $mail = $make()->toMail(new User);
 
     expect($mail->subject)->toBe($subject)
         ->and($mail->introLines)->toBe($lines)
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe($facts)
+        ->and($mail->viewData['preview'])->toBe($preview)
         ->and($mail->actionText)->toBe('Open Shop');
 })->with([
-    'failed' => [fn() => new CronJobNotification(cronMonitorApp(cronMonitorServer()), 'php artisan backup:run', 'failed', CarbonImmutable::parse('2026-11-15 03:00:00')->getTimestamp(), 3, 'Europe/London'), 'Shop: php artisan backup:run failed', ["It exited with code 3 on Nov 15 at 03:00 GMT. What it printed is in the scheduler log on the app's page.", "You'll get one more email when it runs without an error."]],
-    'missed' => [fn() => new CronJobNotification(cronMonitorApp(cronMonitorServer()), 'Laravel scheduler', 'missed', CarbonImmutable::parse('2026-07-15 02:00:00')->getTimestamp(), null, 'Europe/London'), "Shop: Laravel scheduler didn't run", ["It was due on Jul 15 at 03:00 BST and didn't start. Check that cron is running on web-1.", "You'll get one more email when it runs again."]],
-    'recovered' => [fn() => new CronJobRecoveredNotification(cronMonitorApp(cronMonitorServer()), 'php artisan backup:run', CarbonImmutable::parse('2026-11-16 03:00:01')->getTimestamp(), 9, 'UTC'), 'Shop: php artisan backup:run ran without an error', ['It ran on Nov 16 at 03:00 UTC and took 9 seconds.']],
+    'failed' => [
+        fn() => new CronJobNotification(cronMonitorApp(cronMonitorServer()), 'php artisan backup:run', 'failed', CarbonImmutable::parse('2026-11-15 03:00:00')->getTimestamp(), 3, 'Europe/London', seconds: 4),
+        'Shop: php artisan backup:run failed',
+        ["What it printed is in the scheduler log on the app's page.", "You'll get one more email when it runs without an error."],
+        ['Exit code' => '3', 'Started' => 'Nov 15, 03:00 GMT', 'Ran for' => '4 seconds'],
+        'It exited with code 3 on Nov 15 at 03:00 GMT.',
+    ],
+    'missed' => [
+        fn() => new CronJobNotification(cronMonitorApp(cronMonitorServer()), 'Laravel scheduler', 'missed', CarbonImmutable::parse('2026-07-15 02:00:00')->getTimestamp(), null, 'Europe/London', lastRan: CarbonImmutable::parse('2026-07-14 02:00:01')->getTimestamp(), schedule: '0 3 * * *'),
+        "Shop: Laravel scheduler didn't run",
+        ['Check that cron is running on web-1.', "You'll get one more email when it runs again."],
+        ['Was due' => 'Jul 15, 03:00 BST', 'Last ran' => 'Jul 14, 03:00 BST', 'Schedule' => 'Daily at 3:00 AM London time'],
+        "It was due on Jul 15 at 03:00 BST and didn't start.",
+    ],
+    'missed, and never ran before' => [
+        fn() => new CronJobNotification(cronMonitorApp(cronMonitorServer()), 'Laravel scheduler', 'missed', CarbonImmutable::parse('2026-07-15 02:00:00')->getTimestamp(), null, 'Europe/London', schedule: '5 4 1 1 *'),
+        "Shop: Laravel scheduler didn't run",
+        ['Check that cron is running on web-1.', "You'll get one more email when it runs again."],
+        ['Was due' => 'Jul 15, 03:00 BST', 'Schedule' => '5 4 1 1 *'],
+        "It was due on Jul 15 at 03:00 BST and didn't start.",
+    ],
+    'recovered' => [
+        fn() => new CronJobRecoveredNotification(cronMonitorApp(cronMonitorServer()), 'php artisan backup:run', CarbonImmutable::parse('2026-11-16 03:00:01')->getTimestamp(), 9, 'UTC'),
+        'Shop: php artisan backup:run ran without an error',
+        [],
+        ['Ran' => 'Nov 16, 03:00 UTC', 'Took' => '9 seconds'],
+        'It ran on Nov 16 at 03:00 UTC and took 9 seconds.',
+    ],
 ]);
 
 test('the feed says which cron job failed, was missed or ran again', function (string $description, array $properties, string $sentence) {

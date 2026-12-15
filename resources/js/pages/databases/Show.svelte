@@ -6,12 +6,20 @@
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
+    import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import type { BackupList, BackupRow, RestoreApp, RestoreState } from '@/lib/databases'
+    import type {
+        BackupList,
+        BackupRow,
+        BackupSchedule,
+        RedisSettings,
+        RestoreApp,
+        RestoreState
+    } from '@/lib/databases'
     import { databaseState } from '@/lib/databases'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
@@ -23,9 +31,11 @@
         can,
         offsite = null,
         backups = null,
+        schedule = null,
         restore = null,
         connected = [],
-        apps = []
+        apps = [],
+        redis_memory = null
     }: {
         server: { id: string; name: string; href: string | null }
         place?: { label: string; href: string | null } | null
@@ -47,9 +57,11 @@
         can: { viewCredentials: boolean; backup: boolean; delete: boolean; restore: boolean; retry: boolean }
         offsite?: { sent: string | null; error: string | null } | null
         backups?: BackupList | null
+        schedule?: BackupSchedule | null
         restore?: RestoreState | null
         connected?: { name: string; href: string }[]
         apps?: RestoreApp[]
+        redis_memory?: RedisSettings | null
     } = $props()
 
     const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
@@ -111,6 +123,23 @@
     )
     const password = $derived(database.has_password ? (page.flash?.databasePassword ?? null) : null)
     const redis = $derived(database.type === 'redis')
+    const REDIS_POLLS = 20
+    let redisPolls = $state(0)
+
+    $effect(() => {
+        const waiting = redis_memory !== null && (!redis_memory.read || (!redis_memory.applied && !redis_memory.error))
+
+        if (!waiting || redisPolls >= REDIS_POLLS) {
+            return
+        }
+
+        const timer = setTimeout(() => {
+            redisPolls += 1
+            router.reload({ only: ['redis_memory'] })
+        }, 3000)
+
+        return () => clearTimeout(timer)
+    })
     const dsn = $derived(
         redis
             ? `redis://${password === null ? '' : `:${encodeURIComponent(password)}@`}${database.host}:${database.port}`
@@ -189,7 +218,11 @@
             <p class="type-body-sm mt-1 text-muted-foreground" data-testid="offsite-status">
                 {offsite.sent
                     ? `Last sent to S3 ${offsite.sent}`
-                    : 'Not sent to S3 yet. Databases go every night at 02:30.'}
+                    : `Not sent to S3 yet. Databases go ${schedule?.every === 'hour' ? 'at half past every hour' : 'every night at 02:30'}.`}
+            </p>
+        {:else if !offsite && schedule?.last}
+            <p class="type-body-sm mt-1 text-muted-foreground" data-testid="backup-status">
+                Last backed up {schedule.last}
             </p>
         {/if}
     </div>
@@ -324,11 +357,21 @@
                 </div>
             {/if}
         </div>
-        {#if takesBackups}
+        {#if redis_memory}
+            {#key redis_memory.memory_mb + redis_memory.role}
+                <RedisMemoryCard
+                    redis={redis_memory}
+                    serverName={server.name}
+                    href={route('servers.databases.redis.update', [server.id, database.id])}
+                />
+            {/key}
+        {/if}
+        {#if takesBackups && schedule}
             <BackupsCard
                 serverName={server.name}
                 databaseName={database.name}
                 {backups}
+                {schedule}
                 {restore}
                 s3={offsite !== null}
                 canRestore={can.restore}

@@ -42,6 +42,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\NoTeamController;
 use App\Http\Controllers\ProjectContentsController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\RedisSettingsController;
 use App\Http\Controllers\ReleasesController;
 use App\Http\Controllers\RepositoryCheckController;
 use App\Http\Controllers\ServerController;
@@ -226,6 +227,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('servers.applications', ApplicationController::class)->except(['index', 'edit']);
     Route::get('servers/{server}/applications/{application}/releases', [ReleasesController::class, 'index'])
         ->name('servers.applications.releases.index');
+    Route::get('servers/{server}/applications/{application}/deployments', [DeploymentsController::class, 'application'])
+        ->name('servers.applications.deployments.index');
     Route::get('servers/{server}/applications/{application}/deployments/{deployment}', [DeploymentController::class, 'show'])
         ->name('servers.applications.deployments.show');
     Route::get('servers/{server}/applications/{application}/deployments/{deployment}/log', [DeploymentController::class, 'log'])
@@ -365,6 +368,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::resource('servers.databases', DatabaseController::class)->except(['edit', 'update'])->withTrashed(['index']);
     Route::post('servers/{server}/databases/{database}/backup', [DatabaseController::class, 'backup'])
+        ->middleware('throttle:10,1,database-backup')
         ->name('servers.databases.backup');
     Route::post('servers/{server}/databases/{database}/retry', [DatabaseController::class, 'retry'])
         ->name('servers.databases.retry');
@@ -377,6 +381,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'update'])
         ->middleware('throttle:10,1,database-password-rotation')
         ->name('servers.databases.password.update');
+    Route::put('servers/{server}/databases/{database}/redis', [RedisSettingsController::class, 'update'])
+        ->middleware('throttle:10,1,redis-settings')
+        ->name('servers.databases.redis.update');
     Route::post('servers/{server}/databases/{database}/own-redis', [SharedRedisController::class, 'move'])
         ->middleware('throttle:10,1,shared-redis-move')
         ->name('servers.databases.own-redis');

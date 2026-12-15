@@ -8,16 +8,24 @@
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import * as RadioGroup from '@/components/ui/radio-group'
-    import type { PlanOption, SelfHosting } from '@/lib/billing'
+    import * as ToggleGroup from '@/components/ui/toggle-group'
+    import type { BillingPeriod, PeriodSwitch, PlanOption, SelfHosting } from '@/lib/billing'
     import { cn } from '@/lib/utils'
     import { Link, router } from '@inertiajs/svelte'
+    import { untrack } from 'svelte'
 
     const SELF_HOSTED = 'self-hosted'
+
+    const periodChip =
+        'h-8 rounded-md border border-border px-3 text-[12.5px] font-medium text-muted-foreground max-sm:h-11 data-[state=on]:border-primary data-[state=on]:bg-primary/8 data-[state=on]:text-foreground'
 
     let {
         open = $bindable(false),
         selected = $bindable(''),
         plans,
+        interval = null,
+        yearlyNote = null,
+        switchNote = null,
         selfHosting,
         choosing,
         tax = false
@@ -25,6 +33,9 @@
         open?: boolean
         selected?: string
         plans: PlanOption[]
+        interval?: BillingPeriod | null
+        yearlyNote?: string | null
+        switchNote?: PeriodSwitch | null
         selfHosting: SelfHosting
         choosing: boolean
         tax?: boolean
@@ -33,9 +44,13 @@
     let error = $state<string | undefined>(undefined)
     let processing = $state(false)
     let code = $state('')
+    let period = $state<BillingPeriod>('month')
 
     const plan = $derived(plans.find((option) => option.key === selected) ?? null)
-    const billed = $derived(tax ? 'Billed monthly, per team, plus tax where it applies.' : 'Billed monthly, per team.')
+    const yearly = $derived(interval === 'year' || plans.some((option) => option.yearly_available))
+    const billed = $derived(
+        `Billed ${period === 'year' ? 'yearly' : 'monthly'}, per team${tax ? ', plus tax where it applies' : ''}.`
+    )
     const selfHosted = $derived(selected === SELF_HOSTED)
     const moving = $derived(selfHosted && code.trim() !== '')
     const action = $derived(
@@ -50,15 +65,42 @@
                 : 'Continue to Stripe'
     )
     const blocked = $derived(
-        selfHosted ? false : plan === null || plan.current || !plan.available || plan.blockers.length > 0
+        selfHosted ? false : plan === null || isCurrent(plan) || !isAvailable(plan) || plan.blockers.length > 0
     )
+    const periodNote = $derived.by(() => {
+        if (plan === null || !isAvailable(plan) || isCurrent(plan)) {
+            return null
+        }
+
+        if (period === (interval ?? 'month')) {
+            return plan.change_note
+        }
+
+        return switchNote !== null && period === switchNote.to ? switchNote.note : null
+    })
 
     $effect(() => {
         if (open) {
             error = undefined
             code = ''
+            period = untrack(() => interval) ?? 'month'
         }
     })
+
+    function isCurrent(option: PlanOption) {
+        return option.current && period === (interval ?? 'month')
+    }
+
+    function isAvailable(option: PlanOption) {
+        return period === 'year' ? option.yearly_available : option.available
+    }
+
+    function choosePeriod(value: string) {
+        if (value === 'month' || value === 'year') {
+            period = value
+            error = undefined
+        }
+    }
 
     function choose(value: string) {
         selected = value
@@ -70,7 +112,7 @@
             preserveScroll: true,
             onStart: () => (processing = true),
             onSuccess: () => (open = false),
-            onError: (errors: Record<string, string>) => (error = errors.plan),
+            onError: (errors: Record<string, string>) => (error = errors.plan ?? errors.interval),
             onFinish: () => (processing = false)
         }
 
@@ -99,7 +141,7 @@
             return
         }
 
-        router.put(route('settings.billing.plan.update'), { plan: selected }, options)
+        router.put(route('settings.billing.plan.update'), { plan: selected, interval: period }, options)
     }
 </script>
 
@@ -119,28 +161,48 @@
             <Dialog.Description class="text-pretty">{billed}</Dialog.Description>
         </Dialog.Header>
 
+        {#if yearly}
+            <ToggleGroup.Root
+                type="single"
+                bind:value={() => period, choosePeriod}
+                spacing={2}
+                aria-label="Billing period"
+                class="mt-4 flex-wrap"
+            >
+                <ToggleGroup.Item value="month" class={periodChip}>Monthly</ToggleGroup.Item>
+                <ToggleGroup.Item value="year" class={periodChip}
+                    >Yearly {#if yearlyNote}<span class="font-normal text-muted-foreground">· {yearlyNote}</span
+                        >{/if}</ToggleGroup.Item
+                >
+            </ToggleGroup.Root>
+        {/if}
+
         <RadioGroup.Root value={selected} onValueChange={choose} aria-label="Plans" class="mt-4 gap-2">
             {#each plans as option (option.key)}
+                {@const available = isAvailable(option)}
                 <label
                     class={cn(
                         'flex items-center gap-3 rounded-md border px-3.5 py-3',
-                        option.available ? 'cursor-pointer hover:bg-muted' : 'cursor-not-allowed',
+                        available ? 'cursor-pointer hover:bg-muted' : 'cursor-not-allowed',
                         selected === option.key ? 'option-selected' : 'border-border'
                     )}
                 >
                     <RadioGroup.Item
                         value={option.key}
-                        disabled={!option.available}
+                        disabled={!available}
                         aria-labelledby={`plan-${option.key}-label`}
                         aria-describedby={`plan-${option.key}-summary`}
                     />
                     <span class="flex min-w-0 flex-1 flex-col">
                         <span id={`plan-${option.key}-label`} class="text-[14px] font-medium">{option.label}</span>
-                        {@render summary(`plan-${option.key}-summary`, option.summary)}
+                        {@render summary(
+                            `plan-${option.key}-summary`,
+                            period === 'year' ? option.yearly_summary : option.summary
+                        )}
                     </span>
-                    {#if option.current}
+                    {#if isCurrent(option)}
                         <span class="text-[12px] font-medium text-primary-strong">current</span>
-                    {:else if !option.available}
+                    {:else if !available}
                         <span class="text-[12px] text-muted-foreground">Not available yet</span>
                     {/if}
                 </label>
@@ -224,6 +286,9 @@
                 {#each plan.notes as note (note)}
                     <p class="m-0 text-muted-foreground">{note}</p>
                 {/each}
+                {#if periodNote}
+                    <p class="m-0 text-muted-foreground" data-testid="period-note">{periodNote}</p>
+                {/if}
             {/if}
         </div>
         <FieldError message={error} />

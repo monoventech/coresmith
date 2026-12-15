@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Application;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\Switches;
 use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
@@ -46,6 +47,7 @@ final class ApplicationToggledNotification extends Notification implements Shoul
             ->trail(Tone::Neutral, $application->team?->name, $application->server?->name, $application->name)
             ->headline($this->change)
             ->line(($this->actor ?? 'Someone') . ' made the change in Coresmith.' . ($this->withoutDeployment ? ' No deploy was needed.' : ''))
+            ->steps(Switches::of($application))
             ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
             ->becauseOf(Preferences::TOGGLE_CHANGES, $application->team);
     }

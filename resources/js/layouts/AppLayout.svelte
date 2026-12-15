@@ -12,11 +12,11 @@
     import * as Sheet from '@/components/ui/sheet'
     import { closeExplorer, explorerInline, explorerState, initializeExplorer } from '@/lib/explorer.svelte'
     import { getInitials } from '@/lib/initials'
-    import { follow, SHARED } from '@/lib/live.svelte'
+    import { follow, livePaused, SHARED, toggleLive } from '@/lib/live.svelte'
     import type { ExplorerProps, PanelProps } from '@/lib/panel'
     import { appPath } from '@/lib/panel'
     import { Link, page, router } from '@inertiajs/svelte'
-    import { ChevronsUpDown, ListChecks, Search } from '@lucide/svelte'
+    import { ChevronsUpDown, ListChecks, Pause, Search } from '@lucide/svelte'
     import type { Snippet } from 'svelte'
     import { onMount, untrack } from 'svelte'
 
@@ -35,6 +35,15 @@
     function search(text = '') {
         seed = text
         palette = true
+    }
+
+    function focusMain() {
+        document.getElementById('main')?.focus()
+    }
+
+    function resume() {
+        toggleLive()
+        focusMain()
     }
 
     const shell = explorerState()
@@ -88,11 +97,11 @@
         class="focus-ring sr-only z-50 rounded-md border border-border bg-card px-3 py-2 text-[13px] font-medium text-foreground no-underline focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
         onclick={(event) => {
             event.preventDefault()
-            document.getElementById('main')?.focus()
+            focusMain()
         }}
         data-testid="skip-link">Skip to content</a
     >
-    <Rail onAccount={() => (account = true)} />
+    <Rail onAccount={() => (account = true)} onResume={resume} />
 
     {#if explorer && inline}
         <div class="hidden sm:flex">
@@ -160,6 +169,18 @@
                                 </span>
                             </button>
                         </div>
+                    {/if}
+
+                    {#if livePaused()}
+                        <button
+                            type="button"
+                            class="focus-ring tint-warning mt-2 mb-3 flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3.5 text-left text-[13px] font-medium sm:hidden"
+                            onclick={resume}
+                        >
+                            <Pause class="size-4 shrink-0 text-warning-strong" aria-hidden="true" />
+                            Live updates paused
+                            <span class="ml-auto text-primary-strong">Resume</span>
+                        </button>
                     {/if}
 
                     {#if billing?.banner && !onBilling && !onBannerPage}

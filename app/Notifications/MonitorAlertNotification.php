@@ -11,6 +11,7 @@ namespace App\Notifications;
 use App\Enums\MonitorKind;
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\Reading;
 use App\Notifications\Mail\Tone;
 use App\Services\Monitors\MonitorLimit;
 use App\Services\Teams\TeamLinks;
@@ -56,6 +57,7 @@ final class MonitorAlertNotification extends Notification implements ShouldQueue
             ->trail(Tone::Warning, $this->server->team?->name, $name)
             ->line($line)
             ->line("Check which process is using it on the server. You'll get one more email when it's back to normal.")
+            ->bar(Reading::of($this->kind, $this->latest, $this->limit))
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf(Preferences::SERVER_ALERTS, $this->server->team);
     }
