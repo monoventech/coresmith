@@ -3,11 +3,14 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\User;
+use App\Services\Mail\MailServer;
+use App\Services\Mail\SavedMailServer;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
+use Tests\Support\CloudBilling;
 use Tests\TestCase;
 
 class PasswordResetTest extends TestCase
@@ -26,6 +29,23 @@ class PasswordResetTest extends TestCase
         $response = $this->get(route('password.request'));
 
         $response->assertOk();
+    }
+
+    public function test_the_page_says_when_this_coresmith_cannot_email_the_link()
+    {
+        $shown = fn(): array => $this->get(route('password.request'))->viewData('page')['props'];
+
+        $this->assertFalse($shown()['canEmail']);
+        $this->assertSame(60, $shown()['linkMinutes']);
+
+        SavedMailServer::save(new MailServer('smtp.example.com', 587, 'coresmith', 'secret', 'coresmith@example.com'));
+
+        $this->assertTrue($shown()['canEmail']);
+
+        SavedMailServer::forget();
+        CloudBilling::enable();
+
+        $this->assertTrue($shown()['canEmail']);
     }
 
     public function test_reset_password_link_can_be_requested()
