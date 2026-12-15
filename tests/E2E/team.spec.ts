@@ -209,7 +209,7 @@ test.describe('resetting a password while Coresmith cannot send email', () => {
         const guest = await guestPage(browser, testInfo)
 
         await guest.goto(link)
-        await guest.getByLabel('Password', { exact: true }).fill('chosen-with-the-link')
+        await guest.getByLabel('New password').fill('chosen-with-the-link')
         await guest.getByLabel('Confirm password').fill('chosen-with-the-link')
         await guest.getByRole('button', { name: 'Save the new password' }).click()
         await guest.waitForURL(/\/login$/)

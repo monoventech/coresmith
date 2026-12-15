@@ -46,7 +46,7 @@ final class EnsureTeamContext
         $this->followRouteModels($request, $user);
 
         if ($this->context->team() === null) {
-            $this->context->set($this->fallback($user), TeamContext::USER);
+            $this->context->set($user->landingTeam(), TeamContext::USER);
         }
 
         $team = $this->context->team();
@@ -90,12 +90,5 @@ final class EnsureTeamContext
 
             return;
         }
-    }
-
-    private function fallback(User $user): ?Team
-    {
-        $teams = $user->teams;
-
-        return $teams->firstWhere('id', $user->current_team_id) ?? $teams->first();
     }
 }

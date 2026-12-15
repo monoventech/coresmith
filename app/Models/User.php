@@ -86,6 +86,12 @@ class User extends Authenticatable
         return $this->belongsToMany(Team::class)->withPivot('role', 'sees_everything')->withTimestamps();
     }
 
+    public function landingTeam(): ?Team
+    {
+        return $this->teams->firstWhere('id', $this->current_team_id)
+            ?? $this->teams->sortBy([['pivot.created_at', 'asc'], ['id', 'asc']])->first();
+    }
+
     public function managesInstance(): bool
     {
         if (Edition::current()->isCloud()) {
