@@ -62,6 +62,6 @@ final readonly class MailServer
 
     private function onThisMachine(): bool
     {
-        return in_array($this->host, ['localhost', '::1'], true) || str_starts_with($this->host, '127.');
+        return in_array($this->host, ['localhost', '::1'], true) || preg_match('/^127(\.\d{1,3}){3}$/', $this->host) === 1;
     }
 }

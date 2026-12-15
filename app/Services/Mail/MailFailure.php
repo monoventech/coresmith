@@ -23,6 +23,7 @@ final readonly class MailFailure
         $port = $server->port;
 
         return match (true) {
+            $exception->getCode() === 530 && $server->username === null => new self('username', "{$host} needs a username and password."),
             $exception instanceof UnexpectedResponseException => new self('from', self::answer($said) === ''
                 ? "{$host} closed the connection without an answer. Try again in a few minutes."
                 : "{$host} refused the email. It said: " . self::answer($said)),

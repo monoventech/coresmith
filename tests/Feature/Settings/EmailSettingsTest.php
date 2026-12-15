@@ -176,6 +176,14 @@ test('a mail server without a sign-in needs no username or password', function (
         ->and(implode("\n", $server->commands()))->not->toContain('AUTH');
 });
 
+test('a mail server that wants a sign-in says so under the username', function () {
+    $answer = new UnexpectedResponseException('Expected response code "250" but got code "530", with message "530-5.7.0 Authentication Required. For more information, go to\r\n530 5.7.0  https://support.google.com/accounts/troubleshooter/2402620".', 530);
+    $failure = MailFailure::from($answer, new MailServer('smtp.gmail.com', 587, null, null, 'ada@example.com'));
+
+    expect($failure->field)->toBe('username')
+        ->and($failure->reason)->toBe('smtp.gmail.com needs a username and password.');
+});
+
 test('every email goes through the saved server, and a running worker follows a change at once', function () {
     $first = FakeMailServer::start();
     $second = FakeMailServer::start();
@@ -344,6 +352,7 @@ test('a password only travels encrypted, except on this machine', function (stri
     'a provider without a sign-in' => ['smtp.example.com', null, false],
     'this machine by name' => ['localhost', 'coresmith', false],
     'this machine by address' => ['127.0.0.1', 'coresmith', false],
+    'a name that only looks like this machine' => ['127.example.com', 'coresmith', true],
     'another machine at home' => ['192.168.0.10', 'coresmith', true],
 ]);
 
