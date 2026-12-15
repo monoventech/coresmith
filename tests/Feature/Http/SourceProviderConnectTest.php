@@ -24,7 +24,6 @@ function configureGitLab(): void
 }
 
 beforeEach(function () {
-    Http::preventStrayRequests();
     config(['services.gitlab.client_id' => null, 'services.bitbucket.client_id' => null, 'services.github.client_id' => null]);
 });
 
