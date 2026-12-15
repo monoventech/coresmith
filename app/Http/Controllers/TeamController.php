@@ -149,7 +149,7 @@ final class TeamController extends Controller
     }
 
     /**
-     * @return array{endpoint: ?string, region: string, bucket: string, prefix: ?string, path_style: bool, last_run: ?string, failing: int}|null
+     * @return array{endpoint: ?string, region: string, bucket: string, prefix: ?string, path_style: bool, keep_days: ?int, cleanup_error: ?string, frequency: string, last_run: ?string, failing: int}|null
      */
     private function offsite(Team $team): ?array
     {
@@ -165,6 +165,8 @@ final class TeamController extends Controller
             'bucket' => $destination->bucket,
             'prefix' => $destination->prefix,
             'path_style' => $destination->path_style,
+            'keep_days' => $destination->keep_days,
+            'cleanup_error' => $destination->cleanup_error,
             'frequency' => $destination->runsHourly(app(TeamBilling::class)->status($team)) ? BackupDestination::HOURLY : BackupDestination::DAILY,
             'last_run' => Formats::when($destination->last_run_at),
             'failing' => $team->databases()->whereNotNull('last_offsite_error')->count(),

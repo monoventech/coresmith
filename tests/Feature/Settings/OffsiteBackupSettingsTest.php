@@ -75,6 +75,8 @@ test('an owner sets a destination and its keys stay sealed', function () {
         'bucket' => 'lab-backups',
         'prefix' => 'nightly',
         'path_style' => false,
+        'keep_days' => null,
+        'cleanup_error' => null,
         'frequency' => 'daily',
         'last_run' => null,
         'failing' => 0,

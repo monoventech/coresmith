@@ -2,12 +2,9 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    export type OffsiteDestination = {
-        endpoint: string | null
-        region: string
-        bucket: string
-        prefix: string | null
-        path_style: boolean
+    import type { S3Destination } from '@/components/settings/S3DestinationFields.svelte'
+
+    export type OffsiteDestination = S3Destination & {
         frequency: 'daily' | 'hourly'
         last_run: string | null
         failing: number
@@ -17,7 +14,7 @@
 <script lang="ts">
     import FieldError from '@/components/FieldError.svelte'
     import PlanNote from '@/components/settings/PlanNote.svelte'
-    import S3DestinationFields from '@/components/settings/S3DestinationFields.svelte'
+    import S3DestinationFields, { ALWAYS_KEPT, KEPT } from '@/components/settings/S3DestinationFields.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
@@ -92,9 +89,19 @@
             >
         </div>
         {#if !planNote}
-            <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground">
-                Set a lifecycle rule on the bucket to expire old backups.
+            <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground" data-testid="offsite-kept">
+                {offsite.keep_days === null
+                    ? 'Every backup stays in the bucket.'
+                    : `Backups stay in the bucket for ${KEPT[offsite.keep_days] ?? `${offsite.keep_days} days`}. ${ALWAYS_KEPT}`}
             </p>
+            {#if offsite.keep_days !== null && offsite.cleanup_error}
+                <p
+                    class="tint-warning mt-3 mb-0 rounded-lg border px-3.5 py-2.5 text-[12.5px] wrap-anywhere"
+                    data-testid="offsite-cleanup-error"
+                >
+                    {offsite.cleanup_error}
+                </p>
+            {/if}
         {/if}
         <div class="mt-auto flex gap-2 pt-3">
             {#if !planNote}
@@ -123,7 +130,8 @@
                 <Dialog.Header>
                     <Dialog.Title>Send databases to S3</Dialog.Title>
                     <Dialog.Description
-                        >Use a bucket and keys that can only write to it. The keys are sealed and never shown again.</Dialog.Description
+                        >Use a bucket of its own, and an access key that reaches only that bucket. The key is sealed and
+                        never shown again.</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
@@ -150,7 +158,7 @@
                             />
                             <FieldError message={errors.frequency} />
                             <p id="offsite-frequency-hint" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
-                                Hourly backups fill the bucket fast. Set a lifecycle rule to expire old ones.
+                                Hourly backups fill the bucket fast, so choose how long to keep them below.
                             </p>
                         </div>
                     {/if}

@@ -49,6 +49,7 @@ class BackupDestination extends Model
             'access_key_id' => Vaulted::class,
             'secret_access_key' => Vaulted::class,
             'path_style' => 'boolean',
+            'keep_days' => 'integer',
             'last_run_at' => 'datetime',
         ];
     }
