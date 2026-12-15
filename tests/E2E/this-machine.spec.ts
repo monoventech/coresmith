@@ -182,7 +182,7 @@ test.describe('this machine', () => {
         await page.getByRole('button', { name: 'Detach' }).click()
 
         await expect(dialog(page)).toContainText(
-            'Coresmith takes its key off this machine and stops managing it. Apps and services keep running, and so does Coresmith.'
+            'Coresmith takes its key off this machine and stops managing it. Apps and services keep running, and so does Coresmith. Add the machine again and they come back here.'
         )
 
         await dialog(page).getByRole('button', { name: 'Keep it' }).click()

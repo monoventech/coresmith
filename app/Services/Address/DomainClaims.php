@@ -51,7 +51,7 @@ final readonly class DomainClaims
      */
     public function claiming(array $names): Builder
     {
-        return Application::query()->where(function (Builder $query) use ($names): void {
+        return Application::query()->whereHas('server')->where(function (Builder $query) use ($names): void {
             $query->whereIn('domain', $names);
 
             foreach ($names as $name) {

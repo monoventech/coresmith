@@ -28,6 +28,7 @@ use App\Models\User;
 use App\Services\Php\PhpLimits;
 use App\Services\Runtime\Catalog;
 use App\Services\Server\CertificateCheck;
+use App\Services\Server\ReturningServer;
 use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use App\Services\Updates\UpdateStatus;
@@ -347,6 +348,7 @@ final class ActivityFeed
             'provisioning_restarted' => [$this->text('Provisioning started over on '), $this->mono($server?->name)],
             'audit_fix_applied' => [$this->mono((string) ($properties['service'] ?? '')), $this->text(' stopped and disabled on '), $this->mono($server?->name), $this->text(' so Coresmith can take ports 80 and 443')],
             'server_detached' => [$this->mono($server?->name), $this->text(' detached, the VM itself is untouched')],
+            'server_returned' => [$this->mono($server?->name), $this->text(' is back' . (($back = ReturningServer::describe($properties)) === null ? '' : " with {$back}"))],
             'removed_apps_cleared' => [$this->text('Folders cleared on '), $this->mono($server?->name), $this->text(' for ' . (int) ($properties['apps'] ?? 0) . ' apps removed over 7 days ago')],
             'releases_pruned' => [$this->text('Old releases pruned on '), $this->mono($server?->name), $this->text(', ' . (int) ($properties['removed'] ?? 0) . ' removed')],
             'disk_pressure' => ($properties['level'] ?? 'warning') === 'critical'
