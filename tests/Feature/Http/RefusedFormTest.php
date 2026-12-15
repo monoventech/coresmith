@@ -35,7 +35,10 @@ test('a sign-in over the limit outside the panel is still a plain 429', function
 test('the wait is named in the unit that reads best', function (int $seconds, string $wait) {
     Route::post('/refused-form-limit', fn() => throw new TooManyRequestsHttpException($seconds))->middleware('web');
 
-    refusedFormPost('POST', '/refused-form-limit')->assertStatus(303)->assertRedirect('/where-the-form-was');
+    refusedFormPost('POST', '/refused-form-limit')
+        ->assertStatus(303)
+        ->assertRedirect('/where-the-form-was')
+        ->assertSessionHasErrors(['refused' => "Too many attempts. Try again in {$wait}."]);
 
     expect(session('error'))->toBe("Too many attempts. Try again in {$wait}.");
 })->with([
@@ -50,7 +53,10 @@ test('the wait is named in the unit that reads best', function (int $seconds, st
 test('a form that outlived its session asks to try again', function (string $method) {
     Route::match([$method], '/refused-form-expired', fn() => throw new TokenMismatchException)->middleware('web');
 
-    refusedFormPost($method, '/refused-form-expired')->assertStatus(303)->assertRedirect('/where-the-form-was');
+    refusedFormPost($method, '/refused-form-expired')
+        ->assertStatus(303)
+        ->assertRedirect('/where-the-form-was')
+        ->assertSessionHasErrors(['refused' => 'This page expired. Try again.']);
 
     expect(session('error'))->toBe('This page expired. Try again.');
 })->with(['POST', 'PUT', 'PATCH', 'DELETE']);
