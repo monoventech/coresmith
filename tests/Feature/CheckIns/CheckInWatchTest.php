@@ -108,5 +108,5 @@ test('after Coresmith itself was down, the wait starts again instead of sending 
     Notification::assertNothingSent();
 
     checkInLook(3);
-    Notification::assertSentTimes(CheckInQuietNotification::class, 2);
+    Notification::assertSentTimes(CheckInQuietNotification::class, 1);
 });

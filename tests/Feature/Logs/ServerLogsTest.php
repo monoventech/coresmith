@@ -35,7 +35,7 @@ test('the server read covers every app\'s requests, the web server, sign-ins, bl
         ->toContain("journalctl -o json --no-pager -n 500 -u caddy --since=@{$since}")
         ->toContain('-u ssh -u sshd')
         ->toContain("'/var/log/fail2ban.log'")
-        ->toContain("systemctl list-units 'coresmith-app-*' --all --plain --no-legend")
+        ->toContain("systemctl list-units 'coresmith-app-*' 'coresmith-svc-*' --all --plain --no-legend")
         ->not->toContain('--unit=coresmith-app-*')
         ->toContain('-p warning')
         ->toContain(" | grep -F -i -e 'x'\\''y'");
@@ -47,7 +47,7 @@ test('the apps are read by the unit names systemd knows, because a unit pattern 
 
     try {
         foreach ([
-            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else exit 1; fi',
+            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* coresmith-svc-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else exit 1; fi',
             'journalctl' => 'echo "$*" >> "$LOG"',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");

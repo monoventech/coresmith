@@ -144,7 +144,7 @@ test('the export leaves billing, history and sign-in settings behind', function 
 
     expect($json)->not->toContain('cus_never_moves')
         ->and($json)->not->toContain('history stays behind')
-        ->and(array_keys(app(TeamExporter::class)->payload($team, $team->owner)))->toBe(['id', 'made_at', 'from', 'edition', 'team', 'members', 'cloud_providers', 'servers', 'source_providers', 'projects', 'applications', 'webhook_endpoints', 'databases', 'backup_destination', 'package_credentials']);
+        ->and(array_keys(app(TeamExporter::class)->payload($team, $team->owner)))->toBe(['id', 'made_at', 'from', 'edition', 'team', 'members', 'cloud_providers', 'servers', 'source_providers', 'projects', 'applications', 'webhook_endpoints', 'databases', 'services', 'backup_destination', 'package_credentials']);
 });
 
 test('a server that is not ready stops the export', function (ServerStatus $status) {

@@ -33,7 +33,7 @@ final class StoreServiceRequest extends ServiceRequest
             'name' => ['required', 'string', 'max:60'],
             'kind' => ['required', Rule::enum(ServiceKind::class)],
             'token' => ['nullable', 'string', 'max:500', 'regex:/^[\x21-\x7E]+$/D'],
-            ...$this->settings($this->server(), $this->kind()->isAgent()),
+            ...$this->settings($this->machine(), $this->kind()->isAgent()),
         ];
     }
 
@@ -54,7 +54,7 @@ final class StoreServiceRequest extends ServiceRequest
         return ServiceKind::tryFrom($this->string('kind')->value()) ?? ServiceKind::Command;
     }
 
-    public function server(): Server
+    public function machine(): Server
     {
         $server = $this->route('server');
 

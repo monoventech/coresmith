@@ -34,7 +34,7 @@ test("a service's events read in plain words in Activity, and only for people wh
     $feed = app(ActivityFeed::class);
     $lines = fn(array $rows): array => array_map(fn(array $row): string => implode('', array_column($row['parts'], 'text')), $rows);
 
-    expect($lines($feed->forServer($service->server, viewer: $owner)))->toBe(["Amp went over its 2.0\u{00A0}GB memory limit, and the process using the most was stopped", 'Amp stopped, by Ada'])
+    expect($lines($feed->forServer($service->server, viewer: $owner)))->toBe(["Amp went over its 2\u{00A0}GB memory limit, and the process using the most was stopped", 'Amp stopped, by Ada'])
         ->and($feed->forServer($service->server, viewer: $developer))->toBe([])
         ->and($feed->forTeam($service->team, viewer: $owner)[0]['href'])->toBe(route('servers.services.show', [$service->server, $service]))
         ->and($lines($feed->forServer($service->server, viewer: $owner, alerts: true)))->toHaveCount(1);

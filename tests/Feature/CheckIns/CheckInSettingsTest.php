@@ -65,7 +65,7 @@ test("another team's check-in is not found", function () {
     ['owner' => $owner] = checkInSettingsTeam();
     $other = CheckIn::factory()->create();
 
-    $this->actingAs($owner)->delete(route('settings.check-ins.destroy', $other))->assertForbidden();
+    $this->actingAs($owner)->delete(route('settings.check-ins.destroy', $other))->assertNotFound();
     expect($other->fresh())->not->toBeNull();
 });
 

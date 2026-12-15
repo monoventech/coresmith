@@ -14,8 +14,8 @@ test('each plan includes exactly the features it sells', function (Plan $plan, P
     $included = [
         Plan::SelfHosted->value => PlanFeature::cases(),
         Plan::Business->value => PlanFeature::cases(),
-        Plan::Pro->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::OffsiteBackups],
-        Plan::Trial->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::OffsiteBackups],
+        Plan::Pro->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::Agents, PlanFeature::OffsiteBackups],
+        Plan::Trial->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::Agents, PlanFeature::OffsiteBackups],
         Plan::Starter->value => [],
     ];
 
@@ -95,6 +95,7 @@ test('every feature says which plans have it', function () {
         'Hourly backups to S3 are part of Business.',
         'Changing monitor limits is part of Pro and Business.',
         'AI help is part of Pro and Business.',
+        'Ready-made agents are part of Pro and Business. Your own commands run on every plan.',
     ]);
 });
 

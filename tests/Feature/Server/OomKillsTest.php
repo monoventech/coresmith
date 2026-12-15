@@ -122,7 +122,7 @@ test('the journal is read for the app units systemd knows, by name, because a un
 
     try {
         foreach ([
-            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else echo "systemctl $*" >&2; exit 1; fi',
+            'systemctl' => 'if [ "$*" = "list-units coresmith-app-* coresmith-svc-* --all --plain --no-legend" ]; then printf "%b" "$LISTED"; else echo "systemctl $*" >&2; exit 1; fi',
             'journalctl' => 'echo "$*" >> "$LOG"; echo \'{"MESSAGE":"oom-kill","UNIT":"coresmith-app-shop-fpm.service"}\'',
         ] as $name => $body) {
             File::put("{$directory}/{$name}", "#!/bin/bash\n{$body}\n");

@@ -20,6 +20,7 @@ async function removalShowing(page: Page, change: Record<string, unknown> = {}) 
             servers: 3,
             other_teams: ['Acme Labs', 'Northwind Ops'],
             this_machine_apps: true,
+            this_machine_services: false,
             database: 'sqlite',
             database_name: null,
             two_factor: false,
