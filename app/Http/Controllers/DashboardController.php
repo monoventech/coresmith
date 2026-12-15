@@ -13,6 +13,7 @@ use App\Enums\Edition;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
+use App\Services\CheckIns\CheckInPresenter;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Panel\ActivityFeed;
 use App\Services\Panel\FleetSnapshot;
@@ -25,7 +26,7 @@ use Inertia\Response;
 
 final class DashboardController extends Controller
 {
-    public function __invoke(Request $request, ActivityFeed $feed, DeploymentPhases $phases): Response|RedirectResponse
+    public function __invoke(Request $request, ActivityFeed $feed, DeploymentPhases $phases, CheckInPresenter $checkIns): Response|RedirectResponse
     {
         $user = $request->user();
         $team = $this->currentTeam();
@@ -102,6 +103,7 @@ final class DashboardController extends Controller
                 'server' => $application->server?->name,
                 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]),
             ])->values(),
+            'check_ins' => $checkIns->fleet($team, $user),
             'narrowed' => !app(TeamAccess::class)->seesEverything($user, $team),
             'activity' => $feed->forTeam($team, viewer: $user),
             'can' => [

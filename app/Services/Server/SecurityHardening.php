@@ -36,6 +36,8 @@ final class SecurityHardening
 
     public const READS_DROP_INS = "grep -Eqi '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\\.d/\\*\\.conf([[:space:]]|$)' /etc/ssh/sshd_config";
 
+    public const FORWARDING = 'local';
+
     private const SSHD_SETTINGS = [
         'PasswordAuthentication no',
         'KbdInteractiveAuthentication no',
@@ -46,7 +48,7 @@ final class SecurityHardening
         'ClientAliveInterval 120',
         'ClientAliveCountMax 3',
         'AllowAgentForwarding no',
-        'AllowTcpForwarding no',
+        'AllowTcpForwarding ' . self::FORWARDING,
         'X11Forwarding no',
     ];
 
@@ -292,7 +294,7 @@ final class SecurityHardening
             $problem = $this->passwordProblem($this->effectiveSsh($connection));
         }
 
-        $this->recordSsh($server, $problem === null ? ['ssh_hardening' => 'verified'] : ['ssh_hardening_error' => $problem]);
+        $this->recordSsh($server, $problem === null ? ['ssh_hardening' => 'verified', 'ssh_forwarding' => self::FORWARDING] : ['ssh_hardening_error' => $problem]);
     }
 
     private function leaveSshToOwner(SSHConnection $connection): void

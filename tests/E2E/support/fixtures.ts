@@ -285,7 +285,7 @@ export async function gotoServer(page: Page, name: string, team?: string) {
 export async function gotoServerTab(
     page: Page,
     server: string,
-    tab: 'Apps' | 'Databases' | 'Network' | 'Hardening' | 'Activity'
+    tab: 'Apps' | 'Databases' | 'Services' | 'Network' | 'Hardening' | 'Activity'
 ) {
     await gotoServer(page, server)
 

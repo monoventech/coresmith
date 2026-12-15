@@ -11,9 +11,11 @@ namespace App\Services\Teams;
 use App\Enums\TeamRole;
 use App\Models\AccessGrant;
 use App\Models\Application;
+use App\Models\CheckIn;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -91,6 +93,32 @@ final class TeamAccess
         return $databases->where(fn($query) => $this->reach($query, $user, $team, $granted['databases'], $granted['withheld_databases']));
     }
 
+    public function services(User $user, Team $team): HasMany
+    {
+        $services = $team->services()->whereHas('server');
+
+        if ($this->seesAllOf($user, $team)) {
+            return $services;
+        }
+
+        return $services->where(fn($query) => $this->reach($query, $user, $team, [], [], false));
+    }
+
+    public function checkIns(User $user, Team $team): HasMany
+    {
+        $checkIns = $team->checkIns();
+
+        if ($this->membership($user, $team)['owner']) {
+            return $checkIns;
+        }
+
+        $others = $this->developerIds($user, $team);
+
+        return $checkIns->where(fn($query) => $query
+            ->where('created_by', $user->getKey())
+            ->when($this->seesEverything($user, $team), fn($open) => $open->orWhereNull('created_by')->orWhereNotIn('created_by', $others)));
+    }
+
     public function projects(User $user, Team $team): HasMany
     {
         $projects = $team->projects();
@@ -126,6 +154,18 @@ final class TeamAccess
         }
 
         return $databases->whereIn('id', $this->databases($user, $team)->select('id'));
+    }
+
+    public function servicesOn(User $user, Server $server): HasMany
+    {
+        $services = $server->services();
+        $team = $server->team;
+
+        if ($team === null || $this->seesAllOf($user, $team)) {
+            return $services;
+        }
+
+        return $services->whereIn('id', $this->services($user, $team)->select('id'));
     }
 
     public function canSeeServer(User $user, Server $server): bool
@@ -165,6 +205,20 @@ final class TeamAccess
         $granted = $this->granted($user, $team);
 
         return $this->reaches($database, $user, $team, $granted['databases'], $granted['withheld_databases']);
+    }
+
+    public function canSeeService(User $user, Service $service): bool
+    {
+        $team = $service->team;
+
+        return $team !== null && $this->membership($user, $team)['member'] && $this->reaches($service, $user, $team, [], []);
+    }
+
+    public function canSeeCheckIn(User $user, CheckIn $checkIn): bool
+    {
+        $team = $checkIn->team;
+
+        return $team !== null && $this->membership($user, $team)['member'] && $this->checkIns($user, $team)->whereKey($checkIn->getKey())->exists();
     }
 
     public function canSeeProject(User $user, Project $project): bool
@@ -210,6 +264,11 @@ final class TeamAccess
     public function hidesDatabase(User $user, ManagedDatabase $database): bool
     {
         return $database->team !== null && $this->membership($user, $database->team)['member'] && !$this->canSeeDatabase($user, $database);
+    }
+
+    public function hidesService(User $user, Service $service): bool
+    {
+        return $service->team !== null && $this->membership($user, $service->team)['member'] && !$this->canSeeService($user, $service);
     }
 
     public function hidesProject(User $user, Project $project): bool
@@ -362,7 +421,7 @@ final class TeamAccess
      * @param  list<string>  $granted
      * @param  list<string>  $withheld
      */
-    private function reach(Builder $query, User $user, Team $team, array $granted, array $withheld): void
+    private function reach(Builder $query, User $user, Team $team, array $granted, array $withheld, bool $inProjects = true): void
     {
         $developer = $this->membership($user, $team)['developer'];
         $everything = $this->seesEverything($user, $team);
@@ -376,14 +435,14 @@ final class TeamAccess
                 ->where(fn(Builder $theirs) => $theirs->whereNull('created_by')->orWhereNotIn('created_by', $others))
                 ->when(!$everything, fn(Builder $shared) => $shared
                     ->whereNotIn('id', $withheld)
-                    ->where(fn(Builder $under) => $under->whereIn('server_id', $servers)->orWhereIn('project_id', $projects))));
+                    ->where(fn(Builder $under) => $under->whereIn('server_id', $servers)->when($inProjects, fn(Builder $shared) => $shared->orWhereIn('project_id', $projects)))));
     }
 
     /**
      * @param  list<string>  $granted
      * @param  list<string>  $withheld
      */
-    private function reaches(Application|ManagedDatabase $subject, User $user, Team $team, array $granted, array $withheld): bool
+    private function reaches(Application|ManagedDatabase|Service $subject, User $user, Team $team, array $granted, array $withheld): bool
     {
         $membership = $this->membership($user, $team);
 

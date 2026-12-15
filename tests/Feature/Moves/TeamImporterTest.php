@@ -220,6 +220,7 @@ test('the preview says what moves and what needs reconnecting', function () {
         'servers' => ['web-01', 'db-01'],
         'applications' => 3,
         'databases' => 1,
+        'services' => 0,
         'members' => 2,
         'github' => 1,
         'reconnect' => ['GitLab' => 1],

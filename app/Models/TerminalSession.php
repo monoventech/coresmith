@@ -43,12 +43,26 @@ final class TerminalSession extends Model
         return $this->belongsTo(Application::class);
     }
 
+    public function service(): BelongsTo
+    {
+        return $this->belongsTo(Service::class);
+    }
+
     /**
      * @param  Builder<TerminalSession>  $query
      */
     public function scopeLive(Builder $query): void
     {
         $query->whereIn('status', [TerminalStatus::Starting->value, TerminalStatus::Open->value]);
+    }
+
+    public function allowed(User $user): bool
+    {
+        return match ($this->mode) {
+            TerminalMode::Root => $this->server !== null && $user->can('openRootTerminal', $this->server),
+            TerminalMode::App => $this->server !== null && $user->can('openTerminal', $this->server),
+            TerminalMode::Service => $this->service !== null && $user->can('openTerminal', $this->service),
+        };
     }
 
     public function live(): bool
@@ -66,6 +80,7 @@ final class TerminalSession extends Model
             'status' => TerminalStatus::class,
             'end_reason' => TerminalEndReason::class,
             'changes' => 'array',
+            'sign_in' => 'boolean',
             'started_at' => 'datetime',
             'last_input_at' => 'datetime',
             'last_seen_at' => 'datetime',

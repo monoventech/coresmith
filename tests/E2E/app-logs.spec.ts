@@ -273,6 +273,26 @@ test.describe("an app's logs", () => {
         await expect(timeline(page)).toContainText('POST /api/pay 500')
     })
 
+    test('an answer that failed says so, and the page keeps working when the next one comes', async ({
+        page
+    }, testInfo) => {
+        let failing = true
+
+        await fakeLines(page)
+        await page.route(/\/logs\/lines/, (route) =>
+            failing ? route.fulfill({ status: 500, json: { message: 'Server Error' } }) : route.fallback()
+        )
+        await openLogs(page, isMobile(testInfo))
+
+        await expect(page.getByTestId('logs-error')).toHaveText(
+            "Couldn't load the logs. Coresmith tries again in a moment."
+        )
+
+        failing = false
+        await expect(timeline(page)).toContainText('POST /api/pay 500', { timeout: 15_000 })
+        await expect(page.getByTestId('logs-error')).toHaveCount(0)
+    })
+
     test('a busy read says only the newest lines are shown and that a search finds older ones', async ({
         page
     }, testInfo) => {

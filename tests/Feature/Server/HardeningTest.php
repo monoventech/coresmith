@@ -96,7 +96,7 @@ test('the sshd config disables passwords and pins modern crypto', function () {
         ->and($config)->toContain('PasswordAuthentication no')
         ->and($config)->toContain('PermitRootLogin prohibit-password')
         ->and($config)->toContain('AllowAgentForwarding no')
-        ->and($config)->toContain('AllowTcpForwarding no')
+        ->and($config)->toContain('AllowTcpForwarding local')
         ->and($config)->toContain('X11Forwarding no')
         ->and($config)->toContain('chacha20-poly1305@openssh.com')
         ->and($config)->toContain('curve25519-sha256')

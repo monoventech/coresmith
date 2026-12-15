@@ -94,6 +94,7 @@ final class ServerPresenter
             'tabs' => [
                 'apps' => route('servers.show', $server),
                 'databases' => route('servers.databases.index', $server),
+                'services' => route('servers.services.index', $server),
                 'network' => route('servers.network', $server),
                 'hardening' => route('servers.hardening', $server),
                 'activity' => route('servers.activity', $server),

@@ -10,6 +10,7 @@ namespace App\Services\Panel;
 
 use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
+use App\Enums\ServiceStatus;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -17,6 +18,7 @@ use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\CheckIns\CheckInPresenter;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Server\CertificateCheck;
 use App\Services\Teams\RouteKeys;
@@ -303,6 +305,38 @@ final class FleetSnapshot
                 'summary' => 'not created',
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'about' => 'database:' . $database->getKey(),
+            ];
+        }
+
+        $services = ($this->viewer === null ? $this->team->services()->whereHas('server') : app(TeamAccess::class)->services($this->viewer, $this->team))
+            ->where(fn($query) => $query->where('status', ServiceStatus::Failed->value)->orWhere(fn($kept) => $kept->where('wanted', true)->whereNotNull('trouble_since')))
+            ->with('server')
+            ->orderBy('name')
+            ->get();
+
+        foreach ($services as $service) {
+            $items[] = [
+                'severity' => 'critical',
+                'subject' => $service->name,
+                'summary' => mb_strtolower(ServicePresenter::state($service)['label']),
+                'href' => route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]),
+                'about' => 'service:' . $service->getKey(),
+            ];
+        }
+
+        $quiet = ($this->viewer === null ? $this->team->checkIns() : app(TeamAccess::class)->checkIns($this->viewer, $this->team))
+            ->where('paused', false)
+            ->whereNotNull('quiet_since')
+            ->orderBy('name')
+            ->get();
+
+        foreach ($quiet as $checkIn) {
+            $items[] = [
+                'severity' => 'critical',
+                'subject' => $checkIn->name,
+                'summary' => mb_strtolower(CheckInPresenter::state($checkIn)['label']),
+                'href' => route('settings.notifications') . '#check-ins',
+                'about' => 'check-in:' . $checkIn->getKey(),
             ];
         }
 

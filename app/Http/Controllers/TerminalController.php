@@ -8,20 +8,19 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Enums\TerminalMode;
-use App\Enums\TerminalStatus;
 use App\Jobs\RunTerminal;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\TerminalSession;
 use App\Models\User;
 use App\Rules\TwoFactorCode;
-use App\Services\Panel\Realtime;
 use App\Services\Panel\ServerPresenter;
+use App\Services\Services\Agent;
 use App\Services\Teams\TeamAccess;
 use App\Services\Terminal\TerminalChanges;
+use App\Services\Terminal\TerminalOpening;
 use App\Services\Terminal\TerminalScreen;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,7 +31,7 @@ use Inertia\Response;
 
 final class TerminalController extends Controller
 {
-    public const CONFIRMED_SECONDS = 900;
+    public function __construct(private readonly TerminalOpening $terminals) {}
 
     public function create(Request $request, Server $server, ServerPresenter $presenter, TeamAccess $access): Response|RedirectResponse
     {
@@ -42,7 +41,7 @@ final class TerminalController extends Controller
 
         abort_unless($root || $app, 403);
 
-        $live = $this->live($user, $server);
+        $live = $this->terminals->live($user, $server);
 
         if ($live !== null) {
             return to_route('servers.terminal.show', [$server, $live]);
@@ -57,7 +56,7 @@ final class TerminalController extends Controller
             'applications' => $this->applications($access, $user, $server),
             'chosen' => $request->query('app'),
             'asks' => $this->asks($request, $user),
-            'unavailable' => $this->unavailable($server),
+            'unavailable' => $this->terminals->unavailable($server),
             'open_href' => route('servers.terminal.store', $server),
         ]);
     }
@@ -66,7 +65,7 @@ final class TerminalController extends Controller
     {
         $user = $request->user();
         $validated = $request->validate([
-            'mode' => ['required', Rule::enum(TerminalMode::class)],
+            'mode' => ['required', Rule::enum(TerminalMode::class)->except([TerminalMode::Service])],
             'application' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string'],
             'cols' => ['nullable', 'integer', 'between:20,500'],
@@ -79,13 +78,13 @@ final class TerminalController extends Controller
         $mode = TerminalMode::from($validated['mode']);
         $this->authorize($mode === TerminalMode::Root ? 'openRootTerminal' : 'openTerminal', $server);
 
-        $live = $this->live($user, $server);
+        $live = $this->terminals->live($user, $server);
 
         if ($live !== null) {
             return to_route('servers.terminal.show', [$server, $live]);
         }
 
-        if (($reason = $this->unavailable($server)) !== null) {
+        if (($reason = $this->terminals->unavailable($server)) !== null) {
             throw ValidationException::withMessages(['mode' => $reason]);
         }
 
@@ -116,22 +115,7 @@ final class TerminalController extends Controller
             $request->session()->put('auth.password_confirmed_at', time());
         }
 
-        if (TerminalSession::query()->live()->count() >= (int) config('coresmith.terminals.max')) {
-            throw ValidationException::withMessages(['mode' => 'Coresmith is running as many terminals as it can right now. Try again when one ends.']);
-        }
-
-        $session = TerminalSession::query()->create([
-            'team_id' => $server->team_id,
-            'server_id' => $server->id,
-            'user_id' => $user->id,
-            'application_id' => $application?->id,
-            'mode' => $mode,
-            'status' => TerminalStatus::Starting,
-            'cols' => (int) ($validated['cols'] ?? 120),
-            'rows' => (int) ($validated['rows'] ?? 32),
-        ]);
-
-        RunTerminal::dispatch($session);
+        $session = $this->terminals->open($request, $server, $mode, ['application_id' => $application?->id]);
 
         return to_route('servers.terminal.show', [$server, $session]);
     }
@@ -140,7 +124,7 @@ final class TerminalController extends Controller
     {
         abort_unless($terminal->user_id === $request->user()->id, 404);
 
-        $terminal->loadMissing('application');
+        $terminal->loadMissing(['application', 'service']);
 
         return Inertia::render('servers/TerminalSession', [
             'server' => $presenter->header($server, $request->user()),
@@ -151,7 +135,7 @@ final class TerminalController extends Controller
                 'check_in' => route('servers.terminal.check-in', [$server, $terminal]),
                 'screen' => route('servers.terminal.screen', [$server, $terminal]),
                 'end' => route('servers.terminal.destroy', [$server, $terminal]),
-                'again' => route('servers.terminal', $server),
+                'again' => $terminal->service === null ? route('servers.terminal', $server) : route('servers.services.show', [$server, $terminal->service]),
             ],
         ]);
     }
@@ -162,13 +146,14 @@ final class TerminalController extends Controller
     public static function present(TerminalSession $terminal): array
     {
         $opened = $terminal->started_at !== null;
-        $checking = $opened && $terminal->changes === null && $terminal->ended_at !== null && $terminal->ended_at->gt(now()->subMinutes(2));
+        $checking = $opened && $terminal->mode !== TerminalMode::Service && $terminal->changes === null && $terminal->ended_at !== null && $terminal->ended_at->gt(now()->subMinutes(2));
 
         return [
             'id' => $terminal->getKey(),
             'mode' => $terminal->mode->value,
             'application' => $terminal->application?->name,
-            'as' => $terminal->mode === TerminalMode::Root ? 'root' : (string) $terminal->application?->system_user,
+            'service' => $terminal->service === null ? null : ['name' => $terminal->service->name, 'agent' => $terminal->sign_in ? Agent::of($terminal->service->kind)?->name : null],
+            'as' => $terminal->mode === TerminalMode::Root ? 'root' : (string) ($terminal->service ?? $terminal->application)?->system_user,
             'status' => $terminal->status->value,
             'started_at' => $terminal->started_at?->getTimestamp(),
             'ends_at' => $terminal->started_at?->addSeconds(RunTerminal::LIMIT_SECONDS)->getTimestamp(),
@@ -180,7 +165,7 @@ final class TerminalController extends Controller
                 'opened' => $opened,
                 'checking' => $checking,
                 'changes' => match (true) {
-                    !$opened, $checking => [],
+                    !$opened, $checking, $terminal->mode === TerminalMode::Service => [],
                     $terminal->changes === null => [TerminalChanges::unchecked()],
                     default => array_values((array) $terminal->changes),
                 },
@@ -188,34 +173,15 @@ final class TerminalController extends Controller
         ];
     }
 
-    private function live(User $user, Server $server): ?TerminalSession
-    {
-        return TerminalSession::query()->live()->where('user_id', $user->id)->where('server_id', $server->id)->latest()->first();
-    }
-
     /**
      * @return array{root: array{password: bool, code: bool}, app: array{password: bool, code: bool}}
      */
     private function asks(Request $request, User $user): array
     {
-        $confirmed = time() - (int) $request->session()->get('auth.password_confirmed_at', 0) < self::CONFIRMED_SECONDS;
-
         return [
             'root' => ['password' => true, 'code' => TwoFactorCode::required($user)],
-            'app' => ['password' => !$confirmed, 'code' => false],
+            'app' => ['password' => !$this->terminals->confirmed($request), 'code' => false],
         ];
-    }
-
-    private function unavailable(Server $server): ?string
-    {
-        return match (true) {
-            !Realtime::available() || Realtime::socket() === null => "Terminals need Coresmith's live connection, and it isn't set up on this install.",
-            $server->team?->moving_at !== null, $server->status === ServerStatus::Moving => 'This server is moving, so terminals are closed until the move finishes.',
-            $server->status !== ServerStatus::Active => "This server isn't set up yet. Open a terminal once it's ready.",
-            $server->pending_host_key_fingerprint !== null => "This server's host key changed. Review it on the server's page first.",
-            $server->unreachable_since !== null => "Coresmith can't reach this server right now, so it can't open a terminal there.",
-            default => null,
-        };
     }
 
     private function rootRefusal(User $user, Server $server): string

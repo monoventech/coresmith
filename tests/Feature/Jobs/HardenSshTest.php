@@ -46,7 +46,7 @@ test('the SSH settings go in a file sshd reads before any other, so an earlier f
     expect(array_keys($transport->uploads()))->toBe(['/etc/ssh/sshd_config.d/00-coresmith.conf'])
         ->and($transport->uploads()['/etc/ssh/sshd_config.d/00-coresmith.conf'])->toContain("Port 2222\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nChallengeResponseAuthentication no\n")
         ->and(implode("\n", $transport->commands()))->toContain('rm -f /etc/ssh/sshd_config.d/99-coresmith.conf')
-        ->and($server->fresh()->meta)->toBeInAnyKeyOrder(['cpu_cores' => 2, 'ssh_hardening' => 'verified']);
+        ->and($server->fresh()->meta)->toBeInAnyKeyOrder(['cpu_cores' => 2, 'ssh_hardening' => 'verified', 'ssh_forwarding' => 'local']);
 });
 
 test('a server whose sshd never reads the drop-in folder gets the settings at the top of sshd_config instead, checked before they replace it', function () {
@@ -92,14 +92,15 @@ test('a step that fails is recorded with what went wrong, and a later success cl
 
     hardenSshRun($server->fresh(), (new FakeSSHTransport)->respondTo('sshd -T', hardenSshSettings()));
 
-    expect($server->fresh()->meta)->toBeInAnyKeyOrder(['cpu_cores' => 2, 'ssh_hardening' => 'verified']);
+    expect($server->fresh()->meta)->toBeInAnyKeyOrder(['cpu_cores' => 2, 'ssh_hardening' => 'verified', 'ssh_forwarding' => 'local']);
 });
 
 test('every hour, each active and reachable server not yet verified gets its SSH settings, and only those', function () {
     Queue::fake();
     $due = Server::factory()->create(['status' => ServerStatus::Active, 'meta' => ['cpu_cores' => 2]]);
     $failing = Server::factory()->create(['status' => ServerStatus::Active, 'meta' => ['ssh_hardening_error' => 'sshd reports passwordauthentication yes']]);
-    Server::factory()->create(['status' => ServerStatus::Active, 'meta' => ['ssh_hardening' => 'verified']]);
+    $before = Server::factory()->create(['status' => ServerStatus::Active, 'meta' => ['ssh_hardening' => 'verified']]);
+    Server::factory()->create(['status' => ServerStatus::Active, 'meta' => ['ssh_hardening' => 'verified', 'ssh_forwarding' => 'local']]);
     Server::factory()->create(['status' => ServerStatus::Active, 'unreachable_since' => now()]);
     Server::factory()->create(['status' => ServerStatus::Active, 'pending_host_key_fingerprint' => 'SHA256:changed']);
     Server::factory()->create(['status' => ServerStatus::Pending]);
@@ -111,8 +112,9 @@ test('every hour, each active and reachable server not yet verified gets its SSH
 
     $event->run(app());
 
-    Queue::assertPushed(HardenSsh::class, 2);
+    Queue::assertPushed(HardenSsh::class, 3);
     Queue::assertPushed(HardenSsh::class, fn(HardenSsh $job): bool => $job->server->is($due));
+    Queue::assertPushed(HardenSsh::class, fn(HardenSsh $job): bool => $job->server->is($before));
     Queue::assertPushed(HardenSsh::class, fn(HardenSsh $job): bool => $job->server->is($failing));
 });
 

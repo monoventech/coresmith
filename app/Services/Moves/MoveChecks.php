@@ -14,7 +14,10 @@ use App\Enums\CloudProviderType;
 use App\Enums\DatabaseType;
 use App\Enums\Edition;
 use App\Enums\PackageSource;
+use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
+use App\Http\Requests\Service\ServiceRequest;
+use App\Models\Service;
 use App\Services\Database\S3DestinationInput;
 use App\Services\Network\OwnAddress;
 use App\Services\Network\PublicAddress;
@@ -62,6 +65,7 @@ final class MoveChecks
             ...array_map(fn(array $server): ?string => $this->server($server, $refs, $cloud), $servers),
             ...array_map(fn(array $application): ?string => $this->passes($application, $this->applicationRules($refs)) ? null : $this->named($application['name'] ?? null, 'An app') . "'s settings in the file aren't valid. Download the move file again.", $applications),
             ...array_map(fn(array $database): ?string => $this->passes($database, $this->databaseRules($refs)) ? null : 'The ' . $this->named($database['name'] ?? null, 'moved') . " database's settings in the file aren't valid. Download the move file again.", $this->records($payload, 'databases')),
+            ...array_map(fn(array $service): ?string => $this->passes($service, $this->serviceRules($refs, $service)) ? null : $this->named($service['name'] ?? null, 'A service') . "'s settings in the file aren't valid. Download the move file again.", $this->records($payload, 'services')),
             $this->backups($payload['backup_destination'] ?? null),
             ...array_map(fn(array $record): ?string => $this->passes($record, ['ref' => ['required'], 'name' => ['required', 'string', 'max:255']]) ? null : self::PART, $this->records($payload, 'projects')),
             ...array_map(fn(array $record): ?string => $this->passes($record, ['ref' => ['required'], 'type' => ['required', Rule::enum(CloudProviderType::class)], 'name' => ['required', 'string', 'max:255'], 'api_token' => ['required', 'string']]) ? null : self::PART, $this->records($payload, 'cloud_providers')),
@@ -146,6 +150,33 @@ final class MoveChecks
             'db_user' => ['nullable', 'string', 'regex:' . SafeName::DATABASE_PATTERN],
             'port' => ['nullable', 'integer', 'between:1,65535'],
             'project' => ['nullable', Rule::in($refs['projects'])],
+        ];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $refs
+     * @param  array<string, mixed>  $service
+     * @return array<string, list<mixed>>
+     */
+    private function serviceRules(array $refs, array $service): array
+    {
+        $slug = is_string($service['slug'] ?? null) ? $service['slug'] : '';
+
+        return [
+            'server' => ['required', Rule::in($refs['servers'])],
+            'name' => ['required', 'string', 'max:60'],
+            'slug' => ['required', 'string', 'max:' . Service::MAX_SLUG_LENGTH, 'regex:' . SafeName::SLUG_PATTERN],
+            'system_user' => ['required', Rule::in([Service::USER_PREFIX . $slug])],
+            'marker' => ['required', 'ulid'],
+            'created_at' => ['required', 'date'],
+            'kind' => ['required', Rule::enum(ServiceKind::class)],
+            'command' => ['required', 'string', 'max:' . ServiceRequest::COMMAND_LENGTH],
+            'folder' => ['nullable', 'string', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
+            'variables' => ['nullable', 'string', 'max:65535'],
+            'memory_mb' => ['required', 'integer', 'min:1'],
+            'local_network' => ['nullable', 'boolean'],
+            'wanted' => ['nullable', 'boolean'],
+            'awaits_sign_in' => ['nullable', 'boolean'],
         ];
     }
 

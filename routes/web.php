@@ -56,6 +56,10 @@ use App\Http\Controllers\ServerTabsController;
 use App\Http\Controllers\ServerTagsController;
 use App\Http\Controllers\ServerTakeoverController;
 use App\Http\Controllers\ServerTunnelController;
+use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\ServiceLogsController;
+use App\Http\Controllers\ServicePowerController;
+use App\Http\Controllers\ServiceTerminalController;
 use App\Http\Controllers\SetupAiController;
 use App\Http\Controllers\SetupController;
 use App\Http\Controllers\SharedRedisController;
@@ -390,6 +394,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/shared-redis/off', [SharedRedisController::class, 'turnOff'])
         ->middleware('throttle:6,1,shared-redis-off')
         ->name('servers.shared-redis.off');
+
+    Route::resource('servers.services', ServiceController::class)->except(['edit'])->withTrashed(['index']);
+    Route::post('servers/{server}/services/{service}/retry', [ServiceController::class, 'retry'])
+        ->middleware('throttle:10,1,service-retry')
+        ->name('servers.services.retry');
+    Route::post('servers/{server}/services/{service}/power/{action}', ServicePowerController::class)
+        ->middleware('throttle:20,1,service-power')
+        ->name('servers.services.power');
+    Route::post('servers/{server}/services/{service}/terminal', ServiceTerminalController::class)
+        ->middleware('throttle:6,1,terminal-open')
+        ->name('servers.services.terminal');
+    Route::get('servers/{server}/services/{service}/logs', [ServiceLogsController::class, 'show'])
+        ->name('servers.services.logs');
+    Route::get('servers/{server}/services/{service}/logs/lines', [ServiceLogsController::class, 'lines'])
+        ->middleware('throttle:90,1,service-log-lines')
+        ->name('servers.services.logs.lines');
 
     Route::resource('ssh-keys', SshKeyController::class)->only(['store', 'destroy']);
 

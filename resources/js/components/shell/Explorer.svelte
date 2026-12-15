@@ -12,6 +12,7 @@
         ExplorerDatabase,
         ExplorerProps,
         ExplorerServer,
+        ExplorerService,
         PanelProps
     } from '@/lib/panel'
     import { isMac, pathOf, stillDot } from '@/lib/panel'
@@ -58,7 +59,10 @@
     const path = $derived(pathOf(page.url))
     const recent = $derived(recentlyOpened((page.props.panel as PanelProps | null)?.team?.id ?? ''))
     const empty = $derived(
-        explorer.projects.length === 0 && explorer.unfiled.length === 0 && explorer.servers.length === 0
+        explorer.projects.length === 0 &&
+            explorer.unfiled.length === 0 &&
+            explorer.services.length === 0 &&
+            explorer.servers.length === 0
     )
 
     let now = $state(Date.now())
@@ -78,6 +82,7 @@
         pinned: !shell.folded.includes('section:pinned'),
         projects: !shell.folded.includes('section:projects'),
         apps: !shell.folded.includes('section:apps'),
+        services: !shell.folded.includes('section:services'),
         servers: !shell.folded.includes('section:servers')
     })
 
@@ -129,7 +134,7 @@
 
         return (
             path === target ||
-            (path.startsWith(`${target}/`) && !/^\/(applications|databases)\//.test(path.slice(target.length)))
+            (path.startsWith(`${target}/`) && !/^\/(applications|databases|services)\//.test(path.slice(target.length)))
         )
     }
 
@@ -188,6 +193,25 @@
             indent: true,
             current: current(database.href),
             alert: database.alert
+        }
+    }
+
+    function serviceRow(service: ExplorerService): Row {
+        const running = service.state.key === 'up'
+
+        return {
+            key: `service:${service.id}`,
+            href: service.href,
+            name: service.name,
+            detail: `${service.state.label}${service.server ? ` on ${service.server}` : ''}`,
+            note: running ? null : service.state.label.toLowerCase(),
+            noteTone: noteTone(service.alert, service.state),
+            tags: [],
+            tone: service.state.tone,
+            database: false,
+            indent: false,
+            current: current(service.href),
+            alert: service.alert
         }
     }
 
@@ -273,6 +297,9 @@
     const appRows = $derived(explorer.unfiled.map((app) => appRow(app, 'app', false)))
     const apps = $derived(limited(appRows, 'section:apps'))
     const appsAlerts = $derived(alerts(appRows))
+    const serviceRows = $derived(explorer.services.map(serviceRow))
+    const services = $derived(limited(serviceRows, 'section:services'))
+    const servicesAlerts = $derived(alerts(serviceRows))
     const serverRows = $derived(explorer.servers.map(serverRow))
     const servers = $derived(limited(serverRows, 'section:servers'))
     const serversAlerts = $derived(alerts(serverRows))
@@ -287,6 +314,7 @@
               ])
             : []),
         ...(opened.apps ? apps.shown.map((row) => ({ key: row.key, current: row.current })) : []),
+        ...(opened.services ? services.shown.map((row) => ({ key: row.key, current: row.current })) : []),
         ...(opened.servers ? servers.shown.map((row) => ({ key: row.key, current: row.current })) : [])
     ])
     const roving = $derived(
@@ -773,6 +801,31 @@
                         {@render row(each)}
                     {/each}
                     {@render moreButton('section:apps', apps.hidden, false)}
+                {/if}
+            </div>
+        {/if}
+
+        {#if explorer.services.length > 0}
+            <div
+                class="flex flex-col gap-px"
+                role="group"
+                aria-labelledby="explorer-services-label"
+                data-testid="explorer-services"
+            >
+                <div class="flex h-7 items-center px-2 pointer-coarse:h-11">
+                    {@render sectionToggle(
+                        'services',
+                        'Services',
+                        opened.services,
+                        explorer.services.length,
+                        servicesAlerts
+                    )}
+                </div>
+                {#if opened.services}
+                    {#each services.shown as each (each.key)}
+                        {@render row(each)}
+                    {/each}
+                    {@render moreButton('section:services', services.hidden, false)}
                 {/if}
             </div>
         {/if}
