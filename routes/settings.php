@@ -11,6 +11,7 @@ use App\Http\Controllers\Settings\BillingController;
 use App\Http\Controllers\Settings\CheckInController;
 use App\Http\Controllers\Settings\CloudProviderController;
 use App\Http\Controllers\Settings\DefaultDomainController;
+use App\Http\Controllers\Settings\EmailSettingsController;
 use App\Http\Controllers\Settings\GeneralSettingsController;
 use App\Http\Controllers\Settings\GitHubAppController;
 use App\Http\Controllers\Settings\MonitorController;
@@ -74,6 +75,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:10,1,backup-copy')
         ->name('settings.backups.copy.update');
     Route::delete('settings/backups/copy', [BackupCopyController::class, 'destroy'])->name('settings.backups.copy.destroy');
+
+    Route::put('settings/email', [EmailSettingsController::class, 'update'])
+        ->middleware('throttle:10,1,settings-email')
+        ->name('settings.email.update');
+    Route::post('settings/email/test', [EmailSettingsController::class, 'test'])
+        ->middleware('throttle:6,1,settings-email-test')
+        ->name('settings.email.test');
+    Route::delete('settings/email', [EmailSettingsController::class, 'destroy'])->name('settings.email.destroy');
 
     Route::get('settings/updates/status', [PanelUpdateController::class, 'status'])->name('settings.updates.status');
     Route::post('settings/updates/check', [PanelUpdateController::class, 'check'])

@@ -20,6 +20,7 @@ use App\Services\Dns\DnsResolver;
 use App\Services\Dns\NativeDnsResolver;
 use App\Services\Install\NativeProcessHandOff;
 use App\Services\Install\ProcessHandOff;
+use App\Services\Mail\MailManager;
 use App\Services\Panel\AiPresenter;
 use App\Services\Panel\QueueHeartbeat;
 use App\Services\Runtime\StoredReleases;
@@ -37,6 +38,7 @@ use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Mail\MailManager as LaravelMailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Route as LaravelRoute;
 use Illuminate\Support\Facades\Date;
@@ -70,6 +72,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->singleton('session', fn($app): SessionManager => new SessionManager($app));
         $this->app->singleton(StartSession::class, fn($app): StartSession => new StartSession($app->make('session'), fn() => $app->make(CacheFactory::class)));
+
+        $this->app->alias('mail.manager', MailManager::class);
+        $this->app->extend('mail.manager', fn(LaravelMailManager $manager, $app): MailManager => new MailManager($app));
 
         $this->app->scoped(TeamContext::class);
         $this->app->scoped(TeamAccess::class);

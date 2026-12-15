@@ -256,7 +256,7 @@ test.describe('notification settings', () => {
 
         const card = page.getByTestId('notifications-card')
 
-        await expect(card).toContainText('Sent to owner@coresmith.test.')
+        await expect(card).toContainText("They'll go to owner@coresmith.test.")
         await expect(page.getByTestId('notification-deploy_failed').getByRole('switch')).toBeChecked()
         await expect(page.getByTestId('notification-deploy_failed').getByRole('switch')).toBeDisabled()
     })
