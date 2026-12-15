@@ -171,6 +171,28 @@ test.describe('services', () => {
         expect(await blockingViolations(page)).toEqual([])
     })
 
+    test('one found stopped says nothing is starting it, and offers to', async ({ page }, testInfo) => {
+        const name = own(testInfo, 'bot')
+
+        await serviceShowing(page, { state: { key: 'down', label: 'Not running', tone: 'destructive' } })
+        await gotoService(page, name)
+
+        await expect(page.getByTestId('service-down')).toContainText(`${name} isn't running.`)
+        await expect(page.getByTestId('service-down')).toContainText('Start it again here.')
+        await expect(page.getByTestId('service-trouble')).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Start', exact: true })).toBeEnabled()
+        expect(await blockingViolations(page)).toEqual([])
+    })
+
+    test('a DNS server nearby is named as what a service can still reach', async ({ page }, testInfo) => {
+        await serviceShowing(page, {
+            local_network: { allowed: false, can_change: true, holds: true, names: ['192.168.1.1'] }
+        })
+        await gotoService(page, own(testInfo, 'bot'))
+
+        await expect(page.getByTestId('service-settings')).toContainText('The exception is 192.168.1.1, for DNS.')
+    })
+
     test('an agent that keeps stopping offers its sign-in again', async ({ page }, testInfo) => {
         await serviceShowing(
             page,
@@ -281,6 +303,21 @@ test.describe('check-in links', () => {
         await dialog(page).getByRole('button', { name: 'Done' }).click()
 
         await expect(card.getByTestId('check-in').filter({ hasText: name })).toContainText('Waiting for the first call')
+    })
+
+    test('a daily job on a short wait is told to wait longer, and the form opens on it', async ({ page }) => {
+        await gotoSettings(page, 'Notifications')
+        await page.getByRole('button', { name: 'Show the link for garage-pi' }).click()
+        await expect(dialog(page).getByTestId('check-in-too-soon')).toHaveCount(0)
+
+        await dialog(page).getByRole('radio', { name: 'A scheduled job' }).click()
+        await expect(dialog(page).getByTestId('check-in-too-soon')).toContainText(
+            'This link emails after 5 minutes without a call, and the line below runs once a day.'
+        )
+
+        await dialog(page).getByRole('button', { name: 'Change' }).click()
+        await expect(dialog(page)).toContainText('Change garage-pi')
+        await expect(dialog(page).getByLabel('Email after')).toHaveValue('5')
     })
 
     test('one can be paused, resumed and deleted', async ({ page }, testInfo) => {
