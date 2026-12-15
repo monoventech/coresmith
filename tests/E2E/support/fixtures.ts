@@ -151,6 +151,22 @@ export function dialog(page: Page): Locator {
     return page.getByRole('dialog')
 }
 
+export async function runCommand(page: Page, label: string) {
+    const palette = page.getByRole('dialog', { name: 'Command palette' })
+
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+
+    if (isMobile(test.info())) {
+        await page.getByRole('button', { name: 'Search', exact: true }).click()
+    } else {
+        await page.keyboard.press('ControlOrMeta+K')
+    }
+
+    await palette.getByRole('combobox', { name: 'Search commands' }).fill(label)
+    await palette.getByRole('option', { name: label }).click()
+    await expect(palette).toHaveCount(0)
+}
+
 export function tabs(page: Page, label: string): Locator {
     return page.getByRole('navigation', { name: label })
 }
