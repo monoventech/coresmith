@@ -303,7 +303,7 @@
             <Dialog.Title>Detach {server.name}?</Dialog.Title>
             <Dialog.Description
                 >{server.this_machine
-                    ? 'Coresmith takes its key off this machine and stops managing it. Apps keep running, and so does Coresmith.'
+                    ? 'Coresmith takes its key off this machine and stops managing it. Apps and services keep running, and so does Coresmith.'
                     : server.cloud?.uncertain
                       ? `Coresmith could not confirm whether ${server.cloud.provider} created ${server.name}. Check your ${server.cloud.provider} account and delete it there if it exists.`
                       : server.cloud?.instance
