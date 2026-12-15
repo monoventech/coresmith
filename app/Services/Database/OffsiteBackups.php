@@ -10,6 +10,7 @@ namespace App\Services\Database;
 
 use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
+use App\Exceptions\OffsiteCleanupFailed;
 use App\Exceptions\OffsiteDownloadFailed;
 use App\Exceptions\OffsiteListFailed;
 use App\Exceptions\OffsiteUploadFailed;
@@ -40,12 +41,27 @@ final class OffsiteBackups
 
     public function objectKey(BackupDestination $destination, ManagedDatabase $database, string $dumpPath): string
     {
-        $names = array_map(
-            fn(string $name): string => (string) preg_replace('/[^A-Za-z0-9._-]/', '-', $name),
-            [(string) $database->team?->slug, (string) $database->server?->name, (string) $database->name, basename($dumpPath)],
-        );
+        return $this->folder($destination, $database) . '/' . self::safe(basename($dumpPath));
+    }
 
-        return implode('/', array_filter([trim((string) $destination->prefix, '/'), ...$names], fn(string $part): bool => $part !== ''));
+    private function folder(BackupDestination $destination, ManagedDatabase $database): string
+    {
+        $prefix = trim((string) $destination->prefix, '/');
+        $prefix = $prefix === '' ? '' : $prefix . '/';
+        $used = $database->last_offsite_key === null ? '' : dirname($database->last_offsite_key);
+
+        if (str_starts_with($used, $prefix) && substr_count(substr($used, strlen($prefix)), '/') === 2) {
+            return $used;
+        }
+
+        $names = array_map(self::safe(...), [(string) $database->team?->slug, (string) $database->server?->name, (string) $database->name]);
+
+        return $prefix . implode('/', array_filter($names, fn(string $part): bool => $part !== ''));
+    }
+
+    private static function safe(string $name): string
+    {
+        return (string) preg_replace('/[^A-Za-z0-9._-]/', '-', $name);
     }
 
     public function covers(ManagedDatabase $database): bool
@@ -79,13 +95,21 @@ final class OffsiteBackups
      */
     public function listed(BackupDestination $destination, ManagedDatabase $database): array
     {
-        $prefix = dirname($this->objectKey($destination, $database, 'x')) . '/';
-        $pattern = '/^' . preg_quote($prefix . $database->name, '/') . '-(\d{14})\.sql\.gz$/';
+        $folder = $this->folder($destination, $database) . '/';
+
+        return $this->objects($destination, $folder, '/^' . preg_quote($folder . $database->name, '/') . '-(\d{14})\.sql\.gz$/');
+    }
+
+    /**
+     * @return list<array{key: string, size: int, stamp: string}>
+     */
+    public function objects(BackupDestination $destination, string $folder, string $pattern): array
+    {
         $objects = [];
         $token = null;
 
         for ($page = 0; $page < self::LIST_PAGES; $page++) {
-            $url = $this->presigned($destination, 'ListObjectsV2', ['Prefix' => $prefix, ...($token === null ? [] : ['ContinuationToken' => $token])]);
+            $url = $this->presigned($destination, 'ListObjectsV2', ['Prefix' => $folder, ...($token === null ? [] : ['ContinuationToken' => $token])]);
 
             try {
                 $options = $this->outbound->options($url);
@@ -102,7 +126,7 @@ final class OffsiteBackups
 
             foreach ($xml->Contents as $object) {
                 if (preg_match($pattern, (string) $object->Key, $match) === 1) {
-                    $objects[] = ['key' => (string) $object->Key, 'size' => (int) $object->Size, 'stamp' => $match[1]];
+                    $objects[] = ['key' => (string) $object->Key, 'size' => (int) $object->Size, 'stamp' => str_replace('-', '', $match[1])];
                 }
             }
 
@@ -114,6 +138,25 @@ final class OffsiteBackups
         }
 
         return $objects;
+    }
+
+    public function delete(BackupDestination $destination, string $key): void
+    {
+        $url = $this->presigned($destination, 'DeleteObject', ['Key' => $key]);
+
+        try {
+            $options = $this->outbound->options($url);
+        } catch (RuntimeException) {
+            throw OffsiteCleanupFailed::unreachable();
+        }
+
+        $response = Http::withOptions($options)->timeout(self::LIST_SECONDS)->delete($url);
+
+        if (!$response->successful() && $response->status() !== 404) {
+            $xml = @simplexml_load_string($response->body());
+
+            throw OffsiteCleanupFailed::refused($xml === false ? null : (string) $xml->Message);
+        }
     }
 
     public function fetch(SSHConnection $connection, BackupDestination $destination, string $key, string $to, int $size): void
