@@ -83,7 +83,7 @@ final class TeamExporter
             ])->values()->all(),
             'webhook_endpoints' => WebhookEndpoint::query()->whereIn('application_id', $applications->pluck('id'))->orderBy('id')->get()
                 ->map(fn(WebhookEndpoint $endpoint): array => ['application' => $endpoint->application_id, ...MoveColumns::read($endpoint, MoveColumns::WEBHOOK_ENDPOINTS)])->values()->all(),
-            'databases' => ManagedDatabase::query()->where('team_id', $team->id)->orderBy('id')->get()
+            'databases' => $team->databases()->orderBy('id')->get()
                 ->map(fn(ManagedDatabase $database): array => ['server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES)])->values()->all(),
             'services' => Service::query()->where('team_id', $team->id)->where('status', ServiceStatus::Ready->value)->whereIn('server_id', $servers->modelKeys())->orderBy('id')->get()
                 ->map(fn(Service $service): array => ['server' => $service->server_id, ...MoveColumns::read($service, MoveColumns::SERVICES)])->values()->all(),

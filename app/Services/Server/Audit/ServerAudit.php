@@ -31,7 +31,20 @@ final class ServerAudit
 
     public static function finish(Server $server, AuditReport $report): void
     {
-        $server->forceFill(['audit' => ['state' => 'done', 'ran_at' => now()->toIso8601String(), 'findings' => $report->toArray()]])->save();
+        $server->forceFill(['audit' => [
+            'state' => 'done',
+            'ran_at' => now()->toIso8601String(),
+            'findings' => $report->toArray(),
+            ...($report->returning === [] ? [] : ['returning' => $report->returning]),
+        ]])->save();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function returning(Server $server): array
+    {
+        return array_values(array_filter((array) (((array) $server->audit)['returning'] ?? []), 'is_string'));
     }
 
     public static function fail(Server $server, string $error): void

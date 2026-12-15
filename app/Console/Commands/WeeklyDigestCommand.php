@@ -55,7 +55,7 @@ final class WeeklyDigestCommand extends Command
                 'rollbacks' => Activity::query()->where('description', 'application_rolled_back')->whereIn('subject_id', $applications)->where('created_at', '>=', $since)->count(),
                 'warnings' => Activity::query()->whereIn('description', self::WARNINGS)->whereIn('subject_id', $servers->concat($applications))->where('created_at', '>=', $since)->count(),
                 'servers' => Server::query()->whereIn('id', $servers)->count(),
-                'apps' => Application::query()->whereIn('id', $applications)->count(),
+                'apps' => Application::query()->whereIn('id', $applications)->whereHas('server')->count(),
             ]));
 
             $sent++;

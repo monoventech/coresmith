@@ -234,7 +234,9 @@ test.describe('a server', () => {
 
         await page.getByRole('button', { name: 'Detach', exact: true }).click()
         await expect(dialog(page)).toContainText(`Detach ${name}?`)
-        await expect(dialog(page)).toContainText('Coresmith takes its key off this server and stops managing it.')
+        await expect(dialog(page)).toContainText(
+            'Coresmith takes its key off this server and stops managing it. Its apps, databases and services keep running, and come back here if you add the server again.'
+        )
         await dialog(page).getByRole('button', { name: 'Detach server' }).click()
 
         await page.waitForURL(/\/dashboard$/)

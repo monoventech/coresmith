@@ -19,12 +19,20 @@ final class DeployGuard
 {
     public const UNCHECKED = "Check the repository on the app page first. Coresmith hasn't read it yet, so the first deploy waits for that check.";
 
+    public const DETACHED = "This app's server was detached, so nothing was deployed. Add the server again to bring the app back.";
+
     public const SETUP_CHANGED = 'Check the repository on the app page first. The setup changed since Coresmith last read it, so the next deploy waits for that check.';
 
     public function __construct(private readonly TeamBilling $billing) {}
 
     public function refusal(Application $application): ?string
     {
+        $server = $application->server;
+
+        if ($server === null) {
+            return self::DETACHED;
+        }
+
         $team = $application->team;
         $moving = $application->activeMove()->with('toServer')->first();
 
@@ -36,7 +44,7 @@ final class DeployGuard
             return 'This team is moving to self-hosted Coresmith, so Coresmith Cloud no longer deploys it.';
         }
 
-        if ($application->server?->status === ServerStatus::Moving) {
+        if ($server->status === ServerStatus::Moving) {
             return 'This server is still being moved here, so nothing was deployed. Deploy once its move finishes.';
         }
 
@@ -44,8 +52,7 @@ final class DeployGuard
             return 'This team is read-only, so the push was not deployed.';
         }
 
-        $server = $application->server;
-        $cloud = $server === null ? null : CloudTask::refusal($server, 'Deploy');
+        $cloud = CloudTask::refusal($server, 'Deploy');
 
         if ($cloud !== null || !$application->needsRepositoryCheck()) {
             return $cloud;
