@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.8.61 (2026-12-15)
+
+### Added
+- feat: every email opens on a dark header and shows the state behind it in one row: a deploy's steps and times, an app's last 30 days of checks, a disk against its limit (#305)
+- feat: an app's page opens every deploy of that app, filtered by status and paged, and a deploy opened there leads back to it (#304)
+- feat: live updates pause from the command palette, Paused shows only while they're paused, and healthy servers and live apps have still dots (#306)
+- feat: every PostgreSQL and MySQL database is backed up each night on every plan, the newest seven stay on its server, and a dump can't fill the disk or pass as a backup when it failed (#303)
+- feat: each Redis of its own has a memory limit and a role that sets what it drops and keeps, applied without a restart (#302)
+- feat: Pro sends database backups to S3 every night, and every hour stays part of Business (#301)
+- feat: Coresmith Cloud plans can be billed yearly, with two months free (#297)
+
+### Fixed
+- fix: MySQL root on Red Hat-family servers only lets in the server's root user, and a failed database setup reruns its steps on retry (#298)
+- fix: the design check catches Tailwind 4 gradients and six more template tells, and reduced motion stops looping animations instead of speeding them up (#299)
+- fix: managed databases work on Rocky Linux, AlmaLinux and Fedora, and server metrics stop timing out (#296)
+- fix: adding a database no longer restarts the server's PostgreSQL or MySQL when it already listens only on 127.0.0.1 (#295)
+
+### Changed
+- test: the repository read keeps its scratch folder under TMPDIR, so its cleanup check can't race another run (#300)
+
 ## v0.8.60 (2026-12-14)
 
 ### Added
