@@ -77,7 +77,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('settings/backups/copy', [BackupCopyController::class, 'destroy'])->name('settings.backups.copy.destroy');
 
     Route::put('settings/email', [EmailSettingsController::class, 'update'])
-        ->middleware('throttle:10,1,settings-email')
+        ->middleware('throttle:20,1,settings-email')
         ->name('settings.email.update');
     Route::post('settings/email/test', [EmailSettingsController::class, 'test'])
         ->middleware('throttle:6,1,settings-email-test')

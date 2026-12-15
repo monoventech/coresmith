@@ -8,7 +8,8 @@ import {
     noSidewaysScroll,
     test,
     toast,
-    useTheme
+    useTheme,
+    withInertia
 } from './support/fixtures'
 import type { MailFake } from './support/mail-fake'
 import { startMailFake } from './support/mail-fake'
@@ -107,6 +108,24 @@ test.describe('email settings', () => {
 
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
         await expect(page.getByTestId('email-card')).toContainText('Not set up')
+    })
+
+    test('a save refused for trying too often keeps the form and what was typed', async ({ page }) => {
+        const refusal = 'Too many attempts. Try again in 9 seconds.'
+
+        await gotoSettings(page, 'General')
+        await page.getByTestId('email-card').getByRole('button', { name: 'Set up email' }).click()
+        await fill(page, 587)
+        await withInertia(page, /\/settings\/email$/, (body) => {
+            body.props.errors = { refused: refusal }
+            body.flash = { error: refusal }
+        })
+        await dialog(page).getByRole('button', { name: 'Save and send a test' }).click()
+
+        await expect(toast(page)).toContainText('Too many attempts.')
+        await expect(dialog(page).getByLabel('Mail server')).toHaveValue('127.0.0.1')
+        await expect(dialog(page).getByLabel('Password', { exact: true })).toHaveValue('a-mail-password')
+        await page.unrouteAll({ behavior: 'ignoreErrors' })
     })
 
     test('an email that stops going through shows on the card, and turning email off says what stops', async ({
