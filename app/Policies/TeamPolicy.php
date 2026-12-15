@@ -59,4 +59,9 @@ final class TeamPolicy
     {
         return $user->roleIn($team) === TeamRole::Owner;
     }
+
+    public function createPasswordLinks(User $user, Team $team): bool
+    {
+        return $user->roleIn($team) === TeamRole::Owner;
+    }
 }

@@ -8,6 +8,7 @@
     import MemberAccessDialog, { reach } from '@/components/settings/MemberAccessDialog.svelte'
     import type { OffsiteDestination } from '@/components/settings/OffsiteBackupsCard.svelte'
     import OffsiteBackupsCard from '@/components/settings/OffsiteBackupsCard.svelte'
+    import PasswordLinkDialog from '@/components/settings/PasswordLinkDialog.svelte'
     import PlanNote from '@/components/settings/PlanNote.svelte'
     import type { SingleSignOn } from '@/components/settings/SingleSignOnCard.svelte'
     import SingleSignOnCard from '@/components/settings/SingleSignOnCard.svelte'
@@ -22,7 +23,7 @@
     import { getInitials } from '@/lib/initials'
     import { cn } from '@/lib/utils'
     import { Form, page, router } from '@inertiajs/svelte'
-    import { X } from '@lucide/svelte'
+    import { KeyRound, X } from '@lucide/svelte'
 
     interface Member {
         id: string
@@ -33,6 +34,7 @@
         two_factor: boolean
         is_you: boolean
         access: MemberAccess | null
+        password_command: string | null
     }
 
     type Address = {
@@ -59,7 +61,8 @@
         shareable = null,
         sso,
         offsite = null,
-        terminals
+        terminals,
+        password_link_minutes: passwordLinkMinutes = 60
     }: {
         team: { id: string; name: string; slug: string }
         address: Address
@@ -67,11 +70,18 @@
         invitations?: Invitation[]
         invite_links?: boolean
         roles: { value: string; label: string }[]
-        can: { update: boolean; manageMembers: boolean; grantOwner: boolean; shareAccess: boolean }
+        can: {
+            update: boolean
+            manageMembers: boolean
+            grantOwner: boolean
+            shareAccess: boolean
+            createPasswordLinks: boolean
+        }
         shareable?: Shareable | null
         sso: SingleSignOn
         offsite?: OffsiteDestination | null
         terminals: { root: boolean; can_change: boolean }
+        password_link_minutes?: number
     } = $props()
 
     const billing = $derived(page.props.billing)
@@ -114,11 +124,16 @@
     let removeOpen = $state(false)
     let sharing = $state<Member | null>(null)
     let shareOpen = $state(false)
+    let resetting = $state<Member | null>(null)
+    let resetOpen = $state(false)
 
     const ACCESS = [
         { value: 'everything', label: 'Everything' },
         { value: 'shared', label: 'Only what I share' }
     ]
+
+    const rowAction =
+        'focus-ring inline-flex size-8 cursor-pointer items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-muted max-sm:size-11'
 
     const assignable = $derived(can.grantOwner ? roles : roles.filter((role) => role.value !== 'owner'))
 
@@ -129,6 +144,11 @@
     function share(member: Member) {
         sharing = member
         shareOpen = true
+    }
+
+    function reset(member: Member) {
+        resetting = member
+        resetOpen = true
     }
 
     function ask(member: Member) {
@@ -168,7 +188,7 @@
             <div class="basis-full"><PlanNote note={memberNote} /></div>
         {/if}
     </div>
-    <ul class="m-0 list-none p-0">
+    <ul class="@container m-0 list-none p-0">
         {#each members as member (member.id)}
             {@const manageable = can.manageMembers && !member.is_you && (can.grantOwner || member.role !== 'owner')}
             <li
@@ -180,15 +200,19 @@
                 >
                     {getInitials(member.name)}
                 </span>
-                <span class="w-36 truncate font-medium max-sm:w-auto max-sm:flex-1">
-                    {member.name}<span class="text-[12px] font-normal text-muted-foreground"
-                        >{member.is_you ? ' (you)' : ''}</span
+                <span
+                    class="flex min-w-0 flex-1 items-center gap-3.5 @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-0 @max-[830px]:basis-[calc(100%-2.75rem)]"
+                >
+                    <span class="w-36 truncate font-medium @max-[920px]:w-full">
+                        {member.name}<span class="text-[12px] font-normal text-muted-foreground"
+                            >{member.is_you ? ' (you)' : ''}</span
+                        >
+                    </span>
+                    <span
+                        class="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground @max-[920px]:w-full"
+                        data-testid="member-email">{member.email}</span
                     >
                 </span>
-                <span
-                    class="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground max-sm:basis-full max-sm:pl-11"
-                    >{member.email}</span
-                >
                 {#if manageable}
                     <div class="w-32">
                         <NativeSelect
@@ -224,15 +248,28 @@
                     </span>
                 {/if}
                 {#if manageable}
-                    <button
-                        type="button"
-                        class="focus-ring inline-flex size-8 cursor-pointer items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-muted"
-                        aria-label="Remove {member.name}"
-                        title="Remove {member.name}"
-                        onclick={() => ask(member)}
-                    >
-                        <X class="size-4" />
-                    </button>
+                    <span class="flex gap-3.5 max-sm:gap-0">
+                        {#if can.createPasswordLinks}
+                            <button
+                                type="button"
+                                class={rowAction}
+                                aria-label="Reset {member.name}'s password"
+                                title="Reset {member.name}'s password"
+                                onclick={() => reset(member)}
+                            >
+                                <KeyRound class="size-4" />
+                            </button>
+                        {/if}
+                        <button
+                            type="button"
+                            class={rowAction}
+                            aria-label="Remove {member.name}"
+                            title="Remove {member.name}"
+                            onclick={() => ask(member)}
+                        >
+                            <X class="size-4" />
+                        </button>
+                    </span>
                 {/if}
             </li>
         {/each}
@@ -335,6 +372,10 @@
 
 {#if shareable}
     <MemberAccessDialog bind:open={shareOpen} {team} member={sharing} {shareable} />
+{/if}
+
+{#if can.createPasswordLinks}
+    <PasswordLinkDialog bind:open={resetOpen} teamId={team.id} member={resetting} minutes={passwordLinkMinutes} />
 {/if}
 
 <Dialog.Root bind:open={removeOpen}>

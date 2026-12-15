@@ -34,6 +34,7 @@ declare module '@inertiajs/core' {
             error?: string
             plainTextToken?: string
             databasePassword?: string
+            passwordLink?: string
         }
     }
 }
