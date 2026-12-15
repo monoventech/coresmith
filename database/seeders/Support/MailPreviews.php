@@ -27,6 +27,8 @@ use App\Notifications\AppAnsweringNotification;
 use App\Notifications\ApplicationOomKilledNotification;
 use App\Notifications\ApplicationToggledNotification;
 use App\Notifications\AppNotAnsweringNotification;
+use App\Notifications\BackupsFailedNotification;
+use App\Notifications\BackupsWorkingNotification;
 use App\Notifications\CertificateExpiringNotification;
 use App\Notifications\CheckInCallingAgainNotification;
 use App\Notifications\CheckInQuietNotification;
@@ -56,6 +58,7 @@ use App\Notifications\WeeklyDigestNotification;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Monitors\AppUptime;
 use App\Services\Monitors\MonitorLimit;
+use App\Services\Panel\Formats;
 use App\Services\Panel\ServerPresenter;
 use App\Services\Teams\TeamUrls;
 use App\Services\Updates\UpdateStatus;
@@ -89,6 +92,7 @@ final class MailPreviews
         $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
         $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);
         self::checks($application, $now);
+        $backup = fn(string $name, ?string $problem): array => ['id' => $name === $database->name ? (string) $database->getKey() : '', 'name' => $name, 'server' => $server->name, 'last' => Formats::moment($now->subDay()->setTime(2, 31)), 'problem' => $problem];
         $limit = fn(MonitorKind $kind, float $threshold): MonitorLimit => new MonitorLimit($kind, $threshold, 10, true, 'default');
         $update = ['from' => ['version' => '0.8.45'], 'to' => ['version' => '0.8.46'], 'failed_step' => 'migrate', 'message' => 'Running migrations failed: SQLSTATE[42S01] table already exists.'];
 
@@ -114,6 +118,9 @@ final class MailPreviews
             'cron-recovered' => [new CronJobRecoveredNotification($application, 'Send invoices', $now->subMinutes(1)->getTimestamp(), 12, 'UTC'), $owner],
             'database-restored' => [new DatabaseRestoreNotification($database, true, 'Nov 29, 02:30', null, ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'done', 'starting' => 'failed']), $owner],
             'database-restore-failed' => [new DatabaseRestoreNotification($database, false, 'Nov 29, 02:30', "Coresmith couldn't restore the backup from Nov 29, 02:30, so it put back the copy it took first.", ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'failed', 'starting' => 'done']), $owner],
+            'backup-failed' => [new BackupsFailedNotification($team, [$backup($database->name, "The last backup of {$database->name} failed: pg_dump: error: connection to server failed")]), $owner],
+            'backups-failed' => [new BackupsFailedNotification($team, array_map(fn(string $name): array => $backup($name, 'It stopped.'), ['northwind', 'northwind_staging', 'reports'])), $owner],
+            'backup-working' => [new BackupsWorkingNotification($team, [$backup($database->name, null)]), $owner],
             'disk-pressure' => [new DiskPressureNotification($server, 88), $owner],
             'disk-full' => [new DiskPressureNotification($server, 96, critical: true), $owner],
             'memory-alert' => [new MonitorAlertNotification($server, MonitorKind::Memory, 91.4, $limit(MonitorKind::Memory, 90), 93.2), $owner],

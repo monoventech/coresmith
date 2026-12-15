@@ -179,7 +179,7 @@ final readonly class MoveData
         }
 
         $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->where('name', $source->name)->where('type', $source->type?->value)->first()
-            ?? $source->replicate(['last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'restore', 'creation_error'])->forceFill(['server_id' => $move->to_server_id, 'status' => ManagedDatabase::CREATING]);
+            ?? $source->replicate(['last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'backup_trouble_since', 'restore', 'creation_error'])->forceFill(['server_id' => $move->to_server_id, 'status' => ManagedDatabase::CREATING]);
 
         if ($source->type === DatabaseType::Redis) {
             $this->redis($move, $source, $copy, $old, $new);

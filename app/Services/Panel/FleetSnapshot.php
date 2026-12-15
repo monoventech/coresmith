@@ -294,15 +294,21 @@ final class FleetSnapshot
         }
 
         $databases = ($this->viewer === null ? $this->team->databases() : app(TeamAccess::class)->databases($this->viewer, $this->team))
-            ->where('status', ManagedDatabase::FAILED)
+            ->where(fn($query) => $query->where('status', ManagedDatabase::FAILED)->orWhereNotNull('backup_trouble_since'))
             ->orderBy('name')
             ->get();
 
         foreach ($databases as $database) {
+            $missing = $database->status === ManagedDatabase::FAILED;
+
+            if (!$missing && !$database->backupsInTrouble()) {
+                continue;
+            }
+
             $items[] = [
-                'severity' => 'critical',
+                'severity' => $missing ? 'critical' : 'warning',
                 'subject' => $database->name,
-                'summary' => 'not created',
+                'summary' => $missing ? 'not created' : 'not backed up',
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'about' => 'database:' . $database->getKey(),
             ];

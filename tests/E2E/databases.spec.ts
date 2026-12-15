@@ -562,6 +562,29 @@ test.describe('backups and restore', () => {
         await expect(card.getByTestId('backup-error')).toHaveText(error)
     })
 
+    test('a database that stopped being backed up says so in the list and on its page', async ({ page }) => {
+        const error =
+            'The last backup of atlas_production is from Dec 14, 02:31, and there should be a newer one. Check that forge-01 is online, then back up now.'
+
+        await withProps(page, /\/servers\/forge-01\/databases$/, (props) => {
+            const rows = props.databases as { name: string; backups_failing: boolean }[]
+            rows.find((row) => row.name === 'atlas_production')!.backups_failing = true
+        })
+        await gotoServerTab(page, 'forge-01', 'Databases')
+
+        await expect(databaseRow(page, 'atlas_production')).toContainText('Not backed up')
+        await expect(databaseRow(page, 'ledger_production')).toContainText('Ready')
+
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.database = { ...(props.database as object), backups_failing: true }
+            props.schedule = { every: 'night', kept: 7, last: 'Dec 14, 02:31', error }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByRole('main')).toContainText('Not backed up')
+        await expect(page.getByTestId('backup-error')).toHaveText(error)
+    })
+
     test('an unreachable server is named and S3 copies still show', async ({ page }) => {
         await backupsShowing(page, {
             backups: {

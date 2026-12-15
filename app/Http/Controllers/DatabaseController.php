@@ -26,6 +26,7 @@ use App\Models\User;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
+use App\Services\Database\BackupWatch;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
@@ -131,7 +132,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -159,7 +160,7 @@ final class DatabaseController extends Controller
                 'every' => app(OffsiteBackups::class)->everyHour($database) ? 'hour' : 'night',
                 'kept' => DatabaseManager::KEEP_ON_SERVER,
                 'last' => Formats::when($database->last_backup_at),
-                'error' => $database->last_backup_error,
+                'error' => $database->last_backup_error ?? ($database->backupsInTrouble() ? $watch->late($database) : null),
             ],
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
@@ -377,6 +378,7 @@ final class DatabaseController extends Controller
             'has_password' => $database->hasPassword(),
             'shared_redis' => $database->onSharedRedis(),
             'password_shown' => $database->credentials_shown_at !== null,
+            'backups_failing' => $database->backupsInTrouble(),
         ];
     }
 }
