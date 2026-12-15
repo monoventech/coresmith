@@ -14,6 +14,7 @@ use App\Notifications\CheckInCallingAgainNotification;
 use App\Notifications\CheckInQuietNotification;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
+use App\Services\Panel\Formats;
 use Carbon\CarbonImmutable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
@@ -37,7 +38,9 @@ final class CheckInWatch
         CheckIn::query()->whereKey($checkIn->getKey())->toBase()->update(['last_at' => now()]);
 
         if ($since !== null && CheckIn::query()->whereKey($checkIn->getKey())->whereNotNull('quiet_since')->toBase()->update(['quiet_since' => null]) === 1 && !$checkIn->paused) {
-            $this->tell($checkIn, new CheckInCallingAgainNotification($checkIn, CarbonImmutable::instance($checkIn->last_at ?? $since)));
+            $last = CarbonImmutable::instance($checkIn->last_at ?? $since);
+
+            $this->tell($checkIn, new CheckInCallingAgainNotification($checkIn, $last, Formats::downFor((int) $last->diffInSeconds(now()))));
         }
     }
 

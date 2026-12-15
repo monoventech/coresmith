@@ -39,6 +39,11 @@ final readonly class TeamLinks
         return $this->under($service->team, route('servers.services.show', [$this->keys->server($service->server_id), $service], false));
     }
 
+    public function serviceLogs(Service $service): string
+    {
+        return $this->under($service->team, route('servers.services.logs', [$this->keys->server($service->server_id), $service], false));
+    }
+
     public function deployment(Application $application, Deployment $deployment): string
     {
         return $this->under($application->team, route('servers.applications.deployments.show', [$this->keys->server($application->server_id), $application, $deployment], false));

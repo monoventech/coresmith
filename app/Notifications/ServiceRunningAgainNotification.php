@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Service;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -24,7 +25,7 @@ final class ServiceRunningAgainNotification extends Notification implements Shou
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public readonly Service $service, public readonly CarbonImmutable $since) {}
+    public function __construct(public readonly Service $service, public readonly CarbonImmutable $since, public readonly CarbonImmutable $started) {}
 
     /**
      * @return list<string>
@@ -41,7 +42,9 @@ final class ServiceRunningAgainNotification extends Notification implements Shou
         return (new CoresmithMail)
             ->subject("{$service->name} is running again")
             ->trail(Tone::Success, $service->team?->name, $service->server?->name, $service->name)
-            ->line('It has stayed up for ten minutes. The trouble started ' . Formats::absolute($this->since) . '.')
+            ->preview('It has been up since ' . Formats::absolute($this->started) . '.')
+            ->fact('Trouble started', Formats::moment($this->since))
+            ->fact('Up since', Formats::moment($this->started), fill: Fill::Success)
             ->action("Open {$service->name}", app(TeamLinks::class)->service($service))
             ->becauseOf(Preferences::SERVER_ALERTS, $service->team);
     }

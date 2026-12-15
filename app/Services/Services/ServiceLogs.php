@@ -37,14 +37,6 @@ final class ServiceLogs
     }
 
     /**
-     * @return list<string>
-     */
-    public function last(SSHConnection $connection, Service $service, int $lines): array
-    {
-        return array_map(fn(array $entry): string => (string) $entry['text'], $this->entries($connection, $service, $lines));
-    }
-
-    /**
      * @return list<array<string, mixed>>
      */
     private function entries(SSHConnection $connection, Service $service, int $lines, string $range = '', string $search = ''): array

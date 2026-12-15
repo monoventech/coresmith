@@ -101,7 +101,7 @@ test('every email opens with a dark header that holds the logo, what it is about
 test('a domain in a headline stays whole, and splits only at its dots when a line cannot hold it', function (string $subject, string $headline) {
     ['html' => $html] = emailLayoutRender((new CoresmithMail)->subject($subject)->line('One sentence.'));
 
-    expect($html)->toMatch('~<h1[^>]*>' . preg_quote($headline, '~') . '</h1>~');
+    expect(str_replace('</wbr>', '', $html))->toMatch('~<h1[^>]*>' . preg_quote($headline, '~') . '</h1>~');
 })->with([
     'a domain' => ['The certificate for shop.northwind.example has expired', 'The certificate for <span class="domain" style="display: inline-block;">shop.<wbr>northwind.<wbr>example</span> has expired'],
     'a version' => ["Coresmith couldn't update to v0.8.46", "Coresmith couldn't update to v0.8.46"],

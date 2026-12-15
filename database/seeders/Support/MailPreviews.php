@@ -15,10 +15,12 @@ use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Models\AppCheckDay;
 use App\Models\Application;
+use App\Models\CheckIn;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\AppAnsweringNotification;
@@ -26,6 +28,8 @@ use App\Notifications\ApplicationOomKilledNotification;
 use App\Notifications\ApplicationToggledNotification;
 use App\Notifications\AppNotAnsweringNotification;
 use App\Notifications\CertificateExpiringNotification;
+use App\Notifications\CheckInCallingAgainNotification;
+use App\Notifications\CheckInQuietNotification;
 use App\Notifications\CloudTaskFailedNotification;
 use App\Notifications\CronJobNotification;
 use App\Notifications\CronJobRecoveredNotification;
@@ -42,6 +46,9 @@ use App\Notifications\ProvisioningFailedNotification;
 use App\Notifications\ServerProvisionedNotification;
 use App\Notifications\ServerReachableNotification;
 use App\Notifications\ServerUnreachableNotification;
+use App\Notifications\ServiceKeepsStoppingNotification;
+use App\Notifications\ServiceOutOfMemoryNotification;
+use App\Notifications\ServiceRunningAgainNotification;
 use App\Notifications\TeamInvitationNotification;
 use App\Notifications\TrialEndingNotification;
 use App\Notifications\WeeklyDigestNotification;
@@ -78,6 +85,8 @@ final class MailPreviews
         $stopped = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'power_state' => PowerState::Stopped]);
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
         $now = CarbonImmutable::now();
+        $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
+        $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);
         self::checks($application, $now);
         $limit = fn(MonitorKind $kind, float $threshold): MonitorLimit => new MonitorLimit($kind, $threshold, 10, true, 'default');
         $update = ['from' => ['version' => '0.8.45'], 'to' => ['version' => '0.8.46'], 'failed_step' => 'migrate', 'message' => 'Running migrations failed: SQLSTATE[42S01] table already exists.'];
@@ -117,6 +126,12 @@ final class MailPreviews
             'plan-ended' => [new PlanEndedNotification($team), $owner],
             'plan-started' => [new PlanStartedNotification($team, Plan::Pro, '$19 per month', $now->addMonth()), $owner],
             'provisioning-failed' => [new ProvisioningFailedNotification($half, 3, 'Runtimes'), $owner],
+            'service-keeps-stopping' => [new ServiceKeepsStoppingNotification($service, false, 6), $owner],
+            'service-not-running' => [new ServiceKeepsStoppingNotification($service, true, 0), $owner],
+            'service-running-again' => [new ServiceRunningAgainNotification($service, $now->subMinutes(34), $now->subMinutes(11)), $owner],
+            'service-out-of-memory' => [new ServiceOutOfMemoryNotification($service, 2048, $now->subMinutes(3)), $owner],
+            'check-in-quiet' => [new CheckInQuietNotification($checkIn, $now->subMinutes(16)), $owner],
+            'check-in-calling-again' => [new CheckInCallingAgainNotification($checkIn, $now->subMinutes(42), '42m 08s'), $owner],
             'server-ready' => [new ServerProvisionedNotification($server, 372), $owner],
             'team-invitation' => [new TeamInvitationNotification('Northwind', 'Ada Lovelace', app(TeamUrls::class)->canonical(route('invitations.show', ['slug' => (string) $team->slug, 'token' => 'preview-token'], false)), TeamRole::Developer, $now->addDays(7)), $owner],
             'trial-ending' => [new TrialEndingNotification($team, 3, $now->addDays(3)), $owner],

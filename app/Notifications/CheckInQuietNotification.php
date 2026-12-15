@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\CheckIn;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -41,7 +42,9 @@ final class CheckInQuietNotification extends Notification implements ShouldQueue
         return (new CoresmithMail)
             ->subject("{$checkIn->name} has gone quiet")
             ->trail(Tone::Danger, $checkIn->team?->name, $checkIn->name)
-            ->line('Nothing has called its link since ' . Formats::absolute($this->last) . ', so the machine or the program behind it is probably down.')
+            ->line('Nothing has called its link for a while, so the machine or the program behind it is probably down.')
+            ->fact('Last call', Formats::moment($this->last))
+            ->fact('Without a call', Formats::downFor((int) $this->last->diffInSeconds(now())), fill: Fill::Danger)
             ->line("You'll get one more email when it calls again.")
             ->action('Open check-in links', app(TeamLinks::class)->checkIns($checkIn->team))
             ->becauseOf(Preferences::SERVER_ALERTS, $checkIn->team);

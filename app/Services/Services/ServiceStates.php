@@ -41,9 +41,9 @@ final class ServiceStates
             $reading = $readings->get($service->unit());
 
             if ($reading !== null) {
-                $was = (string) $service->active_state;
+                $wasDown = $service->isDown();
                 $this->record($service, $reading);
-                $this->trouble->judge($connection, $service, $was);
+                $this->trouble->judge($service, $wasDown);
             }
         }
     }

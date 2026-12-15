@@ -35,15 +35,11 @@ function serviceStatesBlock(int $restarts, string $active = 'active'): string
     return "Id=coresmith-svc-price-bot.service\nLoadState=loaded\nActiveState={$active}\nSubState=running\nNRestarts={$restarts}\nMemoryCurrent=52428800\nActiveEnterTimestamp=@1795212000";
 }
 
-function serviceStatesRead(Service $service, string $state, string $journal = ''): FakeSSHTransport
+function serviceStatesRead(Service $service, string $state): FakeSSHTransport
 {
     $transport = (new FakeSSHTransport)
         ->respondTo('coresmith-svc-price-bot.service', $state)
         ->respondTo('/proc/loadavg', "cpu=10\nmemory=20.0\ndisk=30\nload=0.1,0.1,0.1\nnet=1,1\nuptime=100\n");
-    $transport->onCommand('journalctl -o json --no-pager -n', function () use ($transport, $journal): void {
-        preg_match('/==([0-9a-f]{16})==/', (string) last($transport->commands()), $found);
-        $transport->respondTo('journalctl -o json --no-pager -n', "=={$found[1]}== service\n{$journal}\n");
-    });
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 
     try {
@@ -72,9 +68,8 @@ test('the minute reading keeps a service\'s state, memory and start', function (
         ->and(ServicePresenter::state($service->fresh()))->toBe(['key' => 'running', 'label' => 'Running', 'tone' => 'success']);
 });
 
-test('a service that keeps stopping sends one email with its last lines, and one more when it stays up', function () {
-    $service = serviceStatesService(['variables' => "BOT_TOKEN=hunter2hunter2\n"]);
-    $journal = json_encode(['__REALTIME_TIMESTAMP' => '1797847200000000', 'MESSAGE' => 'Error: login refused for hunter2hunter2', '_PID' => '812']);
+test('a service that keeps stopping sends one email, and one more when it stays up', function () {
+    $service = serviceStatesService();
 
     serviceStatesRead($service, serviceStatesBlock(0));
     $this->travel(1)->minutes();
@@ -82,12 +77,12 @@ test('a service that keeps stopping sends one email with its last lines, and one
     Notification::assertNothingSent();
 
     $this->travel(1)->minutes();
-    serviceStatesRead($service, serviceStatesBlock(9), $journal);
+    serviceStatesRead($service, serviceStatesBlock(9));
     $this->travel(1)->minutes();
     serviceStatesRead($service, serviceStatesBlock(15));
 
     Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
-    Notification::assertSentTo($service->team->members, ServiceKeepsStoppingNotification::class, fn(ServiceKeepsStoppingNotification $mail): bool => $mail->lines === ['Error: login refused for [REDACTED:BOT_TOKEN]']);
+    Notification::assertSentTo($service->team->members, ServiceKeepsStoppingNotification::class, fn(ServiceKeepsStoppingNotification $mail): bool => $mail->restarts === 9 && !$mail->down);
     expect($service->fresh()->trouble_since)->not->toBeNull()
         ->and(ServicePresenter::state($service->fresh())['label'])->toBe('Keeps stopping')
         ->and(collect((new FleetSnapshot($service->team))->attention())->pluck('summary')->all())->toBe(['keeps stopping']);
@@ -99,12 +94,13 @@ test('a service that keeps stopping sends one email with its last lines, and one
     $this->travel(6)->minutes();
     serviceStatesRead($service, serviceStatesBlock(15));
 
+    Notification::assertSentTo($service->team->members, ServiceRunningAgainNotification::class, fn(ServiceRunningAgainNotification $mail): bool => $mail->since->toDateTimeString() === '2026-12-16 10:02:00' && $mail->started->getTimestamp() === 1795212000);
     Notification::assertSentTimes(ServiceRunningAgainNotification::class, 1);
     expect($service->fresh()->trouble_since)->toBeNull()
         ->and((new FleetSnapshot($service->team->fresh()))->attention())->toBe([]);
 });
 
-test('one that is down twice in a row while it should run counts as trouble too', function () {
+test('one found stopped twice in a row while it should run is called not running', function () {
     $service = serviceStatesService();
 
     serviceStatesRead($service, serviceStatesBlock(0, 'failed'));
@@ -113,7 +109,11 @@ test('one that is down twice in a row while it should run counts as trouble too'
     $this->travel(1)->minutes();
     serviceStatesRead($service, serviceStatesBlock(0, 'failed'));
 
+    Notification::assertSentTo($service->team->members, ServiceKeepsStoppingNotification::class, fn(ServiceKeepsStoppingNotification $mail): bool => $mail->down);
     Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
+    expect(ServicePresenter::state($service->fresh()))->toBe(['key' => 'down', 'label' => 'Not running', 'tone' => 'destructive'])
+        ->and(collect((new FleetSnapshot($service->team))->attention())->pluck('summary')->all())->toBe(['not running'])
+        ->and(Activity::query()->where('description', 'service_not_running')->count())->toBe(1);
 });
 
 test('a service someone stopped is never trouble', function () {

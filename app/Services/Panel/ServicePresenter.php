@@ -45,6 +45,7 @@ final class ServicePresenter
             !$service->wanted && $service->awaits_sign_in => ['sign_in', 'Needs sign-in', 'warning'],
             !$service->wanted => ['stopped', 'Stopped', 'default'],
             $service->server?->unreachable_since !== null => ['unknown', 'Server not answering', 'warning'],
+            $service->trouble_since !== null && $service->isDown() => ['down', 'Not running', 'destructive'],
             $service->trouble_since !== null => ['trouble', 'Keeps stopping', 'destructive'],
             $service->active_state === 'active' => ['running', 'Running', 'success'],
             default => ['starting', 'Starting', 'accent'],

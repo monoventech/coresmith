@@ -16,7 +16,6 @@ use App\Notifications\ServiceKeepsStoppingNotification;
 use App\Notifications\ServiceOutOfMemoryNotification;
 use App\Notifications\ServiceRunningAgainNotification;
 use App\Notifications\TeamNotifier;
-use App\Services\SSH\SSHConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Notifications\Notification;
 use Spatie\Activitylog\Models\Activity;
@@ -28,13 +27,9 @@ final class ServiceTrouble
 
     public const WINDOW_SECONDS = 600;
 
-    public const LAST_LINES = 12;
+    public function __construct(private readonly TeamNotifier $notifier) {}
 
-    private const DOWN = ['failed', 'inactive'];
-
-    public function __construct(private readonly ServiceLogs $logs, private readonly TeamNotifier $notifier) {}
-
-    public function judge(SSHConnection $connection, Service $service, string $was): void
+    public function judge(Service $service, bool $wasDown): void
     {
         if (!$service->wanted) {
             $this->clear($service);
@@ -44,10 +39,9 @@ final class ServiceTrouble
 
         $since = now()->getTimestamp() - self::WINDOW_SECONDS;
         $recent = count(array_filter((array) $service->restart_times, fn(mixed $time): bool => (int) $time > $since));
-        $down = in_array($service->active_state, self::DOWN, true);
 
-        if ($recent >= self::RESTARTS || ($down && in_array($was, self::DOWN, true))) {
-            $this->begin($connection, $service);
+        if ($recent >= self::RESTARTS || ($wasDown && $service->isDown())) {
+            $this->begin($service, $recent);
         } elseif ($recent === 0 && $service->active_state === 'active') {
             $this->end($service);
         }
@@ -84,7 +78,7 @@ final class ServiceTrouble
         }
     }
 
-    private function begin(SSHConnection $connection, Service $service): void
+    private function begin(Service $service, int $restarts): void
     {
         $now = now();
 
@@ -93,10 +87,9 @@ final class ServiceTrouble
         }
 
         $service->forceFill(['trouble_since' => $now])->syncOriginalAttribute('trouble_since');
-        $lines = rescue(fn(): array => $this->logs->last($connection, $service, self::LAST_LINES), [], false);
 
-        activity()->performedOn($service)->log('service_keeps_stopping');
-        $this->send($service, new ServiceKeepsStoppingNotification($service, $lines));
+        activity()->performedOn($service)->log($service->isDown() ? 'service_not_running' : 'service_keeps_stopping');
+        $this->send($service, new ServiceKeepsStoppingNotification($service, $service->isDown(), $restarts));
     }
 
     private function end(Service $service): void
@@ -105,7 +98,7 @@ final class ServiceTrouble
 
         if ($since !== null && $this->clear($service)) {
             activity()->performedOn($service)->log('service_running_again');
-            $this->send($service, new ServiceRunningAgainNotification($service, CarbonImmutable::instance($since)));
+            $this->send($service, new ServiceRunningAgainNotification($service, CarbonImmutable::instance($since), CarbonImmutable::instance($service->started_at ?? now())));
         }
     }
 

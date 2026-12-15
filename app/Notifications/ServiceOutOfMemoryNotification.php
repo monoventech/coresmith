@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Service;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -41,8 +42,11 @@ final class ServiceOutOfMemoryNotification extends Notification implements Shoul
         return (new CoresmithMail)
             ->subject("{$service->name} ran out of memory")
             ->trail(Tone::Warning, $service->team?->name, $service->server?->name, $service->name)
-            ->line('It went over its ' . Formats::size($this->limitMb) . ' memory limit on ' . Formats::absolute($this->at) . ', so the server stopped the process using the most.')
-            ->line("If it keeps happening, raise its memory limit on the service's page.")
+            ->preview('It went over its ' . Formats::size($this->limitMb) . ' memory limit on ' . Formats::absolute($this->at) . ', so the server stopped the process using the most.')
+            ->line('It went over its memory limit, so the server stopped the process using the most.')
+            ->fact('Memory limit', Formats::size($this->limitMb))
+            ->fact('Stopped at', Formats::moment($this->at), fill: Fill::Warning)
+            ->line('If it keeps happening, raise the limit on its page.')
             ->action("Open {$service->name}", app(TeamLinks::class)->service($service))
             ->becauseOf(Preferences::SERVER_ALERTS, $service->team);
     }

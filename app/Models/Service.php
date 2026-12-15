@@ -34,6 +34,8 @@ class Service extends Model
 
     public const LOCK_SECONDS = 900;
 
+    public const DOWN = ['failed', 'inactive'];
+
     protected $guarded = ['id'];
 
     protected $hidden = ['variables'];
@@ -75,6 +77,11 @@ class Service extends Model
         $since = now()->getTimestamp() - AppProcess::DAY_SECONDS;
 
         return count(array_filter((array) $this->restart_times, fn(mixed $time): bool => (int) $time > $since));
+    }
+
+    public function isDown(): bool
+    {
+        return in_array($this->active_state, self::DOWN, true);
     }
 
     public function forgetTrouble(): self

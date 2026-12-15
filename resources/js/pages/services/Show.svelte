@@ -285,6 +285,20 @@
     </div>
 {/if}
 
+{#if status.key === 'down'}
+    <div
+        class="tint-destructive mb-4 flex items-center gap-3 rounded-xl border px-4.5 py-3 max-sm:items-start max-sm:px-3.5"
+        role="alert"
+        data-testid="service-down"
+    >
+        <OctagonAlert class="size-4.5 shrink-0 text-destructive" aria-hidden="true" />
+        <span class="min-w-0 flex-1 text-[13.5px]"
+            ><span class="font-semibold">{service.name} isn't running.</span> It should be, and it's stopped on
+            {server.name}. {can.update ? 'Start it again here.' : 'Someone who can change it has to start it.'}</span
+        >
+    </div>
+{/if}
+
 {#if status.key === 'trouble'}
     <div
         class="tint-destructive mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4.5 py-3 max-sm:items-start max-sm:px-3.5"
@@ -395,7 +409,9 @@
     {#if can.update && ready}
         <SectionCard
             title="Settings"
-            description={up ? 'Saving restarts it with the new settings.' : 'They apply the next time it starts.'}
+            description={up || status.key === 'down'
+                ? 'Saving restarts it with the new settings.'
+                : 'They apply the next time it starts.'}
             testid="service-settings"
         >
             <form class="flex flex-col border-t border-border" onsubmit={save}>

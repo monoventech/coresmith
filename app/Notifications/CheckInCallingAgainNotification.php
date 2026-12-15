@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\CheckIn;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -24,7 +25,7 @@ final class CheckInCallingAgainNotification extends Notification implements Shou
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public readonly CheckIn $checkIn, public readonly CarbonImmutable $last) {}
+    public function __construct(public readonly CheckIn $checkIn, public readonly CarbonImmutable $last, public readonly string $quietFor) {}
 
     /**
      * @return list<string>
@@ -41,7 +42,9 @@ final class CheckInCallingAgainNotification extends Notification implements Shou
         return (new CoresmithMail)
             ->subject("{$checkIn->name} is calling again")
             ->trail(Tone::Success, $checkIn->team?->name, $checkIn->name)
-            ->line('It called its link again. The call before this one was ' . Formats::absolute($this->last) . '.')
+            ->preview("It called its link again after {$this->quietFor} without a call.")
+            ->fact('Last call before that', Formats::moment($this->last))
+            ->fact('Without a call', $this->quietFor, fill: Fill::Success)
             ->action('Open check-in links', app(TeamLinks::class)->checkIns($checkIn->team))
             ->becauseOf(Preferences::SERVER_ALERTS, $checkIn->team);
     }
