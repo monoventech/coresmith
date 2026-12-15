@@ -20,7 +20,6 @@ export type ServicePage = ServiceRow & {
     agent: { name: string; awaits_sign_in: boolean } | null
     step: string | null
     error: string | null
-    user: string
     home: string
     command: string
     folder: string | null

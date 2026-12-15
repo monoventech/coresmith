@@ -197,7 +197,7 @@
     }
 
     function serviceRow(service: ExplorerService): Row {
-        const running = service.state.key === 'running'
+        const running = service.state.key === 'up'
 
         return {
             key: `service:${service.id}`,

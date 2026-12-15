@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Events;
 
 use App\Models\Application;
+use App\Models\CheckIn;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Service;
@@ -42,6 +43,11 @@ final class FleetChanged implements ShouldBroadcast
     public static function forService(Service $service): void
     {
         self::ping(fn(): array => [$service->team_id, 'service', $service->getKey()]);
+    }
+
+    public static function forCheckIn(CheckIn $checkIn): void
+    {
+        self::ping(fn(): array => [$checkIn->team_id, 'check-in', $checkIn->getKey()]);
     }
 
     public static function forDeployment(Deployment $deployment): void

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\CheckIns;
 
+use App\Events\FleetChanged;
 use App\Models\CheckIn;
 use App\Models\User;
 use App\Notifications\CheckInCallingAgainNotification;
@@ -87,6 +88,8 @@ final class CheckInWatch
 
     private function tell(CheckIn $checkIn, Notification $notification): void
     {
+        FleetChanged::forCheckIn($checkIn);
+
         try {
             $creator = $checkIn->creator;
 

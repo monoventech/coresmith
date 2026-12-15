@@ -93,6 +93,40 @@
 
 <AppHead title="Fleet" />
 
+{#snippet checkIns()}
+    {#if check_ins.rows.length > 0}
+        {@const settings = `${route('settings.notifications')}#check-ins`}
+        <section
+            class="mb-4 rounded-xl border border-border bg-card px-5.5 py-5 max-sm:px-4"
+            aria-labelledby="fleet-check-ins"
+            data-testid="fleet-check-ins"
+        >
+            <h3 id="fleet-check-ins" class="type-label mb-2 text-muted-foreground">Check-ins</h3>
+            <ul class="m-0 flex list-none flex-col p-0">
+                {#each check_ins.rows as row (row.id)}
+                    <li
+                        class="flex min-h-11 flex-wrap items-center gap-x-3 border-t border-border text-[13.5px] first:border-t-0"
+                    >
+                        <StateDot tone={row.state.tone} state={row.state.key} size="sm" />
+                        <span class="min-w-0 truncate font-mono font-medium">{row.name}</span>
+                        <span class={cn('text-[12.5px]', toneText(row.state.tone))}>{row.state.label}</span>
+                        {#if row.last}
+                            <span class="ml-auto text-[12.5px] text-muted-foreground max-sm:hidden"
+                                >last call {row.last}</span
+                            >
+                        {/if}
+                    </li>
+                {/each}
+            </ul>
+            <Link
+                href={settings}
+                class="focus-ring mt-2 inline-block rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
+                >{check_ins.more > 0 ? `See ${check_ins.more} more` : 'Manage check-in links'}</Link
+            >
+        </section>
+    {/if}
+{/snippet}
+
 <div data-screen="fleet">
     <FleetHeader {counts}>
         {#snippet action()}
@@ -115,11 +149,14 @@
 
     {#if servers.length === 0 && shared.length === 0 && narrowed}
         <EmptyState
+            class="mb-4"
             title="Nothing is shared with you yet."
             description="Ask an owner or admin of your team to share a server or app with you."
         />
+        {@render checkIns()}
     {:else if servers.length === 0 && shared.length === 0}
         <EmptyState
+            class="mb-4"
             title="No servers yet."
             description="Coresmith deploys to machines you connect. Provision your first one and it is hardened before anything runs on it."
         >
@@ -131,6 +168,7 @@
                 {/if}
             {/snippet}
         </EmptyState>
+        {@render checkIns()}
     {:else}
         {#if live}
             {#key live.href}
@@ -314,37 +352,7 @@
             </section>
         {/if}
 
-        {#if check_ins.rows.length > 0}
-            {@const settings = `${route('settings.notifications')}#check-ins`}
-            <section
-                class="mb-4 rounded-xl border border-border bg-card px-5.5 py-5 max-sm:px-4"
-                aria-labelledby="fleet-check-ins"
-                data-testid="fleet-check-ins"
-            >
-                <h3 id="fleet-check-ins" class="type-label mb-2 text-muted-foreground">Check-ins</h3>
-                <ul class="m-0 flex list-none flex-col p-0">
-                    {#each check_ins.rows as row (row.id)}
-                        <li
-                            class="flex min-h-11 flex-wrap items-center gap-x-3 border-t border-border text-[13.5px] first:border-t-0"
-                        >
-                            <StateDot tone={row.state.tone} state={row.state.key} size="sm" />
-                            <span class="min-w-0 truncate font-mono font-medium">{row.name}</span>
-                            <span class={cn('text-[12.5px]', toneText(row.state.tone))}>{row.state.label}</span>
-                            {#if row.last}
-                                <span class="ml-auto text-[12.5px] text-muted-foreground max-sm:hidden"
-                                    >last call {row.last}</span
-                                >
-                            {/if}
-                        </li>
-                    {/each}
-                </ul>
-                <Link
-                    href={settings}
-                    class="focus-ring mt-2 inline-block rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
-                    >{check_ins.more > 0 ? `See ${check_ins.more} more` : 'Manage check-in links'}</Link
-                >
-            </section>
-        {/if}
+        {@render checkIns()}
 
         <section
             class="rounded-xl border border-border bg-card px-5.5 py-5 max-sm:hidden"

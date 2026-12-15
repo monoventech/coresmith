@@ -11,7 +11,17 @@
     }: { tone: StateTone; state?: string; size?: 'sm' | 'md'; class?: string } = $props()
 
     const motion = $derived(
-        ['deploying', 'provisioning', 'running', 'creating', 'destroying', 'resizing'].includes(state)
+        [
+            'deploying',
+            'provisioning',
+            'running',
+            'creating',
+            'destroying',
+            'resizing',
+            'installing',
+            'starting',
+            'removing'
+        ].includes(state)
             ? 'status-dot-working'
             : ['warning', 'memory', 'streaming'].includes(state)
               ? 'status-dot-pulse'

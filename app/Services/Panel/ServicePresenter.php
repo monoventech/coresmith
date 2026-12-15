@@ -47,7 +47,7 @@ final class ServicePresenter
             $service->server?->unreachable_since !== null => ['unknown', 'Server not answering', 'warning'],
             $service->trouble_since !== null && $service->isDown() => ['down', 'Not running', 'destructive'],
             $service->trouble_since !== null => ['trouble', 'Keeps stopping', 'destructive'],
-            $service->active_state === 'active' => ['running', 'Running', 'success'],
+            $service->active_state === 'active' => ['up', 'Running', 'success'],
             default => ['starting', 'Starting', 'accent'],
         };
 
@@ -88,7 +88,6 @@ final class ServicePresenter
             'agent' => $agent === null ? null : ['name' => $agent->name, 'awaits_sign_in' => $service->awaits_sign_in],
             'step' => $service->status === ServiceStatus::Installing ? sprintf(self::STEPS[$service->step] ?? 'Waiting to start.', $agent?->name) : null,
             'error' => $service->error,
-            'user' => $service->system_user,
             'home' => $service->home(),
             'command' => $service->command,
             'folder' => $service->folder,

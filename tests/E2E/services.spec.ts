@@ -264,7 +264,7 @@ test.describe('check-in links', () => {
         await card.getByRole('button', { name: 'Add a check-in link' }).click()
         await dialog(page).getByLabel('Name', { exact: true }).fill(name)
         await dialog(page).getByLabel('Email after').selectOption('15')
-        await dialog(page).getByRole('button', { name: 'Add it' }).click()
+        await dialog(page).getByRole('button', { name: 'Add link' }).click()
 
         await expect(dialog(page)).toContainText(`Link for ${name}`)
         await expect(dialog(page).getByTestId('check-in-link')).toHaveText(/\/api\/check-in\/[A-Za-z0-9]{40}$/)

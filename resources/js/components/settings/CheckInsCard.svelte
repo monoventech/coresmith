@@ -122,11 +122,11 @@
     function detail(row: CheckInSettingsRow): string {
         return [
             row.last === null ? 'Never called' : `Last call ${row.last}`,
-            row.state.key === 'paused' ? null : `email after ${row.waits} without one`,
+            row.state.key === 'paused' ? null : `email after ${row.waits}`,
             row.creator === null ? null : `added by ${row.creator}`
         ]
             .filter(Boolean)
-            .join(' · ')
+            .join('\u00a0· ')
     }
 </script>
 
@@ -153,7 +153,7 @@
 
     {#each checkIns.rows as row (row.id)}
         <div
-            class="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-2.5 max-sm:px-4"
+            class="flex min-h-14 flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-2.5"
             data-testid="check-in"
         >
             <div class="min-w-0 flex-1 basis-60">
@@ -169,7 +169,7 @@
                 <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">{detail(row)}</p>
             </div>
             {#if row.link}
-                <div class="flex items-center gap-2">
+                <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-end">
                     <Button
                         variant="outline"
                         size="sm"
@@ -203,9 +203,7 @@
             {/if}
         </div>
     {:else}
-        <p class="m-0 border-t border-border px-5.5 py-4 text-[13px] text-muted-foreground max-sm:px-4">
-            No check-in links yet.
-        </p>
+        <p class="m-0 border-t border-border px-5.5 py-4 text-[13px] text-muted-foreground">No check-in links yet.</p>
     {/each}
     {#if checkIns.rows.length > 0}
         <Pager
@@ -213,7 +211,7 @@
             label="Check-in pages"
             noun="check-in links"
             order="name"
-            class="border-t border-border px-5.5 py-3 max-sm:px-4"
+            class="border-t border-border px-5.5 py-3"
         />
     {/if}
 </section>
@@ -270,14 +268,14 @@
             </div>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (formOpen = false)}>Cancel</Button>
-                <Button type="submit" disabled={saving}>{editing ? 'Save' : 'Add it'}</Button>
+                <Button type="submit" disabled={saving}>{editing ? 'Save' : 'Add link'}</Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>
 </Dialog.Root>
 
 <Dialog.Root open={shown !== null} onOpenChange={(open) => !open && (linkOf = null)}>
-    <Dialog.Content class="sm:max-w-150">
+    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-150">
         {#if shown?.link}
             {@const link = shown.link}
             <Dialog.Header>
@@ -286,7 +284,7 @@
                     >Anyone with it can check in, so treat it like a password. It can't do anything else.</Dialog.Description
                 >
             </Dialog.Header>
-            <div class="flex min-w-0 flex-col gap-4">
+            <div class="mt-4 flex min-w-0 flex-col gap-4">
                 <div class="flex items-center gap-2">
                     <code
                         class="min-w-0 flex-1 truncate rounded-md border border-border bg-muted px-3 py-2 font-mono text-[12.5px]"

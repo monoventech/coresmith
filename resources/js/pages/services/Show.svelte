@@ -53,7 +53,7 @@
     const ids = $derived([server.id, service.id] as [string, string])
     const status = $derived(service.state)
     const ready = $derived(!['installing', 'failed', 'removing'].includes(status.key))
-    const up = $derived(['running', 'starting', 'trouble', 'unknown'].includes(status.key))
+    const up = $derived(['up', 'starting', 'trouble', 'unknown'].includes(status.key))
     const awaiting = $derived(status.key === 'sign_in' && service.agent !== null)
 
     let now = $state(Date.now())
@@ -112,6 +112,11 @@
             const response = await fetch(`${route('servers.services.logs.lines', ids)}?window=24h`, {
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...REFRESH_HEADERS }
             })
+
+            if (!response.ok) {
+                throw new Error(`The log answered ${response.status}`)
+            }
+
             const body = (await response.json()) as { entries?: Line[]; error?: string | null; pending?: boolean }
 
             lines = (body.entries ?? []).slice(-LINES)
@@ -291,8 +296,8 @@
         role="alert"
         data-testid="service-down"
     >
-        <OctagonAlert class="size-4.5 shrink-0 text-destructive" aria-hidden="true" />
-        <span class="min-w-0 flex-1 text-[13.5px]"
+        <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" aria-hidden="true" />
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:text-[12.5px]"
             ><span class="font-semibold">{service.name} isn't running.</span> It should be, and it's stopped on
             {server.name}. {can.update ? 'Start it again here.' : 'Someone who can change it has to start it.'}</span
         >
@@ -305,8 +310,8 @@
         role="alert"
         data-testid="service-trouble"
     >
-        <OctagonAlert class="size-4.5 shrink-0 text-destructive" aria-hidden="true" />
-        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)]"
+        <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" aria-hidden="true" />
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]"
             ><span class="font-semibold">{service.name} keeps stopping.</span> Coresmith starts it again each time. The
             log below shows what it said last{service.agent
                 ? `, and it stops like this when ${service.agent.name} isn't signed in`
@@ -359,26 +364,27 @@
 {/if}
 
 <div class="flex flex-col gap-4">
-    <SectionCard title="Now" testid="service-now">
-        <CardFacts>
-            <CardFact label="Memory" mono
-                >{service.memory === null
-                    ? `Up to ${service.memory_limit}`
-                    : `${service.memory} of ${service.memory_limit}`}</CardFact
-            >
-            <CardFact label="Up for">{upFor(service.since, now) ?? 'Not running'}</CardFact>
-            <CardFact label="Restarted by itself today"
-                >{service.restarts_today === 0
-                    ? 'No'
-                    : `${service.restarts_today} ${service.restarts_today === 1 ? 'time' : 'times'}`}</CardFact
-            >
-            <CardFact label="Runs as" mono>{service.user}</CardFact>
-            <CardFact label="Home folder" mono>{service.home}</CardFact>
-            {#if service.runtimes.length > 0}
-                <CardFact label="Ready to use" wide>{service.runtimes.join(', ')}</CardFact>
-            {/if}
-        </CardFacts>
-    </SectionCard>
+    {#if ready}
+        <SectionCard title="Now" testid="service-now">
+            <CardFacts>
+                <CardFact label="Memory" mono
+                    >{service.memory === null
+                        ? `Up to ${service.memory_limit}`
+                        : `${service.memory} of ${service.memory_limit}`}</CardFact
+                >
+                <CardFact label="Up for">{upFor(service.since, now) ?? 'Not running'}</CardFact>
+                <CardFact label="Restarted by itself today"
+                    >{service.restarts_today === 0
+                        ? 'No'
+                        : `${service.restarts_today} ${service.restarts_today === 1 ? 'time' : 'times'}`}</CardFact
+                >
+                <CardFact label="Home folder" mono wide>{service.home}</CardFact>
+                {#if service.runtimes.length > 0}
+                    <CardFact label="Ready to use" wide>{service.runtimes.join(', ')}</CardFact>
+                {/if}
+            </CardFacts>
+        </SectionCard>
+    {/if}
 
     {#if can.logs && ready && !awaiting}
         {#snippet openLogs()}
@@ -398,7 +404,16 @@
                         <div class="opacity-60">{logNote}</div>
                     {:else}
                         {#each lines as line (line.id)}
-                            <div class="truncate"><span class="opacity-60">{clock(line.at)}</span> {line.text}</div>
+                            <div
+                                class={cn(
+                                    'line-clamp-3 wrap-anywhere',
+                                    line.level === 'error' && 'log-error',
+                                    line.level === 'warning' && 'log-warning'
+                                )}
+                            >
+                                <span class="log-time">{clock(line.at)}</span>
+                                {line.text}
+                            </div>
                         {/each}
                     {/if}
                 </div>

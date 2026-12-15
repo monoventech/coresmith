@@ -240,7 +240,7 @@ test('services are in search, the explorer and the breadcrumb for the people who
 
     $this->actingAs($owner)->get(route('servers.services.show', [$server, $service]))->assertInertia(fn(AssertableInertia $page) => $page
         ->where('explorer.services.0.name', 'Alerts')
-        ->where('explorer.services.0.state.key', 'running')
+        ->where('explorer.services.0.state.key', 'up')
         ->where('crumbs', fn($crumbs) => collect($crumbs)->pluck('label')->slice(-2)->values()->all() === ['beelink', 'Alerts']));
 
     $this->actingAs($developer)->get(route('dashboard'))->assertInertia(fn(AssertableInertia $page) => $page->where('explorer.services', []));

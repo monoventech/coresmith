@@ -65,7 +65,7 @@ test('the minute reading keeps a service\'s state, memory and start', function (
     expect($service->fresh())->active_state->toBe('active')
         ->memory_bytes->toBe(52428800)
         ->and($service->fresh()->started_at?->getTimestamp())->toBe(1795212000)
-        ->and(ServicePresenter::state($service->fresh()))->toBe(['key' => 'running', 'label' => 'Running', 'tone' => 'success']);
+        ->and(ServicePresenter::state($service->fresh()))->toBe(['key' => 'up', 'label' => 'Running', 'tone' => 'success']);
 });
 
 test('a service that keeps stopping sends one email, and one more when it stays up', function () {

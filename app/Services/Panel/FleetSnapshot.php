@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\CheckIns\CheckInPresenter;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Server\CertificateCheck;
 use App\Services\Teams\RouteKeys;
@@ -320,6 +321,22 @@ final class FleetSnapshot
                 'summary' => mb_strtolower(ServicePresenter::state($service)['label']),
                 'href' => route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]),
                 'about' => 'service:' . $service->getKey(),
+            ];
+        }
+
+        $quiet = ($this->viewer === null ? $this->team->checkIns() : app(TeamAccess::class)->checkIns($this->viewer, $this->team))
+            ->where('paused', false)
+            ->whereNotNull('quiet_since')
+            ->orderBy('name')
+            ->get();
+
+        foreach ($quiet as $checkIn) {
+            $items[] = [
+                'severity' => 'critical',
+                'subject' => $checkIn->name,
+                'summary' => mb_strtolower(CheckInPresenter::state($checkIn)['label']),
+                'href' => route('settings.notifications') . '#check-ins',
+                'about' => 'check-in:' . $checkIn->getKey(),
             ];
         }
 

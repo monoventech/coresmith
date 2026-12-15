@@ -113,8 +113,12 @@
                                             aria-describedby="kind-{option.value}-about"
                                         />
                                         <span class="flex min-w-0 flex-col gap-0.5">
-                                            <span id="kind-{option.value}" class="text-[13.5px] font-medium"
-                                                >{option.label}</span
+                                            <span
+                                                id="kind-{option.value}"
+                                                class={cn(
+                                                    'text-[13.5px] font-medium',
+                                                    !option.included && 'text-muted-foreground'
+                                                )}>{option.label}</span
                                             >
                                             <span
                                                 id="kind-{option.value}-about"

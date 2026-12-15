@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use App\Enums\TeamRole;
+use App\Events\FleetChanged;
 use App\Models\CheckIn;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\CheckInCallingAgainNotification;
 use App\Notifications\CheckInQuietNotification;
+use App\Services\Panel\FleetSnapshot;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Notification;
 
 /**
@@ -66,6 +69,29 @@ test('calls that stop send one email, and the next call sends one more', functio
 
     Notification::assertSentTimes(CheckInCallingAgainNotification::class, 2);
     expect($checkIn->fresh()->quiet_since)->toBeNull();
+});
+
+test('one that went quiet needs attention for the people who can see it, until it calls again', function () {
+    ['team' => $team, 'owner' => $owner, 'developer' => $developer] = checkInTeam();
+    $checkIn = CheckIn::factory()->for($team)->create(['name' => 'pi', 'created_by' => $owner->id, 'last_at' => now(), 'quiet_after_minutes' => 5]);
+    $attention = fn(?User $viewer = null): array => (new FleetSnapshot($team, $viewer))->attention();
+    Event::fake([FleetChanged::class]);
+
+    expect($attention())->toBe([]);
+    checkInLook(6);
+
+    expect($attention($owner))->toBe([['severity' => 'critical', 'subject' => 'pi', 'summary' => 'gone quiet', 'href' => route('settings.notifications') . '#check-ins']])
+        ->and($attention())->toHaveCount(1)
+        ->and($attention($developer))->toBe([]);
+    Event::assertDispatchedTimes(FleetChanged::class, 1);
+
+    $this->get('/api/check-in/' . $checkIn->token)->assertOk();
+
+    expect($attention($owner))->toBe([]);
+    Event::assertDispatchedTimes(FleetChanged::class, 2);
+
+    $checkIn->fresh()->forceFill(['paused' => true, 'quiet_since' => now()])->save();
+    expect($attention($owner))->toBe([]);
 });
 
 test('only the person who added it is emailed when they chose that', function () {
