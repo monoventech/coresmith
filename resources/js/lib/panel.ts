@@ -148,7 +148,7 @@ export function sectionFor(path: string): Section | null {
         return 'settings'
     }
 
-    if (path.startsWith('/deployments') || /^\/servers\/[^/]+\/applications\/[^/]+\/deployments\/[^/]+/.test(path)) {
+    if (path.startsWith('/deployments') || /^\/servers\/[^/]+\/applications\/[^/]+\/deployments(\/|$)/.test(path)) {
         return 'deployments'
     }
 

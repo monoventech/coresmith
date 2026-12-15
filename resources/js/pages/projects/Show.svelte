@@ -190,7 +190,7 @@
         class="m-0 mb-4 flex items-center gap-2 text-[13px] text-muted-foreground max-sm:mb-2.5"
         data-testid="project-healthy"
     >
-        <StateDot tone="success" state="live" size="sm" />
+        <StateDot tone="success" size="sm" />
         Everything is running.
     </p>
 {/if}

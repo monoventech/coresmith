@@ -724,7 +724,7 @@
         >
             <StateDot
                 tone={live && !pending ? 'success' : 'default'}
-                state={live && !pending ? 'live' : ''}
+                state={live && !pending ? 'streaming' : ''}
                 size="sm"
             />{statusText}
         </span>

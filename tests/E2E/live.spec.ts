@@ -4,15 +4,19 @@
 
 import type { Page, Route } from '@playwright/test'
 import {
+    blockingViolations,
     dialog,
     expect,
     gotoApplication,
     gotoServer,
     isMobile,
+    main,
     own,
+    runCommand,
     streamFleet,
     test,
-    toast
+    toast,
+    useTheme
 } from './support/fixtures'
 
 function card(page: Page, name: string) {
@@ -60,6 +64,36 @@ test.describe('live pages', () => {
         await expect(card(page, renamed)).toBeVisible()
         await expect(card(page, name)).toHaveCount(0)
     })
+
+    test('on a phone, every page says when live updates are paused and resumes them', async ({ page }, testInfo) => {
+        test.skip(!isMobile(testInfo), 'From 640px up the rail says it')
+
+        await page.goto('/dashboard')
+        await runCommand(page, 'Pause live updates')
+
+        const paused = main(page).getByRole('button', { name: /^Live updates paused/ })
+
+        await expect(paused).toBeVisible()
+
+        await card(page, 'forge-01').getByRole('link', { name: 'forge-01', exact: true }).click()
+        await page.waitForURL(/\/servers\/[\w.-]+$/)
+        await expect(paused).toBeVisible()
+
+        await paused.click()
+        await expect(toast(page)).toContainText('Live updates resumed.')
+        await expect(paused).toHaveCount(0)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`a paused page is accessible in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await page.goto('/dashboard')
+            await runCommand(page, 'Pause live updates')
+            await expect(toast(page)).toBeVisible()
+
+            expect(await blockingViolations(page)).toEqual([])
+        })
+    }
 
     test('an open dialog holds the refresh until it closes', async ({ page }, testInfo) => {
         test.skip(isMobile(testInfo), 'The phone fleet has no quick actions, as the mobile prototype')

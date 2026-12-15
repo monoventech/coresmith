@@ -295,6 +295,7 @@ final class ApplicationController extends Controller
                 ],
                 'running_href' => $running === null ? null : route('servers.applications.deployments.show', [$server, $application, $running, 'from' => 'app']),
                 'releases_href' => route('servers.applications.releases.index', [$server, $application]),
+                'deployments_href' => route('servers.applications.deployments.index', [$server, $application]),
                 'deploy_href' => route('servers.applications.deploy', [$server, $application]),
                 'repository_check' => $application->needsRepositoryCheck() ? [
                     'access' => match (true) {
