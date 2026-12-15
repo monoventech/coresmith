@@ -12,6 +12,7 @@ use App\Http\Controllers\Controller;
 use App\Notifications\Preferences;
 use App\Services\CheckIns\CheckInPresenter;
 use App\Services\Monitors\MonitorSettings;
+use App\Services\Panel\EmailPresenter;
 use App\Services\Panel\Paging;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -21,7 +22,7 @@ use Inertia\Response;
 
 final class NotificationSettingsController extends Controller
 {
-    public function edit(Request $request, MonitorSettings $monitors, CheckInPresenter $checkIns): Response
+    public function edit(Request $request, MonitorSettings $monitors, CheckInPresenter $checkIns, EmailPresenter $mail): Response
     {
         $preferences = Preferences::for($request->user());
         $team = $this->currentTeam();
@@ -29,6 +30,7 @@ final class NotificationSettingsController extends Controller
 
         return Inertia::render('settings/Notifications', [
             'email' => $request->user()->email,
+            'email_missing' => $mail->missing($request->user()),
             'monitors' => $team === null ? null : $monitors->forTeam($team, $request->user()),
             'check_ins' => $team === null ? null : [...$checkIns->settings($team, $request->user(), Paging::page($request->query('check_ins_page')), $opened), 'opened' => $opened],
             'toggles' => array_map(fn(string $key): array => [

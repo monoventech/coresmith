@@ -8,8 +8,15 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Services\Mail\SavedMailServer;
+
 final class Mailer
 {
+    public static function saved(): bool
+    {
+        return SavedMailServer::get() !== null;
+    }
+
     public static function name(): string
     {
         return (string) config('mail.default');
@@ -17,7 +24,7 @@ final class Mailer
 
     public static function writesToLog(): bool
     {
-        return self::name() === 'log';
+        return self::name() === 'log' && !self::saved();
     }
 
     public static function defined(): bool
@@ -27,6 +34,11 @@ final class Mailer
 
     public static function delivers(): bool
     {
-        return self::defined() && !self::writesToLog() && self::name() !== 'array';
+        return self::saved() || self::deliversFromFile();
+    }
+
+    public static function deliversFromFile(): bool
+    {
+        return self::defined() && !in_array(self::name(), ['log', 'array'], true);
     }
 }
