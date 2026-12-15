@@ -12,7 +12,14 @@
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
-    import type { BackupList, BackupRow, RedisSettings, RestoreApp, RestoreState } from '@/lib/databases'
+    import type {
+        BackupList,
+        BackupRow,
+        BackupSchedule,
+        RedisSettings,
+        RestoreApp,
+        RestoreState
+    } from '@/lib/databases'
     import { databaseState } from '@/lib/databases'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
@@ -24,6 +31,7 @@
         can,
         offsite = null,
         backups = null,
+        schedule = null,
         restore = null,
         connected = [],
         apps = [],
@@ -49,6 +57,7 @@
         can: { viewCredentials: boolean; backup: boolean; delete: boolean; restore: boolean; retry: boolean }
         offsite?: { sent: string | null; error: string | null } | null
         backups?: BackupList | null
+        schedule?: BackupSchedule | null
         restore?: RestoreState | null
         connected?: { name: string; href: string }[]
         apps?: RestoreApp[]
@@ -209,7 +218,11 @@
             <p class="type-body-sm mt-1 text-muted-foreground" data-testid="offsite-status">
                 {offsite.sent
                     ? `Last sent to S3 ${offsite.sent}`
-                    : 'Not sent to S3 yet. Databases go every night at 02:30.'}
+                    : `Not sent to S3 yet. Databases go ${schedule?.every === 'hour' ? 'at half past every hour' : 'every night at 02:30'}.`}
+            </p>
+        {:else if !offsite && schedule?.last}
+            <p class="type-body-sm mt-1 text-muted-foreground" data-testid="backup-status">
+                Last backed up {schedule.last}
             </p>
         {/if}
     </div>
@@ -353,11 +366,12 @@
                 />
             {/key}
         {/if}
-        {#if takesBackups}
+        {#if takesBackups && schedule}
             <BackupsCard
                 serverName={server.name}
                 databaseName={database.name}
                 {backups}
+                {schedule}
                 {restore}
                 s3={offsite !== null}
                 canRestore={can.restore}

@@ -32,8 +32,6 @@ final class OffsiteBackups
 
     public const SINGLE_UPLOAD_LIMIT = 5 * 1024 ** 3;
 
-    public const KEEP_DUMPS = 3;
-
     public const LIST_PAGES = 5;
 
     public const LIST_SECONDS = 10;
@@ -57,6 +55,13 @@ final class OffsiteBackups
         return in_array($database->type, [DatabaseType::Mysql, DatabaseType::Postgresql], true)
             && $team?->backupDestination !== null
             && app(TeamBilling::class)->status($team)->allows(PlanFeature::OffsiteBackups);
+    }
+
+    public function everyHour(ManagedDatabase $database): bool
+    {
+        $team = $database->team;
+
+        return $this->covers($database) && $team?->backupDestination?->runsHourly(app(TeamBilling::class)->status($team)) === true;
     }
 
     public function presignedPut(BackupDestination $destination, string $key): string
@@ -214,16 +219,5 @@ final class OffsiteBackups
         } catch (Throwable) {
             throw OffsiteUploadFailed::noAddress();
         }
-    }
-
-    public function pruneDumps(SSHConnection $connection, ManagedDatabase $database, string $dumpPath): void
-    {
-        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.sql\.gz$';
-
-        $connection->execute(
-            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.sql.gz 2>/dev/null | grep -E ' . escapeshellarg($pattern)
-            . ' | sort -r | tail -n +' . (self::KEEP_DUMPS + 1) . ' | while read -r dump; do rm -f -- "$dump"; done',
-            sudo: true,
-        );
     }
 }
