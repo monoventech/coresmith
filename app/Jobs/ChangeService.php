@@ -40,7 +40,7 @@ final class ChangeService implements ShouldQueue
         $service = $this->service->refresh();
         $server = $service->server;
 
-        if ($service->status !== ServiceStatus::Ready) {
+        if ($server === null || $service->trashed() || $service->status !== ServiceStatus::Ready) {
             return;
         }
 
@@ -71,8 +71,13 @@ final class ChangeService implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->service->forceFill(['error' => "Coresmith couldn't {$this->action->verb()} it on {$this->service->server->name}. Check the server is online, then try again."])->save();
+        $this->service->forceFill(['error' => "Coresmith couldn't {$this->action->verb()} it on {$this->serverName()}. Check the server is online, then try again."])->save();
 
         FleetChanged::forService($this->service);
+    }
+
+    private function serverName(): string
+    {
+        return $this->service->server?->name ?? 'its server';
     }
 }

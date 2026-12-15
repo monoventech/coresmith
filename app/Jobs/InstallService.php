@@ -45,6 +45,10 @@ final class InstallService implements ShouldQueue
         $service = $this->service;
         $server = $service->server;
 
+        if ($server === null || $service->trashed()) {
+            return;
+        }
+
         $service->changeLock()->block(self::LOCK_WAIT_SECONDS, function () use ($connections, $services, $states, $service, $server): void {
             try {
                 $connection = $connections->for($server);

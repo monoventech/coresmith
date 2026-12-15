@@ -138,7 +138,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:20,1,check-in-add')
         ->name('settings.check-ins.store');
     Route::put('settings/check-ins/{checkIn}', [CheckInController::class, 'update'])->name('settings.check-ins.update');
-    Route::put('settings/check-ins/{checkIn}/paused', [CheckInController::class, 'pause'])->name('settings.check-ins.pause');
+    Route::put('settings/check-ins/{checkIn}/pause', [CheckInController::class, 'pause'])->name('settings.check-ins.pause');
     Route::post('settings/check-ins/{checkIn}/link', [CheckInController::class, 'renew'])
         ->middleware('throttle:10,1,check-in-link')
         ->name('settings.check-ins.renew');

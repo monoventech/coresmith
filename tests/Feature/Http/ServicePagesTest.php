@@ -199,7 +199,7 @@ test('deleting asks the server first and goes back to the list', function () {
         ->assertRedirect(route('servers.services.index', $server))
         ->assertSessionHas('success', 'Deleting alerts and everything in its home folder.');
 
-    expect($service->fresh())->status->toBe(ServiceStatus::Removing)->wanted->toBeFalse();
+    expect($service->fresh())->status->toBe(ServiceStatus::Removing)->trouble_since->toBeNull();
     Queue::assertPushed(RemoveService::class, fn(RemoveService $job): bool => $job->before === ServiceStatus::Ready);
 });
 

@@ -34,6 +34,7 @@ test('every tabbed page sends the abilities its tab strip needs', function (stri
             ->where('server.tabs', [
                 'apps' => route('servers.show', $server),
                 'databases' => route('servers.databases.index', $server),
+                'services' => route('servers.services.index', $server),
                 'network' => route('servers.network', $server),
                 'hardening' => route('servers.hardening', $server),
                 'activity' => route('servers.activity', $server),
@@ -41,6 +42,7 @@ test('every tabbed page sends the abilities its tab strip needs', function (stri
 })->with([
     ['servers.show', 'servers/Show'],
     ['servers.databases.index', 'servers/Databases'],
+    ['servers.services.index', 'servers/Services'],
     ['servers.network', 'servers/Network'],
     ['servers.hardening', 'servers/Hardening'],
     ['servers.activity', 'servers/Activity'],

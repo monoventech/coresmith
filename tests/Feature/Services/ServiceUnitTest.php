@@ -48,7 +48,20 @@ test('older systemd gets only the settings it knows', function () {
     expect($unit)->not->toContain('OOMPolicy')->not->toContain('ProtectProc');
 });
 
+test("a service called after another one's shell shares none of its files or units", function () {
+    $units = app(ServiceUnit::class);
+    $bot = serviceUnitFor(['slug' => 'bot', 'system_user' => 'coresmith-svc-bot']);
+    $other = serviceUnitFor(['slug' => 'bot-shell', 'system_user' => 'coresmith-svc-bot-shell']);
+    $files = fn(Service $service): array => [$units->path($service), $units->script($service), $units->shellScript($service), $units->environmentFile($service), $units->marker($service)];
+
+    expect(array_intersect($files($bot), $files($other)))->toBe([])
+        ->and(fnmatch($units->shellUnit($bot, '*'), $other->unit()))->toBeFalse()
+        ->and(fnmatch($units->shellUnit($bot, '*'), $units->shellUnit($other, '01kcgq')))->toBeFalse();
+});
+
 test("a name can't add lines or systemd codes to the unit", function () {
+    expect(app(ServiceUnit::class)->build(serviceUnitFor(['name' => 'bot \\\\'])))->toContain("Description=Coresmith service: bot\nWants=");
+
     $unit = app(ServiceUnit::class)->build(serviceUnitFor(['name' => "50% bot\nExecStartPre=/bin/true"]));
 
     expect($unit)->toContain("Description=Coresmith service: 50%% bot ExecStartPre=/bin/true\n")
@@ -90,12 +103,12 @@ test("a shell gets the service's user, limits and variables, and signs in to the
 
     expect($plain)
         ->toStartWith('systemd-run --quiet --collect ')
-        ->toContain("'--service-type=exec' '--pty' '--unit=coresmith-svc-price-bot-shell-01kcgq0000000000000000test'")
+        ->toContain("'--service-type=exec' '--pty' '--unit=coresmith-svc-price-bot_shell_01kcgq0000000000000000test'")
         ->toContain("'--property=User=coresmith-svc-price-bot'")
         ->toContain("'--property=MemoryMax=4096M'")
         ->toContain("'--property=EnvironmentFile=-/etc/coresmith-services/price-bot.env'")
-        ->toEndWith("-- /bin/bash '/etc/coresmith-services/price-bot-shell.sh'")
-        ->and($units->shellCommand($service, '01KCGQ0000000000000000TEST', true))->toEndWith("price-bot-shell.sh' sign-in")
+        ->toEndWith("-- /bin/bash '/etc/coresmith-services/price-bot.shell.sh'")
+        ->and($units->shellCommand($service, '01KCGQ0000000000000000TEST', true))->toEndWith("price-bot.shell.sh' sign-in")
         ->and($units->shell($service))->toContain("if [ \"\${1:-}\" = sign-in ]; then\n    trap : INT\n    amp login\n    trap - INT\nfi\n")->toEndWith("exec /bin/bash -i\n");
 });
 

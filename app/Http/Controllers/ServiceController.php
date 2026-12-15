@@ -147,7 +147,7 @@ final class ServiceController extends Controller
         abort_if(in_array($service->status, [ServiceStatus::Installing, ServiceStatus::Removing], true), 409);
 
         $before = $service->status;
-        $service->forceFill(['status' => ServiceStatus::Removing, 'wanted' => false, 'error' => null])->save();
+        $service->forgetTrouble()->forceFill(['status' => ServiceStatus::Removing, 'error' => null])->save();
         RemoveService::dispatch($service, $before);
 
         $back = app(TeamAccess::class)->canSeeServer($request->user(), $server) ? to_route('servers.services.index', $server) : to_route('dashboard');

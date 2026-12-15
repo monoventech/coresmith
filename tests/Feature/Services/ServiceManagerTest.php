@@ -161,7 +161,7 @@ test("a change the server didn't take is named on the page", function () {
 
 test('deleting stops it, then removes its unit, files, user and home', function () {
     $service = serviceManagerService(['status' => ServiceStatus::Removing]);
-    $transport = new FakeSSHTransport;
+    $transport = (new FakeSSHTransport)->respondTo('coresmith-owned', "coresmith-owned\n");
 
     expect(serviceManagerRun(new RemoveService($service, ServiceStatus::Ready), $transport))->toBeNull();
 
@@ -170,15 +170,38 @@ test('deleting stops it, then removes its unit, files, user and home', function 
     $gone = Service::withTrashed()->find($service->id);
 
     expect($at('systemctl disable --now'))->toBeGreaterThanOrEqual(0)->toBeLessThan($at('userdel --remove'))
-        ->and(implode("\n", $commands))->toContain("rm -rf '/home/coresmith-svc-price-bot' '/etc/coresmith-services/price-bot.id'")
+        ->and(implode("\n", $commands))->toContain("rm -rf '/home/coresmith-svc-price-bot' && rm -f '/etc/coresmith-services/price-bot.id'")
         ->and($gone->trashed())->toBeTrue()
         ->and($gone->variables)->toBeNull()
         ->and(Activity::query()->where('description', 'service_deleted')->count())->toBe(1);
 });
 
+test("deleting one that never got its user leaves an earlier service's user and files alone", function () {
+    $service = serviceManagerService(['status' => ServiceStatus::Removing]);
+    $transport = new FakeSSHTransport;
+
+    expect(serviceManagerRun(new RemoveService($service, ServiceStatus::Failed), $transport))->toBeNull();
+
+    expect(implode("\n", $transport->commands()))->not->toContain('userdel')->not->toContain('rm -')->not->toContain('systemctl')
+        ->and($service->fresh()->trashed())->toBeTrue();
+});
+
+test('a job left over from a detached server does nothing', function (string $job) {
+    $service = serviceManagerService(['status' => ServiceStatus::Ready]);
+    $service->server->delete();
+    $transport = new FakeSSHTransport;
+
+    expect(serviceManagerRun(match ($job) {
+        InstallService::class => new InstallService($service->fresh()),
+        ChangeService::class => new ChangeService($service->fresh(), ServiceAction::Restart),
+        RemoveService::class => new RemoveService($service->fresh(), ServiceStatus::Ready),
+    }, $transport))->toBeNull()
+        ->and($transport->commands())->toBe([]);
+})->with([InstallService::class, ChangeService::class, RemoveService::class]);
+
 test("a service the server couldn't delete stays, with its state from before and a reason", function () {
-    $service = serviceManagerService(['status' => ServiceStatus::Removing, 'wanted' => false]);
-    $transport = (new FakeSSHTransport)->respondTo('userdel', 'busy', 1);
+    $service = serviceManagerService(['status' => ServiceStatus::Removing]);
+    $transport = (new FakeSSHTransport)->respondTo('coresmith-owned', "coresmith-owned\n")->respondTo('userdel', 'busy', 1);
 
     serviceManagerRun(new RemoveService($service, ServiceStatus::Ready), $transport);
 

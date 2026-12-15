@@ -37,6 +37,10 @@ final class RemoveService implements ShouldQueue
         $service = $this->service;
         $server = $service->server;
 
+        if ($server === null || $service->trashed()) {
+            return;
+        }
+
         $service->changeLock()->block(InstallService::LOCK_WAIT_SECONDS, function () use ($connections, $services, $service, $server): void {
             try {
                 $services->remove($connections->for($server), $service);
@@ -56,9 +60,14 @@ final class RemoveService implements ShouldQueue
     {
         $this->service->forceFill([
             'status' => $this->before,
-            'error' => "Coresmith couldn't delete it from {$this->service->server->name}, so it's still there. Check the server is online, then delete it again.",
+            'error' => "Coresmith couldn't delete it from {$this->serverName()}, so it's still there. Check the server is online, then delete it again.",
         ])->save();
 
         FleetChanged::forService($this->service);
+    }
+
+    private function serverName(): string
+    {
+        return $this->service->server?->name ?? 'its server';
     }
 }

@@ -32,6 +32,8 @@ final class ServiceManager
 
     private const TAKEN = 'coresmith-taken';
 
+    private const OWNED = 'coresmith-owned';
+
     public function __construct(private readonly ServiceUnit $units) {}
 
     /**
@@ -102,6 +104,10 @@ final class ServiceManager
 
     public function remove(SSHConnection $connection, Service $service): void
     {
+        if (!$this->owns($connection, $service)) {
+            return;
+        }
+
         $unit = $service->unit();
         $user = escapeshellarg($service->system_user);
         $files = implode(' ', array_map(escapeshellarg(...), [
@@ -111,13 +117,21 @@ final class ServiceManager
             $this->units->environmentFile($service),
         ]));
 
-        $connection->execute('systemctl disable --now ' . escapeshellarg($unit) . ' 2>/dev/null; systemctl stop ' . escapeshellarg($unit . '-shell-*') . ' 2>/dev/null; true', sudo: true);
+        $connection->execute('systemctl disable --now ' . escapeshellarg($unit) . ' 2>/dev/null; systemctl stop ' . escapeshellarg($this->units->shellUnit($service, '*')) . ' 2>/dev/null; true', sudo: true);
         $connection->execute("rm -f {$files} && systemctl daemon-reload", sudo: true)->throw();
         $connection->execute(
             "if id -u {$user} >/dev/null 2>&1; then pkill -KILL -u {$user}; for wait in 1 2 3 4 5; do pgrep -u {$user} >/dev/null || break; sleep 1; done; userdel --remove {$user} 2>/dev/null || ! id -u {$user} >/dev/null 2>&1; fi && rm -rf "
-            . escapeshellarg($service->home()) . ' ' . escapeshellarg($this->units->marker($service)),
+            . escapeshellarg($service->home()) . ' && rm -f ' . escapeshellarg($this->units->marker($service)),
             sudo: true,
         )->throw();
+    }
+
+    private function owns(SSHConnection $connection, Service $service): bool
+    {
+        $marker = escapeshellarg($this->units->marker($service));
+        $id = escapeshellarg((string) $service->getKey());
+
+        return str_contains($connection->execute("if [ \"\$(cat {$marker} 2>/dev/null)\" = {$id} ]; then echo " . self::OWNED . '; fi', sudo: true)->throw()->output, self::OWNED);
     }
 
     private function claimAccount(SSHConnection $connection, Service $service): void

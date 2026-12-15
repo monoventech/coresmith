@@ -84,7 +84,7 @@ test("the shell runs in the service's sandbox, says how to sign in, and no check
         ->toStartWith('systemd-run --quiet --collect')
         ->toContain("'--property=User=coresmith-svc-amp'")
         ->toContain('InaccessiblePaths=-/opt/coresmith')
-        ->toEndWith("amp-shell.sh' sign-in")
+        ->toEndWith("amp.shell.sh' sign-in")
         ->and($output)->toContain('Open the link Amp prints')
         ->and($session->fresh())->changes->toBeNull()->end_reason->toBe(TerminalEndReason::Ended)
         ->and(Activity::query()->where('description', 'service_terminal_opened')->count())->toBe(1)

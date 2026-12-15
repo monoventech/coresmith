@@ -41,7 +41,7 @@ final class ServiceUnit
 
     public function shellScript(Service $service): string
     {
-        return $this->file($service, '-shell.sh');
+        return $this->file($service, '.shell.sh');
     }
 
     public function environmentFile(Service $service): string
@@ -57,7 +57,7 @@ final class ServiceUnit
     public function build(Service $service): string
     {
         $systemd = $service->server->systemdVersion() ?? 0;
-        $description = str_replace('%', '%%', (string) preg_replace('/[^\P{C}]+/u', ' ', (string) $service->name));
+        $description = rtrim(str_replace('%', '%%', (string) preg_replace('/[^\P{C}]+/u', ' ', (string) $service->name)), '\\ ');
         $properties = implode("\n", [
             ...$this->limits($service),
             ...$this->environment($service),
@@ -105,12 +105,12 @@ final class ServiceUnit
 
     public function shellUnit(Service $service, string $session): string
     {
-        return $service->unit() . '-shell-' . SafeName::assertSlug(strtolower($session));
+        return $service->unit() . '_shell_' . $session;
     }
 
     public function shellCommand(Service $service, string $session, bool $signIn): string
     {
-        return $this->transient($service, ['--pty', '--unit=' . $this->shellUnit($service, $session), '--setenv=TERM=xterm-256color'])
+        return $this->transient($service, ['--pty', '--unit=' . $this->shellUnit($service, SafeName::assertSlug(strtolower($session))), '--setenv=TERM=xterm-256color'])
             . ' /bin/bash ' . escapeshellarg($this->shellScript($service)) . ($signIn ? ' sign-in' : '');
     }
 
