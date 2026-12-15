@@ -50,6 +50,7 @@ use App\Notifications\ServiceKeepsStoppingNotification;
 use App\Notifications\ServiceOutOfMemoryNotification;
 use App\Notifications\ServiceRunningAgainNotification;
 use App\Notifications\TeamInvitationNotification;
+use App\Notifications\TestEmailNotification;
 use App\Notifications\TrialEndingNotification;
 use App\Notifications\WeeklyDigestNotification;
 use App\Services\Cloud\Tasks\CloudTask;
@@ -134,6 +135,7 @@ final class MailPreviews
             'check-in-calling-again' => [new CheckInCallingAgainNotification($checkIn, $now->subMinutes(42), '42m 08s'), $owner],
             'server-ready' => [new ServerProvisionedNotification($server, 372), $owner],
             'team-invitation' => [new TeamInvitationNotification('Northwind', 'Ada Lovelace', app(TeamUrls::class)->canonical(route('invitations.show', ['slug' => (string) $team->slug, 'token' => 'preview-token'], false)), TeamRole::Developer, $now->addDays(7)), $owner],
+            'test-email' => [new TestEmailNotification('smtp.example.com:587', 'coresmith@example.com'), $owner],
             'trial-ending' => [new TrialEndingNotification($team, 3, $now->addDays(3)), $owner],
             'weekly-digest' => [new WeeklyDigestNotification(['deployed' => 12, 'failed' => 1, 'rollbacks' => 0, 'warnings' => 3, 'servers' => 2, 'apps' => 5]), $owner],
             'weekly-digest-quiet' => [new WeeklyDigestNotification(['deployed' => 0, 'failed' => 0, 'rollbacks' => 0, 'warnings' => 0, 'servers' => 2, 'apps' => 5]), $owner],

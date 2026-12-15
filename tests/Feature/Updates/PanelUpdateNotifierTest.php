@@ -168,5 +168,5 @@ test('the run log says when the owners could not be emailed', function () {
 
     $status = app(PanelUpdater::class)->run(Version::parse('0.1.1'));
 
-    expect(app(UpdateState::class)->log($status->id))->toContain("Warning: Coresmith couldn't email the owners about this. No mail server is set up; add MAIL_MAILER and its settings to {$this->paths['root']}/shared/.env.");
+    expect(app(UpdateState::class)->log($status->id))->toContain("Warning: Coresmith couldn't email the owners about this. No mail server is set up; add one under Email in Settings.");
 });

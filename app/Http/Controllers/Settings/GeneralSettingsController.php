@@ -23,6 +23,7 @@ use App\Services\Moves\MovePresenter;
 use App\Services\Panel\AddressPresenter;
 use App\Services\Panel\BackupCopy;
 use App\Services\Panel\DefaultDomainPresenter;
+use App\Services\Panel\EmailPresenter;
 use App\Services\Panel\Formats;
 use App\Services\Panel\PanelBackup;
 use App\Services\Panel\PanelUpdatesPresenter;
@@ -63,6 +64,7 @@ final class GeneralSettingsController extends Controller
                 'timezone' => InstanceSetting::get('timezone', config('app.timezone')),
                 'notification_email' => $cloud ? null : InstanceSetting::get('notification_email'),
             ],
+            'email' => app(EmailPresenter::class)->present($request->user()),
             'address' => $address->present(),
             'default_domain' => app(DefaultDomainPresenter::class)->present($this->currentTeam(), $request->user()),
             'backups' => [

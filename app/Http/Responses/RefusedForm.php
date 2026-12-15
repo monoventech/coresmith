@@ -27,7 +27,7 @@ final class RefusedForm
             default => null,
         };
 
-        return $message === null ? $response : back(303)->with('error', $message);
+        return $message === null ? $response : back(303)->with('error', $message)->withErrors(['refused' => $message]);
     }
 
     private function wait(Response $response): string

@@ -1,5 +1,32 @@
 # Changelog
 
+## v0.8.63 (2026-12-15)
+
+### Added
+- feat: owners set up email in Settings, with a test before anything is saved (#311)
+
+### Fixed
+- fix: the forgotten-password page says when Coresmith can't email the link (#313)
+- fix: a form refused for trying too often stays open with what was typed (#312)
+- fix: Change in a check-in link's warning opens that link, a restore stops apps in a fixed order, and detaching Coresmith's machine names its services (#310)
+
+## What's new
+
+- **Email, set up in Settings.** A self-hosted Coresmith sends no email until it has a mail server. Owners can now add one under **Settings**, **General**, on the new **Email** card, with the SMTP details from their email provider. **Save and send a test** emails you first and saves only if that email goes through. If it doesn't, the form says which field to fix. If an email fails later, the card says why.
+- **Pages say when email is off.** Until email is set up, **Settings**, **Notifications** says none of its emails arrive, and the page for a forgotten password says an owner has to pass the link on. It used to say the link had been emailed.
+
+## Fixed
+
+- A form stays open, with what you typed, when Coresmith refuses it for too many attempts or because the page expired. Most forms in a dialog used to close as if they had saved.
+- When a check-in link waits less than a day for a daily job, **Change** in the warning opens that link. It used to open the form for a new one.
+- Restoring a database stops the apps you picked in the same order every time.
+- **Detach**, on the machine Coresmith runs on, says its services keep running too.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- If you set up email in `/opt/coresmith/shared/.env`, nothing changes. Coresmith keeps using those settings until you save some on the **Email** card.
+
 ## v0.8.62 (2026-12-15)
 
 ### Added

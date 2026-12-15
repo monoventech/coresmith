@@ -130,12 +130,13 @@ asGuest.describe('signing in', () => {
 
         await expect(page.getByRole('heading', { level: 1, name: 'Reset your password' })).toBeVisible()
 
+        await expect(page.getByTestId('cannot-email')).toContainText(
+            "This Coresmith can't send email yet. Create a link here, then ask an owner to pass it on to you."
+        )
         await page.getByLabel('Email address').fill(OWNER)
-        await page.getByRole('button', { name: 'Send the reset link' }).click()
+        await page.getByRole('button', { name: 'Create the reset link' }).click()
 
-        await expect(
-            page.getByText(/We have emailed your password reset link|Please wait before retrying/)
-        ).toBeVisible()
+        await expect(page.getByText(/Your link is ready|Please wait before retrying/)).toBeVisible()
     })
 
     asGuest("a guest opening Coresmith's address lands on sign in", async ({ page }) => {

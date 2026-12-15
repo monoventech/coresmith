@@ -107,9 +107,7 @@ Send your backups to an S3 bucket. A backup kept on the machine it protects is l
 
 ### Email
 
-Coresmith emails invitations, password resets and alerts. Set `MAIL_MAILER` and the other `MAIL_*` settings in `/opt/coresmith/shared/.env`, for example `MAIL_MAILER=smtp` with `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` and `MAIL_FROM_ADDRESS`, then load them:
-
-    cd /opt/coresmith/app && sudo -u coresmith php artisan config:cache && sudo -u coresmith php artisan horizon:terminate
+Coresmith emails invitations, password resets and alerts once it has a mail server. In Settings, General, **Email** takes the SMTP details from your email provider, sends you a test and saves them if it goes through. `MAIL_*` settings already in `/opt/coresmith/shared/.env` keep working until you save some there.
 
 Until then nothing reaches anyone: inviting someone without an account gives you a link to copy and send them yourself.
 

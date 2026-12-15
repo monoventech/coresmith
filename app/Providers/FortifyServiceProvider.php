@@ -8,6 +8,7 @@ use App\Enums\Edition;
 use App\Http\Responses\TeamHomeResponse;
 use App\Notifications\Mail\CoresmithMail;
 use App\Services\Sso\SsoConnections;
+use App\Support\Mailer;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -95,6 +96,8 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::requestPasswordResetLinkView(fn(Request $request) => Inertia::render('auth/ForgotPassword', [
             'status' => $request->session()->get('status'),
+            'canEmail' => Edition::current()->isCloud() || Mailer::delivers(),
+            'linkMinutes' => (int) config('auth.passwords.' . config('auth.defaults.passwords') . '.expire'),
         ]));
 
         Fortify::verifyEmailView(fn(Request $request) => Inertia::render('auth/VerifyEmail', [
