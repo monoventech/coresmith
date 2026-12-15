@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.62 (2026-12-15)
+
+### Added
+- feat: services keep any command running on a server, with ready-made Amp and Claude Code agents, a terminal as the service, and check-in links (#308)
+
 ## v0.8.61 (2026-12-15)
 
 ### Added
