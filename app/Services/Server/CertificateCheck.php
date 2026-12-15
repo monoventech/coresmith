@@ -292,7 +292,16 @@ final class CertificateCheck
 
     private function days(?string $expiresAt): ?int
     {
-        return $expiresAt === null ? null : (int) floor(CarbonImmutable::now()->diffInDays(CarbonImmutable::parse($expiresAt)));
+        if ($expiresAt === null) {
+            return null;
+        }
+
+        $now = CarbonImmutable::now((string) config('app.timezone'));
+        $expires = $this->moment($expiresAt);
+
+        return $expires->lt($now)
+            ? (int) floor($now->diffInDays($expires))
+            : (int) round($now->startOfDay()->diffInDays($expires->startOfDay()));
     }
 
     /**

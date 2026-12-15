@@ -11,6 +11,7 @@ namespace App\Notifications\Mail\Rows;
 use App\Models\Deployment;
 use App\Notifications\Mail\Step;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Panel\DeploymentPresenter;
 
 final class DeploySteps
 {
@@ -19,7 +20,7 @@ final class DeploySteps
      */
     public static function of(Deployment $deployment): array
     {
-        $phases = app(DeploymentPhases::class)->states($deployment);
+        $phases = self::phases($deployment);
         $states = array_column($phases, 'state');
 
         if (!in_array('done', $states, true) && !in_array('failed', $states, true)) {
@@ -27,11 +28,36 @@ final class DeploySteps
         }
 
         $steps = array_map(fn(array $phase): Step => match ($phase['state']) {
-            'done' => Step::done($phase['label'], $phase['duration']),
+            'done' => Step::done($phase['label'], $phase['key'] === DeploymentPhases::SWAP ? null : $phase['duration']),
             'failed' => Step::failed($phase['label'], $phase['duration']),
             default => Step::skipped($phase['label']),
         }, $phases);
 
-        return in_array('failed', $states, true) ? $steps : [...$steps, Step::failed('Processes')];
+        return in_array('failed', $states, true) ? $steps : [...$steps, Step::failed($deployment->start_failed ? 'Processes' : 'Finish up')];
+    }
+
+    /**
+     * @return array{key: string, label: string, state: string, duration: string}|null
+     */
+    public static function failed(Deployment $deployment): ?array
+    {
+        return collect(self::phases($deployment))->firstWhere('state', 'failed');
+    }
+
+    /**
+     * @return list<array{key: string, label: string, state: string, duration: string}>
+     */
+    private static function phases(Deployment $deployment): array
+    {
+        $phases = app(DeploymentPhases::class)->states($deployment);
+        $last = array_key_last(array_filter($phases, fn(array $phase): bool => $phase['state'] === 'done'));
+
+        if ($last === null || in_array('failed', array_column($phases, 'state'), true) || DeploymentPresenter::reachedUsers($deployment)) {
+            return $phases;
+        }
+
+        $phases[$last]['state'] = 'failed';
+
+        return $phases;
     }
 }

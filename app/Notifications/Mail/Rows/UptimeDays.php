@@ -21,7 +21,7 @@ final class UptimeDays
 
     private const NOTES = [
         'gaps' => 'amber days missed some checks',
-        'down' => 'red days missed most of them',
+        'down' => 'red days missed most checks',
         'none' => "grey days weren't checked",
     ];
 

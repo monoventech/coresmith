@@ -80,7 +80,7 @@ final class CloudTaskFailedNotification extends Notification implements ShouldQu
             $this->type,
             $fellBack ? $data['failed_step'] ?? null : $step,
             powerCycle: ($data['power_cycle'] ?? true) === true,
-            startedAgain: $fellBack && ($data['started_again'] ?? false) === true,
+            restarted: $fellBack ? $data['restarted'] ?? null : null,
         );
     }
 }

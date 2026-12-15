@@ -13,7 +13,7 @@
 <p class="trail"><span class="dot dot-{{ $trail['tone'] }}"></span>{{ implode(' / ', $trail['crumbs']) }}</p>
 @endif
 @if (filled($headline))
-<h1>{!! preg_replace('/(?<=[a-z0-9-])\.(?=[a-z])/i', '.<wbr>', e($headline)) !!}</h1>
+<h1>{!! preg_replace_callback('/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/i', fn(array $domain): string => '<span class="domain">' . str_replace('.', '.<wbr>', $domain[0]) . '</span>', e($headline)) !!}</h1>
 @endif
 </td>
 </tr>

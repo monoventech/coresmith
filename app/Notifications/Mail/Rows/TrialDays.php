@@ -16,6 +16,7 @@ final class TrialDays
 {
     public static function of(int $days, int $total, CarbonImmutable $ends, bool $whole): Bar
     {
+        $total = max(1, $total);
         $left = max(1, min($days, $total));
         $summary = match (true) {
             $days === 0 => 'The last day',

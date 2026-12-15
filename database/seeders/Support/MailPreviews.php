@@ -85,9 +85,10 @@ final class MailPreviews
         return [
             'deploy-failed' => [new DeploymentFailedNotification(self::failedDeployment($application, reached: false)), $owner],
             'deploy-failed-live' => [new DeploymentFailedNotification(self::failedDeployment($application, reached: true)), $owner],
+            'deploy-failed-early' => [new DeploymentFailedNotification(self::failedDeployment($application, reached: false, log: "Coresmith couldn't reach web-1.")), $owner],
             'server-unreachable' => [new ServerUnreachableNotification($server, 'The connection timed out after 10 seconds.'), $owner],
             'server-unreachable-again' => [new ServerUnreachableNotification($server, 'The connection timed out after 10 seconds.', 3, $now->subHours(5)), $owner],
-            'server-reachable' => [new ServerReachableNotification($server, '14m 20s', $now->subSeconds(860), $now), $owner],
+            'server-reachable' => [new ServerReachableNotification($server, '14m 20s', $now->subSeconds(860)), $owner],
             'app-not-answering' => [new AppNotAnsweringNotification($application, 'shop.northwind.example', 502, 3), $owner],
             'app-silent' => [new AppNotAnsweringNotification($application, 'shop.northwind.example', null, 3), $owner],
             'app-answering' => [new AppAnsweringNotification($application, 25), $owner],
@@ -101,8 +102,8 @@ final class MailPreviews
             'cron-failed' => [new CronJobNotification($application, 'Send invoices', 'failed', $now->subMinutes(5)->getTimestamp(), 1, 'UTC', 4, $now->subMinutes(5)->getTimestamp(), '0 3 * * *'), $owner],
             'cron-missed' => [new CronJobNotification($application, 'Send invoices', 'missed', $now->subMinutes(5)->getTimestamp(), null, 'UTC', 12, $now->subMinutes(5)->subDay()->getTimestamp(), '0 3 * * *'), $owner],
             'cron-recovered' => [new CronJobRecoveredNotification($application, 'Send invoices', $now->subMinutes(1)->getTimestamp(), 12, 'UTC'), $owner],
-            'database-restored' => [new DatabaseRestoreNotification($database, true, 'Nov 29, 02:30'), $owner],
-            'database-restore-failed' => [new DatabaseRestoreNotification($database, false, 'Nov 29, 02:30', "Coresmith couldn't restore the backup from Nov 29, 02:30, so it put back the copy it took first.", 'restoring', restarted: true), $owner],
+            'database-restored' => [new DatabaseRestoreNotification($database, true, 'Nov 29, 02:30', null, ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'done', 'starting' => 'failed']), $owner],
+            'database-restore-failed' => [new DatabaseRestoreNotification($database, false, 'Nov 29, 02:30', "Coresmith couldn't restore the backup from Nov 29, 02:30, so it put back the copy it took first.", ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'failed', 'starting' => 'done']), $owner],
             'disk-pressure' => [new DiskPressureNotification($server, 88), $owner],
             'disk-full' => [new DiskPressureNotification($server, 96, critical: true), $owner],
             'memory-alert' => [new MonitorAlertNotification($server, MonitorKind::Memory, 91.4, $limit(MonitorKind::Memory, 90), 93.2), $owner],
@@ -162,14 +163,15 @@ final class MailPreviews
         ], range(0, AppUptime::DAYS - 1)));
     }
 
-    private static function failedDeployment(Application $application, bool $reached): Deployment
+    private static function failedDeployment(Application $application, bool $reached, ?string $log = null): Deployment
     {
-        $log = $reached
+        $log ??= $reached
             ? "[14:02:01] clone: fetching main\n[14:02:12] deps: composer install\n[14:02:58] build: npm run build\n[14:03:20] migrate: php artisan migrate\n[14:03:28] health: checking the new release\n[14:03:30] swap: going live\n[14:03:31] watch: keeping an eye on the processes for 20 seconds\nweb exited with status 1\n[14:03:51] deploy failed after the symlink swap. releases/20261210140201 is live, check its processes."
             : "[14:02:01] clone: fetching main\n[14:02:12] deps: composer install\n[14:02:58] build: npm run build\nERR_PNPM_OUTDATED_LOCKFILE\n[14:03:25] deploy failed. the current release is untouched.";
 
         return Deployment::factory()->for($application)->create([
             'status' => DeploymentStatus::Failed,
+            'start_failed' => $reached,
             'branch' => 'main',
             'commit_hash' => '4f9c2a1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39',
             'commit_message' => "Show the delivery date at checkout\n\nCloses #212",

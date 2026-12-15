@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -224,7 +223,7 @@ final class StripeWebhookController extends WebhookController
         $next = $row?->next_attempt_at === null ? null : CarbonImmutable::instance($row->next_attempt_at);
 
         activity()->performedOn($team)->withProperties(['invoice' => $invoice['number'] ?? $invoice['id'], 'next_attempt' => $next?->toIso8601String()])->log('payment_failed');
-        Notification::send($team->owners()->get(), new PaymentFailedNotification($team, app(TeamBilling::class)->status($team)->plan, $next, $row === null ? null : Formats::cents($row->total, $row->currency)));
+        Notification::send($team->owners()->get(), new PaymentFailedNotification($team, app(TeamBilling::class)->status($team)->plan, $next, $this->tried($invoice)));
 
         return $this->successMethod();
     }
@@ -271,12 +270,24 @@ final class StripeWebhookController extends WebhookController
         }
     }
 
-    private function paid(Subscription $subscription, Plan $plan): string
+    private function paid(Subscription $subscription, Plan $plan): ?string
     {
-        $interval = Plan::intervalOf($subscription->stripe_price) ?? BillingInterval::Monthly;
+        $interval = Plan::intervalOf($subscription->stripe_price);
+
+        if ($interval === null) {
+            return $subscription->unit_amount === null ? null : Formats::cents($subscription->unit_amount, (string) $subscription->currency);
+        }
+
         $amount = $subscription->unit_amount === null ? Formats::cents($plan->amount($interval) * 100, 'usd') : Formats::cents($subscription->unit_amount, (string) $subscription->currency);
 
         return "{$amount} {$interval->per()}";
+    }
+
+    private function tried(array $invoice): ?string
+    {
+        $amount = $invoice['amount_remaining'] ?? $invoice['amount_due'] ?? $invoice['total'] ?? null;
+
+        return is_int($amount) ? Formats::cents($amount, (string) ($invoice['currency'] ?? 'usd')) : null;
     }
 
     private function outdated(Subscription $subscription, array $data, CarbonImmutable $created): bool

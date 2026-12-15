@@ -98,12 +98,12 @@ test('every email opens with a dark header that holds the logo, what it is about
         ->and($page->query('//h1')->length)->toBe(1);
 });
 
-test('a long domain in a headline wraps at its dots, a version number never does', function (string $subject, string $headline) {
+test('a domain in a headline stays whole, and splits only at its dots when a line cannot hold it', function (string $subject, string $headline) {
     ['html' => $html] = emailLayoutRender((new CoresmithMail)->subject($subject)->line('One sentence.'));
 
     expect($html)->toMatch('~<h1[^>]*>' . preg_quote($headline, '~') . '</h1>~');
 })->with([
-    'a domain' => ['The certificate for shop.northwind.example has expired', 'The certificate for shop.<wbr>northwind.<wbr>example has expired'],
+    'a domain' => ['The certificate for shop.northwind.example has expired', 'The certificate for <span class="domain" style="display: inline-block;">shop.<wbr>northwind.<wbr>example</span> has expired'],
     'a version' => ["Coresmith couldn't update to v0.8.46", "Coresmith couldn't update to v0.8.46"],
     'markup in a name' => ['<b>shop</b>.example isn\'t answering', '&lt;b&gt;shop&lt;/b&gt;.example isn\'t answering'],
 ]);
@@ -204,7 +204,7 @@ test('no email opens with a stock greeting or closes with a stock sign-off', fun
             ->not->toContain('All rights reserved')
             ->not->toContain('trouble clicking')
             ->not->toContain('—')
-            ->and($html)->toMatch('~<h1[^>]*>(?:[^<]|<wbr>)+</h1>~', "{$name} has no headline")
+            ->and($html)->toMatch('~<h1[^>]*>(?:[^<]|</?(?:wbr|span)[^>]*>)+</h1>~', "{$name} has no headline")
             ->and($html)->toMatch('~<div class="preview"[^>]*>[^<&]+~', "{$name} has no inbox preview");
     }
 });

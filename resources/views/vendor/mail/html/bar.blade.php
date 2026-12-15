@@ -7,7 +7,7 @@
 @if (!$loop->first)
 <td class="{{ count($bar->segments) > 20 ? 'gap' : 'gap gap-wide' }}">&nbsp;</td>
 @endif
-<td><div class="fill fill-{{ $fill->value }}">&nbsp;</div></td>
+<td class="segment" width="{{ App\Notifications\Mail\CoresmithMail::columnWidth(count($bar->segments), count($bar->segments) > 20 ? 4 : 6) }}"><div class="fill fill-{{ $fill->value }}">&nbsp;</div></td>
 @endforeach
 </tr>
 </table>

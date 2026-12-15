@@ -135,6 +135,16 @@ test('a new subscription gives the team its plan', function () {
     Notification::assertNotSentTo([$admin, $deployer], PlanStartedNotification::class);
 });
 
+test('a price Coresmith does not know is named without a billing period', function () {
+    $team = Team::factory()->onTrial()->owned()->create(['stripe_id' => 'cus_1']);
+
+    stripeWebhook(FakeStripe::event('customer.subscription.created', FakeStripe::subscription('sub_1', 'cus_1', 'price_custom_yearly', 'active', [
+        'items' => ['data' => [['price' => ['unit_amount' => 22800, 'currency' => 'usd']]]],
+    ])))->assertOk();
+
+    Notification::assertSentTo(stripeWebhookOwner($team), PlanStartedNotification::class, fn(PlanStartedNotification $notification): bool => $notification->price === '$228');
+});
+
 test('the same event twice is handled once', function () {
     $team = Team::factory()->onTrial()->owned()->create(['stripe_id' => 'cus_1']);
     $event = FakeStripe::event('customer.subscription.created', FakeStripe::subscription('sub_1', 'cus_1', 'price_test_pro'));
@@ -243,6 +253,8 @@ test('a failed invoice warns the owners with stripe\'s next attempt', function (
         'number' => 'MNV-0009',
         'status' => 'open',
         'attempt_count' => 1,
+        'amount_due' => 700,
+        'amount_remaining' => 700,
         'next_payment_attempt' => CarbonImmutable::parse('2026-10-21 09:00:00')->getTimestamp(),
         'status_transitions' => ['paid_at' => null],
     ])))->assertOk();
@@ -259,7 +271,7 @@ test('a failed invoice warns the owners with stripe\'s next attempt', function (
 
         return $mail->subject === 'Payment failed for Acme Labs'
             && $mail->viewData['preview'] === "Stripe couldn't charge the card for Acme Labs's Pro plan. It tries again on Oct 21."
-            && array_column($mail->viewData['facts'], 'value', 'label') === ['Amount' => '$19', 'Next try' => 'Oct 21'];
+            && array_column($mail->viewData['facts'], 'value', 'label') === ['Amount' => '$7', 'Next try' => 'Oct 21'];
     });
 });
 

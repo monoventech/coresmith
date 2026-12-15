@@ -32,7 +32,7 @@ final class CloudTaskSteps
     /**
      * @return list<Step>
      */
-    public static function of(string $type, ?string $step, bool $powerCycle, bool $startedAgain): array
+    public static function of(string $type, ?string $step, bool $powerCycle, ?bool $restarted): array
     {
         $steps = match ($type) {
             CloudTask::CREATE => self::CREATE,
@@ -48,6 +48,14 @@ final class CloudTaskSteps
 
         $shown = Step::upTo(array_keys($steps), $failed);
 
-        return $startedAgain ? array_map(fn(Step $one): Step => $one->label === self::START ? Step::done(self::START) : $one, $shown) : $shown;
+        if ($restarted === null) {
+            return $shown;
+        }
+
+        return array_map(fn(Step $one): Step => match (true) {
+            $one->label !== self::START => $one,
+            $restarted => Step::done(self::START),
+            default => Step::failed(self::START),
+        }, $shown);
     }
 }

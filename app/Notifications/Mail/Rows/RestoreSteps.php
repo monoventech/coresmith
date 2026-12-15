@@ -12,6 +12,12 @@ use App\Notifications\Mail\Step;
 
 final class RestoreSteps
 {
+    public const RUNNING = 'running';
+
+    public const DONE = 'done';
+
+    public const FAILED = 'failed';
+
     private const LABELS = [
         'backing_up' => 'Back up first',
         'copying' => 'Get the backup',
@@ -20,25 +26,24 @@ final class RestoreSteps
         'starting' => 'Start apps',
     ];
 
+    private const ONLY_WITH_APPS = ['stopping', 'starting'];
+
     /**
+     * @param  array<string, string>  $states
      * @return list<Step>
      */
-    public static function of(bool $succeeded, ?string $stopped, bool $restarted): array
+    public static function of(array $states): array
     {
-        $labels = array_values(self::LABELS);
-
-        if ($succeeded) {
-            return Step::upTo($labels, null);
-        }
-
-        $failed = array_search($stopped, array_keys(self::LABELS), true);
-
-        if ($failed === false) {
+        if (array_intersect_key(self::LABELS, $states) === []) {
             return [];
         }
 
-        $steps = Step::upTo($labels, $failed);
+        $shown = array_filter(self::LABELS, fn(string $key): bool => isset($states[$key]) || !in_array($key, self::ONLY_WITH_APPS, true), ARRAY_FILTER_USE_KEY);
 
-        return $restarted ? [...array_slice($steps, 0, -1), Step::done(self::LABELS['starting'])] : $steps;
+        return array_values(array_map(fn(string $label, string $key): Step => match ($states[$key] ?? null) {
+            self::DONE => Step::done($label),
+            self::FAILED => Step::failed($label),
+            default => Step::notRun($label),
+        }, $shown, array_keys($shown)));
     }
 }

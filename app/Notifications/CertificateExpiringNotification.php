@@ -45,20 +45,16 @@ final class CertificateExpiringNotification extends Notification implements Shou
     {
         $application = $this->application;
         $server = $application->server;
-        $expired = $this->days < 0;
+        $expires = $this->expires ?? null;
+        $expired = $expires?->isPast() === true;
 
         return (new CoresmithMail)
             ->subject("The certificate for {$this->domain} " . CertificateCheck::expiry($this->days))
             ->trail($this->days <= 1 ? Tone::Danger : Tone::Warning, $application->team?->name, $server?->name, $application->name)
             ->line('Coresmith renews certificates on ' . $server?->name . ' well before they expire, so something stopped this one from renewing.')
             ->line("Check that {$this->domain} still points at {$server?->ip_address} and that ports 80 and 443 are open.")
-            ->fact('Time left', match (true) {
-                $expired => null,
-                $this->days === 0 => 'Less than a day',
-                $this->days === 1 => '1 day',
-                default => "{$this->days} days",
-            }, fill: $this->days <= 1 ? Fill::Danger : Fill::Warning)
-            ->fact($expired ? 'Expired' : 'Expires', Formats::moment($this->expires ?? null), fill: $expired ? Fill::Danger : Fill::Empty)
+            ->fact('Time left', $expires === null || $expired ? null : Formats::downFor((int) now()->diffInSeconds($expires)), fill: $this->days <= 1 ? Fill::Danger : Fill::Warning)
+            ->fact($expired ? 'Expired' : 'Expires', Formats::moment($expires), fill: $expired ? Fill::Danger : Fill::Empty)
             ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
             ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }

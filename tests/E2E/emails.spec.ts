@@ -148,6 +148,49 @@ test('the steps sit side by side on a wide screen and become a list on a phone',
     expect(narrow.every((step) => Math.abs(step.status - step.name) < 4 && step.width > 300)).toBe(true)
 })
 
+test('a domain in a headline stays on one line, and splits only after a dot on a phone', async ({ page, baseURL }) => {
+    const lines = () =>
+        page.locator('h1 .domain').evaluate((domain) => {
+            const found: { top: number; text: string }[] = []
+
+            for (const part of domain.childNodes) {
+                if (!(part instanceof Text)) {
+                    continue
+                }
+
+                const range = document.createRange()
+                range.selectNodeContents(part)
+
+                const boxes = [...range.getClientRects()].map((box) => Math.round(box.top))
+                const last = found.at(-1)
+
+                if (new Set(boxes).size > 1) {
+                    return ['split inside a name']
+                }
+
+                if (last === undefined || last.top !== boxes[0]) {
+                    found.push({ top: boxes[0] ?? 0, text: part.data })
+                } else {
+                    last.text += part.data
+                }
+            }
+
+            return found.map((line) => line.text)
+        })
+
+    await page.setViewportSize({ width: 900, height: 900 })
+    await openEmail(page, String(baseURL), 'certificate-expiring')
+    expect(await lines()).toEqual(['shop.northwind.example'])
+
+    await page.setViewportSize({ width: 320, height: 900 })
+    await openEmail(page, String(baseURL), 'certificate-expiring')
+    const narrow = await lines()
+
+    expect(narrow.length).toBeGreaterThan(1)
+    expect(narrow.join('')).toBe('shop.northwind.example')
+    expect(narrow.slice(0, -1).every((line) => line.endsWith('.'))).toBe(true)
+})
+
 test('no step name breaks in the middle of a word', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 900, height: 900 })
 

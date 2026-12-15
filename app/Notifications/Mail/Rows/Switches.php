@@ -22,16 +22,20 @@ final class Switches
     public static function of(Application $application): array
     {
         $toggles = app(SmartToggles::class);
-        $stopped = $application->power_state === PowerState::Stopped;
+        $app = match ($application->power_state) {
+            PowerState::Stopped => new Step('App', 'Stopped', Fill::Empty),
+            PowerState::Sleeping => new Step('App', 'Sleeping', Fill::Used),
+            default => new Step('App', 'On', Fill::Success),
+        };
 
         return [
-            new Step('App', $stopped ? 'Stopped' : 'On', $stopped ? Fill::Empty : Fill::Success),
-            ...array_map(function (string $key) use ($application, $toggles, $stopped): Step {
+            $app,
+            ...array_map(function (string $key) use ($application, $toggles, $app): Step {
                 $on = $toggles->isOn($application, $key);
 
                 return new Step($toggles->label($key), $on ? 'On' : 'Off', match (true) {
                     !$on => Fill::Empty,
-                    $stopped => Fill::Used,
+                    $app->fill !== Fill::Success => Fill::Used,
                     $key === SmartToggles::MAINTENANCE => Fill::Warning,
                     default => Fill::Success,
                 });

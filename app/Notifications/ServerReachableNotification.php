@@ -29,7 +29,6 @@ final class ServerReachableNotification extends Notification implements ShouldQu
         public readonly Server $server,
         public readonly string $downFor,
         public readonly ?CarbonInterface $since = null,
-        public readonly ?CarbonInterface $until = null,
     ) {}
 
     /**
@@ -49,8 +48,7 @@ final class ServerReachableNotification extends Notification implements ShouldQu
             ->trail(Tone::Success, $server->team?->name, $server->name)
             ->preview("Coresmith reached it again after {$this->downFor} without an answer.")
             ->fact('Stopped answering', Formats::moment($this->since ?? null))
-            ->fact('Answered again', Formats::moment($this->until ?? null), fill: Fill::Success)
-            ->fact('Without an answer', $this->downFor)
+            ->fact('Without an answer', $this->downFor, fill: Fill::Success)
             ->action("Open {$server->name}", app(TeamLinks::class)->server($server))
             ->becauseOf(Preferences::SERVER_ALERTS, $server->team);
     }

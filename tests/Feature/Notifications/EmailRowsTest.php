@@ -77,7 +77,7 @@ test('a failed deploy shows each step with how long it took', function () {
 });
 
 test('a deploy that went live and then lost its processes ends on the step that failed', function () {
-    $steps = DeploySteps::of(emailRowsDeploy(implode("\n", [
+    $deployment = emailRowsDeploy(implode("\n", [
         '[14:02:01] clone: fetching main',
         '[14:02:12] deps: composer install',
         '[14:02:58] build: npm run build',
@@ -86,11 +86,54 @@ test('a deploy that went live and then lost its processes ends on the step that 
         '[14:03:28] swap: going live',
         '[14:03:29] watch: keeping an eye on the processes for 20 seconds',
         '[14:03:49] deploy failed after the symlink swap. releases/20261210140201 is live, check its processes.',
-    ])));
+    ]));
+    $deployment->forceFill(['start_failed' => true])->save();
+    $steps = DeploySteps::of($deployment);
 
-    expect(emailRowsWords($steps))->toHaveCount(7)
-        ->and(end($steps))->toEqual(Step::failed('Processes'))
-        ->and(emailRowsStepFills($steps))->toBe('6 success, 1 danger');
+    expect(emailRowsWords($steps))->toBe([
+        'Clone release: Done in 11s',
+        'Install dependencies: Done in 46s',
+        'Build assets: Done in 27s',
+        'Run migrations: Done in 2s',
+        'Health check: Done in 1s',
+        'Go live: Done',
+        'Processes: Failed',
+    ])->and(emailRowsStepFills($steps))->toBe('6 success, 1 danger');
+});
+
+test('a deploy that went live and then failed at something else does not blame its processes', function () {
+    $deployment = emailRowsDeploy(implode("\n", [
+        '[14:02:01] clone: fetching main',
+        '[14:02:12] deps: composer install',
+        '[14:02:58] build: npm run build',
+        '[14:03:25] migrate: php artisan migrate',
+        '[14:03:27] health: checking the new release',
+        '[14:03:28] swap: going live',
+        '[14:03:29] watch: starting coresmith-app-shop-web',
+        'curl: (7) Failed to connect to localhost port 2019',
+        '[14:03:31] deploy failed after the symlink swap. releases/20261210140201 is live, check its processes.',
+    ]));
+
+    expect(emailRowsWords(array_slice(DeploySteps::of($deployment), -2)))->toBe(['Go live: Done', 'Finish up: Failed']);
+});
+
+test('a deploy script that prints its own times still ends on the script that failed', function () {
+    $deployment = emailRowsDeploy(implode("\n", [
+        '[14:02:01] clone: fetching main',
+        '[14:02:12] deps: runtimes installed',
+        '[14:02:20] script: running your deploy script',
+        '[14:02:22] building: assets',
+        'npm error code ELIFECYCLE',
+        '[14:02:30] deploy failed. the current release is untouched.',
+    ]));
+
+    expect(emailRowsWords(DeploySteps::of($deployment)))->toBe([
+        'Clone release: Done in 11s',
+        'Install runtimes: Done in 8s',
+        'Deploy script: Failed after 10s',
+        'Health check: Skipped',
+        'Go live: Skipped',
+    ]);
 });
 
 test('a deploy that stopped before its first step has no steps to show', function () {
@@ -138,27 +181,30 @@ test('a server that is ready shows every phase done, a retried phase with the ti
         ->and(emailRowsStepFills($steps))->toBe('8 success');
 });
 
-test('a restore shows its five steps and the one it stopped at', function (bool $succeeded, ?string $stopped, bool $restarted, array $words) {
-    expect(emailRowsWords(RestoreSteps::of($succeeded, $stopped, $restarted)))->toBe($words);
+test('a restore shows the steps it took and how each one ended', function (array $states, array $words) {
+    expect(emailRowsWords(RestoreSteps::of($states)))->toBe($words);
 })->with([
-    'restored' => [true, null, false, ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Done', 'Restore: Done', 'Start apps: Done']],
-    'no backup to restore' => [false, 'copying', false, ['Back up first: Done', 'Get the backup: Failed', 'Stop apps: Not run', 'Restore: Not run', 'Start apps: Not run']],
-    'apps start again after a failed restore' => [false, 'restoring', true, ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Done', 'Restore: Failed', 'Start apps: Done']],
-    'it died while restoring' => [false, 'restoring', false, ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Done', 'Restore: Failed', 'Start apps: Not run']],
-    'it never started' => [false, null, false, []],
-    'a step this version does not know' => [false, 'polishing', false, []],
+    'restored, with apps to stop' => [['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'done', 'starting' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Done', 'Restore: Done', 'Start apps: Done']],
+    'restored, with no app to stop' => [['backing_up' => 'done', 'copying' => 'done', 'restoring' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Restore: Done']],
+    'restored, but an app stayed down' => [['starting' => 'failed', 'copying' => 'done', 'stopping' => 'done', 'backing_up' => 'done', 'restoring' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Done', 'Restore: Done', 'Start apps: Failed']],
+    'no backup to restore' => [['backing_up' => 'done', 'copying' => 'failed'], ['Back up first: Done', 'Get the backup: Failed', 'Restore: Not run']],
+    'an app would not stop' => [['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'failed', 'starting' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Failed', 'Restore: Not run', 'Start apps: Done']],
+    'it never started' => [[], []],
+    'steps this version does not know' => [['polishing' => 'failed'], []],
 ]);
 
-test('a cloud server task shows the step it stopped at', function (string $type, ?string $step, bool $powerCycle, bool $startedAgain, array $words) {
-    expect(emailRowsWords(CloudTaskSteps::of($type, $step, $powerCycle, $startedAgain)))->toBe($words);
+test('a cloud server task shows the step it stopped at', function (string $type, ?string $step, bool $powerCycle, ?bool $restarted, array $words) {
+    expect(emailRowsWords(CloudTaskSteps::of($type, $step, $powerCycle, $restarted)))->toBe($words);
 })->with([
-    'creating, refused' => [CloudTask::CREATE, 'create', true, false, ['Create it: Failed', 'Start it up: Not run', 'Sign in: Not run', 'Finish its setup: Not run']],
-    'creating, no way in' => [CloudTask::CREATE, 'ssh', true, false, ['Create it: Done', 'Start it up: Done', 'Sign in: Failed', 'Finish its setup: Not run']],
-    'resizing' => [CloudTask::RESIZE, 'wait_change', true, false, ['Shut down: Done', 'Change the size: Failed', 'Start it up: Not run', 'Sign in: Not run']],
+    'creating, refused' => [CloudTask::CREATE, 'create', true, null, ['Create it: Failed', 'Start it up: Not run', 'Sign in: Not run', 'Finish its setup: Not run']],
+    'creating, no way in' => [CloudTask::CREATE, 'ssh', true, null, ['Create it: Done', 'Start it up: Done', 'Sign in: Failed', 'Finish its setup: Not run']],
+    'resizing' => [CloudTask::RESIZE, 'wait_change', true, null, ['Shut down: Done', 'Change the size: Failed', 'Start it up: Not run', 'Sign in: Not run']],
     'resizing, and started again on the old size' => [CloudTask::RESIZE, 'change', true, true, ['Shut down: Done', 'Change the size: Failed', 'Start it up: Done', 'Sign in: Not run']],
-    'resizing without a shutdown' => [CloudTask::RESIZE, 'reconnect', false, false, ['Change the size: Done', 'Sign in: Failed']],
-    'destroying has one step' => [CloudTask::DESTROY, 'delete', true, false, []],
-    'no step recorded' => [CloudTask::CREATE, null, true, false, []],
+    'resizing, and it would not start again' => [CloudTask::RESIZE, 'change', true, false, ['Shut down: Done', 'Change the size: Failed', 'Start it up: Failed', 'Sign in: Not run']],
+    'it never shut down, so it never needed starting' => [CloudTask::RESIZE, 'wait_off', true, null, ['Shut down: Failed', 'Change the size: Not run', 'Start it up: Not run', 'Sign in: Not run']],
+    'resizing without a shutdown' => [CloudTask::RESIZE, 'reconnect', false, null, ['Change the size: Done', 'Sign in: Failed']],
+    'destroying has one step' => [CloudTask::DESTROY, 'delete', true, null, []],
+    'no step recorded' => [CloudTask::CREATE, null, true, null, []],
 ]);
 
 test('an app shows its switches as they are now', function () {
@@ -188,6 +234,20 @@ test('a stopped app shows itself stopped, and its switches without green', funct
 
     expect(emailRowsWords($steps))->toBe(['App: Stopped', 'Queue worker: On', 'Scheduler: Off', 'Maintenance page: Off'])
         ->and(emailRowsStepFills($steps))->toBe('1 empty, 1 used, 2 empty');
+});
+
+test('a sleeping app shows itself sleeping, not on', function () {
+    $application = Application::factory()->create([
+        'framework' => 'laravel',
+        'repository_url' => null,
+        'power_state' => PowerState::Sleeping,
+        'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']],
+    ]);
+
+    $steps = Switches::of($application);
+
+    expect(emailRowsWords($steps))->toBe(['App: Sleeping', 'Queue worker: On', 'Scheduler: Off', 'Maintenance page: Off'])
+        ->and(emailRowsStepFills($steps))->toBe('2 used, 2 empty');
 });
 
 test('an app shows the 30 days its own page shows', function () {
@@ -226,9 +286,9 @@ test('the key under the days names only the colours in them', function (array $a
     expect(UptimeDays::of($application)?->key)->toBe($key);
 })->with([
     'every day answered' => [array_fill(0, 30, 100), 'Each bar is a day.'],
-    'mostly down today' => [[10, ...array_fill(0, 29, 100)], 'Each bar is a day. Red days missed most of them.'],
+    'mostly down today' => [[10, ...array_fill(0, 29, 100)], 'Each bar is a day. Red days missed most checks.'],
     'a new app' => [[90, 100], "Each bar is a day. Amber days missed some checks, and grey days weren't checked."],
-    'everything at once' => [[10, 90, 100], "Each bar is a day. Amber days missed some checks, red days missed most of them, and grey days weren't checked."],
+    'everything at once' => [[10, 90, 100], "Each bar is a day. Amber days missed some checks, red days missed most checks, and grey days weren't checked."],
 ]);
 
 test('an app that was never checked has no days to show', function () {
@@ -279,6 +339,13 @@ test('a trial shows its last 14 days, the ones left in amber', function (int $da
     'a trial someone extended' => [7, false, '7 days left', '7 used, 7 warning', 'Nov 29'],
     'the last day but one of an extended trial' => [1, false, '1 day left', '13 used, 1 warning', 'Nov 29'],
 ]);
+
+test('a trial still draws when the trial length is set to nothing', function () {
+    $bar = TrialDays::of(5, 0, CarbonImmutable::parse('2026-12-13 09:00:00'), false);
+
+    expect($bar->summary)->toBe('5 days left')
+        ->and(emailRowsFills($bar->segments))->toBe('1 warning');
+});
 
 test('an update shows which of its twelve steps it stopped at', function (string $state, ?string $step, ?string $summary, ?string $fills) {
     $bar = UpdateSteps::of(['state' => $state, 'failed_step' => $step]);

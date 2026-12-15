@@ -75,6 +75,10 @@ h1 {
     word-break: break-word;
 }
 
+.domain {
+    display: inline-block;
+}
+
 .body-cell {
     padding: 24px 24px 20px;
 }

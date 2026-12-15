@@ -294,7 +294,7 @@ final class ResizeServerTask implements CloudTaskHandler
         }
 
         if ($instance !== null && in_array($instance->state, self::ON, true)) {
-            return StepResult::fail(trim("{$reason} {$server->name} is running on " . ($size ?? self::from($task)) . '.'), ['started_again' => true]);
+            return StepResult::fail(trim("{$reason} {$server->name} is running on " . ($size ?? self::from($task)) . '.'));
         }
 
         try {
@@ -304,10 +304,10 @@ final class ResizeServerTask implements CloudTaskHandler
 
             return StepResult::fail(trim($size === null
                 ? "{$reason} Coresmith couldn't start {$server->name} again, so start it from the {$label} console."
-                : "{$reason} Coresmith couldn't start {$server->name} again, so it is off on {$size}. Start it from the {$label} console."));
+                : "{$reason} Coresmith couldn't start {$server->name} again, so it is off on {$size}. Start it from the {$label} console."), ['restarted' => false]);
         }
 
-        return StepResult::fail(trim("{$reason} {$server->name} was started again on " . ($size ?? self::from($task)) . '.'), ['started_again' => true]);
+        return StepResult::fail(trim("{$reason} {$server->name} was started again on " . ($size ?? self::from($task)) . '.'), ['restarted' => true]);
     }
 
     private function recordSize(Server $server, string $size, string $label): void
@@ -333,7 +333,7 @@ final class ResizeServerTask implements CloudTaskHandler
 
     private static function fallBack(CloudTask $task, string $reason): StepResult
     {
-        return StepResult::next('recover', ['reason' => $reason, 'failed_step' => $task->step, 'started_again' => false]);
+        return StepResult::next('recover', ['reason' => $reason, 'failed_step' => $task->step, 'restarted' => null]);
     }
 
     private static function noteRefusedToken(Server $server, CloudProviderException $e): void

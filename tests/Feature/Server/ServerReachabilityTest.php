@@ -295,7 +295,7 @@ test('three answers in a row end an outage and say how long it lasted', function
         ->and($reachable->subject_id)->toBe($server->id)
         ->and($reachable->properties->toArray())->toBe(['seconds' => $seconds]);
 
-    Notification::assertSentTo($member, ServerReachableNotification::class, fn(ServerReachableNotification $notification): bool => $notification->server->is($server) && $notification->downFor === $downFor && (int) $notification->since?->diffInSeconds($notification->until) === $seconds);
+    Notification::assertSentTo($member, ServerReachableNotification::class, fn(ServerReachableNotification $notification): bool => $notification->server->is($server) && $notification->downFor === $downFor && (int) $notification->since?->diffInSeconds(CarbonImmutable::parse('2026-10-20 14:02:00')) === $seconds);
 
     reachabilitySequence($server, 'o');
 
@@ -763,7 +763,7 @@ test('the mails say what happened and what to check', function () {
     $reason = 'The server took the connection but stopped answering. It may be overloaded or rebooting.';
 
     $down = (new ServerUnreachableNotification($server, $reason))->toMail(new User);
-    $up = (new ServerReachableNotification($server, '47m 00s', CarbonImmutable::parse('2026-10-20 13:13:00'), CarbonImmutable::parse('2026-10-20 14:00:00')))->toMail(new User);
+    $up = (new ServerReachableNotification($server, '47m 00s', CarbonImmutable::parse('2026-10-20 13:13:00')))->toMail(new User);
 
     expect($down->subject)->toBe("web-1 isn't answering")
         ->and($down->introLines)->toBe([
@@ -776,7 +776,7 @@ test('the mails say what happened and what to check', function () {
         ->and($up->subject)->toBe('web-1 is answering again')
         ->and($up->introLines)->toBe([])
         ->and($up->viewData['preview'])->toBe('Coresmith reached it again after 47m 00s without an answer.')
-        ->and(array_column($up->viewData['facts'], 'value', 'label'))->toBe(['Stopped answering' => 'Oct 20, 13:13 UTC', 'Answered again' => 'Oct 20, 14:00 UTC', 'Without an answer' => '47m 00s'])
+        ->and(array_column($up->viewData['facts'], 'value', 'label'))->toBe(['Stopped answering' => 'Oct 20, 13:13 UTC', 'Without an answer' => '47m 00s'])
         ->and($up->actionText)->toBe('Open web-1')
         ->and($up->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
 });
