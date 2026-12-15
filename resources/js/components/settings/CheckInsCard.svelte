@@ -355,7 +355,7 @@
                             variant="outline"
                             size="sm"
                             class="max-sm:min-h-11"
-                            onclick={() => ((linkOf = null), edit(row))}>Change</Button
+                            onclick={() => (edit(row), (linkOf = null))}>Change</Button
                         >
                     </div>
                 {/if}
