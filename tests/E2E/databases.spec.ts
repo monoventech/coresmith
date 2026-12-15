@@ -215,6 +215,107 @@ test.describe('databases', () => {
         expect(html).not.toContain('db_password')
     })
 
+    test('the page gives an SSH tunnel to copy, and the address to use once it is open', async ({ page }) => {
+        await captureClipboard(page)
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.tunnel = {
+                user: 'deploy',
+                host: '203.0.113.40',
+                port: 2222,
+                local_port: 15432,
+                own_machine: false,
+                signs_in: false,
+                allowed: true
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('tunnel-card')
+        const command = 'ssh -N -p 2222 -L 15432:127.0.0.1:5432 deploy@203.0.113.40'
+
+        await expect(card.getByTestId('tunnel-command')).toHaveText(command)
+        await expect(card.getByTestId('tunnel-url')).toHaveText(
+            /^postgresql:\/\/[\w]+@127\.0\.0\.1:15432\/atlas_production$/
+        )
+        await expect(card.getByTestId('tunnel-no-key')).toContainText("Your SSH key isn't on forge-01.")
+        await card.getByRole('button', { name: 'Copy the command' }).click()
+        await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe(command)
+        await expect(card.getByRole('link', { name: 'Open in TablePlus' })).toHaveAttribute(
+            'href',
+            /^postgresql\+ssh:\/\/deploy@203\.0\.113\.40:2222\/[\w]+@127\.0\.0\.1:5432\/atlas_production\?name=atlas_production&usePrivateKey=true$/
+        )
+    })
+
+    test("on Coresmith's own machine, the person puts in their own sign-in", async ({ page }) => {
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.tunnel = {
+                user: 'you',
+                host: 'beelink',
+                port: 22,
+                local_port: 15432,
+                own_machine: true,
+                signs_in: true,
+                allowed: true
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('tunnel-card')
+
+        await expect(card.getByTestId('tunnel-command')).toHaveText('ssh -N -L 15432:127.0.0.1:5432 you@beelink')
+        await expect(card.getByTestId('tunnel-own-machine')).toContainText(
+            'Replace you@beelink with how you sign in to this machine.'
+        )
+        await expect(card.getByRole('link', { name: 'Open in TablePlus' })).toHaveCount(0)
+    })
+
+    test('the page shows how a database is doing, and warns before connections run out', async ({ page }) => {
+        const health = {
+            state: 'read',
+            size: '1.2 GB',
+            version: 'PostgreSQL 16.4',
+            running: '41 days',
+            connections: 91,
+            max_connections: 100,
+            crowded: true,
+            tables: [
+                { name: 'orders', rows: 120431, size: '700 MB', share: 100 },
+                { name: 'audit.events', rows: 1, size: '70 MB', share: 10 }
+            ]
+        }
+
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.health = health
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('health-card')
+
+        await expect(card.getByTestId('health-size')).toHaveText('1.2 GB')
+        await expect(card.getByTestId('health-connections')).toHaveText('91 of 100')
+        await expect(card.getByTestId('health-version')).toHaveText('PostgreSQL 16.4')
+        await expect(card.getByTestId('health-running-for')).toHaveText('41 days')
+        await expect(card.getByTestId('health-crowded')).toContainText(
+            'PostgreSQL on forge-01 has almost no connections left.'
+        )
+        await expect(card.getByTestId('health-tables').getByRole('listitem').first()).toContainText('120,431 rows')
+        await expect(card.getByTestId('health-tables').getByRole('listitem').last()).toContainText('1 row')
+        await noSidewaysScroll(page)
+        expect(await blockingViolations(page)).toEqual([])
+    })
+
+    test('a database Coresmith could not read says what to check', async ({ page }) => {
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.health = { ...(props.health as object), state: 'unread', tables: [] }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByTestId('health-waiting')).toHaveText(
+            "Coresmith couldn't read atlas_production just now. Check forge-01 is online, then reload the page."
+        )
+    })
+
     test('a backup is started from the database', async ({ page }) => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 

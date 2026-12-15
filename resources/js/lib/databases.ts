@@ -70,3 +70,58 @@ export type RedisSettings = {
     error: string | null
     can_change: boolean
 }
+
+export type DatabaseHealth = {
+    state: 'reading' | 'unread' | 'read'
+    size: string | null
+    version: string | null
+    running: string | null
+    connections: number | null
+    max_connections: number | null
+    crowded: boolean
+    tables: { name: string; rows: number; size: string; share: number }[]
+}
+
+export type DatabaseTunnel = {
+    user: string
+    host: string
+    port: number
+    local_port: number
+    own_machine: boolean
+    signs_in: boolean
+    allowed: boolean
+}
+
+export type Connectable = {
+    name: string
+    type: string
+    db_user: string | null
+    host: string
+    port: number
+}
+
+export function databaseUrl(
+    database: Connectable,
+    password: string | null,
+    { host, port }: { host: string; port: number } = database
+): string {
+    const secret = password === null ? '' : `:${encodeURIComponent(password)}`
+
+    return database.type === 'redis'
+        ? `redis://${secret === '' ? '' : `${secret}@`}${host}:${port}`
+        : `${database.type}://${database.db_user}${secret}@${host}:${port}/${database.name}`
+}
+
+export function tunnelCommand(tunnel: DatabaseTunnel, database: Connectable): string {
+    const port = tunnel.port === 22 ? '' : ` -p ${tunnel.port}`
+
+    return `ssh -N${port} -L ${tunnel.local_port}:127.0.0.1:${database.port} ${tunnel.user}@${tunnel.host}`
+}
+
+export function tablePlusUrl(tunnel: DatabaseTunnel, database: Connectable, password: string | null): string {
+    const host = tunnel.host.includes(':') ? `[${tunnel.host}]` : tunnel.host
+    const [scheme, rest] = databaseUrl(database, password, { host: '127.0.0.1', port: database.port }).split('://')
+    const name = encodeURIComponent(database.name)
+
+    return `${scheme}+ssh://${encodeURIComponent(tunnel.user)}@${host}:${tunnel.port}/${rest}?name=${name}&usePrivateKey=true`
+}

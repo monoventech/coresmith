@@ -6,8 +6,10 @@
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
+    import HealthCard from '@/components/databases/HealthCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
+    import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
@@ -16,11 +18,13 @@
         BackupList,
         BackupRow,
         BackupSchedule,
+        DatabaseHealth,
+        DatabaseTunnel,
         RedisSettings,
         RestoreApp,
         RestoreState
     } from '@/lib/databases'
-    import { databaseState } from '@/lib/databases'
+    import { databaseState, databaseUrl } from '@/lib/databases'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
 
@@ -35,7 +39,9 @@
         restore = null,
         connected = [],
         apps = [],
-        redis_memory = null
+        redis_memory = null,
+        health = null,
+        tunnel = null
     }: {
         server: { id: string; name: string; href: string | null }
         place?: { label: string; href: string | null } | null
@@ -63,6 +69,8 @@
         connected?: { name: string; href: string }[]
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
+        health?: DatabaseHealth | null
+        tunnel?: DatabaseTunnel | null
     } = $props()
 
     const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
@@ -141,11 +149,22 @@
 
         return () => clearTimeout(timer)
     })
-    const dsn = $derived(
-        redis
-            ? `redis://${password === null ? '' : `:${encodeURIComponent(password)}@`}${database.host}:${database.port}`
-            : `${database.type}://${database.db_user}${password === null ? '' : `:${encodeURIComponent(password)}`}@${database.host}:${database.port}/${database.name}`
-    )
+    const dsn = $derived(databaseUrl(database, password))
+    const HEALTH_POLLS = 10
+    let healthPolls = $state(0)
+
+    $effect(() => {
+        if (health?.state !== 'reading' || healthPolls >= HEALTH_POLLS) {
+            return
+        }
+
+        const timer = setTimeout(() => {
+            healthPolls += 1
+            router.reload({ only: ['health'] })
+        }, 2000)
+
+        return () => clearTimeout(timer)
+    })
 
     function showPassword() {
         working = true
@@ -256,68 +275,83 @@
     </p>
 {/if}
 
-<div class="grid grid-cols-2 items-stretch gap-4 max-[900px]:grid-cols-1">
-    <div class="rounded-xl border border-border bg-card px-5.5 py-5">
-        <h3 class="type-h3 m-0 mb-1">Connection</h3>
-        <p
-            class="mb-3 text-[12.5px] text-muted-foreground"
-            data-testid={database.is_external ? 'external-database-note' : undefined}
-        >
-            {database.is_external
-                ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
-                : `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`}
-        </p>
-        <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
-            <div>host {database.host}</div>
-            <div>port {database.port}</div>
-            {#if database.db_user && !redis}<div>user {database.db_user}</div>{/if}
-            {#if password !== null}
-                <div class="break-all text-foreground" data-testid="database-password">password {password}</div>
+<div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+    <div class="flex min-w-0 flex-col gap-4">
+        <div class="rounded-xl border border-border bg-card px-5.5 py-5">
+            <h3 class="type-h3 m-0 mb-1">Connection</h3>
+            <p
+                class="mb-3 text-[12.5px] text-muted-foreground"
+                data-testid={database.is_external ? 'external-database-note' : undefined}
+            >
+                {database.is_external
+                    ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
+                    : `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`}
+            </p>
+            <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
+                <div>host {database.host}</div>
+                <div>port {database.port}</div>
+                {#if database.db_user && !redis}<div>user {database.db_user}</div>{/if}
+                {#if password !== null}
+                    <div class="break-all text-foreground" data-testid="database-password">password {password}</div>
+                {/if}
+            </div>
+            <pre
+                class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
+                data-testid="database-url">{dsn}</pre>
+            {#if database.has_password}
+                <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
+                    {password !== null
+                        ? "Copy it now. It isn't shown again; rotate it if you lose it."
+                        : database.password_shown
+                          ? 'It was shown once and is encrypted at rest. Rotate it if you lose it.'
+                          : 'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
+                </p>
+                {#if can.viewCredentials}
+                    <div class="mt-3 flex flex-wrap gap-2">
+                        {#if password === null && !database.password_shown}
+                            <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
+                                >Show password</Button
+                            >
+                        {:else if password !== null}
+                            <Button variant="outline" size="sm" onclick={() => copy('password', password)}
+                                >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
+                            >
+                            <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
+                                >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
+                            >
+                        {/if}
+                        <Button variant="ghost" size="sm" disabled={working} onclick={() => (rotating = true)}
+                            >Rotate password</Button
+                        >
+                    </div>
+                {/if}
+            {:else}
+                <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
+                    It has no password, so every app on {server.name} can read and change what's in it.
+                </p>
+                {#if can.viewCredentials}
+                    <div class="mt-3">
+                        <Button variant="outline" size="sm" disabled={working} onclick={() => (moving = true)}
+                            >Give it its own Redis</Button
+                        >
+                    </div>
+                {/if}
             {/if}
         </div>
-        <pre class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap" data-testid="database-url">{dsn}</pre>
-        {#if database.has_password}
-            <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
-                {password !== null
-                    ? "Copy it now. It isn't shown again; rotate it if you lose it."
-                    : database.password_shown
-                      ? 'It was shown once and is encrypted at rest. Rotate it if you lose it.'
-                      : 'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
-            </p>
-            {#if can.viewCredentials}
-                <div class="mt-3 flex flex-wrap gap-2">
-                    {#if password === null && !database.password_shown}
-                        <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
-                            >Show password</Button
-                        >
-                    {:else if password !== null}
-                        <Button variant="outline" size="sm" onclick={() => copy('password', password)}
-                            >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
-                        >
-                        <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
-                            >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
-                        >
-                    {/if}
-                    <Button variant="ghost" size="sm" disabled={working} onclick={() => (rotating = true)}
-                        >Rotate password</Button
-                    >
-                </div>
-            {/if}
-        {:else}
-            <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
-                It has no password, so every app on {server.name} can read and change what's in it.
-            </p>
-            {#if can.viewCredentials}
-                <div class="mt-3">
-                    <Button variant="outline" size="sm" disabled={working} onclick={() => (moving = true)}
-                        >Give it its own Redis</Button
-                    >
-                </div>
-            {/if}
+        {#if tunnel}
+            <TunnelCard {tunnel} {database} serverName={server.name} {password} />
+        {/if}
+        {#if health}
+            <HealthCard
+                {health}
+                databaseName={database.name}
+                serverName={server.name}
+                gaveUp={healthPolls >= HEALTH_POLLS}
+            />
         {/if}
     </div>
 
-    <div class="flex flex-col gap-4">
+    <div class="flex min-w-0 flex-col gap-4">
         <div class="rounded-xl border border-border bg-card px-5.5 py-5">
             <h3 class="type-h3 m-0 mb-1">Access</h3>
             <p class="mb-3 text-[12.5px] text-muted-foreground">
