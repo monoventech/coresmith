@@ -1,0 +1,90 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Database;
+
+use App\Models\ManagedDatabase;
+use App\Models\User;
+use App\Notifications\DatabaseRestoreNotification;
+use App\Notifications\Mail\Rows\RestoreSteps;
+use App\Notifications\Preferences;
+use App\Notifications\TeamNotifier;
+
+final readonly class RestoreProgress
+{
+    public function __construct(private ManagedDatabase $database, private string $stamp, private string $by) {}
+
+    public function when(): string
+    {
+        return Backup::at($this->stamp)->format('M j, H:i');
+    }
+
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    public function step(string $step, array $extra = []): void
+    {
+        $current = $step === 'backing_up' ? [] : (array) ($this->database->fresh()?->restore ?? []);
+
+        $this->database->forceFill(['restore' => [
+            'safety' => null,
+            'started_at' => now()->toIso8601String(),
+            ...$current,
+            ...$extra,
+            'state' => 'running',
+            'stamp' => $this->stamp,
+            'step' => $step,
+            'steps' => [...self::settled($current, RestoreSteps::DONE), $step => RestoreSteps::RUNNING],
+            'error' => null,
+            'by' => $this->by,
+            'finished_at' => null,
+        ]])->save();
+    }
+
+    public function end(string $step, string $state): void
+    {
+        $restore = (array) $this->database->fresh()?->restore;
+
+        $this->database->forceFill(['restore' => [...$restore, 'steps' => [...(array) ($restore['steps'] ?? []), $step => $state]]])->save();
+    }
+
+    public function finish(bool $succeeded, ?string $error): void
+    {
+        $fresh = $this->database->fresh() ?? $this->database;
+        $restore = (array) $fresh->restore;
+        $steps = self::settled($restore, $succeeded ? RestoreSteps::DONE : RestoreSteps::FAILED);
+
+        $fresh->forceFill(['restore' => [
+            'safety' => null,
+            'started_at' => now()->toIso8601String(),
+            'step' => null,
+            ...$restore,
+            'steps' => $steps,
+            'state' => $succeeded ? 'done' : 'failed',
+            'stamp' => $this->stamp,
+            'by' => $this->by,
+            'error' => $error,
+            'finished_at' => now()->toIso8601String(),
+        ]])->save();
+
+        app(DatabaseBackups::class)->forget($fresh);
+
+        activity()->performedOn($fresh)->causedBy(User::query()->find($this->by))->withProperties(['from' => $this->stamp])->log($succeeded ? 'database_restored' : 'database_restore_failed');
+
+        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $this->when(), $error, $steps), about: $fresh->server), report: true);
+    }
+
+    /**
+     * @param  array<string, mixed>  $restore
+     * @return array<string, string>
+     */
+    private static function settled(array $restore, string $as): array
+    {
+        return array_map(fn(string $state): string => $state === RestoreSteps::RUNNING ? $as : $state, (array) ($restore['steps'] ?? []));
+    }
+}

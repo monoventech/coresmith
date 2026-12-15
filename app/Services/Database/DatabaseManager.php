@@ -15,6 +15,7 @@ use App\Exceptions\BackupServerBusy;
 use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\ManagedDatabase;
 use App\Services\Server\PackageManagerFactory;
@@ -274,7 +275,7 @@ final class DatabaseManager
         );
     }
 
-    public function restore(SSHConnection $connection, ManagedDatabase $database, string $source): void
+    public function restore(SSHConnection $connection, ManagedDatabase $database, string $source, bool $anotherOwner = false): void
     {
         $this->refuseCoresmithsOwn($database);
 
@@ -299,11 +300,29 @@ final class DatabaseManager
             $this->recreate($connection, $database);
 
             $connection->execute($database->type === DatabaseType::Mysql
-                ? $this->mysql->restore($name, $source, $credentials)
+                ? $this->mysql->restore($name, $source, $credentials, $anotherOwner)
                 : $this->postgres->restore($name, $user, $port, $source, $credentials), sudo: true)->throw();
         } finally {
             $connection->execute('rm -f ' . escapeshellarg($credentials), sudo: true);
         }
+    }
+
+    public function assertRoomFor(SSHConnection $connection, ManagedDatabase $database, string $dump): void
+    {
+        $output = $connection->execute(implode('; ', [
+            'need=$(gunzip -c ' . escapeshellarg($dump) . ' | wc -c)',
+            'room=$(' . $this->room('/var/lib') . ')',
+            'if [ -n "$room" ] && [ "$((need * 3 / 2))" -ge "$room" ]; then echo ' . self::DISK_FULL . '; fi',
+        ]), sudo: true, timeout: self::DUMP_SECONDS)->throw()->output;
+
+        if (str_contains($output, self::DISK_FULL)) {
+            throw RestoreWouldFillDisk::on($database);
+        }
+    }
+
+    private function room(string $directory): string
+    {
+        return 'df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}'";
     }
 
     private function recreate(SSHConnection $connection, ManagedDatabase $database): void
@@ -407,7 +426,7 @@ final class DatabaseManager
             'set -o pipefail',
             'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
             'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
-            'room=$(df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}')",
+            'room=$(' . $this->room($directory) . ')',
             'if [ "$room" = 0 ]; then ' . $full . '; fi',
             'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
             'status=$?',

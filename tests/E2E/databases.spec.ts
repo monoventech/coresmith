@@ -782,6 +782,62 @@ test.describe('backups and restore', () => {
         await expect(dialog(page)).toHaveCount(0)
     })
 
+    test('a backup can become a new database, and the one in use stays as it is', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await page.getByRole('button', { name: 'More for the backup from Nov 11, 02:00' }).click()
+        await page.getByRole('menuitem', { name: 'Restore as a new database' }).click()
+
+        await expect(
+            dialog(page).getByRole('heading', { name: 'Restore the backup from Nov 11, 02:00 as a new database?' })
+        ).toBeVisible()
+        await expect(dialog(page)).toContainText('atlas_production and the apps using it stay as they are.')
+
+        const asked = page.waitForRequest((request) => request.method() === 'POST' && /\/copy$/.test(request.url()))
+        await dialog(page).getByRole('button', { name: 'Create the database' }).click()
+
+        expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000' })
+        await expect(toast(page)).toContainText("That backup isn't there anymore. Pick another one.")
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
+    test('a backup is downloaded from its menu, by someone who may see the password', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const asked = page.waitForRequest((request) => /\/backups\/20261111020000$/.test(request.url()))
+        await page.getByRole('button', { name: 'More for the backup from Nov 11, 02:00' }).click()
+        await page.getByRole('menuitem', { name: 'Download' }).click()
+        await asked
+    })
+
+    test('someone who may neither copy nor download gets no menu', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: false, backup: false, delete: false, restore: false, copy: false, retry: false }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByTestId('backup-row').first()).toBeVisible()
+        await expect(page.getByRole('button', { name: /^More for the backup/ })).toHaveCount(0)
+    })
+
+    test('a new database says what it is being filled with', async ({ page }) => {
+        const filling = { when: 'Nov 11, 02:00', step: 'restoring', error: null, copy_of: 'atlas_production' }
+
+        await backupsShowing(page, { restore: { ...filling, state: 'running' } })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(page.getByTestId('restore-status')).toContainText(
+            'Filling ledger_production from the Nov 11, 02:00 backup of atlas_production…'
+        )
+        await expect(page.getByTestId('restore-status')).toContainText('Loading the backup.')
+    })
+
     test('a running restore shows its progress and a failed one says why', async ({ page }) => {
         await backupsShowing(page, {
             restore: { state: 'running', when: 'Nov 10, 02:30', step: 'restoring', error: null }
