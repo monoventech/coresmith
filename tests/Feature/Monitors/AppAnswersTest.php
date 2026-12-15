@@ -288,6 +288,19 @@ test('the mails say what failed, how often, and how long it lasted', function (o
     'back after hours' => [fn() => new AppAnsweringNotification(appAnswersApp(appAnswersServer()), 125), 'Shop is answering again', ['It was failing checks for about 2 hours 5 minutes.']],
 ]);
 
+test('both mails show the app\'s last 30 days', function (Closure $make) {
+    $shop = appAnswersApp(appAnswersServer());
+    AppCheckDay::query()->create(['application_id' => $shop->getKey(), 'day' => now()->toDateString(), 'checks' => 100, 'answered' => 98]);
+
+    $bar = $make($shop)->toMail(new User)->viewData['bar'];
+
+    expect($bar->summary)->toBe('98% of checks answered in the last 30 days')
+        ->and($bar->segments)->toHaveCount(30);
+})->with([
+    'not answering' => [fn(Application $shop) => new AppNotAnsweringNotification($shop, 'shop.example.com', 502, 2)],
+    'answering again' => [fn(Application $shop) => new AppAnsweringNotification($shop, 15)],
+]);
+
 test('the feed says when an app stopped answering and when it came back', function (string $description, array $properties, string $sentence) {
     $shop = appAnswersApp(appAnswersServer());
 

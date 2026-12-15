@@ -112,12 +112,14 @@ test('self-hosted never asks for email confirmation', function () {
 });
 
 test('the confirmation email speaks like the panel', function () {
-    $mail = (new VerifyEmail)->toMail(User::factory()->unverified()->create());
+    $user = User::factory()->unverified()->create();
+    $mail = (new VerifyEmail)->toMail($user);
 
     expect($mail->subject)->toBe('Confirm your email for Coresmith')
         ->and($mail->actionText)->toBe('Confirm your email')
         ->and($mail->introLines)->toBe(['Confirm this address to finish setting up your Coresmith account.'])
-        ->and($mail->outroLines)->toBe(["The link works for 60 minutes. If you didn't create an account, you can ignore this email."]);
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Address' => $user->email, 'Link works for' => '60 minutes'])
+        ->and($mail->outroLines)->toBe(["If you didn't create an account, you can ignore this email."]);
 });
 
 test('signups are limited per address', function () {

@@ -211,7 +211,7 @@ test('each team keeps its own invitation for an address', function () {
 });
 
 test('the email says who invited them, to which team and for how long', function () {
-    $notification = new TeamInvitationNotification('Acme Labs', 'Maya Lindqvist', 'http://localhost/join/acme/abc');
+    $notification = new TeamInvitationNotification('Acme Labs', 'Maya Lindqvist', 'http://localhost/join/acme/abc', TeamRole::Member, CarbonImmutable::parse('2026-12-17 11:41:00'));
     $mail = $notification->toMail(new AnonymousNotifiable);
 
     expect($notification)->toBeInstanceOf(ShouldQueue::class)
@@ -222,7 +222,18 @@ test('the email says who invited them, to which team and for how long', function
         ->and($mail->introLines)->toBe(['Maya Lindqvist invited you to Acme Labs.'])
         ->and($mail->actionText)->toBe('Join Acme Labs')
         ->and($mail->actionUrl)->toBe('http://localhost/join/acme/abc')
-        ->and($mail->outroLines)->toBe(["The link works for 7 days. If you weren't expecting it, you can ignore this email."]);
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Your role' => 'Deployer', 'Link works until' => 'Dec 17, 11:41 UTC'])
+        ->and($mail->outroLines)->toBe(["If you weren't expecting it, you can ignore this email."]);
+});
+
+test('the email carries the role they were invited as and when the link stops working', function () {
+    $team = teamInvitationsTeam();
+
+    teamInvitationsSend(teamInvitationsMember($team), $team, 'new@example.com')->assertSessionHasNoErrors();
+
+    $invitation = TeamInvitation::query()->sole();
+
+    Notification::assertSentOnDemand(TeamInvitationNotification::class, fn(TeamInvitationNotification $notification): bool => $notification->role === $invitation->role && $notification->expires?->equalTo($invitation->expires_at) === true);
 });
 
 test('the emailed link opens the invitation it was sent for', function () {

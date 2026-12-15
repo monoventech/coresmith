@@ -1,5 +1,13 @@
-@props(['preview' => null, 'reason' => null, 'actionUrl' => null])
+@props(['preview' => null, 'trail' => null, 'headline' => null, 'reason' => null, 'actionUrl' => null])
 <x-mail::layout>
+@if (!empty($trail['crumbs']))
+{{ implode(' / ', $trail['crumbs']) }}
+
+@endif
+@if (filled($headline))
+# {{ $headline }}
+
+@endif
 {{ $slot }}
 
 <x-slot:footer>

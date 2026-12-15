@@ -97,6 +97,8 @@ test('the digest summarises the last week of the readers teams only', function (
         'failed' => 1,
         'rollbacks' => 1,
         'warnings' => 2,
+        'servers' => 1,
+        'apps' => 1,
     ]);
 });
 

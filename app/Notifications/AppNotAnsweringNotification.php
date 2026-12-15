@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Application;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\UptimeDays;
 use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
@@ -47,6 +48,7 @@ final class AppNotAnsweringNotification extends Notification implements ShouldQu
             ->trail(Tone::Danger, $application->team?->name, $application->server?->name, $application->name)
             ->line("{$this->domain} {$what} {$times} checks in a row, 5 minutes apart.")
             ->line("The live log on the app's page shows what it printed. You'll get one more email when it answers again.")
+            ->bar(UptimeDays::of($application))
             ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
             ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }

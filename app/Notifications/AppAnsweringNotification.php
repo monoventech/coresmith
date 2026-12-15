@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Application;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\UptimeDays;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -42,6 +43,7 @@ final class AppAnsweringNotification extends Notification implements ShouldQueue
             ->subject("{$application->name} is answering again")
             ->trail(Tone::Success, $application->team?->name, $application->server?->name, $application->name)
             ->line("It was failing checks for about {$lasted}.")
+            ->bar(UptimeDays::of($application))
             ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
             ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }

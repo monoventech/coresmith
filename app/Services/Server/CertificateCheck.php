@@ -55,6 +55,15 @@ final class CertificateCheck
         };
     }
 
+    public static function daysUntil(CarbonImmutable $expires): int
+    {
+        $now = CarbonImmutable::now($expires->getTimezone());
+
+        return $expires->lt($now)
+            ? (int) floor($now->diffInDays($expires))
+            : (int) round($now->startOfDay()->diffInDays($expires->startOfDay()));
+    }
+
     /**
      * @return list<string>
      */
@@ -212,12 +221,12 @@ final class CertificateCheck
             $days = $this->days($entries[$domain]['expires_at']);
 
             if ($days !== null && $days <= self::WARN_DAYS) {
-                $this->alert($application, $domain, $days);
+                $this->alert($application, $domain, $days, $this->moment((string) $entries[$domain]['expires_at']));
             }
         }
     }
 
-    private function alert(Application $application, string $domain, int $days): void
+    private function alert(Application $application, string $domain, int $days, CarbonImmutable $expires): void
     {
         $today = Activity::query()
             ->where('subject_type', $application->getMorphClass())
@@ -232,7 +241,7 @@ final class CertificateCheck
         }
 
         try {
-            app(TeamNotifier::class)->send($application->team, Preferences::SERVER_ALERTS, new CertificateExpiringNotification($application, $domain, $days), about: $application);
+            app(TeamNotifier::class)->send($application->team, Preferences::SERVER_ALERTS, new CertificateExpiringNotification($application, $domain, $days, $expires), about: $application);
         } catch (Throwable $e) {
             report($e);
 
@@ -292,7 +301,7 @@ final class CertificateCheck
 
     private function days(?string $expiresAt): ?int
     {
-        return $expiresAt === null ? null : (int) floor(CarbonImmutable::now()->diffInDays(CarbonImmutable::parse($expiresAt)));
+        return $expiresAt === null ? null : self::daysUntil($this->moment($expiresAt));
     }
 
     /**

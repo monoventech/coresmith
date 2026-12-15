@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,7 +20,7 @@ final class WeeklyDigestNotification extends Notification implements ShouldQueue
     use Queueable;
 
     /**
-     * @param  array{deployed: int, failed: int, rollbacks: int, warnings: int}  $summary
+     * @param  array{deployed: int, failed: int, rollbacks: int, warnings: int, servers?: int, apps?: int}  $summary
      */
     public function __construct(public readonly array $summary) {}
 
@@ -42,13 +43,15 @@ final class WeeklyDigestNotification extends Notification implements ShouldQueue
             ->headline($quiet ? 'A quiet week' : ($deployed === 1 ? '1 deploy went live this week' : "{$deployed} deploys went live this week"));
 
         if ($quiet) {
-            $mail->line('No deploys, rollbacks or warnings since last Monday.');
+            $mail->line('No deploys, rollbacks or warnings since last Monday.')
+                ->count('Servers', $this->summary['servers'] ?? null, Fill::Success)
+                ->count('Apps', $this->summary['apps'] ?? null, Fill::Success);
         } else {
             $mail->preview("{$deployed} went live, {$failed} failed, {$rollbacks} " . ($rollbacks === 1 ? 'rollback' : 'rollbacks') . ", {$warnings} " . ($warnings === 1 ? 'warning' : 'warnings') . '.')
-                ->fact('Went live', $deployed)
-                ->fact('Failed', $failed)
-                ->fact('Rollbacks', $rollbacks)
-                ->fact('Warnings', $warnings);
+                ->count('Went live', $deployed, Fill::Success)
+                ->count('Failed', $failed, Fill::Danger)
+                ->count('Rollbacks', $rollbacks, Fill::Used)
+                ->count('Warnings', $warnings, Fill::Warning);
         }
 
         return $mail

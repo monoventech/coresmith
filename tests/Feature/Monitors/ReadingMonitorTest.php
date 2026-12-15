@@ -130,6 +130,8 @@ test('an alert closes once its readings have been under the line for its duratio
 
     expect($recovered->kind)->toBe(MonitorKind::Cpu)
         ->and($recovered->minutes)->toBe(11)
+        ->and($recovered->latest)->toBe(30.0)
+        ->and($recovered->limit?->threshold)->toBe(90.0)
         ->and($alert->closed_at)->not->toBeNull()
         ->and($alert->open_key)->toBeNull()
         ->and(Activity::query()->where('description', 'monitor_recovered')->sole()->properties->toArray())->toBeInAnyKeyOrder(['kind' => 'cpu', 'minutes' => 11]);
