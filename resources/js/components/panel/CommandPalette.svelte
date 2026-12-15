@@ -5,6 +5,7 @@
 </script>
 
 <script lang="ts">
+    import { livePaused, toggleLive } from '@/lib/live.svelte'
     import type { Destination, PaletteKind } from '@/lib/palette'
     import { DEFAULT_LIMIT, destinations, hasDestinations, HEADINGS, MACHINE, score, search } from '@/lib/palette'
     import type { PanelProps } from '@/lib/panel'
@@ -31,6 +32,7 @@
         Layers,
         LayoutGrid,
         Network,
+        Pause,
         Plus,
         Rocket,
         ScrollText,
@@ -72,6 +74,7 @@
         layers: Layers,
         'layout-grid': LayoutGrid,
         network: Network,
+        pause: Pause,
         plus: Plus,
         rocket: Rocket,
         'scroll-text': ScrollText,
@@ -111,7 +114,13 @@
     const team = $derived((page.props.panel as PanelProps | null)?.team?.id ?? '')
     const subject = $derived((page.props.subject as string | null | undefined) ?? null)
     const fresh = $derived(page.props.palette as PaletteItem[] | undefined)
-    const items = $derived(fresh ?? cache[team] ?? [])
+    const items = $derived(
+        (fresh ?? cache[team] ?? []).map((item) =>
+            item.action === 'live' && livePaused()
+                ? { ...item, label: 'Resume live updates', hint: 'pages refresh again' }
+                : item
+        )
+    )
     const byId = $derived(new Map(items.map((item) => [item.id, item])))
 
     $effect(() => {
@@ -242,6 +251,12 @@
 
         if (item.action === 'theme') {
             theme.updateAppearance(theme.resolvedAppearance() === 'dark' ? 'light' : 'dark')
+
+            return
+        }
+
+        if (item.action === 'live') {
+            void tick().then(toggleLive)
 
             return
         }

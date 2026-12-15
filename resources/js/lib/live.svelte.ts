@@ -27,12 +27,17 @@ export function livePaused(): boolean {
     return control.paused
 }
 
-export function pauseLive(paused: boolean): void {
-    control.paused = paused
+export function toggleLive(): void {
+    control.paused = !control.paused
 
-    if (!paused) {
-        resumers.forEach((resume) => resume())
+    if (control.paused) {
+        notify('Live updates paused.', "Pages won't refresh on their own until you resume.")
+
+        return
     }
+
+    notify('Live updates resumed.')
+    resumers.forEach((resume) => resume())
 }
 
 export function follow(options: FollowOptions): () => void {
@@ -47,7 +52,7 @@ export function follow(options: FollowOptions): () => void {
         return (
             control.paused ||
             document.visibilityState !== 'visible' ||
-            document.querySelector('[role="dialog"]') !== null ||
+            document.querySelector('[role="dialog"]:not([inert], [inert] *)') !== null ||
             options.paused?.() === true
         )
     }

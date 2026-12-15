@@ -91,6 +91,16 @@ test.describe('projects', () => {
         await page.waitForURL(/\/projects$/)
     })
 
+    test('a live app and a healthy server have still dots on the project page', async ({ page }) => {
+        await page.goto('/projects')
+        await card(page, 'Storefront').getByRole('link', { name: 'Storefront', exact: true }).click()
+
+        const server = page.getByTestId('project-servers').getByRole('listitem').filter({ hasText: 'forge-01' })
+
+        await expect(appRow(page, 'storefront').locator('.rounded-full').first()).toHaveCSS('animation-name', 'none')
+        await expect(server.locator('.rounded-full').first()).toHaveCSS('animation-name', 'none')
+    })
+
     test('an app page names the project it is in', async ({ page }) => {
         await page.goto('/projects')
         await card(page, 'Atlas').getByRole('link', { name: 'Atlas', exact: true }).click()
