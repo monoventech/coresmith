@@ -61,7 +61,14 @@
             backups_failing: boolean
             shared_redis: boolean
         }
-        can: { viewCredentials: boolean; backup: boolean; delete: boolean; restore: boolean; retry: boolean }
+        can: {
+            viewCredentials: boolean
+            backup: boolean
+            delete: boolean
+            restore: boolean
+            copy: boolean
+            retry: boolean
+        }
         offsite?: { sent: string | null; error: string | null } | null
         backups?: BackupList | null
         schedule?: BackupSchedule | null
@@ -82,6 +89,7 @@
     let copied = $state<'password' | 'url' | null>(null)
     let typed = $state('')
     let restoring = $state<BackupRow | null>(null)
+    let copying = $state<BackupRow | null>(null)
     let polls = $state(0)
 
     const LISTING_POLLS = 15
@@ -93,7 +101,10 @@
             return
         }
 
-        const timer = setInterval(() => router.reload({ only: ['database', 'can'] }), 3000)
+        const timer = setInterval(
+            () => router.reload({ only: ['database', 'can', 'schedule', 'restore', 'backups', 'health', 'tunnel'] }),
+            3000
+        )
 
         return () => clearInterval(timer)
     })
@@ -191,6 +202,19 @@
 
     function backup() {
         router.post(route('servers.databases.backup', [server.id, database.id]), {}, { preserveScroll: true })
+    }
+
+    function copyBackup() {
+        if (!copying) {
+            return
+        }
+
+        working = true
+        router.post(
+            route('servers.databases.copy', [server.id, database.id]),
+            { stamp: copying.stamp },
+            { onFinish: () => ((working = false), (copying = null)) }
+        )
     }
 
     function moveToOwnRedis() {
@@ -404,6 +428,11 @@
                 s3={offsite !== null}
                 canRestore={can.restore}
                 canBackup={can.backup}
+                canCopy={can.copy}
+                downloadHref={can.viewCredentials
+                    ? (row) => route('servers.databases.backups.download', [server.id, database.id, row.stamp])
+                    : null}
+                onCopy={(row) => (copying = row)}
                 gaveUp={polls >= LISTING_POLLS}
                 onRestore={(row) => (restoring = row)}
                 onBackup={backup}
@@ -442,6 +471,22 @@
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (moving = false)}>Keep it shared</Button>
             <Button disabled={working} onclick={moveToOwnRedis}>Give it its own Redis</Button>
+        </Dialog.Footer>
+    </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={copying !== null} onOpenChange={(open) => !open && (copying = null)}>
+    <Dialog.Content>
+        <Dialog.Header>
+            <Dialog.Title>Restore the backup from {copying?.when} as a new database?</Dialog.Title>
+            <Dialog.Description
+                >Coresmith creates a database on {server.name} with a user and password of its own, and fills it with that
+                backup. {database.name} and the apps using it stay as they are.</Dialog.Description
+            >
+        </Dialog.Header>
+        <Dialog.Footer>
+            <Button variant="ghost" type="button" onclick={() => (copying = null)}>Cancel</Button>
+            <Button disabled={working} onclick={copyBackup}>{working ? 'Creating…' : 'Create the database'}</Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

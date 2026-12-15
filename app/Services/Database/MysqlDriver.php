@@ -15,6 +15,8 @@ final class MysqlDriver
 {
     public const PORT = 3306;
 
+    public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
+
     public function createDatabase(string $name): string
     {
         $name = SafeName::assertDatabaseIdentifier($name);
@@ -89,11 +91,13 @@ final class MysqlDriver
         return "[client]\nuser=\"{$user}\"\npassword=\"" . addcslashes($password, '\\"') . "\"\nprotocol=socket\n";
     }
 
-    public function restore(string $database, string $source, string $credentials): string
+    public function restore(string $database, string $source, string $credentials, bool $anotherOwner = false): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
+        $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
+
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
     }
 
     public function start(): string
