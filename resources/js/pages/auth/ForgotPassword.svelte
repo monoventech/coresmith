@@ -2,7 +2,7 @@
     export const layout = {
         title: 'Reset your password',
         mark: 'password',
-        description: "Tell us the email you sign in with and we'll send a link to choose a new one."
+        description: 'Enter the email you sign in with to get a link for choosing a new password.'
     }
 </script>
 
@@ -15,12 +15,25 @@
     import { Label } from '@/components/ui/label'
     import { Form } from '@inertiajs/svelte'
 
-    let { status = '' }: { status?: string } = $props()
+    let {
+        status = '',
+        canEmail = true,
+        linkMinutes = 60
+    }: { status?: string; canEmail?: boolean; linkMinutes?: number } = $props()
 </script>
 
 <AppHead title="Forgot password" />
 
-{#if status}
+{#if !canEmail}
+    <p class="tint-warning mb-4 rounded-md border px-3.5 py-2.5 text-[13px]" role="status" data-testid="cannot-email">
+        {#if status}
+            Your link is ready, but this Coresmith can't send email yet. Ask an owner to pass it on. It works for {linkMinutes}
+            minutes.
+        {:else}
+            This Coresmith can't send email yet. Create a link here, then ask an owner to pass it on to you.
+        {/if}
+    </p>
+{:else if status}
     <p class="tint-success mb-4 rounded-md border px-3.5 py-2.5 text-[13px]">{status}</p>
 {/if}
 
@@ -40,7 +53,7 @@
                 <InputError message={errors.email} />
             </div>
             <Button type="submit" class="w-full" disabled={processing} data-test="email-password-reset-link-button"
-                >Send the reset link</Button
+                >{canEmail ? 'Send the reset link' : 'Create the reset link'}</Button
             >
             <p class="m-0 text-[13px] text-muted-foreground">
                 Remembered it? <TextLink href={route('login')}>Sign in</TextLink>
