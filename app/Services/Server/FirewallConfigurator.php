@@ -34,7 +34,7 @@ final class FirewallConfigurator
             $connection->execute($firewall->denyIncomingByDefault(), sudo: true)->throw();
         }
 
-        foreach ($keepsSsh ? self::WEB_PORTS : $this->requiredPorts($server->ssh_port) as $port) {
+        foreach ($keepsSsh ? self::WEB_PORTS : $this->requiredPorts(SshPort::read($connection)) as $port) {
             $connection->execute($firewall->allow($port), sudo: true)->throw();
         }
 
@@ -60,7 +60,7 @@ final class FirewallConfigurator
      */
     public function openedPorts(Server $server): array
     {
-        return self::keptSsh($server) ? self::WEB_PORTS : $this->requiredPorts($server->ssh_port);
+        return self::keptSsh($server) ? self::WEB_PORTS : $this->requiredPorts(SshPort::of($server));
     }
 
     public static function keptSsh(Server $server): bool
