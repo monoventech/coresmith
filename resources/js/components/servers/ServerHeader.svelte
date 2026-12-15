@@ -303,14 +303,14 @@
             <Dialog.Title>Detach {server.name}?</Dialog.Title>
             <Dialog.Description
                 >{server.this_machine
-                    ? 'Coresmith takes its key off this machine and stops managing it. Apps and services keep running, and so does Coresmith.'
+                    ? 'Coresmith takes its key off this machine and stops managing it. Apps and services keep running, and so does Coresmith. Add the machine again and they come back here.'
                     : server.cloud?.uncertain
                       ? `Coresmith could not confirm whether ${server.cloud.provider} created ${server.name}. Check your ${server.cloud.provider} account and delete it there if it exists.`
                       : server.cloud?.instance
-                        ? `Coresmith takes its key off ${server.name} and stops managing it. It keeps running at ${server.cloud.provider}, and ${server.cloud.provider} keeps billing for it.`
+                        ? `Coresmith takes its key off ${server.name} and stops managing it. It keeps running at ${server.cloud.provider}, and ${server.cloud.provider} keeps billing for it. Add it again and its apps, databases and services come back here.`
                         : server.cloud
                           ? `Nothing was created at ${server.cloud.provider}, so ${server.name} only leaves Coresmith.`
-                          : 'Coresmith takes its key off this server and stops managing it. Everything else on it is untouched.'}</Dialog.Description
+                          : 'Coresmith takes its key off this server and stops managing it. Its apps, databases and services keep running, and come back here if you add the server again.'}</Dialog.Description
             >
         </Dialog.Header>
         <Dialog.Footer>

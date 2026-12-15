@@ -25,6 +25,7 @@ use App\Services\Server\OsDetector;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\Server\ProvisioningLog;
 use App\Services\Server\ProvisioningVerifier;
+use App\Services\Server\ReturningServer;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
@@ -133,6 +134,8 @@ final class ProvisionServer implements ShouldQueue
     {
         app(ProvisioningVerifier::class)->verify($connection);
 
+        $back = app(ReturningServer::class)->bringBack($this->server);
+
         $this->server->forceFill([
             'status' => ServerStatus::Active,
             'last_connected_at' => now(),
@@ -143,7 +146,7 @@ final class ProvisionServer implements ShouldQueue
             ->withProperties(['duration_seconds' => $durationSeconds])
             ->log('server_provisioned');
 
-        ServerProvisioned::dispatch($this->server, $durationSeconds);
+        ServerProvisioned::dispatch($this->server, $durationSeconds, ReturningServer::describe($back));
         CheckProtections::dispatch($this->server)->delay(now()->addSeconds(30));
     }
 

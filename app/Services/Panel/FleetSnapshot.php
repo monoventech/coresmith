@@ -308,7 +308,7 @@ final class FleetSnapshot
             ];
         }
 
-        $services = ($this->viewer === null ? $this->team->services()->whereHas('server') : app(TeamAccess::class)->services($this->viewer, $this->team))
+        $services = ($this->viewer === null ? $this->team->services() : app(TeamAccess::class)->services($this->viewer, $this->team))
             ->where(fn($query) => $query->where('status', ServiceStatus::Failed->value)->orWhere(fn($kept) => $kept->where('wanted', true)->whereNotNull('trouble_since')))
             ->with('server')
             ->orderBy('name')

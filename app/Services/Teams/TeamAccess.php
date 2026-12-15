@@ -95,7 +95,7 @@ final class TeamAccess
 
     public function services(User $user, Team $team): HasMany
     {
-        $services = $team->services()->whereHas('server');
+        $services = $team->services();
 
         if ($this->seesAllOf($user, $team)) {
             return $services;
