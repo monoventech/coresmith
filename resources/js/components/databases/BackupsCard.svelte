@@ -1,7 +1,7 @@
 <script lang="ts">
     import Pager from '@/components/Pager.svelte'
     import { Button } from '@/components/ui/button'
-    import type { BackupList, BackupRow, RestoreState } from '@/lib/databases'
+    import type { BackupList, BackupRow, BackupSchedule, RestoreState } from '@/lib/databases'
     import { restoreStep } from '@/lib/databases'
     import { cn } from '@/lib/utils'
 
@@ -9,6 +9,7 @@
         serverName,
         databaseName,
         backups,
+        schedule,
         restore,
         s3,
         canRestore,
@@ -20,6 +21,7 @@
         serverName: string
         databaseName: string
         backups: BackupList | null | undefined
+        schedule: BackupSchedule
         restore: RestoreState | null
         s3: boolean
         canRestore: boolean
@@ -30,6 +32,8 @@
     } = $props()
 
     const running = $derived(restore?.state === 'running')
+    const when = $derived(schedule.every === 'hour' ? 'at half past every hour' : 'every night at 02:30')
+    const first = $derived(schedule.every === 'hour' ? 'at half past the hour' : 'tonight at 02:30')
 
     function where(row: BackupRow): string {
         if (row.on_server && row.in_s3) {
@@ -42,9 +46,17 @@
 
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="backups-card">
     <h3 class="type-h3 m-0 mb-1">Backups</h3>
-    <p class="mb-3 text-[12.5px] text-muted-foreground">
-        Dumps on {serverName}{s3 ? ', and copies in S3' : ''}. Restoring replaces everything in {databaseName}.
+    <p class="mb-3 text-[12.5px] text-muted-foreground" data-testid="backups-schedule">
+        Coresmith backs up {databaseName}
+        {when} and keeps the newest {schedule.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}. Restoring
+        replaces everything in {databaseName}.
     </p>
+
+    {#if schedule.error}
+        <p class="tint-warning m-0 mb-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" data-testid="backup-error">
+            {schedule.error}
+        </p>
+    {/if}
 
     {#if restore}
         <div
@@ -120,7 +132,7 @@
             {/if}
         {:else if !backups.server_error}
             <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="backups-empty">
-                No backups yet. Back up now to make the first one.
+                No backups yet. The first one runs {first}.
             </p>
             {#if canBackup}
                 <div class="mt-3">

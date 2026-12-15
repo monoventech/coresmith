@@ -381,6 +381,42 @@ test('a backup is compressed and readable only by root', function () {
         ->and($commands)->toContain('chmod 600');
 });
 
+test('a dump waits its turn, stops short of filling the disk past 85%, and one that failed or was cut off leaves no file', function (string $disk, string $dump, int $lock, int $exit, bool $kept) {
+    $root = sys_get_temp_dir() . '/coresmith dump ' . Str::random(12);
+    File::ensureDirectoryExists("{$root}/bin");
+    File::ensureDirectoryExists("{$root}/backups/shop");
+    File::put("{$root}/bin/df", "#!/bin/sh\nprintf 'Filesystem 1-blocks Used Available Capacity Mounted\\n/dev/vda1 {$disk} 0%% /\\n'\n");
+    File::put("{$root}/bin/flock", "#!/bin/sh\nexit {$lock}\n");
+    chmod("{$root}/bin/df", 0755);
+    chmod("{$root}/bin/flock", 0755);
+
+    try {
+        $transport = new FakeSSHTransport;
+        $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'shop']);
+        databaseManager()->backup(databaseConnection($transport), $database, '20261215023000');
+        $script = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail'));
+        $script = str_replace([DatabaseManager::BACKUP_ROOT, "sudo -u postgres pg_dump --no-owner --no-acl 'shop'"], ["{$root}/backups", $dump], (string) $script);
+
+        $process = new Process(['bash', '-c', $script], null, ['PATH' => "{$root}/bin:" . getenv('PATH')]);
+        $process->run();
+
+        expect($process->getExitCode())->toBe($exit)
+            ->and(file_exists("{$root}/backups/shop/shop-20261215023000.sql.gz"))->toBe($kept)
+            ->and(str_contains($process->getOutput(), 'coresmith-backup-would-fill-disk'))->toBe($exit === 75)
+            ->and(str_contains($process->getOutput(), 'coresmith-backup-busy'))->toBe($exit === 76);
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with([
+    'room to spare' => ['1000000 100000 900000', 'printf hello', 0, 0, true],
+    'a disk of several terabytes' => ['8000000000000 1000000000 7999000000000', 'printf hello', 0, 0, true],
+    'a disk already past 85%' => ['1000000 900000 100000', 'printf hello', 0, 75, false],
+    'past 85% of what can be used, with space held back for root' => ['1000000 820000 130000', 'printf hello', 0, 75, false],
+    'a dump bigger than the room left' => ['1000000 840000 160000', 'head -c 50000 /dev/urandom', 0, 75, false],
+    'a dump that failed' => ['1000000 100000 900000', 'false', 0, 1, false],
+    'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
+]);
+
 test('a sqlite database is private to the app user', function () {
     $application = Application::factory()->create(['slug' => 'my-app', 'system_user' => 'coresmith-app-abcd']);
     $commands = implode("\n", (new SqliteDriver)->create($application));
@@ -426,7 +462,7 @@ test('restoring mysql recreates the database as root, then runs the dump as its 
         "test -f '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz'",
         'mktemp',
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
-        "gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | mysql --defaults-file='/tmp/tmp.ReStOrE123' 'app_db'",
+        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | mysql --defaults-file='/tmp/tmp.ReStOrE123' 'app_db'",
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "[client]\nuser=\"app_user\"\npassword=\"S3cretPassw0rd\"\nprotocol=socket\n"]);
@@ -447,7 +483,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
         $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
-        "gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | awk " . escapeshellarg(PostgresDriver::EXTENSION_COMMENTS) . " | PGPASSFILE='/tmp/tmp.ReStOrE123' psql -h 127.0.0.1 -p 5432 -U 'app_user' -d 'app_db' -v ON_ERROR_STOP=1 --single-transaction -q",
+        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | awk " . escapeshellarg(PostgresDriver::EXTENSION_COMMENTS) . " | PGPASSFILE='/tmp/tmp.ReStOrE123' psql -h 127.0.0.1 -p 5432 -U 'app_user' -d 'app_db' -v ON_ERROR_STOP=1 --single-transaction -q",
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "127.0.0.1:5432:app_db:app_user:S3cretPassw0rd\n"]);
@@ -470,7 +506,7 @@ test('a dump never runs through the superuser', function (DatabaseType $type) {
 
     databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz');
 
-    $dump = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'gunzip -c'));
+    $dump = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail; gunzip -c'));
 
     expect($dump)->not->toContain('sudo -u postgres')
         ->and($dump)->not->toContain('mysql --protocol=socket')

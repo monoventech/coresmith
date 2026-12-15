@@ -10,11 +10,11 @@ function queueTopologyEnvironments(array $values): array
     return TemporaryEnvironment::with($values, fn() => require base_path('config/horizon.php'))['environments'];
 }
 
-test('every queue from the spec is defined with its tries and timeout', function (string $supervisor, string $queue, int $tries, int $timeout, int $processes) {
+test('every queue from the spec is defined with its tries and timeout', function (string $supervisor, string|array $queue, int $tries, int $timeout, int $processes) {
     $config = config("horizon.defaults.{$supervisor}");
 
     expect($config)->not->toBeNull()
-        ->and($config['queue'])->toBe([$queue])
+        ->and($config['queue'])->toBe((array) $queue)
         ->and($config['tries'])->toBe($tries)
         ->and($config['timeout'])->toBe($timeout)
         ->and($config['maxProcesses'])->toBe($processes)
@@ -22,7 +22,7 @@ test('every queue from the spec is defined with its tries and timeout', function
 })->with([
     ['provisioning', 'provisioning', 1, 2760, 2],
     ['deployments', 'deployments', 1, 1860, 3],
-    ['server-tasks', 'server-tasks', 3, 1320, 5],
+    ['server-tasks', ['server-tasks', 'backups'], 3, 1320, 5],
     ['default', 'default', 3, 960, 3],
     ['terminals', 'terminals', 1, 4200, 4],
     ['ai', 'ai', 1, 200, 2],
