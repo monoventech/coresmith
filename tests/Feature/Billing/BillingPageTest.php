@@ -292,7 +292,7 @@ test("the plan dialog names each plan's AI answers when Coresmith Cloud has some
 
     expect(array_column(billingPagePlan($team)['plans'], 'summary'))->toBe([
         '$9 per month · 3 servers · one person',
-        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3',
+        '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3 · ready-made AI agents',
         '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · 2,000 AI answers a month',
     ]);
 });
@@ -301,7 +301,7 @@ test('the plan dialog sells no AI answers until Coresmith Cloud has some', funct
     $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
 
     expect(app(PlanAnswers::class)->monthly(Plan::Business))->toBeNull()
-        ->and(implode(' ', array_column(billingPagePlan($team)['plans'], 'summary')))->not->toContain('AI');
+        ->and(implode(' ', array_column(billingPagePlan($team)['plans'], 'summary')))->not->toContain('AI answers');
 });
 
 test('a plan without a price is shown as not available', function () {
@@ -342,7 +342,7 @@ test('the plan card and the dialog show what the team pays, not the configured p
     expect($page['plan']['line'])->toBe('$15 per month · renews Nov 1')
         ->and($page['plan']['amount'])->toBe('$15')
         ->and($page['plans'][0]['summary'])->toBe('$9 per month · 3 servers · one person')
-        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3')
+        ->and($page['plans'][1]['summary'])->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents')
         ->and($page['plans'][2]['summary'])->toStartWith('$39 per month');
 });
 
@@ -436,7 +436,7 @@ test('the plan dialog offers yearly billing with the months it saves', function 
     expect(array_column($plans, 'yearly_available'))->toBe([true, true, true])
         ->and(array_column($plans, 'yearly_summary'))->toBe([
             '$90 per year · 3 servers · one person',
-            '$190 per year · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3',
+            '$190 per year · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents',
             '$390 per year · everything in Pro · single sign-on · hourly backups to S3',
         ])
         ->and(billingPagePlan($team))->toMatchArray(['interval' => null, 'yearly_note' => '2 months free', 'switch_note' => null]);

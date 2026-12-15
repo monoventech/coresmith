@@ -105,6 +105,7 @@ final class LogEntryParser
                 'php' => $this->journal($section['lines'], $application, fn(array $record): array => ['php', null]),
                 'units' => $this->journal($section['lines'], $application, fn(array $record): array => $units[(string) ($record['UNIT'] ?? '')] ?? ['php', null]),
                 'web' => $this->journal($section['lines'], null, fn(array $record): array => ['web', null]),
+                'service' => $this->journal($section['lines'], null, fn(array $record): array => [(string) ($record['_PID'] ?? '') === '1' ? 'events' : 'output', null]),
                 'signins' => $this->journal($section['lines'], null, function (array $record) use ($ownKey, &$own): ?array {
                     $pid = (string) ($record['_PID'] ?? '');
 
@@ -302,7 +303,7 @@ final class LogEntryParser
             ? (string) ($record['UNIT'] ?? '')
             : (string) ($record['SYSLOG_IDENTIFIER'] ?? $record['_SYSTEMD_UNIT'] ?? '');
 
-        $short = (string) preg_replace(['/^coresmith-app-/', '/\.service$/'], '', $name);
+        $short = (string) preg_replace(['/^coresmith-(?:app|svc)-/', '/\.service$/'], '', $name);
 
         return $short === '' ? null : $short;
     }
@@ -315,7 +316,7 @@ final class LogEntryParser
         $unit = (string) ($record['_SYSTEMD_UNIT'] ?? '');
         $about = (string) ($record['UNIT'] ?? '');
 
-        return str_starts_with($unit, 'coresmith-app-') || str_starts_with($about, 'coresmith-app-') || in_array($unit, ['caddy.service', 'ssh.service', 'sshd.service', 'fail2ban.service'], true);
+        return preg_match('/^coresmith-(?:app|svc)-/', $unit) === 1 || preg_match('/^coresmith-(?:app|svc)-/', $about) === 1 || in_array($unit, ['caddy.service', 'ssh.service', 'sshd.service', 'fail2ban.service'], true);
     }
 
     private function level(string $text): string

@@ -13,6 +13,7 @@ use App\Models\CloudProvider;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
@@ -32,7 +33,7 @@ final class AuditLog
 
     public const PERIODS = ['1', '7', '30', '90', '365', 'all'];
 
-    public const KINDS = ['changes', 'everything', 'servers', 'apps', 'databases', 'team', 'commands'];
+    public const KINDS = ['changes', 'everything', 'servers', 'apps', 'databases', 'services', 'team', 'commands'];
 
     public const DEFAULTS = ['period' => '90', 'who' => 'anyone', 'what' => 'changes'];
 
@@ -45,6 +46,7 @@ final class AuditLog
         'server' => 'Server',
         'application' => 'App',
         'database' => 'Database',
+        'service' => 'Service',
         'webhook' => 'Webhook',
         'cloud_provider' => 'Cloud account',
         'source_provider' => 'Git connection',
@@ -84,6 +86,7 @@ final class AuditLog
         Server::class => 'server',
         Application::class => 'application',
         ManagedDatabase::class => 'database',
+        Service::class => 'service',
         WebhookEndpoint::class => 'webhook',
         CloudProvider::class => 'cloud_provider',
         SourceProvider::class => 'source_provider',
@@ -137,6 +140,7 @@ final class AuditLog
                 ->orWhere(fn(Builder $query) => $query->where('subject_type', (new Server)->getMorphClass())->whereIn('subject_id', Server::withTrashed()->where('team_id', $team->getKey())->select('id')))
                 ->orWhere(fn(Builder $query) => $query->where('subject_type', (new Application)->getMorphClass())->whereIn('subject_id', $applications))
                 ->orWhere(fn(Builder $query) => $query->where('subject_type', (new ManagedDatabase)->getMorphClass())->whereIn('subject_id', ManagedDatabase::withTrashed()->where('team_id', $team->getKey())->select('id')))
+                ->orWhere(fn(Builder $query) => $query->where('subject_type', (new Service)->getMorphClass())->whereIn('subject_id', Service::withTrashed()->where('team_id', $team->getKey())->select('id')))
                 ->orWhere(fn(Builder $query) => $query->where('subject_type', (new WebhookEndpoint)->getMorphClass())->whereIn('subject_id', WebhookEndpoint::query()->whereIn('application_id', $applications)->select('id')))
                 ->orWhere(fn(Builder $query) => $query->where('subject_type', (new CloudProvider)->getMorphClass())->whereIn('subject_id', CloudProvider::withTrashed()->where('team_id', $team->getKey())->select('id')))
                 ->orWhere(fn(Builder $query) => $query->where('subject_type', (new SourceProvider)->getMorphClass())->whereIn('subject_id', SourceProvider::withTrashed()->where('team_id', $team->getKey())->select('id')))
@@ -162,6 +166,7 @@ final class AuditLog
             ->when($what === 'servers', fn(Builder $query) => $query->where('subject_type', $morph(Server::class)))
             ->when($what === 'apps', fn(Builder $query) => $query->whereIn('subject_type', [$morph(Application::class), $morph(WebhookEndpoint::class)]))
             ->when($what === 'databases', fn(Builder $query) => $query->where('subject_type', $morph(ManagedDatabase::class)))
+            ->when($what === 'services', fn(Builder $query) => $query->where('subject_type', $morph(Service::class)))
             ->when($what === 'team', fn(Builder $query) => $query->whereIn('subject_type', [$morph(Team::class), $morph(CloudProvider::class), $morph(SourceProvider::class), $morph(GitHubApp::class)]));
     }
 
@@ -231,6 +236,7 @@ final class AuditLog
             Server::class => fn(Builder $query) => $query->withTrashed(),
             Application::class => fn(Builder $query) => $query->withTrashed(),
             ManagedDatabase::class => fn(Builder $query) => $query->withTrashed(),
+            Service::class => fn(Builder $query) => $query->withTrashed(),
             CloudProvider::class => fn(Builder $query) => $query->withTrashed(),
             SourceProvider::class => fn(Builder $query) => $query->withTrashed(),
             WebhookEndpoint::class => fn(Builder $query) => $query->with(['application' => fn($application) => $application->withTrashed()]),
@@ -291,6 +297,7 @@ final class AuditLog
             $subject instanceof Server => $alive($subject) && $viewer->can('view', $subject) ? route('servers.show', $subject) : null,
             $application instanceof Application => $alive($application) && $viewer->can('view', $application) ? route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]) : null,
             $subject instanceof ManagedDatabase => $alive($subject) && $viewer->can('view', $subject) ? route('servers.databases.show', [app(RouteKeys::class)->server($subject->server_id), $subject]) : null,
+            $subject instanceof Service => $alive($subject) && $viewer->can('view', $subject) ? route('servers.services.show', [app(RouteKeys::class)->server($subject->server_id), $subject]) : null,
             $subject instanceof CloudProvider => $alive($subject) ? route('cloud-providers.index') : null,
             $subject instanceof SourceProvider, $subject instanceof GitHubApp => route('source-providers.index'),
             $subject instanceof Team => route('teams.index'),

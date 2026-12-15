@@ -17,6 +17,8 @@ use App\Exceptions\SSHAuthenticationException;
 use App\Models\TerminalSession;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Process\SystemdUnitBuilder;
+use App\Services\Services\Agent;
+use App\Services\Services\ServiceUnit;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Terminal\ServerFingerprint;
@@ -93,7 +95,7 @@ final class RunTerminal implements ShouldQueue
 
             try {
                 $since = (int) Activity::query()->max('id');
-                $fingerprint = $fingerprints->take($connection, $server);
+                $fingerprint = $session->mode === TerminalMode::Service ? null : $fingerprints->take($connection, $server);
                 $connection->openShell((int) $session->cols, (int) $session->rows, $this->command($session, $units));
 
                 $opened = TerminalSession::query()
@@ -107,7 +109,7 @@ final class RunTerminal implements ShouldQueue
 
                 $before = $fingerprint;
                 $session->refresh();
-                activity()->performedOn($server)->causedBy($session->user)->withProperties(['mode' => $session->mode->value, 'app' => $session->application?->name, 'by' => $session->user?->name])->log('terminal_opened');
+                $this->record($session);
                 $this->emit($session, $this->opening($session));
                 $this->run($session, $connection, $inbox, $screens);
             } finally {
@@ -129,6 +131,17 @@ final class RunTerminal implements ShouldQueue
     public function stop(): void
     {
         $this->stopping = true;
+    }
+
+    private function record(TerminalSession $session): void
+    {
+        if ($session->service !== null) {
+            activity()->performedOn($session->service)->causedBy($session->user)->withProperties(['by' => $session->user?->name])->log('service_terminal_opened');
+
+            return;
+        }
+
+        activity()->performedOn($session->server)->causedBy($session->user)->withProperties(['mode' => $session->mode->value, 'app' => $session->application?->name, 'by' => $session->user?->name])->log('terminal_opened');
     }
 
     private function run(TerminalSession $session, SSHConnection $connection, TerminalInbox $inbox, TerminalScreen $screens): void
@@ -335,6 +348,10 @@ final class RunTerminal implements ShouldQueue
             return $server->ssh_user === 'root' ? 'bash -l' : 'sudo -i';
         }
 
+        if ($session->mode === TerminalMode::Service) {
+            return ($server->ssh_user === 'root' ? '' : 'sudo ') . app(ServiceUnit::class)->shellCommand($session->service->setRelation('server', $server), (string) $session->getKey(), $session->sign_in);
+        }
+
         $application = $session->application;
         $paths = new ReleasePaths($application);
         $shell = 'cd ' . escapeshellarg($paths->appDirectory($paths->current())) . ' && exec env PATH=' . escapeshellarg($units->path($application)) . ' bash';
@@ -345,12 +362,20 @@ final class RunTerminal implements ShouldQueue
     private function opening(TerminalSession $session): string
     {
         $where = $session->server->name;
-        $who = $session->mode === TerminalMode::Root ? "You're root on {$where}." : "You're {$session->application?->name}'s user on {$where}, in its live release.";
+        $agent = $session->sign_in && $session->service !== null ? Agent::of($session->service->kind) : null;
 
-        $lines = array_map(fn(string $line): string => wordwrap($line, max(20, (int) $session->cols), "\r\n"), [
-            "{$who} A check runs when you finish and names anything Coresmith looks after that changed.",
-            'This session ends after 10 minutes without typing, or after an hour, so run long jobs in tmux.',
-        ]);
+        $lines = match (true) {
+            $agent !== null => [$agent->help, 'When you finish, close this page and start the service.'],
+            $session->mode === TerminalMode::Service => [
+                "You're {$session->service?->name}'s user on {$where}, with the same limits as the service.",
+                "Anything you start here stops when the session ends: after 10 minutes without typing, or after an hour. Put what should keep running in the service's command.",
+            ],
+            default => [
+                ($session->mode === TerminalMode::Root ? "You're root on {$where}." : "You're {$session->application?->name}'s user on {$where}, in its live release.") . ' A check runs when you finish and names anything Coresmith looks after that changed.',
+                'This session ends after 10 minutes without typing, or after an hour, so run long jobs in tmux.',
+            ],
+        };
+        $lines = array_map(fn(string $line): string => wordwrap($line, max(20, (int) $session->cols), "\r\n"), $lines);
 
         return "\e[2m" . implode("\r\n", $lines) . "\e[0m\r\n\r\n";
     }

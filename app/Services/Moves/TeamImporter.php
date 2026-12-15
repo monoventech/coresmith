@@ -11,6 +11,7 @@ namespace App\Services\Moves;
 use App\Enums\Edition;
 use App\Enums\PackageSource;
 use App\Enums\ServerStatus;
+use App\Enums\ServiceStatus;
 use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
 use App\Jobs\TakeOverServer;
@@ -22,6 +23,7 @@ use App\Models\MoveCode;
 use App\Models\PackageCredential;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
@@ -61,6 +63,7 @@ final class TeamImporter
             'servers' => array_map(fn(array $server): string => (string) ($server['name'] ?? ''), $this->records($payload, 'servers')),
             'applications' => $applications->count(),
             'databases' => count($this->records($payload, 'databases')),
+            'services' => count($this->records($payload, 'services')),
             'members' => count($this->records($payload, 'members')),
             'github' => $applications->filter(fn(array $application): bool => $typeOf($application) === SourceProviderType::GitHubApp)->count(),
             'reconnect' => $applications->map($typeOf)
@@ -205,6 +208,10 @@ final class TeamImporter
             (new ManagedDatabase)->forceFill(['team_id' => $team->id, 'server_id' => $servers[(string) $record['server']]->id, 'project_id' => $projects[(string) ($record['project'] ?? '')] ?? $environments[(string) ($record['environment'] ?? '')]['project'] ?? null, ...MoveColumns::pick($record, MoveColumns::DATABASES)])->save();
         }
 
+        foreach ($this->records($payload, 'services') as $record) {
+            (new Service)->forceFill(['team_id' => $team->id, 'server_id' => $servers[(string) $record['server']]->id, ...MoveColumns::pick($record, MoveColumns::SERVICES), 'status' => ServiceStatus::Ready])->save();
+        }
+
         foreach ($this->records($payload, 'package_credentials') as $record) {
             if (PackageSource::tryFrom((string) ($record['source'] ?? '')) !== null && is_string($record['secret'] ?? null) && $record['secret'] !== '') {
                 (new PackageCredential)->forceFill(['team_id' => $team->id, 'project_id' => $projects[(string) ($record['project'] ?? '')] ?? null, ...MoveColumns::pick($record, MoveColumns::PACKAGE_CREDENTIALS)])->save();
@@ -231,7 +238,7 @@ final class TeamImporter
         $servers = $this->records($payload, 'servers');
         $refs = array_map(fn(array $server): string => (string) ($server['ref'] ?? ''), $servers);
         $complete = $servers !== [] && collect($servers)->every(fn(array $server): bool => filled($server['ref'] ?? null) && filled($server['ip_address'] ?? null) && filled($server['ssh_private_key'] ?? null) && filled($server['ssh_public_key'] ?? null) && filled($server['host_key_fingerprint'] ?? null))
-            && collect([...$this->records($payload, 'applications'), ...$this->records($payload, 'databases')])->every(fn(array $record): bool => in_array((string) ($record['server'] ?? ''), $refs, true));
+            && collect([...$this->records($payload, 'applications'), ...$this->records($payload, 'databases'), ...$this->records($payload, 'services')])->every(fn(array $record): bool => in_array((string) ($record['server'] ?? ''), $refs, true));
 
         if (!is_array($payload['team'] ?? null) || !$complete) {
             $this->refuse('This move file is missing parts of the team. Download it again from ' . MoveSide::origin() . '.');

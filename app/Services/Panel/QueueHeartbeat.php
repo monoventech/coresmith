@@ -42,7 +42,7 @@ final class QueueHeartbeat
     {
         $at = rescue(fn(): mixed => Cache::get(self::KEY), report: false);
 
-        return is_int($at) ? CarbonImmutable::createFromTimestamp($at) : null;
+        return is_numeric($at) ? CarbonImmutable::createFromTimestamp((int) $at) : null;
     }
 
     public function alive(): bool

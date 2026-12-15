@@ -17,15 +17,16 @@ final class OomKillReader
 {
     public const LOOKBACK_SECONDS = 120;
 
+    private const KILLED = '/OOM killer|oom-kill/i';
+
     /**
      * @return list<array{unit: string, at: CarbonImmutable, message: string}>
      */
     public function read(SSHConnection $connection, CarbonInterface $since, int $timeout = SSHTransport::COMMAND_SECONDS): array
     {
-        $command = AppUnits::listed()
-            . " && journalctl --since '@" . $since->getTimestamp() . "' --no-pager -o json "
-            . AppUnits::journalMatches()
-            . " 2>/dev/null | grep -i 'oom' || true";
+        $journal = "journalctl --since '@" . $since->getTimestamp() . "' --no-pager -o json ";
+        $command = '{ ' . AppUnits::listed() . ' && ' . $journal . AppUnits::journalMatches() . ' 2>/dev/null; '
+            . AppUnits::servicesListed() . ' && ' . $journal . AppUnits::serviceEvents() . " 2>/dev/null; } | grep -iE 'OOM killer|oom-kill' || true";
 
         return $this->parse($connection->execute($command, sudo: true, timeout: $timeout)->output);
     }
@@ -46,7 +47,7 @@ final class OomKillReader
 
             $unit = is_string($entry['UNIT'] ?? null) ? $entry['UNIT'] : (string) ($entry['_SYSTEMD_UNIT'] ?? '');
 
-            if (preg_match('/^(coresmith-app-[a-z0-9-]+)\.service$/', $unit, $matches) !== 1 || stripos($entry['MESSAGE'], 'oom') === false) {
+            if (preg_match('/^(coresmith-(?:app|svc)-[a-z0-9-]+)\.service$/', $unit, $matches) !== 1 || preg_match(self::KILLED, $entry['MESSAGE']) !== 1) {
                 continue;
             }
 

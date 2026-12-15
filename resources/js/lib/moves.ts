@@ -4,6 +4,7 @@ export type MovePreview = {
     servers: string[]
     applications: number
     databases: number
+    services: number
     members: number
     github: number
     reconnect: Record<string, number>
@@ -26,6 +27,7 @@ export type Moves = {
 
 export type MoveAway = {
     machine: string | null
+    check_ins: boolean
     moving: {
         since: string
         to: string

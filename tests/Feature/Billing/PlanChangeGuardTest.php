@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Enums\AiOffReason;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
+use App\Enums\ServiceKind;
 use App\Enums\TeamRole;
 use App\Models\BackupDestination;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\TeamDomain;
 use App\Models\TeamSsoConnection;
@@ -126,6 +128,20 @@ test('plans without business features lose nothing by moving', function () {
         ->and(planChangeGuard()->notes($trial, Plan::Starter))->toBe([])
         ->and(planChangeGuard()->notes($lapsed, Plan::Starter))->toBe([])
         ->and(planChangeGuard()->notes(Team::factory()->subscribed(Plan::Business)->owned()->create(), Plan::Business))->toBe([]);
+});
+
+test('moving to starter says what happens to the agents the team has', function () {
+    $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $server = Server::factory()->for($pro)->create();
+    $says = "The AI agents you've added keep running, and you can't add another.";
+    Service::factory()->for($server)->create(['team_id' => $pro->id, 'slug' => 'bot']);
+
+    expect(planChangeGuard()->notes($pro, Plan::Starter))->not->toContain($says);
+
+    Service::factory()->for($server)->create(['team_id' => $pro->id, 'slug' => 'amp', 'kind' => ServiceKind::Amp]);
+
+    expect(planChangeGuard()->notes($pro, Plan::Starter))->toContain($says)
+        ->and(planChangeGuard()->notes($pro, Plan::Business))->not->toContain($says);
 });
 
 test('moving to starter says AI help stops while AI help runs', function (AiStatus $status) {

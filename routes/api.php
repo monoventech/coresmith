@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\DeploymentApiController;
 use App\Http\Controllers\Api\ProjectApiController;
 use App\Http\Controllers\Api\ServerApiController;
 use App\Http\Controllers\CaddyAskController;
+use App\Http\Controllers\CheckInCallController;
 use App\Http\Controllers\GitHubWebhookController;
 use App\Http\Controllers\ReleaseFeedController;
 use App\Http\Controllers\ReleaseProbeController;
@@ -25,6 +26,11 @@ Route::post('webhooks/{webhook}/deploy', [WebhookController::class, 'deploy'])
 Route::post('webhooks/github', [GitHubWebhookController::class, 'environment'])
     ->middleware('throttle:1200,1,github-webhook')
     ->name('webhooks.github');
+
+Route::match(['get', 'post'], 'check-in/{token}', CheckInCallController::class)
+    ->where('token', '[A-Za-z0-9]{40}')
+    ->middleware('throttle:check-in')
+    ->name('check-in');
 
 Route::post('stripe/webhook', [StripeWebhookController::class, 'handleWebhook'])
     ->middleware(['cloud', 'throttle:240,1,stripe-webhook', VerifyStripeSignature::class])

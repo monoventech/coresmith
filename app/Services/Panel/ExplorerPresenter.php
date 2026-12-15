@@ -15,6 +15,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\TeamBilling;
@@ -58,6 +59,14 @@ final class ExplorerPresenter
                 ->map(fn(Application $application): array => $this->application($application))
                 ->values()
                 ->all(),
+            'services' => $this->access->services($user, $team)->with('server')->orderBy('name')->get()->map(fn(Service $service): array => [
+                'id' => $service->getKey(),
+                'name' => $service->name,
+                'href' => route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]),
+                'state' => ServicePresenter::state($service),
+                'alert' => $this->concerns['service:' . $service->getKey()] ?? null,
+                'server' => $service->server?->name,
+            ])->values()->all(),
             'servers' => $fleet->servers()->map(fn(Server $server): array => $this->server($fleet, $server))->values()->all(),
             'running' => $this->running($running),
             'attention' => $fleet->attention(),

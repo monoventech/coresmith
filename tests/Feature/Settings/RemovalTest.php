@@ -313,6 +313,7 @@ test('General carries what the removal dialog needs, with real numbers', functio
             'servers' => 4,
             'other_teams' => ['Acme'],
             'this_machine_apps' => true,
+            'this_machine_services' => false,
             'database' => $driver,
             'database_name' => $driver === 'sqlite' ? null : (string) config('database.connections.' . config('database.default') . '.database'),
             'two_factor' => false,
