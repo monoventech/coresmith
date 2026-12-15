@@ -177,6 +177,7 @@
             latest_deployment: { state: EntityState; href: string | null; when: string | null } | null
             running_href: string | null
             releases_href: string
+            deployments_href: string
             deploy_href: string
             repository_check: RepositoryCheck | null
             logs_href: string
@@ -1091,11 +1092,14 @@
             {/if}
             {#if recent_deploys.length > 0}
                 <div data-testid="recent-deploys">
-                    <h4
-                        class="m-0 border-t border-border px-5.5 py-2 text-[12px] font-medium text-muted-foreground max-sm:px-4"
-                    >
-                        Recent deploys
-                    </h4>
+                    <div class="flex items-center justify-between gap-3 border-t border-border px-5.5 max-sm:px-4">
+                        <h4 class="m-0 py-2 text-[12px] font-medium text-muted-foreground">Recent deploys</h4>
+                        <Link
+                            href={application.deployments_href}
+                            class="focus-ring rounded-sm py-2 text-[12.5px] font-medium text-muted-foreground no-underline hover:text-foreground max-sm:py-3.5"
+                            >See all</Link
+                        >
+                    </div>
                     <ul class="m-0 list-none p-0">
                         {#each recent_deploys as deploy (deploy.id)}
                             <li class="border-t border-border">
