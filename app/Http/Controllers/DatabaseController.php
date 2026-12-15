@@ -18,6 +18,7 @@ use App\Http\Requests\Database\StoreDatabaseRequest;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\ListDatabaseBackups;
+use App\Jobs\ReadDatabaseHealth;
 use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
@@ -31,7 +32,9 @@ use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
+use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RedisMemory;
@@ -132,7 +135,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -164,6 +167,8 @@ final class DatabaseController extends Controller
             ],
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
+            'health' => $this->health($database, $health),
+            'tunnel' => $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->applications()->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
                 ->map(fn(Application $application): array => ['name' => $application->name, 'href' => route('servers.applications.show', [$server, $application])])
@@ -177,6 +182,24 @@ final class DatabaseController extends Controller
                     'running' => $application->power_state === PowerState::Active,
                 ])->values()->all(),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function health(ManagedDatabase $database, DatabaseHealth $health): ?array
+    {
+        if ($database->type === DatabaseType::Redis || $database->status !== ManagedDatabase::READY) {
+            return null;
+        }
+
+        $reading = $health->cached($database);
+
+        if ($reading === null) {
+            ReadDatabaseHealth::dispatch($database);
+        }
+
+        return $health->present($reading);
     }
 
     /**

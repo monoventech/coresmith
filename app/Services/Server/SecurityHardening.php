@@ -190,6 +190,11 @@ final class SecurityHardening
             ->all();
     }
 
+    public function signsIn(User $user, Server $server): bool
+    {
+        return $this->keyHolders($server)->contains($user) && $this->installableKeys([$user->getKey()])->isNotEmpty();
+    }
+
     /**
      * @return Collection<int, User>
      */
