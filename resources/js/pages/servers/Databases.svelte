@@ -28,6 +28,7 @@
         status: string
         privilege_level: string
         is_external: boolean
+        backups_failing: boolean
         href: string
     }
 
@@ -123,6 +124,7 @@
             <span class="type-caption text-muted-foreground">Status</span>
         </div>
         {#each databases as database (database.id)}
+            {@const state = databaseState(database.status, database.backups_failing)}
             <Link
                 href={database.href}
                 class={cn(
@@ -142,17 +144,8 @@
                           : 'password'}</span
                 >
                 <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden">{database.port}</span>
-                <span
-                    class={cn(
-                        'inline-flex items-center gap-1.5 text-[12.5px] font-medium',
-                        toneText(databaseState(database.status).tone)
-                    )}
-                >
-                    <StateDot
-                        tone={databaseState(database.status).tone}
-                        state={databaseState(database.status).key}
-                        size="sm"
-                    />{databaseState(database.status).label}
+                <span class={cn('inline-flex items-center gap-1.5 text-[12.5px] font-medium', toneText(state.tone))}>
+                    <StateDot tone={state.tone} state={state.key} size="sm" />{state.label}
                 </span>
             </Link>
         {/each}

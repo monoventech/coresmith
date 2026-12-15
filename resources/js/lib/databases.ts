@@ -42,10 +42,12 @@ export type ExpectedDatabase = {
     existing: { value: string; label: string }[]
 }
 
-export function databaseState(status: string): { key: string; label: string; tone: StateTone } {
+export function databaseState(status: string, backupsFailing = false): { key: string; label: string; tone: StateTone } {
     switch (status) {
         case 'active':
-            return { key: 'ready', label: 'Ready', tone: 'success' }
+            return backupsFailing
+                ? { key: 'not-backed-up', label: 'Not backed up', tone: 'warning' }
+                : { key: 'ready', label: 'Ready', tone: 'success' }
         case 'creating':
             return { key: 'creating', label: 'Creating', tone: 'accent' }
         case 'failed':

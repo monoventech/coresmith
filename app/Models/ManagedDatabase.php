@@ -97,6 +97,13 @@ class ManagedDatabase extends Model
         return $this->type !== DatabaseType::Redis;
     }
 
+    public function backupsInTrouble(): bool
+    {
+        $since = $this->backup_trouble_since;
+
+        return $since !== null && ($this->last_backup_error !== null || $this->last_offsite_error !== null || $this->last_backup_at === null || $this->last_backup_at->lt($since));
+    }
+
     public function restoring(): bool
     {
         return (((array) $this->restore)['state'] ?? null) === 'running';
@@ -119,6 +126,7 @@ class ManagedDatabase extends Model
             'is_external' => 'boolean',
             'last_offsite_at' => 'datetime',
             'last_backup_at' => 'datetime',
+            'backup_trouble_since' => 'datetime',
             'credentials_shown_at' => 'datetime',
             'restore' => 'array',
             'redis_role' => RedisRole::class,
