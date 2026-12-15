@@ -45,8 +45,11 @@ final readonly class StepResult
         return new self('done', data: $data);
     }
 
-    public static function fail(string $reason): self
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public static function fail(string $reason, array $data = []): self
     {
-        return new self('fail', reason: $reason);
+        return new self('fail', data: $data, reason: $reason);
     }
 }

@@ -11,7 +11,9 @@ namespace App\Notifications;
 use App\Enums\MonitorKind;
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\Reading;
 use App\Notifications\Mail\Tone;
+use App\Services\Monitors\MonitorLimit;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
@@ -24,7 +26,13 @@ final class MonitorRecoveredNotification extends Notification implements ShouldQ
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public readonly Server $server, public readonly MonitorKind $kind, public readonly int $minutes) {}
+    public function __construct(
+        public readonly Server $server,
+        public readonly MonitorKind $kind,
+        public readonly int $minutes,
+        public readonly ?float $latest = null,
+        public readonly ?MonitorLimit $limit = null,
+    ) {}
 
     /**
      * @return list<string>
@@ -49,10 +57,16 @@ final class MonitorRecoveredNotification extends Notification implements ShouldQ
             default => Formats::downFor($this->minutes * 60),
         };
 
+        $latest = $this->latest ?? null;
+        $limit = $this->limit ?? null;
+        $reading = $latest === null || $limit === null ? null : Reading::of($this->kind, $latest, $limit);
+
         return (new CoresmithMail)
             ->subject("{$name}'s {$thing} is back to normal")
             ->trail(Tone::Success, $this->server->team?->name, $name)
             ->line("It was over its limit for {$lasted}.")
+            ->bar($reading)
+            ->fact('Over its limit for', $reading === null ? ucfirst($lasted) : null)
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf($this->kind === MonitorKind::Disk ? Preferences::DISK_PRESSURE : Preferences::SERVER_ALERTS, $this->server->team);
     }

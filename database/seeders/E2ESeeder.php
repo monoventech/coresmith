@@ -1423,7 +1423,7 @@ final class E2ESeeder extends Seeder
 
         Cache::put(CertificateCheck::cacheKey($application), ['domains' => [
             'certs.monoven.io' => ['expires_at' => $now->addDays(60)->toIso8601String(), 'checked_at' => $checked],
-            'soon.monoven.io' => ['expires_at' => $now->addDays(3)->addHours(12)->toIso8601String(), 'checked_at' => $checked],
+            'soon.monoven.io' => ['expires_at' => $now->addDays(3)->toIso8601String(), 'checked_at' => $checked],
             'gone.monoven.io' => ['expires_at' => $now->subDays(2)->toIso8601String(), 'checked_at' => $checked],
             'dark.monoven.io' => ['expires_at' => null, 'checked_at' => $checked, 'missing_since' => $now->subHours(2)->toIso8601String()],
         ]], $now->addYear());

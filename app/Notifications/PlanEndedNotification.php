@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Team;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamUrls;
 use Illuminate\Bus\Queueable;
@@ -38,6 +39,8 @@ final class PlanEndedNotification extends Notification implements ShouldQueue
             ->subject("{$this->team->name}'s Coresmith plan has ended")
             ->trail(Tone::Danger, $this->team->name)
             ->line('The team is read-only now. Servers and apps keep running, and you can still see everything.')
+            ->count('Servers', $this->team->servers()->count(), Fill::Success)
+            ->count('Apps', $this->team->applications()->count(), Fill::Success)
             ->line('Choose a plan to make changes again.')
             ->action('Choose a plan', app(TeamUrls::class)->billing($this->team))
             ->becauseOwner($this->team);

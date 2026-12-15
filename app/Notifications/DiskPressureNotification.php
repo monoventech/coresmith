@@ -8,11 +8,14 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\MonitorKind;
 use App\Jobs\DeployApplication;
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\Reading;
 use App\Notifications\Mail\Tone;
 use App\Services\Deployment\ReleasePaths;
+use App\Services\Monitors\MonitorLimits;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -50,6 +53,7 @@ final class DiskPressureNotification extends Notification implements ShouldQueue
                 ? "Coresmith won't deploy to a server once its disk is {$limit}% full, so deploys to {$name} fail until you free some space."
                 : "Deploys stop at {$limit}%, so there's still room, but not much.")
             ->line('Coresmith already prunes each app to its last ' . ReleasePaths::KEEP_RELEASES . ' releases, plus the live one.')
+            ->bar(Reading::disk($this->percent, app(MonitorLimits::class)->for($this->server, MonitorKind::Disk)->threshold))
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf(Preferences::DISK_PRESSURE, $this->server->team);
     }

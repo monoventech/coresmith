@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Notifications\TeamInvitationNotification;
 use App\Services\Billing\PlanGate;
 use App\Support\Mailer;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -50,7 +51,7 @@ final class TeamInvitations
         activity()->performedOn($team)->causedBy($inviter)->withProperties(['email' => $invitation->email, 'role' => $role->value])->log('member_invited');
 
         if (!$invitation->link_offered) {
-            Notification::route('mail', $invitation->email)->notify(new TeamInvitationNotification((string) $team->name, (string) $inviter->name, $this->link($invitation, $token)));
+            Notification::route('mail', $invitation->email)->notify(new TeamInvitationNotification((string) $team->name, (string) $inviter->name, $this->link($invitation, $token), $role, CarbonImmutable::instance($invitation->expires_at)));
         }
 
         return [$invitation, $token];

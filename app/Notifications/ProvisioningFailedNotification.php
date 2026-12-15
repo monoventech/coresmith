@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\ProvisioningSteps;
 use App\Notifications\Mail\Tone;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
@@ -45,6 +46,7 @@ final class ProvisioningFailedNotification extends Notification implements Shoul
             ->trail(Tone::Danger, $this->server->team?->name, $name)
             ->line("Phase {$this->phase} of 8, {$this->phaseName}, failed, so {$name} isn't ready yet.")
             ->line('Fix what the log shows, then retry from that phase on the server page.')
+            ->steps(ProvisioningSteps::of($this->server, $this->phase))
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf(Preferences::PROVISIONING, $this->server->team);
     }

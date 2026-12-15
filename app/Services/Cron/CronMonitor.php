@@ -81,7 +81,7 @@ final class CronMonitor
             }
 
             if ($last !== null && (int) $last['exit'] !== 0) {
-                $this->open($server, $application, $entry, 'failed', (int) $last['started'], (int) $last['exit'], $timezone);
+                $this->open($server, $application, $entry, 'failed', (int) $last['started'], (int) $last['exit'], $timezone, $last);
 
                 continue;
             }
@@ -89,7 +89,7 @@ final class CronMonitor
             $due = CronDue::missed($entry['schedule'], $job, $now, $timezone, $since);
 
             if ($due !== null) {
-                $this->open($server, $application, $entry, 'missed', $due, null, $timezone);
+                $this->open($server, $application, $entry, 'missed', $due, null, $timezone, $last);
             }
         }
     }
@@ -106,8 +106,9 @@ final class CronMonitor
 
     /**
      * @param  array{id: string, schedule: string, command: string, description: string|null}  $entry
+     * @param  array{started: int, seconds: int, exit: int}|null  $last
      */
-    private function open(Server $server, Application $application, array $entry, string $reason, int $moment, ?int $exit, string $timezone): void
+    private function open(Server $server, Application $application, array $entry, string $reason, int $moment, ?int $exit, string $timezone, ?array $last): void
     {
         try {
             $alert = DB::transaction(fn(): MonitorAlert => MonitorAlert::open($server, MonitorKind::Cron, $application, level: $reason, peak: (float) $moment, job: $entry['id']));
@@ -117,7 +118,7 @@ final class CronMonitor
 
         $title = $this->jobs->title($entry);
 
-        if (!$this->notify($application, new CronJobNotification($application, $title, $reason, $moment, $exit, $timezone))) {
+        if (!$this->notify($application, new CronJobNotification($application, $title, $reason, $moment, $exit, $timezone, $last['seconds'] ?? null, $last['started'] ?? null, $entry['schedule']))) {
             $alert->delete();
 
             return;

@@ -66,6 +66,20 @@ test('an absolute moment carries the date, time and zone', function () {
         ->and(Formats::absolute(null))->toBeNull();
 });
 
+test('a moment in an email names the day, the time and the zone', function () {
+    expect(Formats::moment(CarbonImmutable::parse('2026-12-10 11:39:20', 'Europe/London')))->toBe('Dec 10, 11:39 GMT')
+        ->and(Formats::moment(null))->toBeNull();
+});
+
+test('how long a job took is said in words', function (int $seconds, string $expected) {
+    expect(Formats::took($seconds))->toBe($expected);
+})->with([
+    'no time at all' => [0, 'under a second'],
+    'a second' => [1, 'a second'],
+    'seconds' => [119, '119 seconds'],
+    'minutes' => [185, '3 minutes'],
+]);
+
 test('a duration is shown in seconds under a minute and minutes with padded seconds above', function (?string $from, ?string $to, ?string $expected) {
     expect(Formats::duration(
         $from === null ? null : CarbonImmutable::parse($from),
