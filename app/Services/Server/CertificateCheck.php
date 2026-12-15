@@ -55,6 +55,15 @@ final class CertificateCheck
         };
     }
 
+    public static function daysUntil(CarbonImmutable $expires): int
+    {
+        $now = CarbonImmutable::now($expires->getTimezone());
+
+        return $expires->lt($now)
+            ? (int) floor($now->diffInDays($expires))
+            : (int) round($now->startOfDay()->diffInDays($expires->startOfDay()));
+    }
+
     /**
      * @return list<string>
      */
@@ -292,16 +301,7 @@ final class CertificateCheck
 
     private function days(?string $expiresAt): ?int
     {
-        if ($expiresAt === null) {
-            return null;
-        }
-
-        $now = CarbonImmutable::now((string) config('app.timezone'));
-        $expires = $this->moment($expiresAt);
-
-        return $expires->lt($now)
-            ? (int) floor($now->diffInDays($expires))
-            : (int) round($now->startOfDay()->diffInDays($expires->startOfDay()));
+        return $expiresAt === null ? null : self::daysUntil($this->moment($expiresAt));
     }
 
     /**

@@ -513,6 +513,15 @@ test('the mail shows how long the certificate has left and when it expires', fun
     'expired' => [-2, '2026-11-09 14:00:00', 'has expired', ['Expired' => 'Nov 9, 14:00 UTC']],
 ]);
 
+test('a mail sent a day late counts from the day it is sent', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-12 06:00:00'));
+    $mail = (new CertificateExpiringNotification(certificateApp(), 'a.example.com', 2, CarbonImmutable::parse('2026-11-13 12:00:00')))->toMail(new User);
+
+    expect($mail->subject)->toBe('The certificate for a.example.com expires tomorrow')
+        ->and($mail->viewData['trail']['tone'])->toBe('danger')
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Time left' => '1 day 6 hours', 'Expires' => 'Nov 13, 12:00 UTC']);
+});
+
 test('a probe that fails for a reason other than the connection is thrown', function () {
     $application = certificateApp();
     $transport = (new FakeSSHTransport)->onCommand('@@cert', fn() => throw new RuntimeException('The disk is full.'));
