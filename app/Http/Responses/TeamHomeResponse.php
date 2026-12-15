@@ -72,7 +72,7 @@ final class TeamHomeResponse implements LoginResponse, TwoFactorLoginResponse
             return url(Fortify::redirects('login'));
         }
 
-        $team = $user->teams->firstWhere('id', $user->current_team_id) ?? $user->teams->first();
+        $team = $user->landingTeam();
 
         return $team === null ? url(Fortify::redirects('login')) : $this->urls->home($team, $request);
     }
