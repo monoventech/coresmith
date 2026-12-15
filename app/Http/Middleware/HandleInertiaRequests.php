@@ -114,6 +114,7 @@ class HandleInertiaRequests extends Middleware
             'error' => $request->session()->get('error'),
             'plainTextToken' => $request->session()->get('plainTextToken'),
             'databasePassword' => $request->session()->get('databasePassword'),
+            'passwordLink' => $request->session()->get('passwordLink'),
         ], fn(mixed $value): bool => is_string($value) && $value !== '');
 
         if ($flash !== []) {

@@ -2,12 +2,16 @@ import type { Locator, Page } from '@playwright/test'
 import {
     asMember,
     backToMonoven,
+    captureClipboard,
+    clipboardText,
     dialog,
     expect,
     gotoSettings,
+    guestPage,
     nav,
     own,
     pageData,
+    refuseClipboard,
     test,
     toast,
     withProps
@@ -170,6 +174,86 @@ test.describe('the team', () => {
     })
 })
 
+test.describe('resetting a password while Coresmith cannot send email', () => {
+    test('an owner copies a link, and it lets the person choose a new password and sign in', async ({
+        page,
+        browser
+    }, testInfo) => {
+        const email = `${own(testInfo, 'narrow')}@coresmith.test`
+        const name = `Narrow ${own(testInfo, 'narrow').split('-')[1]}`
+
+        await captureClipboard(page)
+        await gotoSettings(page, 'Team')
+        await member(page, email)
+            .getByRole('button', { name: `Reset ${name}'s password` })
+            .click()
+
+        await expect(dialog(page).getByRole('heading', { name: `Reset ${name}'s password?` })).toBeVisible()
+        await expect(dialog(page)).toContainText(
+            "Coresmith can't send email yet, so you get a link to pass on. They choose a new password with it, and their old one works until they do."
+        )
+        await dialog(page).getByRole('button', { name: 'Create the link' }).click()
+
+        await expect(dialog(page).getByRole('heading', { name: `Reset link for ${name}` })).toBeVisible()
+        await expect(dialog(page)).toContainText(
+            'Send it to them privately, because whoever opens it can choose the password. It works once, for 60 minutes.'
+        )
+        await dialog(page).getByRole('button', { name: 'Copy link' }).click()
+        await expect(dialog(page).getByRole('button', { name: 'Copied' })).toBeVisible()
+
+        const link = await clipboardText(page)
+
+        expect(link).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/reset-password\/[a-f0-9]{64}\?email=/)
+        await expect(page.getByTestId('password-link')).toHaveText(link)
+
+        const guest = await guestPage(browser, testInfo)
+
+        await guest.goto(link)
+        await guest.getByLabel('Password', { exact: true }).fill('chosen-with-the-link')
+        await guest.getByLabel('Confirm password').fill('chosen-with-the-link')
+        await guest.getByRole('button', { name: 'Save the new password' }).click()
+        await guest.waitForURL(/\/login$/)
+        await guest.getByLabel('Email address').fill(email)
+        await guest.getByLabel('Password', { exact: true }).fill('chosen-with-the-link')
+        await guest.getByRole('button', { name: 'Sign in' }).click()
+        await guest.waitForURL(/\/dashboard$/)
+        await guest.context().close()
+
+        await dialog(page).getByRole('button', { name: 'Done' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        await member(page, email)
+            .getByRole('button', { name: `Reset ${name}'s password` })
+            .click()
+        await expect(dialog(page).getByRole('button', { name: 'Create the link' })).toBeVisible()
+        await expect(page.getByTestId('password-link')).toHaveCount(0)
+    })
+
+    test('a link that cannot be copied stays on screen to select', async ({ page }) => {
+        await refuseClipboard(page)
+        await gotoSettings(page, 'Team')
+        await member(page, 'rowan@coresmith.test').getByRole('button', { name: "Reset Rowan Hale's password" }).click()
+        await dialog(page).getByRole('button', { name: 'Create the link' }).click()
+        await dialog(page).getByRole('button', { name: 'Copy link' }).click()
+
+        await expect(dialog(page).getByRole('status')).toHaveText(
+            'The link could not be copied here. Select it and copy it yourself.'
+        )
+        await expect(page.getByTestId('password-link')).toBeVisible()
+    })
+
+    test('names and addresses stay readable beside the controls', async ({ page }) => {
+        await gotoSettings(page, 'Team')
+
+        for (const row of await page.getByTestId('member-row').all()) {
+            const cut = await row
+                .getByTestId('member-email')
+                .evaluate((element) => element.scrollWidth > element.clientWidth)
+
+            expect(cut, (await row.textContent()) ?? '').toBe(false)
+        }
+    })
+})
+
 test.describe('database backups to s3', () => {
     test.afterEach(async ({ page }) => {
         await page.goto('/monoven/dashboard')
@@ -270,6 +354,7 @@ asMember.describe('the team as a member', () => {
         await expect(page.getByRole('button', { name: 'Invite someone' })).toHaveCount(0)
         await expect(page.getByTestId('team-card').getByRole('combobox')).toHaveCount(0)
         await expect(page.getByTestId('team-card').getByRole('button', { name: /^Remove / })).toHaveCount(0)
+        await expect(page.getByTestId('team-card').getByRole('button', { name: /^Reset / })).toHaveCount(0)
         await expect(page.getByTestId('audit-log-card')).toHaveCount(0)
         await expect(nav(page).getByRole('link', { name: 'Audit log' })).toHaveCount(0)
     })

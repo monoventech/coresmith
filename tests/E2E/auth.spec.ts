@@ -124,19 +124,24 @@ asGuest.describe('signing in', () => {
         }
     )
 
-    asGuest('a reset link is requested from the sign in page', async ({ page }) => {
+    asGuest('someone who forgot their password is told who can help while email is off', async ({ page }) => {
         await page.goto('/login')
         await page.getByRole('link', { name: 'Forgot it?' }).click()
 
         await expect(page.getByRole('heading', { level: 1, name: 'Reset your password' })).toBeVisible()
-
+        await expect(
+            page.getByText("This Coresmith can't send email yet, so ask an owner for a reset link.")
+        ).toBeVisible()
         await expect(page.getByTestId('cannot-email')).toContainText(
-            "This Coresmith can't send email yet. Create a link here, then ask an owner to pass it on to you."
+            'They open Settings, Team and choose the key next to your name.'
         )
-        await page.getByLabel('Email address').fill(OWNER)
-        await page.getByRole('button', { name: 'Create the reset link' }).click()
+        await expect(page.getByTestId('server-command')).toHaveText(
+            /^cd \S+\/app && sudo -u coresmith php artisan coresmith:password-link you@example\.com$/
+        )
+        await expect(page.getByLabel('Email address')).toHaveCount(0)
 
-        await expect(page.getByText(/Your link is ready|Please wait before retrying/)).toBeVisible()
+        await page.getByRole('link', { name: 'Sign in' }).click()
+        await expect(page.getByRole('heading', { level: 1, name: 'Sign in to Coresmith' })).toBeVisible()
     })
 
     asGuest("a guest opening Coresmith's address lands on sign in", async ({ page }) => {

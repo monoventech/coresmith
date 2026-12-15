@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Services\Billing\TeamBilling;
 use App\Services\Panel\Formats;
 use App\Services\Sso\SsoConnections;
+use App\Services\Teams\PasswordLinks;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamDomains;
 use App\Services\Teams\TeamInvitations;
@@ -90,7 +91,9 @@ final class TeamController extends Controller
                 'manageMembers' => $manages,
                 'grantOwner' => $user->roleIn($team) === TeamRole::Owner,
                 'shareAccess' => $shares,
+                'createPasswordLinks' => PasswordLinks::offers() && $user->can('createPasswordLinks', $team),
             ],
+            'password_link_minutes' => PasswordLinks::minutes(),
         ]);
     }
 
