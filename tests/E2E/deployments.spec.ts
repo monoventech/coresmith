@@ -99,9 +99,11 @@ test.describe('the deployments list', () => {
     test('a row opens its deploy and the back link returns to the list', async ({ page }) => {
         await gotoDeployments(page)
 
-        await rows(page).filter({ hasText: 'ledger' }).first().click()
+        const row = rows(page).first()
+        const app = (await row.locator('span').first().innerText()).trim()
+        await row.click()
 
-        await expect(page.getByRole('heading', { level: 1, name: 'Deploying ledger' })).toBeVisible()
+        await expect(page.getByRole('heading', { level: 1, name: `Deploying ${app}`, exact: true })).toBeVisible()
         await expectWayBack(page, 'Deployments')
 
         await goWayBack(page, 'Deployments')
@@ -114,7 +116,9 @@ test.describe('the deployments list', () => {
         await noSidewaysScroll(page)
     })
 
-    test('older deploys are a page away, fifty at a time, and the filter stays as you page', async ({ page }, testInfo) => {
+    test('older deploys are a page away, fifty at a time, and the filter stays as you page', async ({
+        page
+    }, testInfo) => {
         await gotoDeployments(page)
 
         const pager = page.getByRole('navigation', { name: 'Deploy pages' })
