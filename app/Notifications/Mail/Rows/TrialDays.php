@@ -14,11 +14,16 @@ use Carbon\CarbonImmutable;
 
 final class TrialDays
 {
-    public static function of(int $days, int $total, CarbonImmutable $ends): Bar
+    public static function of(int $days, int $total, CarbonImmutable $ends, bool $whole): Bar
     {
         $left = max(1, min($days, $total));
-        $summary = $days === 0 ? 'The last day' : "{$days} of {$total} days left";
-        $started = 'Started ' . $ends->subDays($total)->format('M j');
+        $summary = match (true) {
+            $days === 0 => 'The last day',
+            $whole => "{$days} of {$total} days left",
+            $days === 1 => '1 day left',
+            default => "{$days} days left",
+        };
+        $started = ($whole ? 'Started ' : '') . $ends->subDays($total)->format('M j');
         $ending = 'Ends ' . $ends->format('M j');
 
         return new Bar(
@@ -26,8 +31,8 @@ final class TrialDays
             [...array_fill(0, $total - $left, Fill::Used), ...array_fill(0, $left, Fill::Warning)],
             $started,
             $ending,
-            'Each bar is a day of the trial.',
-            [$summary, $started, $ending],
+            'Each bar is a day.',
+            array_values(array_filter([$summary, $whole ? $started : null, $ending])),
         );
     }
 }

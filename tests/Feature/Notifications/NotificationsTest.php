@@ -293,6 +293,14 @@ test('a server that could not be destroyed shows what may still be billed', func
     expect(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Provider' => 'Hetzner Cloud', 'Size' => 'cx22', 'Cost' => '€4.35/mo']);
 });
 
+test('a server whose provider account is gone names no provider', function () {
+    $server = Server::factory()->create(['provider_size' => 'cx22']);
+
+    $mail = (new CloudTaskFailedNotification($server, CloudTask::DESTROY, 'Refused.', 'delete'))->toMail(new User);
+
+    expect(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Size' => 'cx22']);
+});
+
 test('an email queued before an update still renders after it', function (Closure $make, array $added) {
     $notification = $make();
     $queued = array_diff_key($notification->__serialize(), array_flip($added));

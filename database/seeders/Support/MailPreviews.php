@@ -64,7 +64,7 @@ final class MailPreviews
     public static function all(): array
     {
         $owner = User::factory()->create(['name' => 'Ada Lovelace', 'email' => 'ada@example.com']);
-        $team = Team::factory()->for($owner, 'owner')->create(['name' => 'Northwind']);
+        $team = Team::factory()->for($owner, 'owner')->create(['name' => 'Northwind', 'created_at' => now()->subDays(11)]);
         $team->members()->attach($owner, ['role' => TeamRole::Owner->value]);
         $provider = CloudProvider::factory()->for($team)->create(['name' => 'Northwind Hetzner']);
         $server = Server::factory()->for($team)->fromProvider($provider)->create(['name' => 'web-1', 'ip_address' => '203.0.113.10', 'last_connected_at' => now()->subMinutes(12), 'provisioning_log' => self::provisioningLog(8)]);

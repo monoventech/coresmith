@@ -265,18 +265,19 @@ test('memory, processor and load show the reading against the limit that raised 
     'disk back to normal' => [MonitorKind::Disk, 61.4, 80.0, '61% used', '13 used, 6 empty, 1 stop', 'Alerts start at 80%', 'Each bar is 5% of the disk.'],
 ]);
 
-test('a trial shows its days, the ones left in amber', function (int $days, int $total, string $summary, string $fills, string $left, string $right) {
-    $bar = TrialDays::of($days, $total, CarbonImmutable::parse('2026-12-13 09:00:00'));
+test('a trial shows its last 14 days, the ones left in amber', function (int $days, bool $whole, string $summary, string $fills, string $left) {
+    $bar = TrialDays::of($days, 14, CarbonImmutable::parse('2026-12-13 09:00:00'), $whole);
 
     expect($bar->summary)->toBe($summary)
         ->and(emailRowsFills($bar->segments))->toBe($fills)
-        ->and([$bar->left, $bar->right])->toBe([$left, $right])
-        ->and($bar->key)->toBe('Each bar is a day of the trial.');
+        ->and([$bar->left, $bar->right])->toBe([$left, 'Ends Dec 13'])
+        ->and($bar->key)->toBe('Each bar is a day.');
 })->with([
-    'three days left' => [3, 14, '3 of 14 days left', '11 used, 3 warning', 'Started Nov 29', 'Ends Dec 13'],
-    'one day left' => [1, 14, '1 of 14 days left', '13 used, 1 warning', 'Started Nov 29', 'Ends Dec 13'],
-    'the last day' => [0, 14, 'The last day', '13 used, 1 warning', 'Started Nov 29', 'Ends Dec 13'],
-    'a trial someone extended' => [7, 28, '7 of 28 days left', '21 used, 7 warning', 'Started Nov 15', 'Ends Dec 13'],
+    'three days left' => [3, true, '3 of 14 days left', '11 used, 3 warning', 'Started Nov 29'],
+    'one day left' => [1, true, '1 of 14 days left', '13 used, 1 warning', 'Started Nov 29'],
+    'the last day' => [0, true, 'The last day', '13 used, 1 warning', 'Started Nov 29'],
+    'a trial someone extended' => [7, false, '7 days left', '7 used, 7 warning', 'Nov 29'],
+    'the last day but one of an extended trial' => [1, false, '1 day left', '13 used, 1 warning', 'Nov 29'],
 ]);
 
 test('an update shows which of its twelve steps it stopped at', function (string $state, ?string $step, ?string $summary, ?string $fills) {

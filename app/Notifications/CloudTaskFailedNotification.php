@@ -62,7 +62,7 @@ final class CloudTaskFailedNotification extends Notification implements ShouldQu
             ->becauseOf(Preferences::PROVISIONING, $this->server->team);
 
         return $steps !== [] ? $mail : $mail
-            ->fact('Provider', ucfirst($provider))
+            ->fact('Provider', $this->server->cloudProvider?->type->label())
             ->fact('Size', $this->server->provider_size)
             ->fact('Cost', Formats::monthly($this->server->provider_monthly_cost, $this->server->provider_currency));
     }
