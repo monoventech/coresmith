@@ -68,12 +68,11 @@ final class MysqlDriver
         return "DROP USER IF EXISTS '{$user}'@'localhost';";
     }
 
-    public function backup(string $database, string $destination): string
+    public function dump(string $database): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'mysqldump --single-transaction --quick --routines --triggers '
-            . escapeshellarg($database) . ' | gzip > ' . escapeshellarg($destination);
+        return 'mysqldump --single-transaction --quick --routines --triggers ' . escapeshellarg($database);
     }
 
     public function recreateDatabase(string $name): string
@@ -94,7 +93,7 @@ final class MysqlDriver
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'gunzip -c ' . escapeshellarg($source) . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
     }
 
     public function start(): string

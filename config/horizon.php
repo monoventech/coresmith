@@ -229,7 +229,7 @@ return [
 
         'server-tasks' => [
             'connection' => 'redis',
-            'queue' => ['server-tasks'],
+            'queue' => ['server-tasks', 'backups'],
             'balance' => 'auto',
             'autoScalingStrategy' => 'time',
             'maxProcesses' => 5,

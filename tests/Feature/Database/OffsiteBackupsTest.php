@@ -13,6 +13,8 @@ use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
+use App\Services\Database\CoresmithDatabase;
+use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -178,7 +180,7 @@ test('an offsite backup is handed to its own job', function () {
     Queue::assertPushed(SendBackupOffsite::class, 1);
 });
 
-test('the upload job records where the backup went and keeps the newest three dumps', function () {
+test('the upload job records where the backup went and keeps the newest seven dumps', function () {
     $database = offsiteDatabase();
     offsiteDestination($database->team);
     $transport = offsiteTransport();
@@ -186,7 +188,7 @@ test('the upload job records where the backup went and keeps the newest three du
     offsiteRun(new SendBackupOffsite($database, '/var/coresmith/backups/app_db/app_db-20261018023000.sql.gz'), $transport);
 
     $database->refresh();
-    $prune = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'tail -n +4'));
+    $prune = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'tail -n +8'));
 
     expect($database->last_offsite_key)->toBe('backups/monoven/forge-01/app_db/app_db-20261018023000.sql.gz')
         ->and($database->last_offsite_at?->toDateTimeString())->toBe('2026-10-18 02:30:00')
@@ -207,7 +209,7 @@ test('a refused upload is recorded and keeps every dump', function () {
 
     expect($database->last_offsite_error)->toBe('The bucket refused the upload: curl: (22) The requested URL returned error: 403. Check the bucket name, region and keys.')
         ->and($database->last_offsite_key)->toBe('backups/old.sql.gz')
-        ->and(implode("\n", $transport->commands()))->not->toContain('tail -n +4');
+        ->and(implode("\n", $transport->commands()))->not->toContain('tail -n +8');
 });
 
 test('a failed upload job says what to check without guessing the cause', function () {
@@ -245,7 +247,7 @@ test('settings that cannot build an upload address say so before touching the se
 test('a prune that fails after a good upload leaves the backup recorded as sent', function () {
     $database = offsiteDatabase();
     offsiteDestination($database->team);
-    $transport = offsiteTransport()->timeOutOn('tail -n +4');
+    $transport = offsiteTransport()->timeOutOn('tail -n +8');
 
     offsiteRun(new SendBackupOffsite($database, '/var/coresmith/backups/app_db/app_db-20261018023000.sql.gz'), $transport);
 
@@ -298,10 +300,10 @@ test('widening the key keeps the rows, the indexes and the foreign keys', functi
         ->and($after)->toBe($before);
 });
 
-test('pruning keeps the newest three dumps of this database and touches nothing else', function () {
+test('pruning keeps the newest seven dumps of this database and touches nothing else', function () {
     $directory = sys_get_temp_dir() . '/coresmith prune ' . Str::random(12);
-    $ours = ['app_db-20261014023000.sql.gz', 'app_db-20261015023000.sql.gz', 'app_db-20261016023000.sql.gz', 'app_db-20261017023000.sql.gz', 'app_db-20261018023000.sql.gz'];
-    $others = ['app_db-20261018023000.sql', 'app_db-notes.sql.gz', 'app_db_two-20261010023000.sql.gz', 'my_app_db-20261010023000.sql.gz', 'other-20261010023000.sql.gz', 'other-20261011023000.sql.gz', 'other-20261012023000.sql.gz', 'other-20261013023000.sql.gz'];
+    $ours = array_map(fn(int $day): string => sprintf('app_db-202610%02d023000.sql.gz', $day), range(10, 18));
+    $others = ['app_db-20261018023000.sql', 'app_db-notes.sql.gz', 'app_db-move-20261010023000.sql.gz', 'app_db_two-20261010023000.sql.gz', 'my_app_db-20261010023000.sql.gz', 'other-20261010023000.sql.gz', 'other-20261011023000.sql.gz', 'other-20261012023000.sql.gz', 'other-20261013023000.sql.gz'];
     File::ensureDirectoryExists($directory);
 
     try {
@@ -311,8 +313,8 @@ test('pruning keeps the newest three dumps of this database and touches nothing 
 
         $database = offsiteDatabase(server: ['ssh_user' => 'root']);
         $transport = new FakeSSHTransport;
-        offsite()->pruneDumps(offsiteConnection($database, $transport), $database, "{$directory}/app_db-20261018023000.sql.gz");
-        $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'tail -n +4'));
+        app(DatabaseManager::class)->prune(offsiteConnection($database, $transport), $database, "{$directory}/app_db-20261018023000.sql.gz");
+        $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'tail -n +8'));
 
         expect(Process::run(['bash', '-c', $command])->successful())->toBeTrue();
 
@@ -343,7 +345,7 @@ test('the upload job fits its supervisor', function () {
         ->and(OffsiteBackups::UPLOAD_SECONDS + 60)->toBeLessThanOrEqual($job->timeout);
 });
 
-test('on cloud the nightly run covers pro and business teams, and leaves starter out', function () {
+test('on cloud the nightly run sends pro and business teams to S3, and backs up starter teams on their servers', function () {
     CloudBilling::enable();
     Queue::fake();
     $business = Team::factory()->subscribed(Plan::Business)->owned()->create(['slug' => 'atelier']);
@@ -352,7 +354,7 @@ test('on cloud the nightly run covers pro and business teams, and leaves starter
     $postgres = offsiteDatabase($business, attributes: ['type' => DatabaseType::Postgresql, 'name' => 'reports']);
     $redis = offsiteDatabase($business, attributes: ['type' => DatabaseType::Redis, 'port' => 6379, 'name' => 'cache']);
     $stopped = offsiteDatabase($business, server: ['name' => 'forge-02', 'status' => ServerStatus::Disconnected], attributes: ['name' => 'archive']);
-    offsiteDatabase($starter, attributes: ['name' => 'starter_db']);
+    $starterDatabase = offsiteDatabase($starter, attributes: ['name' => 'starter_db']);
     $pro = Team::factory()->subscribed(Plan::Pro)->owned()->create(['slug' => 'pro']);
     $proDatabase = offsiteDatabase($pro, attributes: ['name' => 'pro_db']);
     offsiteDestination($pro);
@@ -363,16 +365,52 @@ test('on cloud the nightly run covers pro and business teams, and leaves starter
 
     $pushed = collect(Queue::pushed(BackupDatabase::class))->map(fn(BackupDatabase $job) => $job->database->getKey())->sort()->values()->all();
 
-    expect($pushed)->toBe(collect([$mysql->getKey(), $postgres->getKey(), $proDatabase->getKey()])->sort()->values()->all())
+    expect($pushed)->toBe(collect([$mysql->getKey(), $postgres->getKey(), $proDatabase->getKey(), $starterDatabase->getKey()])->sort()->values()->all())
         ->and($businessDestination->fresh()->last_run_at?->toDateTimeString())->toBe('2026-10-18 02:30:00')
         ->and($starterDestination->fresh()->last_run_at)->toBeNull()
         ->and($redis->exists)->toBeTrue()
         ->and($stopped->exists)->toBeTrue();
 
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->offsite && $job->timestamp === '20261018023000');
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($starterDatabase) && !$job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => !$job->database->is($starterDatabase) && !$job->offsite);
 });
 
-test('on cloud a trial is sent to S3 every night and never every hour, and a lapsed team is not sent at all', function () {
+test('a team without a bucket has each database backed up on its server every night, and none in the hourly run', function () {
+    Queue::fake();
+    $team = Team::factory()->owned()->create();
+    $mysql = offsiteDatabase($team);
+    $postgres = offsiteDatabase($team, attributes: ['type' => DatabaseType::Postgresql, 'name' => 'reports']);
+    $redis = offsiteDatabase($team, attributes: ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'cache']);
+    $offline = offsiteDatabase($team, server: ['name' => 'forge-02', 'status' => ServerStatus::Disconnected], attributes: ['name' => 'archive']);
+    $restoring = offsiteDatabase($team, attributes: ['name' => 'busy_db', 'restore' => ['state' => 'running', 'stamp' => '20261017023000']]);
+
+    $this->artisan('coresmith:backup-databases', ['--hourly' => true])->assertSuccessful();
+
+    Queue::assertNothingPushed();
+
+    $this->artisan('coresmith:backup-databases')->assertSuccessful()->expectsOutput('Queued 2 database backups.');
+
+    Queue::assertPushed(BackupDatabase::class, 2);
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($mysql) && !$job->offsite && $job->queue === 'backups');
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($postgres) && !$job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($redis) || $job->database->is($offline) || $job->database->is($restoring));
+});
+
+test('the nightly run leaves out the database Coresmith itself uses', function () {
+    Queue::fake();
+    app()->instance(CoresmithDatabase::class, new CoresmithDatabase(['driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith']));
+    $team = Team::factory()->owned()->create();
+    $own = offsiteDatabase($team, server: ['runs_coresmith' => true], attributes: ['name' => 'coresmith', 'db_user' => 'coresmith']);
+    $shop = offsiteDatabase($team, server: ['name' => 'forge-02', 'runs_coresmith' => true], attributes: ['name' => 'shop', 'db_user' => 'shop']);
+
+    $this->artisan('coresmith:backup-databases')->assertSuccessful();
+
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($shop));
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($own));
+});
+
+test('on cloud a trial is sent to S3 every night and never every hour, and a lapsed team is backed up on its servers only', function () {
     CloudBilling::enable();
     Queue::fake();
     $trial = Team::factory()->onTrial()->owned()->create(['slug' => 'trial']);
@@ -389,7 +427,8 @@ test('on cloud a trial is sent to S3 every night and never every hour, and a lap
     $this->artisan('coresmith:backup-databases')->assertSuccessful();
 
     Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($trialDatabase) && $job->offsite);
-    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase));
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase) && !$job->offsite);
+    Queue::assertNotPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($lapsedDatabase) && $job->offsite);
 
     expect($lapsedDestination->fresh()->last_run_at)->toBeNull();
 });

@@ -93,12 +93,11 @@ final class PostgresDriver
         return "CREATE EXTENSION IF NOT EXISTS \"{$extension}\";";
     }
 
-    public function backup(string $database, string $destination): string
+    public function dump(string $database): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'sudo -u postgres pg_dump --no-owner --no-acl '
-            . escapeshellarg($database) . ' | gzip > ' . escapeshellarg($destination);
+        return 'sudo -u postgres pg_dump --no-owner --no-acl ' . escapeshellarg($database);
     }
 
     public function passfile(string $database, string $user, int $port, #[\SensitiveParameter] string $password): string
@@ -114,7 +113,7 @@ final class PostgresDriver
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return 'gunzip -c ' . escapeshellarg($source) . ' | awk ' . escapeshellarg(self::EXTENSION_COMMENTS)
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | awk ' . escapeshellarg(self::EXTENSION_COMMENTS)
             . ' | PGPASSFILE=' . escapeshellarg($passfile) . " psql -h 127.0.0.1 -p {$port} -U " . escapeshellarg($user)
             . ' -d ' . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 --single-transaction -q';
     }
