@@ -235,7 +235,9 @@ test.describe('services', () => {
         await page.waitForURL(new RegExp(`/services/${name}/logs$`))
 
         await expect(page.getByRole('heading', { name: 'Logs' }).first()).toBeVisible()
-        await expect(page.getByText(`What ${name} prints, and each time it starts or stops.`)).toBeVisible()
+        await expect(page.getByTestId('logs-glance')).toHaveCount(0)
+        await page.getByRole('link', { name }).first().click()
+        await page.waitForURL(new RegExp(`/services/${name}$`))
     })
 
     for (const theme of ['light', 'dark'] as const) {
@@ -270,7 +272,7 @@ asDeveloper.describe('a developer', () => {
         await page.getByRole('link', { name: 'Add a service' }).click()
         await page.getByRole('button', { name: 'Folder, variables and network' }).click()
         await expect(page.getByLabel('Let it reach the local network')).toBeDisabled()
-        await expect(page.getByText('Only someone who manages this server can turn it on.')).toBeVisible()
+        await expect(page.getByText('Only someone who manages forge-02 can change this.')).toBeVisible()
     })
 })
 
@@ -288,19 +290,18 @@ test.describe('check-in links', () => {
         await dialog(page).getByLabel('Email after').selectOption('15')
         await dialog(page).getByRole('button', { name: 'Add link' }).click()
 
-        await expect(dialog(page)).toContainText(`Link for ${name}`)
-        await expect(dialog(page).getByTestId('check-in-link')).toHaveText(/\/api\/check-in\/[A-Za-z0-9]{40}$/)
-        await expect(dialog(page).getByTestId('check-in-line')).toHaveText(/^\* \* \* \* \* curl -fsS /)
+        const link = page.getByRole('dialog', { name: `Link for ${name}` })
 
-        await dialog(page).getByRole('radio', { name: 'A program on it' }).click()
-        await dialog(page).getByLabel('Part of its command').fill('amp --no-tui')
-        await expect(dialog(page).getByTestId('check-in-line')).toContainText(
-            "pgrep -f '[a]mp --no-tui' > /dev/null && curl"
-        )
+        await expect(link.getByTestId('check-in-link')).toHaveText(/\/api\/check-in\/[A-Za-z0-9]{40}$/)
+        await expect(link.getByTestId('check-in-line')).toHaveText(/^\* \* \* \* \* curl -fsS /)
 
-        await dialog(page).getByRole('button', { name: 'Copy line' }).click()
+        await link.getByRole('radio', { name: 'A program on it' }).click()
+        await link.getByLabel('Part of its command').fill('amp --no-tui')
+        await expect(link.getByTestId('check-in-line')).toContainText("pgrep -f '[a]mp --no-tui' > /dev/null && curl")
+
+        await link.getByRole('button', { name: 'Copy line' }).click()
         expect(await clipboardText(page)).toContain("pgrep -f '[a]mp --no-tui'")
-        await dialog(page).getByRole('button', { name: 'Done' }).click()
+        await link.getByRole('button', { name: 'Done' }).click()
 
         await expect(card.getByTestId('check-in').filter({ hasText: name })).toContainText('Waiting for the first call')
     })
@@ -316,8 +317,7 @@ test.describe('check-in links', () => {
         )
 
         await dialog(page).getByRole('button', { name: 'Change' }).click()
-        await expect(dialog(page)).toContainText('Change garage-pi')
-        await expect(dialog(page).getByLabel('Email after')).toHaveValue('5')
+        await expect(page.getByRole('dialog', { name: 'Change garage-pi' }).getByLabel('Email after')).toHaveValue('5')
     })
 
     test('one can be paused, resumed and deleted', async ({ page }, testInfo) => {

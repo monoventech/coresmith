@@ -178,6 +178,8 @@ final class RestoreDatabase implements ShouldQueue
             ->where('server_id', $this->database->server_id)
             ->whereIn('id', $this->stop)
             ->where('power_state', PowerState::Active->value)
+            ->orderBy('name')
+            ->orderBy('id')
             ->get()
             ->all();
     }

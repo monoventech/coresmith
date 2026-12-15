@@ -233,7 +233,7 @@ final class ServerController extends Controller
         $server->delete();
 
         return $refusal === null
-            ? to_route('dashboard')->with('success', 'Detached. Coresmith took its key off this machine and stopped managing it. Apps keep running, and so does Coresmith.')
+            ? to_route('dashboard')->with('success', 'Detached. Coresmith took its key off this machine and stopped managing it. Apps and services keep running, and so does Coresmith.')
             : to_route('dashboard')->with('error', "Detached, but Coresmith couldn't take its key off this machine: {$refusal} Remove the coresmith-this-machine lines from /root/.ssh/authorized_keys and /etc/ssh/sshd_config, and delete /etc/ssh/sshd_config.d/00-coresmith-local.conf.");
     }
 

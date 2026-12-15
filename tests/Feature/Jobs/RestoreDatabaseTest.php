@@ -187,11 +187,11 @@ test('a failed restore whose app does not start again says that too', function (
 test('when one app will not stop, the ones already stopped start again and the email says both', function () {
     Notification::fake();
     $database = restoreDatabaseFixture();
-    $first = restoreDatabaseApp($database, 'first');
     $second = restoreDatabaseApp($database, 'second');
     $second->forceFill(['slug' => 'second'])->save();
+    $first = restoreDatabaseApp($database, 'first');
 
-    restoreDatabaseRun($database, restoreDatabaseTransport()->respondTo("systemctl stop 'coresmith-app-second", 'Failed to stop', 1), stop: [$first->id, $second->id]);
+    restoreDatabaseRun($database, restoreDatabaseTransport()->respondTo("systemctl stop 'coresmith-app-second", 'Failed to stop', 1), stop: [$second->id, $first->id]);
 
     Notification::assertSentTo($database->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->steps == ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'failed', 'starting' => 'done']);
 });

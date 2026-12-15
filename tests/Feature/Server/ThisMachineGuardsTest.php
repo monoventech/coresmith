@@ -137,7 +137,7 @@ test("detaching Coresmith's own machine takes Coresmith's key off it first, and 
 
     $this->actingAs($owner)->delete(route('servers.destroy', $server))
         ->assertRedirect(route('dashboard'))
-        ->assertSessionHas('success', 'Detached. Coresmith took its key off this machine and stopped managing it. Apps keep running, and so does Coresmith.');
+        ->assertSessionHas('success', 'Detached. Coresmith took its key off this machine and stopped managing it. Apps and services keep running, and so does Coresmith.');
 
     expect(file_get_contents("{$folder}/asked"))->toBe('remove')
         ->and($server->fresh()->trashed())->toBeTrue();
