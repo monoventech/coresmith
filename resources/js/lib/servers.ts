@@ -58,7 +58,7 @@ export type ServerHeader = {
         audit: ServerAudit | null
     } | null
     cloud: CloudServer | null
-    tabs: { apps: string; databases: string; network: string; hardening: string; activity: string }
+    tabs: { apps: string; databases: string; services: string; network: string; hardening: string; activity: string }
     terminal_href: string | null
     can: { update: boolean; delete: boolean; manageFirewall: boolean; createApplication: boolean }
 }

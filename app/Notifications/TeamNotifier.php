@@ -9,7 +9,9 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\Application;
+use App\Models\CheckIn;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Teams\TeamAccess;
@@ -18,7 +20,7 @@ use Illuminate\Support\Facades\Notification as Notifications;
 
 final class TeamNotifier
 {
-    public function send(?Team $team, string $preference, Notification $notification, ?User $except = null, Server|Application|null $about = null): void
+    public function send(?Team $team, string $preference, Notification $notification, ?User $except = null, Server|Application|Service|CheckIn|null $about = null): void
     {
         if ($team === null) {
             return;
@@ -31,6 +33,8 @@ final class TeamNotifier
                 && match (true) {
                     $about instanceof Server => $access->canSeeServer($member, $about),
                     $about instanceof Application => $access->canSeeApplication($member, $about),
+                    $about instanceof Service => $access->canSeeService($member, $about),
+                    $about instanceof CheckIn => $access->canSeeCheckIn($member, $about),
                     default => true,
                 },
         );

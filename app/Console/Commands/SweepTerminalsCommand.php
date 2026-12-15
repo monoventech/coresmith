@@ -50,7 +50,7 @@ final class SweepTerminalsCommand extends Command
             !$server instanceof Server || !$this->available($server) => TerminalEndReason::ServerUnavailable,
             $user === null => TerminalEndReason::LeftTeam,
             $session->mode === TerminalMode::Root && !$server->team?->root_terminals => TerminalEndReason::RootOff,
-            !$user->can($session->mode === TerminalMode::Root ? 'openRootTerminal' : 'openTerminal', $server) => TerminalEndReason::RoleChanged,
+            !$session->allowed($user) => TerminalEndReason::RoleChanged,
             $session->updated_at === null || $session->updated_at->lt(now()->subSeconds(self::STALE_SECONDS)) => TerminalEndReason::Failed,
             default => null,
         };

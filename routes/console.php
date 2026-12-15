@@ -135,7 +135,7 @@ Schedule::call(function (): void {
         ->whereNull('unreachable_since')
         ->whereNull('pending_host_key_fingerprint')
         ->each(function (Server $server): void {
-            if (!$server->sshSettled()) {
+            if (!$server->sshSettled() || !$server->sshForwards()) {
                 HardenSsh::dispatch($server);
             } elseif ($server->sshLeftToOwner()) {
                 CheckThisMachineSsh::dispatch($server);
@@ -214,6 +214,8 @@ Schedule::job(new ResumeCloudTasks)->everyMinute()->name('coresmith:resume-cloud
 Schedule::job(new RefreshRuntimeReleases)->hourlyAt(50)->name('coresmith:refresh-runtime-releases')->withoutOverlapping()->when(fn(): bool => RefreshRuntimeReleases::due());
 
 Schedule::command('coresmith:sweep-terminals')->everyMinute()->name('coresmith:sweep-terminals')->withoutOverlapping();
+
+Schedule::command('coresmith:watch-check-ins')->everyMinute()->name('coresmith:watch-check-ins')->withoutOverlapping();
 
 Schedule::command('coresmith:prune-metrics')->weeklyOn(0, '03:15')->name('coresmith:prune-metrics')->withoutOverlapping();
 Schedule::command('coresmith:prune-activity')->dailyAt('03:30')->name('coresmith:prune-activity')->withoutOverlapping();

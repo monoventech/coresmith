@@ -8,6 +8,7 @@ use App\Http\Controllers\Settings\AiSettingsController;
 use App\Http\Controllers\Settings\ApiTokenController;
 use App\Http\Controllers\Settings\BackupCopyController;
 use App\Http\Controllers\Settings\BillingController;
+use App\Http\Controllers\Settings\CheckInController;
 use App\Http\Controllers\Settings\CloudProviderController;
 use App\Http\Controllers\Settings\DefaultDomainController;
 use App\Http\Controllers\Settings\GeneralSettingsController;
@@ -133,6 +134,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('settings/notifications', [NotificationSettingsController::class, 'edit'])->name('settings.notifications');
     Route::put('settings/notifications', [NotificationSettingsController::class, 'update'])->name('settings.notifications.update');
+    Route::post('settings/check-ins', [CheckInController::class, 'store'])
+        ->middleware('throttle:20,1,check-in-add')
+        ->name('settings.check-ins.store');
+    Route::put('settings/check-ins/{checkIn}', [CheckInController::class, 'update'])->name('settings.check-ins.update');
+    Route::put('settings/check-ins/{checkIn}/pause', [CheckInController::class, 'pause'])->name('settings.check-ins.pause');
+    Route::post('settings/check-ins/{checkIn}/link', [CheckInController::class, 'renew'])
+        ->middleware('throttle:10,1,check-in-link')
+        ->name('settings.check-ins.renew');
+    Route::delete('settings/check-ins/{checkIn}', [CheckInController::class, 'destroy'])->name('settings.check-ins.destroy');
     Route::put('settings/monitors/{kind}', [MonitorController::class, 'update'])->name('settings.monitors.update');
     Route::put('settings/monitors/{kind}/servers/{server}', [MonitorController::class, 'updateServer'])->name('settings.monitors.servers.update');
     Route::delete('settings/monitors/{kind}/servers/{server}', [MonitorController::class, 'destroyServer'])->name('settings.monitors.servers.destroy');

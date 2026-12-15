@@ -13,6 +13,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Teams\RouteKeys;
@@ -43,6 +44,7 @@ final class Breadcrumbs
         'servers.activity' => 'Activity',
         'servers.logs' => 'Logs',
         'servers.databases.index' => 'Databases',
+        'servers.services.index' => 'Services',
         'servers.applications.create' => 'Add an app',
     ];
 
@@ -67,6 +69,7 @@ final class Breadcrumbs
         $server = $this->bound($route, Server::class, $user);
         $application = $this->bound($route, Application::class, $user);
         $database = $this->bound($route, ManagedDatabase::class, $user);
+        $service = $this->bound($route, Service::class, $user);
 
         return [self::crumb($team->name, route('dashboard')), ...match (true) {
             $name === 'dashboard' => [self::crumb('Fleet')],
@@ -83,6 +86,7 @@ final class Breadcrumbs
             $name === 'projects.show' && $project instanceof Project => [self::crumb('Projects', route('projects.index')), self::crumb($project->name, switch: self::switchTo($project))],
             $application instanceof Application => $this->application($user, $application, $name, $this->bound($route, Deployment::class, $user), $fleet),
             $database instanceof ManagedDatabase => [...$this->place($user, $database, $fleet), self::crumb($database->name, null, true)],
+            $service instanceof Service => $this->service($user, $service, $name, $fleet),
             $server instanceof Server => $this->server($server, $name, $fleet),
             default => [],
         }];
@@ -99,6 +103,7 @@ final class Breadcrumbs
         return match (true) {
             ($application = $this->bound($route, Application::class, $user)) instanceof Application => 'app:' . $application->getKey(),
             ($database = $this->bound($route, ManagedDatabase::class, $user)) instanceof ManagedDatabase => 'database:' . $database->getKey(),
+            ($service = $this->bound($route, Service::class, $user)) instanceof Service => 'service:' . $service->getKey(),
             ($server = $this->bound($route, Server::class, $user)) instanceof Server => 'server:' . $server->getKey(),
             ($project = $this->bound($route, Project::class, $user)) instanceof Project => 'project:' . $project->getKey(),
             default => null,
@@ -136,6 +141,7 @@ final class Breadcrumbs
 
         return match (true) {
             $name === 'servers.databases.create' => [...$trail, self::crumb('Databases', route('servers.databases.index', $server)), self::crumb('Create a database')],
+            $name === 'servers.services.create' => [...$trail, self::crumb('Services', route('servers.services.index', $server)), self::crumb('Add a service')],
             isset(self::SERVER_PAGES[$name]) => [...$trail, self::crumb(self::SERVER_PAGES[$name])],
             default => $trail,
         };
@@ -161,6 +167,21 @@ final class Breadcrumbs
             isset(self::APPLICATION_PAGES[$name]) => [...$trail, self::crumb(self::APPLICATION_PAGES[$name])],
             default => $trail,
         };
+    }
+
+    /**
+     * @param  array{label: string, href: ?string, mono: bool, switch: array{kind: string, id: string}|null}  $fleet
+     * @return list<array{label: string, href: ?string, mono: bool, switch: array{kind: string, id: string}|null}>
+     */
+    private function service(User $user, Service $service, string $name, array $fleet): array
+    {
+        $server = $service->server;
+        $visible = $server instanceof Server && $this->access->canSeeServer($user, $server);
+        $trail = [$fleet, self::crumb((string) $server?->name, $visible ? route('servers.show', $server) : null, true, $visible ? self::switchTo($server) : null)];
+
+        return $name === 'servers.services.logs'
+            ? [...$trail, self::crumb($service->name, route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]), true), self::crumb('Logs')]
+            : [...$trail, self::crumb($service->name, null, true)];
     }
 
     /**

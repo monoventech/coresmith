@@ -504,7 +504,7 @@ test('a check no worker has picked up says whether Coresmith is busy or its back
     Cache::forget(QueueHeartbeat::KEY);
 
     if ($beatSecondsAgo !== null) {
-        Cache::forever(QueueHeartbeat::KEY, now()->subSeconds($beatSecondsAgo)->getTimestamp());
+        Cache::forever(QueueHeartbeat::KEY, (string) now()->subSeconds($beatSecondsAgo)->getTimestamp());
     }
 
     $server = Server::factory()->create([

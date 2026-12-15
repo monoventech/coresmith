@@ -74,8 +74,14 @@
                     <li>{servers} keep running. Deploys stop until you point another Coresmith at them.</li>
                     <li>Coresmith takes its key off each server it can reach.</li>
                 {/if}
-                {#if removal.this_machine_apps}
-                    <li>Apps on this machine keep running.</li>
+                {#if removal.this_machine_apps || removal.this_machine_services}
+                    <li>
+                        {!removal.this_machine_services
+                            ? 'Apps'
+                            : removal.this_machine_apps
+                              ? 'Apps and services'
+                              : 'Services'} on this machine keep running.
+                    </li>
                 {/if}
                 {#if removal.other_teams.length > 0}
                     <li>This also removes Coresmith for {list(removal.other_teams)}.</li>

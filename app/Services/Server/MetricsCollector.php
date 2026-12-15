@@ -20,6 +20,7 @@ use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\Cron\CronRuns;
 use App\Services\Monitors\ReadingMonitor;
+use App\Services\Services\ServiceTrouble;
 use App\Services\SSH\SSHConnection;
 use App\Services\Tunnel\EdgeRedirects;
 use Carbon\CarbonImmutable;
@@ -162,6 +163,7 @@ final class MetricsCollector
             return;
         }
 
+        app(ServiceTrouble::class)->outOfMemory($server, $kills);
         $applications = $server->applications()->get()->sortByDesc(fn(Application $application): int => strlen($application->slug))->values();
 
         foreach ($kills as $kill) {

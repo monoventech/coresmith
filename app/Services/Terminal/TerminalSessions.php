@@ -38,7 +38,7 @@ final class TerminalSessions
 
         activity()->performedOn($session->server)->causedBy($session->user)->withProperties([
             'mode' => $session->mode->value,
-            'app' => $session->application?->name,
+            'app' => $session->application?->name ?? $session->service?->name,
             'reason' => $reason->value,
             'minutes' => $session->started_at === null ? 0 : (int) round($session->started_at->diffInMinutes(now())),
             'by' => $session->user?->name,

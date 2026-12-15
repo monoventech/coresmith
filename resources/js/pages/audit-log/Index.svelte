@@ -56,6 +56,7 @@
         { value: 'servers', label: 'Servers' },
         { value: 'apps', label: 'Apps' },
         { value: 'databases', label: 'Databases' },
+        { value: 'services', label: 'Services' },
         { value: 'team', label: 'Team and settings' },
         { value: 'commands', label: 'SSH commands' }
     ]

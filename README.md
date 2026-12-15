@@ -15,6 +15,8 @@ Apps in PHP, Ruby, Python, Go, Rust, Java, JavaScript and TypeScript, such as La
 - Connect GitHub or your own Git host and push to deploy. Every deploy builds a new release beside the live one, health-checks it, then switches over in one step, and the previous release stays ready to roll back to.
 - Apps can install private packages, such as Laravel Nova or a GitHub Packages scope. Coresmith hands their credentials to installs and builds only, never to the running app.
 - HTTPS certificates, domains, environment variables, background processes, cron jobs, and MySQL, PostgreSQL and Redis databases are all set from the browser.
+- Bots, workers and AI agents such as an Amp runner or Claude Code run as services, with a user and a home folder of their own and no domain or Git repository.
+- Check-in links email you when a machine or a program Coresmith doesn't run stops calling.
 - Each app gets its own runtime version, installed side by side on its server. Coresmith looks for new releases every day, offers the newest patch for one app or for every app on a version, and can hold an app on one exact release.
 - AI help explains a failed deploy or an app's errors, suggests setup values, writes cron schedules from plain words and drafts a better deploy script. Self-hosted, it uses a model you connect under Settings, AI. On Coresmith Cloud it comes with the Pro and Business plans.
 - Move an app to another server with its data, and visitors switch over once the new copy is live.

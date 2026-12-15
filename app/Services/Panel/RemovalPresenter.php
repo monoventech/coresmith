@@ -25,7 +25,7 @@ final class RemovalPresenter
     ) {}
 
     /**
-     * @return array{address: string, servers: int, other_teams: list<string>, this_machine_apps: bool, database: string, database_name: string|null, two_factor: bool, helper: bool, installer: string}|null
+     * @return array{address: string, servers: int, other_teams: list<string>, this_machine_apps: bool, this_machine_services: bool, database: string, database_name: string|null, two_factor: bool, helper: bool, installer: string}|null
      */
     public function present(User $user, ?Team $current): ?array
     {
@@ -41,6 +41,7 @@ final class RemovalPresenter
             'servers' => Server::query()->count(),
             'other_teams' => Team::query()->whereKeyNot($current?->getKey())->orderBy('name')->pluck('name')->map(fn(mixed $name): string => (string) $name)->values()->all(),
             'this_machine_apps' => Server::query()->where('runs_coresmith', true)->whereHas('applications')->exists(),
+            'this_machine_services' => Server::query()->where('runs_coresmith', true)->whereHas('services')->exists(),
             'database' => $driver,
             'database_name' => $driver === 'sqlite' ? null : (string) config("database.connections.{$connection}.database"),
             'two_factor' => TwoFactorCode::required($user),

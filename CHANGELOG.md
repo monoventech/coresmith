@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.8.62 (2026-12-15)
+
+### Added
+- feat: services keep any command running on a server, with ready-made Amp and Claude Code agents, a terminal as the service, and check-in links (#308)
+
+## What's new
+
+- **Services.** A server has a **Services** tab. A service is any command Coresmith keeps running, such as a bot, a worker or a script. It needs no domain and no Git repository. Coresmith starts it, starts it again if it stops and brings it back after a reboot. Each one has a user and a home folder of its own, a memory limit, a log and a terminal in the browser.
+- **Amp and Claude Code, ready-made.** Choose **Amp runner** or **Claude Code** when you add a service, and Coresmith installs the agent on your server and keeps it running. You sign in with your own account from a terminal in the browser. On Coresmith Cloud this is part of Pro and Business.
+- **Check-in links.** For a machine Coresmith doesn't manage, such as a Raspberry Pi at home or someone else's backup script. Something on it calls a link, and you get an email when the calls stop. They're under **Settings**, **Notifications**.
+- **Editors over SSH.** VS Code, JetBrains Gateway and tunnels to a database can now connect to the servers Coresmith hardens.
+
+## Fixed
+
+- The Logs page says when it couldn't load the logs, and tries again. Before, a server error left it broken until you reloaded.
+- On a busy self-hosted Coresmith, a server check that waits for a free worker no longer says Coresmith's background jobs have stopped.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- Within an hour of the update, Coresmith changes one SSH setting on each server it hardened, `AllowTcpForwarding`, from `no` to `local`. People with a key on a server can then open tunnels from their computer through it. Nothing changes on the machine Coresmith runs on.
+- A service can't reach the server's local network until someone who manages the server allows it.
+
 ## v0.8.61 (2026-12-15)
 
 ### Added
@@ -39,7 +62,7 @@ Also fixed:
 - Server readings no longer time out on servers with large system logs.
 - With reduced motion turned on, spinners and loading placeholders hold still.
 - The days left on a certificate follow the calendar, so "expires tomorrow" means tomorrow.
-- The email about a finished database restore names any app that didn't start again.
+- The email about a finished database restore says when an app didn't start again.
 
 ## Upgrading
 

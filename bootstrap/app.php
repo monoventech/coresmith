@@ -72,7 +72,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['api_token']);
+        $exceptions->dontFlash(['api_token', 'token', 'variables']);
         $exceptions->dontReport([PlanRefusal::class]);
         $exceptions->respond(new ErrorPage(new RefusedForm));
         Integration::handles($exceptions);

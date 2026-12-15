@@ -105,6 +105,16 @@ class Team extends Model
         return $this->hasMany(ManagedDatabase::class);
     }
 
+    public function checkIns(): HasMany
+    {
+        return $this->hasMany(CheckIn::class);
+    }
+
+    public function services(): HasMany
+    {
+        return $this->hasMany(Service::class);
+    }
+
     public function packageCredentials(): HasMany
     {
         return $this->hasMany(PackageCredential::class);

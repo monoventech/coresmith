@@ -66,7 +66,7 @@ final class MovePresenter
     }
 
     /**
-     * @return array{machine: ?string, moving: array{since: string, to: string, where: string, file: ?string, can_cancel: bool}|null}|null
+     * @return array{machine: ?string, check_ins: bool, moving: array{since: string, to: string, where: string, file: ?string, can_cancel: bool}|null}|null
      */
     public function away(Team $team, User $user): ?array
     {
@@ -78,10 +78,10 @@ final class MovePresenter
         $machine = is_string($machine) ? $machine : null;
 
         if ($team->moving_at === null) {
-            return ['machine' => $machine, 'moving' => null];
+            return ['machine' => $machine, 'check_ins' => $team->checkIns()->exists(), 'moving' => null];
         }
 
-        return ['machine' => $machine, 'moving' => [
+        return ['machine' => $machine, 'check_ins' => $team->checkIns()->exists(), 'moving' => [
             'since' => $team->moving_at->setTimezone((string) config('app.timezone', 'UTC'))->format('M j, H:i'),
             'to' => MoveSide::to($team),
             'where' => MoveSide::towards($team),

@@ -137,6 +137,7 @@
     const live = $derived(!halted && !searching && around === null)
     const spanLabel = $derived(windows.find((option) => option.key === span)?.label ?? 'Last hour')
     const chosenAll = $derived(chosen.length === 0)
+    const hasRequests = $derived(sources.some((source) => source.key === 'requests'))
     const related = $derived(
         selected?.at == null
             ? null
@@ -278,6 +279,10 @@
                 schedule(10_000)
 
                 return
+            }
+
+            if (!response.ok) {
+                throw new Error(`The logs answered ${response.status}`)
             }
 
             apply((await response.json()) as Lines, reset)
@@ -738,67 +743,69 @@
     </div>
 </div>
 
-<section aria-label="At a glance" class="mb-3 grid grid-cols-4 gap-3 max-lg:grid-cols-2" data-testid="logs-glance">
-    <div
-        class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
-    >
-        <span class="text-[12px] font-medium text-muted-foreground">Requests, {spanLabel.toLowerCase()}</span>
-        <span class="font-mono text-[22px] font-medium max-sm:text-[19px]"
-            >{stats ? stats.requests.toLocaleString() : '—'}</span
+{#if hasRequests}
+    <section aria-label="At a glance" class="mb-3 grid grid-cols-4 gap-3 max-lg:grid-cols-2" data-testid="logs-glance">
+        <div
+            class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
-        <span class="text-[12px] text-muted-foreground max-sm:hidden">{stats ? rate(stats) : 'Reading'}</span>
-    </div>
-    <div
-        class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
-    >
-        <span class="text-[12px] font-medium text-muted-foreground">Server errors</span>
-        <span
-            class={cn(
-                'font-mono text-[22px] font-medium max-sm:text-[19px]',
-                stats && stats.server_errors > 0 && 'text-destructive-strong'
-            )}>{stats?.error_rate == null ? '—' : `${stats.error_rate}%`}</span
+            <span class="text-[12px] font-medium text-muted-foreground">Requests, {spanLabel.toLowerCase()}</span>
+            <span class="font-mono text-[22px] font-medium max-sm:text-[19px]"
+                >{stats ? stats.requests.toLocaleString() : '—'}</span
+            >
+            <span class="text-[12px] text-muted-foreground max-sm:hidden">{stats ? rate(stats) : 'Reading'}</span>
+        </div>
+        <div
+            class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
-        <span class="text-[12px] text-muted-foreground max-sm:hidden"
-            >{stats
-                ? `${stats.server_errors.toLocaleString()} of ${stats.requests.toLocaleString()} answered 5xx`
-                : 'Reading'}</span
+            <span class="text-[12px] font-medium text-muted-foreground">Server errors</span>
+            <span
+                class={cn(
+                    'font-mono text-[22px] font-medium max-sm:text-[19px]',
+                    stats && stats.server_errors > 0 && 'text-destructive-strong'
+                )}>{stats?.error_rate == null ? '—' : `${stats.error_rate}%`}</span
+            >
+            <span class="text-[12px] text-muted-foreground max-sm:hidden"
+                >{stats
+                    ? `${stats.server_errors.toLocaleString()} of ${stats.requests.toLocaleString()} answered 5xx`
+                    : 'Reading'}</span
+            >
+        </div>
+        <div
+            class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
-    </div>
-    <div
-        class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
-    >
-        <span class="text-[12px] font-medium text-muted-foreground">Response time, p95</span>
-        <span class="font-mono text-[22px] font-medium max-sm:text-[19px]">{duration(stats?.p95 ?? null)}</span>
-        <span class="text-[12px] text-muted-foreground max-sm:hidden"
-            >{stats?.p50 == null
-                ? 'Reading'
-                : stats.p50 < 1
-                  ? 'Half answer in under 1 ms'
-                  : `Half answer within ${duration(stats.p50)}`}</span
+            <span class="text-[12px] font-medium text-muted-foreground">Response time, p95</span>
+            <span class="font-mono text-[22px] font-medium max-sm:text-[19px]">{duration(stats?.p95 ?? null)}</span>
+            <span class="text-[12px] text-muted-foreground max-sm:hidden"
+                >{stats?.p50 == null
+                    ? 'Reading'
+                    : stats.p50 < 1
+                      ? 'Half answer in under 1 ms'
+                      : `Half answer within ${duration(stats.p50)}`}</span
+            >
+        </div>
+        <div
+            class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
-    </div>
-    <div
-        class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
-    >
-        <span class="text-[12px] font-medium text-muted-foreground"
-            >{stats && stats.slowest.length === 1 ? 'Slowest path' : 'Slowest paths'}</span
-        >
-        {#if stats && stats.slowest.length > 0}
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 font-mono text-[12.5px]">
-                {#each stats.slowest as path, index (path.path)}
-                    <span class={cn('truncate', index > 0 && 'max-sm:hidden')} title={path.path}
-                        >{path.path.replace(/^[A-Z]+ /, '')}</span
-                    >
-                    <span class={cn(path.ms >= 1000 && 'text-warning-strong', index > 0 && 'max-sm:hidden')}
-                        >{duration(path.ms)}</span
-                    >
-                {/each}
-            </div>
-        {:else}
-            <span class="font-mono text-[22px] font-medium max-sm:text-[19px]">—</span>
-        {/if}
-    </div>
-</section>
+            <span class="text-[12px] font-medium text-muted-foreground"
+                >{stats && stats.slowest.length === 1 ? 'Slowest path' : 'Slowest paths'}</span
+            >
+            {#if stats && stats.slowest.length > 0}
+                <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 font-mono text-[12.5px]">
+                    {#each stats.slowest as path, index (path.path)}
+                        <span class={cn('truncate', index > 0 && 'max-sm:hidden')} title={path.path}
+                            >{path.path.replace(/^[A-Z]+ /, '')}</span
+                        >
+                        <span class={cn(path.ms >= 1000 && 'text-warning-strong', index > 0 && 'max-sm:hidden')}
+                            >{duration(path.ms)}</span
+                        >
+                    {/each}
+                </div>
+            {:else}
+                <span class="font-mono text-[22px] font-medium max-sm:text-[19px]">—</span>
+            {/if}
+        </div>
+    </section>
+{/if}
 
 {#if processes.length > 0}
     <section
@@ -831,7 +838,7 @@
             type="search"
             bind:value={query}
             oninput={typed}
-            placeholder="Search requests and output"
+            placeholder={hasRequests ? 'Search requests and output' : 'Search the output'}
             aria-label="Search logs"
             class="h-9 pl-9 max-sm:h-11"
             data-testid="logs-search"

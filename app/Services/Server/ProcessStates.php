@@ -51,7 +51,7 @@ final class ProcessStates
     /**
      * @return list<array{unit: string, active: string, sub: string, restarts: int, memory: int|null, since: int|null}>
      */
-    public static function parse(string $output): array
+    public static function parse(string $output, string $prefix = 'coresmith-app-', bool $missing = false): array
     {
         $readings = [];
 
@@ -65,13 +65,14 @@ final class ProcessStates
 
             $id = $values['Id'] ?? '';
 
-            if (!str_starts_with($id, 'coresmith-app-') || !str_ends_with($id, '.service') || ($values['LoadState'] ?? 'loaded') === 'not-found') {
+            if (!str_starts_with($id, $prefix) || !str_ends_with($id, '.service') || (!$missing && ($values['LoadState'] ?? 'loaded') === 'not-found')) {
                 continue;
             }
 
+            $active = $values['ActiveState'] ?? 'unknown';
             $readings[] = [
                 'unit' => substr($id, 0, -strlen('.service')),
-                'active' => $values['ActiveState'] ?? 'unknown',
+                'active' => $active === 'inactive' && (int) ($values['Job'] ?? 0) > 0 ? 'activating' : $active,
                 'sub' => $values['SubState'] ?? 'unknown',
                 'restarts' => (int) ($values['NRestarts'] ?? 0),
                 'memory' => ctype_digit($values['MemoryCurrent'] ?? '') ? (int) $values['MemoryCurrent'] : null,
@@ -100,7 +101,7 @@ final class ProcessStates
 
             $process = substr($reading['unit'], strlen('coresmith-app-' . $application->slug . '-'));
             $row = AppProcess::query()->firstOrNew(['unit' => $reading['unit'], 'application_id' => $application->getKey()]);
-            $times = $row->exists ? $this->restartTimes($row, $reading['restarts'], $now->getTimestamp()) : [];
+            $times = $row->exists ? self::restartTimes((array) $row->restart_times, $row->restarts, $reading['restarts'], $now->getTimestamp()) : [];
 
             $row->forceFill([
                 'process' => $process === 'fpm' ? 'php' : $process,
@@ -135,13 +136,14 @@ final class ProcessStates
     }
 
     /**
+     * @param  array<int, mixed>  $known
      * @return list<int>
      */
-    private function restartTimes(AppProcess $row, int $restarts, int $now): array
+    public static function restartTimes(array $known, int $before, int $restarts, int $now): array
     {
         $since = $now - AppProcess::DAY_SECONDS;
-        $times = array_values(array_filter(array_map('intval', (array) $row->restart_times), fn(int $time): bool => $time > $since));
-        $new = $restarts >= $row->restarts ? $restarts - $row->restarts : $restarts;
+        $times = array_values(array_filter(array_map('intval', $known), fn(int $time): bool => $time > $since));
+        $new = $restarts >= $before ? $restarts - $before : $restarts;
 
         return array_slice([...$times, ...array_fill(0, min($new, self::KEEP_RESTARTS), $now)], -self::KEEP_RESTARTS);
     }
