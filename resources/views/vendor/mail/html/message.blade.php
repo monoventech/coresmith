@@ -1,9 +1,7 @@
-@props(['preview' => null, 'reason' => null, 'actionUrl' => null])
+@props(['preview' => null, 'trail' => null, 'headline' => null, 'reason' => null, 'actionUrl' => null])
 <x-mail::layout :preview="$preview">
 <x-slot:header>
-<x-mail::header :url="config('app.url')">
-Coresmith
-</x-mail::header>
+<x-mail::header :url="config('app.url')" :trail="$trail" :headline="$headline" />
 </x-slot:header>
 
 {!! $slot !!}

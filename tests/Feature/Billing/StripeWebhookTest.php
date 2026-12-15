@@ -118,7 +118,7 @@ test('a new subscription gives the team its plan', function () {
     $periodEnd = CarbonImmutable::parse('2026-11-18 09:00:00');
 
     stripeWebhook(FakeStripe::event('customer.subscription.created', FakeStripe::subscription('sub_1', 'cus_1', 'price_test_pro', 'active', [
-        'items' => ['data' => [['id' => 'si_1', 'current_period_end' => $periodEnd->getTimestamp()]]],
+        'items' => ['data' => [['id' => 'si_1', 'current_period_end' => $periodEnd->getTimestamp(), 'price' => ['unit_amount' => 1900, 'currency' => 'usd']]]],
     ])))->assertOk();
 
     $status = stripeWebhookStatus($team);
@@ -131,8 +131,18 @@ test('a new subscription gives the team its plan', function () {
         ->and($team->fresh()->trial_ends_at)->toBeNull()
         ->and(stripeWebhookActivity('plan_started')?->properties->all())->toBe(['plan' => 'pro']);
 
-    Notification::assertSentTo(stripeWebhookOwner($team), PlanStartedNotification::class);
+    Notification::assertSentTo(stripeWebhookOwner($team), PlanStartedNotification::class, fn(PlanStartedNotification $notification): bool => $notification->price === '$19 per month' && $notification->renewsAt?->toDateString() === '2026-11-18');
     Notification::assertNotSentTo([$admin, $deployer], PlanStartedNotification::class);
+});
+
+test('a price Coresmith does not know is named without a billing period', function () {
+    $team = Team::factory()->onTrial()->owned()->create(['stripe_id' => 'cus_1']);
+
+    stripeWebhook(FakeStripe::event('customer.subscription.created', FakeStripe::subscription('sub_1', 'cus_1', 'price_custom_yearly', 'active', [
+        'items' => ['data' => [['price' => ['unit_amount' => 22800, 'currency' => 'usd']]]],
+    ])))->assertOk();
+
+    Notification::assertSentTo(stripeWebhookOwner($team), PlanStartedNotification::class, fn(PlanStartedNotification $notification): bool => $notification->price === '$228');
 });
 
 test('the same event twice is handled once', function () {
@@ -243,6 +253,8 @@ test('a failed invoice warns the owners with stripe\'s next attempt', function (
         'number' => 'MNV-0009',
         'status' => 'open',
         'attempt_count' => 1,
+        'amount_due' => 700,
+        'amount_remaining' => 700,
         'next_payment_attempt' => CarbonImmutable::parse('2026-10-21 09:00:00')->getTimestamp(),
         'status_transitions' => ['paid_at' => null],
     ])))->assertOk();
@@ -258,7 +270,8 @@ test('a failed invoice warns the owners with stripe\'s next attempt', function (
         $mail = $notification->toMail($owner);
 
         return $mail->subject === 'Payment failed for Acme Labs'
-            && in_array("Stripe couldn't charge the card for Acme Labs's Pro plan. It tries again on Oct 21.", $mail->introLines, true);
+            && $mail->viewData['preview'] === "Stripe couldn't charge the card for Acme Labs's Pro plan. It tries again on Oct 21."
+            && array_column($mail->viewData['facts'], 'value', 'label') === ['Amount' => '$7', 'Next try' => 'Oct 21'];
     });
 });
 

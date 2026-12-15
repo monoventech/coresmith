@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\UpdateSteps;
 use App\Notifications\Mail\Tone;
 use App\Services\Updates\UpdateStatus;
 use Illuminate\Notifications\Notification;
@@ -35,6 +36,7 @@ final class PanelUpdateFailedNotification extends Notification
         $message = (string) ($this->status['message'] ?? '');
         $step = UpdateStatus::STEPS[(string) ($this->status['failed_step'] ?? '')] ?? 'updating';
         $host = CoresmithMail::host();
+        $bar = UpdateSteps::of($this->status);
 
         $mail = match ($this->status['state'] ?? null) {
             UpdateStatus::ROLLED_BACK => (new CoresmithMail)
@@ -53,7 +55,14 @@ final class PanelUpdateFailedNotification extends Notification
                 ->line($message),
         };
 
+        if ($bar === null) {
+            $mail
+                ->fact('Running now', ($this->status['state'] ?? null) === UpdateStatus::FAILED || $from === '' ? null : "v{$from}")
+                ->fact('Not installed', $to === '' ? null : "v{$to}");
+        }
+
         return $mail
+            ->bar($bar)
             ->action('Read the log', route('settings.general'))
             ->because("Update problems go to Coresmith's owners and its notification address.");
     }

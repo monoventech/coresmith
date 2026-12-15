@@ -3,7 +3,7 @@ import { blockingViolations, expect, gotoApplication, test, useTheme } from './s
 
 async function openAnsweredDeploy(page: Page) {
     await gotoApplication(page, 'bench-01', 'answered-500')
-    await page.getByTestId('recent-deploys').getByRole('link').first().click()
+    await page.getByTestId('recent-deploys').getByRole('listitem').first().getByRole('link').click()
     await page.waitForURL(/\/deployments\/[^/]+/)
 }
 

@@ -10,7 +10,9 @@ namespace App\Notifications;
 
 use App\Models\Application;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
+use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -42,19 +44,16 @@ final class CronJobRecoveredNotification extends Notification implements ShouldQ
     public function toMail(object $notifiable): CoresmithMail
     {
         $application = $this->application;
-        $when = CarbonImmutable::createFromTimestamp($this->started, $this->timezone)->format('M j \a\t H:i T');
-        $took = match (true) {
-            $this->seconds < 1 => 'under a second',
-            $this->seconds === 1 => 'a second',
-            $this->seconds < 120 => "{$this->seconds} seconds",
-            default => intdiv($this->seconds, 60) . ' minutes',
-        };
+        $started = CarbonImmutable::createFromTimestamp($this->started, $this->timezone);
+        $took = Formats::took($this->seconds);
 
         return (new CoresmithMail)
             ->subject("{$application->name}: {$this->job} ran without an error")
             ->trail(Tone::Success, $application->team?->name, $application->server?->name, $application->name)
             ->headline("{$this->job} ran without an error")
-            ->line("It ran on {$when} and took {$took}.")
+            ->preview('It ran on ' . $started->format('M j \a\t H:i T') . " and took {$took}.")
+            ->fact('Ran', Formats::moment($started), fill: Fill::Success)
+            ->fact('Took', ucfirst($took))
             ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
             ->becauseOf(Preferences::SERVER_ALERTS, $application->team);
     }

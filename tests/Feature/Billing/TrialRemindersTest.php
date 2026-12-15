@@ -87,7 +87,7 @@ test('self-hosted sends nothing and says why', function () {
 });
 
 test('the reminder says when and what happens', function (int $days, string $subject) {
-    $team = Team::factory()->owned()->create(['name' => 'Acme Labs', 'slug' => 'acme', 'trial_ends_at' => now()->addDays($days)]);
+    $team = Team::factory()->owned()->create(['name' => 'Acme Labs', 'slug' => 'acme', 'created_at' => now()->addDays($days - 14), 'trial_ends_at' => now()->addDays($days)]);
     $mail = (new TrialEndingNotification($team, $days, CarbonImmutable::instance($team->trial_ends_at)))->toMail(trialReminderOwner($team));
 
     expect($mail->subject)->toBe($subject)
@@ -95,6 +95,8 @@ test('the reminder says when and what happens', function (int $days, string $sub
             'Acme Labs is on a 14-day trial of Pro. It ends on ' . now()->addDays($days)->format('M j') . '.',
             'After that the team becomes read-only: servers and apps keep running, but nothing can change until you choose a plan.',
         ])
+        ->and($mail->viewData['bar']->segments)->toHaveCount(14)
+        ->and($mail->viewData['bar']->right)->toBe('Ends ' . now()->addDays($days)->format('M j'))
         ->and($mail->actionText)->toBe('Choose a plan')
         ->and($mail->actionUrl)->toBe('http://localhost/acme/settings/billing');
 })->with([
@@ -102,6 +104,16 @@ test('the reminder says when and what happens', function (int $days, string $sub
     'a day' => [1, 'Your Coresmith trial ends in 1 day'],
     'today' => [0, 'Your Coresmith trial ends today'],
 ]);
+
+test('a trial staff extended, or gave to an old team, names no length and still shows 14 days', function (int $createdDaysAgo) {
+    $team = Team::factory()->owned()->create(['name' => 'Acme Labs', 'created_at' => now()->subDays($createdDaysAgo), 'trial_ends_at' => now()->addDays(7)]);
+    $mail = (new TrialEndingNotification($team, 7, CarbonImmutable::instance($team->trial_ends_at)))->toMail(trialReminderOwner($team));
+
+    expect($mail->introLines[0])->toBe('Acme Labs is on a trial of Pro. It ends on ' . now()->addDays(7)->format('M j') . '.')
+        ->and($mail->viewData['bar']->summary)->toBe('7 days left')
+        ->and($mail->viewData['bar']->segments)->toHaveCount(14)
+        ->and($mail->viewData['bar']->left)->toBe(now()->subDays(7)->format('M j'));
+})->with(['extended' => [21], 'an old team' => [400]]);
 
 test('the reminder is scheduled every morning', function () {
     $event = collect(app(Schedule::class)->events())->first(fn(Event $event): bool => $event->description === 'coresmith:trial-reminders');

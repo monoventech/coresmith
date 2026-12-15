@@ -163,7 +163,7 @@ final class ServerReachability
         FleetChanged::forServer($server);
 
         if ($server->unalerted_outages === 0) {
-            $this->alert($server, new ServerReachableNotification($server, Formats::downFor($seconds)));
+            $this->alert($server, new ServerReachableNotification($server, Formats::downFor($seconds), $since));
         }
     }
 

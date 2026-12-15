@@ -127,14 +127,32 @@ final class Formats
         return $moment?->format('M j, Y \a\t H:i T');
     }
 
+    public static function moment(?CarbonInterface $moment): ?string
+    {
+        return $moment?->format('M j, H:i T');
+    }
+
+    public static function took(int $seconds): string
+    {
+        return match (true) {
+            $seconds < 1 => 'under a second',
+            $seconds === 1 => 'a second',
+            $seconds < 120 => "{$seconds} seconds",
+            default => intdiv($seconds, 60) . ' minutes',
+        };
+    }
+
     public static function duration(?CarbonInterface $from, ?CarbonInterface $to): ?string
     {
         if ($from === null || $to === null) {
             return null;
         }
 
-        $seconds = max(0, (int) $from->diffInSeconds($to));
+        return self::seconds(max(0, (int) $from->diffInSeconds($to)));
+    }
 
+    public static function seconds(int $seconds): string
+    {
         if ($seconds < 60) {
             return $seconds . 's';
         }

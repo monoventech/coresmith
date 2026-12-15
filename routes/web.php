@@ -231,6 +231,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::resource('servers.applications', ApplicationController::class)->except(['index', 'edit']);
     Route::get('servers/{server}/applications/{application}/releases', [ReleasesController::class, 'index'])
         ->name('servers.applications.releases.index');
+    Route::get('servers/{server}/applications/{application}/deployments', [DeploymentsController::class, 'application'])
+        ->name('servers.applications.deployments.index');
     Route::get('servers/{server}/applications/{application}/deployments/{deployment}', [DeploymentController::class, 'show'])
         ->name('servers.applications.deployments.show');
     Route::get('servers/{server}/applications/{application}/deployments/{deployment}/log', [DeploymentController::class, 'log'])

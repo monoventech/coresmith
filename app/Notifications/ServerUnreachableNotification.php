@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Fill;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -42,12 +43,12 @@ final class ServerUnreachableNotification extends Notification implements Should
     public function toMail(object $notifiable): CoresmithMail
     {
         $server = $this->server;
-        $since = Formats::absolute($server->last_connected_at ?? $server->unreachable_since);
+        $since = $server->last_connected_at ?? $server->unreachable_since;
 
         $mail = (new CoresmithMail)
             ->subject("{$server->name} isn't answering")
             ->trail(Tone::Danger, $server->team?->name, $server->name)
-            ->line(($since === null ? "Coresmith can't reach {$server->name} over SSH." : "Coresmith hasn't reached {$server->name} over SSH since {$since}.") . ' ' . $this->reason);
+            ->line("Coresmith can't reach {$server->name} over SSH. {$this->reason}");
 
         if ($this->outages > 1 && $this->lastMailed !== null) {
             $mail->line("It has stopped answering {$this->outages} times since the last email about it, on " . Formats::absolute($this->lastMailed) . '.');
@@ -55,6 +56,8 @@ final class ServerUnreachableNotification extends Notification implements Should
 
         return $mail
             ->line('Its apps may still be serving. Coresmith checks every minute and emails you again when it answers.')
+            ->fact($server->last_connected_at === null ? 'Not answering since' : 'Last answer', Formats::moment($since))
+            ->fact('Without an answer', $since === null ? null : Formats::downFor((int) $since->diffInSeconds(now())), fill: Fill::Danger)
             ->fact('Address', $server->ip_address, code: true)
             ->action("Open {$server->name}", app(TeamLinks::class)->server($server))
             ->becauseOf(Preferences::SERVER_ALERTS, $server->team);

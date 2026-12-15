@@ -109,7 +109,8 @@ class PasswordResetTest extends TestCase
         $this->assertSame('Reset your Coresmith password', $mail->subject);
         $this->assertSame('Choose a new password', $mail->actionText);
         $this->assertSame(url(route('password.reset', ['token' => 'reset-token', 'email' => 'lena@example.com'], false)), $mail->actionUrl);
-        $this->assertSame(['Someone asked to reset the password for your Coresmith account. The link works for 60 minutes.'], $mail->introLines);
+        $this->assertSame(['Someone asked to reset the password for your Coresmith account.'], $mail->introLines);
+        $this->assertSame(['Account' => $user->email, 'Link works for' => '60 minutes'], array_column($mail->viewData['facts'], 'value', 'label'));
         $this->assertSame(["If it wasn't you, you can ignore this email. Your password stays the same."], $mail->outroLines);
     }
 

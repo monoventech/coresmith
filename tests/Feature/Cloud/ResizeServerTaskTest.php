@@ -171,6 +171,8 @@ test('a refused size starts the server again and says nothing else changed', fun
         ->and(Activity::query()->where('description', 'server_resize_failed')->sole()->causer_id)->toBe($by)
         ->and($task->state)->toBe(CloudTask::FAILED)
         ->and($task->error)->toBe('Hetzner Cloud refused the request. Hetzner Cloud said: no capacity. outpost-02 was started again on cx22.')
+        ->and($task->data['failed_step'] ?? null)->toBe('change')
+        ->and($task->data['restarted'] ?? null)->toBeTrue()
         ->and($server->fresh()->provider_size)->toBe('cx22')
         ->and(Activity::query()->where('description', 'server_resize_failed')->sole()->properties->toArray())
         ->toBeInAnyKeyOrder(['from' => 'cx22', 'to' => 'cx32', 'reason' => 'Hetzner Cloud refused the request. Hetzner Cloud said: no capacity. outpost-02 was started again on cx22.']);
@@ -224,7 +226,8 @@ test('a server the provider will not start again is left for the console', funct
     $this->travel(301)->seconds();
     cloudResizingRun($server);
 
-    expect(CloudTask::of($server->fresh())->error)->toBe("Hetzner Cloud didn't shut outpost-02 down within 5 minutes. Coresmith couldn't start outpost-02 again, so it is off on cx22. Start it from the Hetzner Cloud console.");
+    expect(CloudTask::of($server->fresh())->error)->toBe("Hetzner Cloud didn't shut outpost-02 down within 5 minutes. Coresmith couldn't start outpost-02 again, so it is off on cx22. Start it from the Hetzner Cloud console.")
+        ->and(CloudTask::of($server->fresh())->data['restarted'] ?? null)->toBeFalse();
 });
 
 test('a server that will not start again says to start it from the console', function () {

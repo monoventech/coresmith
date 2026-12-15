@@ -15,6 +15,7 @@ use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Notifications\DatabaseRestoreNotification;
+use App\Notifications\Mail\Rows\RestoreSteps;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\Database\Backup;
@@ -30,6 +31,8 @@ use Throwable;
 final class RestoreDatabase implements ShouldQueue
 {
     use Queueable;
+
+    public const APP_STAYED_DOWN = "At least one app didn't start again. Start it from its page.";
 
     public bool $deleteWhenMissingModels = true;
 
@@ -90,16 +93,21 @@ final class RestoreDatabase implements ShouldQueue
                 return;
             }
 
-            $this->step('stopping');
+            $applications = $this->applications();
 
-            foreach ($this->applications() as $application) {
+            if ($applications !== []) {
+                $this->step('stopping');
+            }
+
+            foreach ($applications as $application) {
                 try {
                     app()->call([new StopApplication($application), 'handle']);
                     $stopped[] = $application;
                     app()->call([new SyncApplicationRoute($application->fresh() ?? $application), 'handle']);
                 } catch (Throwable $e) {
-                    $this->start($stopped);
-                    $this->finish(false, "Coresmith couldn't stop {$application->name}, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
+                    $error = "Coresmith couldn't stop {$application->name}, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e));
+                    $this->end('stopping', RestoreSteps::FAILED);
+                    $this->finish(false, $this->start($stopped) ? $error : "{$error} " . self::APP_STAYED_DOWN);
 
                     return;
                 }
@@ -119,14 +127,12 @@ final class RestoreDatabase implements ShouldQueue
                     $error = "Coresmith couldn't restore the backup from {$when}, or put back the copy it took first, so {$name} may be empty. Restore {$safety} on {$server->name} by hand. {$reason}";
                 }
 
-                $this->step('starting');
-                $this->start($stopped);
-                $this->finish(false, $error);
+                $this->end('restoring', RestoreSteps::FAILED);
+                $this->finish(false, $this->start($stopped) ? $error : "{$error} " . self::APP_STAYED_DOWN);
 
                 return;
             }
 
-            $this->step('starting');
             $this->start($stopped);
             $this->finish(true, null);
         } finally {
@@ -179,14 +185,25 @@ final class RestoreDatabase implements ShouldQueue
     /**
      * @param  list<Application>  $applications
      */
-    private function start(array $applications): void
+    private function start(array $applications): bool
     {
-        foreach ($applications as $application) {
-            rescue(function () use ($application): void {
-                app()->call([new StartApplication($application), 'handle']);
-                app()->call([new SyncApplicationRoute($application->fresh() ?? $application), 'handle']);
-            });
+        if ($applications === []) {
+            return true;
         }
+
+        $this->step('starting');
+
+        $started = array_map(fn(Application $application): bool => rescue(function () use ($application): bool {
+            app()->call([new StartApplication($application), 'handle']);
+            app()->call([new SyncApplicationRoute($application->fresh() ?? $application), 'handle']);
+
+            return true;
+        }, false), $applications);
+
+        $all = !in_array(false, $started, true);
+        $this->end('starting', $all ? RestoreSteps::DONE : RestoreSteps::FAILED);
+
+        return $all;
     }
 
     /**
@@ -204,22 +221,41 @@ final class RestoreDatabase implements ShouldQueue
             'state' => 'running',
             'stamp' => $this->stamp,
             'step' => $step,
+            'steps' => [...self::settled($current, RestoreSteps::DONE), $step => RestoreSteps::RUNNING],
             'error' => null,
             'by' => $this->by,
             'finished_at' => null,
         ]])->save();
     }
 
+    private function end(string $step, string $state): void
+    {
+        $restore = (array) $this->database->fresh()?->restore;
+
+        $this->database->forceFill(['restore' => [...$restore, 'steps' => [...(array) ($restore['steps'] ?? []), $step => $state]]])->save();
+    }
+
+    /**
+     * @param  array<string, mixed>  $restore
+     * @return array<string, string>
+     */
+    private static function settled(array $restore, string $as): array
+    {
+        return array_map(fn(string $state): string => $state === RestoreSteps::RUNNING ? $as : $state, (array) ($restore['steps'] ?? []));
+    }
+
     private function finish(bool $succeeded, ?string $error): void
     {
         $fresh = $this->database->fresh() ?? $this->database;
         $restore = (array) $fresh->restore;
+        $steps = self::settled($restore, $succeeded ? RestoreSteps::DONE : RestoreSteps::FAILED);
 
         $fresh->forceFill(['restore' => [
             'safety' => null,
             'started_at' => now()->toIso8601String(),
             'step' => null,
             ...$restore,
+            'steps' => $steps,
             'state' => $succeeded ? 'done' : 'failed',
             'stamp' => $this->stamp,
             'by' => $this->by,
@@ -234,7 +270,7 @@ final class RestoreDatabase implements ShouldQueue
 
         activity()->performedOn($fresh)->causedBy($by)->withProperties(['from' => $this->stamp])->log($succeeded ? 'database_restored' : 'database_restore_failed');
 
-        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $when, $error), about: $fresh->server), report: true);
+        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $when, $error, $steps), about: $fresh->server), report: true);
     }
 
     private function runtime(Throwable $e): RuntimeException

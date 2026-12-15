@@ -11,7 +11,9 @@ namespace Database\Seeders\Support;
 use App\Enums\DeploymentStatus;
 use App\Enums\MonitorKind;
 use App\Enums\Plan;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
+use App\Models\AppCheckDay;
 use App\Models\Application;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
@@ -44,7 +46,9 @@ use App\Notifications\TeamInvitationNotification;
 use App\Notifications\TrialEndingNotification;
 use App\Notifications\WeeklyDigestNotification;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Monitors\AppUptime;
 use App\Services\Monitors\MonitorLimit;
+use App\Services\Panel\ServerPresenter;
 use App\Services\Teams\TeamUrls;
 use App\Services\Updates\UpdateStatus;
 use Carbon\CarbonImmutable;
@@ -60,66 +64,114 @@ final class MailPreviews
     public static function all(): array
     {
         $owner = User::factory()->create(['name' => 'Ada Lovelace', 'email' => 'ada@example.com']);
-        $team = Team::factory()->for($owner, 'owner')->create(['name' => 'Northwind']);
+        $team = Team::factory()->for($owner, 'owner')->create(['name' => 'Northwind', 'created_at' => now()->subDays(11)]);
         $team->members()->attach($owner, ['role' => TeamRole::Owner->value]);
         $provider = CloudProvider::factory()->for($team)->create(['name' => 'Northwind Hetzner']);
-        $server = Server::factory()->for($team)->fromProvider($provider)->create(['name' => 'web-1', 'ip_address' => '203.0.113.10', 'last_connected_at' => now()->subMinutes(12)]);
-        $application = Application::factory()->for($team)->for($server)->create(['name' => 'shop', 'domain' => 'shop.northwind.example']);
+        $server = Server::factory()->for($team)->fromProvider($provider)->create(['name' => 'web-1', 'ip_address' => '203.0.113.10', 'last_connected_at' => now()->subMinutes(12), 'provisioning_log' => self::provisioningLog(8)]);
+        $half = Server::factory()->for($team)->create(['name' => 'web-2', 'provisioning_log' => self::provisioningLog(2)]);
+        $application = Application::factory()->for($team)->for($server)->create([
+            'name' => 'shop',
+            'domain' => 'shop.northwind.example',
+            'quick_deploy' => true,
+            'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']],
+        ]);
+        $stopped = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'power_state' => PowerState::Stopped]);
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
         $now = CarbonImmutable::now();
+        self::checks($application, $now);
         $limit = fn(MonitorKind $kind, float $threshold): MonitorLimit => new MonitorLimit($kind, $threshold, 10, true, 'default');
-        $update = ['from' => ['version' => '0.8.45'], 'to' => ['version' => '0.8.46'], 'failed_step' => 'migrate', 'message' => 'A migration stopped with: SQLSTATE[42S01] table already exists.'];
+        $update = ['from' => ['version' => '0.8.45'], 'to' => ['version' => '0.8.46'], 'failed_step' => 'migrate', 'message' => 'Running migrations failed: SQLSTATE[42S01] table already exists.'];
 
         return [
             'deploy-failed' => [new DeploymentFailedNotification(self::failedDeployment($application, reached: false)), $owner],
             'deploy-failed-live' => [new DeploymentFailedNotification(self::failedDeployment($application, reached: true)), $owner],
+            'deploy-failed-early' => [new DeploymentFailedNotification(self::failedDeployment($application, reached: false, log: "Coresmith couldn't reach web-1.")), $owner],
             'server-unreachable' => [new ServerUnreachableNotification($server, 'The connection timed out after 10 seconds.'), $owner],
             'server-unreachable-again' => [new ServerUnreachableNotification($server, 'The connection timed out after 10 seconds.', 3, $now->subHours(5)), $owner],
-            'server-reachable' => [new ServerReachableNotification($server, '14 minutes'), $owner],
+            'server-reachable' => [new ServerReachableNotification($server, '14m 20s', $now->subSeconds(860)), $owner],
             'app-not-answering' => [new AppNotAnsweringNotification($application, 'shop.northwind.example', 502, 3), $owner],
             'app-silent' => [new AppNotAnsweringNotification($application, 'shop.northwind.example', null, 3), $owner],
             'app-answering' => [new AppAnsweringNotification($application, 25), $owner],
             'app-out-of-memory' => [new ApplicationOomKilledNotification($application, 'web', 512, $now->subMinutes(3)), $owner],
             'app-toggled' => [new ApplicationToggledNotification($application, 'Queue worker turned on', 'Ada Lovelace'), $owner],
-            'app-stopped' => [new ApplicationToggledNotification($application, 'The app was stopped', 'Ada Lovelace'), $owner],
-            'certificate-expiring' => [new CertificateExpiringNotification($application, 'shop.northwind.example', 7), $owner],
-            'cloud-task-failed' => [new CloudTaskFailedNotification($server, CloudTask::CREATE, 'Hetzner Cloud said the server type cx22 is sold out in fsn1.'), $owner],
-            'cron-failed' => [new CronJobNotification($application, 'Send invoices', 'failed', $now->subMinutes(5)->getTimestamp(), 1, 'UTC'), $owner],
-            'cron-missed' => [new CronJobNotification($application, 'Send invoices', 'missed', $now->subMinutes(5)->getTimestamp(), null, 'UTC'), $owner],
+            'app-stopped' => [new ApplicationToggledNotification($stopped, 'The app was stopped', 'Ada Lovelace'), $owner],
+            'certificate-expiring' => [new CertificateExpiringNotification($application, 'shop.northwind.example', 6, $now->addDays(6)->addHours(5)), $owner],
+            'certificate-expired' => [new CertificateExpiringNotification($application, 'shop.northwind.example', -1, $now->subHours(5)), $owner],
+            'cloud-create-failed' => [new CloudTaskFailedNotification($server, CloudTask::CREATE, 'Hetzner Cloud said the server type cx22 is sold out in fsn1.', 'create'), $owner],
+            'cloud-destroy-failed' => [new CloudTaskFailedNotification($server, CloudTask::DESTROY, "Coresmith couldn't destroy web-1 at Hetzner Cloud within 10 minutes. It may still be running and billed: try again, or delete it in the Hetzner Cloud console and then detach it here.", 'delete'), $owner],
+            'cron-failed' => [new CronJobNotification($application, 'Send invoices', 'failed', $now->subMinutes(5)->getTimestamp(), 1, 'UTC', 4, $now->subMinutes(5)->getTimestamp(), '0 3 * * *'), $owner],
+            'cron-missed' => [new CronJobNotification($application, 'Send invoices', 'missed', $now->subMinutes(5)->getTimestamp(), null, 'UTC', 12, $now->subMinutes(5)->subDay()->getTimestamp(), '0 3 * * *'), $owner],
             'cron-recovered' => [new CronJobRecoveredNotification($application, 'Send invoices', $now->subMinutes(1)->getTimestamp(), 12, 'UTC'), $owner],
-            'database-restored' => [new DatabaseRestoreNotification($database, true, 'Nov 29 at 02:30 UTC'), $owner],
-            'database-restore-failed' => [new DatabaseRestoreNotification($database, false, 'Nov 29 at 02:30 UTC', 'The backup file was empty, so nothing was restored.'), $owner],
+            'database-restored' => [new DatabaseRestoreNotification($database, true, 'Nov 29, 02:30', null, ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'done', 'starting' => 'failed']), $owner],
+            'database-restore-failed' => [new DatabaseRestoreNotification($database, false, 'Nov 29, 02:30', "Coresmith couldn't restore the backup from Nov 29, 02:30, so it put back the copy it took first.", ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'failed', 'starting' => 'done']), $owner],
             'disk-pressure' => [new DiskPressureNotification($server, 88), $owner],
             'disk-full' => [new DiskPressureNotification($server, 96, critical: true), $owner],
             'memory-alert' => [new MonitorAlertNotification($server, MonitorKind::Memory, 91.4, $limit(MonitorKind::Memory, 90), 93.2), $owner],
             'cpu-alert' => [new MonitorAlertNotification($server, MonitorKind::Cpu, 100, $limit(MonitorKind::Cpu, 90), 100), $owner],
             'load-alert' => [new MonitorAlertNotification($server, MonitorKind::Load, 2.4, $limit(MonitorKind::Load, 2), 2.71), $owner],
-            'monitor-recovered' => [new MonitorRecoveredNotification($server, MonitorKind::Memory, 14), $owner],
+            'monitor-recovered' => [new MonitorRecoveredNotification($server, MonitorKind::Memory, 14, 61.4, $limit(MonitorKind::Memory, 90)), $owner],
             'update-rolled-back' => [new PanelUpdateFailedNotification([...$update, 'state' => UpdateStatus::ROLLED_BACK]), $owner],
             'update-failed' => [new PanelUpdateFailedNotification([...$update, 'state' => UpdateStatus::FAILED]), $owner],
-            'update-skipped' => [new PanelUpdateFailedNotification(['to' => ['version' => '0.8.46'], 'state' => 'aborted', 'message' => 'A deploy was running, so the update waits for tomorrow night.']), $owner],
-            'payment-failed' => [new PaymentFailedNotification($team, Plan::Pro, $now->addDays(3)), $owner],
+            'update-skipped' => [new PanelUpdateFailedNotification([...$update, 'state' => UpdateStatus::ABORTED, 'failed_step' => 'preflight', 'message' => 'A deploy of shop is running. Wait for it to finish, then update.']), $owner],
+            'payment-failed' => [new PaymentFailedNotification($team, Plan::Pro, $now->addDays(3), '$19'), $owner],
             'plan-ended' => [new PlanEndedNotification($team), $owner],
-            'plan-started' => [new PlanStartedNotification($team, Plan::Pro), $owner],
-            'provisioning-failed' => [new ProvisioningFailedNotification($server, 3, 'Installing PHP'), $owner],
+            'plan-started' => [new PlanStartedNotification($team, Plan::Pro, '$19 per month', $now->addMonth()), $owner],
+            'provisioning-failed' => [new ProvisioningFailedNotification($half, 3, 'Runtimes'), $owner],
             'server-ready' => [new ServerProvisionedNotification($server, 372), $owner],
-            'team-invitation' => [new TeamInvitationNotification('Northwind', 'Ada Lovelace', app(TeamUrls::class)->canonical(route('invitations.show', ['slug' => (string) $team->slug, 'token' => 'preview-token'], false))), $owner],
+            'team-invitation' => [new TeamInvitationNotification('Northwind', 'Ada Lovelace', app(TeamUrls::class)->canonical(route('invitations.show', ['slug' => (string) $team->slug, 'token' => 'preview-token'], false)), TeamRole::Developer, $now->addDays(7)), $owner],
             'trial-ending' => [new TrialEndingNotification($team, 3, $now->addDays(3)), $owner],
-            'weekly-digest' => [new WeeklyDigestNotification(['deployed' => 12, 'failed' => 1, 'rollbacks' => 0, 'warnings' => 3]), $owner],
-            'weekly-digest-quiet' => [new WeeklyDigestNotification(['deployed' => 0, 'failed' => 0, 'rollbacks' => 0, 'warnings' => 0]), $owner],
+            'weekly-digest' => [new WeeklyDigestNotification(['deployed' => 12, 'failed' => 1, 'rollbacks' => 0, 'warnings' => 3, 'servers' => 2, 'apps' => 5]), $owner],
+            'weekly-digest-quiet' => [new WeeklyDigestNotification(['deployed' => 0, 'failed' => 0, 'rollbacks' => 0, 'warnings' => 0, 'servers' => 2, 'apps' => 5]), $owner],
             'verify-email' => [new VerifyEmail, $owner],
             'reset-password' => [new ResetPassword('preview-token'), $owner],
         ];
     }
 
-    private static function failedDeployment(Application $application, bool $reached): Deployment
+    private static function provisioningLog(int $finished): string
     {
-        $log = $reached
-            ? "[14:02:01] clone: fetching main\n[14:02:09] deps: composer install\n[14:02:40] build: npm run build\n[14:03:02] migrate: php artisan migrate\n[14:03:10] health: checking the new release\n[14:03:12] swap: going live\nweb exited with status 1"
-            : "[14:02:01] clone: fetching main\n[14:02:09] deps: composer install\n[14:02:40] build: npm run build\nERR_PNPM_OUTDATED_LOCKFILE";
+        $seconds = [4, 71, 124, 2, 18, 5, 26, 9];
+        $at = CarbonImmutable::parse('11:00:00');
+        $lines = [];
+
+        foreach (array_column(ServerPresenter::PROVISIONING_PHASES, 'name') as $index => $name) {
+            if ($index > $finished) {
+                break;
+            }
+
+            $phase = 'phase ' . ($index + 1) . " of 8, {$name}";
+            $lines[] = "[{$at->format('H:i:s')}] {$phase}: started";
+            $at = $at->addSeconds($seconds[$index]);
+            $lines[] = "[{$at->format('H:i:s')}] {$phase}: " . ($index < $finished ? 'done' : 'failed. The package mirror did not answer.');
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private static function checks(Application $application, CarbonImmutable $now): void
+    {
+        AppCheckDay::query()->insert(array_map(fn(int $ago): array => [
+            'application_id' => $application->getKey(),
+            'day' => $now->subDays($ago)->toDateString(),
+            'checks' => $ago === 0 ? 140 : 288,
+            'answered' => match ($ago) {
+                0 => 137,
+                16 => 251,
+                default => 288,
+            },
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], range(0, AppUptime::DAYS - 1)));
+    }
+
+    private static function failedDeployment(Application $application, bool $reached, ?string $log = null): Deployment
+    {
+        $log ??= $reached
+            ? "[14:02:01] clone: fetching main\n[14:02:12] deps: composer install\n[14:02:58] build: npm run build\n[14:03:20] migrate: php artisan migrate\n[14:03:28] health: checking the new release\n[14:03:30] swap: going live\n[14:03:31] watch: keeping an eye on the processes for 20 seconds\nweb exited with status 1\n[14:03:51] deploy failed after the symlink swap. releases/20261210140201 is live, check its processes."
+            : "[14:02:01] clone: fetching main\n[14:02:12] deps: composer install\n[14:02:58] build: npm run build\nERR_PNPM_OUTDATED_LOCKFILE\n[14:03:25] deploy failed. the current release is untouched.";
 
         return Deployment::factory()->for($application)->create([
             'status' => DeploymentStatus::Failed,
+            'start_failed' => $reached,
             'branch' => 'main',
             'commit_hash' => '4f9c2a1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a39',
             'commit_message' => "Show the delivery date at checkout\n\nCloses #212",
