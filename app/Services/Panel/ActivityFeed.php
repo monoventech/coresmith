@@ -21,6 +21,7 @@ use App\Models\CloudProvider;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
@@ -55,6 +56,9 @@ final class ActivityFeed
         'cron_missed',
         'cron_recovered',
         'app_oom_killed',
+        'service_keeps_stopping',
+        'service_running_again',
+        'service_oom_killed',
         'server_unreachable',
         'server_reachable',
         'certificate_expiring',
@@ -70,16 +74,18 @@ final class ActivityFeed
             $servers = $access->servers($viewer, $team)->get()->keyBy('id');
             $applications = $access->applications($viewer, $team)->with('server')->get()->keyBy('id');
             $databases = $access->databases($viewer, $team)->get()->keyBy('id');
+            $services = $access->services($viewer, $team)->get()->keyBy('id');
 
-            return $this->merge($servers, $applications, $databases, collect(), $limit, panel: true)['rows'];
+            return $this->merge($servers, $applications, $databases, $services, collect(), $limit, panel: true)['rows'];
         }
 
         $servers = Server::withTrashed()->where('team_id', $team->getKey())->get()->keyBy('id');
         $applications = Application::withTrashed()->where('team_id', $team->getKey())->with(['server' => fn($query) => $query->withTrashed()])->get()->keyBy('id');
         $databases = ManagedDatabase::withTrashed()->where('team_id', $team->getKey())->get()->keyBy('id');
+        $services = Service::withTrashed()->where('team_id', $team->getKey())->get()->keyBy('id');
         $accounts = CloudProvider::withTrashed()->where('team_id', $team->getKey())->get()->keyBy('id');
 
-        return $this->merge($servers, $applications, $databases, $accounts, $limit, panel: true)['rows'];
+        return $this->merge($servers, $applications, $databases, $services, $accounts, $limit, panel: true)['rows'];
     }
 
     /**
@@ -104,18 +110,22 @@ final class ActivityFeed
         $databases = ManagedDatabase::withTrashed()->where('server_id', $server->getKey())
             ->when($narrowed, fn($query) => $query->whereIn('id', $access->databases($viewer, $team)->withTrashed()->select('id')))
             ->get()->keyBy('id');
+        $services = Service::withTrashed()->where('server_id', $server->getKey())
+            ->when($narrowed, fn($query) => $query->whereIn('id', $access->services($viewer, $team)->withTrashed()->select('id')))
+            ->get()->keyBy('id');
 
-        return $this->merge(collect([$server->getKey() => $server]), $applications, $databases, collect(), $limit, alerts: $alerts, skip: (max(1, $page) - 1) * $limit);
+        return $this->merge(collect([$server->getKey() => $server]), $applications, $databases, $services, collect(), $limit, alerts: $alerts, skip: (max(1, $page) - 1) * $limit);
     }
 
     /**
      * @param  Collection<string, Server>  $servers
      * @param  Collection<string, Application>  $applications
      * @param  Collection<string, ManagedDatabase>  $databases
+     * @param  Collection<string, Service>  $services
      * @param  Collection<string, CloudProvider>  $accounts
      * @return array{rows: list<array{time: string, at: string, parts: list<array{text: string, mono: bool}>, href: string|null}>, more: bool}
      */
-    private function merge(Collection $servers, Collection $applications, Collection $databases, Collection $accounts, int $limit, bool $panel = false, bool $alerts = false, int $skip = 0): array
+    private function merge(Collection $servers, Collection $applications, Collection $databases, Collection $services, Collection $accounts, int $limit, bool $panel = false, bool $alerts = false, int $skip = 0): array
     {
         $rows = [];
         $window = $skip + $limit + 1;
@@ -123,10 +133,11 @@ final class ActivityFeed
         $activities = Activity::query()
             ->whereNotIn('description', self::QUIET)
             ->when($alerts, fn($query) => $query->whereIn('description', self::ALERTS))
-            ->where(function ($query) use ($servers, $applications, $databases, $accounts, $panel): void {
+            ->where(function ($query) use ($servers, $applications, $databases, $services, $accounts, $panel): void {
                 $query->where(fn($inner) => $inner->where('subject_type', (new Server)->getMorphClass())->whereIn('subject_id', $servers->keys()))
                     ->orWhere(fn($inner) => $inner->where('subject_type', (new Application)->getMorphClass())->whereIn('subject_id', $applications->keys()))
                     ->orWhere(fn($inner) => $inner->where('subject_type', (new ManagedDatabase)->getMorphClass())->whereIn('subject_id', $databases->keys()))
+                    ->orWhere(fn($inner) => $inner->where('subject_type', (new Service)->getMorphClass())->whereIn('subject_id', $services->keys()))
                     ->orWhere(fn($inner) => $inner->where('subject_type', (new CloudProvider)->getMorphClass())->whereIn('subject_id', $accounts->keys()));
 
                 if ($panel) {
@@ -144,6 +155,7 @@ final class ActivityFeed
             $row = match (true) {
                 $activity->subject_type === null => $this->describePanel($activity),
                 $activity->subject_type === (new CloudProvider)->getMorphClass() => $this->describeAccount($activity, $accounts->get($activity->subject_id)),
+                $activity->subject_type === (new Service)->getMorphClass() => $this->describeService($activity, $services->get($activity->subject_id)),
                 default => $this->describe($activity, $servers, $applications, $databases, $connections),
             };
 
@@ -254,6 +266,35 @@ final class ActivityFeed
             ->values();
 
         return $ids->isEmpty() ? collect() : SourceProvider::withTrashed()->whereIn('id', $ids)->pluck('name', 'id');
+    }
+
+    /**
+     * @return array{time: string, at: string, parts: list<array{text: string, mono: bool}>, href: string|null}|null
+     */
+    private function describeService(Activity $activity, ?Service $service): ?array
+    {
+        $properties = $activity->properties?->toArray() ?? [];
+        $name = $this->mono($service?->name);
+
+        $parts = match ($activity->description) {
+            'service_added' => [$this->text('Service '), $name, $this->text(' added')],
+            'service_ready' => [$this->text('Service '), $name, $this->text(' set up')],
+            'service_setup_failed' => [$this->text("Couldn't set up "), $name],
+            'service_started' => [$name, $this->text(' started' . $this->cancelledBy($properties['by'] ?? null))],
+            'service_stopped' => [$name, $this->text(' stopped' . $this->cancelledBy($properties['by'] ?? null))],
+            'service_restarted' => [$name, $this->text(' restarted' . $this->cancelledBy($properties['by'] ?? null))],
+            'service_changed' => [$this->text('Settings of '), $name, $this->text(' changed' . $this->cancelledBy($properties['by'] ?? null))],
+            'service_keeps_stopping' => [$name, $this->text(' keeps stopping')],
+            'service_running_again' => [$name, $this->text(' running again')],
+            'service_oom_killed' => [$name, $this->text(' went over its ' . Formats::size((int) ($properties['limit_mb'] ?? 0)) . ' memory limit, and the process using the most was stopped')],
+            'service_terminal_opened' => [$this->text('Terminal opened as '), $name, $this->text($this->cancelledBy($properties['by'] ?? null))],
+            'service_deleted' => [$this->text('Service '), $name, $this->text(' deleted')],
+            default => null,
+        };
+
+        $href = $service === null || $service->trashed() ? null : route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]);
+
+        return $parts === null ? null : $this->row($activity->created_at, $parts, $href);
     }
 
     /**

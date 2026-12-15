@@ -10,6 +10,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Services\Address\EnvironmentFile;
 use App\Services\Ai\PinnedRequests;
 use App\Services\Cloud\Contracts\CloudApiFactory;
@@ -109,6 +110,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
 
         RateLimiter::for('server-password', fn(Request $request): Limit|array => $this->serverPasswordLimits($request));
+        RateLimiter::for('check-in', fn(Request $request): Limit => Limit::perMinute(30)->by('check-in:' . sha1((string) $request->route('token'))));
         RateLimiter::for('ai', fn(Request $request): array => [
             Limit::perHour(30)->by('ai-user:' . $request->user()?->getAuthIdentifier())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
             Limit::perDay(300)->by('ai-team:' . app(TeamContext::class)->team()?->getKey())->response(fn() => response()->json(['status' => 'failed', 'error' => AiPresenter::LIMITED], 429)),
@@ -174,6 +176,11 @@ class AppServiceProvider extends ServiceProvider
                 ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)))
                 ->firstOrFail();
         });
+
+        Route::bind('service', fn(string $value, ?LaravelRoute $route = null): Service => Service::query()
+            ->where('server_id', $this->parent($route, 'server', Server::class)?->getKey())
+            ->where(fn(Builder $match) => $match->where('slug', $value)->orWhere('id', Str::lower($value)))
+            ->firstOrFail());
 
         Route::bind('deployment', function (string $value, ?LaravelRoute $route = null): Deployment {
             $application = $this->parent($route, 'application', Application::class);

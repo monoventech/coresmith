@@ -46,7 +46,7 @@ final class OomKillReader
 
             $unit = is_string($entry['UNIT'] ?? null) ? $entry['UNIT'] : (string) ($entry['_SYSTEMD_UNIT'] ?? '');
 
-            if (preg_match('/^(coresmith-app-[a-z0-9-]+)\.service$/', $unit, $matches) !== 1 || stripos($entry['MESSAGE'], 'oom') === false) {
+            if (preg_match('/^(coresmith-(?:app|svc)-[a-z0-9-]+)\.service$/', $unit, $matches) !== 1 || stripos($entry['MESSAGE'], 'oom') === false) {
                 continue;
             }
 

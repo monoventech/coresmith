@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 
 final readonly class TeamLinks
@@ -33,9 +34,19 @@ final readonly class TeamLinks
         return $this->under($database->team, route('servers.databases.show', [$this->keys->server($database->server_id), $database], false));
     }
 
+    public function service(Service $service): string
+    {
+        return $this->under($service->team, route('servers.services.show', [$this->keys->server($service->server_id), $service], false));
+    }
+
     public function deployment(Application $application, Deployment $deployment): string
     {
         return $this->under($application->team, route('servers.applications.deployments.show', [$this->keys->server($application->server_id), $application, $deployment], false));
+    }
+
+    public function checkIns(?Team $team): string
+    {
+        return $this->notificationSettings($team) . '#check-ins';
     }
 
     public function notificationSettings(?Team $team): string

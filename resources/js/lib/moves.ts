@@ -4,6 +4,7 @@ export type MovePreview = {
     servers: string[]
     applications: number
     databases: number
+    services: number
     members: number
     github: number
     reconnect: Record<string, number>

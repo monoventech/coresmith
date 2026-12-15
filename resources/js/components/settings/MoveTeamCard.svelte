@@ -29,7 +29,8 @@
             ? `${preview.team} moves ${cloud ? 'into this team' : 'here'} from ${preview.from} with ${listed([
                   counted(preview.servers.length, 'server', 'servers'),
                   counted(preview.applications, 'app', 'apps'),
-                  counted(preview.databases, 'database', 'databases')
+                  counted(preview.databases, 'database', 'databases'),
+                  ...(preview.services > 0 ? [counted(preview.services, 'service', 'services')] : [])
               ])}.`
             : ''
     )
@@ -94,8 +95,8 @@
     {#if !code}
         <p class="mb-3 text-[12.5px] text-muted-foreground">
             {cloud
-                ? "Bring your self-hosted team's servers, apps and databases into this team without setting the servers up again. Their apps keep serving the whole time."
-                : "Bring a team's servers, apps and databases here without setting the servers up again. Their apps keep serving the whole time."}
+                ? "Bring your self-hosted team's servers, apps, databases and services into this team without setting the servers up again. Their apps keep serving the whole time."
+                : "Bring a team's servers, apps, databases and services here without setting the servers up again. Their apps keep serving the whole time."}
         </p>
         <div class="mt-auto self-start pt-3">
             <Button variant="outline" size="sm" disabled={working} onclick={create}>Create a move code</Button>

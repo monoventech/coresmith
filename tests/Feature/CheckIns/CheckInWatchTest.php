@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\TeamRole;
+use App\Models\CheckIn;
+use App\Models\Team;
+use App\Models\User;
+use App\Notifications\CheckInCallingAgainNotification;
+use App\Notifications\CheckInQuietNotification;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Notification;
+
+/**
+ * @return array{team: Team, owner: User, developer: User}
+ */
+function checkInTeam(): array
+{
+    $team = Team::factory()->create();
+    $owner = User::factory()->create();
+    $developer = User::factory()->create();
+    $team->members()->attach($owner, ['role' => TeamRole::Owner->value, 'sees_everything' => true]);
+    $team->members()->attach($developer, ['role' => TeamRole::Developer->value, 'sees_everything' => false]);
+
+    return ['team' => $team, 'owner' => $owner->fresh(), 'developer' => $developer->fresh()];
+}
+
+function checkInLook(int $minutes = 1): void
+{
+    for ($minute = 0; $minute < $minutes; $minute++) {
+        test()->travel(1)->minutes();
+        test()->artisan('coresmith:watch-check-ins')->assertSuccessful();
+    }
+}
+
+beforeEach(function () {
+    Notification::fake();
+    $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00:00'));
+    $this->artisan('coresmith:watch-check-ins');
+});
+
+test('a call is answered without a session, and an unknown link says what to do', function (string $method) {
+    ['team' => $team] = checkInTeam();
+    $checkIn = CheckIn::factory()->for($team)->create();
+
+    $this->call($method, '/api/check-in/' . $checkIn->token)->assertOk()->assertCookieMissing(config('session.cookie'));
+    expect($checkIn->fresh()->last_at?->toIso8601String())->toBe('2026-12-16T10:00:00+00:00');
+
+    $this->get('/api/check-in/' . str_repeat('a', 40))->assertNotFound()->assertSee('No check-in uses this link.');
+})->with(['GET', 'HEAD', 'POST']);
+
+test('calls that stop send one email, and the next call sends one more', function () {
+    ['team' => $team, 'owner' => $owner, 'developer' => $developer] = checkInTeam();
+    $checkIn = CheckIn::factory()->for($team)->create(['name' => 'pi', 'created_by' => $developer->id, 'last_at' => now(), 'quiet_after_minutes' => 5]);
+
+    checkInLook(4);
+    Notification::assertNothingSent();
+
+    checkInLook(3);
+    Notification::assertSentTimes(CheckInQuietNotification::class, 2);
+    Notification::assertSentTo([$owner, $developer], CheckInQuietNotification::class);
+    expect($checkIn->fresh()->quiet_since)->not->toBeNull();
+
+    $this->get('/api/check-in/' . $checkIn->token)->assertOk();
+    $this->get('/api/check-in/' . $checkIn->token)->assertOk();
+
+    Notification::assertSentTimes(CheckInCallingAgainNotification::class, 2);
+    expect($checkIn->fresh()->quiet_since)->toBeNull();
+});
+
+test('only the person who added it is emailed when they chose that', function () {
+    ['team' => $team, 'owner' => $owner, 'developer' => $developer] = checkInTeam();
+    CheckIn::factory()->for($team)->create(['created_by' => $developer->id, 'only_creator' => true, 'last_at' => now()]);
+
+    checkInLook(6);
+
+    Notification::assertSentTo($developer, CheckInQuietNotification::class);
+    Notification::assertNotSentTo($owner, CheckInQuietNotification::class);
+});
+
+test('when that person has left the team, the people who can see it are told instead', function () {
+    ['team' => $team, 'owner' => $owner, 'developer' => $developer] = checkInTeam();
+    CheckIn::factory()->for($team)->create(['created_by' => $developer->id, 'only_creator' => true, 'last_at' => now()]);
+    $team->members()->detach($developer);
+
+    checkInLook(6);
+
+    Notification::assertSentTo($owner, CheckInQuietNotification::class);
+    Notification::assertNotSentTo($developer, CheckInQuietNotification::class);
+});
+
+test('one that was never called, or is paused, sends nothing', function () {
+    ['team' => $team] = checkInTeam();
+    CheckIn::factory()->for($team)->create();
+    CheckIn::factory()->for($team)->create(['paused' => true, 'last_at' => now()]);
+
+    checkInLook(10);
+
+    Notification::assertNothingSent();
+});
+
+test('after Coresmith itself was down, the wait starts again instead of sending false alarms', function () {
+    ['team' => $team] = checkInTeam();
+    $checkIn = CheckIn::factory()->for($team)->create(['last_at' => now(), 'quiet_after_minutes' => 5]);
+
+    $this->travel(30)->minutes();
+    checkInLook(4);
+    Notification::assertNothingSent();
+
+    checkInLook(3);
+    Notification::assertSentTimes(CheckInQuietNotification::class, 2);
+});

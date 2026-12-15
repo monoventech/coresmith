@@ -8,7 +8,7 @@ export const FILTER_LIMIT = 50
 
 export type ExplorerEntry = {
     key: string
-    kind: 'app' | 'database' | 'server' | 'project'
+    kind: 'app' | 'database' | 'service' | 'server' | 'project'
     name: string
     href: string
     tone: string
@@ -56,6 +56,18 @@ export function explorerEntries(explorer: ExplorerProps): ExplorerEntry[] {
             }))
         ]),
         ...explorer.unfiled.map(app),
+        ...explorer.services.map((service) => ({
+            key: `service:${service.id}`,
+            kind: 'service' as const,
+            name: service.name,
+            href: service.href,
+            tone: service.state.tone,
+            note:
+                service.alert?.summary ??
+                (service.state.key === 'running'
+                    ? `service${service.server ? ` · ${service.server}` : ''}`
+                    : service.state.label.toLowerCase())
+        })),
         ...explorer.servers.map((server) => ({
             key: `server:${server.id}`,
             kind: 'server' as const,

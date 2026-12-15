@@ -102,9 +102,8 @@ final class TerminalSessionController extends Controller
     {
         abort_unless($terminal->user_id === $request->user()->id, 404);
 
-        $root = $terminal->mode === TerminalMode::Root;
-
-        if ($terminal->live() && !$request->user()->can($root ? 'openRootTerminal' : 'openTerminal', $terminal->server)) {
+        if ($terminal->live() && !$terminal->allowed($request->user())) {
+            $root = $terminal->mode === TerminalMode::Root;
             app(TerminalSessions::class)->end($terminal, $root && !$terminal->server->team?->root_terminals ? TerminalEndReason::RootOff : TerminalEndReason::RoleChanged);
             $terminal->refresh();
         }

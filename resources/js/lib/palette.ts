@@ -2,7 +2,7 @@
 // Licensed under the Elastic License v2 (ELv2).
 // See LICENSE file in the project root.
 
-export type PaletteKind = 'app' | 'server' | 'project' | 'database' | 'page' | 'action'
+export type PaletteKind = 'app' | 'server' | 'project' | 'database' | 'service' | 'page' | 'action'
 
 export type PaletteItem = {
     id: string
@@ -29,18 +29,19 @@ export const GROUP_LIMIT = 5
 export const EXPANDED_LIMIT = 50
 export const DEFAULT_LIMIT = 4
 
-const ORDER: PaletteKind[] = ['app', 'server', 'project', 'database', 'page', 'action']
+const ORDER: PaletteKind[] = ['app', 'server', 'project', 'database', 'service', 'page', 'action']
 
 export const HEADINGS: Record<PaletteKind, { heading: string; noun: string }> = {
     app: { heading: 'Apps', noun: 'apps' },
     server: { heading: 'Servers', noun: 'servers' },
     project: { heading: 'Projects', noun: 'projects' },
     database: { heading: 'Databases', noun: 'databases' },
+    service: { heading: 'Services', noun: 'services' },
     page: { heading: 'Pages', noun: 'pages' },
     action: { heading: 'Actions', noun: 'actions' }
 }
 
-export const MACHINE: PaletteKind[] = ['app', 'server', 'database']
+export const MACHINE: PaletteKind[] = ['app', 'server', 'database', 'service']
 
 function words(text: string): string[] {
     return text.split(/[\s\-_./:·]+/).filter(Boolean)
@@ -189,6 +190,7 @@ export function destinations(item: PaletteItem): Destination[] {
         return [
             { ...item, id: `${item.id}:open`, kind: 'page', label: 'Open', hint: 'apps and runtimes', keywords: [] },
             tab('databases', 'Databases', 'and backups', 'database', 'servers.databases.index'),
+            tab('services', 'Services', 'bots, workers and agents', 'cpu', 'servers.services.index'),
             tab('network', 'Network', 'addresses and IPv4', 'network', 'servers.network'),
             tab('hardening', 'Hardening', 'firewall and checks', 'shield', 'servers.hardening'),
             tab('activity', 'Activity', 'what changed', 'activity', 'servers.activity'),

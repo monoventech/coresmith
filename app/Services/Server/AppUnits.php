@@ -8,11 +8,13 @@ declare(strict_types=1);
 
 namespace App\Services\Server;
 
+use App\Models\Service;
+
 final class AppUnits
 {
     public static function listed(): string
     {
-        return 'units=$(systemctl list-units ' . escapeshellarg('coresmith-app-*') . " --all --plain --no-legend 2>/dev/null | awk '{print \$1}') && [ -n \"\$units\" ]";
+        return 'units=$(systemctl list-units ' . escapeshellarg('coresmith-app-*') . ' ' . escapeshellarg(Service::USER_PREFIX . '*') . " --all --plain --no-legend 2>/dev/null | awk '{print \$1}') && [ -n \"\$units\" ]";
     }
 
     public static function journalMatches(): string

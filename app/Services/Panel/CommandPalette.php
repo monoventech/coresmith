@@ -18,6 +18,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\BillingPresenter;
@@ -55,6 +56,7 @@ final class CommandPalette
             ...$this->applications($applications),
             ...$this->servers($fleet),
             ...$this->databases(),
+            ...$this->services(),
         ];
     }
 
@@ -200,6 +202,27 @@ final class CommandPalette
                 'icon' => 'database',
                 'href' => route('servers.databases.show', [$server, $database]),
                 'keywords' => array_values(array_filter([$engine, $database->server?->name])),
+                'keys' => ['server' => $server],
+            ];
+        })->values()->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function services(): array
+    {
+        return app(TeamAccess::class)->services($this->user, $this->team)->with('server')->orderBy('name')->get()->map(function (Service $service): array {
+            $server = (string) app(RouteKeys::class)->server($service->server_id);
+
+            return [
+                'id' => 'service:' . $service->getKey(),
+                'kind' => 'service',
+                'label' => $service->name,
+                'hint' => ($service->kind->isAgent() ? $service->kind->label() : 'service') . ' on ' . $service->server?->name,
+                'icon' => 'cpu',
+                'href' => route('servers.services.show', [$server, $service]),
+                'keywords' => array_values(array_filter(['service', $service->kind->isAgent() ? 'agent' : null, $service->server?->name])),
                 'keys' => ['server' => $server],
             ];
         })->values()->all();

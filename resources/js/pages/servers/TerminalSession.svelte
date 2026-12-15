@@ -22,8 +22,9 @@
 
     type Terminal = {
         id: string
-        mode: 'root' | 'app'
+        mode: 'root' | 'app' | 'service'
         application: string | null
+        service: { name: string; agent: string | null } | null
         as: string
         status: 'starting' | 'open' | 'closed'
         started_at: number | null
@@ -72,7 +73,10 @@
     )
 
     const ended = $derived(link.ended ?? terminal.ended)
-    const who = $derived(terminal.mode === 'root' ? 'root' : `${terminal.application}'s user`)
+    const who = $derived(terminal.mode === 'root' ? 'root' : `${terminal.service?.name ?? terminal.application}'s user`)
+    const keeps = $derived(
+        terminal.service === null ? "unless it's in tmux, screen or nohup" : 'when this session does'
+    )
     const startedAt = $derived.by(() => {
         const at = link.startedAt ?? terminal.started_at
 
@@ -249,7 +253,10 @@
 
 <AppHead title="Terminal · {server.name}" />
 
-<BackLink href={server.tabs.apps} label={server.name} />
+<BackLink
+    href={terminal.service === null ? server.tabs.apps : links.again}
+    label={terminal.service?.name ?? server.name}
+/>
 
 {#if ended}
     <section class="mx-auto max-w-176" aria-labelledby="terminal-ended-title" data-testid="terminal-summary">
@@ -260,7 +267,13 @@
             {ended.opened ? ranFor(ended.minutes) : ''}
         </p>
 
-        {#if ended.opened && ended.checking}
+        {#if terminal.service}
+            <p class="m-0 mt-5 text-[13.5px] text-muted-foreground" data-testid="terminal-service-next">
+                {terminal.service.agent
+                    ? `If ${terminal.service.agent} said you're signed in, go back and start ${terminal.service.name}.`
+                    : `${terminal.service.name} itself wasn't touched. Restart it if you changed something it reads when it starts.`}
+            </p>
+        {:else if ended.opened && ended.checking}
             <p
                 class="m-0 mt-5 flex items-center gap-2 text-[13.5px] text-muted-foreground"
                 role="status"
@@ -305,11 +318,15 @@
         {/if}
 
         <div class="mt-5 flex flex-wrap gap-2.5">
-            <Button href={links.again} class="max-sm:w-full">Open a new session</Button>
+            <Button href={links.again} class="max-sm:w-full"
+                >{terminal.service ? `Back to ${terminal.service.name}` : 'Open a new session'}</Button
+            >
             {#if changes.some((change) => change.key === 'firewall' || change.key === 'key')}
                 <Button href={server.tabs.hardening} variant="outline" class="max-sm:w-full">Go to Hardening</Button>
             {/if}
-            <Button href={server.tabs.activity} variant="outline" class="max-sm:w-full">See it in Activity</Button>
+            {#if !terminal.service}
+                <Button href={server.tabs.activity} variant="outline" class="max-sm:w-full">See it in Activity</Button>
+            {/if}
         </div>
     </section>
 {:else}
@@ -376,14 +393,12 @@
                             {inText(remaining)}.
                         </p>
                         <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">
-                            Output doesn't keep it open. Anything still running stops unless it's in tmux, screen or
-                            nohup.
+                            Output doesn't keep it open. Anything still running stops {keeps}.
                         </p>
                     {:else}
                         <p class="m-0 font-medium">This session reaches its hour in {inText(remaining)}, then ends.</p>
                         <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">
-                            Open a new session to carry on. Anything still running stops unless it's in tmux, screen or
-                            nohup.
+                            Open a new session to carry on. Anything still running stops {keeps}.
                         </p>
                     {/if}
                 </div>
@@ -463,8 +478,10 @@
         </div>
 
         <p class="m-0 text-[12.5px] text-muted-foreground">
-            Ends on its own after 10 minutes without typing, after an hour, or when you leave this page. Start long jobs
-            in tmux, screen or nohup so they keep running. Coresmith keeps no record of what you type.
+            Ends on its own after 10 minutes without typing, after an hour, or when you leave this page. {terminal.service
+                ? "What you start here stops with it, so put anything that should keep running in the service's command."
+                : 'Start long jobs in tmux, screen or nohup so they keep running.'} Coresmith keeps no record of what you
+            type.
         </p>
     </section>
 {/if}
@@ -492,7 +509,7 @@
         <Dialog.Header>
             <Dialog.Title>End this session?</Dialog.Title>
             <Dialog.Description>
-                Anything still running in it stops, unless it's in tmux, screen or nohup.
+                Anything still running in it stops{terminal.service ? '.' : ", unless it's in tmux, screen or nohup."}
             </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>

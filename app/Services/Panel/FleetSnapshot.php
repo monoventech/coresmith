@@ -10,6 +10,7 @@ namespace App\Services\Panel;
 
 use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
+use App\Enums\ServiceStatus;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -303,6 +304,22 @@ final class FleetSnapshot
                 'summary' => 'not created',
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'about' => 'database:' . $database->getKey(),
+            ];
+        }
+
+        $services = ($this->viewer === null ? $this->team->services()->whereHas('server') : app(TeamAccess::class)->services($this->viewer, $this->team))
+            ->where(fn($query) => $query->where('status', ServiceStatus::Failed->value)->orWhere(fn($kept) => $kept->where('wanted', true)->whereNotNull('trouble_since')))
+            ->with('server')
+            ->orderBy('name')
+            ->get();
+
+        foreach ($services as $service) {
+            $items[] = [
+                'severity' => 'critical',
+                'subject' => $service->name,
+                'summary' => mb_strtolower(ServicePresenter::state($service)['label']),
+                'href' => route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]),
+                'about' => 'service:' . $service->getKey(),
             ];
         }
 

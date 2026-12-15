@@ -1,0 +1,149 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ServerStatus;
+use App\Enums\ServiceStatus;
+use App\Enums\TeamRole;
+use App\Jobs\CollectServerMetrics;
+use App\Models\Server;
+use App\Models\Service;
+use App\Models\User;
+use App\Notifications\ServiceKeepsStoppingNotification;
+use App\Notifications\ServiceOutOfMemoryNotification;
+use App\Notifications\ServiceRunningAgainNotification;
+use App\Services\Panel\FleetSnapshot;
+use App\Services\Panel\ServicePresenter;
+use App\Services\Services\ServiceTrouble;
+use App\Services\SSH\SSHConnectionManager;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Notification;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Support\FakeSSHTransport;
+
+function serviceStatesService(array $attributes = []): Service
+{
+    $server = Server::factory()->create(['name' => 'web-1', 'status' => ServerStatus::Active, 'host_key_fingerprint' => null]);
+    $owner = User::factory()->create();
+    $server->team->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+
+    return Service::factory()->for($server)->create(['team_id' => $server->team_id, 'name' => 'Price bot', 'slug' => 'price-bot', 'system_user' => 'coresmith-svc-price-bot', ...$attributes]);
+}
+
+function serviceStatesBlock(int $restarts, string $active = 'active'): string
+{
+    return "Id=coresmith-svc-price-bot.service\nLoadState=loaded\nActiveState={$active}\nSubState=running\nNRestarts={$restarts}\nMemoryCurrent=52428800\nActiveEnterTimestamp=@1795212000";
+}
+
+function serviceStatesRead(Service $service, string $state, string $journal = ''): FakeSSHTransport
+{
+    $transport = (new FakeSSHTransport)
+        ->respondTo('coresmith-svc-price-bot.service', $state)
+        ->respondTo('/proc/loadavg', "cpu=10\nmemory=20.0\ndisk=30\nload=0.1,0.1,0.1\nnet=1,1\nuptime=100\n");
+    $transport->onCommand('journalctl -o json --no-pager -n', function () use ($transport, $journal): void {
+        preg_match('/==([0-9a-f]{16})==/', (string) last($transport->commands()), $found);
+        $transport->respondTo('journalctl -o json --no-pager -n', "=={$found[1]}== service\n{$journal}\n");
+    });
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app()->call([new CollectServerMetrics($service->server->fresh()), 'handle']);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+        app(SSHConnectionManager::class)->disconnectAll();
+    }
+
+    return $transport;
+}
+
+beforeEach(function () {
+    Notification::fake();
+    $this->travelTo(CarbonImmutable::parse('2026-12-16 10:00:00'));
+});
+
+test('the minute reading keeps a service\'s state, memory and start', function () {
+    $service = serviceStatesService();
+
+    serviceStatesRead($service, serviceStatesBlock(0));
+
+    expect($service->fresh())->active_state->toBe('active')
+        ->memory_bytes->toBe(52428800)
+        ->and($service->fresh()->started_at?->getTimestamp())->toBe(1795212000)
+        ->and(ServicePresenter::state($service->fresh()))->toBe(['key' => 'running', 'label' => 'Running', 'tone' => 'success']);
+});
+
+test('a service that keeps stopping sends one email with its last lines, and one more when it stays up', function () {
+    $service = serviceStatesService(['variables' => "BOT_TOKEN=hunter2hunter2\n"]);
+    $journal = json_encode(['__REALTIME_TIMESTAMP' => '1797847200000000', 'MESSAGE' => 'Error: login refused for hunter2hunter2', '_PID' => '812']);
+
+    serviceStatesRead($service, serviceStatesBlock(0));
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(4));
+    Notification::assertNothingSent();
+
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(9), $journal);
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(15));
+
+    Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
+    Notification::assertSentTo($service->team->members, ServiceKeepsStoppingNotification::class, fn(ServiceKeepsStoppingNotification $mail): bool => $mail->lines === ['Error: login refused for [REDACTED:BOT_TOKEN]']);
+    expect($service->fresh()->trouble_since)->not->toBeNull()
+        ->and(ServicePresenter::state($service->fresh())['label'])->toBe('Keeps stopping')
+        ->and(collect((new FleetSnapshot($service->team))->attention())->pluck('summary')->all())->toBe(['keeps stopping']);
+
+    $this->travel(5)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(15));
+    Notification::assertSentTimes(ServiceRunningAgainNotification::class, 0);
+
+    $this->travel(6)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(15));
+
+    Notification::assertSentTimes(ServiceRunningAgainNotification::class, 1);
+    expect($service->fresh()->trouble_since)->toBeNull()
+        ->and((new FleetSnapshot($service->team->fresh()))->attention())->toBe([]);
+});
+
+test('one that is down twice in a row while it should run counts as trouble too', function () {
+    $service = serviceStatesService();
+
+    serviceStatesRead($service, serviceStatesBlock(0, 'failed'));
+    Notification::assertNothingSent();
+
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(0, 'failed'));
+
+    Notification::assertSentTimes(ServiceKeepsStoppingNotification::class, 1);
+});
+
+test('a service someone stopped is never trouble', function () {
+    $service = serviceStatesService(['wanted' => false, 'trouble_since' => now()]);
+
+    serviceStatesRead($service, serviceStatesBlock(0, 'inactive'));
+    $this->travel(1)->minutes();
+    serviceStatesRead($service, serviceStatesBlock(0, 'inactive'));
+
+    Notification::assertNothingSent();
+    expect($service->fresh()->trouble_since)->toBeNull();
+});
+
+test('only services that are set up are read', function () {
+    $service = serviceStatesService(['status' => ServiceStatus::Installing]);
+
+    $transport = serviceStatesRead($service, serviceStatesBlock(0));
+
+    expect(implode("\n", $transport->commands()))->not->toContain('coresmith-svc-price-bot.service');
+});
+
+test('running out of memory is recorded each time and emailed once a day', function () {
+    $service = serviceStatesService(['memory_mb' => 2048]);
+    $trouble = app(ServiceTrouble::class);
+    $kill = fn(CarbonImmutable $at): array => ['unit' => 'coresmith-svc-price-bot', 'at' => $at, 'message' => 'A process of this unit has been killed by the OOM killer.'];
+    $first = CarbonImmutable::now();
+
+    $trouble->outOfMemory($service->server, [$kill($first)]);
+    $trouble->outOfMemory($service->server, [$kill($first), $kill($first->addMinute())]);
+
+    Notification::assertSentTimes(ServiceOutOfMemoryNotification::class, 1);
+    expect(Activity::query()->where('description', 'service_oom_killed')->count())->toBe(2);
+});

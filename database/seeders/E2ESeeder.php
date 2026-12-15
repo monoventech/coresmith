@@ -15,6 +15,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\MonitorKind;
 use App\Enums\PowerState;
 use App\Enums\ServerStatus;
+use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
 use App\Enums\TerminalMode;
@@ -27,6 +28,7 @@ use App\Models\AiProvider;
 use App\Models\AiSetting;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\CheckIn;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
 use App\Models\GitHubApp;
@@ -34,6 +36,7 @@ use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
 use App\Models\Server;
 use App\Models\ServerMetric;
+use App\Models\Service;
 use App\Models\SourceProvider;
 use App\Models\SshKey;
 use App\Models\Team;
@@ -61,6 +64,7 @@ use App\Services\Server\ProcessStates;
 use App\Services\Server\ProvisioningLog;
 use App\Services\Server\SchedulerLogReader;
 use App\Services\Server\ServerReachability;
+use App\Services\Services\LocalNetwork;
 use App\Services\SSH\HostKeyFingerprint;
 use App\Services\SSH\KeyPairGenerator;
 use App\Services\SSH\SSHConnection;
@@ -315,6 +319,7 @@ final class E2ESeeder extends Seeder
         $this->databasePasswordFixtures();
         $this->serverWithNoFreePorts();
         $this->serverWithManyDatabases();
+        $this->serviceFixtures($tenant->owner, $developer, $tenant->servers['forge-02']);
         $this->auditFixtures();
         $this->invitations($tenant->owner);
         $this->auditTrail($tenant->owner);
@@ -633,6 +638,38 @@ final class E2ESeeder extends Seeder
 
             ManagedDatabase::factory()->for($this->team)->for($full)->create(['name' => $name, 'db_user' => $name]);
         }
+    }
+
+    private function serviceFixtures(User $owner, User $developer, Server $shared): void
+    {
+        $server = $this->server('agents-01', '203.0.113.60', ServerStatus::Active);
+        $server->forceFill([
+            'meta' => [...(array) $server->meta, 'memory_mb' => 16000, 'systemd' => 255, LocalNetwork::META => (new LocalNetwork(true, [], ['203.0.113.60'], ['127.0.0.53']))->toMeta()],
+            'installed_runtimes' => ['nodejs' => ['24.11.1'], 'python' => ['3.14.2']],
+        ])->save();
+        $service = fn(string $name, array $attributes = []): Service => Service::factory()->for($this->team)->for($server)->create([
+            'name' => $name,
+            'slug' => $name,
+            'system_user' => Service::USER_PREFIX . $name,
+            'created_by' => $owner->id,
+            'command' => 'node bot.js',
+            'active_state' => 'active',
+            'memory_bytes' => 84 * 1024 * 1024,
+            'started_at' => now()->subHours(3),
+            'read_at' => now(),
+            ...$attributes,
+        ]);
+
+        foreach (array_values(self::PROJECTS) as $code) {
+            $service("bot-{$code}", ['variables' => "BOT_TOKEN=secret-{$code}\n"]);
+            $service("doomed-{$code}");
+            $service("runner-{$code}", ['kind' => ServiceKind::Amp, 'folder' => 'code', 'command' => "amp --no-tui --runner-id runner-{$code}", 'memory_mb' => 4096, 'wanted' => false, 'awaits_sign_in' => true, 'active_state' => null, 'memory_bytes' => null, 'started_at' => null]);
+            CheckIn::factory()->for($this->team)->create(['name' => "pi-{$code}", 'created_by' => $owner->id, 'last_at' => now()->subSeconds(40)]);
+        }
+
+        $service('lena-runner', ['server_id' => $shared->id, 'created_by' => $developer->id]);
+        CheckIn::factory()->for($this->team)->create(['name' => 'garage-pi', 'created_by' => $owner->id, 'last_at' => now()->subHours(2), 'quiet_since' => now()->subMinutes(115)]);
+        CheckIn::factory()->for($this->team)->create(['name' => 'lena-nas', 'created_by' => $developer->id, 'last_at' => now()->subSeconds(20)]);
     }
 
     private function processFixtures(): void

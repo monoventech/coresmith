@@ -11,6 +11,7 @@ namespace App\Events;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
+use App\Models\Service;
 use App\Services\Panel\Realtime;
 use Closure;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -36,6 +37,11 @@ final class FleetChanged implements ShouldBroadcast
     public static function forApplication(Application $application): void
     {
         self::ping(fn(): array => [$application->team_id, 'application', $application->getKey()]);
+    }
+
+    public static function forService(Service $service): void
+    {
+        self::ping(fn(): array => [$service->team_id, 'service', $service->getKey()]);
     }
 
     public static function forDeployment(Deployment $deployment): void

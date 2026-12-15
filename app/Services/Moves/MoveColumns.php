@@ -37,6 +37,10 @@ final class MoveColumns
         'is_external', 'last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'redis_role', 'max_memory_mb',
     ];
 
+    public const SERVICES = [
+        'name', 'slug', 'system_user', 'kind', 'command', 'folder', 'variables', 'memory_mb', 'local_network', 'wanted', 'awaits_sign_in',
+    ];
+
     public const CLOUD_PROVIDERS = ['type', 'name', 'account_label', 'api_token', 'verified_at'];
 
     public const BACKUP_DESTINATION = ['endpoint', 'region', 'bucket', 'prefix', 'access_key_id', 'secret_access_key', 'path_style', 'last_run_at'];

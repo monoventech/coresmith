@@ -57,6 +57,15 @@ export type ExplorerProject = {
     databases: ExplorerDatabase[]
 }
 
+export type ExplorerService = {
+    id: string
+    name: string
+    href: string
+    state: StatusTone
+    alert: ExplorerAlert | null
+    server: string | null
+}
+
 export type ExplorerServer = {
     id: string
     name: string
@@ -83,6 +92,7 @@ export type ExplorerProps = {
     team: { name: string; detail: string }
     projects: ExplorerProject[]
     unfiled: ExplorerApp[]
+    services: ExplorerService[]
     servers: ExplorerServer[]
     running: ExplorerRunning | null
     attention: AttentionItem[]

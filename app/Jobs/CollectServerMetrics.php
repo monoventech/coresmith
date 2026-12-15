@@ -14,6 +14,7 @@ use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Server\MetricsCollector;
 use App\Services\Server\ProcessStates;
 use App\Services\Server\ServerReachability;
+use App\Services\Services\ServiceStates;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -42,7 +43,7 @@ final class CollectServerMetrics implements ShouldBeUnique, ShouldQueue
         return (string) $this->server->getKey();
     }
 
-    public function handle(SSHConnectionManager $connections, MetricsCollector $metrics, ServerReachability $reachability, ProcessStates $processes): void
+    public function handle(SSHConnectionManager $connections, MetricsCollector $metrics, ServerReachability $reachability, ProcessStates $processes, ServiceStates $services): void
     {
         if ($this->server->status !== ServerStatus::Active || $this->server->pending_host_key_fingerprint !== null || CloudTask::running($this->server)) {
             return;
@@ -59,10 +60,12 @@ final class CollectServerMetrics implements ShouldBeUnique, ShouldQueue
             $metrics->recordOomKills($connection);
             $metrics->recordCronRuns($connection);
 
-            try {
-                $processes->read($connection);
-            } catch (Throwable $e) {
-                report($e);
+            foreach ([$processes, $services] as $states) {
+                try {
+                    $states->read($connection);
+                } catch (Throwable $e) {
+                    report($e);
+                }
             }
         } catch (Throwable $e) {
             if ($answered || !ServerReachability::isConnectionFailure($e)) {

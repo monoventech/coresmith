@@ -12,4 +12,5 @@ enum TerminalMode: string
 {
     case Root = 'root';
     case App = 'app';
+    case Service = 'service';
 }

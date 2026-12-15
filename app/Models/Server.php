@@ -93,6 +93,11 @@ class Server extends Model
         return $this->runs_coresmith ? $this->sshLeftToOwner() : $this->sshHardened();
     }
 
+    public function sshForwards(): bool
+    {
+        return $this->runs_coresmith || (((array) $this->meta)['ssh_forwarding'] ?? null) === SecurityHardening::FORWARDING;
+    }
+
     public function sshLeftToOwner(): bool
     {
         return $this->runs_coresmith && (((array) $this->meta)['ssh_hardening'] ?? null) === SecurityHardening::LEFT_TO_OWNER;
@@ -138,6 +143,11 @@ class Server extends Model
     public function databases(): HasMany
     {
         return $this->hasMany(ManagedDatabase::class);
+    }
+
+    public function services(): HasMany
+    {
+        return $this->hasMany(Service::class);
     }
 
     public function tunnel(): HasOne
