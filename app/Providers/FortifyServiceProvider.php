@@ -9,7 +9,6 @@ use App\Http\Responses\TeamHomeResponse;
 use App\Notifications\Mail\CoresmithMail;
 use App\Services\Sso\SsoConnections;
 use App\Services\Teams\PasswordLinks;
-use App\Services\Updates\UpdatePaths;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -97,7 +96,7 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::requestPasswordResetLinkView(fn(Request $request) => Inertia::render('auth/ForgotPassword', [
             'status' => $request->session()->get('status'),
-            'serverCommand' => PasswordLinks::offers() ? 'cd ' . app(UpdatePaths::class)->current() . ' && sudo -u coresmith php artisan coresmith:password-link you@example.com' : null,
+            'serverCommand' => PasswordLinks::offers() ? PasswordLinks::command('you@example.com') : null,
         ]));
 
         Fortify::verifyEmailView(fn(Request $request) => Inertia::render('auth/VerifyEmail', [

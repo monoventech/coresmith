@@ -34,6 +34,7 @@
         two_factor: boolean
         is_you: boolean
         access: MemberAccess | null
+        password_command: string | null
     }
 
     type Address = {

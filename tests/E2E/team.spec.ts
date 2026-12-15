@@ -241,6 +241,26 @@ test.describe('resetting a password while Coresmith cannot send email', () => {
         await expect(page.getByTestId('password-link')).toBeVisible()
     })
 
+    test('someone who is also in a team the owner does not own gets their link from the server', async ({ page }) => {
+        const command =
+            'cd /opt/coresmith/app && sudo -u coresmith php artisan coresmith:password-link rowan@coresmith.test'
+
+        await withProps(page, /\/settings\/team$/, (props) => {
+            const people = props.members as { email: string; password_command: string | null }[]
+            people.find((person) => person.email === 'rowan@coresmith.test')!.password_command = command
+        })
+        await gotoSettings(page, 'Team')
+        await member(page, 'rowan@coresmith.test').getByRole('button', { name: "Reset Rowan Hale's password" }).click()
+
+        await expect(dialog(page)).toContainText(
+            "They're also in a team you don't own, so their link comes from Coresmith's server."
+        )
+        await expect(page.getByTestId('password-command')).toHaveText(command)
+        await expect(dialog(page).getByRole('button', { name: 'Create the link' })).toHaveCount(0)
+        await dialog(page).getByRole('button', { name: 'Done' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
     test('names and addresses stay readable beside the controls', async ({ page }) => {
         await gotoSettings(page, 'Team')
 

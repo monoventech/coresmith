@@ -28,6 +28,10 @@ final class TeamMemberPasswordLinkController extends Controller
             return back()->with('error', 'Coresmith can send email now. Ask them to choose "Forgot it?" on the sign-in page.');
         }
 
+        if (!PasswordLinks::ownsEveryTeamOf($request->user(), $user)) {
+            return back()->with('error', "{$user->name} is also in a team you don't own, so create their link on Coresmith's server.");
+        }
+
         activity()->performedOn($team)->causedBy($request->user())->withProperties(['email' => $user->email])->log(PasswordLinks::CREATED);
 
         return back()->with('passwordLink', $links->create($user));

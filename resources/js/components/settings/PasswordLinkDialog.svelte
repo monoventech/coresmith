@@ -15,9 +15,11 @@
     }: {
         open: boolean
         teamId: string
-        member: { id: string; name: string } | null
+        member: { id: string; name: string; password_command: string | null } | null
         minutes: number
     } = $props()
+
+    const command = $derived(member?.password_command ?? null)
 
     let link = $state<string | null>(null)
     let creating = $state(false)
@@ -76,6 +78,9 @@
                 {#if link}
                     Send it to them privately, because whoever opens it can choose the password. It works once, for {minutes}
                     minutes.
+                {:else if command}
+                    They're also in a team you don't own, so their link comes from Coresmith's server. Run this there,
+                    then send them the link it prints.
                 {:else}
                     Coresmith can't send email yet, so you get a link to pass on. They choose a new password with it,
                     and their old one works until they do.
@@ -92,9 +97,16 @@
                     The link could not be copied here. Select it and copy it yourself.
                 </p>
             {/if}
+        {:else if command}
+            <code
+                class="mt-4 block rounded-md bg-muted px-3 py-2 font-mono text-[12px] wrap-anywhere select-all"
+                data-testid="password-command">{command}</code
+            >
         {/if}
         <Dialog.Footer>
-            {#if link}
+            {#if command}
+                <Button onclick={() => (open = false)}>Done</Button>
+            {:else if link}
                 <Button variant="ghost" onclick={() => (open = false)}>Done</Button>
                 <Button onclick={copy}>{copied ? 'Copied' : 'Copy link'}</Button>
             {:else}

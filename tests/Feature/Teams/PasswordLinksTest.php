@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Mail\MailServer;
 use App\Services\Mail\SavedMailServer;
 use App\Services\Teams\AuditLog;
+use App\Services\Teams\PasswordLinks;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -132,6 +133,39 @@ test('an owner cannot make a link for someone outside the team', function () {
     passwordLinksAsk($owner, $stranger->teams()->sole(), $stranger)->assertForbidden();
 
     $this->assertDatabaseCount('password_reset_tokens', 0);
+});
+
+test('someone who is also in a team the owner does not own gets their link from the server', function () {
+    $team = Team::factory()->create();
+    $owner = passwordLinksPerson($team, TeamRole::Owner);
+    $shared = passwordLinksPerson($team, TeamRole::Member, 'yomi@example.com');
+    $odd = passwordLinksPerson($team, TeamRole::Member, '`id`@example.com');
+    $plain = passwordLinksPerson($team, TeamRole::Member, 'plain@example.com');
+    $other = Team::factory()->create();
+    $other->members()->attach([$shared->id, $odd->id], ['role' => TeamRole::Member->value]);
+    $commands = fn(): array => collect($this->actingAs($owner->fresh())->get(route('teams.index'))->viewData('page')['props']['members'])->pluck('password_command', 'email')->all();
+
+    expect($commands())->toMatchArray([
+        $owner->email => null,
+        'plain@example.com' => null,
+        'yomi@example.com' => PasswordLinks::command('yomi@example.com'),
+    ])
+        ->and($commands()['yomi@example.com'])->toEndWith('coresmith:password-link yomi@example.com')
+        ->and($commands()['`id`@example.com'])->toEndWith("coresmith:password-link '`id`@example.com'");
+
+    passwordLinksAsk($owner, $team, $shared->fresh())
+        ->assertSessionHas('error', "{$shared->name} is also in a team you don't own, so create their link on Coresmith's server.")
+        ->assertSessionMissing('passwordLink');
+
+    $this->assertDatabaseCount('password_reset_tokens', 0);
+
+    $other->members()->attach($owner, ['role' => TeamRole::Admin->value]);
+    passwordLinksAsk($owner->fresh(), $team, $shared->fresh())->assertSessionMissing('passwordLink');
+
+    $other->members()->updateExistingPivot($owner->id, ['role' => TeamRole::Owner->value]);
+
+    expect($commands()['yomi@example.com'])->toBeNull();
+    passwordLinksAsk($owner->fresh(), $team, $shared->fresh())->assertSessionHas('passwordLink');
 });
 
 test('an owner cannot make a link for themselves', function () {

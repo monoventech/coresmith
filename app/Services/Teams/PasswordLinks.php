@@ -9,8 +9,11 @@ declare(strict_types=1);
 namespace App\Services\Teams;
 
 use App\Enums\Edition;
+use App\Enums\TeamRole;
 use App\Models\User;
+use App\Services\Updates\UpdatePaths;
 use App\Support\Mailer;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Password;
 
 final class PasswordLinks
@@ -22,6 +25,29 @@ final class PasswordLinks
     public static function offers(): bool
     {
         return Edition::current()->isSelfHosted() && !Mailer::delivers();
+    }
+
+    public static function command(string $email): string
+    {
+        $address = preg_match('/^[A-Za-z0-9.@_+-]+$/', $email) === 1 && !str_starts_with($email, '-') ? $email : escapeshellarg($email);
+
+        return 'cd ' . app(UpdatePaths::class)->current() . " && sudo -u coresmith php artisan coresmith:password-link {$address}";
+    }
+
+    public static function ownsEveryTeamOf(User $owner, User $person): bool
+    {
+        return self::inTeamsOutside($owner, [$person->getKey()]) === [];
+    }
+
+    /**
+     * @param  list<string>  $people
+     * @return list<string>
+     */
+    public static function inTeamsOutside(User $owner, array $people): array
+    {
+        $owned = $owner->teams()->wherePivot('role', TeamRole::Owner->value)->pluck('teams.id')->all();
+
+        return User::query()->whereKey($people)->whereHas('teams', fn(Builder $teams) => $teams->whereNotIn('teams.id', $owned))->pluck('id')->all();
     }
 
     public static function minutes(): int
