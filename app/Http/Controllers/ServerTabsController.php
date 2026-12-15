@@ -20,6 +20,7 @@ use App\Services\Panel\ServerTunnelPresenter;
 use App\Services\Server\FirewallConfigurator;
 use App\Services\Server\PasswordLogins;
 use App\Services\Server\SecurityHardening;
+use App\Services\Server\SshPort;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -54,7 +55,7 @@ final class ServerTabsController extends Controller
             'firewall' => [
                 'open' => (new FirewallConfigurator)->openedPorts($server),
                 'kept_ssh' => FirewallConfigurator::keptSsh($server),
-                'ssh_port' => $server->ssh_port,
+                'ssh_port' => SshPort::of($server),
                 'changes' => $changes->getCollection()->map(fn(Activity $activity): array => [
                     'id' => $activity->id,
                     'action' => $activity->properties['action'] ?? null,
