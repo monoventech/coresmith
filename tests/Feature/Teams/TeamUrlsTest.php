@@ -81,6 +81,19 @@ test('without an address in the url the page follows the team the user last work
             ->where('servers.0.name', 'acme-web'));
 });
 
+test('someone who has not picked a team yet lands on the first one they joined', function () {
+    $later = Team::factory()->create(['slug' => 'joined-later']);
+    $first = Team::factory()->create(['slug' => 'joined-first']);
+    $user = User::factory()->create();
+    $later->members()->attach($user, ['role' => TeamRole::Member->value, 'created_at' => now()->subDay()]);
+    $first->members()->attach($user, ['role' => TeamRole::Owner->value, 'created_at' => now()->subWeek()]);
+
+    $this->post('/login', ['email' => $user->email, 'password' => 'password'])
+        ->assertRedirect('http://localhost/joined-first/dashboard');
+
+    $this->get('/dashboard')->assertInertia(fn($page) => $page->where('panel.team.slug', 'joined-first'));
+});
+
 test('an address in the path picks the team and every link keeps it', function () {
     [$user, $monoven, $acme] = teamUrlsTwoTeams();
     $user->forceFill(['current_team_id' => $monoven->id])->save();
