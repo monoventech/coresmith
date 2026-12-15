@@ -48,7 +48,11 @@ final class ApplicationOomKilledNotification extends Notification implements Sho
         return (new CoresmithMail)
             ->subject("{$application->name} ran out of memory")
             ->trail(Tone::Warning, $application->team?->name, $application->server?->name, $application->name)
-            ->line("The {$this->process} process went over its {$this->limitMb} MB memory limit on " . Formats::absolute($this->at) . ', so it was started again.')
+            ->preview("The {$this->process} process went over its {$this->limitMb} MB memory limit on " . Formats::absolute($this->at) . ', so it was started again.')
+            ->line('One process went over its memory limit, so it was started again.')
+            ->fact('Process', $this->process)
+            ->fact('Memory limit', "{$this->limitMb} MB")
+            ->fact('Stopped at', Formats::moment($this->at))
             ->line("If it keeps happening, the app needs more memory than the {$size} size gives it.")
             ->action("Open {$application->name}", app(TeamLinks::class)->application($application))
             ->becauseOf(Preferences::SERVER_ALERTS, $application->team);

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Enums\BillingInterval;
 use App\Enums\Plan;
 use App\Models\Subscription;
 use App\Models\Team;
@@ -17,6 +18,7 @@ use App\Notifications\PlanStartedNotification;
 use App\Services\Billing\InvoiceMirror;
 use App\Services\Billing\StripeEvents;
 use App\Services\Billing\TeamBilling;
+use App\Services\Panel\Formats;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Notification;
@@ -222,7 +224,7 @@ final class StripeWebhookController extends WebhookController
         $next = $row?->next_attempt_at === null ? null : CarbonImmutable::instance($row->next_attempt_at);
 
         activity()->performedOn($team)->withProperties(['invoice' => $invoice['number'] ?? $invoice['id'], 'next_attempt' => $next?->toIso8601String()])->log('payment_failed');
-        Notification::send($team->owners()->get(), new PaymentFailedNotification($team, app(TeamBilling::class)->status($team)->plan, $next));
+        Notification::send($team->owners()->get(), new PaymentFailedNotification($team, app(TeamBilling::class)->status($team)->plan, $next, $row === null ? null : Formats::cents($row->total, $row->currency)));
 
         return $this->successMethod();
     }
@@ -265,8 +267,16 @@ final class StripeWebhookController extends WebhookController
             $plan = Plan::fromPriceId($subscription->stripe_price) ?? Plan::Starter;
 
             activity()->performedOn($team)->withProperties(['plan' => $plan->value])->log('plan_started');
-            Notification::send($team->owners()->get(), new PlanStartedNotification($team, $plan));
+            Notification::send($team->owners()->get(), new PlanStartedNotification($team, $plan, $this->paid($subscription, $plan), $subscription->renews_at === null ? null : CarbonImmutable::instance($subscription->renews_at)));
         }
+    }
+
+    private function paid(Subscription $subscription, Plan $plan): string
+    {
+        $interval = Plan::intervalOf($subscription->stripe_price) ?? BillingInterval::Monthly;
+        $amount = $subscription->unit_amount === null ? Formats::cents($plan->amount($interval) * 100, 'usd') : Formats::cents($subscription->unit_amount, (string) $subscription->currency);
+
+        return "{$amount} {$interval->per()}";
     }
 
     private function outdated(Subscription $subscription, array $data, CarbonImmutable $created): bool

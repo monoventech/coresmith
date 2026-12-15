@@ -12,6 +12,7 @@ use App\Jobs\CollectServerMetrics;
 use App\Listeners\NotifyProvisioning;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\Monitor;
 use App\Models\MonitorAlert;
 use App\Models\Server;
 use App\Models\ServerMetric;
@@ -19,6 +20,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApplicationOomKilledNotification;
 use App\Notifications\DiskPressureNotification;
+use App\Notifications\Mail\Step;
 use App\Notifications\MonitorAlertNotification;
 use App\Notifications\MonitorRecoveredNotification;
 use App\Notifications\Preferences;
@@ -151,7 +153,7 @@ test('a finished provision emails the team', function () {
     $mail = alertsSent($member, ServerProvisionedNotification::class)[0]->toMail($member);
 
     expect($mail->subject)->toBe('web-1 is ready')
-        ->and($mail->introLines)->toBe(['Provisioned and hardened in 6m 12s, and all eight phases passed. Add an app to deploy to it.'])
+        ->and($mail->introLines)->toBe(['Provisioned and hardened in 6m 12s. Add an app to deploy to it.'])
         ->and($mail->actionText)->toBe('Open web-1')
         ->and($mail->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
 });
@@ -665,7 +667,7 @@ test('each alert says what happened and what to do', function (string $alert, st
     'killed for memory' => [
         'killed for memory',
         'Shop ran out of memory',
-        ['The web process went over its 512 MB memory limit on Sep 14, 2026 at 09:59 UTC, so it was started again.', 'If it keeps happening, the app needs more memory than the Medium size gives it.'],
+        ['One process went over its memory limit, so it was started again.', 'If it keeps happening, the app needs more memory than the Medium size gives it.'],
         'Open Shop',
     ],
     'memory' => [
@@ -711,6 +713,52 @@ test('each alert says what happened and what to do', function (string $alert, st
         'Open web-1',
     ],
 ]);
+
+test('the emails about a server show its phases or the reading that raised the alert', function (string $alert, string $row) {
+    $server = Server::factory()->create(['name' => 'web-1', 'provisioning_log' => "[11:00:00] phase 1 of 8, Operating system: started\n[11:00:04] phase 1 of 8, Operating system: done"]);
+    $limit = new MonitorLimit(MonitorKind::Memory, 90, 4, true, 'team');
+
+    $mail = (match ($alert) {
+        'ready' => new ServerProvisionedNotification($server, 372),
+        'stopped' => new ProvisioningFailedNotification($server, 2, 'Base system'),
+        'memory' => new MonitorAlertNotification($server, MonitorKind::Memory, 91, $limit, latest: 93.2),
+        'recovered' => new MonitorRecoveredNotification($server, MonitorKind::Memory, 12, latest: 61.0, limit: $limit),
+        'disk' => new DiskPressureNotification($server, 88),
+    })->toMail(new User);
+
+    expect(isset($mail->viewData['steps'])
+        ? implode(', ', array_map(fn(Step $step): string => "{$step->label} {$step->status}", array_slice($mail->viewData['steps'], 0, 3)))
+        : implode(', ', $mail->viewData['bar']->text))->toBe($row);
+})->with([
+    'ready' => ['ready', 'Operating system Done in 4s, Base system Done, Runtimes Done'],
+    'stopped' => ['stopped', 'Operating system Done in 4s, Base system Failed, Runtimes Not run'],
+    'memory' => ['memory', '93% used, Alerts start at 90%'],
+    'recovered' => ['recovered', '61% used, Alerts start at 90%'],
+    'disk' => ['disk', '88% used, Alerts start at 80%, Deploys stop at 95%'],
+]);
+
+test('a disk email shows the limit the server has, not the default', function () {
+    $server = Server::factory()->create(['name' => 'web-1']);
+    Monitor::query()->create(['team_id' => $server->team_id, 'kind' => MonitorKind::Disk, 'threshold' => 70, 'duration' => 0, 'enabled' => true]);
+
+    expect((new DiskPressureNotification($server, 88))->toMail(new User)->viewData['bar']->left)->toBe('Alerts start at 70%');
+});
+
+test('a recovery sent before the reading was kept says how long it lasted instead', function () {
+    $mail = (new MonitorRecoveredNotification(Server::factory()->create(), MonitorKind::Cpu, 12))->toMail(new User);
+
+    expect($mail->viewData)->not->toHaveKey('bar')
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Over its limit for' => '12 minutes']);
+});
+
+test('the memory email says which process was stopped, at what limit and when', function () {
+    $application = Application::factory()->create(['name' => 'Shop']);
+
+    $mail = (new ApplicationOomKilledNotification($application, 'web', 512, CarbonImmutable::parse('2026-09-14 09:59:10')))->toMail(new User);
+
+    expect(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Process' => 'web', 'Memory limit' => '512 MB', 'Stopped at' => 'Sep 14, 09:59 UTC'])
+        ->and($mail->viewData['preview'])->toBe('The web process went over its 512 MB memory limit on Sep 14, 2026 at 09:59 UTC, so it was started again.');
+});
 
 test('the kill mail names the size the app page names', function (string $size, string $named) {
     $application = Application::factory()->create(['name' => 'Shop', 'app_size' => $size]);

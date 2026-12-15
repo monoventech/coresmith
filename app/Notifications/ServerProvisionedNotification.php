@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\ProvisioningSteps;
 use App\Notifications\Mail\Tone;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -43,7 +44,8 @@ final class ServerProvisionedNotification extends Notification implements Should
         return (new CoresmithMail)
             ->subject("{$name} is ready")
             ->trail(Tone::Success, $this->server->team?->name, $name)
-            ->line("Provisioned and hardened in {$took}, and all eight phases passed. Add an app to deploy to it.")
+            ->line("Provisioned and hardened in {$took}. Add an app to deploy to it.")
+            ->steps(ProvisioningSteps::of($this->server))
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf(Preferences::PROVISIONING, $this->server->team);
     }

@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
+use App\Enums\MonitorKind;
+use App\Enums\Plan;
 use App\Enums\TeamRole;
 use App\Events\DeploymentFailed;
 use App\Jobs\DetectStaleDeployments;
@@ -10,14 +12,24 @@ use App\Listeners\NotifyDeploymentFailed;
 use App\Models\Application;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\ApplicationToggledNotification;
+use App\Notifications\CertificateExpiringNotification;
 use App\Notifications\CloudTaskFailedNotification;
+use App\Notifications\CronJobNotification;
+use App\Notifications\DatabaseRestoreNotification;
 use App\Notifications\DeploymentFailedNotification;
 use App\Notifications\DiskPressureNotification;
+use App\Notifications\Mail\Step;
+use App\Notifications\MonitorRecoveredNotification;
+use App\Notifications\PaymentFailedNotification;
+use App\Notifications\PlanStartedNotification;
 use App\Notifications\Preferences;
+use App\Notifications\ServerReachableNotification;
+use App\Notifications\TeamInvitationNotification;
 use App\Notifications\TeamNotifier;
 use App\Notifications\WeeklyDigestNotification;
 use App\Services\Cloud\Tasks\CloudTask;
@@ -188,6 +200,14 @@ test('a disk pressure email names the server, the level and what pruning keeps',
         ->and($mail->actionUrl)->toBe('http://localhost/' . $server->team->slug . '/servers/web-1');
 });
 
+test('an app change shows the switches as they are after it', function () {
+    $application = Application::factory()->create(['name' => 'Shop', 'framework' => 'laravel', 'quick_deploy' => true]);
+
+    $mail = (new ApplicationToggledNotification($application, 'Auto deploy turned on', 'Ada Lovelace'))->toMail(new User);
+
+    expect(array_column(array_map(fn(Step $step): array => [$step->label, $step->status], $mail->viewData['steps']), 1, 0))->toBe(['App' => 'On', 'Queue worker' => 'Off', 'Scheduler' => 'Off', 'Maintenance page' => 'Off', 'Auto deploy' => 'On']);
+});
+
 test('a toggle email says what changed, who changed it and links to the application', function (?string $actor, string $line) {
     $application = Application::factory()->create(['name' => 'Shop']);
 
@@ -225,11 +245,11 @@ test('the weekly digest counts in words that match the numbers', function (array
 ]);
 
 test('a week with nothing in it says so instead of listing zeros', function () {
-    $mail = (new WeeklyDigestNotification(['deployed' => 0, 'failed' => 0, 'rollbacks' => 0, 'warnings' => 0]))->toMail(new User);
+    $mail = (new WeeklyDigestNotification(['deployed' => 0, 'failed' => 0, 'rollbacks' => 0, 'warnings' => 0, 'servers' => 2, 'apps' => 5]))->toMail(new User);
 
     expect($mail->greeting)->toBe('A quiet week')
         ->and($mail->introLines)->toBe(['No deploys, rollbacks or warnings since last Monday.'])
-        ->and($mail->viewData)->not->toHaveKey('facts');
+        ->and(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Servers' => '2', 'Apps' => '5']);
 });
 
 test('a failed provider task mail says what failed and why, and links to the server', function (string $type, string $subject) {
@@ -247,4 +267,48 @@ test('a failed provider task mail says what failed and why, and links to the ser
     'a creation' => [CloudTask::CREATE, 'Creating outpost-02 at Hetzner Cloud failed'],
     'a destroy' => [CloudTask::DESTROY, 'Destroying outpost-02 at Hetzner Cloud failed'],
     'a resize' => [CloudTask::RESIZE, 'Resizing outpost-02 at Hetzner Cloud failed'],
+]);
+
+test('a failed provider task shows the step it stopped at', function () {
+    $server = Server::factory()->fromProvider(CloudProvider::factory()->create())->create(['provider_task' => ['type' => CloudTask::RESIZE, 'state' => CloudTask::FAILED, 'step' => 'wait_change', 'data' => ['power_cycle' => false]]]);
+
+    $steps = (new CloudTaskFailedNotification($server, CloudTask::RESIZE, 'Refused.', 'wait_change'))->toMail(new User)->viewData['steps'];
+
+    expect(array_map(fn(Step $step): string => "{$step->label}: {$step->status}", $steps))->toBe(['Change the size: Failed', 'Sign in: Not run']);
+});
+
+test('a resize that fell back shows the step that made it fall back', function () {
+    $server = Server::factory()->fromProvider(CloudProvider::factory()->create())->create(['provider_task' => ['type' => CloudTask::RESIZE, 'state' => CloudTask::FAILED, 'step' => 'recover', 'data' => ['power_cycle' => true, 'failed_step' => 'change', 'started_again' => true]]]);
+
+    $steps = (new CloudTaskFailedNotification($server, CloudTask::RESIZE, 'Refused.', 'recover'))->toMail(new User)->viewData['steps'];
+
+    expect(array_map(fn(Step $step): string => "{$step->label}: {$step->status}", $steps))->toBe(['Shut down: Done', 'Change the size: Failed', 'Start it up: Done', 'Sign in: Not run']);
+});
+
+test('a server that could not be destroyed shows what may still be billed', function () {
+    $server = Server::factory()->fromProvider(CloudProvider::factory()->create())->create(['name' => 'outpost-02']);
+
+    $mail = (new CloudTaskFailedNotification($server, CloudTask::DESTROY, 'Refused.', 'delete'))->toMail(new User);
+
+    expect(array_column($mail->viewData['facts'], 'value', 'label'))->toBe(['Provider' => 'Hetzner Cloud', 'Size' => 'cx22', 'Cost' => '€4.35/mo']);
+});
+
+test('an email queued before an update still renders after it', function (Closure $make, array $added) {
+    $notification = $make();
+    $queued = array_diff_key($notification->__serialize(), array_flip($added));
+    $restored = (new ReflectionClass($notification))->newInstanceWithoutConstructor();
+    $restored->__unserialize($queued);
+
+    expect((string) $restored->toMail(new User)->render())->toContain('header-cell');
+})->with([
+    'a recovery' => [fn() => new MonitorRecoveredNotification(Server::factory()->create(), MonitorKind::Cpu, 12), ['latest', 'limit']],
+    'a server answering again' => [fn() => new ServerReachableNotification(Server::factory()->create(), '47m 00s'), ['since', 'until']],
+    'a certificate' => [fn() => new CertificateExpiringNotification(Application::factory()->create(), 'a.example.com', 5), ['expires']],
+    'a cloud task' => [fn() => new CloudTaskFailedNotification(Server::factory()->create(), CloudTask::CREATE, 'Refused.'), ['step']],
+    'a failed cron job' => [fn() => new CronJobNotification(Application::factory()->create(), 'Send invoices', 'failed', 1797338789, 1, 'UTC'), ['seconds', 'lastRan', 'schedule']],
+    'a missed cron job' => [fn() => new CronJobNotification(Application::factory()->create(), 'Send invoices', 'missed', 1797338789, null, 'UTC'), ['seconds', 'lastRan', 'schedule']],
+    'a restore' => [fn() => new DatabaseRestoreNotification(ManagedDatabase::factory()->create(), false, 'Nov 29, 02:30', 'It stopped.'), ['stopped', 'restarted']],
+    'a failed payment' => [fn() => new PaymentFailedNotification(Team::factory()->create(), null, null), ['amount']],
+    'a started plan' => [fn() => new PlanStartedNotification(Team::factory()->create(), Plan::Pro), ['price', 'renewsAt']],
+    'an invitation' => [fn() => new TeamInvitationNotification('Northwind', 'Ada', 'http://localhost/join/a/b'), ['role', 'expires']],
 ]);

@@ -118,7 +118,7 @@ test('a new subscription gives the team its plan', function () {
     $periodEnd = CarbonImmutable::parse('2026-11-18 09:00:00');
 
     stripeWebhook(FakeStripe::event('customer.subscription.created', FakeStripe::subscription('sub_1', 'cus_1', 'price_test_pro', 'active', [
-        'items' => ['data' => [['id' => 'si_1', 'current_period_end' => $periodEnd->getTimestamp()]]],
+        'items' => ['data' => [['id' => 'si_1', 'current_period_end' => $periodEnd->getTimestamp(), 'price' => ['unit_amount' => 1900, 'currency' => 'usd']]]],
     ])))->assertOk();
 
     $status = stripeWebhookStatus($team);
@@ -131,7 +131,7 @@ test('a new subscription gives the team its plan', function () {
         ->and($team->fresh()->trial_ends_at)->toBeNull()
         ->and(stripeWebhookActivity('plan_started')?->properties->all())->toBe(['plan' => 'pro']);
 
-    Notification::assertSentTo(stripeWebhookOwner($team), PlanStartedNotification::class);
+    Notification::assertSentTo(stripeWebhookOwner($team), PlanStartedNotification::class, fn(PlanStartedNotification $notification): bool => $notification->price === '$19 per month' && $notification->renewsAt?->toDateString() === '2026-11-18');
     Notification::assertNotSentTo([$admin, $deployer], PlanStartedNotification::class);
 });
 
@@ -258,7 +258,8 @@ test('a failed invoice warns the owners with stripe\'s next attempt', function (
         $mail = $notification->toMail($owner);
 
         return $mail->subject === 'Payment failed for Acme Labs'
-            && in_array("Stripe couldn't charge the card for Acme Labs's Pro plan. It tries again on Oct 21.", $mail->introLines, true);
+            && $mail->viewData['preview'] === "Stripe couldn't charge the card for Acme Labs's Pro plan. It tries again on Oct 21."
+            && array_column($mail->viewData['facts'], 'value', 'label') === ['Amount' => '$19', 'Next try' => 'Oct 21'];
     });
 });
 

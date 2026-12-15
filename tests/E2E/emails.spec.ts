@@ -11,7 +11,9 @@ import { blockingViolations, escape, expect, test } from './support/fixtures'
 
 const EVERY_PART = [
     'deploy-failed',
-    'server-reachable',
+    'provisioning-failed',
+    'app-not-answering',
+    'server-unreachable',
     'disk-pressure',
     'app-toggled',
     'team-invitation',
@@ -94,23 +96,87 @@ test.afterAll(() => {
 })
 
 for (const scheme of ['light', 'dark'] as const) {
-    test(`emails read clearly in ${scheme} mode, under the logo made for it`, async ({ page, baseURL }) => {
+    test(`emails read clearly in ${scheme} mode, under the logo`, async ({ page, baseURL }) => {
         test.setTimeout(90_000)
         await page.emulateMedia({ colorScheme: scheme })
 
         for (const name of EVERY_PART) {
             await openEmail(page, String(baseURL), name)
 
-            const shown = page.locator(scheme === 'light' ? 'img.logo-light' : 'img.logo-dark')
+            const logo = page.getByRole('img', { name: 'Coresmith' })
 
-            await expect(shown, name).toBeVisible()
-            await expect(page.locator(scheme === 'light' ? 'img.logo-dark' : 'img.logo-light'), name).toBeHidden()
-            expect(await shown.evaluate((image: HTMLImageElement) => image.naturalWidth), name).toBeGreaterThan(0)
+            await expect(logo, name).toBeVisible()
+            expect(await logo.evaluate((image: HTMLImageElement) => image.naturalWidth), name).toBeGreaterThan(0)
             await expect(page.getByRole('heading', { level: 1 }), name).toBeVisible()
             expect(await blockingViolations(page), name).toEqual([])
         }
     })
 }
+
+test('the steps sit side by side on a wide screen and become a list on a phone', async ({ page, baseURL }) => {
+    const places = () =>
+        page.locator('.step').evaluateAll((steps) =>
+            steps.map((step) => {
+                const box = step.getBoundingClientRect()
+                const name = step.querySelector('.step-name')?.getBoundingClientRect()
+                const status = step.querySelector('.step-status')?.getBoundingClientRect()
+
+                return {
+                    left: box.left,
+                    top: box.top,
+                    width: box.width,
+                    name: name?.top ?? 0,
+                    status: status?.top ?? 0
+                }
+            })
+        )
+
+    await page.setViewportSize({ width: 900, height: 900 })
+    await openEmail(page, String(baseURL), 'deploy-failed')
+    const wide = await places()
+
+    expect(wide).toHaveLength(6)
+    expect(new Set(wide.map((step) => Math.round(step.top))).size).toBe(1)
+    expect(wide.every((step) => step.status > step.name)).toBe(true)
+
+    await page.setViewportSize({ width: 375, height: 900 })
+    await openEmail(page, String(baseURL), 'deploy-failed')
+    const narrow = await places()
+
+    expect(new Set(narrow.map((step) => Math.round(step.left))).size).toBe(1)
+    expect(new Set(narrow.map((step) => Math.round(step.top))).size).toBe(6)
+    expect(narrow.every((step) => Math.abs(step.status - step.name) < 4 && step.width > 300)).toBe(true)
+})
+
+test('no step name breaks in the middle of a word', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 900, height: 900 })
+
+    for (const name of ['deploy-failed', 'deploy-failed-live', 'provisioning-failed', 'app-toggled']) {
+        await openEmail(page, String(baseURL), name)
+
+        const broken = await page.locator('.step-name').evaluateAll((names) =>
+            names.flatMap((label) => {
+                const text = label.firstChild
+
+                if (!(text instanceof Text)) {
+                    return []
+                }
+
+                return [...text.data.matchAll(/\S+/g)]
+                    .filter((word) => {
+                        const range = document.createRange()
+                        range.setStart(text, word.index)
+                        range.setEnd(text, word.index + word[0].length)
+
+                        return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size > 1
+                    })
+                    .map((word) => word[0])
+            })
+        )
+
+        expect(broken, name).toEqual([])
+    }
+})
 
 test('every email fits the screen without scrolling sideways, and every link leads to Coresmith', async ({
     page,
@@ -190,7 +256,38 @@ test('a mail app that darkens emails itself, as Gmail on Android does, darkens e
     await reader.close()
 })
 
-test('a mail app that darkens emails itself still shows the logo, on a light panel of its own', async ({
+test('a mail app that recolours the header still shows the logo, on a dark panel of its own', async ({
+    page,
+    baseURL
+}) => {
+    const { folder } = previews(String(baseURL))
+    const reader = await page.context().newPage()
+
+    await openAsGmailShowsIt(page, folder, 'team-invitation')
+    await page.addStyleTag({ content: '.header-cell { background-color: #f5f2ed !important; }' })
+
+    const logo = page.getByRole('img', { name: 'Coresmith' })
+    const box = await logo.boundingBox()
+    expect(box).not.toBeNull()
+
+    const middle = (box?.height ?? 0) / 2
+    const [panel, ring] = await coloursAt(reader, await logo.screenshot(), box?.width ?? 0, [
+        [3, middle],
+        [9, middle]
+    ])
+
+    expect(
+        panel?.every((channel) => channel < 60),
+        `panel ${String(panel)}`
+    ).toBe(true)
+    expect(
+        ring?.every((channel) => channel > 180),
+        `ring ${String(ring)}`
+    ).toBe(true)
+    await reader.close()
+})
+
+test('a mail app that darkens emails itself keeps the header, and every colour in the row, apart', async ({
     page,
     baseURL,
     browserName
@@ -199,27 +296,46 @@ test('a mail app that darkens emails itself still shows the logo, on a light pan
 
     const { folder } = previews(String(baseURL))
     const reader = await page.context().newPage()
+    const shade = async (selector: string): Promise<number[]> => {
+        const block = page.locator(selector).first()
+        const box = await block.boundingBox()
+        const [colour] = await coloursAt(reader, await block.screenshot(), box?.width ?? 0, [
+            [(box?.width ?? 0) / 2, (box?.height ?? 0) / 2]
+        ])
+
+        return colour ?? []
+    }
+    const apart = (one: number[], other: number[]): number =>
+        Math.max(...one.map((channel, index) => Math.abs(channel - (other[index] ?? 0))))
 
     await darkenLikeGmail(page)
-    await openAsGmailShowsIt(page, folder, 'team-invitation')
+    await openAsGmailShowsIt(page, folder, 'deploy-failed')
 
-    const logo = page.locator('img.logo-light')
-    const box = await logo.boundingBox()
-    expect(box).not.toBeNull()
+    const done = await shade('.fill-success')
+    const failed = await shade('.fill-danger')
+    const skipped = await shade('.fill-empty')
 
-    const middle = (box?.height ?? 0) / 2
-    const [panel, ring] = await coloursAt(reader, await logo.screenshot(), box?.width ?? 0, [
-        [4, middle],
-        [12, middle]
+    expect(apart(done, failed), `done ${String(done)}, failed ${String(failed)}`).toBeGreaterThan(60)
+    expect(apart(done, skipped), `done ${String(done)}, skipped ${String(skipped)}`).toBeGreaterThan(60)
+    expect(apart(failed, skipped), `failed ${String(failed)}, skipped ${String(skipped)}`).toBeGreaterThan(60)
+
+    const heading = page.getByRole('heading', { level: 1 })
+    const headingBox = await heading.boundingBox()
+    const across = Array.from({ length: 80 }, (_, index): [number, number] => [
+        4 + index * 3,
+        (headingBox?.height ?? 0) / 2
     ])
+    const ink = (await coloursAt(reader, await heading.screenshot(), headingBox?.width ?? 0, across)).map(
+        ([red]) => red ?? 0
+    )
 
-    expect(
-        panel?.every((channel) => channel > 200),
-        `panel ${String(panel)}`
-    ).toBe(true)
-    expect(
-        ring?.every((channel) => channel < 80),
-        `ring ${String(ring)}`
-    ).toBe(true)
+    expect(Math.max(...ink) - Math.min(...ink), 'the headline against the header').toBeGreaterThan(120)
+
+    await openAsGmailShowsIt(page, folder, 'disk-pressure')
+
+    const used = await shade('.fill-used')
+    const over = await shade('.fill-warning')
+
+    expect(apart(used, over), `used ${String(used)}, over ${String(over)}`).toBeGreaterThan(60)
     await reader.close()
 })

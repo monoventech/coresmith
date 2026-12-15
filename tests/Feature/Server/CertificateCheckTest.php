@@ -233,6 +233,7 @@ test('an expiring certificate is logged and emailed once a day per domain', func
         ]);
 
     Notification::assertSentToTimes($owner, CertificateExpiringNotification::class, 2);
+    Notification::assertSentTo($owner, CertificateExpiringNotification::class, fn(CertificateExpiringNotification $notification): bool => $notification->domain === 'a.example.com' && (int) floor(now()->diffInDays($notification->expires)) === 5);
 
     $this->travelTo(CarbonImmutable::parse('2026-10-21 05:30:00'));
 
@@ -480,6 +481,17 @@ test('the mail names the domain and what to check', function (int $days, string 
     'tomorrow' => [1, 'The certificate for a.example.com expires tomorrow'],
     'today' => [0, 'The certificate for a.example.com expires today'],
     'expired' => [-2, 'The certificate for a.example.com has expired'],
+]);
+
+test('the mail shows how long the certificate has left and when it expires', function (int $days, array $facts) {
+    $mail = (new CertificateExpiringNotification(certificateApp(), 'a.example.com', $days, CarbonImmutable::parse('2026-10-25 14:05:00')))->toMail(new User);
+
+    expect(array_column($mail->viewData['facts'], 'value', 'label'))->toBe($facts);
+})->with([
+    'days ahead' => [5, ['Time left' => '5 days', 'Expires' => 'Oct 25, 14:05 UTC']],
+    'a day ahead' => [1, ['Time left' => '1 day', 'Expires' => 'Oct 25, 14:05 UTC']],
+    'today' => [0, ['Time left' => 'Less than a day', 'Expires' => 'Oct 25, 14:05 UTC']],
+    'expired' => [-2, ['Expired' => 'Oct 25, 14:05 UTC']],
 ]);
 
 test('a probe that fails for a reason other than the connection is thrown', function () {

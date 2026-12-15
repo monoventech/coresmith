@@ -128,6 +128,8 @@ test('a failed safety backup stops before anything changes', function () {
         ->and($commands)->not->toContain('systemctl stop')
         ->and($database->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => "Coresmith couldn't back up shop as it is now, so nothing changed. mysqldump: Got error: 1045"])
         ->and(Activity::query()->where('description', 'database_restore_failed')->exists())->toBeTrue();
+
+    Notification::assertSentTo($database->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->stopped === 'backing_up');
 });
 
 test('a failed restore puts back the copy taken first and says so', function () {
@@ -142,6 +144,8 @@ test('a failed restore puts back the copy taken first and says so', function () 
         ->and($dumps[1])->toContain("'/var/coresmith/backups/shop/shop-20261111140000.sql.gz'")
         ->and($database->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => "Coresmith couldn't restore the backup from Nov 10, 02:30, so it put back the copy it took first. ERROR 1064 (42000) at line 12"])
         ->and($storefront->fresh()->power_state)->toBe(PowerState::Active);
+
+    Notification::assertSentTo($database->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->stopped === 'restoring' && $notification->restarted);
 });
 
 test('a restore whose safety copy also fails says where that copy is', function () {
@@ -177,13 +181,15 @@ test('an app on another server is never stopped', function () {
 
 test('a database busy with another task fails at once', function () {
     Notification::fake();
-    $database = restoreDatabaseFixture();
+    $database = restoreDatabaseFixture(['restore' => ['state' => 'failed', 'stamp' => '20261101023000', 'step' => 'starting']]);
     $database->credentialsLock()->get();
 
     $transport = restoreDatabaseRun($database, restoreDatabaseTransport());
 
     expect($transport->commands())->toBe([])
         ->and($database->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => 'Coresmith is still working on shop. Try again in a minute.']);
+
+    Notification::assertSentTo($database->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->stopped === null);
 });
 
 test('the team hears how it went', function () {
@@ -193,15 +199,18 @@ test('the team hears how it went', function () {
 
     restoreDatabaseRun($database, restoreDatabaseTransport());
 
-    Notification::assertSentTo($owner, DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->succeeded);
+    Notification::assertSentTo($owner, DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->succeeded && $notification->stopped === null);
 });
 
 test('a restore that dies part-way says what may be left', function () {
+    Notification::fake();
     $database = restoreDatabaseFixture(['restore' => ['state' => 'running', 'stamp' => '20261110023000', 'step' => 'restoring', 'safety' => '20261111140000', 'error' => null]]);
 
     (new RestoreDatabase($database, '20261110023000', null, 2048, [], ''))->failed(new RuntimeException('timed out'));
 
     expect($database->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => 'The restore of shop stopped before it finished, so shop may be empty and apps Coresmith stopped may still be stopped. The copy Coresmith took first is the backup from Nov 11, 14:00.']);
+
+    Notification::assertSentTo($database->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->stopped === 'restoring' && !$notification->restarted);
 });
 
 test('the restore job runs on the long queue and fits its supervisor', function () {

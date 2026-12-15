@@ -171,6 +171,8 @@ test('a refused size starts the server again and says nothing else changed', fun
         ->and(Activity::query()->where('description', 'server_resize_failed')->sole()->causer_id)->toBe($by)
         ->and($task->state)->toBe(CloudTask::FAILED)
         ->and($task->error)->toBe('Hetzner Cloud refused the request. Hetzner Cloud said: no capacity. outpost-02 was started again on cx22.')
+        ->and($task->data['failed_step'] ?? null)->toBe('change')
+        ->and($task->data['started_again'] ?? null)->toBeTrue()
         ->and($server->fresh()->provider_size)->toBe('cx22')
         ->and(Activity::query()->where('description', 'server_resize_failed')->sole()->properties->toArray())
         ->toBeInAnyKeyOrder(['from' => 'cx22', 'to' => 'cx32', 'reason' => 'Hetzner Cloud refused the request. Hetzner Cloud said: no capacity. outpost-02 was started again on cx22.']);

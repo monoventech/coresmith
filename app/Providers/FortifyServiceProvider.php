@@ -52,13 +52,17 @@ class FortifyServiceProvider extends ServiceProvider
             ->subject('Confirm your email for Coresmith')
             ->headline('Confirm your email')
             ->line('Confirm this address to finish setting up your Coresmith account.')
+            ->fact('Address', $notifiable->getEmailForVerification())
+            ->fact('Link works for', config('auth.verification.expire', 60) . ' minutes')
             ->action('Confirm your email', $url)
-            ->line('The link works for ' . config('auth.verification.expire', 60) . " minutes. If you didn't create an account, you can ignore this email."));
+            ->line("If you didn't create an account, you can ignore this email."));
 
         ResetPassword::toMailUsing(fn(object $notifiable, string $token): CoresmithMail => (new CoresmithMail)
             ->subject('Reset your Coresmith password')
             ->headline('Reset your password')
-            ->line('Someone asked to reset the password for your Coresmith account. The link works for ' . config('auth.passwords.' . config('auth.defaults.passwords') . '.expire') . ' minutes.')
+            ->line('Someone asked to reset the password for your Coresmith account.')
+            ->fact('Account', $notifiable->getEmailForPasswordReset())
+            ->fact('Link works for', config('auth.passwords.' . config('auth.defaults.passwords') . '.expire') . ' minutes')
             ->action('Choose a new password', url(route('password.reset', ['token' => $token, 'email' => $notifiable->getEmailForPasswordReset()], false)))
             ->line("If it wasn't you, you can ignore this email. Your password stays the same."));
     }

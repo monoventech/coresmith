@@ -212,12 +212,12 @@ final class CertificateCheck
             $days = $this->days($entries[$domain]['expires_at']);
 
             if ($days !== null && $days <= self::WARN_DAYS) {
-                $this->alert($application, $domain, $days);
+                $this->alert($application, $domain, $days, $this->moment((string) $entries[$domain]['expires_at']));
             }
         }
     }
 
-    private function alert(Application $application, string $domain, int $days): void
+    private function alert(Application $application, string $domain, int $days, CarbonImmutable $expires): void
     {
         $today = Activity::query()
             ->where('subject_type', $application->getMorphClass())
@@ -232,7 +232,7 @@ final class CertificateCheck
         }
 
         try {
-            app(TeamNotifier::class)->send($application->team, Preferences::SERVER_ALERTS, new CertificateExpiringNotification($application, $domain, $days), about: $application);
+            app(TeamNotifier::class)->send($application->team, Preferences::SERVER_ALERTS, new CertificateExpiringNotification($application, $domain, $days, $expires), about: $application);
         } catch (Throwable $e) {
             report($e);
 

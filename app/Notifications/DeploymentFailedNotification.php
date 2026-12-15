@@ -10,6 +10,7 @@ namespace App\Notifications;
 
 use App\Models\Deployment;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\DeploySteps;
 use App\Notifications\Mail\Tone;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Panel\DeploymentPresenter;
@@ -50,10 +51,8 @@ final class DeploymentFailedNotification extends Notification implements ShouldQ
             ->line($reached
                 ? "It failed on {$server} after the switch, so the new release is the one serving now. Check its processes on the app's page."
                 : 'It failed ' . self::moment($failed['key'] ?? null) . " on {$server}. The current release kept serving the whole time, so no one saw an error page.")
-            ->fact('Commit', $deployment->commit_hash === null ? null : substr($deployment->commit_hash, 0, 7), code: true)
-            ->fact('Message', Formats::subject($deployment->commit_message))
-            ->fact('Author', $deployment->commit_author)
-            ->fact('Branch', $deployment->branch, code: true)
+            ->steps(DeploySteps::of($deployment))
+            ->commit($deployment->commit_hash, Formats::subject($deployment->commit_message), $deployment->commit_author, $deployment->branch)
             ->action('Read the log', app(TeamLinks::class)->deployment($application, $deployment))
             ->becauseOf(Preferences::DEPLOY_FAILED, $application->team);
     }

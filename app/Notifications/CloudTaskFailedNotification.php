@@ -10,8 +10,11 @@ namespace App\Notifications;
 
 use App\Models\Server;
 use App\Notifications\Mail\CoresmithMail;
+use App\Notifications\Mail\Rows\CloudTaskSteps;
+use App\Notifications\Mail\Step;
 use App\Notifications\Mail\Tone;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -27,6 +30,7 @@ final class CloudTaskFailedNotification extends Notification implements ShouldQu
         public readonly Server $server,
         public readonly string $type,
         public readonly string $reason,
+        public readonly ?string $step = null,
     ) {}
 
     /**
@@ -42,7 +46,9 @@ final class CloudTaskFailedNotification extends Notification implements ShouldQu
         $name = $this->server->name;
         $provider = $this->server->cloudProvider?->type->label() ?? 'its provider';
 
-        return (new CoresmithMail)
+        $steps = $this->steps();
+
+        $mail = (new CoresmithMail)
             ->subject(match ($this->type) {
                 CloudTask::CREATE => "Creating {$name} at {$provider} failed",
                 CloudTask::DESTROY => "Destroying {$name} at {$provider} failed",
@@ -51,7 +57,30 @@ final class CloudTaskFailedNotification extends Notification implements ShouldQu
             })
             ->trail(Tone::Danger, $this->server->team?->name, $name)
             ->line($this->reason)
+            ->steps($steps)
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf(Preferences::PROVISIONING, $this->server->team);
+
+        return $steps !== [] ? $mail : $mail
+            ->fact('Provider', ucfirst($provider))
+            ->fact('Size', $this->server->provider_size)
+            ->fact('Cost', Formats::monthly($this->server->provider_monthly_cost, $this->server->provider_currency));
+    }
+
+    /**
+     * @return list<Step>
+     */
+    private function steps(): array
+    {
+        $data = CloudTask::of($this->server)->data ?? [];
+        $step = $this->step ?? null;
+        $fellBack = $step === 'recover';
+
+        return CloudTaskSteps::of(
+            $this->type,
+            $fellBack ? $data['failed_step'] ?? null : $step,
+            powerCycle: ($data['power_cycle'] ?? true) === true,
+            startedAgain: $fellBack && ($data['started_again'] ?? false) === true,
+        );
     }
 }

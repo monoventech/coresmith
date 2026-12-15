@@ -75,7 +75,7 @@ final class RestoreDatabase implements ShouldQueue
             try {
                 $safety = $databases->backup($connections->for($server), $this->database, $safetyStamp);
             } catch (Throwable $e) {
-                $this->finish(false, "Coresmith couldn't back up {$name} as it is now, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
+                $this->finish(false, "Coresmith couldn't back up {$name} as it is now, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)), 'backing_up');
 
                 return;
             }
@@ -85,7 +85,7 @@ final class RestoreDatabase implements ShouldQueue
             try {
                 $this->copy($connections, $offsite, "{$folder}/{$name}-{$this->stamp}.sql.gz", $working);
             } catch (Throwable $e) {
-                $this->finish(false, "Coresmith couldn't get the backup from {$when} ready, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
+                $this->finish(false, "Coresmith couldn't get the backup from {$when} ready, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)), 'copying');
 
                 return;
             }
@@ -99,7 +99,7 @@ final class RestoreDatabase implements ShouldQueue
                     app()->call([new SyncApplicationRoute($application->fresh() ?? $application), 'handle']);
                 } catch (Throwable $e) {
                     $this->start($stopped);
-                    $this->finish(false, "Coresmith couldn't stop {$application->name}, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
+                    $this->finish(false, "Coresmith couldn't stop {$application->name}, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)), 'stopping');
 
                     return;
                 }
@@ -121,7 +121,7 @@ final class RestoreDatabase implements ShouldQueue
 
                 $this->step('starting');
                 $this->start($stopped);
-                $this->finish(false, $error);
+                $this->finish(false, $error, 'restoring', restarted: true);
 
                 return;
             }
@@ -139,10 +139,11 @@ final class RestoreDatabase implements ShouldQueue
     public function failed(?Throwable $exception): void
     {
         $name = (string) $this->database->name;
-        $safety = ((array) $this->database->fresh()?->restore)['safety'] ?? null;
+        $restore = (array) $this->database->fresh()?->restore;
+        $safety = $restore['safety'] ?? null;
         $copy = is_string($safety) ? ' The copy Coresmith took first is the backup from ' . Backup::at($safety)->format('M j, H:i') . '.' : '';
 
-        $this->finish(false, "The restore of {$name} stopped before it finished, so {$name} may be empty and apps Coresmith stopped may still be stopped.{$copy}");
+        $this->finish(false, "The restore of {$name} stopped before it finished, so {$name} may be empty and apps Coresmith stopped may still be stopped.{$copy}", ($restore['state'] ?? null) === 'running' ? $restore['step'] ?? null : null);
     }
 
     private function copy(SSHConnectionManager $connections, OffsiteBackups $offsite, string $source, string $working): void
@@ -210,7 +211,7 @@ final class RestoreDatabase implements ShouldQueue
         ]])->save();
     }
 
-    private function finish(bool $succeeded, ?string $error): void
+    private function finish(bool $succeeded, ?string $error, ?string $stopped = null, bool $restarted = false): void
     {
         $fresh = $this->database->fresh() ?? $this->database;
         $restore = (array) $fresh->restore;
@@ -234,7 +235,7 @@ final class RestoreDatabase implements ShouldQueue
 
         activity()->performedOn($fresh)->causedBy($by)->withProperties(['from' => $this->stamp])->log($succeeded ? 'database_restored' : 'database_restore_failed');
 
-        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $when, $error), about: $fresh->server), report: true);
+        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $when, $error, $stopped, $restarted), about: $fresh->server), report: true);
     }
 
     private function runtime(Throwable $e): RuntimeException

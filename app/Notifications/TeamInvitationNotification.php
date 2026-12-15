@@ -8,9 +8,11 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Models\TeamInvitation;
+use App\Enums\TeamRole;
 use App\Notifications\Mail\CoresmithMail;
 use App\Notifications\Mail\Tone;
+use App\Services\Panel\Formats;
+use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -20,7 +22,13 @@ final class TeamInvitationNotification extends Notification implements ShouldBeE
 {
     use Queueable;
 
-    public function __construct(public readonly string $team, public readonly string $inviter, private readonly string $url) {}
+    public function __construct(
+        public readonly string $team,
+        public readonly string $inviter,
+        private readonly string $url,
+        public readonly ?TeamRole $role = null,
+        public readonly ?CarbonImmutable $expires = null,
+    ) {}
 
     /**
      * @return list<string>
@@ -37,7 +45,9 @@ final class TeamInvitationNotification extends Notification implements ShouldBeE
             ->trail(Tone::Neutral, $this->team)
             ->headline("Join {$this->team} on Coresmith")
             ->line("{$this->inviter} invited you to {$this->team}.")
+            ->fact('Your role', ($this->role ?? null)?->label())
+            ->fact('Link works until', Formats::moment($this->expires ?? null))
             ->action("Join {$this->team}", $this->url)
-            ->line('The link works for ' . TeamInvitation::VALID_DAYS . " days. If you weren't expecting it, you can ignore this email.");
+            ->line("If you weren't expecting it, you can ignore this email.");
     }
 }
