@@ -10,6 +10,7 @@ namespace App\Jobs;
 
 use App\Models\BackupDestination;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Network\OutboundAddress;
 use App\Services\Panel\BackupCopy;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Phar;
 use PharData;
+use RuntimeException;
 use Throwable;
 
 final class CopyCoresmithBackup implements ShouldQueue
@@ -36,7 +38,7 @@ final class CopyCoresmithBackup implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public function handle(OffsiteBackups $offsite): void
+    public function handle(OffsiteBackups $offsite, OutboundAddress $outbound): void
     {
         $destination = BackupDestination::forCoresmith();
 
@@ -48,10 +50,22 @@ final class CopyCoresmithBackup implements ShouldQueue
         $copy = null;
 
         try {
+            $url = $offsite->presignedPut($destination, $key);
+
+            try {
+                $options = $outbound->options($url);
+            } catch (RuntimeException $refused) {
+                BackupCopy::record(false, $key, $refused->getMessage() === OutboundAddress::UNRESOLVED
+                    ? "Coresmith Cloud couldn't find an address for the bucket's endpoint. Check the endpoint, then back up again."
+                    : "The bucket's endpoint points at a private address, so Coresmith Cloud can't reach it. Use the bucket's public endpoint.");
+
+                return;
+            }
+
             $copy = $this->databaseOnly();
-            $response = Http::timeout(OffsiteBackups::UPLOAD_SECONDS)
+            $response = Http::withOptions($options)->timeout(OffsiteBackups::UPLOAD_SECONDS)
                 ->withBody(Utils::streamFor(fopen($copy, 'rb')), 'application/gzip')
-                ->put($offsite->presignedPut($destination, $key));
+                ->put($url);
 
             BackupCopy::record($response->successful(), $key, $response->successful() ? null : "The bucket refused the copy: {$response->status()}. Check the bucket name, region and keys.");
         } catch (Throwable) {

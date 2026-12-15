@@ -9,6 +9,7 @@ use App\Models\BackupDestination;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Network\AddressResolver;
 use App\Services\Panel\BackupCopy;
 use App\Services\Panel\PanelBackup;
 use Carbon\CarbonImmutable;
@@ -191,7 +192,7 @@ test("a backup is copied with its database only, never Coresmith's keys", functi
     Queue::fake();
 
     $backup = app(PanelBackup::class)->run();
-    (new CopyCoresmithBackup($backup['path']))->handle(app(OffsiteBackups::class));
+    app()->call([new CopyCoresmithBackup($backup['path']), 'handle']);
 
     expect($sent)->toHaveCount(1)
         ->and($sent[0]['method'])->toBe('PUT')
@@ -208,10 +209,34 @@ test('a refused copy is recorded with what to check, and the backup stays', func
     Queue::fake();
 
     $backup = app(PanelBackup::class)->run();
-    (new CopyCoresmithBackup($backup['path']))->handle(app(OffsiteBackups::class));
+    app()->call([new CopyCoresmithBackup($backup['path']), 'handle']);
 
     expect(is_file($backup['path']))->toBeTrue()
         ->and(BackupCopy::status())->toMatchArray(['ok' => false, 'error' => 'The bucket refused the copy: 403. Check the bucket name, region and keys.']);
+});
+
+test('on Coresmith Cloud a bucket address that leads inside the network is refused before anything is sent', function () {
+    $this->app->useStoragePath($this->copyRoot);
+    coresmithCopyProbe($this->copyRoot);
+    coresmithCopyDestination();
+    BackupDestination::forCoresmith()?->forceFill(['endpoint' => 'https://backups.example.com'])->save();
+    Http::fake();
+    Queue::fake();
+    $backup = app(PanelBackup::class)->run();
+    config(['coresmith.edition' => 'cloud']);
+    app()->instance(AddressResolver::class, new class implements AddressResolver
+    {
+        public function addresses(string $host): array
+        {
+            return ['10.0.0.5'];
+        }
+    });
+
+    app()->call([new CopyCoresmithBackup($backup['path']), 'handle']);
+
+    Http::assertNothingSent();
+
+    expect(BackupCopy::status())->toMatchArray(['ok' => false, 'error' => "The bucket's endpoint points at a private address, so Coresmith Cloud can't reach it. Use the bucket's public endpoint."]);
 });
 
 test('a copy runs where long uploads are allowed, and its upload ends before the job does', function () {

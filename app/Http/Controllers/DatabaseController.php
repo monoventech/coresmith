@@ -145,7 +145,7 @@ final class DatabaseController extends Controller
             'place' => app(ProjectPresenter::class)->place($user, $database),
             'can' => [
                 'viewCredentials' => $user->can('viewCredentials', $database),
-                'backup' => $user->can('backup', $database) && $database->takesBackups(),
+                'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
                 'delete' => $user->can('delete', $database),
                 'restore' => $restore,
                 'retry' => $this->mayRetry($user, $server, $database),
@@ -155,6 +155,12 @@ final class DatabaseController extends Controller
                 'error' => $database->last_offsite_error,
             ],
             'backups' => $this->listedBackups($request, $database, $backups),
+            'schedule' => !$database->takesBackups() || $database->status !== ManagedDatabase::READY || app(CoresmithDatabase::class)->holds($database) ? null : [
+                'every' => app(OffsiteBackups::class)->everyHour($database) ? 'hour' : 'night',
+                'kept' => DatabaseManager::KEEP_ON_SERVER,
+                'last' => Formats::when($database->last_backup_at),
+                'error' => $database->last_backup_error,
+            ],
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'connected' => $database->applications()->orderBy('name')->get()

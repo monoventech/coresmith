@@ -11,6 +11,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Database\CoresmithDatabase;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -312,6 +313,39 @@ test('the database page says when it was last sent to s3', function () {
     $team->backupDestination()->delete();
 
     $this->get(route('servers.databases.show', [$server, $sent]))->assertInertia(fn($page) => $page->where('offsite', null));
+});
+
+test('the database page says how often it is backed up, how many stay on the server, and what went wrong last', function () {
+    $hourly = Team::factory()->subscribed(Plan::Business)->owned()->create();
+    BackupDestination::factory()->for($hourly)->create(['frequency' => BackupDestination::HOURLY]);
+    $hourlyServer = Server::factory()->for($hourly)->create();
+    $everyHour = ManagedDatabase::factory()->for($hourly)->for($hourlyServer)->create();
+    $starter = Team::factory()->subscribed(Plan::Starter)->owned()->create();
+    $starterServer = Server::factory()->for($starter)->create();
+    $nightly = ManagedDatabase::factory()->for($starter)->for($starterServer)->create(['last_backup_error' => "There isn't room on forge-01 for a backup of shop: it would fill the disk past 85%. Free some space on it, then back up again."]);
+    $redis = ManagedDatabase::factory()->redis()->for($starter)->for($starterServer)->create();
+
+    $this->actingAs(offsiteSettingsOwner($hourly))->get(route('servers.databases.show', [$hourlyServer, $everyHour]))
+        ->assertInertia(fn($page) => $page->where('schedule', ['every' => 'hour', 'kept' => 7, 'last' => null, 'error' => null]));
+
+    $this->actingAs(offsiteSettingsOwner($starter))->get(route('servers.databases.show', [$starterServer, $nightly]))
+        ->assertInertia(fn($page) => $page->where('schedule', ['every' => 'night', 'kept' => 7, 'last' => null, 'error' => "There isn't room on forge-01 for a backup of shop: it would fill the disk past 85%. Free some space on it, then back up again."]));
+
+    $this->get(route('servers.databases.show', [$starterServer, $redis]))->assertInertia(fn($page) => $page->where('schedule', null));
+});
+
+test('the database page names the last backup, and makes no promise for a database not ready or the one Coresmith itself uses', function () {
+    $team = Team::factory()->subscribed(Plan::Starter)->owned()->create();
+    $server = Server::factory()->for($team)->create(['runs_coresmith' => true]);
+    $backedUp = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop', 'last_backup_at' => now()->subHours(2)]);
+    $creating = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'fresh', 'status' => ManagedDatabase::CREATING]);
+    $own = ManagedDatabase::factory()->for($team)->for($server)->create(['type' => DatabaseType::Mysql, 'name' => 'coresmith', 'db_user' => 'coresmith']);
+    app()->instance(CoresmithDatabase::class, new CoresmithDatabase(['driver' => 'mysql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith']));
+    $this->actingAs(offsiteSettingsOwner($team));
+
+    $this->get(route('servers.databases.show', [$server, $backedUp]))->assertInertia(fn($page) => $page->where('schedule.last', 'today 10:00'));
+    $this->get(route('servers.databases.show', [$server, $creating]))->assertInertia(fn($page) => $page->where('schedule', null));
+    $this->get(route('servers.databases.show', [$server, $own]))->assertInertia(fn($page) => $page->where('schedule', null)->where('can.backup', false));
 });
 
 test('a backup started by hand goes to s3 when the team sends them there', function () {

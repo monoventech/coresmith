@@ -12,6 +12,7 @@ use App\Exceptions\OffsiteUploadFailed;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -36,7 +37,7 @@ final class SendBackupOffsite implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public function handle(SSHConnectionManager $connections, OffsiteBackups $offsite): void
+    public function handle(SSHConnectionManager $connections, OffsiteBackups $offsite, DatabaseManager $databases): void
     {
         $destination = $this->database->team?->backupDestination;
 
@@ -52,7 +53,7 @@ final class SendBackupOffsite implements ShouldQueue
 
             $this->database->forceFill(['last_offsite_at' => now(), 'last_offsite_key' => $key, 'last_offsite_error' => null])->save();
 
-            rescue(fn() => $offsite->pruneDumps($connection, $this->database, $this->dumpPath), report: false);
+            rescue(fn() => $databases->prune($connection, $this->database, $this->dumpPath), report: false);
         } catch (OffsiteUploadFailed $exception) {
             $this->database->forceFill(['last_offsite_error' => Str::limit($exception->getMessage(), 497)])->save();
         } finally {
