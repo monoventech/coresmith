@@ -740,6 +740,16 @@ install_caddy() {
     success "Caddy installed: $(caddy version | head -1)"
 }
 
+let_web_server_past_selinux() {
+    if ! command -v getenforce >/dev/null 2>&1 || [ "$(getenforce)" = "Disabled" ]; then
+        return 0
+    fi
+
+    command -v semanage >/dev/null 2>&1 || run "$PKG_MANAGER" install -y policycoreutils-python-utils
+    run semanage permissive -a httpd_t
+    success "SELinux stays $(getenforce | tr '[:upper:]' '[:lower:]'), and lets Caddy and PHP do their work for Coresmith"
+}
+
 # ── Phase 3: user and directories ────────────────────────────────────────────
 
 create_user_and_dirs() {
@@ -2618,6 +2628,7 @@ main() {
 
     install_system_packages
     install_caddy
+    let_web_server_past_selinux
     create_user_and_dirs
     install_coresmith_app
     configure_environment
