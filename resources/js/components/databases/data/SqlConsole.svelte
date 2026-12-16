@@ -18,14 +18,14 @@
 
     let {
         database,
-        serverId,
+        url,
         tables,
         limits,
         sql = $bindable(''),
         onchanged
     }: {
-        database: { id: string; name: string; type: string }
-        serverId: string
+        database: { name: string; type: string }
+        url: string
         tables: ListedTable[]
         limits: DataLimits
         sql?: string
@@ -64,7 +64,7 @@
         seconds = 0
         timer = setInterval(() => (seconds += 1), 1000)
 
-        const reply = await ask<SqlRun | SqlCheck>(route('servers.databases.data.sql', [serverId, database.id]), {
+        const reply = await ask<SqlRun | SqlCheck>(url, {
             sql: what,
             changes,
             sure

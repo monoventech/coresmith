@@ -5,6 +5,7 @@
     import DataGrid from '@/components/databases/data/DataGrid.svelte'
     import DataTrouble from '@/components/databases/data/DataTrouble.svelte'
     import RowSheet from '@/components/databases/data/RowSheet.svelte'
+    import StayLink from '@/components/StayLink.svelte'
     import { Button, buttonVariants } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { NativeSelect } from '@/components/ui/native-select'
@@ -12,6 +13,7 @@
     import type {
         Cell,
         DataLimits,
+        DataUrls,
         DataView,
         GridColumn,
         ListedTable,
@@ -21,27 +23,22 @@
     } from '@/lib/databaseData'
     import { ask, keyOf, needsValue, rowRange, tableLabel, TESTS } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
-    import { Link } from '@inertiajs/svelte'
     import { ArrowLeft, ChevronLeft, ChevronRight, ListFilter } from '@lucide/svelte'
 
     let {
-        database,
-        serverId,
+        urls,
         table,
         view,
         limits,
         stale,
-        listHref,
         hrefOf,
         onsql
     }: {
-        database: { id: string; name: string }
-        serverId: string
+        urls: DataUrls
         table: ListedTable
         view: DataView
         limits: DataLimits
         stale: number
-        listHref: string
         hrefOf: (change: { page?: number; sort?: string | null; descending?: boolean }) => string
         onsql: (sql: string) => void
     } = $props()
@@ -53,7 +50,7 @@
     let filtering = $state(false)
     let draft = $state<RowFilter>({ column: '', test: 'is', value: '' })
     let filter = $state<RowFilter | null>(null)
-    let filteredPage = $state(1)
+    let turned = $state({ order: '', page: 1 })
     let opened = $state<number | null>(null)
     let whole = $state<Record<number, Cell[]>>({})
     let missed = $state<number | null>(null)
@@ -62,7 +59,8 @@
     const columns = $derived<GridColumn[]>(
         table.columns.map(([name, type, key]) => ({ name, type, key: key !== null }))
     )
-    const page = $derived(filter ? filteredPage : view.page)
+    const order = $derived(`${view.sort} ${view.descending}`)
+    const page = $derived(filter ? (turned.order === order ? turned.page : 1) : view.page)
     const asked = $derived(
         JSON.stringify({
             schema: table.schema,
@@ -89,19 +87,17 @@
         void stale
         reading = true
 
-        void ask<TableRows>(route('servers.databases.data.rows', [serverId, database.id]), body, request.signal).then(
-            (reply) => {
-                if (request.signal.aborted) {
-                    return
-                }
-
-                reading = false
-                trouble = reply.trouble
-                answer = reply.trouble ? null : reply.answer
-                whole = {}
-                opened = null
+        void ask<TableRows>(urls.rows, body, request.signal).then((reply) => {
+            if (request.signal.aborted) {
+                return
             }
-        )
+
+            reading = false
+            trouble = reply.trouble
+            answer = reply.trouble ? null : reply.answer
+            whole = {}
+            opened = null
+        })
 
         return () => request.abort()
     })
@@ -113,7 +109,7 @@
             return
         }
 
-        filteredPage = 1
+        turned = { order, page: 1 }
         filter = { ...draft, value: needsValue(draft.test) ? draft.value : '' }
     }
 
@@ -135,7 +131,7 @@
         }
 
         const from = answer
-        const reply = await ask<{ row: Cell[] | null }>(route('servers.databases.data.row', [serverId, database.id]), {
+        const reply = await ask<{ row: Cell[] | null }>(urls.row, {
             schema: table.schema,
             table: table.name,
             key: JSON.stringify(key)
@@ -155,12 +151,11 @@
 
 <section class="overflow-hidden rounded-xl border border-border bg-card" aria-label={label} data-testid="table-rows">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <Link
-            href={listHref}
+        <StayLink
+            href={urls.page}
             only={['view']}
-            preserveState
             class="focus-ring -ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-sm px-1 text-[13px] font-medium text-muted-foreground no-underline lg:hidden"
-            ><ArrowLeft class="size-4" aria-hidden="true" />Tables</Link
+            ><ArrowLeft class="size-4" aria-hidden="true" />Tables</StayLink
         >
         <div class="min-w-0 flex-1 max-lg:basis-full">
             <h2 class="m-0 truncate font-mono text-[14px] font-semibold" title={label}>{label}</h2>
@@ -178,16 +173,15 @@
                 onclick={() => (filtering = !filtering)}
                 ><ListFilter aria-hidden="true" />{filter ? 'Filtered' : 'Filter'}</Button
             >
-            <Link
-                href={route('servers.databases.data.index', [
-                    serverId,
-                    database.id,
-                    { tab: 'sql', table: table.name, ...(table.schema ? { schema: table.schema } : {}) }
-                ])}
+            <StayLink
+                href="{urls.page}?{new URLSearchParams({
+                    tab: 'sql',
+                    table: table.name,
+                    ...(table.schema ? { schema: table.schema } : {})
+                })}"
                 only={['view']}
-                preserveState
                 class={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-sm:h-11')}
-                onclick={() => answer && onsql(answer.sql)}>Open in SQL</Link
+                onfollow={() => answer && onsql(answer.sql)}>Open in SQL</StayLink
             >
         </div>
     </div>
@@ -284,24 +278,20 @@
                     size="sm"
                     class="max-sm:h-11 max-sm:flex-1"
                     disabled={page === 1 || reading}
-                    onclick={() => (filteredPage -= 1)}><ChevronLeft aria-hidden="true" />Previous</Button
+                    onclick={() => (turned = { order, page: page - 1 })}
+                    ><ChevronLeft aria-hidden="true" />Previous</Button
                 >
                 <Button
                     variant="outline"
                     size="sm"
                     class="max-sm:h-11 max-sm:flex-1"
                     disabled={!answer.more || reading}
-                    onclick={() => (filteredPage += 1)}>Next<ChevronRight aria-hidden="true" /></Button
+                    onclick={() => (turned = { order, page: page + 1 })}>Next<ChevronRight aria-hidden="true" /></Button
                 >
             {:else}
                 {#if page > 1}
-                    <Link
-                        href={hrefOf({ page: page - 1 })}
-                        only={['view']}
-                        preserveState
-                        preserveScroll
-                        rel="prev"
-                        class={step}><ChevronLeft aria-hidden="true" />Previous</Link
+                    <StayLink href={hrefOf({ page: page - 1 })} only={['view']} rel="prev" class={step}
+                        ><ChevronLeft aria-hidden="true" />Previous</StayLink
                     >
                 {:else}
                     <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true"
@@ -309,13 +299,8 @@
                     >
                 {/if}
                 {#if answer.more}
-                    <Link
-                        href={hrefOf({ page: page + 1 })}
-                        only={['view']}
-                        preserveState
-                        preserveScroll
-                        rel="next"
-                        class={step}>Next<ChevronRight aria-hidden="true" /></Link
+                    <StayLink href={hrefOf({ page: page + 1 })} only={['view']} rel="next" class={step}
+                        >Next<ChevronRight aria-hidden="true" /></StayLink
                     >
                 {:else}
                     <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true"

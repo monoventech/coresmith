@@ -58,8 +58,8 @@ final class DatabaseDataController extends Controller
         $sql = $request->query('tab') === 'sql';
 
         return Inertia::render('databases/Data', [
-            'server' => ['id' => $server->id, 'name' => $server->name],
-            'database' => ['id' => $database->getKey(), 'name' => $database->name, 'type' => $database->type->value, 'href' => route('servers.databases.show', [$server, $database])],
+            'server' => ['name' => $server->name],
+            'database' => ['name' => $database->name, 'type' => $database->type->value, 'href' => route('servers.databases.show', [$server, $database])],
             'view' => [
                 'tab' => $sql ? 'sql' : 'tables',
                 'table' => $table === null ? null : ['schema' => $table->schema, 'name' => $table->name],
@@ -68,6 +68,8 @@ final class DatabaseDataController extends Controller
                 'descending' => $request->query('dir') === 'desc',
                 'starter' => $sql && $table !== null ? $this->data->starter($database, $table, new RowsAsked) : null,
             ],
+            'urls' => collect(['page' => 'index', 'tables' => 'tables', 'rows' => 'rows', 'row' => 'row', 'sql' => 'sql'])
+                ->map(fn(string $name): string => route("servers.databases.data.{$name}", [$server, $database]))->all(),
             'blocked' => $this->presenter->blocked($server, $database),
             'limits' => ['seconds' => SqlRunner::SECONDS, 'rows' => SqlRunner::ROWS, 'characters' => DatabaseData::CHARACTERS],
         ]);

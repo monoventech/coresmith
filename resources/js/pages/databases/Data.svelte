@@ -15,7 +15,7 @@
     import PageTabs from '@/components/PageTabs.svelte'
     import { Button } from '@/components/ui/button'
     import { Skeleton } from '@/components/ui/skeleton'
-    import type { DataLimits, DataView, TableList, TableName, Trouble } from '@/lib/databaseData'
+    import type { DataLimits, DataUrls, DataView, TableList, TableName, Trouble } from '@/lib/databaseData'
     import { ask, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
     import { onMount, untrack } from 'svelte'
@@ -23,12 +23,14 @@
     let {
         server,
         database,
+        urls,
         view,
         blocked,
         limits
     }: {
-        server: { id: string; name: string }
-        database: { id: string; name: string; type: string; href: string }
+        server: { name: string }
+        database: { name: string; type: string; href: string }
+        urls: DataUrls
         view: DataView
         blocked: Trouble | null
         limits: DataLimits
@@ -42,7 +44,6 @@
     let sql = $state(untrack(() => view.starter ?? ''))
     let wroteSql = $state(untrack(() => view.tab === 'sql'))
 
-    const address = $derived(route('servers.databases.data.index', [server.id, database.id]))
     const table = $derived(
         view.table === null
             ? null
@@ -62,20 +63,18 @@
             ...(change.page && change.page > 1 ? { page: String(change.page) } : {})
         })
 
-        return query.size > 0 ? `${address}?${query}` : address
+        return query.size > 0 ? `${urls.page}?${query}` : urls.page
     }
 
     const tabs = $derived([
         { label: 'Tables', href: hrefOf({ page: view.page }), current: view.tab === 'tables' },
-        { label: 'SQL', href: `${address}?tab=sql`, current: view.tab === 'sql' }
+        { label: 'SQL', href: `${urls.page}?tab=sql`, current: view.tab === 'sql' }
     ])
 
     async function readTables(fresh = false) {
         reading = true
 
-        const reply = await ask<TableList>(
-            `${route('servers.databases.data.tables', [server.id, database.id])}${fresh ? '?fresh=1' : ''}`
-        )
+        const reply = await ask<TableList>(`${urls.tables}${fresh ? '?fresh=1' : ''}`)
 
         reading = false
         trouble = reply.trouble
@@ -115,7 +114,7 @@
 {#if blocked}
     <p class="type-body-sm m-0 text-muted-foreground" role="status" data-testid="data-blocked">{blocked.text}</p>
 {:else}
-    <PageTabs {tabs} label="Data" only={['view']} preserveState class="mb-5" />
+    <PageTabs {tabs} label="Data" stay={['view']} class="mb-5" />
 
     <div class={cn(view.tab === 'sql' && 'hidden')}>
         {#if trouble}
@@ -155,13 +154,11 @@
                     {#if table}
                         {#key tableLabel(table)}
                             <TableRows
-                                {database}
-                                serverId={server.id}
+                                {urls}
                                 {table}
                                 {view}
                                 {limits}
                                 {stale}
-                                listHref={address}
                                 {hrefOf}
                                 onsql={(starter) => (sql = starter)}
                             />
@@ -190,7 +187,7 @@
         <div class={cn(view.tab !== 'sql' && 'hidden')}>
             <SqlConsole
                 {database}
-                serverId={server.id}
+                url={urls.sql}
                 tables={list?.tables ?? []}
                 {limits}
                 bind:sql

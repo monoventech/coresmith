@@ -610,7 +610,7 @@ test('the tables of a real database are listed and read a page at a time, whatev
         $made = app(SqlRunner::class)->run($connection, $database, implode(";\n", [
             'CREATE TABLE people (id INT PRIMARY KEY, email VARCHAR(100), notes TEXT, profile JSON, active BOOLEAN, joined TIMESTAMP NULL)',
             'INSERT INTO people (id, email, notes, active, joined) SELECT n, ' . ($postgres ? "'user_' || n || '@example.test'" : "CONCAT('user_', n, '@example.test')") . ", NULL, n % 2 = 0, '2026-12-16 10:00:00' FROM {$series}",
-            "UPDATE people SET notes = " . ($postgres ? "repeat('é', 3000)" : "REPEAT('é', 3000)") . ", profile = '{\"plan\": \"pro\"}' WHERE id = 7",
+            'UPDATE people SET notes = ' . ($postgres ? "repeat('é', 3000)" : "REPEAT('é', 3000)") . ", profile = '{\"plan\": \"pro\"}' WHERE id = 7",
             "UPDATE people SET notes = '100% " . ($postgres ? '\\' : '\\\\') . " o''clock' WHERE id = 8",
             "CREATE TABLE {$q($odd)} ({$q('select')} INT, {$q('a b')} INT, PRIMARY KEY ({$q('a b')}, {$q('select')}))",
             "INSERT INTO {$q($odd)} VALUES (1, 20), (2, 10)",
@@ -639,7 +639,7 @@ test('the tables of a real database are listed and read a page at a time, whatev
             ->and($named('active_people')->bytes)->toBeNull()
             ->and(array_column($named($odd)->key(), 'name'))->toEqualCanonicalizing(['a b', 'select']);
 
-        $first = $rows($people, new RowsAsked());
+        $first = $rows($people, new RowsAsked);
         expect($first->trouble)->toBeNull($first->error ?? '')
             ->and($first->results[0]->columns)->toBe(['id', 'email', 'notes', 'profile', 'active', 'joined'])
             ->and(array_column($first->results[0]->rows, 0))->toBe(array_map(strval(...), range(1, 50)))
@@ -676,7 +676,7 @@ test('the tables of a real database are listed and read a page at a time, whatev
         $whole = $data->row($connection, $database, $people, ['7']);
         expect($whole->trouble)->toBeNull($whole->error ?? '')->and($whole->results[0]->rows[0][2])->toBe(str_repeat('é', 3000));
 
-        $strange = $rows($named($odd), new RowsAsked());
+        $strange = $rows($named($odd), new RowsAsked);
         expect($strange->trouble)->toBeNull($strange->error ?? '')
             ->and($strange->results[0]->columns)->toBe(['select', 'a b'])
             ->and($data->row($connection, $database, $named($odd), $named($odd)->key()[0]->name === 'a b' ? ['10', '2'] : ['2', '10'])->results[0]->rows)->toBe([['2', '10']]);
@@ -685,12 +685,12 @@ test('the tables of a real database are listed and read a page at a time, whatev
         expect($files->results[0]->rows)->toBe([['0x00ff10', '0x' . str_repeat('ab', 64) . '... (100 bytes)']])
             ->and($data->row($connection, $database, $named('files'), ['0x00ff10'])->results[0]->rows)->toHaveCount(1)
             ->and($rows($named('active_people'), new RowsAsked(sort: 'id'))->results[0]->rows[0])->toBe(['2', 'user_2@example.test'])
-            ->and($rows($named('empty_one'), new RowsAsked())->results[0]->rows)->toBe([]);
+            ->and($rows($named('empty_one'), new RowsAsked)->results[0]->rows)->toBe([]);
 
         if ($postgres) {
             expect($named('visits')->rows)->toBe(1)
-                ->and($rows($named('visits'), new RowsAsked())->results[0]->rows)->toBe([['2026-05-05', '1']])
-                ->and($rows($named('people', 'billing'), new RowsAsked())->results[0]->rows)->toBe([])
+                ->and($rows($named('visits'), new RowsAsked)->results[0]->rows)->toBe([['2026-05-05', '1']])
+                ->and($rows($named('people', 'billing'), new RowsAsked)->results[0]->rows)->toBe([])
                 ->and($rows($people, new RowsAsked(column: 'id', test: RowTest::Is, value: 'abc'))->error)->toStartWith('invalid input syntax for type integer: "abc"')
                 ->and($rows($people, new RowsAsked(column: 'profile', test: RowTest::Is, value: '{"plan": "pro"}'))->results[0]->rows)->toHaveCount(1);
         }

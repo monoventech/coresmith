@@ -99,7 +99,8 @@ test('the page opens for those who may see the password, and once an hour says s
         ->where('view', ['tab' => 'tables', 'table' => ['schema' => 'billing', 'name' => 'people'], 'page' => 3, 'sort' => 'email', 'descending' => true, 'starter' => null])
         ->where('database.name', 'shop')
         ->where('blocked', null)
-        ->where('trail.1.label', 'Data')
+        ->where('urls.rows', route('servers.databases.data.rows', [$database->server, $database]))
+        ->where('crumbs', fn($crumbs): bool => collect($crumbs)->pluck('label')->take(-2)->all() === ['shop', 'Data'])
         ->etc());
     expect(Activity::query()->where('description', 'database_data_opened')->sole()->causer_id)->toBe($user->id)
         ->and($transport->commands())->toBe([]);

@@ -2,9 +2,9 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
+    import StayLink from '@/components/StayLink.svelte'
     import type { Cell, GridColumn } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
-    import { Link } from '@inertiajs/svelte'
     import { ArrowDown, ArrowUp, KeyRound } from '@lucide/svelte'
 
     let {
@@ -88,13 +88,11 @@
                             {/if}
                         {/snippet}
                         {#if sortHref}
-                            <Link
+                            <StayLink
                                 href={sortHref(column.name)}
                                 only={['view']}
-                                preserveState
-                                preserveScroll
                                 class="focus-ring-inset block px-3 py-2 text-foreground no-underline hover:bg-accent/60"
-                                title="Sort by {column.name}">{@render heading()}</Link
+                                title="Sort by {column.name}">{@render heading()}</StayLink
                             >
                         {:else}
                             <span class="block px-3 py-2">{@render heading()}</span>

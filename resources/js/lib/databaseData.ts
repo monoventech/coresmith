@@ -30,6 +30,8 @@ export type DataView = {
     starter: string | null
 }
 
+export type DataUrls = { page: string; tables: string; rows: string; row: string; sql: string }
+
 export type DataLimits = { seconds: number; rows: number; characters: number }
 
 export type Trouble = { kind: string; text: string; words: string | null }
