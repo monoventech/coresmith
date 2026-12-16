@@ -10,6 +10,26 @@
 - fix: a package mirror caught mid-sync no longer stops an install or a server's setup (#343)
 - fix: a database's backups show on its page instead of "Listing backups…" for good (#340)
 
+## What's new
+
+- **Go back to any minute.** **Go back in time** on a PostgreSQL database's page makes a new database as yours was at any minute of the last 7 days, for example just before something was deleted. Your live database isn't touched. It's on Business, and on self-hosted Coresmith with a bucket.
+- **Use a database from another server.** Create a database on one server for an app on another, or share one between apps on several. Coresmith links the two servers over a private, encrypted connection, and the database stays closed to everyone else.
+- **Deploy right after you create a database.** The deploy waits until the database is ready. Before, it failed if you were quick.
+
+## Fixed
+
+- **A database's backups show on its page.** The **Backups** card stayed on "Listing backups…", so nobody could restore or download one from there. The backups themselves were made and kept.
+- **Restores and PostgreSQL upgrades no longer fail because of an app that was never deployed.** Coresmith tried to stop it first, and gave up.
+- **A deploy that stops because the database refused the password says so.**
+- **A database's page fills in by itself once it's created.** You had to reload it to see most of it.
+- **A package mirror in the middle of an update no longer stops an install.** The installer tries again, and so does setting up a server.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- Going back in time is off until you turn it on. PostgreSQL restarts once when you do.
+- Servers that share a database use UDP port 51872. Coresmith opens it on both. If your provider has a firewall in front of them, allow it into one of the two.
+
 ## v0.8.67 (2026-12-16)
 
 ### Added
