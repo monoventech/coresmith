@@ -16,6 +16,7 @@ use App\Jobs\StartApplication;
 use App\Jobs\SweepApplicationMoves;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -131,6 +132,21 @@ test("a database's other users come along with the same names, passwords and acc
         ->and(max($admitted))->toBeLessThan(array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, 'PGPASSFILE='))))
         ->and(implode("\n", $commands))->not->toContain('analytics-kept');
 });
+
+test('a server without PostgreSQL gets the version the database came from', function (?string $runs, ?int $starts) {
+    $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Postgresql, 'port' => 5432]);
+    $move->toServer->forceFill(['os_name' => 'ubuntu', 'os_version' => '24.04'])->save();
+    DatabaseEngine::of($database->server, DatabaseType::Postgresql)->forceFill(['version' => $runs])->save();
+    copyDataTransport();
+
+    copyDataRun($move);
+
+    expect(DatabaseEngine::query()->where('server_id', $move->to_server_id)->value('starts_on'))->toBe($starts);
+})->with([
+    'newer than the system ships' => ['18.7', 18],
+    'the one the system ships' => ['16.11', null],
+    'not read yet' => [null, null],
+]);
 
 test("an app's own Redis comes with its data, sent on standard input, and the shared Redis starts empty", function () {
     $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'atlas_cache', 'max_memory_mb' => 64]);

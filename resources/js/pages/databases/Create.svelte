@@ -10,6 +10,7 @@
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
     import { Form } from '@inertiajs/svelte'
+    import { untrack } from 'svelte'
 
     type Engine = 'postgresql' | 'mysql' | 'redis'
     type App = {
@@ -22,17 +23,31 @@
     let {
         server,
         apps = [],
-        add_app_href = null
+        add_app_href = null,
+        postgres = { versions: [], system: '' }
     }: {
         server: { id: string; name: string; href: string }
         apps: App[]
         add_app_href: string | null
+        postgres?: { versions: number[]; system: string }
     } = $props()
 
     let engine = $state<Engine>('postgresql')
     let appId = $state('')
+    let version = $state(untrack(() => String(postgres.versions[0] ?? '')))
 
     const redis = $derived(engine === 'redis')
+    const versions = $derived(
+        postgres.versions.map((each, index) => ({
+            value: String(each),
+            label:
+                index === 0
+                    ? `${each}, the one ${postgres.system} ships`
+                    : index === postgres.versions.length - 1
+                      ? `${each}, the newest`
+                      : String(each)
+        }))
+    )
     const kind = $derived(redis ? 'redis' : 'sql')
     const chosen = $derived(apps.find((app) => app.id === appId) ?? null)
     const appOptions = $derived(
@@ -108,6 +123,23 @@
                             />
                             <FieldError message={errors.type} />
                         </div>
+                        {#if engine === 'postgresql' && versions.length > 1}
+                            <div>
+                                <Label for="version" class="mb-1.5">Version</Label>
+                                <NativeSelect
+                                    id="version"
+                                    name="version"
+                                    bind:value={version}
+                                    options={versions}
+                                    aria-describedby="version-hint"
+                                />
+                                <FieldError message={errors.version} />
+                                <p id="version-hint" class="m-0 mt-1.5 text-[12.5px] text-muted-foreground">
+                                    It's the first PostgreSQL database on {server.name}, and later ones share its
+                                    version. You can upgrade it from a database's page.
+                                </p>
+                            </div>
+                        {/if}
                         <div>
                             <Label for="application_id" class="mb-1.5">App</Label>
                             <NativeSelect

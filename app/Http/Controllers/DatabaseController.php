@@ -45,6 +45,7 @@ use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\PostgresExtensions;
+use App\Services\Database\PostgresVersions;
 use App\Services\Database\QueryPresenter;
 use App\Services\Database\QueryStats;
 use App\Services\Database\RedisMemory;
@@ -140,12 +141,14 @@ final class DatabaseController extends Controller
                 ])
                 ->values()->all(),
             'add_app_href' => $request->user()->hasTeamAbility($server->team, Ability::CreateApplication) ? route('servers.applications.create', $server) : null,
+            'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'system' => ucfirst((string) $server->os_name)],
         ]);
     }
 
     public function store(StoreDatabaseRequest $request, Server $server, AppDatabaseChoice $choice, DatabaseConnections $connections): RedirectResponse
     {
         $application = $request->application();
+        DatabaseEngine::startOn($server, $request->version());
 
         try {
             $database = $choice->create($application, $request->type(), $request->privileges());
