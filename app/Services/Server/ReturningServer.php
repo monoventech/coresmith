@@ -30,6 +30,7 @@ final class ReturningServer
         'server_monitors' => ['server_id' => ['kind']],
         'server_tunnels' => ['server_id' => []],
         'server_front_doors' => ['server_id' => [], 'door_server_id' => null],
+        'server_links' => ['database_server_id' => ['app_server_id'], 'app_server_id' => ['database_server_id']],
         'application_moves' => ['from_server_id' => null, 'to_server_id' => null],
         'deployments' => ['server_id' => null],
         'monitor_alerts' => ['server_id' => null],
@@ -93,6 +94,12 @@ final class ReturningServer
                     foreach ($columns as $column => $once) {
                         $this->follow($table, $column, $once, (string) $each->getKey(), (string) $server->getKey());
                     }
+                }
+
+                if ($server->link_address === null && $each->link_address !== null) {
+                    $link = $each->only(['link_address', 'link_key']);
+                    $each->forceFill(array_fill_keys(array_keys($link), null))->save();
+                    $server->forceFill($link);
                 }
 
                 $server->fill([

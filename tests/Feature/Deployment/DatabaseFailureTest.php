@@ -22,3 +22,14 @@ test('a Rails app whose migrations cannot reach its database is told which one t
 test('a migration that fails for any other reason gets no database advice', function (ApplicationType $type) {
     expect(DatabaseFailure::reason('SQLSTATE[HY000]: General error: 1 near "OR": syntax error', $type))->toBeNull();
 })->with([ApplicationType::Php, ApplicationType::Ruby]);
+
+test('a refused user or password says so', function (string $output, string $engine) {
+    foreach ([ApplicationType::Php, ApplicationType::Ruby, ApplicationType::Python] as $type) {
+        expect(DatabaseFailure::reason($output, $type))->toBe("{$engine} refused the user or password in the app's variables, so nothing was changed. Correct them, then deploy again.");
+    }
+})->with([
+    'MySQL through PHP' => ["SQLSTATE[HY000] [1045] Access denied for user 'shop'@'localhost'\n  (using password: NO)", 'MySQL'],
+    'MySQL through Ruby' => ["Mysql2::Error::ConnectionError: Access denied for user 'shop'@'localhost' (using password: YES)", 'MySQL'],
+    'PostgreSQL through PHP' => ['SQLSTATE[08006] [7] connection to server at "127.0.0.1", port 5432 failed: FATAL:  password authentication failed for user "shop"', 'PostgreSQL'],
+    'PostgreSQL without a password' => ['connection to server at "10.206.0.1", port 5432 failed: fe_sendauth: no password supplied', 'PostgreSQL'],
+]);

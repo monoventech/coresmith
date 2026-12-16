@@ -137,7 +137,7 @@ test('a new Redis picked on Edit setup is created and connected, and a Horizon a
     $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['redis' => 'new']))
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('servers.applications.show', [$server, $shop]))
-        ->assertSessionHas('success', "Saved. Coresmith is creating a Redis database for shop. Its settings are in the variables, so deploy once it's ready.");
+        ->assertSessionHas('success', 'Saved. Coresmith is creating a Redis database for shop. Its settings are in the variables, so deploy to use it.');
 
     $redis = ManagedDatabase::query()->where('type', DatabaseType::Redis->value)->sole();
 
@@ -206,12 +206,12 @@ test('keeping the same database and Redis changes nothing on them', function () 
         ->and(Activity::query()->whereIn('description', ['database_connected', 'database_disconnected'])->count())->toBe(0);
 });
 
-test("a database from another server can't be picked on Edit setup, and nothing changes", function () {
+test("another team's database can't be picked on Edit setup, and nothing changes", function () {
     ['owner' => $owner, 'server' => $server, 'shop' => $shop] = setupFixture();
     $elsewhere = ManagedDatabase::factory()->postgres()->create(['name' => 'elsewhere']);
 
     $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['database' => 'existing:' . $elsewhere->getKey(), 'repository_branch' => 'release']))
-        ->assertSessionHasErrors(['database' => "That database isn't on web. Pick another one."]);
+        ->assertSessionHasErrors(['database' => 'Pick one of the databases in the list.']);
 
     expect($shop->fresh()->repository_branch)->toBe('main')
         ->and($shop->fresh()->databases)->toBeEmpty();

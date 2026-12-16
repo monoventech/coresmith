@@ -212,6 +212,10 @@
                         </div>
                     {/if}
 
+                    {#each preview.stays as line (line)}
+                        <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="move-stays">{line}</p>
+                    {/each}
+
                     {#if !preview.check.read && preview.check.error}
                         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="move-unchecked">
                             {preview.check.error} Anything it keeps there stays on {from}.

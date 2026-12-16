@@ -12,6 +12,13 @@ export type BackupRow = {
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
+export type ConnectedApp = {
+    name: string
+    href: string
+    server?: string | null
+    link?: { state: 'linking' | 'linked' | 'failed'; error: string | null; retry: string | null } | null
+}
+
 export type BackupSchedule = { every: 'night' | 'hour'; kept: number; last: string | null; error: string | null }
 
 export type RestoreState = {

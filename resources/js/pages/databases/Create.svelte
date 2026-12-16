@@ -16,8 +16,9 @@
     type App = {
         id: string
         name: string
+        server: string | null
         uses: { sql: string | null; redis: string | null }
-        names: Record<Engine, string>
+        names: Record<Engine, string> | null
     }
 
     let {
@@ -34,6 +35,7 @@
 
     let engine = $state<Engine>('postgresql')
     let appId = $state('')
+    let place = $state(untrack(() => apps[0]?.server ?? ''))
     let version = $state(untrack(() => String(postgres.versions[0] ?? '')))
 
     const redis = $derived(engine === 'redis')
@@ -50,16 +52,22 @@
     )
     const kind = $derived(redis ? 'redis' : 'sql')
     const chosen = $derived(apps.find((app) => app.id === appId) ?? null)
+    const places = $derived([...new Set(apps.map((app) => app.server ?? ''))])
+    const placeOptions = $derived(
+        places.map((name) => ({ value: name, label: name === '' ? `${server.name}, this server` : name }))
+    )
     const appOptions = $derived(
-        apps.map((app) => {
-            const uses = app.uses[kind]
+        apps
+            .filter((app) => (app.server ?? '') === place)
+            .map((app) => {
+                const uses = app.uses[kind]
 
-            return {
-                value: app.id,
-                label: uses ? `${app.name} (already uses ${uses})` : app.name,
-                disabled: uses !== null
-            }
-        })
+                return {
+                    value: app.id,
+                    label: uses ? `${app.name} (already uses ${uses})` : app.name,
+                    disabled: uses !== null
+                }
+            })
     )
     const boundaries = $derived(
         redis
@@ -140,6 +148,27 @@
                                 </p>
                             </div>
                         {/if}
+                        {#if places.length > 1 || place !== ''}
+                            <div>
+                                <Label for="app-server" class="mb-1.5">The app runs on</Label>
+                                <NativeSelect
+                                    id="app-server"
+                                    options={placeOptions}
+                                    bind:value={() => place, (name: string) => ((place = name), (appId = ''))}
+                                    aria-describedby={place === '' ? undefined : 'other-server-note'}
+                                />
+                                {#if place !== ''}
+                                    <p
+                                        id="other-server-note"
+                                        class="m-0 mt-1.5 text-[12.5px] text-muted-foreground"
+                                        data-testid="other-server-note"
+                                    >
+                                        Coresmith makes a private, encrypted link between {place} and {server.name}. The
+                                        database stays closed to everyone else.
+                                    </p>
+                                {/if}
+                            </div>
+                        {/if}
                         <div>
                             <Label for="application_id" class="mb-1.5">App</Label>
                             <NativeSelect
@@ -162,6 +191,10 @@
                                     Coresmith names the database after the app you pick.
                                 {:else if chosen.uses[kind]}
                                     {chosen.name} already uses {chosen.uses[kind]}. Pick another app or engine.
+                                {:else if chosen.names === null}
+                                    Coresmith names it after {chosen.name}{redis
+                                        ? '.'
+                                        : ', with a user of the same name.'}
                                 {:else}
                                     Called <span class="font-mono text-[12px] text-foreground"
                                         >{chosen.names[engine]}</span

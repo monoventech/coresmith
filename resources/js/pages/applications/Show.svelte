@@ -170,7 +170,7 @@
                 settings_href: string
             } | null
             environment: { key: string; value: string; secret: boolean; empty: boolean }[]
-            databases: { name: string; href: string; status: string }[]
+            databases: { name: string; href: string; status: string; server?: string | null }[]
             sqlite: { href: string; last: string | null; failing: boolean } | null
             expected_databases: ExpectedDatabase[]
             databases_href: string
@@ -1533,7 +1533,7 @@
                             href={database.href}
                             class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
                             >{database.name}</Link
-                        >{database.status === 'creating'
+                        >{database.server ? ` on ${database.server}` : ''}{database.status === 'creating'
                             ? ' (being created)'
                             : database.status === 'failed'
                               ? ' (not created)'

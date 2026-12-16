@@ -47,7 +47,7 @@ final class EngineVersionRequest extends FormRequest
         return [
             ...($back ? ['name' => ['required', 'string', Rule::in([$server->name])]] : ['to' => ['required', 'integer', Rule::in(PostgresVersions::newerThan($engine->version))]]),
             'stop' => ['array'],
-            'stop.*' => ['string', Rule::exists('applications', 'id')->where('server_id', $server->getKey()), $this->seen(...)],
+            'stop.*' => ['string', $this->near(...), $this->seen(...)],
         ];
     }
 
@@ -61,7 +61,6 @@ final class EngineVersionRequest extends FormRequest
         return [
             'to.*' => 'Pick one of the newer versions.',
             'name.*' => "Type {$server} to confirm.",
-            'stop.*.exists' => "Only apps on {$server} can be stopped.",
         ];
     }
 
@@ -71,6 +70,15 @@ final class EngineVersionRequest extends FormRequest
     public function stops(): array
     {
         return array_values(array_map(strval(...), (array) $this->validated('stop', [])));
+    }
+
+    private function near(string $attribute, mixed $value, Closure $fail): void
+    {
+        $server = $this->route('server');
+
+        if (!is_string($value) || !Application::query()->near((string) $server->getKey())->whereKey($value)->exists()) {
+            $fail("Only apps on {$server->name}, or connected to a database there, can be stopped.");
+        }
     }
 
     private function seen(string $attribute, mixed $value, Closure $fail): void

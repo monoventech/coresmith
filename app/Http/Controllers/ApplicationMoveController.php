@@ -41,6 +41,7 @@ final class ApplicationMoveController extends Controller
             'check' => $result->toArray(),
             'data' => $server === null ? null : MoveData::refusal($application, $server, $result),
             'copies' => $server === null || !$result->holdsData() ? [] : MoveData::summary($application, $server, $result),
+            'stays' => $targets->staying($application),
         ]);
     }
 
