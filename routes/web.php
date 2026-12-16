@@ -419,6 +419,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/engine', [DatabaseEngineController::class, 'update'])
         ->middleware('throttle:10,1,engine-settings')
         ->name('servers.databases.engine.update');
+    Route::post('servers/{server}/databases/{database}/engine/start', [DatabaseEngineController::class, 'start'])
+        ->middleware('throttle:6,1,engine-start')
+        ->name('servers.databases.engine.start');
     Route::post('servers/{server}/databases/{database}/own-redis', [SharedRedisController::class, 'move'])
         ->middleware('throttle:10,1,shared-redis-move')
         ->name('servers.databases.own-redis');

@@ -29,7 +29,8 @@
         RedisSettings,
         RestoreApp,
         RestoreState,
-        SqliteFiles
+        SqliteFiles,
+        StoppedEngine
     } from '@/lib/databases'
     import { databaseState, databaseUrl } from '@/lib/databases'
     import { ENGINES } from '@/lib/projects'
@@ -50,7 +51,9 @@
         apps = [],
         redis_memory = null,
         health = null,
+        logs_href = null,
         engine = null,
+        stopped = null,
         queries = null,
         tunnel = null,
         import_address = null
@@ -91,7 +94,9 @@
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
+        logs_href?: string | null
         engine?: EngineSettings | null
+        stopped?: StoppedEngine | null
         queries?: QuerySummary | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
@@ -135,6 +140,7 @@
     }
     const takesBackups = $derived(database.type !== 'redis')
     const running = $derived(restore?.state === 'running')
+    const unavailable = $derived(running || stopped !== null)
     const empty = $derived(health?.state === 'read' && health.tables.length === 0)
 
     $effect(() => {
@@ -218,6 +224,35 @@
 
         return () => clearTimeout(timer)
     })
+
+    const START_POLLS = 20
+    let startPolls = $state(START_POLLS)
+
+    $effect(() => {
+        if (!stopped || stopped.error || startPolls >= START_POLLS) {
+            return
+        }
+
+        const timer = setTimeout(() => {
+            startPolls += 1
+            router.reload({ only: ['stopped', 'database', 'health', 'queries', 'engine'] })
+        }, 3000)
+
+        return () => clearTimeout(timer)
+    })
+
+    function startEngine() {
+        working = true
+        router.post(
+            route('servers.databases.engine.start', [server.id, database.id]),
+            {},
+            {
+                preserveScroll: true,
+                onSuccess: () => (startPolls = 0),
+                onFinish: () => (working = false)
+            }
+        )
+    }
 
     function showPassword() {
         working = true
@@ -311,7 +346,7 @@
         {/if}
     </div>
     {#if can.backup}
-        <Button variant="outline" disabled={running} onclick={backup}>Back up now</Button>
+        <Button variant="outline" disabled={unavailable} onclick={backup}>Back up now</Button>
     {/if}
 </div>
 
@@ -338,6 +373,29 @@
     <p class="type-body-sm mb-4 text-muted-foreground" data-testid="database-creating">
         Coresmith is creating it on {server.name}. This page updates when it's ready.
     </p>
+{/if}
+
+{#if stopped}
+    <div
+        class="tint-destructive mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4.5 py-3 max-sm:items-start max-sm:px-3.5"
+        role="alert"
+        data-testid="engine-stopped"
+    >
+        <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" />
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
+            <span class="font-semibold">{stopped.name} on {server.name} isn't running.</span>
+            {stopped.error ??
+                `Apps can't reach their databases.${stopped.since ? ` Coresmith found it stopped ${stopped.since}.` : ''}`}
+        </span>
+        {#if stopped.can_start}
+            <button
+                type="button"
+                class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:ml-7 max-sm:h-11!"
+                disabled={working || startPolls < START_POLLS}
+                onclick={startEngine}>{startPolls < START_POLLS ? 'Starting…' : `Start ${stopped.name}`}</button
+            >
+        {/if}
+    </div>
 {/if}
 
 {#if offsite?.error}
@@ -423,9 +481,11 @@
                 serverName={server.name}
                 gaveUp={healthPolls >= HEALTH_POLLS}
                 canRaise={engine?.can_change ?? false}
+                logsHref={logs_href}
+                stopped={stopped?.name ?? null}
             />
         {/if}
-        {#if queries}
+        {#if queries && !stopped}
             <QueriesCard
                 {queries}
                 external={database.is_external}
@@ -516,7 +576,7 @@
                 <p class="m-0 mb-3 text-[12.5px] text-muted-foreground">
                     Bring in a database from another host, using its address or a link to a dump.
                 </p>
-                <Button variant="outline" size="sm" disabled={running} onclick={() => (importing = true)}
+                <Button variant="outline" size="sm" disabled={unavailable} onclick={() => (importing = true)}
                     >Import data</Button
                 >
             </div>

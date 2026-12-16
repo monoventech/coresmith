@@ -359,7 +359,9 @@
                                 >
                                     <span>{ENGINES[database.type] ?? database.type}</span>
                                     <span class={dot}>{@render where(database.server)}</span>
-                                    {#if database.offsite}
+                                    {#if database.down}
+                                        <span class={cn(dot, 'font-medium text-destructive')}>Not running</span>
+                                    {:else if database.offsite}
                                         <span class={cn(dot, 'font-medium', toneText(database.offsite.tone))}
                                             >{database.offsite.label}</span
                                         >

@@ -443,6 +443,7 @@ final class DatabaseManager
             $this->postgres->command($this->postgres->endSessions($name)),
             $this->postgres->command($this->postgres->dropDatabase($name)),
             $this->postgres->command($this->postgres->createDatabase($name, $user)),
+            $this->postgres->command($this->postgres->keepOthersOut($name)),
             $this->postgres->command($this->postgres->grant($name, $user, PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard), $name),
         ]);
 
@@ -463,6 +464,7 @@ final class DatabaseManager
         $this->send($connection, $this->postgres->client(), $this->postgres->createUser($user, $password));
         $this->run($connection, [
             $this->postgres->command($this->postgres->createDatabase($name, $user)),
+            $this->postgres->command($this->postgres->keepOthersOut($name)),
             $this->postgres->command($this->postgres->grant($name, $user, $level), $name),
         ]);
 

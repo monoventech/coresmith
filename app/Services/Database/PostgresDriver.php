@@ -36,6 +36,13 @@ final class PostgresDriver
         return "CREATE DATABASE \"{$name}\" OWNER \"{$owner}\";";
     }
 
+    public function keepOthersOut(string $database): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+
+        return "REVOKE CONNECT, TEMPORARY ON DATABASE \"{$database}\" FROM PUBLIC;";
+    }
+
     public function createUser(string $user, string $password): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
@@ -57,6 +64,7 @@ final class PostgresDriver
         $user = SafeName::assertDatabaseIdentifier($user);
 
         $statements = [
+            'REVOKE CREATE ON SCHEMA public FROM PUBLIC;',
             "GRANT CONNECT ON DATABASE \"{$database}\" TO \"{$user}\";",
             "GRANT USAGE, CREATE ON SCHEMA public TO \"{$user}\";",
             "GRANT SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public TO \"{$user}\";",

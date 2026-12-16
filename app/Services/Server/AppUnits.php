@@ -32,8 +32,13 @@ final class AppUnits
         return self::journalMatches() . ' _PID=1';
     }
 
-    private static function matching(string $units): string
+    public static function enginesListed(): string
     {
-        return 'units=$(systemctl list-units ' . escapeshellarg($units) . " --all --plain --no-legend 2>/dev/null | awk '{print \$1}') && [ -n \"\$units\" ]";
+        return self::matching('postgresql*', 'mysql*', 'mariadb*', 'coresmith-redis-*', 'redis-server*');
+    }
+
+    private static function matching(string ...$units): string
+    {
+        return 'units=$(systemctl list-units ' . implode(' ', array_map(escapeshellarg(...), $units)) . " --all --plain --no-legend 2>/dev/null | awk '{print \$1}') && [ -n \"\$units\" ]";
     }
 }

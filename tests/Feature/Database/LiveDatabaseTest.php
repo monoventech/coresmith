@@ -9,6 +9,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseHealth;
+use App\Services\Database\DatabaseIsolation;
 use App\Services\Database\DatabaseManager;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
@@ -283,9 +284,121 @@ test("reading a real database's health never runs what its own user put there", 
         $reading = app(DatabaseHealth::class)->refresh($database);
 
         expect(array_column($reading['tables'], 'name'))->toContain('caught', 'other.things')
-            ->and(trim($connection->execute("sudo -u postgres psql -d {$name} -tAc 'SELECT count(*) FROM public.caught'")->output))->toBe('0');
+            ->and(trim($connection->execute("cd / && sudo -u postgres psql -d {$name} -tAc 'SELECT count(*) FROM public.caught'")->output))->toBe('0');
     } finally {
         $databases->drop($connection, $database);
+        $connection->disconnect();
+    }
+});
+
+function liveDatabaseConnectsAs(SSHConnection $connection, string $user, string $password, string $database, string $sql = 'SELECT 1'): bool
+{
+    return $connection->execute('PGPASSWORD=' . escapeshellarg($password) . ' psql -X -h 127.0.0.1 -U ' . escapeshellarg($user) . ' -d ' . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 -tAc ' . escapeshellarg($sql))->successful();
+}
+
+test("one real PostgreSQL database turns away another database's user, before and after a restore", function () {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $suffix = Str::lower(Str::random(8));
+    [$shop, $blog] = array_map(fn(string $name): ManagedDatabase => ManagedDatabase::factory()->postgres()->for($connection->server())->create(['name' => "live_{$name}_{$suffix}", 'db_user' => "live_{$name}_{$suffix}", 'privilege_level' => 'standard', 'port' => 5432, 'db_password' => DatabaseManager::generatePassword()]), ['shop', 'blog']);
+
+    try {
+        foreach ([$shop, $blog] as $database) {
+            $databases->create($connection, $database, $database->db_password);
+        }
+
+        $dump = $databases->backup($connection, $shop, now()->format('YmdHis'));
+        $getsIn = fn(ManagedDatabase $as): bool => liveDatabaseConnectsAs($connection, $as->db_user, $as->db_password, $shop->name);
+
+        expect($getsIn($shop))->toBeTrue()->and($getsIn($blog))->toBeFalse();
+
+        $databases->restore($connection, $shop, $dump);
+
+        expect($getsIn($shop))->toBeTrue()->and($getsIn($blog))->toBeFalse();
+    } finally {
+        foreach ([$shop, $blog] as $database) {
+            $databases->drop($connection, $database);
+            $connection->execute('rm -rf ' . escapeshellarg(DatabaseManager::BACKUP_ROOT . '/' . $database->name), sudo: true);
+        }
+
+        $connection->disconnect();
+    }
+});
+
+test('databases made before that are closed once, and everyone who had a reason to be there still gets in', function () {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $suffix = Str::lower(Str::random(8));
+    $password = DatabaseManager::generatePassword();
+    [$shop, $blog, $report] = array_map(fn(string $name): ManagedDatabase => ManagedDatabase::factory()->postgres()->for($connection->server())->create(['name' => "live_{$name}_{$suffix}", 'db_user' => "live_{$name}_{$suffix}", 'privilege_level' => 'standard', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => $password]), ['shop', 'blog', 'report']);
+    $metabase = "live_metabase_{$suffix}";
+    $root = fn(string $sql, string $database = 'postgres') => $connection->execute("sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d {$database} -tAc " . escapeshellarg($sql))->throw();
+
+    try {
+        foreach ([$shop, $blog, $report] as $database) {
+            $databases->create($connection, $database, $password);
+            $root("GRANT CONNECT, TEMPORARY ON DATABASE {$database->name} TO PUBLIC");
+            $root('GRANT CREATE ON SCHEMA public TO PUBLIC', $database->name);
+        }
+
+        $root("CREATE ROLE {$metabase} LOGIN PASSWORD '{$password}'");
+        expect(liveDatabaseConnectsAs($connection, $shop->db_user, $password, $shop->name, 'CREATE TABLE orders (id int)'))->toBeTrue();
+        $root("GRANT SELECT ON orders TO {$report->db_user}", $shop->name);
+        expect(liveDatabaseConnectsAs($connection, $blog->db_user, $password, $shop->name, 'CREATE TABLE planted (id int); DROP TABLE planted'))->toBeTrue();
+
+        app(DatabaseIsolation::class)->putUp($connection, DatabaseType::Postgresql);
+
+        expect(liveDatabaseConnectsAs($connection, $blog->db_user, $password, $shop->name))->toBeFalse()
+            ->and(liveDatabaseConnectsAs($connection, $shop->db_user, $password, $blog->name))->toBeFalse()
+            ->and(liveDatabaseConnectsAs($connection, $shop->db_user, $password, $shop->name, 'CREATE TABLE more (id int); INSERT INTO orders VALUES (1)'))->toBeTrue()
+            ->and(liveDatabaseConnectsAs($connection, $report->db_user, $password, $shop->name, 'SELECT count(*) FROM orders'))->toBeTrue()
+            ->and(liveDatabaseConnectsAs($connection, $metabase, $password, $shop->name))->toBeTrue()
+            ->and(liveDatabaseConnectsAs($connection, $metabase, $password, $shop->name, 'CREATE TABLE notes (id int)'))->toBeTrue();
+    } finally {
+        foreach ([$shop, $blog, $report] as $database) {
+            $connection->execute("sudo -u postgres psql -X -d {$database->name} -c 'DROP OWNED BY {$metabase}'");
+            $connection->execute("sudo -u postgres psql -X -d {$database->name} -c 'DROP OWNED BY {$report->db_user}'");
+        }
+
+        foreach ([$shop, $blog, $report] as $database) {
+            $databases->drop($connection, $database);
+        }
+
+        $connection->execute("sudo -u postgres psql -X -c 'DROP ROLE IF EXISTS {$metabase}'");
+        $connection->disconnect();
+    }
+});
+
+test("a real MySQL user whose database has an underscore in its name can't reach one that differs only there", function () {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $suffix = Str::lower(Str::random(8));
+    $password = DatabaseManager::generatePassword();
+    [$shop, $other] = array_map(fn(string $name): ManagedDatabase => ManagedDatabase::factory()->for($connection->server())->create(['type' => DatabaseType::Mysql, 'name' => "{$name}{$suffix}", 'db_user' => "{$name}{$suffix}", 'privilege_level' => 'standard', 'port' => 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => $password]), ['live_', 'livex']);
+    $root = fn(string $sql) => $connection->execute('mysql --protocol=socket -N -e ' . escapeshellarg($sql), sudo: true)->throw();
+    $reads = fn(ManagedDatabase $as, string $table): bool => $connection->execute('MYSQL_PWD=' . escapeshellarg($password) . " mysql --protocol=socket -u {$as->db_user} -N -e " . escapeshellarg("SELECT COUNT(*) FROM {$table}"))->successful();
+
+    try {
+        foreach ([$shop, $other] as $database) {
+            $databases->create($connection, $database, $password);
+            $root("CREATE TABLE {$database->name}.orders (id INT)");
+        }
+
+        expect($reads($shop, "{$shop->name}.orders"))->toBeTrue()->and($reads($shop, "{$other->name}.orders"))->toBeFalse();
+
+        $root("REVOKE ALL PRIVILEGES ON `live\\_{$suffix}`.* FROM '{$shop->db_user}'@'localhost'; GRANT SELECT, INSERT ON `{$shop->name}`.* TO '{$shop->db_user}'@'localhost'");
+        expect($reads($shop, "{$shop->name}.orders"))->toBeTrue()->and($reads($shop, "{$other->name}.orders"))->toBeTrue();
+
+        app(DatabaseIsolation::class)->putUp($connection, DatabaseType::Mysql);
+
+        expect($reads($shop, "{$shop->name}.orders"))->toBeTrue()
+            ->and($reads($shop, "{$other->name}.orders"))->toBeFalse()
+            ->and(trim($root("SHOW GRANTS FOR '{$shop->db_user}'@'localhost'")->output))->toContain('GRANT SELECT, INSERT ON');
+    } finally {
+        foreach ([$shop, $other] as $database) {
+            $databases->drop($connection, $database);
+        }
+
         $connection->disconnect();
     }
 });

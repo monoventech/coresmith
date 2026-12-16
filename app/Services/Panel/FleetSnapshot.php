@@ -12,6 +12,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -56,6 +57,9 @@ final class FleetSnapshot
 
     /** @var Collection<string, Collection<int, ServerMetric>>|null */
     private ?Collection $recent = null;
+
+    /** @var Collection<int, array{engine: DatabaseEngine, databases: Collection<int, ManagedDatabase>}>|null */
+    private ?Collection $engines = null;
 
     public function __construct(private readonly Team $team, private readonly ?User $viewer = null) {}
 
@@ -144,6 +148,7 @@ final class FleetSnapshot
             $server->status === ServerStatus::Pending => ['key' => 'pending', 'label' => 'Not provisioned', 'tone' => 'default'],
             CloudTask::running($server, CloudTask::RESIZE) => ['key' => 'resizing', 'label' => 'Resizing', 'tone' => 'accent'],
             CloudTask::of($server)?->type === CloudTask::RESIZE && CloudTask::of($server)?->state === CloudTask::FAILED => ['key' => 'resize_failed', 'label' => 'Resize failed', 'tone' => 'warning'],
+            $this->stoppedOn($server) !== null => ['key' => 'engine_down', 'label' => "{$this->stoppedOn($server)} stopped", 'tone' => 'destructive'],
             $this->runningOn($server) !== null => ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
             $memory !== null && $memory >= self::MEMORY_WARNING => ['key' => 'memory', 'label' => 'Memory ' . (int) round($memory) . '%', 'tone' => 'warning'],
             $disk !== null && $disk >= self::DISK_WARNING => ['key' => 'warning', 'label' => 'Disk ' . (int) round($disk) . '%', 'tone' => 'warning'],
@@ -257,7 +262,54 @@ final class FleetSnapshot
             $concerns[$item['about']] ??= ['severity' => $item['severity'], 'summary' => $item['summary']];
         }
 
+        foreach ($this->stopped() as ['engine' => $engine, 'databases' => $databases]) {
+            foreach (["server:{$engine->server_id}" => "{$engine->name()} stopped", ...$databases->mapWithKeys(fn(ManagedDatabase $database): array => ["database:{$database->getKey()}" => 'not running'])->all()] as $about => $summary) {
+                if (($concerns[$about]['severity'] ?? null) !== 'critical') {
+                    $concerns[$about] = ['severity' => 'critical', 'summary' => $summary];
+                }
+            }
+        }
+
         return $concerns;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function stoppedEngines(): array
+    {
+        return $this->stopped()->map(fn(array $one): string => $one['engine']->key())->all();
+    }
+
+    private function stoppedOn(Server $server): ?string
+    {
+        return $this->stopped()->pluck('engine')->firstWhere('server_id', $server->getKey())?->name();
+    }
+
+    /**
+     * @return Collection<int, array{engine: DatabaseEngine, databases: Collection<int, ManagedDatabase>}>
+     */
+    private function stopped(): Collection
+    {
+        return $this->enginesInTrouble()->filter(fn(array $one): bool => $one['engine']->trouble === DatabaseEngine::DOWN)->values();
+    }
+
+    /**
+     * @return Collection<int, array{engine: DatabaseEngine, databases: Collection<int, ManagedDatabase>}>
+     */
+    private function enginesInTrouble(): Collection
+    {
+        if ($this->engines !== null) {
+            return $this->engines;
+        }
+
+        $engines = DatabaseEngine::query()->whereNotNull('trouble')->whereIn('server_id', $this->databasesQuery()->select('server_id'))->with('server')->orderBy('id')->get();
+        $databases = $engines->isEmpty() ? new Collection : $this->databasesQuery()->where('status', ManagedDatabase::READY)->whereIn('server_id', $engines->pluck('server_id'))->orderBy('name')->get();
+
+        return $this->engines = $engines
+            ->map(fn(DatabaseEngine $engine): array => ['engine' => $engine, 'databases' => $databases->filter(fn(ManagedDatabase $database): bool => $database->server_id === $engine->server_id && $database->type === $engine->type)->values()])
+            ->filter(fn(array $one): bool => $one['databases']->isNotEmpty())
+            ->values();
     }
 
     /**
@@ -294,7 +346,7 @@ final class FleetSnapshot
             }
         }
 
-        $databases = ($this->viewer === null ? $this->team->databases() : app(TeamAccess::class)->databases($this->viewer, $this->team))
+        $databases = $this->databasesQuery()
             ->where(fn($query) => $query->where('status', ManagedDatabase::FAILED)->orWhereNotNull('backup_trouble_since'))
             ->orderBy('name')
             ->get();
@@ -320,6 +372,18 @@ final class FleetSnapshot
                 'summary' => $missing ? 'not created' : 'not backed up',
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'about' => 'database:' . $database->getKey(),
+            ];
+        }
+
+        foreach ($this->enginesInTrouble() as ['engine' => $engine, 'databases' => $databases]) {
+            $down = $engine->trouble === DatabaseEngine::DOWN;
+
+            $items[] = [
+                'severity' => $down ? 'critical' : 'warning',
+                'subject' => "{$engine->name()} on {$engine->server->name}",
+                'summary' => $down ? 'not running' : 'almost out of connections',
+                'href' => route('servers.databases.show', [app(RouteKeys::class)->server($engine->server_id), $databases->first()]),
+                'about' => 'engine:' . $engine->getKey(),
             ];
         }
 
@@ -536,6 +600,11 @@ final class FleetSnapshot
     private function serversQuery(): HasMany
     {
         return $this->viewer === null ? $this->team->servers() : app(TeamAccess::class)->servers($this->viewer, $this->team);
+    }
+
+    private function databasesQuery(): HasMany
+    {
+        return $this->viewer === null ? $this->team->databases() : app(TeamAccess::class)->databases($this->viewer, $this->team);
     }
 
     private function applicationsQuery(): HasMany

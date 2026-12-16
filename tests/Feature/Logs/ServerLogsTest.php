@@ -70,6 +70,64 @@ test('the apps are read by the unit names systemd knows, because a unit pattern 
     'nothing yet' => ['', '', []],
 ]);
 
+test('each engine says what happened to it, with what PostgreSQL adds to an error kept beside it', function () {
+    $entries = serverLogsRun(implode("\n", [
+        '==b0undary== databases PostgreSQL',
+        '900 1795521700',
+        '2026-11-24 11:58:01.200 UTC [811] LOG:  checkpoint starting: time',
+        '2026-11-24 11:58:02.100 UTC [2207] shop_app@shop ERROR:  duplicate key value violates unique constraint "users_email_key"',
+        '2026-11-24 11:58:02.100 UTC [2207] shop_app@shop DETAIL:  Key (email) already exists.',
+        '2026-11-24 11:58:02.100 UTC [2207] shop_app@shop STATEMENT:  INSERT INTO users (email) VALUES ($1)',
+        '2026-11-24 11:58:03.000 UTC [811] LOG:  checkpoint complete: wrote 3 buffers',
+        '2026-11-24 11:58:04.000 UTC [2210] FATAL:  sorry, too many clients already',
+        '==b0undary== databases MySQL',
+        '300 1795521700',
+        "2026-11-24T11:58:05.000000Z 12 [Warning] [MY-010055] [Server] IP address '10.0.0.9' could not be resolved",
+        '==b0undary== databases MariaDB',
+        '300 1795521700',
+        '2026-11-24  9:58:06 0 [ERROR] InnoDB: Cannot allocate memory for the buffer pool',
+        '==b0undary== engines',
+        serverLogsJournal('Ready to accept connections tcp', ['_SYSTEMD_UNIT' => 'coresmith-redis-6380.service']),
+        serverLogsJournal('Failed with result \'exit-code\'.', ['UNIT' => 'mariadb.service', '_PID' => '1']),
+        '',
+    ]));
+
+    expect(array_map(fn(array $entry): array => [$entry['source'], $entry['process'], $entry['level'], $entry['text'], $entry['more']], $entries))->toBe([
+        ['databases', 'PostgreSQL', 'error', '[2207] shop_app@shop ERROR:  duplicate key value violates unique constraint "users_email_key"', ['  DETAIL:  Key (email) already exists.', '  STATEMENT:  INSERT INTO users (email) VALUES ($1)']],
+        ['databases', 'PostgreSQL', 'error', '[2210] FATAL:  sorry, too many clients already', []],
+        ['databases', 'MySQL', 'warning', "12 [Warning] [MY-010055] [Server] IP address '10.0.0.9' could not be resolved", []],
+        ['databases', 'MariaDB', 'error', '0 [ERROR] InnoDB: Cannot allocate memory for the buffer pool', []],
+        ['databases', 'Redis', 'info', 'Ready to accept connections tcp', []],
+        ['databases', 'MariaDB', 'error', "Failed with result 'exit-code'.", []],
+    ]);
+});
+
+test('the engines keep their warnings out of the system log, so nothing shows twice', function (string $unit) {
+    expect(serverLogsRun("==b0undary== system\n" . serverLogsJournal('Aborted connection', ['_SYSTEMD_UNIT' => $unit, 'PRIORITY' => '4']) . "\n"))->toBe([]);
+})->with(['postgresql@16-main.service', 'postgresql.service', 'mysql.service', 'mysqld.service', 'mariadb.service', 'coresmith-redis-6380.service', 'redis-server.service']);
+
+test('only the two newest files of an engine are read, oldest first', function () {
+    $directory = sys_get_temp_dir() . '/coresmith-engines-' . Str::random(8);
+    File::ensureDirectoryExists("{$directory}/bin");
+    File::put("{$directory}/bin/stat", "#!/bin/bash\n[ \"\$2\" = %s ] && echo 4 || echo '4 1795521700'\n");
+    chmod("{$directory}/bin/stat", 0755);
+
+    try {
+        foreach (['Mon' => 300, 'Tue' => 200, 'Wed' => 100] as $day => $ago) {
+            File::put("{$directory}/postgresql-{$day}.log", "{$day}\n");
+            touch("{$directory}/postgresql-{$day}.log", time() - $ago);
+        }
+
+        $line = collect(explode("\n", app(ServerLogs::class)->script(new LogQuery('7d'), 'b0undary')))->first(fn(string $line): bool => str_contains($line, 'databases PostgreSQL'));
+        $process = new Process(['bash', '-c', str_replace('/var/lib/pgsql/data/log', $directory, (string) $line)], null, ['PATH' => "{$directory}/bin:" . getenv('PATH')]);
+        $process->run();
+
+        expect(explode("\n", trim($process->getOutput())))->toBe(['==b0undary== databases PostgreSQL', '4 1795521700', 'Tue', '==b0undary== databases PostgreSQL', '4 1795521700', 'Wed']);
+    } finally {
+        File::deleteDirectory($directory);
+    }
+});
+
 test('on a server, a request names the host it was for', function () {
     $line = json_encode(['ts' => 1795521601.0, 'request' => ['host' => 'shop.example.com', 'method' => 'GET', 'uri' => '/cart'], 'status' => 200, 'duration' => 0.02], JSON_UNESCAPED_SLASHES);
 
