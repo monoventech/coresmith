@@ -9,7 +9,7 @@ use App\Services\Server\DnfPackageManager;
 use App\Services\Server\PackageManagerFactory;
 
 test('apt builds a non-interactive update command that accepts an archive which changed its label', function () {
-    expect((new AptPackageManager)->update())->toBe('{ DEBIAN_FRONTEND=noninteractive apt-get update -y --allow-releaseinfo-change-label || { sleep 20 && DEBIAN_FRONTEND=noninteractive apt-get update -y --allow-releaseinfo-change-label; }; }');
+    expect((new AptPackageManager)->update())->toBe('DEBIAN_FRONTEND=noninteractive apt-get update -y --allow-releaseinfo-change-label');
 });
 
 test('apt install is non-interactive and assumes yes', function () {

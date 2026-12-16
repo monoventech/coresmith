@@ -27,9 +27,7 @@ final class AptPackageManager implements PackageManager
 
     public function update(): string
     {
-        $update = self::NON_INTERACTIVE . ' apt-get update -y --allow-releaseinfo-change-label';
-
-        return "{ {$update} || { sleep 20 && {$update}; }; }";
+        return self::NON_INTERACTIVE . ' apt-get update -y --allow-releaseinfo-change-label';
     }
 
     public function install(array $packages): string
