@@ -42,7 +42,7 @@ final class EngineWatch
         'mysql' => "said=\$(mysql --protocol=socket --connect-timeout=5 -NBe \"SHOW GLOBAL STATUS LIKE 'Threads_connected'; SELECT 'most', @@max_connections\" 2>&1 | awk '\$1 == \"Threads_connected\" { open = \$2 } \$1 == \"most\" { print \"engine mysql up \" open \" \" \$2 } /Too many connections/ { print \"engine mysql full\" }'); echo \"\${said:-engine mysql down}\"",
     ];
 
-    public function __construct(private readonly TeamNotifier $notifier, private readonly DatabaseHealth $health, private readonly QueryStats $queries) {}
+    public function __construct(private readonly TeamNotifier $notifier, private readonly DatabaseHealth $health, private readonly QueryStats $queries, private readonly DatabaseIsolation $isolation) {}
 
     public function check(SSHConnection $connection): void
     {
@@ -57,7 +57,7 @@ final class EngineWatch
 
         $output = $connection->execute('cd /; ' . implode('; ', array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS)->output;
 
-        $this->keepRunning($connection, $output);
+        $this->settle($connection, $output);
 
         foreach ($types as $type) {
             if (preg_match('/^engine ' . $type->value . ' (up|full|down)(?: (\d+) (\d+))?$/m', $output, $said) === 1) {
@@ -76,7 +76,7 @@ final class EngineWatch
         }
     }
 
-    private function keepRunning(SSHConnection $connection, string $output): void
+    private function settle(SSHConnection $connection, string $output): void
     {
         $server = $connection->server();
 
@@ -86,15 +86,24 @@ final class EngineWatch
 
         $engine = DatabaseEngine::of($server, DatabaseType::Postgresql);
 
-        if ($engine->restarts_itself) {
-            return;
+        if (!$engine->isolated) {
+            $this->isolation->putUp($connection);
+            $engine->forceFill(['isolated' => true])->save();
         }
 
+        if (!$engine->restarts_itself) {
+            $this->keepRunning($connection);
+            $engine->forceFill(['restarts_itself' => true])->save();
+        }
+    }
+
+    private function keepRunning(SSHConnection $connection): void
+    {
+        $server = $connection->server();
         $folder = '/etc/systemd/system/' . (in_array($server->os_name, ['ubuntu', 'debian'], true) ? 'postgresql@' : 'postgresql') . '.service.d';
         $connection->execute('mkdir -p ' . escapeshellarg($folder), sudo: true)->throw();
         $connection->uploadContent(self::RESTARTS, "{$folder}/coresmith.conf");
         $connection->execute('chmod 644 ' . escapeshellarg("{$folder}/coresmith.conf") . ' && systemctl daemon-reload', sudo: true)->throw();
-        $engine->forceFill(['restarts_itself' => true])->save();
     }
 
     public function judge(Server $server, DatabaseType $type, string $state, int $open = 0, int $most = 0): void

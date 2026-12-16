@@ -21,13 +21,14 @@ return new class extends Migration
             $table->timestamp('trouble_since')->nullable();
             $table->string('start_error', 500)->nullable();
             $table->boolean('restarts_itself')->default(false);
+            $table->boolean('isolated')->default(false);
         });
     }
 
     public function down(): void
     {
         Schema::table('database_engines', function (Blueprint $table): void {
-            $table->dropColumn(['connections', 'bad_checks', 'trouble', 'trouble_since', 'start_error', 'restarts_itself']);
+            $table->dropColumn(['connections', 'bad_checks', 'trouble', 'trouble_since', 'start_error', 'restarts_itself', 'isolated']);
         });
     }
 };

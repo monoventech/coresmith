@@ -31,7 +31,7 @@ class DatabaseEngine extends Model
 
     protected $guarded = ['id'];
 
-    protected $attributes = ['suggested' => true, 'bad_checks' => 0, 'restarts_itself' => false];
+    protected $attributes = ['suggested' => true, 'bad_checks' => 0, 'restarts_itself' => false, 'isolated' => false];
 
     public static function of(Server $server, DatabaseType $type): self
     {
@@ -121,6 +121,7 @@ class DatabaseEngine extends Model
             'bad_checks' => 'integer',
             'trouble_since' => 'datetime',
             'restarts_itself' => 'boolean',
+            'isolated' => 'boolean',
         ];
     }
 }

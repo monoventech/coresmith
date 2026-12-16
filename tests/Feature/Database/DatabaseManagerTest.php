@@ -500,6 +500,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->endSessions('app_db')),
         $postgres->command($postgres->dropDatabase('app_db')),
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
+        $postgres->command($postgres->keepOthersOut('app_db')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
         $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
         databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
