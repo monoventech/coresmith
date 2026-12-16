@@ -100,6 +100,13 @@ const editor = (page: Page) => page.getByTestId('sql-editor').getByRole('textbox
 const run = (page: Page) => page.getByRole('button', { name: 'Run', exact: true })
 const answer = (page: Page) => page.getByTestId('sql-answer')
 
+async function rewrite(page: Page, sql: string) {
+    await expect(async () => {
+        await editor(page).fill(sql)
+        await expect(editor(page)).toHaveText(sql, { timeout: 500 })
+    }).toPass()
+}
+
 test.describe('looking at a database', () => {
     test("the database's page leads to its tables, and a table to its rows", async ({ page }, testInfo) => {
         await withTables(page)
@@ -491,7 +498,7 @@ test.describe('running SQL', () => {
         await page.goto(`${DATA}?tab=sql`)
         const words = page.getByTestId('sql-words')
         const write = words.getByRole('button', { name: 'Write the SQL' })
-        await expect(words).toContainText('never your rows')
+        await expect(words).toContainText('never their rows')
         await expect(write).toBeDisabled()
         await editor(page).fill('SELECT 1')
         await words.getByLabel('Describe what you want').fill('delete the people without an email')
@@ -501,13 +508,95 @@ test.describe('running SQL', () => {
         await expect(page.getByTestId('sql-says')).toContainText('Deletes the people without an email.')
         await expect(page.getByTestId('sql-says')).toContainText('tick Allow changes before you run it')
         await expect(page.getByTestId('sql-says')).toContainText('Written by AI. Check it before you run it.')
-        expect(asked).toEqual([{ words: 'delete the people without an email', sql: 'SELECT 1' }])
+        expect(asked).toEqual([{ words: 'delete the people without an email', sql: 'SELECT 1', again: false }])
         await page.getByLabel('Allow changes').click()
         await expect(page.getByTestId('sql-says')).not.toContainText('tick Allow changes')
 
         await words.getByRole('button', { name: 'Put my SQL back' }).click()
         await expect(editor(page)).toHaveText('SELECT 1')
         await expect(page.getByTestId('sql-says')).toHaveCount(0)
+    })
+
+    test('private values in the SQL stay in the browser, and the first version comes back after two tries', async ({
+        page
+    }) => {
+        await withTables(page)
+        await answering(page, 'rows', people)
+        const mine = "UPDATE people SET email = 'ada@example.test', password = 'hunter2'"
+        const reply = (sql: string) => ({
+            id: '01JF0000000000000000000006',
+            status: 'done',
+            answer: { sql, says: "Sets the email to 'hidden-value-1'.", changes: true },
+            model: 'Fake Large',
+            seconds: 2,
+            error: null,
+            rating: null,
+            off: null
+        })
+        let answered = reply("UPDATE people\nSET email = 'hidden-value-1', password = 'hidden-value-2'\nWHERE id = 1;")
+        const asked = await answering(page, 'ai', () => answered)
+        await page.goto(`${DATA}?tab=sql`)
+        const words = page.getByTestId('sql-words')
+        const write = words.getByRole('button', { name: 'Write the SQL' })
+        const back = page.getByRole('button', { name: 'Put my SQL back' })
+        await editor(page).fill(mine)
+        await words.getByLabel('Describe what you want').fill('only for the first one')
+        await write.click()
+
+        await expect(editor(page)).toContainText("email = 'ada@example.test', password = 'hunter2'")
+        await expect(editor(page)).toContainText('WHERE id = 1;')
+        await expect(page.getByTestId('sql-says')).toContainText("Sets the email to 'ada@example.test'.")
+        expect(asked[0].sql).toBe("UPDATE people SET email = 'hidden-value-1', password = 'hidden-value-2'")
+        expect(JSON.stringify(asked)).not.toMatch(/ada@|hunter2/)
+
+        answered = reply('UPDATE people SET email = NULL WHERE id = 2;')
+        await write.click()
+        await expect(editor(page)).toContainText('WHERE id = 2;')
+        await back.click()
+        await expect(editor(page)).toHaveText(mine)
+        await expect(back).toHaveCount(0)
+
+        answered = reply("SELECT 'hidden-value-9';")
+        await write.click()
+        await expect(words.getByRole('alert')).toContainText("AI couldn't answer this time.")
+        await expect(editor(page)).toHaveText(mine)
+    })
+
+    test('a refused statement can only be run while it is still the one on screen', async ({ page }) => {
+        await withTables(page)
+        await answering(page, 'rows', people)
+        const asked = await answering(
+            page,
+            'sql',
+            ran({
+                results: [],
+                trouble: {
+                    kind: 'changes',
+                    text: 'That changes data, and this page only reads until you allow changes.',
+                    words: null
+                }
+            })
+        )
+        await page.goto(`${DATA}?tab=sql`)
+        const allow = answer(page).getByRole('button', { name: 'Allow changes and run it' })
+        await editor(page).fill('DELETE FROM people')
+        await run(page).click()
+        await expect(allow).toBeVisible()
+
+        await rewrite(page, 'SELECT 1')
+        await expect(page.getByTestId('data-trouble')).toBeVisible()
+        await expect(allow).toHaveCount(0)
+
+        await tabs(page, 'Data').getByRole('link', { name: 'Tables' }).click()
+        await list(page)
+            .getByRole('link', { name: /^people/ })
+            .click()
+        await rows(page).getByRole('link', { name: 'Open in SQL' }).click()
+        await expect(editor(page)).toContainText('FROM "people"')
+        await expect(page.getByTestId('data-trouble')).toHaveCount(0)
+        await page.getByRole('button', { name: 'Put my SQL back' }).click()
+        await expect(editor(page)).toHaveText('SELECT 1')
+        expect(asked).toHaveLength(1)
     })
 
     test('what AI could not write is said, and the SQL stays as it was', async ({ page }) => {
@@ -535,7 +624,7 @@ test.describe('running SQL', () => {
         await expect(words.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
         await expect(editor(page)).toHaveText('SELECT 1')
 
-        await editor(page).fill(`SELECT '${'x'.repeat(4000)}'`)
+        await rewrite(page, `SELECT ${'1, '.repeat(1400)}1`)
         await expect(words).toContainText('too long for AI to read')
         await write.click()
         await expect.poll(() => asked.map((each) => each.sql)).toEqual(['SELECT 1', 'SELECT 1', ''])

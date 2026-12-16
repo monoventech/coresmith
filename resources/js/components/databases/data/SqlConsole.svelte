@@ -12,11 +12,11 @@
     import { Label } from '@/components/ui/label'
     import { Skeleton } from '@/components/ui/skeleton'
     import { Textarea } from '@/components/ui/textarea'
-    import type { AiButton } from '@/lib/ai'
+    import type { AiButton, AiSqlAnswer } from '@/lib/ai'
     import type { DataLimits, ListedTable, SqlCheck, SqlResult, SqlRun, Trouble } from '@/lib/databaseData'
     import { ask, csv, saveFile } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
-    import { onDestroy } from 'svelte'
+    import { onDestroy, tick } from 'svelte'
 
     let {
         database,
@@ -48,11 +48,16 @@
     let refused = $state('')
     let shown = $state(0)
     let opened = $state<number | null>(null)
+    let written = $state<AiSqlAnswer | null>(null)
+    let placed = $state<string | null>(null)
+    let replaced = $state<string | null>(null)
+    let card = $state<HTMLElement | null>(null)
     let timer: ReturnType<typeof setInterval> | undefined
 
     const keys = $derived(
         typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter'
     )
+    const wanted = $derived(selected || sql.trim())
     const result = $derived(run?.results[shown] ?? null)
     const lines = $derived(result?.columns?.length === 1 && /plan|explain/i.test(result.columns[0] ?? ''))
     const stoppedAt = $derived.by(() => {
@@ -72,7 +77,30 @@
 
     onDestroy(() => clearInterval(timer))
 
-    async function execute(sure = false, what = selected || sql.trim()) {
+    export function put(next: string, answer: AiSqlAnswer | null = null) {
+        if (sql !== placed) {
+            replaced = sql.trim() === '' ? null : sql
+        }
+
+        placed = next
+        sql = next
+        written = answer
+        trouble = null
+    }
+
+    async function putBack(byKeyboard: boolean) {
+        sql = replaced ?? sql
+        placed = null
+        replaced = null
+        written = null
+
+        if (byKeyboard) {
+            await tick()
+            card?.querySelector<HTMLElement>('[contenteditable], textarea')?.focus()
+        }
+    }
+
+    async function execute(sure = false, what = wanted) {
         if (running || what === '') {
             return
         }
@@ -119,10 +147,20 @@
 </script>
 
 {#if ai.href || ai.off}
-    <WriteSql {ai} {limits} allowed={changes} bind:sql />
+    <WriteSql
+        {ai}
+        engine={database.type}
+        {limits}
+        allowed={changes}
+        {sql}
+        answer={written}
+        onwrite={(answer) => (answer.sql === null ? (written = answer) : put(answer.sql, answer))}
+        onback={replaced === null ? null : putBack}
+    />
 {/if}
 
 <div
+    bind:this={card}
     class="overflow-hidden rounded-xl border border-border bg-card has-[.cm-focused]:border-ring has-[.cm-focused]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]"
 >
     {#await import('@/components/databases/data/SqlEditor.svelte')}
@@ -203,7 +241,7 @@
     {#if !running && trouble && !(changes && trouble.kind === 'changes')}
         <DataTrouble {trouble} class="mb-4" hint={stoppedAt}>
             {#snippet action()}
-                {#if trouble?.kind === 'changes'}
+                {#if trouble?.kind === 'changes' && refused === wanted}
                     <Button size="sm" class="max-sm:h-11" onclick={allowAndRun}>Allow changes and run it</Button>
                 {:else if trouble?.kind === 'unreachable' || trouble?.kind === 'unanswered'}
                     <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => void execute()}

@@ -178,7 +178,8 @@ final class AiPresenter
             'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
             'no_errors' => 'Those errors are no longer in the logs Coresmith keeps. Ask about the errors on screen now.',
             'nothing_stuck' => "Coresmith isn't stuck on that any more.",
-            'no_tables' => "Coresmith couldn't read any tables, so AI has nothing to go on. Check that the database has some, then ask again.",
+            'no_tables' => 'This database has no tables yet, so AI has nothing to go on.',
+            'tables_unread' => "Coresmith couldn't read the database's tables, so AI has nothing to go on. Check the server is online, then ask again.",
             'query_gone' => "That query isn't in the list any more. Reload the page.",
             'subject_gone' => "That's gone now, so there's nothing for AI to read.",
             default => $team !== null && in_array($request->error, array_column(AiOffReason::cases(), 'value'), true)

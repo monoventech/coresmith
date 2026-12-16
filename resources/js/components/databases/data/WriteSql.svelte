@@ -11,26 +11,39 @@
     import type { AiButton, AiSqlAnswer } from '@/lib/ai'
     import { answerTo } from '@/lib/ai'
     import type { DataLimits } from '@/lib/databaseData'
+    import { hideValues, showInWords, showValues } from '@/lib/hiddenValues'
+    import { onDestroy } from 'svelte'
 
     let {
         ai,
+        engine,
         limits,
         allowed,
-        sql = $bindable('')
+        sql,
+        answer,
+        onwrite,
+        onback
     }: {
         ai: AiButton
+        engine: string
         limits: DataLimits
         allowed: boolean
-        sql?: string
+        sql: string
+        answer: AiSqlAnswer | null
+        onwrite: (answer: AiSqlAnswer) => void
+        onback: ((byKeyboard: boolean) => void) | null
     } = $props()
+
+    const SILENT = "AI couldn't answer this time. Ask again in a minute."
 
     let words = $state('')
     let writing = $state(false)
-    let answer = $state<AiSqlAnswer | null>(null)
-    let replaced = $state<string | null>(null)
     let error = $state<string | null>(null)
+    let last = ''
+    const left = new AbortController()
 
-    const tooLong = $derived(sql.trim().length > limits.written)
+    const hidden = $derived(hideValues(sql, engine))
+    const tooLong = $derived(hidden.sql.length > limits.written)
 
     async function write(event: SubmitEvent) {
         event.preventDefault()
@@ -39,33 +52,41 @@
             return
         }
 
+        const { values, sql: shown } = tooLong ? { values: [], sql: '' } : hidden
+        const asked = JSON.stringify([words.trim(), shown])
+
         writing = true
-        answer = null
-        replaced = null
         error = null
 
-        const reply = await answerTo(ai.href, { words: words.trim(), sql: tooLong ? '' : sql.trim() })
+        const reply = await answerTo(ai.href, { words: words.trim(), sql: shown, again: asked === last }, left.signal)
+
+        if (left.signal.aborted) {
+            return
+        }
+
         writing = false
 
         if (reply.status !== 'done' || reply.answer === null) {
-            error = reply.off?.message ?? reply.error ?? "AI couldn't answer this time. Ask again in a minute."
+            error = reply.off?.message ?? reply.error ?? SILENT
 
             return
         }
 
-        answer = reply.answer as AiSqlAnswer
+        const written = reply.answer as AiSqlAnswer
+        const whole = written.sql === null ? null : showValues(written.sql, values)
 
-        if (answer.sql !== null) {
-            replaced = sql.trim() === '' ? null : sql
-            sql = answer.sql
+        last = asked
+
+        if (written.sql !== null && whole === null) {
+            error = SILENT
+
+            return
         }
+
+        onwrite({ ...written, sql: whole, says: showInWords(written.says, values) })
     }
 
-    function putBack() {
-        sql = replaced ?? sql
-        replaced = null
-        answer = null
-    }
+    onDestroy(() => left.abort())
 </script>
 
 <form class="mb-4" onsubmit={write} data-testid="sql-words">
@@ -94,11 +115,11 @@
             {ai.off}
             {#if ai.upgrade}<AiUpgradeLink upgrade={ai.upgrade} />.{/if}
         {:else if tooLong}
-            The SQL below is too long for AI to read. It sees your words and the names of your tables and columns, never
-            your rows.
+            The SQL below is too long for AI to read. It sees your words and your tables' names, columns and sizes,
+            never their rows.
         {:else}
-            For example: customers who ordered twice this month. AI sees your words, the SQL below and the names of your
-            tables and columns, never your rows.
+            For example: customers who ordered twice this month. AI sees your words, the SQL below, and your tables'
+            names, columns and sizes, never their rows.
         {/if}
     </p>
     <div role="status">
@@ -118,9 +139,13 @@
             </div>
         {/if}
     </div>
-    {#if replaced !== null}
-        <Button type="button" variant="outline" size="sm" class="mt-2 max-sm:h-11" onclick={putBack}
-            >Put my SQL back</Button
+    {#if onback}
+        <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            class="mt-2 max-sm:h-11"
+            onclick={(event) => onback(event.detail === 0)}>Put my SQL back</Button
         >
     {/if}
     <FieldError message={error} />

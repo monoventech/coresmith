@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 use App\Enums\AiOffReason;
+use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
 use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
 use App\Exceptions\AiBriefMissing;
 use App\Jobs\RunAiTask;
 use App\Models\AiRequest;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
@@ -17,6 +19,7 @@ use App\Services\Ai\Brief;
 use App\Services\Ai\ModelSource;
 use App\Services\Ai\Tasks\WriteQueryTask;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -74,9 +77,27 @@ test('with nothing cached the tables are read, and none at all is said as it is'
     $transport = new FakeSSHTransport;
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 
-    expect(fn() => writeQueryBrief(writeQueryDatabase(null), ['words' => 'anything']))->toThrow(AiBriefMissing::class)
+    expect(fn() => writeQueryBrief(writeQueryDatabase(null), ['words' => 'anything']))->toThrow(fn(AiBriefMissing $missing) => expect($missing->reason)->toBe('tables_unread'))
         ->and($transport->commands())->not->toBe([])
-        ->and(fn() => writeQueryBrief(writeQueryDatabase([]), ['words' => 'anything']))->toThrow(AiBriefMissing::class);
+        ->and(fn() => writeQueryBrief(writeQueryDatabase([]), ['words' => 'anything']))->toThrow(fn(AiBriefMissing $missing) => expect($missing->reason)->toBe('no_tables'));
+});
+
+test('one enormous table leaves room for the others', function () {
+    $wide = ['schema' => null, 'name' => 'customers_wide', 'view' => false, 'rows' => 1, 'bytes' => 1, 'columns' => array_map(fn(int $n): array => ["customer_field_{$n}", 'character varying(255)', null], range(1, 900))];
+    $text = writeQueryBrief(writeQueryDatabase([$wide, ...WRITE_QUERY_TABLES]), ['words' => 'customer fields'])->text;
+
+    expect($text)->toMatch('/customer_field_1 character varying\(255\), .* and \d+ more columns/')->toContain('customers, about 1284 rows: id bigint key, email text')->and(strlen($text))->toBeLessThan(10_000);
+});
+
+test('values the app keeps secret stay out of the brief, and ordinary SQL goes as it was written', function () {
+    $database = writeQueryDatabase();
+    $application = Application::factory()->for($database->server)->for($database->team)->create(['env_variables' => "MAIL_PASSWORD=null\nSTRIPE_SECRET=whatever-it-is-99"]);
+    $database->forceFill(['application_id' => $application->id])->save();
+    $sql = "UPDATE customers SET remember_token = NULL, updated_at = now() WHERE email IS null AND key = 'whatever-it-is-99'";
+
+    expect(writeQueryBrief($database->fresh(), ['words' => 'set null where email is null', 'sql' => $sql])->text)->not->toContain('whatever-it-is-99')
+        ->toContain("What they want: set null where email is null\n")
+        ->toContain("UPDATE customers SET remember_token = NULL, updated_at = now() WHERE email IS null AND key = 'hidden-value'\n");
 });
 
 test('an answer is kept when it is one statement on tables that exist', function (string $sql, bool $changes) {
@@ -105,7 +126,7 @@ test('an answer that makes tables up, does several things or is not SQL is not k
     'a command of the client' => ['\\! rm -rf /'],
     'a command for the server' => ["COPY customers TO PROGRAM 'cat'"],
     'prose' => ['You could select everything from customers.'],
-    'a very long one' => ['SELECT ' . str_repeat('1, ', 2000) . '1 FROM customers'],
+    'a very long one' => ['SELECT ' . str_repeat('1, ', 3000) . '1 FROM customers'],
 ]);
 
 test('fences go, a missing answer says what is missing, and silence is no answer', function () {
@@ -141,9 +162,20 @@ test('only people who may see the password can ask, and what they asked is what 
     $this->postJson($address, ['words' => 'every customer', 'sql' => ''])->assertOk()->assertJsonPath('status', 'pending');
 
     $asked = AiRequest::query()->sole();
-    expect($asked->task)->toBe(AiTask::WriteQuery)->and($asked->input)->toBe(['words' => 'every customer']);
+    expect($asked->task)->toBe(AiTask::WriteQuery)->and(Arr::except($asked->input, 'tables'))->toBe(['words' => 'every customer']);
     Queue::assertPushed(RunAiTask::class, 1);
 
+    $asked->forceFill(['status' => AiRequestStatus::Done, 'answer' => ['sql' => null, 'says' => 'No such table.', 'changes' => false]])->save();
+    $this->postJson($address, ['words' => 'every customer'])->assertJsonPath('id', $asked->id);
+    $this->postJson($address, ['words' => 'every customer', 'again' => true])->assertJsonPath('status', 'pending');
+    Cache::put("database:{$database->id}:tables", [...WRITE_QUERY_TABLES, ['schema' => null, 'name' => 'invoices', 'view' => false, 'rows' => 1, 'bytes' => 1, 'columns' => [['id', 'bigint', 1]]]], 600);
+    $this->postJson($address, ['words' => 'every customer'])->assertJsonPath('status', 'pending');
+    expect(AiRequest::query()->count())->toBe(3);
+
+    $this->getJson(route('ai.show', $asked))->assertOk()->assertJsonPath('answer.says', 'No such table.');
+    $this->actingAs($member(TeamRole::Member))->getJson(route('ai.show', $asked))->assertNotFound();
+
+    $this->actingAs($member(TeamRole::Admin));
     $redis = ManagedDatabase::factory()->redis()->for($database->server)->for($database->team)->create(['status' => ManagedDatabase::READY]);
     $this->postJson(route('servers.databases.data.ai', [$database->server, $redis]), ['words' => 'every customer'])->assertNotFound();
 });

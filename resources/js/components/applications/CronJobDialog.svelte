@@ -15,7 +15,7 @@
     import type { CronJob, CronPresetKind, CronSend } from '@/lib/cron'
     import { clock, cronExpression, readClock, readMinute, RUNS, WEEKDAYS } from '@/lib/cron'
     import { router } from '@inertiajs/svelte'
-    import { untrack } from 'svelte'
+    import { onDestroy, untrack } from 'svelte'
 
     type Errors = { command?: string; schedule?: string; minute?: string; time?: string; description?: string }
 
@@ -55,12 +55,15 @@
     let writing = $state(false)
     let written = $state<string | null>(null)
     let wordsError = $state<string | null>(null)
+    const left = new AbortController()
 
     $effect(() => {
         if (open) {
             untrack(reset)
         }
     })
+
+    onDestroy(() => left.abort())
 
     function reset() {
         const preset = job?.preset ?? { kind: 'daily', minute: 0, hour: 3, weekday: 1 }
@@ -108,7 +111,7 @@
         written = null
         wordsError = null
 
-        const state = await answerTo(aiHref, { words: words.trim() })
+        const state = await answerTo(aiHref, { words: words.trim() }, left.signal)
 
         writing = false
 

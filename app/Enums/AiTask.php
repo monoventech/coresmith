@@ -40,7 +40,8 @@ enum AiTask: string
             self::SuggestSetup => 1500,
             self::WriteCron => 200,
             self::ReviewDeployScript => 5000,
-            self::ExplainQuery, self::WriteQuery => 1500,
+            self::ExplainQuery => 1500,
+            self::WriteQuery => 3000,
         };
     }
 

@@ -183,11 +183,11 @@ export function follow(id: string, onChange: (state: AiState) => void): () => vo
     }
 }
 
-export async function answerTo(url: string, body: Record<string, unknown>): Promise<AiState> {
+export async function answerTo(url: string, body: Record<string, unknown>, left?: AbortSignal): Promise<AiState> {
     const state = await ask(url, body)
     const id = state.id
 
-    if (state.status !== 'pending' || id === null) {
+    if (state.status !== 'pending' || id === null || left?.aborted) {
         return state
     }
 
@@ -198,6 +198,8 @@ export async function answerTo(url: string, body: Record<string, unknown>): Prom
                 resolve(next)
             }
         })
+
+        left?.addEventListener('abort', stop)
     })
 }
 
