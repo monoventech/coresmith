@@ -437,7 +437,7 @@ test('a row is added with only what was filled in, and one is deleted by its key
     expect(dataTail($transport, 1))->toBe("INSERT INTO \"public\".\"people\" (\"email\") VALUES ('a@b.c');\n")
         ->and(dataTail($transport, 2))->toBe("INSERT INTO \"public\".\"people\" DEFAULT VALUES;\n")
         ->and(dataTail($transport, 3))->toContain("DELETE FROM \"public\".\"people\" t WHERE t.\"id\" = '7';\nCOMMIT;")
-        ->and(Activity::query()->whereIn('description', ['database_row_added', 'database_row_deleted'])->pluck('description')->countBy()->all())->toBe(['database_row_added' => 2, 'database_row_deleted' => 1]);
+        ->and(Activity::query()->whereIn('description', ['database_row_added', 'database_row_deleted'])->orderBy('description')->pluck('description')->countBy()->all())->toBe(['database_row_added' => 2, 'database_row_deleted' => 1]);
 });
 
 test('a backslash means the same whatever the database is set to', function () {
