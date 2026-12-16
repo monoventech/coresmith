@@ -42,6 +42,8 @@ class ManagedDatabase extends Model
 
     public const FAILED = 'failed';
 
+    public const DOWN = 'down';
+
     public const ENGINE_SCOPE = 'engine';
 
     protected $table = 'databases';
@@ -138,6 +140,14 @@ class ManagedDatabase extends Model
     public function takesBackups(): bool
     {
         return $this->type !== DatabaseType::Redis;
+    }
+
+    /**
+     * @param  list<string>  $stopped
+     */
+    public function standing(array $stopped): string
+    {
+        return $this->status === self::READY && in_array(DatabaseEngine::keyOf((string) $this->server_id, $this->type), $stopped, true) ? self::DOWN : (string) $this->status;
     }
 
     public function importsData(): bool

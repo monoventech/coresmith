@@ -33,6 +33,16 @@ test('a size reads in the unit people expect, with a decimal only where it matte
     'a terabyte and a half' => [1610612, "1.5\u{00A0}TB"],
 ]);
 
+test('a long list of names is cut to the first few', function (array $names, ?string $expected) {
+    expect(Formats::some($names))->toBe($expected);
+})->with([
+    'none' => [[], null],
+    'one' => [['shop'], 'shop'],
+    'two' => [['blog', 'shop'], 'blog and shop'],
+    'four' => [['blog', 'docs', 'shop', 'wiki'], 'blog, docs, shop and wiki'],
+    'six' => [['api', 'blog', 'docs', 'mail', 'shop', 'wiki'], 'api, blog, docs, mail and 2 more'],
+]);
+
 test('uptime is counted in days once a day has passed and in hours before that', function (?string $bootedAt, ?string $expected) {
     expect(Formats::uptime($bootedAt === null ? null : CarbonImmutable::parse($bootedAt)))->toBe($expected);
 })->with([

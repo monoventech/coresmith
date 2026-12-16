@@ -5,9 +5,11 @@
 import type { Page } from '@playwright/test'
 import {
     blockingViolations,
+    databaseRow,
     dialog,
     expect,
     gotoDatabase,
+    gotoServerTab,
     noSidewaysScroll,
     test,
     useTheme,
@@ -81,6 +83,16 @@ test.describe('memory and connections', () => {
         await noSidewaysScroll(page)
     })
 
+    test("the Health card leads to the engine's log, with only the databases showing", async ({ page }) => {
+        await engineShowing(page)
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await page.getByTestId('health-card').getByRole('link', { name: "See the engine's log" }).click()
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
+        await expect(page).toHaveURL(/window=24h/)
+        await expect(page).toHaveURL(/sources/)
+    })
+
     test('numbers the server refuses say why, and stay as typed', async ({ page }) => {
         await engineShowing(page, { memory_mb: 1024, largest_mb: 999999, most: 999999 })
         await gotoDatabase(page, 'forge-01', 'ledger_production')
@@ -147,6 +159,85 @@ test.describe('memory and connections', () => {
             await card(page).getByRole('button', { name: 'Save' }).click()
             await expect(dialog(page).getByRole('heading', { name: 'Restart PostgreSQL on forge-01?' })).toBeVisible()
             expect(await blockingViolations(page), `the question in ${theme}`).toEqual([])
+        })
+    }
+})
+
+const stopped = { name: 'PostgreSQL', since: 'today 08:41', error: null, can_start: true }
+
+async function engineStopped(page: Page, props: Record<string, unknown> = {}) {
+    await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+        current.health = health
+        current.engine = { ...engine, can_change: true }
+        current.stopped = { ...stopped, ...props }
+        current.database = { ...(current.database as Record<string, unknown>), status: 'down' }
+    })
+}
+
+const banner = (page: Page) => page.getByTestId('engine-stopped')
+
+test.describe('an engine that stopped', () => {
+    test('its databases say so, and one click starts it', async ({ page }) => {
+        await engineStopped(page)
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(banner(page)).toContainText("PostgreSQL on forge-01 isn't running.")
+        await expect(banner(page)).toContainText(
+            "Apps can't reach their databases. Coresmith found it stopped today 08:41."
+        )
+        await expect(page.getByText('Not running', { exact: true })).toBeVisible()
+        await expect(page.getByTestId('health-stopped')).toHaveText(
+            "There's nothing to read while PostgreSQL is stopped."
+        )
+        await expect(page.getByTestId('health-card').getByRole('link', { name: "See the engine's log" })).toBeVisible()
+        await expect(page.getByTestId('queries-card')).toHaveCount(0)
+        await noSidewaysScroll(page)
+
+        const sent = page.waitForRequest(
+            (request) => request.url().endsWith('/engine/start') && request.method() === 'POST'
+        )
+        await banner(page).getByRole('button', { name: 'Start PostgreSQL' }).click()
+        await sent
+        await expect(banner(page).getByRole('button', { name: 'Starting…' })).toBeDisabled()
+    })
+
+    test('a start that failed says why and can be tried again', async ({ page }) => {
+        const error =
+            'PostgreSQL didn\'t start on forge-01. It said: could not write lock file "postmaster.pid": No space left on device'
+        await engineStopped(page, { error })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(banner(page)).toContainText(error)
+        await expect(banner(page).getByRole('button', { name: 'Start PostgreSQL' })).toBeEnabled()
+    })
+
+    test('someone who may not change the server reads it without a button', async ({ page }) => {
+        await engineStopped(page, { can_start: false })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(banner(page)).toBeVisible()
+        await expect(banner(page).getByRole('button')).toHaveCount(0)
+    })
+
+    test("the server's list of databases shows which are down", async ({ page }) => {
+        await withProps(page, /\/databases(\?.*)?$/, (current) => {
+            for (const database of current.databases as { name: string; status: string }[]) {
+                database.status = database.name === 'ledger_production' ? 'down' : database.status
+            }
+        })
+        await gotoServerTab(page, 'forge-01', 'Databases')
+
+        await expect(databaseRow(page, 'ledger_production')).toContainText('Not running')
+        await expect(databaseRow(page, 'atlas_production')).toContainText('Ready')
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`it has no serious or critical violations in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await engineStopped(page)
+            await gotoDatabase(page, 'forge-01', 'ledger_production')
+            await expect(banner(page)).toBeVisible()
+            expect(await blockingViolations(page), `the page in ${theme}`).toEqual([])
         })
     }
 })

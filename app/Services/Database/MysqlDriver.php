@@ -51,7 +51,7 @@ final class MysqlDriver
         $user = SafeName::assertDatabaseIdentifier($user);
         $grants = implode(', ', $level->mysqlGrants());
 
-        return "GRANT {$grants} ON `{$database}`.* TO '{$user}'@'localhost'; FLUSH PRIVILEGES;";
+        return "GRANT {$grants} ON {$this->exactly($database)}.* TO '{$user}'@'localhost'; FLUSH PRIVILEGES;";
     }
 
     public function revokeAll(string $database, string $user): string
@@ -59,7 +59,7 @@ final class MysqlDriver
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return "REVOKE ALL PRIVILEGES ON `{$database}`.* FROM '{$user}'@'localhost'; FLUSH PRIVILEGES;";
+        return "REVOKE ALL PRIVILEGES ON {$this->exactly($database)}.* FROM '{$user}'@'localhost'; FLUSH PRIVILEGES;";
     }
 
     public function dropDatabase(string $name): string
@@ -104,7 +104,7 @@ final class MysqlDriver
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return "GRANT ALL PRIVILEGES ON `{$database}`.* TO '{$user}'@'localhost';";
+        return "GRANT ALL PRIVILEGES ON {$this->exactly($database)}.* TO '{$user}'@'localhost';";
     }
 
     public function trustTriggers(bool $trust): string
@@ -203,6 +203,11 @@ final class MysqlDriver
     public function client(): string
     {
         return 'mysql --protocol=socket';
+    }
+
+    public function exactly(string $database): string
+    {
+        return '`' . str_replace('_', '\\_', SafeName::assertDatabaseIdentifier($database)) . '`';
     }
 
     private function quoteLiteral(string $value): string

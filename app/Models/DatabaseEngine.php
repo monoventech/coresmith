@@ -25,13 +25,26 @@ class DatabaseEngine extends Model
 
     public const GIVES_UP_MINUTES = 45;
 
+    public const DOWN = 'down';
+
+    public const CROWDED = 'crowded';
+
     protected $guarded = ['id'];
 
-    protected $attributes = ['suggested' => true];
+    protected $attributes = ['suggested' => true, 'bad_checks' => 0, 'restarts_itself' => false, 'isolated' => false];
 
     public static function of(Server $server, DatabaseType $type): self
     {
         return self::query()->firstOrCreate(['server_id' => $server->getKey(), 'type' => $type]);
+    }
+
+    /**
+     * @param  iterable<string>  $servers
+     * @return list<string>
+     */
+    public static function stoppedOn(iterable $servers): array
+    {
+        return self::query()->where('trouble', self::DOWN)->whereIn('server_id', $servers)->get()->map(fn(self $engine): string => $engine->key())->all();
     }
 
     public static function nameOn(?Server $server, DatabaseType $type): string
@@ -51,6 +64,16 @@ class DatabaseEngine extends Model
     public function name(): string
     {
         return self::nameOn($this->server, $this->type);
+    }
+
+    public function key(): string
+    {
+        return self::keyOf((string) $this->server_id, $this->type);
+    }
+
+    public static function keyOf(string $server, DatabaseType $type): string
+    {
+        return "{$server}:{$type->value}";
     }
 
     public function changing(): bool
@@ -94,6 +117,11 @@ class DatabaseEngine extends Model
             'max_connections' => 'integer',
             'suggested' => 'boolean',
             'wanted' => 'array',
+            'connections' => 'integer',
+            'bad_checks' => 'integer',
+            'trouble_since' => 'datetime',
+            'restarts_itself' => 'boolean',
+            'isolated' => 'boolean',
         ];
     }
 }

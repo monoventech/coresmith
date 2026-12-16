@@ -34,6 +34,7 @@ function lines() {
             entry('s1', 50, 'signins', 'info', 'Accepted publickey for deploy from 198.51.100.7 port 51234 ssh2'),
             entry('f1', 40, 'firewall', 'warning', 'fail2ban.actions [811]: NOTICE  [sshd] Ban 203.0.113.9'),
             entry('a1', 30, 'apps', 'error', 'Main process exited, code=exited, status=1/FAILURE', 'shop-worker'),
+            entry('d1', 25, 'databases', 'error', '[2210] FATAL:  sorry, too many clients already', 'PostgreSQL'),
             entry('y1', 20, 'system', 'error', 'Out of memory: Killed process 4242 (node)')
         ],
         sources: [
@@ -42,6 +43,7 @@ function lines() {
             { key: 'web', label: 'Web server', count: 0 },
             { key: 'signins', label: 'Sign-ins', count: 1 },
             { key: 'firewall', label: 'Blocked addresses', count: 1 },
+            { key: 'databases', label: 'Databases', count: 1 },
             { key: 'system', label: 'System', count: 1 }
         ],
         stats: { requests: 0, per_minute: null, server_errors: 0, error_rate: null, p50: null, p95: null, slowest: [] },
@@ -73,6 +75,8 @@ test.describe("a server's logs", () => {
         await expect(timeline).toContainText('Accepted publickey for deploy')
         await expect(timeline).toContainText('Ban 203.0.113.9')
         await expect(timeline.locator('[data-source="apps"]')).toContainText('shop-worker')
+        await expect(timeline.locator('[data-source="databases"]')).toContainText('PostgreSQL')
+        await expect(timeline.locator('[data-source="databases"]')).toContainText('sorry, too many clients already')
         await expect(timeline).toContainText('Out of memory: Killed process 4242 (node)')
     })
 

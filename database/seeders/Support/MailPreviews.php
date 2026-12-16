@@ -17,6 +17,7 @@ use App\Models\AppCheckDay;
 use App\Models\Application;
 use App\Models\CheckIn;
 use App\Models\CloudProvider;
+use App\Models\DatabaseEngine;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -38,6 +39,8 @@ use App\Notifications\CronJobRecoveredNotification;
 use App\Notifications\DatabaseRestoreNotification;
 use App\Notifications\DeploymentFailedNotification;
 use App\Notifications\DiskPressureNotification;
+use App\Notifications\EngineRunningAgainNotification;
+use App\Notifications\EngineTroubleNotification;
 use App\Notifications\MonitorAlertNotification;
 use App\Notifications\MonitorRecoveredNotification;
 use App\Notifications\PanelUpdateFailedNotification;
@@ -89,6 +92,7 @@ final class MailPreviews
         $stopped = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'power_state' => PowerState::Stopped]);
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
         $now = CarbonImmutable::now();
+        $engine = DatabaseEngine::factory()->for($server)->create(['type' => $database->type, 'trouble_since' => $now->subMinutes(2)]);
         $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
         $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);
         self::checks($application, $now);
@@ -121,6 +125,9 @@ final class MailPreviews
             'backup-failed' => [new BackupsFailedNotification($team, [$backup($database->name, "The last backup of {$database->name} failed: pg_dump: error: connection to server failed")]), $owner],
             'backups-failed' => [new BackupsFailedNotification($team, array_map(fn(string $name): array => $backup($name, 'It stopped.'), ['northwind', 'northwind_staging', 'reports'])), $owner],
             'backup-working' => [new BackupsWorkingNotification($team, [$backup($database->name, null)]), $owner],
+            'engine-not-running' => [new EngineTroubleNotification($engine, DatabaseEngine::DOWN), $owner],
+            'engine-crowded' => [new EngineTroubleNotification($engine, DatabaseEngine::CROWDED, 94, 100), $owner],
+            'engine-running-again' => [new EngineRunningAgainNotification($engine, $now->subMinutes(7)), $owner],
             'disk-pressure' => [new DiskPressureNotification($server, 88), $owner],
             'disk-full' => [new DiskPressureNotification($server, 96, critical: true), $owner],
             'memory-alert' => [new MonitorAlertNotification($server, MonitorKind::Memory, 91.4, $limit(MonitorKind::Memory, 90), 93.2), $owner],

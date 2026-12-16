@@ -38,7 +38,19 @@ final class LogEntryParser
 
     private const ERROR = '/\.(?:EMERGENCY|ALERT|CRITICAL|ERROR):|\b(?:FATAL|ERROR|CRITICAL|PANIC|EMERG)\b|\bFatal error\b|\bUncaught\b|Traceback \(most recent call last\)|^panic:|\[(?:error|crit|alert|emerg)\]|level=(?:error|fatal)|"level":"(?:error|fatal)"|^[EF], \[|\b[A-Z]\w*(?:Error|Exception): |(?:^|\s)Error: |"level":(?:50|60)\b/';
 
-    private const WARNING = '/\.(?:WARNING|NOTICE):|\b(?:WARN|WARNING)\b|\bWarning:|\bDeprecated:|\[(?:warn|warning|notice)\]|level=warn|"level":"warn|"level":40\b|^W, \[/';
+    private const WARNING = '/\.(?:WARNING|NOTICE):|\b(?:WARN|WARNING)\b|\bWarning:|\bDeprecated:|\[(?:warn|warning|Warning|notice)\]|level=warn|"level":"warn|"level":40\b|^W, \[/';
+
+    private const CHECKPOINT = '/\bLOG:\s+checkpoint (?:starting|complete)\b/';
+
+    private const ENGINE_DETAIL = '/^\d{4}-\d{2}-\d{2} [\d:.]+ \S+ \[\d+\] (?:\S*@\S* )?(?=(?:DETAIL|HINT|STATEMENT|CONTEXT|QUERY):)/';
+
+    private const ENGINE_UTC = '/^(\d{4}-\d{2}-\d{2} [\d:.]+) (?:UTC|GMT) (?=\[\d)/';
+
+    private const ENGINE_ZONE = '/^(\d{4}-\d{2}-\d{2} [\d:.]+) [A-Z]{2,5} (?=\[\d)/';
+
+    private const ONE_DIGIT_HOUR = '/^(\d{4}-\d{2}-\d{2})  (\d:)/';
+
+    private const ENGINES = '/^(?:postgresql.*|mysqld?|mariadb|coresmith-redis.*|redis-server)\.service$/';
 
     private const LOWER_ERROR = '/^(?:error|fatal):\s/';
 
@@ -116,6 +128,8 @@ final class LogEntryParser
                     return $pid !== '' && isset($own[$pid]) ? null : ['signins', null];
                 }),
                 'firewall' => $this->file($section['lines'], 'firewall', null, null, $offset, false),
+                'databases' => $this->file($this->engineLines($section['lines']), 'databases', $section['arg'], null, $offset, false),
+                'engines' => $this->journal($section['lines'], null, fn(array $record): array => ['databases', self::engine($record)]),
                 'apps' => $this->journal($section['lines'], null, fn(array $record): array => ['apps', self::appUnit($record)]),
                 'system' => $this->journal($section['lines'], null, fn(array $record): ?array => self::ownedElsewhere($record) ? null : ['system', null]),
                 default => [],
@@ -309,6 +323,33 @@ final class LogEntryParser
     }
 
     /**
+     * @param  list<string>  $lines
+     * @return list<string>
+     */
+    private function engineLines(array $lines): array
+    {
+        return array_values(array_map(
+            fn(string $line): string => (string) preg_replace([self::ENGINE_DETAIL, self::ONE_DIGIT_HOUR, self::ENGINE_UTC, self::ENGINE_ZONE], ['  ', '$1 0$2', '$1Z ', '$1 '], $line),
+            array_filter($lines, fn(string $line): bool => preg_match(self::CHECKPOINT, $line) !== 1),
+        ));
+    }
+
+    /**
+     * @param  array<string, mixed>  $record
+     */
+    private static function engine(array $record): string
+    {
+        $unit = (string) ($record['UNIT'] ?? $record['_SYSTEMD_UNIT'] ?? '');
+
+        return match (true) {
+            str_starts_with($unit, 'postgresql') => 'PostgreSQL',
+            str_starts_with($unit, 'mariadb') => 'MariaDB',
+            str_starts_with($unit, 'mysql') => 'MySQL',
+            default => 'Redis',
+        };
+    }
+
+    /**
      * @param  array<string, mixed>  $record
      */
     private static function ownedElsewhere(array $record): bool
@@ -316,7 +357,7 @@ final class LogEntryParser
         $unit = (string) ($record['_SYSTEMD_UNIT'] ?? '');
         $about = (string) ($record['UNIT'] ?? '');
 
-        return preg_match('/^coresmith-(?:app|svc)-/', $unit) === 1 || preg_match('/^coresmith-(?:app|svc)-/', $about) === 1 || in_array($unit, ['caddy.service', 'ssh.service', 'sshd.service', 'fail2ban.service'], true);
+        return preg_match('/^coresmith-(?:app|svc)-/', $unit) === 1 || preg_match('/^coresmith-(?:app|svc)-/', $about) === 1 || preg_match(self::ENGINES, $unit) === 1 || preg_match(self::ENGINES, $about) === 1 || in_array($unit, ['caddy.service', 'ssh.service', 'sshd.service', 'fail2ban.service'], true);
     }
 
     private function level(string $text): string

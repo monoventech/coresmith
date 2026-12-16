@@ -28,7 +28,7 @@ final class EngineTuner
         set -u
         cd /
         mkdir -p "$(dirname "$1")"; exec 9>"$1" 8>"$(dirname "$1")/.load.lock"; { flock -w "$2" 9 && flock -w "$2" 8; } || { echo 'coresmith-engine: busy'; exit 76; }
-        down() { systemctl list-units --state=failed --plain --no-legend "${units[@]}" | cut -d ' ' -f 1; }
+        down() { systemctl list-units --state=failed,auto-restart --plain --no-legend "${units[@]}" | cut -d ' ' -f 1; }
         failed() { local one; for one in $(down); do case " $before " in *" $one "*) ;; *) return 0 ;; esac; done; return 1; }
         restart() { systemctl reset-failed "${units[@]}" 2>/dev/null; systemctl restart "$1"; }
         back() { for try in $(seq 60); do [ "$(ask "$1" 2>/dev/null)" = "$2" ] && return 0; ! failed || return 1; sleep 1; done; return 1; }
@@ -70,7 +70,43 @@ final class EngineTuner
         exit 3
         BASH;
 
+    private const BEGIN = <<<'BASH'
+        cd /; kind=$1; unit=$2; units=('postgresql*'); [ "$kind" != mysql ] || units=('mysql*' 'mariadb*')
+        up() { if [ "$kind" = mysql ]; then mysqladmin --protocol=socket --connect-timeout=3 ping >/dev/null 2>&1; else pg_isready -q -t 3; fi; }
+        stuck() { [ -n "$(systemctl list-units --state=failed,auto-restart --plain --no-legend "${units[@]}")" ] || systemctl show -p NRestarts --value "${units[@]}" 2>/dev/null | grep -q '^[1-9]'; }
+        began=$(date +%s); since=$(date -u +%FT%T)
+        systemctl reset-failed "${units[@]}" 2>/dev/null; systemctl start --no-block "$unit"
+        left=60
+        while [ $left -gt 0 ]; do up && exit 0; if stuck && [ $left -gt 4 ]; then left=4; fi; left=$((left - 1)); sleep 1; done
+        stuck || { echo 'coresmith-engine: starting'; exit 4; }
+        said=$(journalctl "${units[@]/#/--unit=}" --since "@$began" -o cat 2>/dev/null | grep -m 1 -oE '(FATAL:|\[ERROR\]).*')
+        [ -n "$said" ] || [ "$kind" != mysql ] || said=$(tail -q -n 300 /var/log/mysql/error.log /var/log/mysqld.log /var/log/mysql/mysqld.log 2>/dev/null | awk -v since="$since" '$1 >= since' | grep -m 1 -oE '\[ERROR\].*')
+        echo "coresmith-engine: ${said:-refused}"
+        exit 3
+        BASH;
+
     public function __construct(private readonly PostgresDriver $postgres, private readonly MysqlDriver $mysql) {}
+
+    public function start(SSHConnection $connection, DatabaseType $type): void
+    {
+        $server = $connection->server();
+        $unit = $type === DatabaseType::Postgresql ? 'postgresql' : MysqlDriver::unit($server->os_name);
+        $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN, 'engine', $type->value, $unit])), sudo: true, timeout: self::SECONDS);
+
+        if ($result->successful()) {
+            return;
+        }
+
+        $engine = DatabaseEngine::nameOn($server, $type);
+
+        if (str_contains($result->output, self::SAYS . ' starting')) {
+            throw new EngineSettingsRefused("{$engine} is still starting on {$server->name}. After a crash, that can take a few minutes for a big database.");
+        }
+
+        $said = $this->said($result->output);
+
+        throw new EngineSettingsRefused("{$engine} didn't start on {$server->name}." . ($said === '' ? ' Read its log to see why.' : $said));
+    }
 
     public function apply(SSHConnection $connection, DatabaseType $type, EngineSettings $settings, int $serverMb): void
     {
@@ -115,11 +151,16 @@ final class EngineTuner
         ])));
     }
 
+    private function said(string $output): string
+    {
+        return preg_match('/^' . self::SAYS . ' (?:FATAL:|\[ERROR\]) *(?:\[[\w-]+\] +)*(.+)$/m', $output, $match) === 1 ? ' It said: ' . Str::limit(trim($match[1]), 200) : '';
+    }
+
     private function reason(string $output, DatabaseType $type, EngineSettings $settings, Server $on): string
     {
         $server = (string) $on->name;
         $engine = DatabaseEngine::nameOn($on, $type);
-        $said = preg_match('/^' . self::SAYS . ' (?:FATAL:|\[ERROR\]) *(.+)$/m', $output, $match) === 1 ? ' It said: ' . Str::limit(trim($match[1]), 200) : '';
+        $said = $this->said($output);
 
         if (str_contains($output, self::SAYS . ' down')) {
             return "{$engine} didn't start again on {$server}, with the new settings or the old ones, so its databases are down. Check its log on {$server}.{$said}";

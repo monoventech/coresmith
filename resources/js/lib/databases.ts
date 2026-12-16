@@ -77,6 +77,8 @@ export function databaseState(status: string, backupsFailing = false): { key: st
             return { key: 'creating', label: 'Creating', tone: 'accent' }
         case 'failed':
             return { key: 'failed', label: 'Not created', tone: 'destructive' }
+        case 'down':
+            return { key: 'down', label: 'Not running', tone: 'destructive' }
         default:
             return { key: status, label: status, tone: 'default' }
     }
@@ -111,6 +113,8 @@ export type EngineSettings = {
     error: string | null
     can_change: boolean
 }
+
+export type StoppedEngine = { name: string; since: string | null; error: string | null; can_start: boolean }
 
 export function megabytes(value: number): string {
     return `${value.toLocaleString('en-GB')}\u00a0MB`

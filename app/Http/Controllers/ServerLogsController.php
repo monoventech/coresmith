@@ -27,6 +27,7 @@ final class ServerLogsController extends Controller
         'web' => 'Web server',
         'signins' => 'Sign-ins',
         'firewall' => 'Blocked addresses',
+        'databases' => 'Databases',
         'system' => 'System',
     ];
 

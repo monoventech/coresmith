@@ -69,7 +69,7 @@ test('standard grants exclude every administrative privilege', function (string 
 test('grants are scoped to the apps own database only', function () {
     $sql = (new MysqlDriver)->grant('app_db', 'app_user', PrivilegeLevel::Standard);
 
-    expect($sql)->toContain('ON `app_db`.*')
+    expect($sql)->toContain('ON `app\\_db`.*')
         ->and($sql)->not->toContain('ON *.*')
         ->and($sql)->toContain("TO 'app_user'@'localhost'");
 });
@@ -477,7 +477,7 @@ test('restoring mysql recreates the database as root, then runs the dump as its 
         "chown nobody '/tmp/tmp.ReStOrE123'",
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
         "mysql --protocol=socket -NBe 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators'",
-        "mysql --protocol=socket -e 'GRANT ALL PRIVILEGES ON `app_db`.* TO '\\''app_user'\\''@'\\''localhost'\\'';'",
+        "mysql --protocol=socket -e 'GRANT ALL PRIVILEGES ON `app\\_db`.* TO '\\''app_user'\\''@'\\''localhost'\\'';'",
         databaseManagerLoads("set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode 'app_db'"),
         $mysql->command($mysql->revokeAll('app_db', 'app_user')),
         $mysql->command($mysql->grant('app_db', 'app_user', PrivilegeLevel::Standard)),
@@ -500,6 +500,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->endSessions('app_db')),
         $postgres->command($postgres->dropDatabase('app_db')),
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
+        $postgres->command($postgres->keepOthersOut('app_db')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
         $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
         databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
