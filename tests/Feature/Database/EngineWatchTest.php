@@ -174,10 +174,14 @@ test('what each engine answers is told apart', function (DatabaseType $type, arr
 })->with([
     'PostgreSQL running' => [DatabaseType::Postgresql, ['psql' => 'echo "could not change directory" >&2; echo "engine postgresql up 14 100"'], 'engine postgresql up 14 100'],
     'PostgreSQL full' => [DatabaseType::Postgresql, ['psql' => 'echo "FATAL: sorry, too many clients already" >&2; exit 2', 'pg_isready' => 'exit 0'], 'engine postgresql full'],
+    'PostgreSQL with only its reserved connections left' => [DatabaseType::Postgresql, ['psql' => 'echo "FATAL: remaining connection slots are reserved for roles with the SUPERUSER attribute" >&2; exit 2', 'pg_isready' => 'exit 0'], 'engine postgresql full'],
     'PostgreSQL stopped' => [DatabaseType::Postgresql, ['psql' => 'exit 2', 'pg_isready' => 'exit 2'], 'engine postgresql down'],
+    'PostgreSQL going through its data after a crash' => [DatabaseType::Postgresql, ['psql' => 'echo "FATAL: the database system is starting up" >&2; exit 2', 'pg_isready' => 'exit 1'], 'engine postgresql down'],
+    'PostgreSQL that turns Coresmith away' => [DatabaseType::Postgresql, ['psql' => 'echo "FATAL: Peer authentication failed for user postgres" >&2; exit 2', 'pg_isready' => 'exit 0'], ''],
     'MySQL running' => [DatabaseType::Mysql, ['mysql' => 'printf "Threads_connected\t9\nmost\t151\n"'], 'engine mysql up 9 151'],
     'MySQL full' => [DatabaseType::Mysql, ['mysql' => 'echo "ERROR 1040 (HY000): Too many connections" >&2; exit 1'], 'engine mysql full'],
     'MySQL stopped' => [DatabaseType::Mysql, ['mysql' => 'echo "ERROR 2002 (HY000): Can\'t connect" >&2; exit 1'], 'engine mysql down'],
+    'MySQL that turns Coresmith away' => [DatabaseType::Mysql, ['mysql' => 'echo "ERROR 1045 (28000): Access denied for user root" >&2; exit 1'], ''],
 ]);
 
 test('PostgreSQL that Coresmith set up starts again by itself after a crash, and is set up for it once', function (string $os, string $folder) {

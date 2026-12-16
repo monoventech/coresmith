@@ -38,8 +38,21 @@ final class EngineWatch
     private const RESTARTS = "[Unit]\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=3\n";
 
     private const ASK = [
-        'postgresql' => "said=\$(sudo -u postgres env PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' psql -X -At -d postgres -c \"SELECT 'engine postgresql up ' || count(*) || ' ' || current_setting('max_connections') FROM pg_stat_activity WHERE backend_type = 'client backend'\" 2>/dev/null | grep '^engine '); if [ -n \"\$said\" ]; then echo \"\$said\"; elif pg_isready -q -t 5; then echo 'engine postgresql full'; else echo 'engine postgresql down'; fi",
-        'mysql' => "said=\$(mysql --protocol=socket --connect-timeout=5 -NBe \"SHOW GLOBAL STATUS LIKE 'Threads_connected'; SELECT 'most', @@max_connections\" 2>&1 | awk '\$1 == \"Threads_connected\" { open = \$2 } \$1 == \"most\" { print \"engine mysql up \" open \" \" \$2 } /Too many connections/ { print \"engine mysql full\" }'); echo \"\${said:-engine mysql down}\"",
+        'postgresql' => <<<'BASH'
+            said=$(sudo -u postgres env PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' psql -X -At -d postgres -c "SELECT 'engine postgresql up ' || count(*) || ' ' || current_setting('max_connections') FROM pg_stat_activity WHERE backend_type = 'client backend'" 2>&1)
+            case "$said" in
+                *'engine postgresql up '*) printf '%s\n' "$said" | grep '^engine ' ;;
+                *'too many clients'* | *'connection slots are reserved'*) echo 'engine postgresql full' ;;
+                *) pg_isready -q -t 5; case $? in 1 | 2) echo 'engine postgresql down' ;; esac ;;
+            esac
+            BASH,
+        'mysql' => <<<'BASH'
+            mysql --protocol=socket --connect-timeout=5 -NBe "SHOW GLOBAL STATUS LIKE 'Threads_connected'; SELECT 'most', @@max_connections" 2>&1 | awk '
+                $1 == "Threads_connected" { open = $2 }
+                $1 == "most" { print "engine mysql up " open " " $2 }
+                /Too many connections/ { print "engine mysql full" }
+                /ERROR 200[23]/ { print "engine mysql down" }'
+            BASH,
     ];
 
     public function __construct(private readonly TeamNotifier $notifier, private readonly DatabaseHealth $health, private readonly QueryStats $queries, private readonly DatabaseIsolation $isolation) {}
@@ -55,7 +68,7 @@ final class EngineWatch
             return;
         }
 
-        $output = $connection->execute('cd /; ' . implode('; ', array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS)->output;
+        $output = $connection->execute("cd /\n" . implode("\n", array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS)->output;
 
         foreach ($types as $type) {
             if (preg_match('/^engine ' . $type->value . ' (up|full|down)(?: (\d+) (\d+))?$/m', $output, $said) === 1) {
