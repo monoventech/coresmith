@@ -21,7 +21,7 @@ final class SshPort
     public static function read(SSHConnection $connection): int
     {
         $server = $connection->server();
-        $port = self::parse($connection->execute(self::COMMAND)->output) ?? (int) $server->ssh_port;
+        $port = self::parse($connection->execute(self::COMMAND)->output) ?? self::configured($connection, (int) $server->ssh_port);
         $fresh = $server->fresh() ?? $server;
 
         if (self::of($fresh) !== $port) {
@@ -31,6 +31,14 @@ final class SshPort
         }
 
         return $port;
+    }
+
+    private static function configured(SSHConnection $connection, int $dialled): int
+    {
+        preg_match_all('/^port (\d+)$/mi', $connection->execute('sshd -T', sudo: true)->output, $lines);
+        $ports = array_map(intval(...), $lines[1]);
+
+        return $ports === [] || in_array($dialled, $ports, true) ? $dialled : $ports[0];
     }
 
     public static function parse(string $connection): ?int

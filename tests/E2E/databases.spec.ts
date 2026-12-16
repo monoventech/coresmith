@@ -779,6 +779,7 @@ test.describe('backups and restore', () => {
 
         await page.getByRole('button', { name: 'Restore the backup from Nov 11, 02:00' }).click()
         await dialog(page).getByRole('button', { name: 'Continue' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Type atlas_production to restore it.' })).toBeVisible()
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
         await expect(dialog(page)).toHaveCount(0)
     })
