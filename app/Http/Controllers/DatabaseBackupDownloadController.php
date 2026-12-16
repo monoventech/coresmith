@@ -39,10 +39,6 @@ final class DatabaseBackupDownloadController extends Controller
 
         $backup = $backups->find($database, $stamp);
 
-        if ($backup === null) {
-            return back()->with('error', "That backup isn't there anymore. Pick another one.");
-        }
-
         $destination = $database->team?->backupDestination;
         $file = "{$database->name}-{$backup->stamp}.sql.gz";
 

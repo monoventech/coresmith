@@ -27,10 +27,6 @@ final class DatabaseRestoreController extends Controller
 
         $backup = $backups->find($database, $request->string('stamp')->value());
 
-        if ($backup === null) {
-            return back()->with('error', "That backup isn't there anymore. Pick another one.");
-        }
-
         $by = (string) $request->user()->getKey();
         $claimed = ManagedDatabase::query()
             ->whereKey($database->getKey())
