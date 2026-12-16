@@ -198,6 +198,7 @@ final class DatabaseController extends Controller
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
+            'version' => fn(): ?array => $engines->version($user, $server, $database),
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'users' => fn(): ?array => $users->present($user, $database),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,

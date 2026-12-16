@@ -42,7 +42,7 @@ final class EngineWatch
 
     private const ASK = [
         'postgresql' => <<<'BASH'
-            said=$(sudo -u postgres env PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' psql -X -At -d postgres -c "SELECT 'engine postgresql up ' || count(*) || ' ' || current_setting('max_connections') FROM pg_stat_activity WHERE backend_type = 'client backend'" 2>&1)
+            said=$(sudo -u postgres env PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' psql -X -At -d postgres -c "SELECT 'engine postgresql up ' || count(*) || ' ' || current_setting('max_connections') || ' ' || split_part(current_setting('server_version'), ' ', 1) FROM pg_stat_activity WHERE backend_type = 'client backend'" 2>&1)
             case "$said" in
                 *'engine postgresql up '*) printf '%s\n' "$said" | grep '^engine ' ;;
                 *'too many clients'* | *'connection slots are reserved'*) echo 'engine postgresql full' ;;
@@ -50,9 +50,9 @@ final class EngineWatch
             esac
             BASH,
         'mysql' => <<<'BASH'
-            mysql --protocol=socket --connect-timeout=5 -NBe "SHOW GLOBAL STATUS LIKE 'Threads_connected'; SELECT 'most', @@max_connections" 2>&1 | awk '
+            mysql --protocol=socket --connect-timeout=5 -NBe "SHOW GLOBAL STATUS LIKE 'Threads_connected'; SELECT 'most', @@max_connections, VERSION()" 2>&1 | awk '
                 $1 == "Threads_connected" { open = $2 }
-                $1 == "most" { print "engine mysql up " open " " $2 }
+                $1 == "most" { sub(/[^0-9.].*/, "", $3); print "engine mysql up " open " " $2 " " $3 }
                 /Too many connections/ { print "engine mysql full" }
                 /ERROR 200[23]/ { print "engine mysql down" }'
             BASH,
@@ -74,8 +74,8 @@ final class EngineWatch
         $output = $connection->execute("cd /\n" . implode("\n", array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS)->output;
 
         foreach ($types as $type) {
-            if (preg_match('/^engine ' . $type->value . ' (up|full|down)(?: (\d+) (\d+))?$/m', $output, $said) === 1) {
-                $this->judge($server, $type, $said[1], (int) ($said[2] ?? 0), (int) ($said[3] ?? 0));
+            if (preg_match('/^engine ' . $type->value . ' (up|full|down)(?: (\d+) (\d+)(?: ([\d.]+)\S*)?)?\s*$/m', $output, $said) === 1) {
+                $this->judge($server, $type, $said[1], (int) ($said[2] ?? 0), (int) ($said[3] ?? 0), $said[4] ?? null);
 
                 if ($said[1] === 'up') {
                     $this->settle($connection, $type);
@@ -124,7 +124,7 @@ final class EngineWatch
         $connection->execute('chmod 644 ' . escapeshellarg("{$folder}/coresmith.conf") . ' && systemctl daemon-reload', sudo: true)->throw();
     }
 
-    public function judge(Server $server, DatabaseType $type, string $state, int $open = 0, int $most = 0): void
+    public function judge(Server $server, DatabaseType $type, string $state, int $open = 0, int $most = 0, ?string $version = null): void
     {
         $engine = DatabaseEngine::of($server, $type);
 
@@ -146,6 +146,7 @@ final class EngineWatch
                 default => 1,
             },
             'last_check' => $trouble,
+            ...($version === null ? [] : ['version' => $version]),
         ])->save();
 
         if ($trouble === null) {

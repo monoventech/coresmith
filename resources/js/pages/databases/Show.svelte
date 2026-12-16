@@ -15,6 +15,7 @@
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import UsersCard from '@/components/databases/UsersCard.svelte'
+    import VersionCard from '@/components/databases/VersionCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
@@ -27,6 +28,7 @@
         DatabaseTunnel,
         DatabaseUsers,
         EngineSettings,
+        EngineVersion,
         QuerySummary,
         RedisSettings,
         RestoreApp,
@@ -56,6 +58,7 @@
         logs_href = null,
         engine = null,
         stopped = null,
+        version = null,
         queries = null,
         users = null,
         tunnel = null,
@@ -100,6 +103,7 @@
         logs_href?: string | null
         engine?: EngineSettings | null
         stopped?: StoppedEngine | null
+        version?: EngineVersion | null
         queries?: QuerySummary | null
         users?: DatabaseUsers | null
         tunnel?: DatabaseTunnel | null
@@ -227,6 +231,19 @@
         }, 2500)
 
         return () => clearTimeout(timer)
+    })
+
+    $effect(() => {
+        if (version?.state !== 'running') {
+            return
+        }
+
+        const timer = setInterval(
+            () => router.reload({ only: ['version', 'stopped', 'database', 'health', 'engine'] }),
+            3000
+        )
+
+        return () => clearInterval(timer)
     })
 
     const START_POLLS = 20
@@ -505,6 +522,14 @@
                 {engine}
                 serverName={server.name}
                 href={route('servers.databases.engine.update', [server.id, database.id])}
+            />
+        {/if}
+        {#if version}
+            <VersionCard
+                {version}
+                {server}
+                databaseId={database.id}
+                busy={stopped !== null || engine?.changing || running}
             />
         {/if}
     </div>

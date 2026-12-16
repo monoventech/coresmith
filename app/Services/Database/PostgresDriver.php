@@ -19,7 +19,7 @@ final class PostgresDriver
     public const SAFE_EXTENSIONS = ['vector', 'postgis', 'postgis_topology', 'pg_stat_statements', 'earthdistance', 'pg_buffercache', 'amcheck', 'intagg'];
 
     public const EXTENSION_COMMENTS = <<<'AWK'
-        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } !copy && /^\\(un)?restrict / { next } { print }
+        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } !copy && /^SET transaction_timeout = / { next } !copy && /^\\(un)?restrict / { next } { print }
         AWK;
 
     private const LOAD = <<<'BASH'

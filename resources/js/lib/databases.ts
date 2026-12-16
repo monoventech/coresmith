@@ -110,7 +110,25 @@ export type EngineSettings = {
     most: number
     restarts: boolean
     changing: boolean
+    upgrading: boolean
     error: string | null
+    can_change: boolean
+}
+
+export type EngineVersion = {
+    name: string
+    current: string
+    newer: number[]
+    state: 'running' | 'done' | 'failed' | null
+    back: boolean
+    step: string | null
+    from: number | null
+    to: number | null
+    error: string | null
+    when: string | null
+    kept: number | null
+    kept_until: string | null
+    apps: RestoreApp[]
     can_change: boolean
 }
 

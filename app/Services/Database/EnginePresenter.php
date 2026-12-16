@@ -9,12 +9,17 @@ declare(strict_types=1);
 namespace App\Services\Database;
 
 use App\Enums\DatabaseType;
+use App\Enums\PowerState;
+use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Panel\Formats;
 use App\Services\Server\ServerMemory;
+use App\Services\Teams\TeamAccess;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 
 final class EnginePresenter
 {
@@ -36,7 +41,56 @@ final class EnginePresenter
     }
 
     /**
-     * @return array{name: string, memory_mb: int, max_connections: int, suggested_mb: int, smallest_mb: int, largest_mb: int, step_mb: int, fewest: int, most: int, restarts: bool, changing: bool, error: string|null, can_change: bool}|null
+     * @return array{name: string, current: string, newer: list<int>, state: string|null, back: bool, step: string|null, to: int|null, from: int|null, error: string|null, when: string|null, kept: int|null, kept_until: string|null, apps: list<array{id: string, name: string, uses: bool, running: bool}>, can_change: bool}|null
+     */
+    public function version(User $user, Server $server, ManagedDatabase $database): ?array
+    {
+        $engine = $database->versioned() ? DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', $database->type)->first() : null;
+
+        if ($engine?->version === null) {
+            return null;
+        }
+
+        $upgrade = (array) $engine->upgrade;
+        $state = $engine->upgrading() && !$engine->changing() ? EngineUpgrade::FAILED : ($upgrade['state'] ?? null);
+        $at = fn(string $key): ?CarbonImmutable => is_string($upgrade[$key] ?? null) ? CarbonImmutable::parse($upgrade[$key]) : null;
+        $mayChange = $user->can('update', $server);
+
+        return [
+            'name' => $engine->name(),
+            'current' => $engine->version,
+            'newer' => PostgresVersions::newerThan($engine->version),
+            'state' => $state,
+            'back' => (bool) ($upgrade['back'] ?? false),
+            'step' => $upgrade['step'] ?? null,
+            'from' => $upgrade['from'] ?? null,
+            'to' => $upgrade['to'] ?? null,
+            'error' => $upgrade['error'] ?? null,
+            'when' => Formats::when($at('finished_at')),
+            'kept' => $upgrade['kept'] ?? null,
+            'kept_until' => $at('kept_until')?->format('M j'),
+            'apps' => $mayChange ? $this->apps($user, $server) : [],
+            'can_change' => $mayChange,
+        ];
+    }
+
+    /**
+     * @return list<array{id: string, name: string, uses: bool, running: bool}>
+     */
+    private function apps(User $user, Server $server): array
+    {
+        $users = DB::table('application_database')->whereIn('database_id', ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->select('id'))->pluck('application_id')->all();
+
+        return app(TeamAccess::class)->applicationsOn($user, $server)->orderBy('name')->get()->map(fn(Application $application): array => [
+            'id' => (string) $application->getKey(),
+            'name' => (string) $application->name,
+            'uses' => in_array($application->getKey(), $users, true),
+            'running' => $application->power_state === PowerState::Active,
+        ])->values()->all();
+    }
+
+    /**
+     * @return array{name: string, memory_mb: int, max_connections: int, suggested_mb: int, smallest_mb: int, largest_mb: int, step_mb: int, fewest: int, most: int, restarts: bool, changing: bool, upgrading: bool, error: string|null, can_change: bool}|null
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -45,7 +99,7 @@ final class EnginePresenter
         }
 
         $engine = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', $database->type)->first();
-        $changing = $engine?->changing() === true;
+        $changing = $engine?->changing() === true && !$engine->upgrading();
         $shown = $changing ? $engine->wantedSettings() : $this->health->engine($database) ?? $engine?->settings();
 
         if ($shown === null) {
@@ -67,6 +121,7 @@ final class EnginePresenter
             'most' => EngineSettings::most($memory),
             'restarts' => $name !== 'MySQL',
             'changing' => $changing,
+            'upgrading' => $engine?->upgrading() === true && $engine->changing(),
             'error' => $engine?->error,
             'can_change' => $user->can('update', $server),
         ];

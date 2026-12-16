@@ -79,13 +79,13 @@
                         max={engine.largest_mb}
                         step={engine.step_mb}
                         bind:value={memory}
-                        disabled={engine.changing}
+                        disabled={engine.changing || engine.upgrading}
                         class="w-32"
                         aria-describedby="engine-memory-hint"
                         aria-invalid={errors.memory_mb ? 'true' : undefined}
                     />
                     <span class="text-[13px] text-muted-foreground">MB</span>
-                    {#if memory !== engine.suggested_mb && !engine.changing}
+                    {#if memory !== engine.suggested_mb && !engine.changing && !engine.upgrading}
                         <Button variant="outline" size="sm" type="button" onclick={() => (memory = engine.suggested_mb)}
                             >Use {megabytes(engine.suggested_mb)}</Button
                         >
@@ -108,7 +108,7 @@
                     min={engine.fewest}
                     max={engine.most}
                     bind:value={connections}
-                    disabled={engine.changing}
+                    disabled={engine.changing || engine.upgrading}
                     class="w-32"
                     aria-describedby="engine-connections-hint"
                     aria-invalid={errors.max_connections ? 'true' : undefined}
@@ -121,7 +121,9 @@
             </div>
 
             <div>
-                <Button type="submit" size="sm" disabled={!changed || saving || engine.changing}>Save</Button>
+                <Button type="submit" size="sm" disabled={!changed || saving || engine.changing || engine.upgrading}
+                    >Save</Button
+                >
             </div>
         </form>
     {:else}

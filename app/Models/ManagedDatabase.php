@@ -14,6 +14,7 @@ use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
+use App\Services\Database\PostgresVersions;
 use App\Services\Database\RedisMemory;
 use Database\Factories\ManagedDatabaseFactory;
 use Illuminate\Contracts\Cache\Lock;
@@ -164,6 +165,11 @@ class ManagedDatabase extends Model
     public function tunable(): bool
     {
         return $this->importsData() && !$this->is_external;
+    }
+
+    public function versioned(): bool
+    {
+        return $this->type === DatabaseType::Postgresql && $this->tunable() && $this->server !== null && PostgresVersions::canChangeOn($this->server);
     }
 
     public function backupsInTrouble(): bool

@@ -41,6 +41,7 @@ use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
 use App\Http\Controllers\DeployScriptAiController;
 use App\Http\Controllers\DomainTwinController;
+use App\Http\Controllers\EngineVersionController;
 use App\Http\Controllers\EnvController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InstallationController;
@@ -429,6 +430,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/engine', [DatabaseEngineController::class, 'update'])
         ->middleware('throttle:10,1,engine-settings')
         ->name('servers.databases.engine.update');
+    Route::put('servers/{server}/databases/{database}/engine/version', [EngineVersionController::class, 'update'])
+        ->middleware('throttle:6,1,engine-version')
+        ->name('servers.databases.engine.version.update');
+    Route::post('servers/{server}/databases/{database}/engine/version/back', [EngineVersionController::class, 'back'])
+        ->middleware('throttle:6,1,engine-version')
+        ->name('servers.databases.engine.version.back');
     Route::post('servers/{server}/databases/{database}/engine/start', [DatabaseEngineController::class, 'start'])
         ->middleware('throttle:6,1,engine-start')
         ->name('servers.databases.engine.start');

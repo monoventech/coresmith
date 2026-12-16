@@ -1,0 +1,45 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Notifications\Mail\Rows;
+
+use App\Notifications\Mail\Step;
+
+final class EngineSteps
+{
+    public const RUNNING = 'running';
+
+    public const DONE = 'done';
+
+    public const FAILED = 'failed';
+
+    private const LABELS = [
+        'installing' => 'Install it',
+        'backing_up' => 'Back up first',
+        'stopping' => 'Stop apps',
+        'switching' => 'Switch over',
+        'starting' => 'Start apps',
+    ];
+
+    private const ONLY_WHEN_RUN = ['installing', 'backing_up', 'stopping', 'starting'];
+
+    /**
+     * @param  array<string, string>  $states
+     * @return list<Step>
+     */
+    public static function of(array $states): array
+    {
+        $shown = array_filter(self::LABELS, fn(string $key): bool => isset($states[$key]) || !in_array($key, self::ONLY_WHEN_RUN, true), ARRAY_FILTER_USE_KEY);
+
+        return array_values(array_map(fn(string $label, string $key): Step => match ($states[$key] ?? null) {
+            self::DONE => Step::done($label),
+            self::FAILED => Step::failed($label),
+            default => Step::notRun($label),
+        }, $shown, array_keys($shown)));
+    }
+}

@@ -579,12 +579,14 @@ test('quotes, colons and backslashes in a password cannot break out of either cr
         ->and((new PostgresDriver)->passfile('app_db', 'app_user', 5432, 'pa:ss\\word'))->toBe("127.0.0.1:5432:app_db:app_user:pa\\:ss\\\\word\n");
 });
 
-test('the extension comment filter keeps data rows and drops only comment statements', function () {
-    $dump = "SET client_encoding = 'UTF8';\n"
+test('the dump filter keeps data rows and drops only what an older version or another owner would refuse', function () {
+    $dump = "SET transaction_timeout = 0;\n"
+        . "SET client_encoding = 'UTF8';\n"
         . "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n"
         . "COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';\n"
         . "COPY public.notes (id, body) FROM stdin;\n"
         . "1\tCOMMENT ON EXTENSION is my note\n"
+        . "SET transaction_timeout = 0;\tis a row\n"
         . "\\.\n"
         . "COMMENT ON TABLE public.notes IS 'kept';\n";
 
@@ -594,6 +596,7 @@ test('the extension comment filter keeps data rows and drops only comment statem
         . "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n"
         . "COPY public.notes (id, body) FROM stdin;\n"
         . "1\tCOMMENT ON EXTENSION is my note\n"
+        . "SET transaction_timeout = 0;\tis a row\n"
         . "\\.\n"
         . "COMMENT ON TABLE public.notes IS 'kept';\n");
 });

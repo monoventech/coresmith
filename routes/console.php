@@ -21,6 +21,7 @@ use App\Jobs\PollRepositories;
 use App\Jobs\PruneRemovedApplications;
 use App\Jobs\ReadServerAddresses;
 use App\Jobs\RefreshRuntimeReleases;
+use App\Jobs\RemoveOldEngine;
 use App\Jobs\RestartCaddyAfterCrash;
 use App\Jobs\ResumeCloudTasks;
 use App\Jobs\SweepApplicationMoves;
@@ -28,6 +29,7 @@ use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
 use App\Models\AiRequest;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\InstanceSetting;
 use App\Models\MoveCode;
 use App\Models\Server;
@@ -55,6 +57,13 @@ Schedule::call(function (): void {
         ->whereNull('pending_host_key_fingerprint')
         ->each(fn(Server $server) => CollectServerMetrics::dispatch($server));
 })->everyMinute()->name('coresmith:collect-metrics')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    DatabaseEngine::query()
+        ->whereNotNull('upgrade->kept')
+        ->where('upgrade->kept_until', '<=', now()->toIso8601String())
+        ->each(fn(DatabaseEngine $engine) => RemoveOldEngine::dispatch($engine));
+})->dailyAt('05:20')->name('coresmith:remove-old-engines')->withoutOverlapping();
 
 Schedule::call(function (): void {
     Server::query()
