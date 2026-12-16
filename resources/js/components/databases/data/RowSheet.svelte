@@ -37,8 +37,10 @@
     let timer: ReturnType<typeof setTimeout> | undefined
     let mode = $state<'look' | 'edit' | 'remove'>('look')
     let busy = $state(false)
+    let typed = $state(false)
     let trouble = $state<Trouble | null>(null)
     let said = $state('')
+    const unsure = $derived(trouble?.kind === 'moved' || trouble?.kind === 'unreachable')
 
     $effect(() => {
         void title
@@ -84,12 +86,17 @@
     onDestroy(() => clearTimeout(timer))
 </script>
 
+{#snippet readAgain()}
+    <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => changes?.again()}>Read the rows again</Button
+    >
+{/snippet}
+
 <Sheet.Root bind:open>
     <Sheet.Content
         side="right"
         class="gap-0 data-[side=right]:w-full data-[side=right]:sm:max-w-lg"
-        onInteractOutside={(event) => mode === 'edit' && event.preventDefault()}
-        onEscapeKeydown={(event) => mode === 'edit' && event.preventDefault()}
+        onInteractOutside={(event) => mode === 'edit' && typed && event.preventDefault()}
+        onEscapeKeydown={(event) => mode === 'edit' && typed && event.preventDefault()}
     >
         <Sheet.Header class="border-b border-border px-5 py-4 pr-14">
             <div class="flex items-center gap-3">
@@ -127,10 +134,12 @@
                 {busy}
                 onsave={save}
                 oncancel={() => turn('look')}
+                bind:typed
+                action={unsure ? readAgain : undefined}
             />
         {:else}
             {#if trouble}
-                <DataTrouble {trouble} class="mx-5 mt-4" />
+                <DataTrouble {trouble} action={unsure ? readAgain : undefined} class="mx-5 mt-4" />
             {/if}
             <dl class="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6" data-testid="row-values">
                 {#each columns as column, index (index)}

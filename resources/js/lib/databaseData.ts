@@ -52,6 +52,7 @@ export type RowChanges = {
     waiting: boolean
     save: (set: Record<string, Cell>) => Promise<Trouble | null>
     remove: () => Promise<Trouble | null>
+    again: () => void
 }
 
 export type RowFilter = { column: string; test: string; value: string }
@@ -164,7 +165,11 @@ export function readable(value: string): string {
     }
 }
 
-export function keyOf(columns: ListedTable['columns'], row: Cell[]): string[] | null {
+export function keyOf(columns: ListedTable['columns'], row: Cell[], cut: number[] = []): string[] | null {
+    if (cut.some((index) => columns[index]?.[2] !== null)) {
+        return null
+    }
+
     const key = columns
         .map((column, index) => ({ place: column[2], value: row[index] ?? null }))
         .filter((part): part is { place: number; value: Cell } => part.place !== null)
@@ -193,6 +198,8 @@ export function choicesOf(type: string | null, engine: string): string[] | null 
 
 export const writable = (type: string | null, engine: string) =>
     !FIXED[engine === 'postgresql' ? 'postgresql' : 'mysql'].test(type ?? '')
+
+export const oneLineEnding = (text: string) => !/\r/.test(text) || !/(?:^|[^\r])\n|\r(?!\n)/.test(text)
 
 export const longType = (type: string | null) => /text|json|xml|\[\]|char|hstore|vector/i.test(type ?? '')
 

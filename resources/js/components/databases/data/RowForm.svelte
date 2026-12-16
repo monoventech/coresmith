@@ -9,7 +9,8 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import { Textarea } from '@/components/ui/textarea'
     import type { Cell, GridColumn, Trouble } from '@/lib/databaseData'
-    import { choicesOf, longType, writable } from '@/lib/databaseData'
+    import { choicesOf, longType, oneLineEnding, writable } from '@/lib/databaseData'
+    import type { Snippet } from 'svelte'
     import { untrack } from 'svelte'
 
     let {
@@ -20,7 +21,9 @@
         trouble,
         busy,
         onsave,
-        oncancel
+        oncancel,
+        typed = $bindable(false),
+        action
     }: {
         columns: GridColumn[]
         engine: string
@@ -30,6 +33,8 @@
         busy: boolean
         onsave: (set: Record<string, Cell>) => void
         oncancel: () => void
+        typed?: boolean
+        action?: Snippet
     } = $props()
 
     type Field = { state: 'default' | 'null' | 'text'; text: string }
@@ -47,20 +52,30 @@
         )
     )
 
+    const was = (index: number) => row?.[index] ?? null
     const fixed = (column: GridColumn, index: number) =>
-        !writable(column.type, engine) || (row?.[index]?.length ?? 0) >= longest
-    const now = (field: Field): Cell => (field.state === 'null' ? null : field.text)
+        !writable(column.type, engine) || (was(index)?.length ?? 0) >= longest || !oneLineEnding(was(index) ?? '')
+    const now = (field: Field, index: number): Cell => {
+        if (field.state === 'null') {
+            return null
+        }
+
+        return was(index)?.includes('\r\n') ? field.text.replaceAll('\r\n', '\n').replaceAll('\n', '\r\n') : field.text
+    }
     const set = $derived(
         Object.fromEntries(
             columns.flatMap((column, index) => {
                 const field = fields[index]
-                const same = row === null ? field.state === 'default' : now(field) === (row[index] ?? null)
+                const same = row === null ? field.state === 'default' : now(field, index) === was(index)
 
-                return same || fixed(column, index) ? [] : [[column.name, now(field)]]
+                return same || fixed(column, index) ? [] : [[column.name, now(field, index)]]
             })
         )
     )
-    const changed = $derived(Object.keys(set).length)
+
+    $effect(() => {
+        typed = Object.keys(set).length > 0
+    })
 
     function turn(index: number, state: 'default' | 'null') {
         const field = fields[index]
@@ -80,9 +95,6 @@
     data-testid="row-form"
 >
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6">
-        {#if trouble}
-            <DataTrouble {trouble} class="mt-4" />
-        {/if}
         {#each columns as column, index (column.name)}
             {@const field = fields[index]}
             {@const choices = choicesOf(column.type, engine)}
@@ -128,7 +140,7 @@
                                     text: (event.currentTarget as HTMLSelectElement).value
                                 })}
                         />
-                    {:else if longType(column.type)}
+                    {:else if longType(column.type) || was(index)?.includes('\n')}
                         <Textarea
                             id="{PREFIX}{index}"
                             rows={Math.min(
@@ -167,10 +179,23 @@
             </div>
         {/each}
     </div>
-    <div class="flex items-center justify-end gap-2 border-t border-border px-5 py-4">
-        <Button type="button" variant="ghost" class="max-sm:h-11" disabled={busy} onclick={oncancel}>Cancel</Button>
-        <Button type="submit" class="max-sm:h-11 max-sm:flex-1" disabled={busy || (row !== null && changed === 0)}
-            >{busy ? 'Saving…' : row === null ? 'Add the row' : 'Save'}</Button
-        >
+    <div class="flex shrink-0 flex-col gap-4 border-t border-border px-5 py-4">
+        {#if trouble}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <div
+                class="focus-ring max-h-60 overflow-y-auto rounded-xl"
+                role="group"
+                aria-label="Why it wasn't saved"
+                tabindex="0"
+            >
+                <DataTrouble {trouble} {action} />
+            </div>
+        {/if}
+        <div class="flex items-center justify-end gap-2">
+            <Button type="button" variant="ghost" class="max-sm:h-11" disabled={busy} onclick={oncancel}>Cancel</Button>
+            <Button type="submit" class="max-sm:h-11 max-sm:flex-1" disabled={busy || (row !== null && !typed)}
+                >{busy ? 'Saving…' : row === null ? 'Add the row' : 'Save'}</Button
+            >
+        </div>
     </div>
 </form>

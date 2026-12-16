@@ -710,6 +710,8 @@ test('rows of a real database are changed, added, deleted and taken out as CSV',
     $name = 'live_rows_' . Str::lower(Str::random(8));
     $database = ManagedDatabase::factory()->for($connection->server())->create(['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => 'standard', 'port' => $postgres ? 5432 : 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
     $odd = "O'Brien \\ \"q\"; DROP TABLE people; -- é\n\tnext, line\r\n\\! id";
+    $mysql = fn(string $sql): string => trim($connection->execute('mysql --protocol=socket -N -e ' . escapeshellarg($sql), sudo: true)->throw()->output);
+    $mode = $postgres ? null : $mysql('SELECT @@GLOBAL.sql_mode');
 
     try {
         $databases->create($connection, $database, $database->db_password);
@@ -751,7 +753,25 @@ test('rows of a real database are changed, added, deleted and taken out as CSV',
         $key = $change('2', ['id' => '2'], ['id' => '20']);
         expect($at($key->results[0]->rows[0], 'id'))->toBe('20')->and($row('2'))->toBe([]);
 
+        expect($change('1', ['price' => '2.25'], ['price' => '2.250'])->trouble)->toBeNull();
+
+        $postgres
+            ? expect($data->run($connection, $database, "ALTER DATABASE {$name} SET standard_conforming_strings = off", true)->trouble)->toBeNull()
+            : $mysql("SET GLOBAL sql_mode = '{$mode},NO_BACKSLASH_ESCAPES'");
+        $path = 'C:\\new "100%" | a_b';
+        $found = fn(RowTest $test, string $value): int => count($data->rows($connection, $database, $people, new RowsAsked(column: 'na"me', test: $test, value: $value))->results[0]->rows);
+        expect($at($change('1', ['na"me' => $odd], ['na"me' => $path])->results[0]->rows[0], 'na"me'))->toBe($path)
+            ->and([$found(RowTest::Is, $path), $found(RowTest::Starts, 'c:\\NEW'), $found(RowTest::Has, '%" | a_'), $found(RowTest::Has, '100_" |'), $found(RowTest::Has, 'C:new')])->toBe([1, 1, 1, 0, 0])
+            ->and($at($change('1', ['na"me' => $path], ['na"me' => $odd])->results[0]->rows[0], 'na"me'))->toBe($odd);
+
         $pairs = $tables['pairs'];
+
+        if ($postgres) {
+            expect($data->run($connection, $database, 'CREATE FUNCTION keep() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$; CREATE TRIGGER keep BEFORE UPDATE OR DELETE ON pairs FOR EACH ROW WHEN (OLD.b = 2) EXECUTE FUNCTION keep();', true)->trouble)->toBeNull()
+                ->and($data->change($connection, $database, $pairs, ['x y', '2'], ['b' => '2'], ['b' => '3'])->trouble)->toBe(SqlAnswer::STOPPED)
+                ->and($data->remove($connection, $database, $pairs, ['x y', '2'])->trouble)->toBe(SqlAnswer::STOPPED);
+        }
+
         $gone = $data->remove($connection, $database, $pairs, ['x y', '1']);
         expect($gone->trouble)->toBeNull($gone->error ?? '')->and($data->remove($connection, $database, $pairs, ['x y', '1'])->trouble)->toBe(SqlAnswer::MOVED)
             ->and($data->rows($connection, $database, $pairs, new RowsAsked)->results[0]->rows)->toBe([['x y', '2']]);
@@ -763,6 +783,7 @@ test('rows of a real database are changed, added, deleted and taken out as CSV',
         $csv = function (DataTable $table, RowsAsked $asked) use ($connection, $database, $export): array {
             $wrote = $export->write($connection, $database, $table, $asked);
             expect($wrote)->toBeArray($wrote instanceof SqlAnswer ? (string) $wrote->error : '');
+            expect(explode("\n", trim($connection->execute("stat -c '%U %a' {$wrote['folder']} && ls -A {$wrote['folder']}", sudo: true)->output)))->toBe(['root 711', 'rows.csv', 'said']);
             $text = '';
             $export->send($connection, $wrote['folder'], $wrote['bytes'], function (string $part) use (&$text): void {
                 $text .= $part;
@@ -792,6 +813,7 @@ test('rows of a real database are changed, added, deleted and taken out as CSV',
         expect($much)->toBeInstanceOf(SqlAnswer::class)->and($much->trouble)->toBe(SqlAnswer::TOO_MUCH)
             ->and(trim($connection->execute('ls -d /tmp/coresmith-export.* 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
     } finally {
+        $mode === null || rescue(fn() => $mysql("SET GLOBAL sql_mode = '{$mode}'"), report: false);
         rescue(fn() => $databases->drop($connection, $database), report: false);
         $connection->disconnect();
     }

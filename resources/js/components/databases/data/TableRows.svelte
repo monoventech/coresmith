@@ -79,11 +79,6 @@
         })
     )
     const firstPart = $derived(`The first ${limits.characters.toLocaleString('en-GB')} characters.`)
-    const cutIn = $derived(
-        opened === null || whole[opened]
-            ? []
-            : (answer?.cut ?? []).filter(([row]) => row === opened).map(([, column]) => column)
-    )
     const step = cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-sm:h-11 max-sm:flex-1')
 
     $effect(() => {
@@ -128,7 +123,27 @@
 
     const named = () => ({ schema: table.schema, table: table.name })
 
+    const cutOf = (at: number) =>
+        whole[at] ? [] : (answer?.cut ?? []).filter(([row]) => row === at).map(([, column]) => column)
+    const keyed = $derived(table.columns.some(([, , key]) => key !== null))
+    const findable = (at: number) => keyOf(table.columns, whole[at] ?? answer?.rows[at] ?? [], cutOf(at)) !== null
+    const restOf = (at: number) =>
+        !keyed
+            ? `${firstPart} This table has no primary key, so Coresmith can't ask for one row in full.`
+            : !findable(at)
+              ? `${firstPart} This row's key is too long to ask for the rest by.`
+              : missed === at
+                ? `${firstPart} Coresmith couldn't read the rest just now.`
+                : 'Reading the rest…'
+    const whyNot = (at: number) =>
+        !keyed
+            ? "This table has no primary key, so rows can't be changed here. Use the SQL tab instead."
+            : findable(at)
+              ? null
+              : "This row's key is too long to find it by, so it can't be changed here. Use the SQL tab instead."
+
     async function change(at: number, set: Record<string, Cell>): Promise<Trouble | null> {
+        const from = answer
         const values = whole[at] ?? answer?.rows[at] ?? []
         const before = Object.fromEntries(
             Object.keys(set).map((name) => [name, values[columns.findIndex((column) => column.name === name)] ?? null])
@@ -140,12 +155,20 @@
             set: JSON.stringify(set)
         })
 
-        if (reply.trouble === null && reply.answer?.row && answer) {
-            whole[at] = reply.answer.row
-            answer.rows[at] = reply.answer.row.map((cell) => cell?.slice(0, limits.characters) ?? null)
+        if (reply.trouble !== null || answer === null || answer !== from) {
+            return reply.trouble
         }
 
-        return reply.trouble
+        if (reply.answer?.row) {
+            whole[at] = reply.answer.row
+            answer.rows[at] = reply.answer.row.map((cell) => cell?.slice(0, limits.characters) ?? null)
+        } else {
+            opened = null
+            again += 1
+            said = 'Saved.'
+        }
+
+        return null
     }
 
     async function remove(at: number): Promise<Trouble | null> {
@@ -163,8 +186,8 @@
         return reply.trouble
     }
 
-    async function add(set: Record<string, Cell>): Promise<Trouble | null> {
-        const reply = await ask<{ added: boolean }>(urls.change, { ...named(), set: JSON.stringify(set) })
+    async function add(set: Record<string, Cell>, once: string): Promise<Trouble | null> {
+        const reply = await ask<{ added: boolean }>(urls.change, { ...named(), set: JSON.stringify(set), once })
 
         if (reply.trouble === null) {
             adding = false
@@ -186,10 +209,12 @@
         saving = false
 
         if (exportTrouble === null) {
+            const total = answer?.total
+            const most = limits.exported.toLocaleString('en-GB')
             said =
-                (answer?.total?.count ?? 0) > limits.exported
-                    ? `Downloaded the first ${limits.exported.toLocaleString('en-GB')} rows.`
-                    : 'Downloaded.'
+                total && total.exact && total.count <= limits.exported
+                    ? 'Downloaded.'
+                    : `Downloaded, up to the first ${most} rows.`
         }
     }
 
@@ -198,7 +223,7 @@
         missed = null
 
         const values = answer?.rows[row]
-        const key = values ? keyOf(table.columns, values) : null
+        const key = values ? keyOf(table.columns, values, cutOf(row)) : null
 
         if (!values || !key || whole[row] || !answer?.cut.some(([at]) => at === row)) {
             return
@@ -411,12 +436,8 @@
         title="Row {answer.from + at}"
         {columns}
         row={whole[at] ?? answer.rows[at]}
-        cut={cutIn}
-        rest={!keyOf(table.columns, answer.rows[at])
-            ? `${firstPart} This table has no primary key, so Coresmith can't ask for one row in full.`
-            : missed === at
-              ? `${firstPart} Coresmith couldn't read the rest just now.`
-              : 'Reading the rest…'}
+        cut={cutOf(at)}
+        rest={restOf(at)}
         previous={at > 0 ? () => open(at - 1) : null}
         next={at < answer.rows.length - 1 ? () => open(at + 1) : null}
         changes={table.view
@@ -424,12 +445,11 @@
             : {
                   engine,
                   longest: limits.whole,
-                  why: keyOf(table.columns, answer.rows[at])
-                      ? null
-                      : "This table has no primary key, so rows can't be changed here. Use the SQL tab instead.",
-                  waiting: cutIn.length > 0,
+                  why: whyNot(at),
+                  waiting: cutOf(at).length > 0,
                   save: (set) => change(at, set),
-                  remove: () => remove(at)
+                  remove: () => remove(at),
+                  again: () => ((opened = null), (again += 1))
               }}
     />
 {/if}

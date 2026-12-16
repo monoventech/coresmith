@@ -98,8 +98,8 @@ final class DatabaseData
     {
         $answer = $this->sql->run($connection, $database, $this->queries->change($database->type, $table, $key, $before, $set), changes: true);
 
-        if ($answer->failed()) {
-            return $answer;
+        if ($answer->failed() || $this->stopped($database, $answer)) {
+            return $answer->failed() ? $answer : new SqlAnswer(trouble: SqlAnswer::STOPPED);
         }
 
         $now = array_map(fn(DataColumn $column, string $value): string => $set[$column->name] ?? $value, $table->key(), $key);
@@ -122,7 +122,17 @@ final class DatabaseData
     {
         $answer = $this->sql->run($connection, $database, $this->queries->remove($database->type, $table, $key), changes: true);
 
-        return $answer->failed() || $answer->found() ? $answer : new SqlAnswer(trouble: SqlAnswer::MOVED);
+        return match (true) {
+            $answer->failed() => $answer,
+            $this->stopped($database, $answer) => new SqlAnswer(trouble: SqlAnswer::STOPPED),
+            $answer->found() => $answer,
+            default => new SqlAnswer(trouble: SqlAnswer::MOVED),
+        };
+    }
+
+    private function stopped(ManagedDatabase $database, SqlAnswer $answer): bool
+    {
+        return $database->type === DatabaseType::Postgresql && $answer->found() && collect($answer->results)->contains(fn(SqlResult $result): bool => in_array($result->verb, ['UPDATE', 'DELETE'], true) && $result->affected === 0);
     }
 
     public function run(SSHConnection $connection, ManagedDatabase $database, string $sql, bool $changes): SqlAnswer
@@ -159,9 +169,10 @@ final class DatabaseData
     private function joined(array $tables, array $columns): array
     {
         $of = [];
+        $cut = count($columns) >= self::MOST_COLUMNS ? $columns[count($columns) - 1][0] : null;
 
         foreach ($columns as [$table, $name, $type, $key]) {
-            $of[$table][] = [$name, $type, $key];
+            $of[$table][] = [$name, $type, $table === $cut ? null : $key];
         }
 
         return array_map(fn(array $table): array => [...$table, 'columns' => $of[$table['name']] ?? []], $tables);

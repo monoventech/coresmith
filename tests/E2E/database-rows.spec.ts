@@ -135,11 +135,53 @@ test.describe('changing rows', () => {
 
         await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
         await expect(dialog(page).getByTestId('data-trouble-words')).toContainText('people_email_key')
+        await expect(dialog(page).getByTestId('data-trouble-words')).toBeInViewport({ ratio: 1 })
+        await expect(dialog(page).getByRole('button', { name: 'Read the rows again' })).toHaveCount(0)
         await expect(email).toHaveValue('grace@example.test')
 
         refuse = false
         await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
         await expect(dialog(page).getByTestId('row-actions')).toContainText('Saved.')
+    })
+
+    test('Windows line endings survive an edit, and mixed ones are left alone', async ({ page }) => {
+        await open(page, {}, { ...read, rows: [['1', 'one\r\ntwo', 'true', 'a\r\nb\nc', null], read.rows[1]] })
+        const asked = await answering(page, 'change', { row: ['1', 'one\r\nthree', 'false', null, null] })
+        await openRow(page, 1)
+        await dialog(page).getByRole('button', { name: 'Edit', exact: true }).click()
+
+        const email = dialog(page).getByLabel('email', { exact: true })
+        await expect(email).toHaveValue('one\ntwo')
+        await expect(dialog(page).getByLabel('settings', { exact: true })).toHaveCount(0)
+        await email.fill('one\ntwo!')
+        await email.fill('one\ntwo')
+        await expect(dialog(page).getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+        await email.fill('one\nthree')
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+
+        await expect(dialog(page).getByTestId('row-actions')).toContainText('Saved.')
+        expect(parsed(asked[0], 'set')).toEqual({ email: 'one\r\nthree' })
+        expect(parsed(asked[0], 'before')).toEqual({ email: 'one\r\ntwo' })
+    })
+
+    test('a row that changed meanwhile offers to read the rows again', async ({ page }) => {
+        const rows = await open(page)
+        await answering(page, 'change', {
+            trouble: {
+                kind: 'moved',
+                text: "This row isn't as it was when you opened it, so nothing changed.",
+                words: null
+            }
+        })
+        await openRow(page, 1)
+        await dialog(page).getByRole('button', { name: 'Edit', exact: true }).click()
+        await dialog(page).getByLabel('email', { exact: true }).fill('late@example.test')
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+
+        await expect(dialog(page).getByTestId('data-trouble')).toContainText('so nothing changed')
+        await dialog(page).getByRole('button', { name: 'Read the rows again' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        await expect.poll(() => rows.length).toBe(2)
     })
 
     test('deleting a row asks in the sheet, then reads the rows again', async ({ page }) => {
@@ -177,6 +219,52 @@ test.describe('changing rows', () => {
         await expect(page.getByTestId('rows-range')).toContainText('Added.')
         expect(asked[0]).not.toHaveProperty('key')
         expect(parsed(asked[0], 'set')).toEqual({ email: 'new@example.test', settings: null })
+    })
+
+    test('a typed row outlives Escape, and a second try is known as the same row', async ({ page }) => {
+        await open(page)
+        let refuse = true
+        const asked = await answering(page, 'change', () =>
+            refuse ? { trouble: { kind: 'refused', text: 'PostgreSQL refused it.', words: null } } : { added: true }
+        )
+        const add = page.getByRole('button', { name: 'Add a row' })
+        const email = dialog(page).getByLabel('email', { exact: true })
+        const send = dialog(page).getByRole('button', { name: 'Add the row' })
+
+        await add.click()
+        await expect(email).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(dialog(page)).toHaveCount(0)
+
+        await add.click()
+        await email.fill('new@example.test')
+        await page.keyboard.press('Escape')
+        await page.mouse.click(5, 300)
+        await expect(email).toHaveValue('new@example.test')
+        await send.click()
+        await expect(dialog(page).getByTestId('data-trouble')).toBeVisible()
+        refuse = false
+        await send.click()
+        await expect(dialog(page)).toHaveCount(0)
+
+        await add.click()
+        await email.fill('new@example.test')
+        await send.click()
+        await expect(dialog(page)).toHaveCount(0)
+
+        const [first, second, third] = asked.map((body) => String(body.once))
+        expect(first).toMatch(/^[\w-]{8,64}$/)
+        expect(second).toBe(first)
+        expect(third).not.toBe(first)
+    })
+
+    test('a row whose key was cut short says why there is no Edit', async ({ page }) => {
+        await open(page, {}, { ...read, cut: [[0, 0]] })
+        await openRow(page, 1)
+        await expect(dialog(page).getByTestId('row-actions')).toHaveText(
+            "This row's key is too long to find it by, so it can't be changed here. Use the SQL tab instead."
+        )
+        await expect(page.getByTestId('row-values')).toContainText("This row's key is too long to ask for the rest by.")
     })
 
     test('a table without a primary key says why there is no Edit, and a view offers neither', async ({ page }) => {
@@ -224,6 +312,17 @@ test.describe('taking rows out', () => {
                 value: 'ada@example.test'
             }
         ])
+    })
+
+    test('a table Coresmith only guesses the size of says where the file may end', async ({ page }) => {
+        await open(page, {}, { ...read, total: { count: 90_000, exact: false } })
+        await page.route('**/data/export', (route) =>
+            route.fulfill({ contentType: 'text/csv; charset=utf-8', body: 'id\n1\n' })
+        )
+        const saved = page.waitForEvent('download')
+        await page.getByRole('button', { name: 'Download CSV' }).click()
+        await saved
+        await expect(page.getByTestId('rows-range')).toContainText('Downloaded, up to the first 100,000 rows.')
     })
 
     test('one that is too much says what to do instead', async ({ page }) => {
@@ -285,6 +384,15 @@ for (const theme of ['light', 'dark'] as const) {
         await dialog(page).getByRole('button', { name: 'Edit', exact: true }).click()
         await settled()
         expect(await blockingViolations(page), `editing in ${theme}`).toEqual([])
+
+        await answering(page, 'change', {
+            trouble: { kind: 'refused', text: 'PostgreSQL refused it.', words: 'a long line of words\n'.repeat(40) }
+        })
+        await dialog(page).getByLabel('email', { exact: true }).fill('late@example.test')
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(dialog(page).getByTestId('data-trouble')).toBeVisible()
+        await expect(dialog(page).getByRole('button', { name: 'Save', exact: true })).toBeInViewport({ ratio: 1 })
+        expect(await blockingViolations(page), `a long refusal in ${theme}`).toEqual([])
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
         await page.keyboard.press('Escape')
 

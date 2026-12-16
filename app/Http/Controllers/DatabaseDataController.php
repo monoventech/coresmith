@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Exceptions\SSHCommandFailedException;
+use App\Exceptions\SSHCommandTimedOut;
 use App\Http\Requests\Database\ChangeRowRequest;
 use App\Http\Requests\Database\ReadRowsRequest;
 use App\Http\Requests\Database\RunSqlRequest;
@@ -32,6 +33,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
+use phpseclib3\Exception\ConnectionClosedException;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -42,6 +44,10 @@ final class DatabaseDataController extends Controller
     private const OPENED_SECONDS = 3600;
 
     private const RUNNING_SECONDS = 45;
+
+    private const ONCE_SECONDS = 3600;
+
+    private const EXPORT_SECONDS = 300;
 
     public function __construct(
         private readonly DatabaseData $data,
@@ -114,6 +120,11 @@ final class DatabaseDataController extends Controller
     {
         $this->allow($server, $database);
         $key = $request->key();
+        $once = $key === [] && $request->once() !== null ? "database-row:{$database->getKey()}:{$request->user()->getKey()}:{$request->once()}" : null;
+
+        if ($once !== null && Cache::has($once)) {
+            return response()->json(['added' => true]);
+        }
 
         return $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($request, $database, $key): SqlAnswer {
             $set = $request->set($database->type, $table);
@@ -129,12 +140,13 @@ final class DatabaseDataController extends Controller
                 $set === [] => $this->data->row($connection, $database, $table, $key),
                 default => $this->data->change($connection, $database, $table, $key, $before, $set),
             };
-        }, function (DataTable $table, SqlAnswer $answer) use ($request, $database, $key): array {
+        }, function (DataTable $table, SqlAnswer $answer) use ($request, $database, $key, $once): array {
+            $once !== null && Cache::put($once, true, self::ONCE_SECONDS);
             $columns = array_keys($request->set($database->type, $table));
             activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name, ...($key === [] ? [] : ['columns' => $columns])])->log($key === [] ? 'database_row_added' : 'database_row_changed');
 
             return $key === [] ? ['added' => true] : ['row' => $answer->results[0]->rows[0] ?? null];
-        });
+        }, changing: true);
     }
 
     public function remove(Request $request, Server $server, ManagedDatabase $database): JsonResponse
@@ -149,27 +161,43 @@ final class DatabaseDataController extends Controller
             activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name])->log('database_row_deleted');
 
             return ['removed' => true];
-        });
+        }, changing: true);
     }
 
     public function export(ReadRowsRequest $request, Server $server, ManagedDatabase $database, DataExport $export): JsonResponse|StreamedResponse
     {
         $this->allow($server, $database);
+        $turn = Cache::lock("database-export:{$request->user()->getKey()}", self::EXPORT_SECONDS);
+
+        if (!$turn->get()) {
+            return response()->json(['message' => 'Your last download is still on its way. Try again when it has arrived.'], 409);
+        }
+
         $file = null;
-        $answer = $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($request, $database, $export, &$file): SqlAnswer {
-            $wrote = $export->write($connection, $database, $table, $request->asked());
 
-            if ($wrote instanceof SqlAnswer) {
-                return $wrote;
-            }
+        try {
+            $answer = $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($request, $database, $export, &$file): SqlAnswer {
+                $wrote = $export->write($connection, $database, $table, $request->asked());
 
-            $file = $wrote;
-            activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name])->log('database_rows_downloaded');
+                if ($wrote instanceof SqlAnswer) {
+                    return $wrote;
+                }
 
-            return new SqlAnswer;
-        }, fn(): array => []);
+                $file = $wrote;
+                activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name])->log('database_rows_downloaded');
 
-        return $file === null ? $answer : response()->streamDownload(function () use ($server, $export, $file): void {
+                return new SqlAnswer;
+            }, fn(): array => []);
+        } finally {
+            $file === null && $turn->release();
+        }
+
+        if ($file === null) {
+            return $answer;
+        }
+
+        return response()->streamDownload(function () use ($server, $export, $file, $turn): void {
+            ignore_user_abort(true);
             $connection = $this->connections->brief($server, self::SIGN_IN_SECONDS);
 
             try {
@@ -179,6 +207,7 @@ final class DatabaseDataController extends Controller
                     flush();
                 });
             } finally {
+                $turn->release();
                 $export->clean($connection, $file['folder']);
                 $connection->disconnect();
             }
@@ -226,7 +255,7 @@ final class DatabaseDataController extends Controller
      * @param  Closure(SSHConnection, DataTable): ?SqlAnswer  $read
      * @param  Closure(DataTable, SqlAnswer): array<string, mixed>  $present
      */
-    private function onTable(Request $request, Server $server, ManagedDatabase $database, Closure $read, Closure $present): JsonResponse
+    private function onTable(Request $request, Server $server, ManagedDatabase $database, Closure $read, Closure $present, bool $changing = false): JsonResponse
     {
         $schema = $request->string('schema')->value() ?: null;
         $name = $request->string('table')->value();
@@ -258,7 +287,7 @@ final class DatabaseDataController extends Controller
                 $answer->failed() => ['trouble' => $this->presenter->troubleWith($answer, $server, $database)],
                 default => $present($table, $answer),
             };
-        });
+        }, $changing);
     }
 
     /**
@@ -272,7 +301,7 @@ final class DatabaseDataController extends Controller
     /**
      * @param  Closure(SSHConnection): array<string, mixed>  $work
      */
-    private function reach(Server $server, ManagedDatabase $database, Closure $work): JsonResponse
+    private function reach(Server $server, ManagedDatabase $database, Closure $work, bool $changing = false): JsonResponse
     {
         $blocked = $this->presenter->blocked($server, $database);
 
@@ -289,7 +318,9 @@ final class DatabaseDataController extends Controller
                 report($e);
             }
 
-            return response()->json(['trouble' => $this->presenter->unreachable($server)]);
+            $unsure = $changing && ($e instanceof ConnectionClosedException || $e instanceof SSHCommandTimedOut || $e instanceof SSHCommandFailedException);
+
+            return response()->json(['trouble' => $this->presenter->unreachable($server, $unsure)]);
         } finally {
             $connection->disconnect();
         }

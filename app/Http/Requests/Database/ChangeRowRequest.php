@@ -28,6 +28,7 @@ final class ChangeRowRequest extends FormRequest
             'key' => ['nullable', 'json', 'max:20000'],
             'before' => ['nullable', 'json', 'max:' . self::LONGEST],
             'set' => ['required', 'json', 'max:' . self::LONGEST],
+            'once' => ['nullable', 'string', 'regex:/\A[\w-]{8,64}\z/'],
         ];
     }
 
@@ -45,6 +46,11 @@ final class ChangeRowRequest extends FormRequest
     public function key(): array
     {
         return array_values(array_filter((array) json_decode((string) $this->input('key'), true), is_string(...)));
+    }
+
+    public function once(): ?string
+    {
+        return $this->string('once')->value() === '' ? null : hash('xxh128', (string) json_encode($this->validated()));
     }
 
     /**

@@ -28,6 +28,8 @@ final readonly class SqlAnswer
 
     public const TOO_MUCH = 'too much';
 
+    public const STOPPED = 'stopped';
+
     private const OPENS = ['BEGIN', 'START', 'START TRANSACTION'];
 
     private const CLOSES = ['COMMIT', 'ROLLBACK', 'END', 'ABORT'];
