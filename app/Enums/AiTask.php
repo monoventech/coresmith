@@ -15,6 +15,7 @@ use App\Services\Ai\Tasks\ExplainQueryTask;
 use App\Services\Ai\Tasks\ReviewDeployScriptTask;
 use App\Services\Ai\Tasks\SuggestSetupTask;
 use App\Services\Ai\Tasks\WriteCronTask;
+use App\Services\Ai\Tasks\WriteQueryTask;
 
 enum AiTask: string
 {
@@ -24,6 +25,7 @@ enum AiTask: string
     case WriteCron = 'write_cron';
     case ReviewDeployScript = 'review_deploy_script';
     case ExplainQuery = 'explain_query';
+    case WriteQuery = 'write_query';
 
     public function tier(): AiTier
     {
@@ -39,6 +41,7 @@ enum AiTask: string
             self::WriteCron => 200,
             self::ReviewDeployScript => 5000,
             self::ExplainQuery => 1500,
+            self::WriteQuery => 3000,
         };
     }
 
@@ -51,6 +54,7 @@ enum AiTask: string
             self::WriteCron => WriteCronTask::class,
             self::ReviewDeployScript => ReviewDeployScriptTask::class,
             self::ExplainQuery => ExplainQueryTask::class,
+            self::WriteQuery => WriteQueryTask::class,
         });
     }
 }

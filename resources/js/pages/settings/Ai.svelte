@@ -16,7 +16,7 @@
         !ready
             ? 'Connect a provider and pick a main model to turn it on.'
             : ai.enabled
-              ? 'Explains failed deploys and app errors, suggests setup values and writes cron schedules, with the model you pick below.'
+              ? 'Explains failed deploys, app errors and slow queries, suggests setup values, and writes cron schedules and SQL, with the model you pick below.'
               : 'Off. Nobody on the team sees AI help.'
     )
 

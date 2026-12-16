@@ -43,7 +43,7 @@ test('a starter team is offered pro for AI help, with the answers pro includes',
         ->where('plan.ai', null)
         ->where('plan.upgrade', [
             'title' => 'Get AI help with Pro',
-            'body' => 'Pro adds AI help, with 500 answers a month. It explains failed deploys and app errors, suggests setup values and writes cron schedules. Pro also lifts the server limit and lets you invite teammates.',
+            'body' => 'Pro adds AI help, with 500 answers a month. It explains failed deploys, app errors and slow queries, suggests setup values, and writes cron schedules and SQL. Pro also lifts the server limit and lets you invite teammates.',
             'plan' => 'pro',
         ]));
 });
@@ -53,7 +53,7 @@ test('the offer leaves the number out when Coresmith Cloud has none to give', fu
     $team = Team::factory()->subscribed(Plan::Starter)->owned()->create();
 
     $this->actingAs(CloudBilling::owner($team))->get(route('settings.billing'))->assertInertia(fn($page) => $page
-        ->where('plan.upgrade.body', 'Pro adds AI help. It explains failed deploys and app errors, suggests setup values and writes cron schedules. Pro also lifts the server limit and lets you invite teammates.'));
+        ->where('plan.upgrade.body', 'Pro adds AI help. It explains failed deploys, app errors and slow queries, suggests setup values, and writes cron schedules and SQL. Pro also lifts the server limit and lets you invite teammates.'));
 });
 
 test('no offer while AI help is on, unavailable, used up or paused', function (?AiOffReason $reason) {
