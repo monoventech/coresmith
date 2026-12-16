@@ -7,13 +7,11 @@ use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
 use App\Exceptions\SSHCommandFailedException;
 use App\Exceptions\UnsafeNameException;
-use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
-use App\Services\Database\SqliteDriver;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -416,36 +414,6 @@ test('a dump waits its turn, stops short of filling the disk past 85%, and one t
     'a dump that failed' => ['1000000 100000 900000', 'false', 0, 1, false],
     'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
 ]);
-
-test('a sqlite database is private to the app user', function () {
-    $application = Application::factory()->create(['slug' => 'my-app', 'system_user' => 'coresmith-app-abcd']);
-    $commands = implode("\n", (new SqliteDriver)->create($application));
-
-    expect($commands)->toContain('/var/coresmith/apps/my-app/shared/database.sqlite')
-        ->and($commands)->toContain('chmod 600')
-        ->and($commands)->toContain('chown coresmith-app-abcd:coresmith-app-abcd');
-});
-
-test('a sqlite database lives in shared so it survives deployments', function () {
-    $application = Application::factory()->create(['slug' => 'my-app']);
-
-    expect((new SqliteDriver)->path($application))
-        ->toBe('/var/coresmith/apps/my-app/shared/database.sqlite')
-        ->and((new SqliteDriver)->path($application))->not->toContain('/releases/');
-});
-
-test('sqlite is created in wal mode', function () {
-    $application = Application::factory()->create(['slug' => 'my-app']);
-
-    expect(implode("\n", (new SqliteDriver)->create($application)))->toContain('journal_mode=WAL');
-});
-
-test('a sqlite backup uses the consistent snapshot command', function () {
-    $application = Application::factory()->create(['slug' => 'my-app']);
-    $command = (new SqliteDriver)->backup($application, '/var/coresmith/backups/my-app/db.sqlite');
-
-    expect($command)->toContain('.backup')->and($command)->toContain('gzip');
-});
 
 function databaseManagerRestoreTransport(): FakeSSHTransport
 {

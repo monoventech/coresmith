@@ -74,7 +74,7 @@ final readonly class RestoreProgress
 
         app(DatabaseBackups::class)->forget($fresh);
 
-        activity()->performedOn($fresh)->causedBy(User::query()->find($this->by))->withProperties(['from' => $this->stamp])->log($succeeded ? 'database_restored' : 'database_restore_failed');
+        activity()->performedOn($fresh->subject())->causedBy(User::query()->find($this->by))->withProperties(['from' => $this->stamp, 'database' => $fresh->name])->log($succeeded ? 'database_restored' : 'database_restore_failed');
 
         rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $this->when(), $error, $steps), about: $fresh->server), report: true);
     }

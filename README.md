@@ -102,7 +102,7 @@ Coresmith's **Finish setup** list walks you through the rest: connect GitHub (Co
 
 Send your backups to an S3 bucket. A backup kept on the machine it protects is lost with that machine, so the backups Coresmith keeps locally only cover you until S3 is set up.
 
-- **Your apps' databases.** In Settings, Team, **Database backups to S3** takes your bucket, and Coresmith copies every MySQL and PostgreSQL database there every night at 02:30, or every hour if you choose. On a database's page Coresmith restores it from any of its backups, in S3 or on its server. **Back up now** there saves a dump on the database's own server.
+- **Your apps' databases.** In Settings, Team, **Database backups to S3** takes your bucket, and Coresmith copies every MySQL, PostgreSQL and SQLite database there every night at 02:30, or every hour if you choose. On a database's page Coresmith restores it from any of its backups, in S3 or on its server, and lets you download one. **Back up now** there saves one on the database's own server. An app's SQLite files are backed up when the app keeps them in its `database` or `storage` folder.
 - **Coresmith itself.** Every night at 04:00 Coresmith backs up its own database and `.env` to `/opt/coresmith/shared/storage/app/private/backups` on its own machine, keeping the latest 14, and Settings, General, Backups has **Back up now**. **Copy to S3** there sends each one to a bucket as well, without its keys. Keep `APP_KEY` and `CORESMITH_VAULT_KEY` from `/opt/coresmith/shared/.env` in your password manager, because restoring a copy needs both. See [Restore Coresmith on a new machine](https://coresmith.io/docs/self-hosting/backups-and-removal#restore-coresmith-on-a-new-machine).
 
 ### Email

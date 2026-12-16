@@ -145,7 +145,7 @@ final class MoveChecks
     {
         return [
             'server' => ['required', Rule::in($refs['servers'])],
-            'type' => ['required', Rule::enum(DatabaseType::class)],
+            'type' => ['required', Rule::enum(DatabaseType::class)->only(DatabaseType::servers())],
             'name' => ['required', 'string', 'regex:' . SafeName::DATABASE_PATTERN],
             'db_user' => ['nullable', 'string', 'regex:' . SafeName::DATABASE_PATTERN],
             'port' => ['nullable', 'integer', 'between:1,65535'],

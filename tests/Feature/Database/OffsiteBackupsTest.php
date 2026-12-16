@@ -528,7 +528,7 @@ test('a download travels in a config file and is checked against its size', func
 
     expect($transport->uploads()['/tmp/tmp.UpLoAd1234'])->toStartWith('url = "https://my-bucket.s3.eu-west-1.amazonaws.com/backups/monoven/forge-01/app_db/app_db-20261016023000.sql.gz?')
         ->and(implode("\n", $commands))->not->toContain('X-Amz-Signature')
-        ->and($curl)->toBe("curl --fail --silent --show-error --max-time 1140 --config '/tmp/tmp.UpLoAd1234' -o '/var/coresmith/backups/app_db/.restore-20261016023000.sql.gz'")
+        ->and($curl)->toBe("umask 077; curl --fail --silent --show-error --max-time 1140 --config '/tmp/tmp.UpLoAd1234' -o '/var/coresmith/backups/app_db/.restore-20261016023000.sql.gz'")
         ->and($commands)->toContain("chmod 600 '/var/coresmith/backups/app_db/.restore-20261016023000.sql.gz'")
         ->and(end($commands))->toBe("rm -f '/tmp/tmp.UpLoAd1234'");
 });

@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
-use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
 use App\Exceptions\OffsiteCleanupFailed;
 use App\Exceptions\OffsiteDownloadFailed;
@@ -68,7 +67,7 @@ final class OffsiteBackups
     {
         $team = $database->team;
 
-        return in_array($database->type, [DatabaseType::Mysql, DatabaseType::Postgresql], true)
+        return $database->takesBackups()
             && $team?->backupDestination !== null
             && app(TeamBilling::class)->status($team)->allows(PlanFeature::OffsiteBackups);
     }
@@ -102,7 +101,7 @@ final class OffsiteBackups
     {
         $folder = $this->folder($destination, $database) . '/';
 
-        return $this->objects($destination, $folder, '/^' . preg_quote($folder . $database->name, '/') . '-(\d{14})\.sql\.gz$/');
+        return $this->objects($destination, $folder, '/^' . preg_quote($folder . $database->name, '/') . '-(\d{14})\.' . preg_quote($database->backupExtension(), '/') . '$/');
     }
 
     /**
@@ -179,7 +178,7 @@ final class OffsiteBackups
             $connection->uploadContent('url = "' . $url . '"' . "\n", $config);
 
             $result = $connection->execute(
-                'curl --fail --silent --show-error --max-time ' . self::UPLOAD_SECONDS . ' --config ' . escapeshellarg($config) . ' -o ' . $target,
+                'umask 077; curl --fail --silent --show-error --max-time ' . self::UPLOAD_SECONDS . ' --config ' . escapeshellarg($config) . ' -o ' . $target,
                 sudo: true,
                 timeout: self::UPLOAD_SECONDS + 60,
             );

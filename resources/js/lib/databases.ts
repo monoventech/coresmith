@@ -17,6 +17,15 @@ export type RestoreState = {
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
 
+export type SqliteFiles = {
+    app: string
+    href: string
+    running: boolean
+    files: { path: string; size: string }[]
+    more: number
+    rails: boolean
+}
+
 export function restoreStep(step: string | null, database: string, copy = false): string {
     switch (step) {
         case 'backing_up':
