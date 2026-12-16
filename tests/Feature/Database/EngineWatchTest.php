@@ -37,7 +37,7 @@ function watchedServer(string $os = 'ubuntu'): Server
 
 function watchedDatabase(Server $server, DatabaseType $type = DatabaseType::Postgresql, array $attributes = []): ManagedDatabase
 {
-    return ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => $type, 'name' => 'shop', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, ...$attributes]);
+    return ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => $type, 'name' => 'shop', 'db_user' => 'shop_app', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, ...$attributes]);
 }
 
 function watchedOwner(Server $server, TeamRole $role = TeamRole::Owner): User

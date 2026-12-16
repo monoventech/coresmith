@@ -42,30 +42,52 @@ final class DatabaseIsolation
 
     private const EACH = 'cd /; sql=$(cat); neighbours=$1; shift; while [ $# -gt 1 ]; do printf "%s\n" "$sql" | sudo -u postgres env PGOPTIONS="-c search_path=pg_catalog" psql -X -q -v ON_ERROR_STOP=1 -v owner="$2" -v neighbours="$neighbours" -d "$1" >/dev/null || echo "' . self::FAILED . ' $1"; shift 2; done';
 
-    public function __construct(private readonly CoresmithDatabase $own) {}
+    private const EXACT = 'cd /; while [ $# -gt 2 ]; do had=$(mysql --protocol=socket -NBre "SHOW GRANTS FOR \'$3\'@\'localhost\'" 2>/dev/null | grep -F "ON $1.* TO " | sed "$2"); if [ -n "$had" ]; then printf "%s;\nREVOKE ALL PRIVILEGES ON %s.* FROM \'%s\'@\'localhost\';\nFLUSH PRIVILEGES;\n" "$had" "$1" "$3" | mysql --protocol=socket || echo "' . self::FAILED . ' $1"; fi; shift 3; done';
 
-    public function putUp(SSHConnection $connection): void
+    public function __construct(private readonly CoresmithDatabase $own, private readonly MysqlDriver $mysql) {}
+
+    public function putUp(SSHConnection $connection, DatabaseType $type): void
     {
         $server = $connection->server();
         $databases = ManagedDatabase::query()
             ->where('server_id', $server->getKey())
-            ->where('type', DatabaseType::Postgresql)
+            ->where('type', $type)
             ->where('status', ManagedDatabase::READY)
             ->where('is_external', false)
             ->orderBy('name')
             ->get()
-            ->reject(fn(ManagedDatabase $database): bool => $this->own->holds($database));
+            ->reject(fn(ManagedDatabase $database): bool => $this->own->holds($database))
+            ->map(fn(ManagedDatabase $database): array => [SafeName::assertDatabaseIdentifier((string) $database->name), SafeName::assertDatabaseIdentifier((string) $database->db_user)])
+            ->values()
+            ->all();
 
-        if ($databases->isEmpty()) {
-            return;
-        }
-
-        $pairs = $databases->flatMap(fn(ManagedDatabase $database): array => [SafeName::assertDatabaseIdentifier((string) $database->name), SafeName::assertDatabaseIdentifier((string) $database->db_user)]);
-        $command = ['bash', '-c', self::EACH, 'isolate', $databases->pluck('db_user')->implode(','), ...$pairs];
-        $output = $connection->executeWithInput(implode(' ', array_map(escapeshellarg(...), $command)), self::SQL . "\n", sudo: true)->throw()->output;
+        $output = $databases === [] ? '' : ($type === DatabaseType::Postgresql ? $this->closePostgres($connection, $databases) : $this->closeMysql($connection, $databases));
 
         if (preg_match_all('/^' . self::FAILED . ' (\S+)$/m', $output, $failed) > 0) {
-            report(new RuntimeException("Other databases' users can still connect to " . implode(', ', $failed[1]) . " on {$server->name}: " . mb_substr($output, 0, 500)));
+            report(new RuntimeException("Other databases' users can still reach " . implode(', ', $failed[1]) . " on {$server->name}: " . mb_substr($output, 0, 500)));
         }
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string}>  $databases
+     */
+    private function closePostgres(SSHConnection $connection, array $databases): string
+    {
+        return $connection->executeWithInput($this->command(self::EACH, implode(',', array_column($databases, 1)), ...array_merge(...$databases)), self::SQL . "\n", sudo: true)->throw()->output;
+    }
+
+    /**
+     * @param  list<array{0: string, 1: string}>  $databases
+     */
+    private function closeMysql(SSHConnection $connection, array $databases): string
+    {
+        $loose = array_filter($databases, fn(array $database): bool => str_contains($database[0], '_'));
+
+        return $loose === [] ? '' : $connection->execute($this->command(self::EXACT, ...array_merge(...array_map(fn(array $database): array => ["`{$database[0]}`", "s/ON `{$database[0]}`/ON " . addcslashes($this->mysql->exactly($database[0]), '\\') . '/', $database[1]], array_values($loose)))), sudo: true)->throw()->output;
+    }
+
+    private function command(string $script, string ...$arguments): string
+    {
+        return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', $script, 'isolate', ...$arguments]));
     }
 }

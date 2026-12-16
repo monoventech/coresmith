@@ -57,11 +57,13 @@ final class EngineWatch
 
         $output = $connection->execute('cd /; ' . implode('; ', array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS)->output;
 
-        $this->settle($connection, $output);
-
         foreach ($types as $type) {
             if (preg_match('/^engine ' . $type->value . ' (up|full|down)(?: (\d+) (\d+))?$/m', $output, $said) === 1) {
                 $this->judge($server, $type, $said[1], (int) ($said[2] ?? 0), (int) ($said[3] ?? 0));
+
+                if ($said[1] === 'up') {
+                    $this->settle($connection, $type);
+                }
             }
         }
     }
@@ -76,22 +78,22 @@ final class EngineWatch
         }
     }
 
-    private function settle(SSHConnection $connection, string $output): void
+    private function settle(SSHConnection $connection, DatabaseType $type): void
     {
         $server = $connection->server();
+        $engine = DatabaseEngine::of($server, $type);
+        $restarts = $type !== DatabaseType::Postgresql || $engine->restarts_itself;
 
-        if (preg_match('/^engine postgresql up /m', $output) !== 1 || !ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->where('is_external', false)->exists()) {
+        if (($engine->isolated && $restarts) || !ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $type)->where('is_external', false)->exists()) {
             return;
         }
 
-        $engine = DatabaseEngine::of($server, DatabaseType::Postgresql);
-
         if (!$engine->isolated) {
-            $this->isolation->putUp($connection);
+            $this->isolation->putUp($connection, $type);
             $engine->forceFill(['isolated' => true])->save();
         }
 
-        if (!$engine->restarts_itself) {
+        if (!$restarts) {
             $this->keepRunning($connection);
             $engine->forceFill(['restarts_itself' => true])->save();
         }

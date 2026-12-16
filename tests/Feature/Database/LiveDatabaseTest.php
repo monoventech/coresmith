@@ -346,7 +346,7 @@ test('databases made before that are closed once, and everyone who had a reason 
         $root("GRANT SELECT ON orders TO {$report->db_user}", $shop->name);
         expect(liveDatabaseConnectsAs($connection, $blog->db_user, $password, $shop->name, 'CREATE TABLE planted (id int); DROP TABLE planted'))->toBeTrue();
 
-        app(DatabaseIsolation::class)->putUp($connection);
+        app(DatabaseIsolation::class)->putUp($connection, DatabaseType::Postgresql);
 
         expect(liveDatabaseConnectsAs($connection, $blog->db_user, $password, $shop->name))->toBeFalse()
             ->and(liveDatabaseConnectsAs($connection, $shop->db_user, $password, $blog->name))->toBeFalse()
@@ -365,6 +365,40 @@ test('databases made before that are closed once, and everyone who had a reason 
         }
 
         $connection->execute("sudo -u postgres psql -X -c 'DROP ROLE IF EXISTS {$metabase}'");
+        $connection->disconnect();
+    }
+});
+
+test("a real MySQL user whose database has an underscore in its name can't reach one that differs only there", function () {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $suffix = Str::lower(Str::random(8));
+    $password = DatabaseManager::generatePassword();
+    [$shop, $other] = array_map(fn(string $name): ManagedDatabase => ManagedDatabase::factory()->for($connection->server())->create(['type' => DatabaseType::Mysql, 'name' => "{$name}{$suffix}", 'db_user' => "{$name}{$suffix}", 'privilege_level' => 'standard', 'port' => 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => $password]), ['live_', 'livex']);
+    $root = fn(string $sql) => $connection->execute('mysql --protocol=socket -N -e ' . escapeshellarg($sql), sudo: true)->throw();
+    $reads = fn(ManagedDatabase $as, string $table): bool => $connection->execute('MYSQL_PWD=' . escapeshellarg($password) . " mysql --protocol=socket -u {$as->db_user} -N -e " . escapeshellarg("SELECT COUNT(*) FROM {$table}"))->successful();
+
+    try {
+        foreach ([$shop, $other] as $database) {
+            $databases->create($connection, $database, $password);
+            $root("CREATE TABLE {$database->name}.orders (id INT)");
+        }
+
+        expect($reads($shop, "{$shop->name}.orders"))->toBeTrue()->and($reads($shop, "{$other->name}.orders"))->toBeFalse();
+
+        $root("REVOKE ALL PRIVILEGES ON `live\\_{$suffix}`.* FROM '{$shop->db_user}'@'localhost'; GRANT SELECT, INSERT ON `{$shop->name}`.* TO '{$shop->db_user}'@'localhost'");
+        expect($reads($shop, "{$shop->name}.orders"))->toBeTrue()->and($reads($shop, "{$other->name}.orders"))->toBeTrue();
+
+        app(DatabaseIsolation::class)->putUp($connection, DatabaseType::Mysql);
+
+        expect($reads($shop, "{$shop->name}.orders"))->toBeTrue()
+            ->and($reads($shop, "{$other->name}.orders"))->toBeFalse()
+            ->and(trim($root("SHOW GRANTS FOR '{$shop->db_user}'@'localhost'")->output))->toContain('GRANT SELECT, INSERT ON');
+    } finally {
+        foreach ([$shop, $other] as $database) {
+            $databases->drop($connection, $database);
+        }
+
         $connection->disconnect();
     }
 });
