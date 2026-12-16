@@ -1937,7 +1937,7 @@ test("where SELinux is on, Coresmith's own services start outside it and nothing
 
 test('the services Coresmith relies on come back after a crash, unless their own unit already says so', function () {
     $directory = installScriptScratch();
-    $systemctl = 'systemctl() { case "$*" in "cat caddy.service" | "cat valkey.service" | "cat redis-server.service") return 0 ;; cat*) return 1 ;; *redis-server.service) echo always ;; show*) echo no ;; esac; }';
+    $systemctl = 'systemctl() { case "$*" in *LoadState*php-fpm.service) echo not-found ;; *LoadState*) echo loaded ;; *redis-server.service) echo always ;; *caddy.service) echo on-abnormal ;; *) echo no ;; esac; }';
 
     $process = installScriptSystem('almalinux|AlmaLinux|10.1', 'restart_after_crash caddy php-fpm redis-server valkey', $systemctl . "\nLOCAL_UNITS=" . escapeshellarg($directory) . "\nRESTART_DROP_IN=coresmith-restart.conf");
 

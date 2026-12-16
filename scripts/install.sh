@@ -1421,7 +1421,7 @@ restart_after_crash() {
     local service folder
 
     for service in "$@"; do
-        if ! systemctl cat "${service}.service" >/dev/null 2>&1 || [ "$(systemctl show --property=Restart --value "${service}.service")" != "no" ]; then
+        if [ "$(systemctl show --property=LoadState --value "${service}.service")" != "loaded" ] || [ "$(systemctl show --property=Restart --value "${service}.service")" = "always" ]; then
             continue
         fi
 

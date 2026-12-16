@@ -389,13 +389,14 @@ test('a Red Hat family PostgreSQL takes password logins over loopback once, and 
     }
 });
 
-test('a database server is only installed when missing', function () {
+test('a database server is only installed when missing, and set up once the server takes commands again', function () {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
 
     databaseManager()->ensureServerInstalled(databaseConnection($transport), DatabaseType::Mysql);
 
     expect($transport->commands()[1])->toContain('dpkg-query')
-        ->and($transport->commands()[1])->toContain('||');
+        ->and($transport->commands()[1])->toContain(' || { ')
+        ->and($transport->commands()[1])->toMatch('/apt-get install .+ && for try in \$\(seq 1 40\); do systemctl show --property=Version .+; done; \}$/');
 });
 
 test('a backup is compressed and readable only by root', function () {
