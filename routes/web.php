@@ -87,6 +87,7 @@ use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TerminalSessionController;
 use App\Http\Controllers\ThisMachineController;
 use App\Http\Controllers\ThisMachineSshController;
+use App\Http\Controllers\WriteQueryAiController;
 use App\Jobs\RestoreProtection;
 use Illuminate\Support\Facades\Route;
 
@@ -444,6 +445,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/data/export', [DatabaseDataController::class, 'export'])
         ->middleware('throttle:10,1,database-data-export')
         ->name('servers.databases.data.export');
+    Route::post('servers/{server}/databases/{database}/data/ai', [WriteQueryAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.databases.data.ai');
     Route::post('servers/{server}/databases/{database}/data/sql', [DatabaseDataController::class, 'run'])
         ->middleware('throttle:60,1,database-data-sql')
         ->name('servers.databases.data.sql');

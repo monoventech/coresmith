@@ -98,6 +98,8 @@ export type AiDeployScriptAnswer = {
 
 export type AiQueryAnswer = { cause: string; steps: string[]; index: string | null }
 
+export type AiSqlAnswer = { sql: string | null; says: string; changes: boolean }
+
 export type AiButton = { href: string | null; off: string | null; upgrade: AiUpgrade | null }
 
 export type AiState = {
@@ -179,6 +181,26 @@ export function follow(id: string, onChange: (state: AiState) => void): () => vo
             clearTimeout(timer)
         }
     }
+}
+
+export async function answerTo(url: string, body: Record<string, unknown>, left?: AbortSignal): Promise<AiState> {
+    const state = await ask(url, body)
+    const id = state.id
+
+    if (state.status !== 'pending' || id === null || left?.aborted) {
+        return state
+    }
+
+    return new Promise((resolve) => {
+        const stop = follow(id, (next) => {
+            if (next.status !== 'pending') {
+                stop()
+                resolve(next)
+            }
+        })
+
+        left?.addEventListener('abort', stop)
+    })
 }
 
 export async function rate(id: string, rating: 'up' | 'down'): Promise<'up' | 'down' | null> {

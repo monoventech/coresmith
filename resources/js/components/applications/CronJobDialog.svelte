@@ -11,11 +11,11 @@
     import { NativeSelect } from '@/components/ui/native-select'
     import { Textarea } from '@/components/ui/textarea'
     import type { AiCronAnswer, AiUpgrade } from '@/lib/ai'
-    import { ask, follow } from '@/lib/ai'
+    import { answerTo } from '@/lib/ai'
     import type { CronJob, CronPresetKind, CronSend } from '@/lib/cron'
     import { clock, cronExpression, readClock, readMinute, RUNS, WEEKDAYS } from '@/lib/cron'
     import { router } from '@inertiajs/svelte'
-    import { untrack } from 'svelte'
+    import { onDestroy, untrack } from 'svelte'
 
     type Errors = { command?: string; schedule?: string; minute?: string; time?: string; description?: string }
 
@@ -55,12 +55,15 @@
     let writing = $state(false)
     let written = $state<string | null>(null)
     let wordsError = $state<string | null>(null)
+    const left = new AbortController()
 
     $effect(() => {
         if (open) {
             untrack(reset)
         }
     })
+
+    onDestroy(() => left.abort())
 
     function reset() {
         const preset = job?.preset ?? { kind: 'daily', minute: 0, hour: 3, weekday: 1 }
@@ -108,18 +111,7 @@
         written = null
         wordsError = null
 
-        let state = await ask(aiHref, { words: words.trim() })
-
-        if (state.status === 'pending' && state.id) {
-            state = await new Promise((resolve) => {
-                const stop = follow(state.id as string, (next) => {
-                    if (next.status !== 'pending') {
-                        stop()
-                        resolve(next)
-                    }
-                })
-            })
-        }
+        const state = await answerTo(aiHref, { words: words.trim() }, left.signal)
 
         writing = false
 

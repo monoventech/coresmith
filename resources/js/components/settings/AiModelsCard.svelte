@@ -124,7 +124,7 @@
                         {/if}
                         <FieldError message={errors.main_model ?? errors.main_provider_id} />
                         <p id="ai-main-help" class="mt-2 mb-0 text-[12px] text-muted-foreground">
-                            Explains deploys and errors, and suggests setup values.
+                            Explains deploys, errors and slow queries, suggests setup values and writes SQL.
                         </p>
                     </div>
                     <div>

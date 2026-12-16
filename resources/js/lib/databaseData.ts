@@ -41,7 +41,15 @@ export type DataUrls = {
     sql: string
 }
 
-export type DataLimits = { seconds: number; rows: number; characters: number; whole: number; exported: number }
+export type DataLimits = {
+    seconds: number
+    rows: number
+    characters: number
+    whole: number
+    exported: number
+    words: number
+    written: number
+}
 
 export type Trouble = { kind: string; text: string; words: string | null }
 

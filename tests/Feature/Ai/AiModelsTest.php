@@ -9,6 +9,7 @@ use App\Models\AiProvider;
 use App\Models\AiRequest;
 use App\Models\AiSetting;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Team;
 use App\Services\Moves\TeamExporter;
 use Illuminate\Console\Scheduling\Schedule;
@@ -83,10 +84,15 @@ it('prunes requests older than 13 months and those whose subject is gone', funct
     $recent = AiRequest::factory()->create(['created_at' => now()->subMonths(12)]);
     $orphan = AiRequest::factory()->create();
     Deployment::query()->whereKey($orphan->subject_id)->delete();
+    [$kept, $gone] = ManagedDatabase::factory()->count(2)->create()->all();
+    $asked = fn(ManagedDatabase $database): AiRequest => AiRequest::factory()->create(['subject_type' => $database->getMorphClass(), 'subject_id' => $database->id, 'task' => AiTask::WriteQuery]);
+    $ofKept = $asked($kept);
+    $asked($gone);
+    $gone->delete();
 
     $this->artisan('model:prune', ['--model' => [AiRequest::class]])->assertSuccessful();
 
-    expect(AiRequest::query()->pluck('id')->all())->toBe([$recent->id]);
+    expect(AiRequest::query()->orderBy('id')->pluck('id')->all())->toEqualCanonicalizing([$recent->id, $ofKept->id]);
 });
 
 it('prunes AI requests every day', function () {

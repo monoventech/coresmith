@@ -15,6 +15,7 @@
     import PageTabs from '@/components/PageTabs.svelte'
     import { Button } from '@/components/ui/button'
     import { Skeleton } from '@/components/ui/skeleton'
+    import type { AiButton } from '@/lib/ai'
     import type { DataLimits, DataUrls, DataView, TableList, TableName, Trouble } from '@/lib/databaseData'
     import { ask, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
@@ -24,6 +25,7 @@
         server,
         database,
         urls,
+        ai,
         view,
         blocked,
         limits
@@ -31,6 +33,7 @@
         server: { name: string }
         database: { name: string; type: string; href: string }
         urls: DataUrls
+        ai: AiButton
         view: DataView
         blocked: Trouble | null
         limits: DataLimits
@@ -42,6 +45,7 @@
     let stale = $state(0)
     let changed = $state(false)
     let sql = $state(untrack(() => view.starter ?? ''))
+    let sqlTab = $state<ReturnType<typeof SqlConsole> | null>(null)
     let wroteSql = $state(untrack(() => view.tab === 'sql'))
 
     const table = $derived(
@@ -161,7 +165,7 @@
                                 {limits}
                                 {stale}
                                 {hrefOf}
-                                onsql={(starter) => (sql = starter)}
+                                onsql={(starter) => (sqlTab ? sqlTab.put(starter) : (sql = starter))}
                             />
                         {/key}
                     {:else if view.table}
@@ -187,8 +191,10 @@
     {#if wroteSql}
         <div class={cn(view.tab !== 'sql' && 'hidden')}>
             <SqlConsole
+                bind:this={sqlTab}
                 {database}
                 url={urls.sql}
+                {ai}
                 tables={list?.tables ?? []}
                 {limits}
                 bind:sql
