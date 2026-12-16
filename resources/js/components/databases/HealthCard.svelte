@@ -4,19 +4,22 @@
     // See LICENSE file in the project root.
     import type { DatabaseHealth } from '@/lib/databases'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
 
     let {
         health,
         databaseName,
         serverName,
         gaveUp,
-        canRaise = false
+        canRaise = false,
+        logsHref = null
     }: {
         health: DatabaseHealth
         databaseName: string
         serverName: string
         gaveUp: boolean
         canRaise?: boolean
+        logsHref?: string | null
     } = $props()
 
     const count = new Intl.NumberFormat('en-GB')
@@ -30,7 +33,16 @@
 </script>
 
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="health-card">
-    <h3 class="type-h3 m-0 mb-1">Health</h3>
+    <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 class="type-h3 m-0">Health</h3>
+        {#if logsHref}
+            <Link
+                href={logsHref}
+                class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
+                >See the engine's log</Link
+            >
+        {/if}
+    </div>
     {#if health.state !== 'read'}
         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="health-waiting">
             {health.state === 'unread' || gaveUp

@@ -191,6 +191,7 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
+            'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,

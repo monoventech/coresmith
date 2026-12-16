@@ -81,6 +81,16 @@ test.describe('memory and connections', () => {
         await noSidewaysScroll(page)
     })
 
+    test("the Health card leads to the engine's log, with only the databases showing", async ({ page }) => {
+        await engineShowing(page)
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await page.getByTestId('health-card').getByRole('link', { name: "See the engine's log" }).click()
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
+        await expect(page).toHaveURL(/window=24h/)
+        await expect(page).toHaveURL(/sources/)
+    })
+
     test('numbers the server refuses say why, and stay as typed', async ({ page }) => {
         await engineShowing(page, { memory_mb: 1024, largest_mb: 999999, most: 999999 })
         await gotoDatabase(page, 'forge-01', 'ledger_production')

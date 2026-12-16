@@ -50,6 +50,7 @@
         apps = [],
         redis_memory = null,
         health = null,
+        logs_href = null,
         engine = null,
         queries = null,
         tunnel = null,
@@ -91,6 +92,7 @@
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
+        logs_href?: string | null
         engine?: EngineSettings | null
         queries?: QuerySummary | null
         tunnel?: DatabaseTunnel | null
@@ -423,6 +425,7 @@
                 serverName={server.name}
                 gaveUp={healthPolls >= HEALTH_POLLS}
                 canRaise={engine?.can_change ?? false}
+                logsHref={logs_href}
             />
         {/if}
         {#if queries}
