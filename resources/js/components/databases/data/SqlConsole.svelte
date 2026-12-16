@@ -229,8 +229,8 @@
         <Button
             variant="outline"
             class="max-sm:h-11 max-sm:flex-1"
-            disabled={sql.trim() === '' || saved.some((each) => each.sql === sql.trim())}
-            onclick={() => (saving = true)}>{query === null ? 'Save' : 'Save as new'}</Button
+            disabled={sql.trim() === ''}
+            onclick={() => (saving = true)}>{query === null ? 'Save query' : 'Save as new'}</Button
         >
         <Button
             class="max-sm:h-11 max-sm:flex-1"
