@@ -574,7 +574,7 @@ test.describe('running SQL', () => {
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
 
         await page.reload()
-        await expect(editor(page)).not.toContainText('SELECT')
+        await expect(editor(page)).toContainText('Write SQL, such as')
         await editor(page).fill('SELECT 4')
         await picker.selectOption({ label: name })
         await expect(editor(page)).toHaveText('SELECT 2')

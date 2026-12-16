@@ -117,7 +117,7 @@
                     }}>Delete</Button
                 >
             {/if}
-            <p class="m-0 text-[12.5px] text-muted-foreground" role="status">{said}</p>
+            <p class="m-0 text-[12.5px] text-muted-foreground" role="status">{edited ? '' : said}</p>
             {#if onback}
                 <Button variant="ghost" size="sm" class="ml-auto max-sm:ml-0 max-sm:h-11" onclick={onback}
                     >Put my SQL back</Button
