@@ -320,9 +320,9 @@ test('where Redis comes under another name, it answers to its usual one', functi
 
     $commands = $transport->commands();
 
-    expect($commands)->toContain("dnf install -y '{$package}'")
-        ->toContain("systemctl disable --now {$package}")
-        ->and(implode("\n", $commands))->toContain('ln -s $name-$tool /usr/bin/redis-$tool');
+    expect($commands)->toContain("systemctl disable --now {$package}")
+        ->and(implode("\n", $commands))->toContain("dnf install -y '{$package}' && for try in")
+        ->toContain('ln -s $name-$tool /usr/bin/redis-$tool');
 })->with([['amzn', '2023', 'redis6'], ['rocky', '10.3', 'valkey'], ['almalinux', '10.1', 'valkey'], ['rocky', '9.8', 'redis']]);
 
 test('on Debian and Ubuntu the packages start the database server, and MySQL keeps its Debian paths', function (DatabaseType $type) {
@@ -389,13 +389,14 @@ test('a Red Hat family PostgreSQL takes password logins over loopback once, and 
     }
 });
 
-test('a database server is only installed when missing', function () {
+test('a database server is only installed when missing, and set up once the server takes commands again', function () {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
 
     databaseManager()->ensureServerInstalled(databaseConnection($transport), DatabaseType::Mysql);
 
     expect($transport->commands()[1])->toContain('dpkg-query')
-        ->and($transport->commands()[1])->toContain('||');
+        ->and($transport->commands()[1])->toContain(' || { ')
+        ->and($transport->commands()[1])->toMatch('/apt-get install .+ && for try in \$\(seq 1 40\); do systemctl show --property=Version .+; done; \}$/');
 });
 
 test('a backup is compressed and readable only by root', function () {

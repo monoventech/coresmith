@@ -181,7 +181,7 @@ final class ReleaseBuilder
      */
     private function exec(array $command, ?string $path, int $timeout, UpdateRun $run, array $environment = [], bool $log = true): ProcessResult
     {
-        $pending = Process::timeout($timeout)->env(['GIT_TERMINAL_PROMPT' => '0', ...$environment]);
+        $pending = Process::timeout($timeout)->env([...ToolPath::environment(), 'GIT_TERMINAL_PROMPT' => '0', ...$environment]);
 
         if ($path !== null) {
             $pending = $pending->path($path);

@@ -335,6 +335,15 @@ remove_units() {
         rm -f "$SYSTEMD_DIR/$unit"
     done
 
+    for unit in "$SYSTEMD_DIR"/*.service.d/coresmith-selinux.conf "$SYSTEMD_DIR"/*.service.d/coresmith-restart.conf; do
+        if [ -n "$APPS" ] && [ "$unit" = "${CADDY_DROPIN%/*}/coresmith-restart.conf" ]; then
+            continue
+        fi
+
+        rm -f "$unit"
+        rmdir "${unit%/*}" >/dev/null 2>&1 || true
+    done
+
     if [ -z "$APPS" ]; then
         rm -f "$CADDY_DROPIN" "$APPS_SLICE"
         rmdir "${CADDY_DROPIN%/*}" >/dev/null 2>&1 || true
