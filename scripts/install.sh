@@ -617,7 +617,8 @@ install_system_packages() {
         fi
         run "$PKG_MANAGER" install -y \
             php-fpm php-cli php-mbstring php-xml php-curl php-zip php-bcmath \
-            php-gd php-pdo php-redis php-intl php-readline php-pgsql php-mysqlnd
+            php-gd php-pdo php-redis php-intl php-readline php-pgsql php-mysqlnd \
+            php-process php-sodium
         run "$PKG_MANAGER" install -y git curl wget unzip zip jq sqlite redis acl fail2ban
         curl -fsSL https://rpm.nodesource.com/setup_24.x | run bash -
         run "$PKG_MANAGER" install -y nodejs
