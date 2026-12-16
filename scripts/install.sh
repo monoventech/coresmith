@@ -27,6 +27,8 @@
 
 set -Eeuo pipefail
 
+export PATH="$PATH:/usr/local/bin"
+
 LAST_STEP=""
 
 readonly CORESMITH_VERSION="0.1.0"
@@ -121,6 +123,10 @@ run() {
     local status=$?
     [ "$status" -eq 0 ] && LAST_STEP=""
     return "$status"
+}
+
+as_coresmith() {
+    sudo -u coresmith env "PATH=$PATH" "$@"
 }
 
 on_failure() {
@@ -792,10 +798,10 @@ install_coresmith_app() {
     chown -R coresmith:coresmith "$SHARED_DIR/storage"
 
     cd "$RELEASE_DIR"
-    run sudo -u coresmith composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
+    run as_coresmith composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
     run sudo -u coresmith php artisan package:discover --ansi
     run sudo -u coresmith php artisan vendor:publish --tag=laravel-assets --ansi --force
-    run sudo -u coresmith bun install --frozen-lockfile
+    run as_coresmith bun install --frozen-lockfile
 
     success "Application installed"
 }
@@ -971,7 +977,7 @@ configure_environment() {
     [ -n "$(env_value APP_KEY)" ] || sudo -u coresmith php artisan key:generate --force --no-interaction >/dev/null
 
     # The frontend bundle carries the Reverb host, so it is built after the env exists.
-    run sudo -u coresmith bun run build
+    run as_coresmith bun run build
 
     sudo -u coresmith php artisan migrate --force --no-interaction >/dev/null
     run sudo -u coresmith php artisan config:cache
