@@ -41,7 +41,7 @@ beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse(HISTORY_NOW, 'UTC'));
     $this->team = Team::factory()->create(['slug' => 'northwind', 'name' => 'Northwind']);
     $this->server = Server::factory()->for($this->team)->active()->create(['name' => 'db-01', 'os_name' => 'debian', 'ssh_user' => 'root', 'host_key_fingerprint' => null]);
-    $this->shop = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop', 'db_user' => 'shop', 'db_password' => 'sekret', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $this->shop = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop', 'db_user' => 'shop', 'db_password' => 'sekret', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, 'created_at' => '2026-11-01 00:00:00']);
     $this->ssh = new FakeSSHTransport;
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $this->ssh);
 });
@@ -269,6 +269,22 @@ test('the page offers the minutes it can go back to, and joins the ones that mee
         ->where('history.room', Formats::bytes(3_373_741_824))
         ->where('history.can_change', true)
         ->where('history.can_go_back', true)->etc());
+});
+
+test('a database is never made as it was before it existed', function () {
+    $history = historyOn($this->server);
+    historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
+    $this->shop->forceFill(['created_at' => '2026-12-16 11:30:10'])->save();
+    $histories = app(DatabaseHistories::class);
+    $this->actingAs(historyMember($this->team));
+
+    $this->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('history.windows', [['from' => '2026-12-16T11:31', 'until' => '2026-12-16T11:58']])->etc());
+    $this->post(route('servers.databases.back', [$this->server, $this->shop]), ['moment' => '2026-12-16T11:20'])->assertSessionHasErrors('moment');
+    expect($histories->covers($this->shop))->toBeTrue();
+
+    $this->shop->forceFill(['created_at' => '2026-12-16 11:58:30'])->save();
+    expect($histories->covers($this->shop))->toBeFalse();
+    $this->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('history.windows', [])->where('history.starting_up', false)->etc());
 });
 
 test('the card says what is missing, and stays away where it means nothing', function () {

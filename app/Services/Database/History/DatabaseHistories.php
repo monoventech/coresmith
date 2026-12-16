@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database\History;
 
+use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
 use App\Exceptions\HistoryRefused;
 use App\Jobs\EndHistory;
@@ -15,6 +16,7 @@ use App\Jobs\KeepHistory;
 use App\Models\BackupDestination;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Notifications\HistoryTroubleNotification;
 use App\Notifications\Preferences;
@@ -23,6 +25,7 @@ use App\Services\Billing\TeamBilling;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
 
 final readonly class DatabaseHistories
@@ -127,9 +130,10 @@ final readonly class DatabaseHistories
     /**
      * @return list<array{from: CarbonImmutable, until: CarbonImmutable}>
      */
-    public function windows(DatabaseHistory $history): array
+    public function windows(DatabaseHistory $history, ?CarbonInterface $since = null): array
     {
         $edge = CarbonImmutable::now()->subDays(DatabaseHistory::DAYS);
+        $edge = $since === null ? $edge : $edge->max($since);
         $windows = [];
 
         foreach ($history->copies()->usable()->where('covers_until', '>', $edge)->orderBy('taken_at')->get() as $copy) {
@@ -145,6 +149,13 @@ final readonly class DatabaseHistories
         }
 
         return $windows;
+    }
+
+    public function covers(ManagedDatabase $database): bool
+    {
+        $history = $database->type === DatabaseType::Postgresql && $database->tunable() ? DatabaseHistory::of($database->server) : null;
+
+        return $history?->state === DatabaseHistory::ON && $history->error === null && $this->windows($history, $database->created_at) !== [];
     }
 
     public function copyFor(DatabaseHistory $history, CarbonImmutable $moment): ?DatabaseHistoryCopy

@@ -24,7 +24,7 @@ const ON = {
     plan_note: null,
     needs_bucket: false,
     windows: [{ from: minute(4 * 1440), until: minute(3) }],
-    copying: false,
+    starting_up: false,
     room: '3.1 GB',
     can_change: true,
     can_go_back: true
@@ -65,9 +65,15 @@ test.describe('going back in time', () => {
     })
 
     test('the card waits for the first full copy and then offers its minutes by itself', async ({ page }) => {
-        const current = await showing(page, { ...ON, windows: [], copying: true, room: null, can_go_back: false })
+        const current = await showing(page, { ...ON, windows: [], starting_up: true, room: null, can_go_back: false })
         await expect(card(page).getByTestId('history-first')).toContainText(
             "Copying forge-01's PostgreSQL databases to your bucket."
+        )
+
+        current.history = { ...ON, windows: [], room: '1 GB', can_go_back: false }
+        await expect(card(page).getByTestId('history-first')).toContainText(
+            'Coresmith keeps every change to ledger_production.',
+            { timeout: 15_000 }
         )
 
         current.history = ON

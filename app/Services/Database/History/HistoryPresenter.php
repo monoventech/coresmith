@@ -23,7 +23,7 @@ final readonly class HistoryPresenter
     public function __construct(private DatabaseHistories $histories) {}
 
     /**
-     * @return array{state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, copying: bool, room: string|null, can_change: bool, can_go_back: bool}|null
+     * @return array{state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_go_back: bool}|null
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -40,7 +40,7 @@ final readonly class HistoryPresenter
 
         $refusal = $this->histories->refusal($server);
         $planNote = $this->histories->planNote($server);
-        $windows = $history === null ? [] : $this->histories->windows($history);
+        $windows = $history === null ? [] : $this->histories->windows($history, $database->created_at);
         $largest = $history?->copies()->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
 
         return [
@@ -49,7 +49,7 @@ final readonly class HistoryPresenter
             'plan_note' => $planNote,
             'needs_bucket' => $planNote === null && $server->team?->backupDestination === null,
             'windows' => array_map(fn(array $window): array => array_map(fn(CarbonImmutable $at): string => $at->utc()->format('Y-m-d\TH:i'), $window), $windows),
-            'copying' => $history?->copies()->where('state', DatabaseHistoryCopy::RUNNING)->exists() ?? false,
+            'starting_up' => $history !== null && $largest === null,
             'room' => $largest === null ? null : Formats::bytes($largest->roomToRebuild()),
             'can_change' => $mayChange,
             'can_go_back' => $windows !== [] && $refusal === null && $user->can('restore', $database) && $user->hasTeamAbility($server->team, Ability::CreateDatabase),

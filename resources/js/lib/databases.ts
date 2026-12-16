@@ -74,7 +74,7 @@ export type DatabaseHistory = {
     plan_note: string | null
     needs_bucket: boolean
     windows: { from: string; until: string }[]
-    copying: boolean
+    starting_up: boolean
     room: string | null
     can_change: boolean
     can_go_back: boolean

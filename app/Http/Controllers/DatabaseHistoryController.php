@@ -73,7 +73,7 @@ final class DatabaseHistoryController extends Controller
         $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i']], ['moment.*' => 'Pick a day and a time.'])['moment'];
         $moment = CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $value, 'UTC');
         $history = DatabaseHistory::of($server);
-        $copy = $history === null || $histories->refusal($server) !== null ? null : $histories->copyFor($history, $moment);
+        $copy = $history === null || $histories->refusal($server) !== null || $moment->lt($database->created_at) ? null : $histories->copyFor($history, $moment);
 
         if ($copy === null) {
             throw ValidationException::withMessages(['moment' => "Coresmith can't go back to that minute. Pick one it has kept."]);

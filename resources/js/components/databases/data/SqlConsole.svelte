@@ -282,9 +282,11 @@
         <Dialog.Header>
             <Dialog.Title>Run this on {database.name}?</Dialog.Title>
             <Dialog.Description>
-                {(check?.dangers ?? []).join(' ')} There's no undo. {check?.backup
-                    ? `The last backup is from ${check.backup}.`
-                    : `Coresmith has no backup of ${database.name} yet.`}
+                {(check?.dangers ?? []).join(' ')} There's no undo{check?.goes_back
+                    ? `, but you can go back to any minute from ${database.name}'s page.`
+                    : check?.backup
+                      ? `. The last backup is from ${check.backup}.`
+                      : `. Coresmith has no backup of ${database.name} yet.`}
             </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>

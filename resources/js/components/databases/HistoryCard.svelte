@@ -138,8 +138,13 @@
 
         {#if history.windows.length === 0}
             <p class="m-0 text-[12.5px] text-muted-foreground" role="status" data-testid="history-first">
-                Copying {server.name}'s PostgreSQL databases to your bucket. Once that's done, you can go back to any
-                minute from then on.
+                {#if history.starting_up}
+                    Copying {server.name}'s PostgreSQL databases to your bucket. Once that's done, you can go back to
+                    any minute from then on.
+                {:else}
+                    Coresmith keeps every change to {database.name}. The minutes you can go back to show here in a
+                    moment.
+                {/if}
             </p>
         {:else}
             <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="history-window">
