@@ -28,6 +28,7 @@ async function connectedTo(page: Page, link: Record<string, unknown>) {
     const current = { link }
 
     await withProps(page, DATABASE, (props) => {
+        props.link_host = '10.206.0.1'
         props.connected = [
             { name: 'ledger', href: '/servers/forge-01/applications/ledger', server: null, link: null },
             { name: 'shop', href: '/servers/web-02/applications/shop', server: 'web-02', link: current.link }
@@ -79,6 +80,11 @@ test.describe('apps and databases on different servers', () => {
         current.link = { state: 'linked', error: null, retry: null }
         await expect(apps).not.toContainText('linking')
         await expect(apps).toContainText('shop on web-02')
+        await expect(page.getByRole('main')).toContainText('PostgreSQL · on forge-01 · your servers only')
+        await expect(page.getByRole('main')).toContainText(
+            "Apps on forge-01 reach it over localhost, and apps on web-02 at 10.206.0.1 through a private link. It isn't exposed to the internet."
+        )
+        await expect(page.getByRole('main')).toContainText('reachable from localhost and web-02')
     })
 
     test('a link that failed says what to do and can be tried again', async ({ page }) => {

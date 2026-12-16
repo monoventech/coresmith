@@ -186,7 +186,7 @@ final class DatabaseController extends Controller
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
             'can' => [
                 'viewCredentials' => $user->can('viewCredentials', $database),
-                'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
+                'backup' => $user->can('backup', $database) && $database->takesBackups() && $database->status === ManagedDatabase::READY && !app(CoresmithDatabase::class)->holds($database),
                 'delete' => $user->can('delete', $database) && ($sqlite === null || $sqlite->files === []),
                 'restore' => $restore,
                 'import' => $import,
@@ -217,6 +217,7 @@ final class DatabaseController extends Controller
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
+            'link_host' => $server->link_address,
             'connected' => $this->connected($user, $server, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
             'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))

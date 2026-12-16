@@ -56,6 +56,7 @@
         schedule = null,
         restore = null,
         connected = [],
+        link_host = null,
         apps = [],
         redis_memory = null,
         health = null,
@@ -103,6 +104,7 @@
         schedule?: BackupSchedule | null
         restore?: RestoreState | null
         connected?: ConnectedApp[]
+        link_host?: string | null
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
@@ -132,16 +134,14 @@
     const LISTING_POLLS = 15
     const badge = $derived(databaseState(database.status, database.backups_failing))
     const creating = $derived(database.status === 'creating')
+    const made = $derived(!creating && database.status !== 'failed')
 
     $effect(() => {
         if (!creating) {
             return
         }
 
-        const timer = setInterval(
-            () => router.reload({ only: ['database', 'can', 'schedule', 'restore', 'backups', 'health', 'tunnel'] }),
-            3000
-        )
+        const timer = setInterval(() => router.reload(), 3000)
 
         return () => clearInterval(timer)
     })
@@ -177,9 +177,11 @@
         return () => clearInterval(timer)
     })
 
-    const connectedNames = $derived(
-        new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(connected.map((app) => app.name))
-    )
+    const listed = (names: string[]) =>
+        new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)
+    const connectedNames = $derived(listed(connected.map((app) => app.name)))
+    const elsewhere = $derived([...new Set(connected.flatMap((app) => app.server ?? []))])
+    const linkedTo = $derived(elsewhere.length > 2 ? `${elsewhere.length} other servers` : listed(elsewhere))
     const password = $derived(database.has_password ? (page.flash?.databasePassword ?? null) : null)
     const redis = $derived(database.type === 'redis')
     const REDIS_POLLS = 20
@@ -382,8 +384,9 @@
             {ENGINES[database.type] ?? database.type} · on {server.name} · {#if sqlite}part of <Link
                     href={sqlite.href}
                     class="focus-ring rounded-sm font-mono text-muted-foreground">{sqlite.app}</Link
-                >{:else}{database.is_external ? 'existing server' : 'localhost only'}{/if}{#if place}<span
-                    data-testid="database-project"
+                >{:else if database.is_external}existing server{:else}{linkedTo === ''
+                    ? 'localhost only'
+                    : 'your servers only'}{/if}{#if place}<span data-testid="database-project"
                     >&nbsp;· {#if place.href}<Link href={place.href} class="focus-ring rounded-sm text-muted-foreground"
                             >{place.label}</Link
                         >{:else}{place.label}{/if}</span
@@ -484,7 +487,9 @@
                 >
                     {database.is_external
                         ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
-                        : `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`}
+                        : linkedTo === '' || !link_host
+                          ? `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`
+                          : `Apps on ${server.name} reach it over localhost, and apps on ${linkedTo} at ${link_host} through a private link. It isn't exposed to the internet.`}
                 </p>
                 <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
                     <div>host {database.host}</div>
@@ -497,7 +502,7 @@
                 <pre
                     class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
                     data-testid="database-url">{dsn}</pre>
-                {#if database.has_password}
+                {#if database.has_password && made}
                     <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
                         {password !== null
                             ? "Copy it now. It isn't shown again; rotate it if you lose it."
@@ -524,7 +529,7 @@
                             >
                         </div>
                     {/if}
-                {:else}
+                {:else if !database.has_password}
                     <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
                         It has no password, so every app on {server.name} can read and change what's in it.
                     </p>
@@ -594,7 +599,11 @@
                 </p>
                 <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
                     {#if !redis}<div>privileges {database.privilege_level}</div>{/if}
-                    <div>{database.is_external ? 'reachable as its server allows' : 'reachable from localhost'}</div>
+                    <div>
+                        {database.is_external
+                            ? 'reachable as its server allows'
+                            : `reachable from localhost${linkedTo === '' ? '' : ` and ${linkedTo}`}`}
+                    </div>
                 </div>
                 {#if connected.length > 0}
                     <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">

@@ -494,6 +494,7 @@ test.describe('database passwords', () => {
         await expect(banner).toContainText(
             `Coresmith couldn't create ${name} on bench-01. Check the server is online, then try again.`
         )
+        await expect(page.getByRole('button', { name: /Back up now|password/ })).toHaveCount(0)
         await banner.getByRole('button', { name: 'Try again' }).click()
 
         await expect(toast(page)).toContainText(`Creating ${name} again.`)
@@ -501,6 +502,28 @@ test.describe('database passwords', () => {
         await expect(page.getByTestId('database-creating')).toHaveText(
             "Coresmith is creating it on bench-01. This page updates when it's ready."
         )
+        await expect(page.getByRole('button', { name: /Back up now|password/ })).toHaveCount(0)
+    })
+
+    test('a page left open while a database is created fills in by itself', async ({ page }) => {
+        let creating = true
+        await withProps(page, /\/databases\/[\w.-]+$/, (props) => {
+            if (creating) {
+                Object.assign(props.database as Record<string, unknown>, { status: 'creating' })
+                Object.assign(props.can as Record<string, unknown>, { backup: false })
+                Object.assign(props, { data_href: null, engine: null, version: null, extensions: null, users: null })
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+        await expect(page.getByTestId('database-creating')).toBeVisible()
+        await expect(page.getByTestId('browse-data')).toHaveCount(0)
+        await expect(page.getByRole('button', { name: /Back up now|password/ })).toHaveCount(0)
+
+        creating = false
+        await expect(page.getByTestId('browse-data')).toBeVisible()
+        await expect(page.getByTestId('database-creating')).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Back up now' }).first()).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Rotate password' })).toBeVisible()
     })
 
     test('the databases tab says which databases are still being created and which could not be', async ({ page }) => {
@@ -789,7 +812,9 @@ test.describe('backups and restore', () => {
         await dialog(page).getByLabel('Type atlas_production to restore it').fill('atlas_production')
         await dialog(page).getByRole('button', { name: 'Restore atlas_production' }).click()
 
-        await expect(dialog(page)).toContainText('Only apps on forge-01, or connected to atlas_production, can be stopped.')
+        await expect(dialog(page)).toContainText(
+            'Only apps on forge-01, or connected to atlas_production, can be stopped.'
+        )
         await expect(dialog(page).getByLabel('atlas')).not.toBeChecked()
         await expect(dialog(page).getByLabel('relay')).toBeChecked()
     })
