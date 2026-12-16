@@ -8,6 +8,7 @@ import {
     dialog,
     expect,
     gotoDatabase,
+    gotoServerTab,
     noSidewaysScroll,
     test,
     useTheme,
@@ -141,4 +142,25 @@ test.describe('PostgreSQL versions', () => {
             expect(await blockingViolations(page), `going back in ${theme}`).toEqual([])
         })
     }
+})
+
+test.describe('the first PostgreSQL database on a server', () => {
+    test('picks its version, and other engines have nothing to pick', async ({ page }) => {
+        await withProps(page, /\/databases\/create$/, (current) => {
+            current.postgres = { versions: [16, 17, 18, 19], system: 'Ubuntu' }
+        })
+        await gotoServerTab(page, 'anvil-01', 'Databases')
+        await page.getByRole('link', { name: 'Create a database' }).click()
+        const version = page.getByLabel('Version', { exact: true })
+
+        await expect(version).toHaveValue('16')
+        await expect(version.locator('option')).toHaveText(['16, the one Ubuntu ships', '17', '18', '19, the newest'])
+        await expect(page.getByText("It's the first PostgreSQL database on anvil-01")).toBeVisible()
+        await version.selectOption('19')
+        await noSidewaysScroll(page)
+        expect(await blockingViolations(page)).toEqual([])
+
+        await page.getByLabel('Engine').selectOption('mysql')
+        await expect(version).toHaveCount(0)
+    })
 })

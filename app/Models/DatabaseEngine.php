@@ -13,6 +13,7 @@ use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\MysqlDriver;
+use App\Services\Database\PostgresVersions;
 use Database\Factories\DatabaseEngineFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -46,6 +47,13 @@ class DatabaseEngine extends Model
     public static function stoppedOn(iterable $servers): array
     {
         return self::query()->where('trouble', self::DOWN)->whereIn('server_id', $servers)->get()->map(fn(self $engine): string => $engine->key())->all();
+    }
+
+    public static function startOn(Server $server, ?int $major): void
+    {
+        if ($major !== null && in_array($major, PostgresVersions::toStartOn($server), true)) {
+            self::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $major === PostgresVersions::shippedOn($server) ? null : $major])->save();
+        }
     }
 
     public static function nameOn(?Server $server, DatabaseType $type): string
@@ -128,6 +136,7 @@ class DatabaseEngine extends Model
             'trouble_since' => 'datetime',
             'restarts_itself' => 'boolean',
             'isolated' => 'boolean',
+            'starts_on' => 'integer',
             'upgrade' => 'array',
         ];
     }

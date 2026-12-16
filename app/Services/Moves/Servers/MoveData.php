@@ -11,11 +11,13 @@ namespace App\Services\Moves\Servers;
 use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsers;
+use App\Services\Database\PostgresVersions;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisPorts;
 use App\Services\Deployment\AppAccount;
@@ -205,6 +207,10 @@ final readonly class MoveData
         $old->execute('cp ' . escapeshellarg($dump) . ' ' . escapeshellarg($carried), sudo: true, timeout: self::SECONDS)->throw();
         $this->transfer->own($old, $carried);
         $this->transfer->send($old, $new, $move, $name);
+
+        if ($source->type === DatabaseType::Postgresql && $source->server !== null) {
+            DatabaseEngine::startOn($new->server(), PostgresVersions::major(DatabaseEngine::of($source->server, $source->type)->version));
+        }
 
         $copy->forceFill(['is_external' => $this->databases->ensureServerInstalled($new, $source->type ?? DatabaseType::Postgresql, $copy)])->save();
         $this->databases->create($new, $copy, (string) $source->db_password);
