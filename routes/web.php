@@ -59,6 +59,7 @@ use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerFirewallController;
 use App\Http\Controllers\ServerFrontDoorController;
 use App\Http\Controllers\ServerHostKeyController;
+use App\Http\Controllers\ServerLinkController;
 use App\Http\Controllers\ServerLogsController;
 use App\Http\Controllers\ServerProtectionController;
 use App\Http\Controllers\ServerRuntimeController;
@@ -214,6 +215,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('servers/{server}/tunnel', [ServerTunnelController::class, 'destroy'])
         ->middleware('throttle:6,1,server-tunnel')
         ->name('servers.tunnel.destroy');
+    Route::post('servers/{server}/links/{serverLink}/retry', [ServerLinkController::class, 'retry'])
+        ->middleware('throttle:6,1,server-links')
+        ->name('servers.links.retry');
     Route::post('servers/{server}/front-door', [ServerFrontDoorController::class, 'store'])
         ->middleware('throttle:6,1,server-front-door')
         ->name('servers.front-door.store');

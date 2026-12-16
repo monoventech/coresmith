@@ -32,7 +32,7 @@ final class AppPause
     public static function of(?string $server, array $ids): self
     {
         return new self(Application::query()
-            ->where('server_id', $server)
+            ->near((string) $server)
             ->whereIn('id', $ids)
             ->where('power_state', PowerState::Active->value)
             ->orderBy('name')

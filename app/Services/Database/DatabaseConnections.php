@@ -13,6 +13,8 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\StackDefaults;
+use App\Services\Links\LinkAddresses;
+use App\Services\Links\ServerLinks;
 use Illuminate\Support\Arr;
 
 final readonly class DatabaseConnections
@@ -21,7 +23,7 @@ final readonly class DatabaseConnections
 
     private const SPRING_STYLE = ['SPRING_DATASOURCE_URL', 'SPRING_DATASOURCE_USERNAME'];
 
-    public function __construct(private EnvironmentFile $environment, private StackDefaults $defaults) {}
+    public function __construct(private EnvironmentFile $environment, private StackDefaults $defaults, private ServerLinks $links) {}
 
     /**
      * @return array<string, string>
@@ -29,7 +31,7 @@ final readonly class DatabaseConnections
     public function variables(Application $application, ManagedDatabase $database): array
     {
         $password = $database->hasPassword() ? (string) $database->db_password : '';
-        $host = (string) $database->host;
+        $host = ServerLinks::across($application, $database) ? LinkAddresses::of($database->server) : (string) $database->host;
         $port = (string) $database->port;
         $style = $this->style($application);
 
@@ -54,6 +56,7 @@ final readonly class DatabaseConnections
     {
         $application->databases()->syncWithoutDetaching([$database->getKey()]);
         $this->write($application, $database);
+        $this->links->open($application, $database);
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_connected');
     }
@@ -61,6 +64,10 @@ final readonly class DatabaseConnections
     public function disconnect(Application $application, ManagedDatabase $database): void
     {
         $application->databases()->detach($database->getKey());
+
+        if (ServerLinks::across($application, $database) && $application->server !== null && $database->server !== null) {
+            $this->links->settle($database->server, $application->server);
+        }
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_disconnected');
     }

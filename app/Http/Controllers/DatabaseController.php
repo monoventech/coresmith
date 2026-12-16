@@ -26,6 +26,7 @@ use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\ServerLink;
 use App\Models\SqliteDatabase;
 use App\Models\User;
 use App\Services\Database\AppDatabaseChoice;
@@ -52,6 +53,7 @@ use App\Services\Database\QueryStats;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
+use App\Services\Links\ServerLinks;
 use App\Services\Network\ServerAddresses;
 use App\Services\Panel\Formats;
 use App\Services\Panel\Paging;
@@ -122,17 +124,19 @@ final class DatabaseController extends Controller
         ]);
     }
 
-    public function create(Request $request, Server $server, DatabaseCreator $creator): Response
+    public function create(Request $request, Server $server, DatabaseCreator $creator, ServerLinks $links): Response
     {
         $this->authorize('view', $server);
 
         return Inertia::render('databases/Create', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => route('servers.databases.index', $server)],
-            'apps' => $server->applications()->with('databases')->orderBy('name')->get()
-                ->filter(fn(Application $application): bool => $request->user()->can('manageEnvironment', $application))
+            'apps' => Application::query()->where('team_id', $server->team_id)->with(['databases', 'server'])->orderBy('name')->get()
+                ->filter(fn(Application $application): bool => $request->user()->can('manageEnvironment', $application) && $application->server !== null && $links->refusal($request->user(), $server, $application->server) === null)
+                ->sortBy(fn(Application $application): int => $application->server_id === $server->id ? 0 : 1)
                 ->map(fn(Application $application): array => [
                     'id' => $application->id,
                     'name' => (string) $application->name,
+                    'server' => $application->server_id === $server->id ? null : (string) $application->server->name,
                     'uses' => AppDatabaseChoice::uses($application),
                     'names' => [
                         'postgresql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Postgresql),
@@ -152,7 +156,7 @@ final class DatabaseController extends Controller
         DatabaseEngine::startOn($server, $request->version());
 
         try {
-            $database = $choice->create($application, $request->type(), $request->privileges());
+            $database = $choice->create($application, $request->type(), $request->privileges(), $server);
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
@@ -213,13 +217,13 @@ final class DatabaseController extends Controller
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->usedBy()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
-                ->map(fn(Application $application): array => ['name' => $application->name, 'href' => route('servers.applications.show', [$server, $application])])
+                ->map(fn(Application $application): array => ['name' => $application->name, 'href' => route('servers.applications.show', [$application->server ?? $server, $application]), ...$this->link($server, $application, $user)])
                 ->values()->all(),
-            'apps' => !$restore || $sqlite !== null ? [] : $server->applications()->orderBy('name')->get()
+            'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
                 ->map(fn(Application $application): array => [
                     'id' => $application->id,
-                    'name' => $application->name,
+                    'name' => $application->name . ($application->server_id === $server->id ? '' : " on {$application->server?->name}"),
                     'uses' => $usage->mentions($application, $database),
                     'running' => $application->power_state === PowerState::Active,
                 ])->values()->all(),
@@ -242,6 +246,24 @@ final class DatabaseController extends Controller
             'more' => max(0, count($files) - self::SQLITE_FILES),
             'rails' => $application->type === ApplicationType::Ruby && strtolower((string) $application->framework) === 'rails',
         ];
+    }
+
+    /**
+     * @return array{server: string|null, link: array{state: string, error: string|null, retry: string|null}|null}
+     */
+    private function link(Server $server, Application $application, User $user): array
+    {
+        if ($application->server === null || $application->server->is($server)) {
+            return ['server' => null, 'link' => null];
+        }
+
+        $link = ServerLink::between($server, $application->server);
+
+        return ['server' => (string) $application->server->name, 'link' => [
+            'state' => $link->state ?? ServerLink::LINKING,
+            'error' => $link?->error,
+            'retry' => $link !== null && $user->can('update', $server) && $user->can('update', $application->server) ? route('servers.links.retry', [$server, $link]) : null,
+        ]];
     }
 
     /**
