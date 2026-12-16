@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Enums\DatabaseType;
+use App\Exceptions\RedisRefused;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -33,11 +35,11 @@ final class DataPresenter
      */
     public function blocked(Server $server, ManagedDatabase $database): ?array
     {
-        $engine = DatabaseEngine::nameOn($server, $database->type);
+        $engine = $database->type === DatabaseType::Redis ? 'Redis' : DatabaseEngine::nameOn($server, $database->type);
         $text = match (true) {
             $database->restoring() => "Coresmith is putting data into {$database->name}. Come back when it's done.",
             $database->standing(DatabaseEngine::stoppedOn([$server->getKey()])) === ManagedDatabase::DOWN => "{$engine} on {$server->name} isn't running, so there's nothing to read.",
-            $database->db_password === null => "Coresmith doesn't have the password of {$database->name}. Rotate it on the database's page, then come back.",
+            $database->db_password === null && !$database->onSharedRedis() => "Coresmith doesn't have the password of {$database->name}. Rotate it on the database's page, then come back.",
             default => null,
         };
 
@@ -50,6 +52,21 @@ final class DataPresenter
     public function unreachable(Server $server): array
     {
         return $this->trouble(self::UNREACHABLE, "Coresmith couldn't reach {$server->name}. Check it's online, then try again.");
+    }
+
+    /**
+     * @return array{kind: string, text: string, words: string|null}
+     */
+    public function refusedByRedis(Server $server, RedisRefused $refused, bool $changing): array
+    {
+        $said = $refused->getMessage();
+
+        return match (true) {
+            $refused->late => $this->trouble(SqlAnswer::LATE, "Redis on {$server->name} took too long to answer, so Coresmith stopped waiting." . ($changing ? ' It may still have gone through, so read the keys again before you try once more.' : '')),
+            str_contains($said, 'Could not connect') => $this->trouble(self::BLOCKED, "Redis on {$server->name} isn't answering. Check that it's running, then try again."),
+            str_contains($said, 'NOAUTH'), str_contains($said, 'WRONGPASS'), str_contains($said, 'invalid password') => $this->trouble(SqlAnswer::SIGN_IN, "Redis on {$server->name} didn't accept the password Coresmith has. Rotate it on the database's page, then come back."),
+            default => $this->trouble(SqlAnswer::REFUSED, 'Redis refused it.', $said === '' ? null : $said),
+        };
     }
 
     /**
