@@ -12,7 +12,9 @@ use App\Models\User;
 use App\Services\Database\DatabaseNumbers;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Inertia\Testing\AssertableInertia;
 use Tests\Support\FakeSSHTransport;
 
@@ -38,7 +40,7 @@ function numbersTake(): void
 
 function numbersOf(ManagedDatabase $database): array
 {
-    return DatabaseReading::query()->where('database_id', $database->id)->orderBy('at')->get()->map(fn(DatabaseReading $reading): array => $reading->only(['bytes', 'connections', 'keys', 'per_second', 'from_memory']))->all();
+    return DatabaseReading::query()->where('database_id', $database->id)->orderBy('at')->get()->map(fn(DatabaseReading $reading): array => $reading->only(['bytes', 'connections', 'keys', 'per_second', 'hits', 'misses']))->all();
 }
 
 function numbersPostgres(array $of): string
@@ -66,35 +68,44 @@ test('PostgreSQL is read once every five minutes, and rates come from the readin
     numbersTake();
     $this->travel(1)->minutes();
     numbersTake();
-    expect(numbersOf($shop))->toBe([['bytes' => 1_000_000, 'connections' => 3, 'keys' => null, 'per_second' => null, 'from_memory' => null]]);
+    expect(numbersOf($shop))->toBe([['bytes' => 1_000_000, 'connections' => 3, 'keys' => null, 'per_second' => null, 'hits' => null, 'misses' => null]]);
 
     $this->travel(4)->minutes();
     numbersTake();
-    expect(numbersOf($shop)[1])->toBe(['bytes' => 1_500_000, 'connections' => 4, 'keys' => null, 'per_second' => 3.0, 'from_memory' => 90.0])
-        ->and(numbersOf($blog)[1])->toBe(['bytes' => 500, 'connections' => 0, 'keys' => null, 'per_second' => 0.0, 'from_memory' => null]);
+    expect(numbersOf($shop)[1])->toBe(['bytes' => 1_500_000, 'connections' => 4, 'keys' => null, 'per_second' => 3.0, 'hits' => 900, 'misses' => 100])
+        ->and(numbersOf($blog)[1])->toBe(['bytes' => 500, 'connections' => 0, 'keys' => null, 'per_second' => 0.0, 'hits' => 0, 'misses' => 0]);
 
     $this->travel(5)->minutes();
     numbersTake();
-    expect(numbersOf($shop)[2])->toBe(['bytes' => 1_500_000, 'connections' => 1, 'keys' => null, 'per_second' => null, 'from_memory' => null]);
+    expect(numbersOf($shop)[2])->toBe(['bytes' => 1_500_000, 'connections' => 1, 'keys' => null, 'per_second' => null, 'hits' => null, 'misses' => null]);
 });
 
-test('MySQL reads each database and counts queries for the whole engine', function () {
+test('MySQL counts queries for the whole engine, and is asked for sizes once an hour', function () {
     $shop = numbersDatabase(DatabaseType::Mysql, 'shop');
     $blog = numbersDatabase(DatabaseType::Mysql, 'blog');
     $status = fn(int $questions, int $asked, int $missed): string => "Innodb_buffer_pool_read_requests\t{$asked}\nInnodb_buffer_pool_reads\t{$missed}\nQuestions\t{$questions}\n";
     $this->ssh->respondToSequence('Innodb_buffer_pool_reads', [
-        [$status(1000, 2000, 100) . "open\tshop\t7\nbytes\tshop\t4096\nbytes\tblog\t2048\nread\tall\t1\n", 0],
-        [$status(1600, 2500, 150) . "open\tshop\t2\nERROR 3024 (HY000) at line 5: Query execution was interrupted\n", 1],
+        [$status(1000, 2000, 100) . "open\tshop\t7\nbytes\tshop\t4096\nread\tall\t1\n", 0],
+        [$status(1600, 2500, 150) . "open\tshop\t2\n", 0],
+        [$status(9000, 3000, 150) . "ERROR 3024 (HY000) at line 4: Query execution was interrupted\n", 1],
+        [$status(9300, 3000, 150), 0],
     ]);
 
     numbersTake();
     $this->travel(5)->minutes();
     numbersTake();
+    $this->travel(55)->minutes();
+    numbersTake();
+    $this->travel(5)->minutes();
+    numbersTake();
 
     expect(numbersOf($shop))->toBe([
-        ['bytes' => 4096, 'connections' => 7, 'keys' => null, 'per_second' => null, 'from_memory' => null],
-        ['bytes' => null, 'connections' => 2, 'keys' => null, 'per_second' => 2.0, 'from_memory' => 90.0],
-    ])->and(numbersOf($blog)[0])->toBe(['bytes' => 2048, 'connections' => 0, 'keys' => null, 'per_second' => null, 'from_memory' => null]);
+        ['bytes' => 4096, 'connections' => 7, 'keys' => null, 'per_second' => null, 'hits' => null, 'misses' => null],
+        ['bytes' => 4096, 'connections' => 2, 'keys' => null, 'per_second' => 2.0, 'hits' => 450, 'misses' => 50],
+        ['bytes' => null, 'connections' => 0, 'keys' => null, 'per_second' => null, 'hits' => null, 'misses' => null],
+        ['bytes' => null, 'connections' => 0, 'keys' => null, 'per_second' => 1.0, 'hits' => 0, 'misses' => 0],
+    ])->and(numbersOf($blog)[0]['bytes'])->toBe(0)
+        ->and(array_map(fn(string $command): bool => str_contains($command, 'data_length'), $this->ssh->commands()))->toBe([true, false, true, false]);
 });
 
 test('each Redis is read with its password on stdin, and one that does not answer leaves nothing', function () {
@@ -108,7 +119,7 @@ test('each Redis is read with its password on stdin, and one that does not answe
     $this->travel(5)->minutes();
     numbersTake();
 
-    expect(numbersOf($cache)[1])->toBe(['bytes' => 2_097_152, 'connections' => 4, 'keys' => 42, 'per_second' => 2.0, 'from_memory' => 75.0])
+    expect(numbersOf($cache)[1])->toBe(['bytes' => 2_097_152, 'connections' => 4, 'keys' => 42, 'per_second' => 2.0, 'hits' => 75, 'misses' => 25])
         ->and(numbersOf($queue))->toBe([])
         ->and(numbersOf($shared))->toHaveCount(2)
         ->and($this->ssh->sent()[0][1])->toBe("6380 first-secret\n6381 second-secret\n6379 \n")
@@ -125,15 +136,31 @@ test('an engine that does not answer in time does not stop the others', function
     expect(numbersOf($cache))->toHaveCount(1)->and(DatabaseReading::query()->count())->toBe(1);
 });
 
+test('a server leaves one mark in the cache, however long it is read', function () {
+    numbersDatabase(DatabaseType::Postgresql, 'shop');
+    $keys = [];
+    Event::listen(KeyWritten::class, function (KeyWritten $written) use (&$keys): void {
+        $keys[$written->key] = ($keys[$written->key] ?? 0) + 1;
+    });
+
+    foreach (range(1, 4) as $slot) {
+        numbersTake();
+        numbersTake();
+        $this->travel(5)->minutes();
+    }
+
+    expect($keys)->toBe(["database-numbers:{$this->server->id}" => 4])->and($this->ssh->commands())->toHaveCount(4);
+});
+
 test('the page gets a day in five-minute steps and a week by the hour', function () {
     $shop = numbersDatabase(DatabaseType::Mysql, 'shop');
     $other = numbersDatabase(DatabaseType::Mysql, 'blog');
     $read = fn(ManagedDatabase $database, string $at, array $numbers) => DatabaseReading::query()->insert(['database_id' => $database->id, 'at' => $at, ...$numbers]);
-    $read($shop, '2026-12-16 11:00:10', ['bytes' => 100, 'connections' => 9, 'per_second' => 1.0, 'from_memory' => 90.0]);
-    $read($shop, '2026-12-16 11:05:10', ['bytes' => 300, 'connections' => 2, 'per_second' => 2.0, 'from_memory' => null]);
-    $read($shop, '2026-12-16 12:00:10', ['bytes' => 400, 'connections' => 1, 'per_second' => 4.0, 'from_memory' => 99.5]);
-    $read($shop, '2026-12-01 12:00:10', ['bytes' => 1, 'connections' => 1, 'per_second' => 1.0, 'from_memory' => 1.0]);
-    $read($other, '2026-12-16 12:00:10', ['bytes' => 7777, 'connections' => 77, 'per_second' => 7.0, 'from_memory' => 7.0]);
+    $read($shop, '2026-12-16 11:00:10', ['bytes' => 100, 'connections' => 9, 'per_second' => 1.0, 'hits' => 200, 'misses' => 0]);
+    $read($shop, '2026-12-16 11:05:10', ['bytes' => 300, 'connections' => 2, 'per_second' => 2.0, 'hits' => 1800, 'misses' => 2000]);
+    $read($shop, '2026-12-16 12:00:10', ['bytes' => 400, 'connections' => 1, 'per_second' => 4.0, 'hits' => 995, 'misses' => 5]);
+    $read($shop, '2026-12-01 12:00:10', ['bytes' => 1, 'connections' => 1, 'per_second' => 1.0, 'hits' => 1, 'misses' => 1]);
+    $read($other, '2026-12-16 12:00:10', ['bytes' => 7777, 'connections' => 77, 'per_second' => 7.0, 'hits' => 7, 'misses' => 7]);
 
     $numbers = numbersProps($shop);
     $day = $numbers['day'];
@@ -147,7 +174,8 @@ test('the page gets a day in five-minute steps and a week by the hour', function
         ->and(array_slice($week['values']['bytes'], -2))->toBe([300, 400])
         ->and(array_slice($week['values']['connections'], -2))->toBe([9, 1])
         ->and(array_slice($week['values']['per_second'], -2))->toEqual([1.5, 4.0])
-        ->and(array_slice($week['values']['from_memory'], -2))->toEqual([90.0, 99.5]);
+        ->and(array_slice($week['values']['hits'], -2))->toBe([2000, 995])
+        ->and(array_slice($week['values']['misses'], -2))->toBe([2000, 5]);
 });
 
 test('a database that is not ready has no numbers, and old readings go', function () {

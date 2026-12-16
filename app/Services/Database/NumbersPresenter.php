@@ -19,7 +19,7 @@ final class NumbersPresenter
 
     private const WEEK = ['seconds' => 604_800, 'step' => 3600];
 
-    private const NAMES = ['bytes', 'connections', 'keys', 'per_second', 'from_memory'];
+    private const NAMES = ['bytes', 'connections', 'keys', 'per_second', 'hits', 'misses'];
 
     /**
      * @return array{engine: string, whole_engine: bool, shared: bool, day: array{from: int, step: int, values: array<string, list<float|int|null>>}, week: array{from: int, step: int, values: array<string, list<float|int|null>>}}|null
@@ -63,7 +63,8 @@ final class NumbersPresenter
             foreach (self::NAMES as $name) {
                 $found = array_filter(array_column($slots[$slot] ?? [], $name), fn(mixed $value): bool => $value !== null);
                 $values[$name][] = $found === [] ? null : match ($name) {
-                    'per_second', 'from_memory' => round(array_sum($found) / count($found), 2),
+                    'per_second' => round(array_sum($found) / count($found), 2),
+                    'hits', 'misses' => (int) array_sum($found),
                     'connections' => (int) max($found),
                     default => (int) end($found),
                 };

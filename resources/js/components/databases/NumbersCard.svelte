@@ -5,7 +5,7 @@
     import TrendChart from '@/components/databases/TrendChart.svelte'
     import { Button } from '@/components/ui/button'
     import type { DatabaseNumbers, NumberName } from '@/lib/numbers'
-    import { average, fileSize, growth, readings, rows, shown, trimmed } from '@/lib/numbers'
+    import { fileSize, fromMemory, growth, readings, rows, shown, trimmed, valuesOf } from '@/lib/numbers'
     import { cn } from '@/lib/utils'
 
     let {
@@ -66,12 +66,18 @@
               ? 'No change'
               : `${grown > 0 ? 'Grew' : 'Shrank'} ${fileSize(Math.abs(grown))}`
     )
-    const fromMemory = $derived(average(current.values.from_memory))
+    const series = $derived(
+        Object.fromEntries(charts.map((chart) => [chart.name, valuesOf(current, chart.name)])) as Record<
+            NumberName,
+            (number | null)[]
+        >
+    )
+    const share = $derived(fromMemory(current.values.hits, current.values.misses))
     const short = $derived(
         !redis &&
-            fromMemory !== null &&
-            fromMemory < ENOUGH_FROM_MEMORY &&
-            current.values.from_memory.filter((value) => value !== null).length >= ENOUGH_READINGS
+            share !== null &&
+            share < ENOUGH_FROM_MEMORY &&
+            series.from_memory.filter((value) => value !== null).length >= ENOUGH_READINGS
     )
     const notes = $derived(
         [
@@ -90,7 +96,7 @@
             ? 'Now'
             : `${said(moment(picked))}: ${charts
                   .map((chart) => {
-                      const value = current.values[chart.name][picked ?? 0]
+                      const value = series[chart.name][picked ?? 0]
 
                       return `${chart.label} ${value === null ? 'no reading' : shown(chart.name, value)}`
                   })
@@ -107,7 +113,9 @@
         const from = picked ?? last
         const to = {
             ArrowLeft: from - 1,
+            ArrowDown: from - 1,
             ArrowRight: from + 1,
+            ArrowUp: from + 1,
             PageUp: from + 12,
             PageDown: from - 12,
             Home: 0,
@@ -176,7 +184,7 @@
                 <TrendChart
                     name={chart.name}
                     label={chart.label}
-                    values={current.values[chart.name]}
+                    values={series[chart.name]}
                     note={chart.name === 'bytes' ? grew : null}
                     {picked}
                     {starts}

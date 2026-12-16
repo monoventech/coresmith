@@ -22,7 +22,8 @@ return new class extends Migration
             $table->unsignedInteger('connections')->nullable();
             $table->unsignedBigInteger('keys')->nullable();
             $table->double('per_second')->nullable();
-            $table->double('from_memory')->nullable();
+            $table->unsignedBigInteger('hits')->nullable();
+            $table->unsignedBigInteger('misses')->nullable();
             $table->index(['database_id', 'at']);
             $table->index('at');
         });

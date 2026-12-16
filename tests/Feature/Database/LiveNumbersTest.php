@@ -60,16 +60,19 @@ test('each engine on a real server answers with numbers that move', function () 
         sleep(2);
         $this->travel(5)->minutes();
         app(DatabaseNumbers::class)->take($connection);
+        $this->travel(60)->minutes();
+        app(DatabaseNumbers::class)->take($connection);
 
         foreach ($made as $type => $databases) {
-            [$before, $after] = $rows($databases[0])->all();
+            [$before, $after, $later] = $rows($databases[0])->all();
+            $fromMemory = $after->hits * 100 / max(1, $after->hits + $after->misses);
             expect($after->per_second)->toBeGreaterThan(0.0, "{$type} counted nothing")
-                ->and($after->from_memory)->toBeGreaterThan(0.0)->toBeLessThanOrEqual(100.0);
+                ->and($fromMemory)->toBeGreaterThan(0)->toBeLessThanOrEqual(100);
 
             if ($type === 'redis') {
-                expect($after->keys)->toBe(8)->and($after->from_memory)->toBe(80.0);
+                expect($after->keys)->toBe(8)->and($after->only(['hits', 'misses']))->toBe(['hits' => 8, 'misses' => 2]);
             } else {
-                expect($after->bytes)->toBeGreaterThan($before->bytes, "{$type} did not grow")->and($rows($databases[1])[1]->bytes)->toBeLessThan($after->bytes);
+                expect($later->bytes)->toBeGreaterThan($before->bytes, "{$type} did not grow")->and($rows($databases[1])[2]->bytes)->toBeLessThan($later->bytes);
             }
         }
     } finally {

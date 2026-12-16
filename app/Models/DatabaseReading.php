@@ -36,7 +36,8 @@ class DatabaseReading extends Model
             'connections' => 'integer',
             'keys' => 'integer',
             'per_second' => 'float',
-            'from_memory' => 'float',
+            'hits' => 'integer',
+            'misses' => 'integer',
         ];
     }
 }

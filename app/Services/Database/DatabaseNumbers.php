@@ -9,19 +9,22 @@ declare(strict_types=1);
 namespace App\Services\Database;
 
 use App\Enums\DatabaseType;
-use App\Exceptions\SSHCommandTimedOut;
 use App\Models\DatabaseReading;
 use App\Models\ManagedDatabase;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use RuntimeException;
+use Throwable;
 
 final class DatabaseNumbers
 {
     public const EVERY_SECONDS = 300;
 
-    public const READ_SECONDS = 30;
+    public const READ_SECONDS = 20;
+
+    public const SIZES_MINUTES = 59;
 
     public const DAYS = 7;
 
@@ -46,11 +49,14 @@ final class DatabaseNumbers
     {
         $server = $connection->server();
 
+        $key = "database-numbers:{$server->getKey()}";
         $slot = intdiv(now()->getTimestamp(), self::EVERY_SECONDS);
 
-        if (!Cache::add("database-numbers:{$server->getKey()}:{$slot}", true, self::EVERY_SECONDS * 2)) {
+        if ((int) Cache::get($key) === $slot) {
             return;
         }
+
+        Cache::put($key, $slot, self::EVERY_SECONDS * 2);
 
         $databases = ManagedDatabase::query()->where('server_id', $server->getKey())->where('status', ManagedDatabase::READY)->get();
         $rows = [];
@@ -63,7 +69,9 @@ final class DatabaseNumbers
                     DatabaseType::Redis => $this->redis($connection, $group),
                     default => [],
                 };
-            } catch (SSHCommandTimedOut) {
+            } catch (Throwable $e) {
+                $e instanceof RuntimeException || report($e);
+
                 continue;
             }
 
@@ -104,8 +112,9 @@ final class DatabaseNumbers
         Cache::put($key, ['at' => $now->getTimestamp(), 'count' => $counters['count'], 'hits' => $counters['hits'], 'misses' => $counters['misses']], self::LONGEST_GAP_SECONDS);
         $seconds = is_array($before) ? $now->getTimestamp() - (int) $before['at'] : 0;
         $counted = $seconds > 0 && $seconds <= self::LONGEST_GAP_SECONDS && $counters['count'] >= (int) $before['count'];
-        $hits = $counted ? $counters['hits'] - (int) $before['hits'] : 0;
-        $misses = $counted ? $counters['misses'] - (int) $before['misses'] : 0;
+        $hits = $counted ? $counters['hits'] - (int) $before['hits'] : -1;
+        $misses = $counted ? $counters['misses'] - (int) $before['misses'] : -1;
+        $read = $hits >= 0 && $misses >= 0;
 
         return [
             'database_id' => $database->getKey(),
@@ -114,7 +123,8 @@ final class DatabaseNumbers
             'connections' => $counters['connections'],
             'keys' => $counters['keys'],
             'per_second' => $counted ? round(($counters['count'] - (int) $before['count']) / $seconds, 2) : null,
-            'from_memory' => $hits >= 0 && $misses >= 0 && $hits + $misses > 0 ? round($hits * 100 / ($hits + $misses), 2) : null,
+            'hits' => $read ? $hits : null,
+            'misses' => $read ? $misses : null,
         ];
     }
 
@@ -150,12 +160,17 @@ final class DatabaseNumbers
     private function mysql(SSHConnection $connection, Collection $databases): array
     {
         $names = $this->names($databases);
-        $query = <<<SQL
+        $kept = 'database-sizes:' . $connection->server()->getKey();
+        $sizes = Cache::get($kept);
+        $measure = is_array($sizes) ? '' : <<<SQL
             /*!80000 SET SESSION information_schema_stats_expiry = 0 */;
-            SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions', 'Innodb_buffer_pool_read_requests', 'Innodb_buffer_pool_reads');
-            SELECT 'open', db, COUNT(*) FROM information_schema.processlist WHERE db IN ({$names}) GROUP BY db;
             /*M!100100 SET STATEMENT max_statement_time = 15 FOR */ SELECT /*+ MAX_EXECUTION_TIME(15000) */ 'bytes', table_schema, COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema IN ({$names}) GROUP BY table_schema;
             SELECT 'read', 'all', 1;
+            SQL;
+        $query = <<<SQL
+            SHOW GLOBAL STATUS WHERE Variable_name IN ('Questions', 'Innodb_buffer_pool_read_requests', 'Innodb_buffer_pool_reads');
+            SELECT 'open', db, COUNT(*) FROM information_schema.processlist WHERE db IN ({$names}) GROUP BY db;
+            {$measure}
             SQL;
         $output = $connection->execute($this->mysql->client() . ' -NB -e ' . escapeshellarg($query), sudo: true, timeout: self::READ_SECONDS)->output;
         $engine = [];
@@ -171,8 +186,13 @@ final class DatabaseNumbers
             return [];
         }
 
+        if (!is_array($sizes)) {
+            $sizes = isset($read['read']) ? $databases->mapWithKeys(fn(ManagedDatabase $database): array => [(string) $database->name => $read['bytes'][$database->name] ?? 0])->all() : [];
+            Cache::put($kept, $sizes, now()->addMinutes(self::SIZES_MINUTES));
+        }
+
         return $databases->mapWithKeys(fn(ManagedDatabase $database): array => [(string) $database->getKey() => [
-            'bytes' => isset($read['read']) ? $read['bytes'][$database->name] ?? 0 : null,
+            'bytes' => $sizes[$database->name] ?? null,
             'connections' => $read['open'][$database->name] ?? 0,
             'keys' => null,
             'count' => $engine['questions'],

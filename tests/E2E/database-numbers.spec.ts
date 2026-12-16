@@ -63,6 +63,9 @@ test.describe("a database's numbers over time", () => {
         await expect(card(page).getByTestId('trend-dot')).toHaveCount(4)
         const first = await value(page, 'per-second').innerText()
 
+        await page.keyboard.press('ArrowUp')
+        await expect(moment).toHaveAttribute('aria-valuenow', '1')
+        await page.keyboard.press('ArrowLeft')
         await page.keyboard.press('PageUp')
         await expect(moment).toHaveAttribute('aria-valuenow', '12')
         await expect(value(page, 'per-second')).not.toHaveText(first)
@@ -139,7 +142,7 @@ test.describe("a database's numbers over time", () => {
     test('before the second reading, the card says when the charts come', async ({ page }) => {
         const empty = { from: 0, step: 300, values: {} as Record<string, null[]> }
 
-        for (const name of ['bytes', 'connections', 'keys', 'per_second', 'from_memory']) {
+        for (const name of ['bytes', 'connections', 'keys', 'per_second', 'hits', 'misses']) {
             empty.values[name] = Array.from({ length: 288 }, () => null)
         }
 

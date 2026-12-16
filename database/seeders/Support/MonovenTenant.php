@@ -336,7 +336,8 @@ final class MonovenTenant
                 'connections' => (int) round(4 + 6 * $wave) + ($backup ? 2 : 0),
                 'keys' => $keys === null ? null : (int) ($keys * (0.7 + $wave / 4)),
                 'per_second' => round($perSecond * $wave * ($backup ? 1.8 : 1), 2),
-                'from_memory' => round(min(100, $fromMemory + $wave / 2 - ($backup ? 14 : 0)), 2),
+                'hits' => (int) round(($backup ? 90_000 : 30_000 * $wave) * min(100, $fromMemory + $wave / 2 - ($backup ? 14 : 0))),
+                'misses' => (int) round(($backup ? 90_000 : 30_000 * $wave) * (100 - min(100, $fromMemory + $wave / 2 - ($backup ? 14 : 0)))),
             ];
         }
 

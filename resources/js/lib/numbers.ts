@@ -3,7 +3,9 @@
 // See LICENSE file in the project root.
 
 export type NumberName = 'bytes' | 'connections' | 'keys' | 'per_second' | 'from_memory'
-export type NumbersRange = { from: number; step: number; values: Record<NumberName, (number | null)[]> }
+type CountedName = Exclude<NumberName, 'from_memory'> | 'hits' | 'misses'
+type Values = (number | null)[]
+export type NumbersRange = { from: number; step: number; values: Record<CountedName, Values> }
 export type DatabaseNumbers = {
     engine: string
     whole_engine: boolean
@@ -13,7 +15,7 @@ export type DatabaseNumbers = {
 }
 export type NumbersRow = { at: number; values: Record<NumberName, number | null> }
 
-const NAMES: NumberName[] = ['bytes', 'connections', 'keys', 'per_second', 'from_memory']
+const NAMES: CountedName[] = ['bytes', 'connections', 'keys', 'per_second', 'hits', 'misses']
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB']
 const FEWEST_SLOTS = 12
 const STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1024]
@@ -46,7 +48,7 @@ export function shown(name: NumberName, value: number): string {
     }
 }
 
-export function ceiling(name: NumberName, values: (number | null)[]): number {
+export function ceiling(name: NumberName, values: Values): number {
     const most = Math.max(0, ...values.map((value) => value ?? 0))
 
     if (name === 'from_memory') {
@@ -76,13 +78,27 @@ export function trimmed(range: NumbersRange): NumbersRange {
         from: range.from + start * range.step,
         step: range.step,
         values: Object.fromEntries(NAMES.map((name) => [name, range.values[name].slice(start)])) as Record<
-            NumberName,
-            (number | null)[]
+            CountedName,
+            Values
         >
     }
 }
 
-export function latest(values: (number | null)[]): number | null {
+export function fromMemory(hits: Values, misses: Values): number | null {
+    const sum = (values: Values) => values.reduce<number>((total, value) => total + (value ?? 0), 0)
+    const found = sum(hits)
+    const reads = found + sum(misses)
+
+    return reads === 0 ? null : (found * 100) / reads
+}
+
+export function valuesOf(range: NumbersRange, name: NumberName): Values {
+    return name === 'from_memory'
+        ? range.values.hits.map((hits, slot) => fromMemory([hits], [range.values.misses[slot]]))
+        : range.values[name]
+}
+
+export function latest(values: Values): number | null {
     return values.findLast((value) => value !== null) ?? null
 }
 
@@ -90,13 +106,13 @@ export function readings(range: NumbersRange): number {
     return range.values.bytes.filter((_, slot) => NAMES.some((name) => range.values[name][slot] !== null)).length
 }
 
-export function growth(values: (number | null)[]): number | null {
+export function growth(values: Values): number | null {
     const known = values.filter((value) => value !== null)
 
     return known.length < 2 ? null : known[known.length - 1] - known[0]
 }
 
-export function average(values: (number | null)[]): number | null {
+function average(values: Values): number | null {
     const known = values.filter((value) => value !== null)
 
     return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0) / known.length
@@ -119,7 +135,7 @@ export function rows(range: NumbersRange, seconds: number): NumbersRow[] {
 
     return [...found.entries()]
         .map(([at, slots]) => {
-            const of = (name: NumberName) => slots.map((slot) => range.values[name][slot])
+            const of = (name: CountedName) => slots.map((slot) => range.values[name][slot])
             const most = of('connections').filter((value) => value !== null)
 
             return {
@@ -129,10 +145,10 @@ export function rows(range: NumbersRange, seconds: number): NumbersRow[] {
                     connections: most.length === 0 ? null : Math.max(...most),
                     keys: latest(of('keys')),
                     per_second: average(of('per_second')),
-                    from_memory: average(of('from_memory'))
+                    from_memory: fromMemory(of('hits'), of('misses'))
                 }
             }
         })
-        .filter((row) => NAMES.some((name) => row.values[name] !== null))
+        .filter((row) => Object.values(row.values).some((value) => value !== null))
         .reverse()
 }
