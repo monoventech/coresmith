@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Middleware\ContentSecurityPolicy;
 use App\Services\Install\SetupToken;
 use App\Services\Network\ProcStableAddresses;
+use App\Services\Server\OsDetector;
 use App\Services\Updates\PanelServices;
 use App\Services\Updates\Release;
 use App\Services\Updates\ReleaseLayout;
@@ -552,14 +553,25 @@ test('continuous integration drops Microsoft\'s apt repository before it install
 
 test('the installer workflow proves the instance it built actually works', function () {
     $workflow = (string) file_get_contents(base_path('.github/workflows/installer.yml'));
+    $script = (string) file_get_contents(base_path('tests/Machine/install.sh'));
 
-    expect($workflow)->toContain('bash scripts/install.sh')
-        ->and($workflow)->toContain('ubuntu-22.04')
-        ->and($workflow)->toContain('ubuntu-24.04')
-        ->and($workflow)->toContain('/var/lib/coresmith/setup-token')
-        ->and($workflow)->toContain('expected 403')
-        ->and($workflow)->toContain('expected 503')
-        ->and($workflow)->not->toContain('/etc/coresmith');
+    expect($workflow)->toContain('sudo bash tests/Machine/install.sh /srv/coresmith-under-test.git')
+        ->and($script)->toContain('scripts/install.sh')
+        ->and($script)->toContain('expect_mode "$DATA/setup-token" 600')
+        ->and($script)->toContain('expect_answer /install 403')
+        ->and($script)->toContain('expect_answer /dashboard 503')
+        ->and($script)->toContain('php artisan coresmith:health')
+        ->and($workflow . $script)->not->toContain('/etc/coresmith');
+});
+
+test('the installer workflow installs on every system a server may run', function () {
+    $jobs = Yaml::parseFile(base_path('.github/workflows/installer.yml'))['jobs'];
+    $runners = array_map(fn(string $runner): string => 'Ubuntu ' . str($runner)->after('ubuntu-'), $jobs['install']['strategy']['matrix']['os']);
+    $containers = array_column($jobs['systems']['strategy']['matrix']['include'], 'name');
+    $tested = collect(OsDetector::TESTED)->flatMap(fn(array $system): array => array_map(fn(string $version): string => "{$system[0]} {$version}", $system[1]))->values()->all();
+
+    expect([...$runners, ...$containers])->toEqualCanonicalizing($tested)
+        ->and(last($jobs['systems']['steps'])['run'])->toBe("bash tests/Machine/container.sh '\${{ matrix.image }}' /srv/coresmith-under-test.git");
 });
 
 test('the installer workflow updates, rolls back and uninstalls the instance it built', function () {
@@ -595,12 +607,16 @@ test('the machine test checks each scenario it promises', function () {
         ->and($script)->not->toMatch('/(tag_release|feed|succeeded_on) \d/');
 });
 
-test('the machine test is valid bash that the shell lint covers', function () {
-    $process = new Process(['bash', '-n', base_path('tests/Machine/updates.sh')]);
-    $process->run();
+test('the machine tests are valid bash that the shell lint covers', function () {
+    foreach (glob(base_path('tests/Machine/*.sh')) as $script) {
+        $process = new Process(['bash', '-n', $script]);
+        $process->run();
 
-    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
-        ->and(is_executable(base_path('tests/Machine/updates.sh')))->toBeTrue()
+        expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+            ->and(is_executable($script))->toBeTrue($script);
+    }
+
+    expect(glob(base_path('tests/Machine/*.sh')))->toHaveCount(3)
         ->and((string) file_get_contents(base_path('package.json')))->toContain('"lint:sh": "shellcheck -S style scripts/*.sh tests/Machine/*.sh tests/Packages/*.sh"');
 });
 
@@ -655,7 +671,7 @@ test('an address change runs in its own service that may write only the caddy si
 
     expect($unit)->toContain("Type=oneshot\nUser=coresmith\nGroup=coresmith\n")
         ->and($unit)->toContain('ExecStartPre=-/bin/mv -f ${ADDRESS_DIR}/request.json ${ADDRESS_DIR}/request.taken.json')
-        ->and($unit)->toContain('ExecStart=/usr/bin/php artisan coresmith:address --no-interaction')
+        ->and($unit)->toContain('ExecStart=${UNCONFINED}/usr/bin/php artisan coresmith:address --no-interaction')
         ->and($unit)->toContain("NoNewPrivileges=true\nPrivateTmp=true\nProtectSystem=full\nReadWritePaths=\${CADDY_SITE_DIR}")
         ->and($body)->toContain("[Path]\nPathExists=\${ADDRESS_DIR}/request.json\nUnit=coresmith-address.service")
         ->and($body)->toContain('run systemctl enable --now coresmith-address.path')
@@ -1072,7 +1088,7 @@ test('the update unit runs as the panel user and takes its request before it sta
         ->and($service)->toContain('Type=oneshot')
         ->and($service)->toContain('WorkingDirectory=${INSTALL_DIR}')
         ->and($service)->toContain('ExecStartPre=-/bin/mv -f ${UPDATES_DIR}/request.json ${UPDATES_DIR}/request.taken.json')
-        ->and($service)->toContain('ExecStart=/usr/bin/php artisan coresmith:update --requested --no-interaction')
+        ->and($service)->toContain('ExecStart=${UNCONFINED}/usr/bin/php artisan coresmith:update --requested --no-interaction')
         ->and($service)->toContain('TimeoutStartSec=2h')
         ->and($service)->toContain('NoNewPrivileges=true')
         ->and($service)->toContain('ProtectSystem=full')
@@ -1584,7 +1600,7 @@ test('the installer reads a release VERSION as the panel user, never as root', f
         ->and(preg_match('#<\s*"\$[A-Za-z0-9_{}]*/VERSION"#', installScriptBody()))->toBe(0);
 });
 
-function installScriptRedisRun(string $directory, string $config, string $live = '', ?string $afterRestart = null, bool $horizon = false): Process
+function installScriptRedisRun(string $directory, string $config, string $live = '', ?string $afterRestart = null, bool $horizon = false, string $service = 'redis-server'): Process
 {
     file_put_contents("{$directory}/live", $live);
     file_put_contents("{$directory}/calls", '');
@@ -1600,10 +1616,10 @@ function installScriptRedisRun(string $directory, string $config, string $live =
         . "log() { :; }\nrun() { \"\$@\"; }\nfatal() { echo \"fatal: \$*\"; exit 1; }\nsleep() { :; }\n"
         . "systemctl() {\n    echo \"systemctl \$*\" >>\"\$D/calls\"\n    case \"\$*\" in\n"
         . '    "is-active --quiet coresmith-horizon") ' . ($horizon ? 'return 0' : 'return 3') . " ;;\n"
-        . "    \"restart redis-server\") {$restart} ;;\n    esac\n}\n"
+        . "    \"restart {$service}\") {$restart} ;;\n    restart*) return 5 ;;\n    esac\n}\n"
         . "redis-cli() {\n    echo \"redis-cli \$*\" >>\"\$D/calls\"\n    local live\n    live=\"\$(cat \"\$D/live\")\"\n"
         . "    if [ -z \"\$live\" ] || [ \"\${REDISCLI_AUTH:-}\" = \"\$live\" ]; then echo PONG; else echo 'NOAUTH Authentication required.'; fi\n}\n"
-        . installScriptFunctions('env_value', 'refuse_link', 'redis_requires', 'secure_redis')
+        . installScriptFunctions('env_value', 'refuse_link', 'redis_requires', 'redis_service', 'secure_redis')
         . "\nsecure_redis\nsecure_redis\n";
 
     $process = new Process(['bash', '-c', $script]);
@@ -1620,7 +1636,7 @@ function installScriptRedisCalls(string $directory, string $prefix): array
 test("Coresmith's own Redis gets a password before the installer's commands use it", function () {
     $body = installScriptBody();
 
-    expect($body)->toContain('readonly REDIS_CONFIGS="/etc/redis/redis.conf /etc/redis.conf"')
+    expect($body)->toContain('readonly REDIS_CONFIGS="/etc/redis/redis.conf /etc/redis.conf /etc/valkey/valkey.conf /etc/redis6/redis6.conf"')
         ->and($body)->toContain('ensure_env_secret REDIS_PASSWORD "$(openssl rand -hex 32)"')
         ->and(strpos($body, 'ensure_env_secret REDIS_PASSWORD'))->toBeLessThan(strpos($body, "\n    secure_redis\n"))
         ->and(strpos($body, "\n    secure_redis\n"))->toBeLessThan(strpos($body, 'php artisan migrate --force'));
@@ -1639,6 +1655,18 @@ test('setting Redis password replaces any requirepass line, keeps the rest of it
         ->and(installScriptRedisCalls($directory, 'systemctl restart'))->toBe(['systemctl restart redis-server'])
         ->and(file_get_contents("{$directory}/live"))->toBe('Gener4tedRedisPassw0rd');
 });
+
+test('Redis restarts under the name its system gives it', function (string $service) {
+    $directory = installScriptScratch();
+    $config = "{$directory}/redis.conf";
+    file_put_contents($config, "port 6379\n");
+    file_put_contents("{$directory}/.env", "REDIS_PASSWORD=Gener4tedRedisPassw0rd\n");
+
+    $process = installScriptRedisRun($directory, $config, service: $service);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput() . $process->getOutput())
+        ->and(last(installScriptRedisCalls($directory, 'systemctl restart')))->toBe("systemctl restart {$service}");
+})->with(['redis-server', 'redis', 'valkey', 'redis6']);
 
 test('a Redis that already asks for Coresmith\'s password keeps running, so Horizon hands over to the new release as usual', function () {
     $directory = installScriptScratch();
@@ -1681,7 +1709,7 @@ test('a Redis that never asks for the new password stops the install and says wh
     $process = installScriptRedisRun($directory, $config, afterRestart: $afterRestart);
 
     expect($process->getExitCode())->toBe(1)
-        ->and($process->getOutput())->toContain("fatal: Redis didn't accept Coresmith's new password. See journalctl -u redis-server or -u redis.");
+        ->and($process->getOutput())->toContain("fatal: Redis didn't accept Coresmith's new password. Its log is in journalctl -u redis-server, -u redis or -u valkey.");
 })->with([
     'a different password' => ['something-else'],
     'still no password' => [''],
@@ -1835,4 +1863,107 @@ test('the installer drops the deprecated archive before its first package refres
     expect(installScriptFunctions('install_system_packages'))->toMatch('/retire_php_ppa\n\s+run apt-get update [^\n]+\n\s+run apt-get install -y -qq ca-certificates curl gnupg lsb-release\n\s+add_php_repository\n\s+run apt-get update /')
         ->and(installScriptBody())->not->toContain('add-apt-repository')
         ->not->toContain('software-properties-common');
+});
+
+function installScriptSystem(string $system, string $body, string $stubs = ''): Process
+{
+    [$id, $name, $version] = explode('|', $system);
+    $script = "set -euo pipefail\nOS_ID={$id}\nOS_NAME=" . escapeshellarg($name) . "\nOS_VERSION={$version}\nPHP_VERSION=8.5\nPKG_MANAGER=\nUNCONFINED=\n"
+        . "warn() { echo \"warning: \$*\"; }\nsuccess() { echo \"ok: \$*\"; }\nfatal() { echo \"fatal: \$*\"; exit 1; }\nrun() { echo \"\$*\"; }\ncurl() { :; }\n"
+        . $stubs . "\n"
+        . installScriptFunctions('choose_package_manager', 'look_for_selinux', 'install_dnf_packages', 'start_unconfined', 'accept_postgres_passwords', 'close_mysql_root', 'as_coresmith')
+        . "\n{$body}\n";
+
+    return installScriptRun($script);
+}
+
+test('the installer knows the systems it has been tested on and warns about the rest', function (string $system, string $output, int $exit) {
+    $process = installScriptSystem($system, 'choose_package_manager; echo "uses $PKG_MANAGER"');
+
+    expect(trim($process->getOutput()))->toBe($output)
+        ->and($process->getExitCode())->toBe($exit);
+})->with([
+    ['ubuntu|Ubuntu|24.04', 'uses apt', 0],
+    ['debian|Debian GNU/Linux|13', 'uses apt', 0],
+    ['rocky|Rocky Linux|9.8', 'uses dnf', 0],
+    ['almalinux|AlmaLinux|10.1', 'uses dnf', 0],
+    ['fedora|Fedora Linux|44', 'uses dnf', 0],
+    ['amzn|Amazon Linux|2023', 'uses dnf', 0],
+    ['debian|Debian GNU/Linux|11', "warning: Coresmith hasn't been tested on Debian GNU/Linux 11. Installing anyway.\nuses apt", 0],
+    ['rocky|Rocky Linux|8.10', "warning: Coresmith hasn't been tested on Rocky Linux 8.10. Installing anyway.\nuses dnf", 0],
+    ['amzn|Amazon Linux|2', "fatal: Coresmith doesn't install on Amazon Linux 2. Use Amazon Linux 2023.", 1],
+    ['arch|Arch Linux|rolling', "fatal: Coresmith doesn't install on Arch Linux. It installs on Ubuntu, Debian, Rocky Linux, AlmaLinux, Fedora and Amazon Linux.", 1],
+]);
+
+test('each system gets PHP and Redis under the names it uses', function (string $system, array $installs, array $leaves) {
+    $process = installScriptSystem($system, 'install_dnf_packages');
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput());
+
+    foreach ($installs as $line) {
+        expect($process->getOutput())->toContain($line);
+    }
+
+    foreach ($leaves as $line) {
+        expect($process->getOutput())->not->toContain($line);
+    }
+})->with([
+    'Rocky Linux 9' => ['rocky|Rocky Linux|9.8', ['remi-release-9.rpm', 'dnf module enable php:remi-8.5 -y', ' php-fpm ', ' php-process ', ' redis acl'], ['valkey']],
+    'AlmaLinux 10' => ['almalinux|AlmaLinux|10.1', ['remi-release-10.rpm', ' php-fpm ', ' valkey acl'], [' redis acl']],
+    'Fedora' => ['fedora|Fedora Linux|44', [' php-fpm ', ' redis acl'], ['remi-release', 'epel-release']],
+    'Amazon Linux' => ['amzn|Amazon Linux|2023', [' php8.5-fpm ', ' php8.5-pecl-redis6 ', ' redis6 acl', '--allowerasing git curl'], ['remi-release', 'epel-release', ' php-fpm ']],
+]);
+
+test("where SELinux is on, Coresmith's own services start outside it and nothing else does", function (string $mode, bool $unconfined) {
+    $directory = installScriptScratch();
+    mkdir("{$directory}/packaged");
+    file_put_contents("{$directory}/packaged/caddy.service", "[Service]\nUser=caddy\nExecStart=/usr/bin/caddy run --environ --config /etc/caddy/Caddyfile\nExecReload=/usr/bin/caddy reload --config /etc/caddy/Caddyfile --force\n");
+
+    $process = installScriptSystem('rocky|Rocky Linux|9.8', 'look_for_selinux; start_unconfined caddy', "getenforce() { echo {$mode}; }\nSYSTEM_UNITS=" . escapeshellarg("{$directory}/packaged") . "\nLOCAL_UNITS=" . escapeshellarg("{$directory}/local") . "\nUNCONFINED_DROP_IN=coresmith-selinux.conf");
+    $dropIn = "{$directory}/local/caddy.service.d/coresmith-selinux.conf";
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and(is_file($dropIn))->toBe($unconfined);
+
+    if ($unconfined) {
+        expect(file_get_contents($dropIn))->toBe("[Service]\nExecStart=\nExecStart=/usr/bin/env /usr/bin/caddy run --environ --config /etc/caddy/Caddyfile\nExecReload=\nExecReload=/usr/bin/env /usr/bin/caddy reload --config /etc/caddy/Caddyfile --force\n")
+            ->and($process->getOutput())->toContain('ok: SELinux is on, and stays on');
+    }
+
+    expect(installScriptBody())->not->toContain('semanage')
+        ->and(installScriptUnits())->not->toContain('ExecStart=/usr/bin/php');
+})->with([['Enforcing', true], ['Permissive', true], ['Disabled', false]]);
+
+test("PostgreSQL's packaged rule that refuses passwords on this server is replaced, and every other rule stays", function () {
+    $directory = installScriptScratch();
+    $rules = "local   all             all                                     peer\nhost    all             all             127.0.0.1/32            ident\nhost    all             all             ::1/128                 ident\nhost    shop            shop            10.0.0.0/8              md5\n";
+    file_put_contents("{$directory}/pg_hba.conf", $rules);
+
+    $process = installScriptSystem('rocky|Rocky Linux|9.8', 'accept_postgres_passwords; accept_postgres_passwords', 'sudo() { echo ' . escapeshellarg("{$directory}/pg_hba.conf") . '; }');
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and(file_get_contents("{$directory}/pg_hba.conf"))->toBe(str_replace('  ident', '  scram-sha-256', $rules))
+        ->and(substr_count($process->getOutput(), "ALTER SYSTEM SET password_encryption = 'scram-sha-256';"))->toBe(1);
+});
+
+test('a MySQL whose root has no password is closed to everyone but root', function (string $open, string $loaded, array $statements) {
+    $directory = installScriptScratch();
+    $mysql = 'mysql() { case "$*" in *PLUGINS*) echo ' . $loaded . ' ;; *COUNT*) echo ' . $open . ' ;; *) echo "$4" >>' . escapeshellarg("{$directory}/ran") . ' ;; esac; }';
+
+    $process = installScriptSystem('rocky|Rocky Linux|9.8', 'close_mysql_root', $mysql);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and(array_filter(explode("\n", (string) @file_get_contents("{$directory}/ran"))))->toBe($statements);
+})->with([
+    'already closed' => ['0', '1', []],
+    'open' => ['1', '0', ["INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'", "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket"]],
+    'open, with the plugin there' => ['1', '1', ["ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket"]],
+]);
+
+test('Composer and Bun are found where sudo leaves /usr/local/bin out', function () {
+    $process = installScriptSystem('rocky|Rocky Linux|9.8', 'PATH=/usr/bin:/bin:/usr/local/bin; as_coresmith composer install', 'sudo() { echo "$*"; }');
+
+    expect($process->getOutput())->toBe("-u coresmith env PATH=/usr/bin:/bin:/usr/local/bin composer install\n")
+        ->and(installScriptBody())->toContain('export PATH="$PATH:/usr/local/bin"')
+        ->and(installScriptBody())->not->toMatch('/sudo -u coresmith (composer|bun) /');
 });

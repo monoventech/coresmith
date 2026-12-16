@@ -232,6 +232,28 @@ parse_args() {
 
 # ── Pre-flight ───────────────────────────────────────────────────────────────
 
+choose_package_manager() {
+    case "$OS_ID" in
+    ubuntu | debian) PKG_MANAGER="apt" ;;
+    rocky | almalinux | fedora | amzn) PKG_MANAGER="dnf" ;;
+    *) fatal "Coresmith doesn't install on $OS_NAME. It installs on Ubuntu, Debian, Rocky Linux, AlmaLinux, Fedora and Amazon Linux." ;;
+    esac
+
+    case "$OS_ID-${OS_VERSION}" in
+    ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04 | debian-12 | debian-13 | fedora-44 | amzn-2023) ;;
+    rocky-9.* | rocky-10.* | almalinux-9.* | almalinux-10.*) ;;
+    amzn-2) fatal "Coresmith doesn't install on Amazon Linux 2. Use Amazon Linux 2023." ;;
+    *) warn "Coresmith hasn't been tested on $OS_NAME $OS_VERSION. Installing anyway." ;;
+    esac
+}
+
+look_for_selinux() {
+    if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != "Disabled" ]; then
+        UNCONFINED="/usr/bin/env "
+        success "SELinux is on, and stays on"
+    fi
+}
+
 preflight() {
     log "Running pre-flight checks..."
 
@@ -246,25 +268,9 @@ preflight() {
     OS_NAME="${NAME:-$OS_ID}"
     OS_VERSION="${VERSION_ID:-unknown}"
 
-    case "$OS_ID" in
-    ubuntu | debian) PKG_MANAGER="apt" ;;
-    rocky | almalinux | fedora | amzn) PKG_MANAGER="dnf" ;;
-    *) fatal "Coresmith doesn't install on $OS_NAME. It installs on Ubuntu, Debian, Rocky Linux, AlmaLinux, Fedora and Amazon Linux." ;;
-    esac
-
-    case "$OS_ID-${OS_VERSION}" in
-    ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04 | debian-12 | debian-13 | fedora-44 | amzn-2023) ;;
-    rocky-9.* | rocky-10.* | almalinux-9.* | almalinux-10.*) ;;
-    amzn-2) fatal "Coresmith doesn't install on Amazon Linux 2. Use Amazon Linux 2023." ;;
-    *) warn "Coresmith hasn't been tested on $OS_NAME $OS_VERSION. Installing anyway." ;;
-    esac
-
+    choose_package_manager
     success "$OS_NAME $OS_VERSION (package manager: $PKG_MANAGER)"
-
-    if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != "Disabled" ]; then
-        UNCONFINED="/usr/bin/env "
-        success "SELinux is on, and stays on"
-    fi
+    look_for_selinux
 
     SERVER_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
     [ -n "$SERVER_IP" ] || SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
