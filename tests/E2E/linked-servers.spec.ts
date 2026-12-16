@@ -105,13 +105,21 @@ test.describe('apps and databases on different servers', () => {
     })
 
     test('moving an app says which database stays where it is', async ({ page }) => {
-        await page.route('**/applications/atlas/move', async (route) => {
-            const answer = await route.fetch()
-            await route.fulfill({
-                response: answer,
-                json: { ...(await answer.json()), data: null, stays: ['shop stays on db-01. atlas keeps using it.'] }
+        await page.route('**/applications/atlas/move', (route) =>
+            route.fulfill({
+                json: {
+                    refusal: null,
+                    deployed: true,
+                    commit: '4f2c9d1',
+                    servers: [{ id: 'bench', name: 'bench-01', usable: true, reason: null, note: null }],
+                    domains: [],
+                    check: { read: true, error: null },
+                    data: null,
+                    copies: [],
+                    stays: ['shop stays on db-01. atlas keeps using it.']
+                }
             })
-        })
+        )
         await gotoApplication(page, 'forge-01', 'atlas')
         await page.getByRole('button', { name: 'Move to another server' }).click()
         await expect(page.getByRole('dialog').getByTestId('move-stays')).toHaveText(

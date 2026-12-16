@@ -602,7 +602,7 @@
                     <div>
                         {database.is_external
                             ? 'reachable as its server allows'
-                            : `reachable from localhost${linkedTo === '' ? '' : ` and ${linkedTo}`}`}
+                            : `reachable from ${listed(['localhost', ...(elsewhere.length > 2 ? [linkedTo] : elsewhere)])}`}
                     </div>
                 </div>
                 {#if connected.length > 0}
