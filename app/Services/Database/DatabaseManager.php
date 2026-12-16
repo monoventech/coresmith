@@ -19,11 +19,13 @@ use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SqliteDatabase;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\Server\PackageNames;
+use App\Services\Server\ServerMemory;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHResult;
@@ -36,6 +38,10 @@ final class DatabaseManager
     public const PASSWORD_LENGTH = 32;
 
     public const BACKUP_ROOT = '/var/coresmith/backups';
+
+    public const LOCK = self::BACKUP_ROOT . '/.backup.lock';
+
+    public const LOAD_LOCK = self::BACKUP_ROOT . '/.load.lock';
 
     public const KEEP_ON_SERVER = 7;
 
@@ -122,7 +128,25 @@ final class DatabaseManager
             throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
 
+        if (!$managed) {
+            $this->fitToServer($connection, $type);
+        }
+
         return false;
+    }
+
+    private function fitToServer(SSHConnection $connection, DatabaseType $type): void
+    {
+        $server = $connection->server();
+        $memory = ServerMemory::mb($server);
+        $settings = EngineSettings::suggested($type, $memory);
+
+        try {
+            (new EngineTuner($this->postgres, $this->mysql))->apply($connection, $type, $settings, $memory);
+            DatabaseEngine::of($server, $type)->took($settings, true);
+        } catch (RuntimeException) {
+            return;
+        }
     }
 
     public function installExtensions(SSHConnection $connection): ?SSHResult
@@ -351,13 +375,18 @@ final class DatabaseManager
             $this->recreate($connection, $database);
 
             if ($database->type === DatabaseType::Mysql) {
-                $this->loadMysql($connection, $database, $this->mysql->restore($name, $source, $credentials, $anotherOwner));
+                $this->loadMysql($connection, $database, $this->besideRestarts($this->mysql->restore($name, $source, $credentials, $anotherOwner)));
             } else {
-                $connection->execute($this->postgres->restore($name, $user, $port, $source, $credentials), sudo: true)->throw();
+                $connection->execute($this->besideRestarts($this->postgres->restore($name, $user, $port, $source, $credentials)), sudo: true)->throw();
             }
         } finally {
             $connection->execute('rm -f ' . escapeshellarg($credentials), sudo: true);
         }
+    }
+
+    private function besideRestarts(string $load): string
+    {
+        return 'exec 8>' . escapeshellarg(self::LOAD_LOCK) . ' && flock -s -w ' . self::LOCK_SECONDS . ' 8 && { ' . $load . '; }';
     }
 
     private function loadMysql(SSHConnection $connection, ManagedDatabase $database, string $load): void
@@ -460,25 +489,16 @@ final class DatabaseManager
     private function startCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->start($this->mysqlUnit($osName)),
+            DatabaseType::Mysql => $this->mysql->start(MysqlDriver::unit($osName)),
             DatabaseType::Postgresql => $this->postgres->start() . ' && ' . $this->postgres->passwordLogins(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
-        };
-    }
-
-    private function mysqlUnit(?string $osName): string
-    {
-        return match (true) {
-            $this->debian($osName) => MysqlDriver::DEBIAN_UNIT,
-            $osName === 'amzn' => MysqlDriver::MARIADB_UNIT,
-            default => MysqlDriver::RED_HAT_UNIT,
         };
     }
 
     private function bindCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->bindToLoopback($this->mysqlUnit($osName)),
+            DatabaseType::Mysql => $this->mysql->bindToLoopback(MysqlDriver::unit($osName)),
             DatabaseType::Postgresql => $this->postgres->bindToLoopback(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
@@ -508,7 +528,7 @@ final class DatabaseManager
         return implode('; ', [
             'set -o pipefail',
             'umask 077',
-            'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
+            'exec 9>' . escapeshellarg(self::LOCK),
             'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
             'room=$(' . $this->room($directory) . ')',
             'if [ "$room" = 0 ]; then ' . $full . '; fi',

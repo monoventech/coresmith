@@ -176,6 +176,7 @@ final class AiPresenter
             'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
             'no_errors' => 'Those errors are no longer in the logs Coresmith keeps. Ask about the errors on screen now.',
             'nothing_stuck' => "Coresmith isn't stuck on that any more.",
+            'query_gone' => "That query isn't in the list any more. Reload the page.",
             'subject_gone' => "That's gone now, so there's nothing for AI to read.",
             default => $team !== null && in_array($request->error, array_column(AiOffReason::cases(), 'value'), true)
                 ? self::offMessage(AiStatus::off(AiOffReason::from($request->error), $provider), $viewer, $team) ?? "AI couldn't answer this time. Ask again in a minute."
@@ -185,9 +186,11 @@ final class AiPresenter
 
     private static function declined(AiTask $task): string
     {
-        return $task === AiTask::ReviewDeployScript
-            ? 'The AI declined to read this script. That can happen when a script quotes attacks or exploits.'
-            : 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.';
+        return match ($task) {
+            AiTask::ReviewDeployScript => 'The AI declined to read this script. That can happen when a script quotes attacks or exploits.',
+            AiTask::ExplainQuery => 'The AI declined to read this query.',
+            default => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
+        };
     }
 
     private static function keyRefused(string $provider, bool $owner): string

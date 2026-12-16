@@ -342,6 +342,8 @@ final class ActivityFeed
             'server_rebooted' => [$this->mono($server?->name), $this->text(' rebooted, and its apps started again')],
             'server_reboot_requested' => [$this->text(($properties['via'] ?? 'Its provider') . ' accepted a reboot of '), $this->mono($server?->name)],
             'server_reboot_failed' => [$this->mono($server?->name), $this->text(' did not reboot. ' . ($properties['reason'] ?? 'The provider did not answer.'))],
+            'engine_settings_changed' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' set to ' . (int) ($properties['memory_mb'] ?? 0) . ' MB of memory and ' . (int) ($properties['max_connections'] ?? 0) . ' connections')],
+            'query_stats_turned_on' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' set to keep track of its queries')],
             'server_resized' => [$this->mono($server?->name), $this->text(' resized from ' . ($properties['from'] ?? 'its old size') . ' to ' . ($properties['to'] ?? 'a new size'))],
             'server_resize_failed' => [$this->text('Resizing '), $this->mono($server?->name), $this->text(' failed')],
             'server_audited' => [$this->text('Pre-provisioning check on '), $this->mono($server?->name), $this->text(', ' . (int) ($properties['blockers'] ?? 0) . ' blocking, ' . (int) ($properties['warnings'] ?? 0) . ' to review')],
@@ -460,6 +462,7 @@ final class ActivityFeed
             'shared_redis_turned_off' => [$this->text('Shared Redis turned off on '), $this->mono($server?->name)],
             'database_password_shown' => [$this->text('Password of '), $this->mono($database?->name), $this->text(' shown')],
             'database_password_rotated' => [$this->text('Password of '), $this->mono($database?->name), $this->text(' rotated')],
+            'query_stats_started_again' => [$this->text('Query numbers of '), $this->mono($database?->name), $this->text(' started again')],
             'redis_settings_changed' => [$this->text('Memory limit of '), $this->mono($database?->name), $this->text(' set to ' . (int) ($properties['memory_mb'] ?? 0) . ' MB, for ' . mb_strtolower((RedisRole::tryFrom((string) ($properties['role'] ?? '')) ?? RedisRole::Mixed)->label()))],
             default => null,
         };

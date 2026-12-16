@@ -5,6 +5,7 @@
     import { Label } from '@/components/ui/label'
     import * as RadioGroup from '@/components/ui/radio-group'
     import type { RedisSettings } from '@/lib/databases'
+    import { megabytes } from '@/lib/databases'
     import { cn } from '@/lib/utils'
     import { router } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
@@ -29,10 +30,6 @@
         redis.used_mb === null ? 0 : Math.min(100, Math.round((redis.used_mb / Math.max(1, redis.memory_mb)) * 100))
     )
     const current = $derived(redis.roles.find((option) => option.value === redis.role) ?? null)
-
-    function mb(value: number): string {
-        return `${value.toLocaleString('en-GB')}\u00a0MB`
-    }
 
     function save(event: SubmitEvent) {
         event.preventDefault()
@@ -63,8 +60,8 @@
             <p class="m-0 text-[12.5px] text-muted-foreground">Coresmith couldn't read how much it uses right now.</p>
         {:else}
             <p class="m-0 text-[13px]">
-                <span class="font-mono">{mb(redis.used_mb)}</span>
-                <span class="text-muted-foreground">of {mb(redis.memory_mb)} used</span>
+                <span class="font-mono">{megabytes(redis.used_mb)}</span>
+                <span class="text-muted-foreground">of {megabytes(redis.memory_mb)} used</span>
             </p>
             <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                 <div
@@ -104,7 +101,9 @@
                     <span class="text-[13px] text-muted-foreground">MB</span>
                 </div>
                 <p id="redis-memory-hint" class="m-0 text-[12px] text-muted-foreground">
-                    Up to {mb(redis.largest_mb)} on {serverName}. A new Redis starts at {mb(redis.default_mb)}.
+                    Up to {megabytes(redis.largest_mb)} on {serverName}. A new Redis starts at {megabytes(
+                        redis.default_mb
+                    )}.
                 </p>
                 <FieldError message={errors.memory_mb} />
             </div>
@@ -145,7 +144,7 @@
         </form>
     {:else}
         <p class="m-0 text-[12.5px] text-muted-foreground">
-            Up to <span class="font-mono">{mb(redis.memory_mb)}</span>, for {current?.label.toLowerCase() ??
+            Up to <span class="font-mono">{megabytes(redis.memory_mb)}</span>, for {current?.label.toLowerCase() ??
                 'cache, queues and sessions'}.
         </p>
     {/if}

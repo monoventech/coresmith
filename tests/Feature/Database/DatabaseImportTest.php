@@ -65,6 +65,7 @@ const IMPORT_MYSQL_DUMP = <<<'SQL'
       `body` text COLLATE utf8mb4_0900_ai_ci
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
     INSERT INTO `notes` VALUES (1,'USE `x`; utf8mb4_0900_ai_ci');
+    /*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION' */ ;
     /*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER `t` BEFORE INSERT ON `notes` FOR EACH ROW SET NEW.id = 1 */;;
 
     SQL;
@@ -140,6 +141,7 @@ test('a MySQL dump loads into a database with another name, whatever made it', f
         ->and($sql)->toContain("COLLATE={$collation};")
         ->and($sql)->toContain("INSERT INTO `notes` VALUES (1,'USE `x`; utf8mb4_0900_ai_ci');")
         ->and($sql)->toContain('TRIGGER `t` BEFORE INSERT')
+        ->and($sql)->toContain($collation === 'utf8mb4_unicode_ci' ? "'STRICT_TRANS_TABLES,NO_AUTO_CREATE_USER,NO_ENGINE_SUBSTITUTION'" : "'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION'")
         ->and($process->getOutput())->toContain('@@tables 1');
 })->with([
     'into MySQL' => ['8.4.13', 'utf8mb4_0900_ai_ci'],

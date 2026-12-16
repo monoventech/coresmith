@@ -30,8 +30,10 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
+use App\Http\Controllers\DatabaseEngineController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
+use App\Http\Controllers\DatabaseQueriesController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
@@ -45,6 +47,7 @@ use App\Http\Controllers\InvitationController;
 use App\Http\Controllers\NoTeamController;
 use App\Http\Controllers\ProjectContentsController;
 use App\Http\Controllers\ProjectController;
+use App\Http\Controllers\QueryAiController;
 use App\Http\Controllers\RedisSettingsController;
 use App\Http\Controllers\ReleasesController;
 use App\Http\Controllers\RepositoryCheckController;
@@ -402,6 +405,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/redis', [RedisSettingsController::class, 'update'])
         ->middleware('throttle:10,1,redis-settings')
         ->name('servers.databases.redis.update');
+    Route::get('servers/{server}/databases/{database}/queries', [DatabaseQueriesController::class, 'index'])
+        ->name('servers.databases.queries.index');
+    Route::post('servers/{server}/databases/{database}/queries/on', [DatabaseQueriesController::class, 'turnOn'])
+        ->middleware('throttle:6,1,query-stats-on')
+        ->name('servers.databases.queries.on');
+    Route::post('servers/{server}/databases/{database}/queries/again', [DatabaseQueriesController::class, 'startAgain'])
+        ->middleware('throttle:6,1,query-stats-again')
+        ->name('servers.databases.queries.again');
+    Route::post('servers/{server}/databases/{database}/queries/ai', [QueryAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.databases.queries.ai.store');
+    Route::put('servers/{server}/databases/{database}/engine', [DatabaseEngineController::class, 'update'])
+        ->middleware('throttle:10,1,engine-settings')
+        ->name('servers.databases.engine.update');
     Route::post('servers/{server}/databases/{database}/own-redis', [SharedRedisController::class, 'move'])
         ->middleware('throttle:10,1,shared-redis-move')
         ->name('servers.databases.own-redis');

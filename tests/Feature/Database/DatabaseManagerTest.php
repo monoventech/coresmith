@@ -454,6 +454,11 @@ test('a dump waits its turn, stops short of filling the disk past 85%, and one t
     'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
 ]);
 
+function databaseManagerLoads(string $load): string
+{
+    return "exec 8>'/var/coresmith/backups/.load.lock' && flock -s -w 300 8 && { {$load}; }";
+}
+
 function databaseManagerRestoreTransport(): FakeSSHTransport
 {
     return (new FakeSSHTransport)->respondTo('mktemp', "/tmp/tmp.ReStOrE123\n");
@@ -473,7 +478,7 @@ test('restoring mysql recreates the database as root, then runs the dump as its 
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
         "mysql --protocol=socket -NBe 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators'",
         "mysql --protocol=socket -e 'GRANT ALL PRIVILEGES ON `app_db`.* TO '\\''app_user'\\''@'\\''localhost'\\'';'",
-        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode 'app_db'",
+        databaseManagerLoads("set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode 'app_db'"),
         $mysql->command($mysql->revokeAll('app_db', 'app_user')),
         $mysql->command($mysql->grant('app_db', 'app_user', PrivilegeLevel::Standard)),
         "rm -f '/tmp/tmp.ReStOrE123'",
@@ -497,7 +502,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
         $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
-        $postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123'),
+        databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "127.0.0.1:5432:app_db:app_user:S3cretPassw0rd\n"]);

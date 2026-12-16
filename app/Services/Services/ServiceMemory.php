@@ -11,6 +11,7 @@ namespace App\Services\Services;
 use App\Enums\ServiceKind;
 use App\Models\Server;
 use App\Services\Database\RedisMemory;
+use App\Services\Server\ServerMemory;
 
 final class ServiceMemory
 {
@@ -34,7 +35,7 @@ final class ServiceMemory
     public static function defaultFor(Server $server, ServiceKind $kind): int
     {
         $wanted = $kind->isAgent() ? self::AGENT_MB : self::COMMAND_MB;
-        $half = intdiv(RedisMemory::serverMb($server), 2);
+        $half = intdiv(ServerMemory::mb($server), 2);
         $fitting = array_filter(self::options($server), fn(int $step): bool => $step <= min($wanted, $half));
 
         return $fitting === [] ? self::options($server)[0] : max($fitting);

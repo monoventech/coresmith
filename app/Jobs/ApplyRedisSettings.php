@@ -13,6 +13,7 @@ use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Exceptions\RedisSettingsRefused;
 use App\Models\ManagedDatabase;
+use App\Models\Server;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisMemory;
 use App\Services\Server\ServerReachability;
@@ -31,6 +32,8 @@ final class ApplyRedisSettings implements ShouldQueue
 
     public const CATCH_UP_WAIT_SECONDS = 3600;
 
+    public const MEASURED_AFTER_MINUTES = 3;
+
     public bool $deleteWhenMissingModels = true;
 
     public int $tries = 1;
@@ -43,6 +46,18 @@ final class ApplyRedisSettings implements ShouldQueue
     public function __construct(public readonly ManagedDatabase $database, public readonly ?array $previous = null)
     {
         $this->onQueue('server-tasks');
+    }
+
+    public static function followSize(Server $server): void
+    {
+        ManagedDatabase::query()
+            ->where('server_id', $server->getKey())
+            ->where('type', DatabaseType::Redis->value)
+            ->where('port', '!=', ManagedDatabase::SHARED_REDIS_PORT)
+            ->where('status', ManagedDatabase::READY)
+            ->whereNull('max_memory_mb')
+            ->get()
+            ->each(fn(ManagedDatabase $database) => self::dispatch($database)->delay(now()->addMinutes(self::MEASURED_AFTER_MINUTES)));
     }
 
     public static function catchUp(): void

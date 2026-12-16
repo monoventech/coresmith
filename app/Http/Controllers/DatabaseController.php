@@ -20,6 +20,7 @@ use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\ListDatabaseBackups;
 use App\Jobs\ReadDatabaseHealth;
+use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
@@ -38,7 +39,10 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
+use App\Services\Database\EnginePresenter;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\QueryPresenter;
+use App\Services\Database\QueryStats;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
@@ -149,7 +153,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -187,6 +191,8 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
+            'engine' => fn(): ?array => $engines->for($user, $server, $database),
+            'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->usedBy()
@@ -220,6 +226,24 @@ final class DatabaseController extends Controller
             'more' => max(0, count($files) - self::SQLITE_FILES),
             'rails' => $application->type === ApplicationType::Ruby && strtolower((string) $application->framework) === 'rails',
         ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function queries(User $user, Server $server, ManagedDatabase $database, QueryStats $stats, QueryPresenter $queries): ?array
+    {
+        if (!$database->importsData()) {
+            return null;
+        }
+
+        $reading = $stats->cached($database);
+
+        if ($reading === null) {
+            ReadQueryStats::dispatch($database);
+        }
+
+        return $queries->card($user, $server, $database, $reading);
     }
 
     /**

@@ -145,6 +145,11 @@ class ManagedDatabase extends Model
         return in_array($this->type, [DatabaseType::Postgresql, DatabaseType::Mysql], true) && $this->status === self::READY;
     }
 
+    public function tunable(): bool
+    {
+        return $this->importsData() && !$this->is_external;
+    }
+
     public function backupsInTrouble(): bool
     {
         $since = $this->backup_trouble_since;

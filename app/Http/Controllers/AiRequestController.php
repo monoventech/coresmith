@@ -12,6 +12,7 @@ use App\Enums\AiTask;
 use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Panel\AiPresenter;
 use Illuminate\Http\JsonResponse;
@@ -51,6 +52,7 @@ final class AiRequestController extends Controller
             $subject instanceof Deployment => $subject->application !== null && $user->can('viewLogs', $subject->application),
             $subject instanceof Application => $user->can($aiRequest->task === AiTask::ExplainErrors ? 'viewLogs' : 'update', $subject),
             $subject instanceof Server => $user->can('view', $subject),
+            $subject instanceof ManagedDatabase => $user->can('view', $subject),
             default => false,
         };
 

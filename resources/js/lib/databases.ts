@@ -96,6 +96,58 @@ export type RedisSettings = {
     can_change: boolean
 }
 
+export type EngineSettings = {
+    name: string
+    memory_mb: number
+    max_connections: number
+    suggested_mb: number
+    smallest_mb: number
+    largest_mb: number
+    step_mb: number
+    fewest: number
+    most: number
+    restarts: boolean
+    changing: boolean
+    error: string | null
+    can_change: boolean
+}
+
+export function megabytes(value: number): string {
+    return `${value.toLocaleString('en-GB')}\u00a0MB`
+}
+
+export type QueryRow = {
+    id: string
+    sql: string
+    calls: string
+    average: string
+    total: string
+    share: number
+    rows: string
+    hint: string | null
+}
+
+export type QuerySummary = {
+    state: 'reading' | 'unread' | 'off' | 'read'
+    engine: string
+    since: string | null
+    count: number
+    rows: QueryRow[]
+    can_turn_on: boolean
+    turns_on: boolean
+}
+
+export type QueryList = QuerySummary & {
+    sort: string
+    sorts: { value: string; label: string }[]
+    pages: Pages
+    most: number
+}
+
+export function oneLine(sql: string): string {
+    return sql.replace(/\s+/g, ' ').trim()
+}
+
 export type DatabaseHealth = {
     state: 'reading' | 'unread' | 'read'
     size: string | null
