@@ -89,6 +89,52 @@ final class DatabaseData
         return $this->sql->run($connection, $database, $this->queries->row($database->type, $table, $key, self::ALL_CHARACTERS), rows: 1);
     }
 
+    /**
+     * @param  list<string>  $key
+     * @param  array<string, string|null>  $before
+     * @param  array<string, string|null>  $set
+     */
+    public function change(SSHConnection $connection, ManagedDatabase $database, DataTable $table, array $key, array $before, array $set): SqlAnswer
+    {
+        $answer = $this->sql->run($connection, $database, $this->queries->change($database->type, $table, $key, $before, $set), changes: true);
+
+        if ($answer->failed() || $this->stopped($database, $answer)) {
+            return $answer->failed() ? $answer : new SqlAnswer(trouble: SqlAnswer::STOPPED);
+        }
+
+        $now = array_map(fn(DataColumn $column, string $value): string => $set[$column->name] ?? $value, $table->key(), $key);
+
+        return $answer->found() ? $this->row($connection, $database, $table, $now) : new SqlAnswer(trouble: SqlAnswer::MOVED);
+    }
+
+    /**
+     * @param  array<string, string|null>  $set
+     */
+    public function add(SSHConnection $connection, ManagedDatabase $database, DataTable $table, array $set): SqlAnswer
+    {
+        return $this->sql->run($connection, $database, $this->queries->add($database->type, $table, $set), changes: true);
+    }
+
+    /**
+     * @param  list<string>  $key
+     */
+    public function remove(SSHConnection $connection, ManagedDatabase $database, DataTable $table, array $key): SqlAnswer
+    {
+        $answer = $this->sql->run($connection, $database, $this->queries->remove($database->type, $table, $key), changes: true);
+
+        return match (true) {
+            $answer->failed() => $answer,
+            $this->stopped($database, $answer) => new SqlAnswer(trouble: SqlAnswer::STOPPED),
+            $answer->found() => $answer,
+            default => new SqlAnswer(trouble: SqlAnswer::MOVED),
+        };
+    }
+
+    private function stopped(ManagedDatabase $database, SqlAnswer $answer): bool
+    {
+        return $database->type === DatabaseType::Postgresql && $answer->found() && collect($answer->results)->contains(fn(SqlResult $result): bool => in_array($result->verb, ['UPDATE', 'DELETE'], true) && $result->affected === 0);
+    }
+
     public function run(SSHConnection $connection, ManagedDatabase $database, string $sql, bool $changes): SqlAnswer
     {
         try {
@@ -123,9 +169,10 @@ final class DatabaseData
     private function joined(array $tables, array $columns): array
     {
         $of = [];
+        $cut = count($columns) >= self::MOST_COLUMNS ? $columns[count($columns) - 1][0] : null;
 
         foreach ($columns as [$table, $name, $type, $key]) {
-            $of[$table][] = [$name, $type, $key];
+            $of[$table][] = [$name, $type, $table === $cut ? null : $key];
         }
 
         return array_map(fn(array $table): array => [...$table, 'columns' => $of[$table['name']] ?? []], $tables);

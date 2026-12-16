@@ -59,7 +59,7 @@ class AiRequest extends Model
     {
         return static::query()
             ->where('created_at', '<', now()->subMonths(13))
-            ->orWhereDoesntHaveMorph('subject', [Deployment::class, Application::class, Server::class]);
+            ->orWhereDoesntHaveMorph('subject', [Deployment::class, Application::class, Server::class, ManagedDatabase::class]);
     }
 
     /**

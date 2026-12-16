@@ -28,6 +28,11 @@ final readonly class DataColumn
         return $this->is(self::SHAPES);
     }
 
+    public function writable(DatabaseType $type): bool
+    {
+        return !$this->binary($type) && ($type === DatabaseType::Postgresql || (!$this->shape() && !$this->is(['bit'])));
+    }
+
     /**
      * @param  list<string>  $kinds
      */

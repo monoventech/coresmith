@@ -222,7 +222,7 @@ final class BillingPresenter
 
         return [
             'title' => 'Get AI help with Pro',
-            'body' => "{$lead} It explains failed deploys and app errors, suggests setup values and writes cron schedules. Pro also lifts the server limit and lets you invite teammates.",
+            'body' => "{$lead} It explains failed deploys, app errors and slow queries, suggests setup values, and writes cron schedules and SQL. Pro also lifts the server limit and lets you invite teammates.",
             'plan' => Plan::Pro->value,
         ];
     }

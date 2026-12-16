@@ -52,6 +52,7 @@ use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\QueryPresenter;
 use App\Services\Database\QueryStats;
+use App\Services\Database\Redis\RedisKeys;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
@@ -209,7 +210,7 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
-            'data_href' => $user->can('viewCredentials', $database) && app(DataPresenter::class)->offers($database) ? route('servers.databases.data.index', [$server, $database]) : null,
+            'data_href' => $this->dataHref($user, $server, $database),
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
@@ -232,6 +233,16 @@ final class DatabaseController extends Controller
                     'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
                 ])->values()->all(),
         ]);
+    }
+
+    private function dataHref(User $user, Server $server, ManagedDatabase $database): ?string
+    {
+        return match (true) {
+            !$user->can('viewCredentials', $database) => null,
+            RedisKeys::offered($database) => route('servers.databases.keys.index', [$server, $database]),
+            app(DataPresenter::class)->offers($database) => route('servers.databases.data.index', [$server, $database]),
+            default => null,
+        };
     }
 
     /**
@@ -411,6 +422,7 @@ final class DatabaseController extends Controller
             }
 
             $elsewhere = $database->applications()->where('applications.server_id', '!=', $server->getKey())->with('server')->get()->pluck('server')->filter()->unique('id');
+            $database->savedQueries()->delete();
             $database->delete();
             $elsewhere->each(fn(Server $apps) => $links->settle($server, $apps));
         } finally {

@@ -19,6 +19,7 @@ use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
+use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
@@ -114,9 +115,10 @@ test('a database is copied under its own name, user and password, and the app sw
     'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --single-transaction', 'mysql --defaults-file='],
 ]);
 
-test("a database's other users come along with the same names, passwords and access, before its data loads", function () {
+test("a database's other users and saved queries come along, with the same names, passwords and access, before its data loads", function () {
     $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Postgresql, 'port' => 5432]);
     DatabaseUser::factory()->for($database, 'database')->create(['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-kept']);
+    SavedQuery::factory()->for($database, 'database')->create(['name' => 'Orders']);
     $transport = copyDataTransport();
 
     copyDataRun($move);
@@ -126,6 +128,7 @@ test("a database's other users come along with the same names, passwords and acc
     $admitted = array_keys(array_filter($commands, fn(string $command): bool => str_contains($command, "'user=analytics'")));
 
     expect($copy->extraUsers->map->only(['name', 'access', 'password'])->all())->toBe([['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-kept']])
+        ->and($copy->savedQueries->map->only(['name', 'sql'])->all())->toBe([['name' => 'Orders', 'sql' => 'SELECT 1;']])
         ->and($database->extraUsers()->count())->toBe(1)
         ->and(collect($transport->sent())->contains(fn(array $sent): bool => str_contains($sent[1], 'CREATE ROLE "analytics" LOGIN PASSWORD \'analytics-kept\'')))->toBeTrue()
         ->and($admitted)->toHaveCount(2)

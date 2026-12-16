@@ -53,9 +53,11 @@ use App\Http\Controllers\NoTeamController;
 use App\Http\Controllers\ProjectContentsController;
 use App\Http\Controllers\ProjectController;
 use App\Http\Controllers\QueryAiController;
+use App\Http\Controllers\RedisKeysController;
 use App\Http\Controllers\RedisSettingsController;
 use App\Http\Controllers\ReleasesController;
 use App\Http\Controllers\RepositoryCheckController;
+use App\Http\Controllers\SavedQueriesController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerFirewallController;
 use App\Http\Controllers\ServerFrontDoorController;
@@ -86,6 +88,7 @@ use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TerminalSessionController;
 use App\Http\Controllers\ThisMachineController;
 use App\Http\Controllers\ThisMachineSshController;
+use App\Http\Controllers\WriteQueryAiController;
 use App\Jobs\RestoreProtection;
 use Illuminate\Support\Facades\Route;
 
@@ -434,9 +437,46 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/data/row', [DatabaseDataController::class, 'row'])
         ->middleware('throttle:120,1,database-data-row')
         ->name('servers.databases.data.row');
+    Route::post('servers/{server}/databases/{database}/data/change', [DatabaseDataController::class, 'change'])
+        ->middleware('throttle:60,1,database-data-change')
+        ->name('servers.databases.data.change');
+    Route::post('servers/{server}/databases/{database}/data/remove', [DatabaseDataController::class, 'remove'])
+        ->middleware('throttle:60,1,database-data-remove')
+        ->name('servers.databases.data.remove');
+    Route::post('servers/{server}/databases/{database}/data/export', [DatabaseDataController::class, 'export'])
+        ->middleware('throttle:10,1,database-data-export')
+        ->name('servers.databases.data.export');
+    Route::get('servers/{server}/databases/{database}/data/queries', [SavedQueriesController::class, 'index'])
+        ->name('servers.databases.data.queries.index');
+    Route::post('servers/{server}/databases/{database}/data/queries', [SavedQueriesController::class, 'store'])
+        ->middleware('throttle:60,1,saved-queries')
+        ->name('servers.databases.data.queries.store');
+    Route::put('servers/{server}/databases/{database}/data/queries/{savedQuery}', [SavedQueriesController::class, 'update'])
+        ->middleware('throttle:60,1,saved-queries')
+        ->name('servers.databases.data.queries.update');
+    Route::delete('servers/{server}/databases/{database}/data/queries/{savedQuery}', [SavedQueriesController::class, 'destroy'])
+        ->middleware('throttle:60,1,saved-queries')
+        ->name('servers.databases.data.queries.destroy');
+    Route::post('servers/{server}/databases/{database}/data/ai', [WriteQueryAiController::class, 'store'])
+        ->middleware('throttle:ai')
+        ->name('servers.databases.data.ai');
     Route::post('servers/{server}/databases/{database}/data/sql', [DatabaseDataController::class, 'run'])
         ->middleware('throttle:60,1,database-data-sql')
         ->name('servers.databases.data.sql');
+    Route::get('servers/{server}/databases/{database}/keys', [RedisKeysController::class, 'index'])
+        ->name('servers.databases.keys.index');
+    Route::post('servers/{server}/databases/{database}/keys/find', [RedisKeysController::class, 'find'])
+        ->middleware('throttle:120,1,redis-keys-find')
+        ->name('servers.databases.keys.find');
+    Route::post('servers/{server}/databases/{database}/keys/read', [RedisKeysController::class, 'read'])
+        ->middleware('throttle:120,1,redis-keys-read')
+        ->name('servers.databases.keys.read');
+    Route::post('servers/{server}/databases/{database}/keys/delete', [RedisKeysController::class, 'delete'])
+        ->middleware('throttle:60,1,redis-keys-delete')
+        ->name('servers.databases.keys.delete');
+    Route::post('servers/{server}/databases/{database}/keys/empty', [RedisKeysController::class, 'empty'])
+        ->middleware('throttle:6,1,redis-keys-empty')
+        ->name('servers.databases.keys.empty');
     Route::get('servers/{server}/databases/{database}/queries', [DatabaseQueriesController::class, 'index'])
         ->name('servers.databases.queries.index');
     Route::post('servers/{server}/databases/{database}/queries/on', [DatabaseQueriesController::class, 'turnOn'])

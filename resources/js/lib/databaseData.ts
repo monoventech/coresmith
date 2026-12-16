@@ -30,11 +30,41 @@ export type DataView = {
     starter: string | null
 }
 
-export type DataUrls = { page: string; tables: string; rows: string; row: string; sql: string }
+export type DataUrls = {
+    page: string
+    tables: string
+    rows: string
+    row: string
+    change: string
+    remove: string
+    export: string
+    sql: string
+    queries: string
+}
 
-export type DataLimits = { seconds: number; rows: number; characters: number }
+export type SavedQuery = { id: string; name: string; sql: string }
+
+export type DataLimits = {
+    seconds: number
+    rows: number
+    characters: number
+    whole: number
+    exported: number
+    words: number
+    written: number
+}
 
 export type Trouble = { kind: string; text: string; words: string | null }
+
+export type RowChanges = {
+    engine: string
+    longest: number
+    why: string | null
+    waiting: boolean
+    save: (set: Record<string, Cell>) => Promise<Trouble | null>
+    remove: () => Promise<Trouble | null>
+    again: () => void
+}
 
 export type RowFilter = { column: string; test: string; value: string }
 
@@ -88,21 +118,26 @@ function refusal(status: number, message: string | undefined): Trouble {
         return { kind: 'signed out', text: 'You were signed out. Reload the page and sign in again.', words: null }
     }
 
+    if (status === 404) {
+        return { kind: 'gone', text: "It isn't there any more. Reload the page.", words: null }
+    }
+
     return message && status < 500 ? { kind: 'turned away', text: message, words: null } : UNANSWERED
 }
 
 export async function ask<T>(
     url: string,
     body?: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE' = body ? 'POST' : 'GET'
 ): Promise<{ trouble: Trouble | null; answer: T | null }> {
     try {
-        const response = await sendJson(url, body ? 'POST' : 'GET', body, signal)
+        const response = await sendJson(url, method, body, signal)
         const data = (await response.json().catch(() => null)) as
             (T & { trouble?: Trouble | null; message?: string }) | null
 
         if (!response.ok || data === null) {
-            return { trouble: refusal(response.status, data?.message), answer: null }
+            return { trouble: refusal(response.status, data?.message), answer: response.status === 409 ? data : null }
         }
 
         return { trouble: data.trouble ?? null, answer: data }
@@ -140,13 +175,48 @@ export function readable(value: string): string {
     }
 
     try {
-        return JSON.stringify(JSON.parse(value), null, 2)
+        JSON.parse(value)
     } catch {
         return value
     }
+
+    return laidOut(value)
 }
 
-export function keyOf(columns: ListedTable['columns'], row: Cell[]): string[] | null {
+const DEEPEST = 50
+
+function laidOut(json: string): string {
+    const token = /\s*("(?:[^"\\]|\\.)*"|[{[]\s*[\]}]|[{}[\]:,]|[^\s"{}[\]:,]+)/gy
+    const line = (depth: number) => `\n${'  '.repeat(depth)}`
+    let depth = 0
+    let text = ''
+
+    for (const [, part] of json.matchAll(token)) {
+        if (part === '{' || part === '[') {
+            if (depth === DEEPEST) {
+                return json
+            }
+
+            text += part + line(++depth)
+        } else if (part === '}' || part === ']') {
+            text += line(--depth) + part
+        } else if (part === ',') {
+            text += part + line(depth)
+        } else if (part === ':') {
+            text += ': '
+        } else {
+            text += /^[{[]/.test(part) ? part.replace(/\s+/g, '') : part
+        }
+    }
+
+    return text
+}
+
+export function keyOf(columns: ListedTable['columns'], row: Cell[], cut: number[] = []): string[] | null {
+    if (cut.some((index) => columns[index]?.[2] !== null)) {
+        return null
+    }
+
     const key = columns
         .map((column, index) => ({ place: column[2], value: row[index] ?? null }))
         .filter((part): part is { place: number; value: Cell } => part.place !== null)
@@ -154,4 +224,64 @@ export function keyOf(columns: ListedTable['columns'], row: Cell[]): string[] | 
         .map((part) => part.value)
 
     return key.length > 0 && key.every((value): value is string => value !== null) ? key : null
+}
+
+const FIXED = {
+    postgresql: /^bytea$/i,
+    mysql: /^(tiny|medium|long)?blob\b|^(var)?binary\b|^vector\b|^bit\b|^(multi)?(point|linestring|polygon)\b|^geom/i
+}
+
+export function choicesOf(type: string | null, engine: string): string[] | null {
+    if (engine === 'postgresql') {
+        return type === 'boolean' ? ['true', 'false'] : null
+    }
+
+    const listed = /^enum\((.*)\)$/is.exec(type ?? '')
+
+    return listed
+        ? [...listed[1].matchAll(/'((?:[^']|'')*)'/g)].map(([, choice]) => choice.replaceAll("''", "'"))
+        : null
+}
+
+export const writable = (type: string | null, engine: string) =>
+    !FIXED[engine === 'postgresql' ? 'postgresql' : 'mysql'].test(type ?? '')
+
+export const oneLineEnding = (text: string) => !/\r/.test(text) || !/(?:^|[^\r])\n|\r(?!\n)/.test(text)
+
+export const longType = (type: string | null) => /text|json|xml|\[\]|char|hstore|vector/i.test(type ?? '')
+
+export function csv(columns: string[], rows: Cell[][]): string {
+    const cell = (value: Cell) =>
+        value === null ? '' : value === '' || /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+
+    return [columns, ...rows].map((row) => `${row.map(cell).join(',')}\n`).join('')
+}
+
+export function saveFile(name: string, content: Blob) {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(content)
+    link.download = name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
+export async function download(url: string, body: Record<string, unknown>, name: string): Promise<Trouble | null> {
+    try {
+        const response = await sendJson(url, 'POST', body)
+
+        if (response.headers.get('content-type')?.startsWith('text/csv')) {
+            saveFile(name, await response.blob())
+
+            return null
+        }
+
+        const data = (await response.json().catch(() => null)) as {
+            trouble?: Trouble | null
+            message?: string
+        } | null
+
+        return response.ok ? (data?.trouble ?? UNANSWERED) : refusal(response.status, data?.message)
+    } catch {
+        return UNANSWERED
+    }
 }

@@ -100,6 +100,13 @@ const editor = (page: Page) => page.getByTestId('sql-editor').getByRole('textbox
 const run = (page: Page) => page.getByRole('button', { name: 'Run', exact: true })
 const answer = (page: Page) => page.getByTestId('sql-answer')
 
+async function rewrite(page: Page, sql: string) {
+    await expect(async () => {
+        await editor(page).fill(sql)
+        await expect(editor(page)).toHaveText(sql, { timeout: 500 })
+    }).toPass()
+}
+
 test.describe('looking at a database', () => {
     test("the database's page leads to its tables, and a table to its rows", async ({ page }, testInfo) => {
         await withTables(page)
@@ -468,6 +475,282 @@ test.describe('running SQL', () => {
         await page.getByRole('button', { name: 'Run the selection' }).click()
         await expect.poll(() => asked.length).toBe(2)
         expect(asked.map((each) => each.sql)).toEqual(['SELECT nope', 'SELECT nope'])
+    })
+
+    test('AI writes the SQL from words, says what it does, and gives back what was there', async ({ page }) => {
+        await withTables(page)
+        await answering(page, 'sql', ran())
+        const written = {
+            id: '01JF0000000000000000000005',
+            status: 'done',
+            answer: {
+                sql: 'DELETE FROM people\nWHERE email IS NULL;',
+                says: 'Deletes the `people` without an email.',
+                changes: true
+            },
+            model: 'Fake Large',
+            seconds: 2,
+            error: null,
+            rating: null,
+            off: null
+        }
+        const asked = await answering(page, 'ai', () => written)
+        await page.goto(`${DATA}?tab=sql`)
+        const words = page.getByTestId('sql-words')
+        const write = words.getByRole('button', { name: 'Write the SQL' })
+        await expect(words).toContainText('never their rows')
+        await expect(write).toBeDisabled()
+        await editor(page).fill('SELECT 1')
+        await words.getByLabel('Describe what you want').fill('delete the people without an email')
+        await words.getByLabel('Describe what you want').press('Enter')
+
+        await expect(editor(page)).toContainText('WHERE email IS NULL;')
+        await expect(page.getByTestId('sql-says')).toContainText('Deletes the people without an email.')
+        await expect(page.getByTestId('sql-says')).toContainText('tick Allow changes before you run it')
+        await expect(page.getByTestId('sql-says')).toContainText('Written by AI. Check it before you run it.')
+        expect(asked).toEqual([{ words: 'delete the people without an email', sql: 'SELECT 1', again: false }])
+        await page.getByLabel('Allow changes').click()
+        await expect(page.getByTestId('sql-says')).not.toContainText('tick Allow changes')
+
+        await page.getByRole('button', { name: 'Put my SQL back' }).click()
+        await expect(editor(page)).toHaveText('SELECT 1')
+        await expect(page.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
+        await expect(page.getByTestId('sql-says')).toHaveCount(0)
+    })
+
+    test('private values in the SQL stay in the browser, and the first version comes back after two tries', async ({
+        page
+    }) => {
+        await withTables(page)
+        await answering(page, 'rows', people)
+        const mine = "UPDATE people SET email = 'ada@example.test', password = 'hunter2'"
+        const reply = (sql: string) => ({
+            id: '01JF0000000000000000000006',
+            status: 'done',
+            answer: { sql, says: "Sets the email to 'hidden-value-1'.", changes: true },
+            model: 'Fake Large',
+            seconds: 2,
+            error: null,
+            rating: null,
+            off: null
+        })
+        let answered = reply("UPDATE people\nSET email = 'hidden-value-1', password = 'hidden-value-2'\nWHERE id = 1;")
+        const asked = await answering(page, 'ai', () => answered)
+        await page.goto(`${DATA}?tab=sql`)
+        const words = page.getByTestId('sql-words')
+        const write = words.getByRole('button', { name: 'Write the SQL' })
+        const back = page.getByRole('button', { name: 'Put my SQL back' })
+        await editor(page).fill(mine)
+        await words.getByLabel('Describe what you want').fill('only for the first one')
+        await write.click()
+
+        await expect(editor(page)).toContainText("email = 'ada@example.test', password = 'hunter2'")
+        await expect(editor(page)).toContainText('WHERE id = 1;')
+        await expect(page.getByTestId('sql-says')).toContainText("Sets the email to 'ada@example.test'.")
+        expect(asked[0].sql).toBe("UPDATE people SET email = 'hidden-value-1', password = 'hidden-value-2'")
+        expect(JSON.stringify(asked)).not.toMatch(/ada@|hunter2/)
+
+        answered = reply('UPDATE people SET email = NULL WHERE id = 2;')
+        await write.click()
+        await expect(editor(page)).toContainText('WHERE id = 2;')
+        await back.click()
+        await expect(editor(page)).toHaveText(mine)
+        await expect(back).toHaveCount(0)
+
+        answered = reply("SELECT 'hidden-value-9';")
+        await write.click()
+        await expect(words.getByRole('alert')).toContainText("AI couldn't answer this time.")
+        await expect(editor(page)).toHaveText(mine)
+    })
+
+    test('a refused statement can only be run while it is still the one on screen', async ({ page }) => {
+        await withTables(page)
+        await answering(page, 'rows', people)
+        const asked = await answering(
+            page,
+            'sql',
+            ran({
+                results: [],
+                trouble: {
+                    kind: 'changes',
+                    text: 'That changes data, and this page only reads until you allow changes.',
+                    words: null
+                }
+            })
+        )
+        await page.goto(`${DATA}?tab=sql`)
+        const allow = answer(page).getByRole('button', { name: 'Allow changes and run it' })
+        await editor(page).fill('DELETE FROM people')
+        await run(page).click()
+        await expect(allow).toBeVisible()
+
+        await rewrite(page, 'SELECT 1')
+        await expect(page.getByTestId('data-trouble')).toBeVisible()
+        await expect(allow).toHaveCount(0)
+
+        await tabs(page, 'Data').getByRole('link', { name: 'Tables' }).click()
+        await list(page)
+            .getByRole('link', { name: /^people/ })
+            .click()
+        await rows(page).getByRole('link', { name: 'Open in SQL' }).click()
+        await expect(editor(page)).toContainText('FROM "people"')
+        await expect(page.getByTestId('data-trouble')).toHaveCount(0)
+        await page.getByRole('button', { name: 'Put my SQL back' }).click()
+        await expect(editor(page)).toHaveText('SELECT 1')
+        expect(asked).toHaveLength(1)
+    })
+
+    test('what AI could not write is said, and the SQL stays as it was', async ({ page }) => {
+        await withTables(page)
+        const nothing = { id: null, answer: null, model: null, seconds: null, error: null, rating: null, off: null }
+        const failed = "AI couldn't write that. Say it in other words, or name the table you mean."
+        let reply: Record<string, unknown> = { ...nothing, status: 'failed', error: failed }
+        const asked = await answering(page, 'ai', () => reply)
+        await page.goto(`${DATA}?tab=sql`)
+        const words = page.getByTestId('sql-words')
+        const write = words.getByRole('button', { name: 'Write the SQL' })
+        await editor(page).fill('SELECT 1')
+        await words.getByLabel('Describe what you want').fill('unpaid invoices')
+        await write.click()
+        await expect(words.getByRole('alert')).toHaveText(failed)
+
+        reply = {
+            ...nothing,
+            status: 'done',
+            answer: { sql: null, says: 'None of these tables holds invoices.', changes: false }
+        }
+        await write.click()
+        await expect(page.getByTestId('sql-says')).toHaveText('None of these tables holds invoices.')
+        await expect(words.getByRole('alert')).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
+        await expect(editor(page)).toHaveText('SELECT 1')
+
+        await rewrite(page, `SELECT ${'1, '.repeat(1400)}1`)
+        await expect(words).toContainText('too long for AI to read')
+        await write.click()
+        await expect.poll(() => asked.map((each) => each.sql)).toEqual(['SELECT 1', 'SELECT 1', ''])
+    })
+
+    test('a query is saved by name, picked again, changed and deleted', async ({ page }, testInfo) => {
+        const name = `Orders, ${testInfo.project.name}`
+        await withTables(page)
+        await page.goto(`${DATA}?tab=sql`)
+        const bar = page.getByTestId('saved-queries')
+        const picker = bar.getByLabel('Saved queries')
+        const said = page.getByTestId('sql-said')
+        await expect(page.getByRole('button', { name: 'Save query' })).toBeDisabled()
+        await editor(page).fill('SELECT 1')
+        await page.getByRole('button', { name: 'Save query' }).click()
+        await expect(dialog(page)).toContainText('Anyone who can open the data of ledger_production can use it.')
+        await dialog(page).getByLabel('Name').fill(name)
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(said).toHaveText('Saved.')
+        await expect(picker.getByRole('option', { name, exact: true })).toBeAttached()
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+
+        await rewrite(page, 'SELECT 2')
+        await expect(said).toHaveText('')
+        await bar.getByRole('button', { name: 'Save changes' }).click()
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+        await expect(said).toHaveText('Saved.')
+        expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false)
+
+        await rewrite(page, 'SELECT 3')
+        await page.getByRole('button', { name: 'Save as new' }).click()
+        await dialog(page).getByLabel('Name').fill(name.toUpperCase())
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(dialog(page).getByRole('alert')).toHaveText(
+            `There's already a query called ${name.toUpperCase()}. Pick another name.`
+        )
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await expect(bar.getByRole('alert')).toHaveCount(0)
+
+        await page.reload()
+        await expect(editor(page)).toContainText('Write SQL, such as')
+        await editor(page).fill('SELECT 4')
+        await picker.selectOption({ label: name })
+        await expect(editor(page)).toHaveText('SELECT 2')
+        await bar.getByRole('button', { name: 'Put my SQL back' }).click()
+        await expect(editor(page)).toHaveText('SELECT 4')
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+
+        await picker.selectOption({ label: name })
+        await bar.getByRole('button', { name: `Delete ${name}` }).click()
+        await dialog(page).getByRole('button', { name: 'Delete it' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(said).toHaveText(`Deleted ${name}.`)
+        await expect(page.getByRole('option', { name, exact: true })).toHaveCount(0)
+        await expect(editor(page)).toHaveText('SELECT 2')
+    })
+
+    test('nothing typed is lost between saved queries, and a slow answer changes the right one', async ({ page }) => {
+        const query = (id: string, name: string, sql: string) => ({ id, name, sql })
+        let saved = [query('q1', 'Orders', 'SELECT 1'), query('q2', 'People', 'SELECT 2')]
+        const sent: Record<string, unknown>[] = []
+        let answered = Promise.resolve()
+        await withTables(page)
+        await page.route(/\/data\/queries(\/\w+)?$/, async (route) => {
+            const body = route.request().postDataJSON() as Record<string, unknown> | null
+
+            if (route.request().method() === 'PUT') {
+                sent.push({ ...body, to: route.request().url().split('/').at(-1) })
+                await answered
+                saved = [query('q1', 'Orders', String(body?.sql)), saved[1]]
+            }
+
+            await route.fulfill({ json: { id: 'q1', saved } })
+        })
+        await page.goto(`${DATA}?tab=sql`)
+        const bar = page.getByTestId('saved-queries')
+        const picker = bar.getByLabel('Saved queries')
+        const back = bar.getByRole('button', { name: 'Put my SQL back' })
+        await editor(page).fill('SELECT mine')
+        await picker.selectOption('q1')
+        await picker.selectOption('q2')
+        await expect(editor(page)).toHaveText('SELECT 2')
+        await back.click()
+        await expect(editor(page)).toHaveText('SELECT mine')
+        await expect(back).toHaveCount(0)
+
+        await picker.selectOption('q1')
+        await rewrite(page, 'SELECT 11')
+        let release = () => {}
+        answered = new Promise((resolve) => (release = resolve))
+        await bar.getByRole('button', { name: 'Save changes' }).click()
+        await picker.selectOption('q2')
+        release()
+        await expect(page.getByTestId('sql-said')).toHaveText('Saved Orders.')
+        await expect(picker).toHaveValue('q2')
+        await expect(editor(page)).toHaveText('SELECT 2')
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+        expect(sent).toEqual([{ sql: 'SELECT 11', before: 'SELECT 1', to: 'q1' }])
+    })
+
+    test("someone else's change or delete is said, with the SQL still there", async ({ page }) => {
+        const mine = { id: 'q1', name: 'Orders', sql: 'SELECT 1' }
+        let reply: { status: number; json: Record<string, unknown> } = { status: 200, json: { saved: [mine] } }
+        await withTables(page)
+        await page.route(/\/data\/queries(\/\w+)?$/, (route) =>
+            route.fulfill(route.request().method() === 'GET' ? { json: { saved: [mine] } } : reply)
+        )
+        await page.goto(`${DATA}?tab=sql`)
+        const bar = page.getByTestId('saved-queries')
+        await bar.getByLabel('Saved queries').selectOption('q1')
+        await rewrite(page, 'SELECT 5')
+        reply = {
+            status: 409,
+            json: { message: 'Someone else changed Orders after you opened it.', saved: [{ ...mine, sql: 'SELECT 9' }] }
+        }
+        await bar.getByRole('button', { name: 'Save changes' }).click()
+        await expect(bar.getByRole('alert')).toContainText('Someone else changed Orders')
+        await expect(editor(page)).toHaveText('SELECT 5')
+
+        reply = { status: 404, json: { message: 'No query results for model' } }
+        await bar.getByRole('button', { name: 'Save changes' }).click()
+        await expect(bar.getByRole('alert')).toContainText('Someone else deleted Orders. Your SQL is still here')
+        await expect(editor(page)).toHaveText('SELECT 5')
     })
 
     test('it suggests the tables and columns that are really there', async ({ page }) => {
