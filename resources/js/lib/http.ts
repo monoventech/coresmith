@@ -8,9 +8,15 @@ function xsrf(): string {
     return match ? decodeURIComponent(match[1]) : ''
 }
 
-export function sendJson(url: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<Response> {
+export function sendJson(
+    url: string,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+    body?: unknown,
+    signal?: AbortSignal
+): Promise<Response> {
     return fetch(url, {
         method,
+        signal,
         credentials: 'same-origin',
         headers: {
             Accept: 'application/json',

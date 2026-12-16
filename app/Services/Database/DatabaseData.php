@@ -74,6 +74,11 @@ final class DatabaseData
         return $this->sql->run($connection, $database, $sql, rows: self::PER_PAGE);
     }
 
+    public function starter(ManagedDatabase $database, DataTable $table, RowsAsked $asked): string
+    {
+        return $this->queries->starter($database->type, $table, $asked, self::PER_PAGE);
+    }
+
     /**
      * @param  list<string>  $key
      */

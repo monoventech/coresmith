@@ -16,6 +16,7 @@ use App\Models\Server;
 use App\Services\Database\DatabaseData;
 use App\Services\Database\DataPresenter;
 use App\Services\Database\DataTable;
+use App\Services\Database\RowsAsked;
 use App\Services\Database\SqlAnswer;
 use App\Services\Database\SqlDangers;
 use App\Services\Database\SqlRunner;
@@ -52,17 +53,20 @@ final class DatabaseDataController extends Controller
             activity()->performedOn($database)->causedBy($request->user())->log('database_data_opened');
         }
 
-        $table = trim($request->string('table')->value());
+        $name = trim($request->string('table')->value());
+        $table = $name === '' ? null : new DataTable(trim($request->string('schema')->value()) ?: null, $name, false, null, null, []);
+        $sql = $request->query('tab') === 'sql';
 
         return Inertia::render('databases/Data', [
             'server' => ['id' => $server->id, 'name' => $server->name],
             'database' => ['id' => $database->getKey(), 'name' => $database->name, 'type' => $database->type->value, 'href' => route('servers.databases.show', [$server, $database])],
             'view' => [
-                'tab' => $request->query('tab') === 'sql' ? 'sql' : 'tables',
-                'table' => $table === '' ? null : ['schema' => trim($request->string('schema')->value()) ?: null, 'name' => $table],
+                'tab' => $sql ? 'sql' : 'tables',
+                'table' => $table === null ? null : ['schema' => $table->schema, 'name' => $table->name],
                 'page' => max(1, min(ReadRowsRequest::MOST_PAGES, $request->integer('page', 1))),
                 'sort' => $request->string('sort')->value() ?: null,
                 'descending' => $request->query('dir') === 'desc',
+                'starter' => $sql && $table !== null ? $this->data->starter($database, $table, new RowsAsked) : null,
             ],
             'blocked' => $this->presenter->blocked($server, $database),
             'limits' => ['seconds' => SqlRunner::SECONDS, 'rows' => SqlRunner::ROWS, 'characters' => DatabaseData::CHARACTERS],
@@ -86,7 +90,7 @@ final class DatabaseDataController extends Controller
         $this->allow($server, $database);
         $asked = $request->asked();
 
-        return $this->onTable($request, $server, $database, fn(SSHConnection $connection, DataTable $table): SqlAnswer => $this->data->rows($connection, $database, $table, $asked), fn(DataTable $table, SqlAnswer $answer): array => $this->presenter->rows($table, $asked, $answer));
+        return $this->onTable($request, $server, $database, fn(SSHConnection $connection, DataTable $table): SqlAnswer => $this->data->rows($connection, $database, $table, $asked), fn(DataTable $table, SqlAnswer $answer): array => [...$this->presenter->rows($table, $asked, $answer), 'sql' => $this->data->starter($database, $table, $asked)]);
     }
 
     public function row(Request $request, Server $server, ManagedDatabase $database): JsonResponse

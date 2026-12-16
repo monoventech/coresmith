@@ -7,7 +7,13 @@
 
     type Tab = { label: string; href: string; current?: boolean }
 
-    let { tabs = [], label = 'Sections', class: className }: { tabs: Tab[]; label?: string; class?: string } = $props()
+    let {
+        tabs = [],
+        label = 'Sections',
+        only = undefined,
+        preserveState = false,
+        class: className
+    }: { tabs: Tab[]; label?: string; only?: string[]; preserveState?: boolean; class?: string } = $props()
 
     let nav = $state<HTMLElement | null>(null)
     let more = $state({ start: false, end: false })
@@ -83,6 +89,8 @@
         {@const current = tab.current ?? path === pathOf(tab.href)}
         <Link
             href={tab.href}
+            {only}
+            {preserveState}
             preserveScroll
             aria-current={current ? 'page' : undefined}
             class={cn(

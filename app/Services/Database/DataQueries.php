@@ -39,22 +39,25 @@ final class DataQueries
 
     public function rows(DatabaseType $type, DataTable $table, RowsAsked $asked, int $characters, int $perPage): string
     {
-        $way = $asked->descending ? ' DESC' : ' ASC';
-        $sort = $table->column($asked->sort);
-        $order = array_map(
-            fn(DataColumn $column): string => $this->named($type, $column) . $way,
-            [...($sort === null ? [] : [$sort]), ...array_filter($table->key(), fn(DataColumn $column): bool => $column !== $sort)],
-        );
-
         return $this->cells($type, $table, $characters)
-            . $this->matching($type, $table, $asked)
-            . ($order === [] ? '' : ' ORDER BY ' . implode(', ', $order))
+            . $this->clause(' WHERE ', $this->matching($type, $table, $asked, 't.'))
+            . $this->clause(' ORDER BY ', $this->order($type, $table, $asked, 't.'))
             . ' LIMIT ' . ($perPage + 1) . ' OFFSET ' . (($asked->page - 1) * $perPage) . ';';
+    }
+
+    public function starter(DatabaseType $type, DataTable $table, RowsAsked $asked, int $perPage): string
+    {
+        $from = ($table->schema === null ? '' : $this->quoted($type, $table->schema) . '.') . $this->quoted($type, $table->name);
+
+        return "SELECT *\nFROM {$from}"
+            . $this->clause("\nWHERE ", $this->matching($type, $table, $asked))
+            . $this->clause("\nORDER BY ", $this->order($type, $table, $asked))
+            . "\nLIMIT {$perPage};";
     }
 
     public function count(DatabaseType $type, DataTable $table, RowsAsked $asked): string
     {
-        return "SELECT COUNT(*) FROM {$this->table($type, $table)} t" . $this->matching($type, $table, $asked) . ';';
+        return "SELECT COUNT(*) FROM {$this->table($type, $table)} t" . $this->clause(' WHERE ', $this->matching($type, $table, $asked, 't.')) . ';';
     }
 
     /**
@@ -62,7 +65,7 @@ final class DataQueries
      */
     public function row(DatabaseType $type, DataTable $table, array $values, int $characters): string
     {
-        $matches = array_map(fn(DataColumn $column, string $value): string => "{$this->named($type, $column)} = {$this->literal($type, $value, $column)}", $table->key(), $values);
+        $matches = array_map(fn(DataColumn $column, string $value): string => "t.{$this->quoted($type, $column->name)} = {$this->literal($type, $value, $column)}", $table->key(), $values);
 
         return $this->cells($type, $table, $characters) . ' WHERE ' . implode(' AND ', $matches) . ' LIMIT 1;';
     }
@@ -76,7 +79,7 @@ final class DataQueries
 
     private function readable(DatabaseType $type, DataColumn $column, int $characters): string
     {
-        $name = $this->named($type, $column);
+        $name = 't.' . $this->quoted($type, $column->name);
         $bytes = self::BINARY_BYTES;
 
         return match (true) {
@@ -90,7 +93,20 @@ final class DataQueries
         };
     }
 
-    private function matching(DatabaseType $type, DataTable $table, RowsAsked $asked): string
+    private function clause(string $word, string $rest): string
+    {
+        return $rest === '' ? '' : $word . $rest;
+    }
+
+    private function order(DatabaseType $type, DataTable $table, RowsAsked $asked, string $of = ''): string
+    {
+        $sort = $table->column($asked->sort);
+        $columns = [...($sort === null ? [] : [$sort]), ...array_filter($table->key(), fn(DataColumn $column): bool => $column !== $sort)];
+
+        return implode(', ', array_map(fn(DataColumn $column): string => $of . $this->quoted($type, $column->name) . ($asked->descending ? ' DESC' : ' ASC'), $columns));
+    }
+
+    private function matching(DatabaseType $type, DataTable $table, RowsAsked $asked, string $of = ''): string
     {
         $column = $table->column($asked->column);
 
@@ -99,13 +115,13 @@ final class DataQueries
         }
 
         $postgres = $type === DatabaseType::Postgresql;
-        $name = $this->named($type, $column);
+        $name = $of . $this->quoted($type, $column->name);
         $text = $postgres ? "{$name}::text" : "CAST({$name} AS CHAR) COLLATE utf8mb4_unicode_ci";
         $same = $postgres && $column->is(self::COMPARED_AS_TEXT) ? $text : $name;
         $value = $this->literal($type, $asked->value, $column);
         $like = ($postgres ? 'ILIKE ' : 'LIKE ') . $this->literal($type, ($asked->test === RowTest::Has ? '%' : '') . addcslashes($asked->value, '\\%_') . '%');
 
-        return ' WHERE ' . match ($asked->test) {
+        return match ($asked->test) {
             RowTest::Is => "{$same} = {$value}",
             RowTest::Not => $postgres ? "{$same} IS DISTINCT FROM {$value}" : "NOT ({$same} <=> {$value})",
             RowTest::Has, RowTest::Starts => "{$text} {$like}",
@@ -119,11 +135,6 @@ final class DataQueries
     private function table(DatabaseType $type, DataTable $table): string
     {
         return ($type === DatabaseType::Postgresql ? $this->quoted($type, $table->schema ?? 'public') . '.' : '') . $this->quoted($type, $table->name);
-    }
-
-    private function named(DatabaseType $type, DataColumn $column): string
-    {
-        return 't.' . $this->quoted($type, $column->name);
     }
 
     private function quoted(DatabaseType $type, string $name): string

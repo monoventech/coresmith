@@ -19,7 +19,7 @@
     import VersionCard from '@/components/databases/VersionCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
-    import { Button } from '@/components/ui/button'
+    import { Button, buttonVariants } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import type {
         BackupList,
@@ -40,6 +40,7 @@
     } from '@/lib/databases'
     import { databaseState, databaseUrl } from '@/lib/databases'
     import { ENGINES } from '@/lib/projects'
+    import { cn } from '@/lib/utils'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
 
@@ -57,6 +58,7 @@
         apps = [],
         redis_memory = null,
         health = null,
+        data_href = null,
         logs_href = null,
         engine = null,
         stopped = null,
@@ -103,6 +105,7 @@
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
+        data_href?: string | null
         logs_href?: string | null
         engine?: EngineSettings | null
         stopped?: StoppedEngine | null
@@ -380,9 +383,20 @@
             </p>
         {/if}
     </div>
-    {#if can.backup}
-        <Button variant="outline" disabled={unavailable} onclick={backup}>Back up now</Button>
-    {/if}
+    <div class="flex flex-wrap gap-2 max-sm:w-full">
+        {#if data_href}
+            <Link
+                href={data_href}
+                class={cn(buttonVariants({ variant: 'outline' }), 'max-sm:h-11 max-sm:flex-1')}
+                data-testid="browse-data">Browse data</Link
+            >
+        {/if}
+        {#if can.backup}
+            <Button variant="outline" class="max-sm:h-11 max-sm:flex-1" disabled={unavailable} onclick={backup}
+                >Back up now</Button
+            >
+        {/if}
+    </div>
 </div>
 
 {#if database.status === 'failed'}
@@ -516,6 +530,7 @@
                 serverName={server.name}
                 gaveUp={healthPolls >= HEALTH_POLLS}
                 canRaise={engine?.can_change ?? false}
+                dataHref={data_href}
                 logsHref={logs_href}
                 stopped={stopped?.name ?? null}
             />

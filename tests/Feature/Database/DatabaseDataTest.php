@@ -96,7 +96,7 @@ test('the page opens for those who may see the password, and once an hour says s
     }
 
     $page->assertInertia(fn(AssertableInertia $page) => $page->component('databases/Data')
-        ->where('view', ['tab' => 'tables', 'table' => ['schema' => 'billing', 'name' => 'people'], 'page' => 3, 'sort' => 'email', 'descending' => true])
+        ->where('view', ['tab' => 'tables', 'table' => ['schema' => 'billing', 'name' => 'people'], 'page' => 3, 'sort' => 'email', 'descending' => true, 'starter' => null])
         ->where('database.name', 'shop')
         ->where('blocked', null)
         ->where('trail.1.label', 'Data')
@@ -108,6 +108,16 @@ test('the page opens for those who may see the password, and once an hour says s
     'an admin' => [TeamRole::Admin, 200],
     'a member' => [TeamRole::Member, 403],
     'a developer who was not given it' => [TeamRole::Developer, 404],
+]);
+
+test('the SQL tab opened on a table starts from that table, with its name quoted', function (DatabaseType $type, string $sql) {
+    $database = dataDatabase($type);
+
+    $this->actingAs(dataMember($database))->get(route('servers.databases.data.index', [$database->server, $database, 'tab' => 'sql', 'table' => 'a"b`c', 'schema' => $type === DatabaseType::Postgresql ? 'billing' : null]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('view.tab', 'sql')->where('view.starter', $sql)->etc());
+})->with([
+    [DatabaseType::Postgresql, "SELECT *\nFROM \"billing\".\"a\"\"b`c\"\nLIMIT 50;"],
+    [DatabaseType::Mysql, "SELECT *\nFROM `a\"b``c`\nLIMIT 50;"],
 ]);
 
 test("nobody reads another team's data, Redis or Coresmith's own database here", function (Closure $database, Closure $user) {
@@ -175,7 +185,7 @@ test('rows come a page at a time, sorted and filtered, with long values cut and 
 
     $this->actingAs(dataMember($database))->postJson(route('servers.databases.data.rows', [$database->server, $database]), ['table' => 'people', 'page' => 2, 'sort' => 'email', 'descending' => true, 'column' => 'email', 'test' => 'has', 'value' => "50%_o'c"])
         ->assertOk()
-        ->assertExactJson(['rows' => [['51', str_repeat('é', 1000)], ['52', null]], 'cut' => [[0, 1]], 'from' => 51, 'to' => 52, 'more' => false, 'total' => ['count' => 1234, 'exact' => true]]);
+        ->assertExactJson(['rows' => [['51', str_repeat('é', 1000)], ['52', null]], 'cut' => [[0, 1]], 'from' => 51, 'to' => 52, 'more' => false, 'total' => ['count' => 1234, 'exact' => true], 'sql' => "SELECT *\nFROM \"people\"\nWHERE \"email\"::text ILIKE '%50\\%\\_o''c%'\nORDER BY \"email\" DESC, \"id\" DESC\nLIMIT 50;"]);
 
     expect(dataTail($transport, 1))->toBe('SELECT left(t."id"::text, 1001) AS "id", left(t."email"::text, 1001) AS "email" FROM "public"."people" t WHERE t."email"::text ILIKE \'%50\%\_o\'\'c%\' ORDER BY t."email" DESC, t."id" DESC LIMIT 51 OFFSET 50;' . "\n" . 'SELECT COUNT(*) FROM "public"."people" t WHERE t."email"::text ILIKE \'%50\%\_o\'\'c%\';' . "\n");
 });
