@@ -145,6 +145,11 @@ final class PostgresDriver
         return $this->client($database) . ' -c ' . escapeshellarg($sql);
     }
 
+    public function reader(string $database): string
+    {
+        return "sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -v ON_ERROR_STOP=1 -d " . escapeshellarg(SafeName::assertDatabaseIdentifier($database));
+    }
+
     public function client(?string $database = null): string
     {
         $client = 'sudo -u postgres psql -v ON_ERROR_STOP=1';

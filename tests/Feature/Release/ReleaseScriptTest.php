@@ -75,8 +75,9 @@ test('options that only fit preparing a stable release are refused elsewhere', f
         ->and(releaseOutput($process))->toContain($message);
 })->with([
     'publishing a pre-release' => [['publish', '1.0.0-beta.1', '--yes'], 'A pre-release is published as it is cut. Run ./scripts/release.sh 1.0.0-beta.1.'],
-    'omitting from a pre-release' => [['1.0.0-beta.1', '--omit', 'HEAD', '--yes'], '--omit and --skip-gates are for preparing a stable release.'],
-    'skipping gates while publishing' => [['publish', '1.0.0', '--skip-gates', '--yes'], '--omit and --skip-gates are for preparing a stable release.'],
+    'omitting from a pre-release' => [['1.0.0-beta.1', '--omit', 'HEAD', '--yes'], '--omit, --skip-gates and --without-browsers are for preparing a stable release.'],
+    'leaving the browsers out of a pre-release' => [['1.0.0-beta.1', '--without-browsers', '--yes'], '--omit, --skip-gates and --without-browsers are for preparing a stable release.'],
+    'skipping gates while publishing' => [['publish', '1.0.0', '--skip-gates', '--yes'], '--omit, --skip-gates and --without-browsers are for preparing a stable release.'],
     'omitting nothing' => [['1.0.0', '--omit'], '--omit needs a commit.'],
 ]);
 
@@ -377,6 +378,17 @@ test('a commit that only clashes with the version line takes dev\'s side and is 
         ->and($released)->toContain("\nreadonly CORESMITH_VERSION=\"1.0.0\"\n")
         ->and($released)->toContain('monoventech/coresmith-next.git}"')
         ->and(releaseOrigin($sandbox, ['ls-tree', 'release/v1.0.0', 'scripts/install.sh']))->toStartWith('100755 ');
+});
+
+test('a release that cannot wait runs every gate but the browsers, and says they are still to come', function () {
+    $sandbox = releaseScriptSandbox();
+    releaseCommit($sandbox, 'dev', 'fix: close a hole');
+
+    $process = releaseScriptRun($sandbox, ['1.0.0', '--without-browsers', '--yes', '--unsigned']);
+
+    expect($process->getExitCode())->toBe(0, releaseOutput($process))
+        ->and(releaseCalls($sandbox))->toContain('bun run ci:merge')->not->toContain('bun run ci')
+        ->and(releaseOutput($process))->toContain('Every gate passed but the browser tests. Run bun run ci:browser on v1.0.0 next.');
 });
 
 test('a failing gate leaves nothing behind', function () {
@@ -825,8 +837,8 @@ test('--unsigned wins over a configured key while no release key ships', functio
 test('the release gate is the full ci every pull request passes', function () {
     $ci = (string) file_get_contents(base_path('scripts/ci-local.sh'));
 
-    expect(releaseScriptBody())->toContain("gates() {\n    gate bun run ci\n")
-        ->and(json_decode((string) file_get_contents(base_path('package.json')), true)['scripts']['ci'])->toBe('bash scripts/ci-local.sh');
+    expect(releaseScriptBody())->toContain("gates() {\n    if \$BROWSERS; then\n        gate bun run ci\n")
+        ->and(json_decode((string) file_get_contents(base_path('package.json')), true)['scripts'])->toMatchArray(['ci' => 'bash scripts/ci-local.sh', 'ci:merge' => 'bash scripts/ci-local.sh static pest']);
 
     foreach (['vendor/bin/pint', 'composer audit', 'bun audit', 'bun run lint:check', 'bun run lint:sh', 'bun run format:check', 'bun run lint:tailwind', 'bun run types:check', 'bun run build', 'vendor/bin/pest', 'bun run e2e:refresh', 'bun run e2e:install-refresh', 'bun run e2e:cloud-refresh', 'playwright test'] as $check) {
         expect($ci)->toContain($check);
