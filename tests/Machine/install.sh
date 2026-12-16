@@ -6,6 +6,7 @@
 set -Eeuo pipefail
 
 REPOSITORY="${1:-}"
+DATABASE="${2:-sqlite}"
 BRANCH="installer-under-test"
 APP="/opt/coresmith/app"
 SHARED="/opt/coresmith/shared"
@@ -17,7 +18,7 @@ usage() {
     cat <<USAGE
 Install Coresmith on this machine from a local repository, check it works, then install it again over itself.
 
-Usage: sudo bash tests/Machine/install.sh <bare repository>
+Usage: sudo bash tests/Machine/install.sh <bare repository> [sqlite|pgsql|mysql]
 
 The repository needs a branch called ${BRANCH}.
 USAGE
@@ -43,7 +44,7 @@ on_exit() {
 }
 
 installer() {
-    CORESMITH_REPO="$REPOSITORY" bash "$(dirname "$0")/../../scripts/install.sh" --unattended --db sqlite --branch "$BRANCH" "$@"
+    CORESMITH_REPO="$REPOSITORY" bash "$(dirname "$0")/../../scripts/install.sh" --unattended --db "$DATABASE" --branch "$BRANCH" "$@"
 }
 
 answers() {
@@ -66,7 +67,7 @@ expect_setting() {
 }
 
 keys() {
-    grep -E '^(APP_KEY|CORESMITH_VAULT_KEY|REVERB_APP_KEY|REVERB_APP_SECRET|REDIS_PASSWORD)=' "$SHARED/.env" | sort
+    grep -E '^(APP_KEY|CORESMITH_VAULT_KEY|REVERB_APP_KEY|REVERB_APP_SECRET|REDIS_PASSWORD|DB_PASSWORD)=' "$SHARED/.env" | sort
 }
 
 it_runs() {
@@ -103,7 +104,7 @@ its_secrets_are_private() {
     SCENARIO="its secrets are private"
     expect_mode "$DATA/setup-token" 600
     expect_mode "$SHARED/.env" 600
-    expect_mode "$DATA/database.sqlite" 600
+    [ "$DATABASE" != "sqlite" ] || expect_mode "$DATA/database.sqlite" 600
     [ "$(wc -c <"$DATA/setup-token")" -gt 32 ] || fail "the setup token is too short"
     ok
 }
@@ -117,6 +118,7 @@ it_runs_from_a_sealed_release() {
     esac
 
     [ -f "$(readlink "$APP")/.coresmith-release.json" ] || fail "the release isn't sealed"
+    expect_setting "DB_CONNECTION=$DATABASE"
     expect_setting 'APP_ENV=production'
     expect_setting 'APP_DEBUG=false'
     expect_setting 'CORESMITH_ALLOW_REGISTRATION=false'
@@ -146,7 +148,7 @@ installing_again_keeps_its_keys() {
 
 main() {
     [ -n "$REPOSITORY" ] || usage
-    [ "$(id -u)" -eq 0 ] || fail "run this as root: sudo bash tests/Machine/install.sh $REPOSITORY"
+    [ "$(id -u)" -eq 0 ] || fail "run this as root: sudo bash tests/Machine/install.sh $REPOSITORY $DATABASE"
     trap on_exit EXIT
 
     the_installer_finishes

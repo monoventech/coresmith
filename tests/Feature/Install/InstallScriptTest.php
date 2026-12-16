@@ -566,12 +566,13 @@ test('the installer workflow proves the instance it built actually works', funct
 
 test('the installer workflow installs on every system a server may run', function () {
     $jobs = Yaml::parseFile(base_path('.github/workflows/installer.yml'))['jobs'];
-    $runners = array_map(fn(string $runner): string => 'Ubuntu ' . str($runner)->after('ubuntu-'), $jobs['install']['strategy']['matrix']['os']);
-    $containers = array_column($jobs['systems']['strategy']['matrix']['include'], 'name');
-    $tested = collect(OsDetector::TESTED)->flatMap(fn(array $system): array => array_map(fn(string $version): string => "{$system[0]} {$version}", $system[1]))->values()->all();
+    $images = ['ubuntu' => 'ubuntu', 'debian' => 'debian', 'rocky' => 'rockylinux/rockylinux', 'almalinux' => 'almalinux', 'fedora' => 'fedora', 'amzn' => 'amazonlinux'];
+    $runners = array_map(fn(string $runner): string => str_replace('ubuntu-', 'ubuntu:', $runner), $jobs['install']['strategy']['matrix']['os']);
+    $tested = collect(OsDetector::TESTED)->flatMap(fn(array $system, string $os): array => array_map(fn(string $version): string => "{$images[$os]}:{$version}", $system[1]))->values()->all();
 
-    expect([...$runners, ...$containers])->toEqualCanonicalizing($tested)
-        ->and(last($jobs['systems']['steps'])['run'])->toBe("bash tests/Machine/container.sh '\${{ matrix.image }}' /srv/coresmith-under-test.git");
+    expect([...$runners, ...$jobs['systems']['strategy']['matrix']['image']])->toEqualCanonicalizing($tested)
+        ->and($jobs['systems']['strategy']['matrix']['database'])->toBe(['sqlite', 'pgsql', 'mysql'])
+        ->and(last($jobs['systems']['steps'])['run'])->toBe("bash tests/Machine/container.sh '\${{ matrix.image }}' /srv/coresmith-under-test.git \${{ matrix.database }}");
 });
 
 test('the installer workflow updates, rolls back and uninstalls the instance it built', function () {

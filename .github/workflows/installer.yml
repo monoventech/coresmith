@@ -86,22 +86,23 @@ jobs:
           sudo tail -n 100 /opt/coresmith/app/storage/logs/laravel.log || true
 
   systems:
-    name: Install on ${{ matrix.name }}
+    name: Install on ${{ matrix.image }} with ${{ matrix.database }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Ubuntu 26.04, image: 'ubuntu:26.04' }
-          - { name: Debian 12, image: 'debian:12' }
-          - { name: Debian 13, image: 'debian:13' }
-          - { name: Rocky Linux 9, image: 'rockylinux/rockylinux:9' }
-          - { name: Rocky Linux 10, image: 'rockylinux/rockylinux:10' }
-          - { name: AlmaLinux 9, image: 'almalinux:9' }
-          - { name: AlmaLinux 10, image: 'almalinux:10' }
-          - { name: Fedora 44, image: 'fedora:44' }
-          - { name: Amazon Linux 2023, image: 'amazonlinux:2023' }
+        database: [sqlite, pgsql, mysql]
+        image:
+          - 'ubuntu:26.04'
+          - 'debian:12'
+          - 'debian:13'
+          - 'rockylinux/rockylinux:9'
+          - 'rockylinux/rockylinux:10'
+          - 'almalinux:9'
+          - 'almalinux:10'
+          - 'fedora:44'
+          - 'amazonlinux:2023'
 
     steps:
       - uses: actions/checkout@v7
@@ -116,4 +117,4 @@ jobs:
         run: sudo aa-teardown
 
       - name: Install Coresmith, check it works, and install it again over itself
-        run: bash tests/Machine/container.sh '${{ matrix.image }}' /srv/coresmith-under-test.git
+        run: bash tests/Machine/container.sh '${{ matrix.image }}' /srv/coresmith-under-test.git ${{ matrix.database }}

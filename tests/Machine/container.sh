@@ -7,11 +7,12 @@ set -Eeuo pipefail
 
 IMAGE="${1:-}"
 REPOSITORY="${2:-}"
+DATABASE="${3:-sqlite}"
 SOURCE="$(cd "$(dirname "$0")/../.." && pwd)"
 NAME="coresmith-machine-$(printf '%s' "$IMAGE" | tr -c 'a-zA-Z0-9' '-')"
 
 if [ -z "$IMAGE" ] || [ -z "$REPOSITORY" ]; then
-    printf 'Usage: bash tests/Machine/container.sh <image> <bare repository>\n\nInstall Coresmith in a container of that image that runs systemd, as a fresh machine would.\n'
+    printf 'Usage: bash tests/Machine/container.sh <image> <bare repository> [sqlite|pgsql|mysql]\n\nInstall Coresmith in a container of that image that runs systemd, as a fresh machine would.\n'
     exit 1
 fi
 
@@ -40,4 +41,4 @@ for _ in $(seq 1 30); do
     sleep 2
 done
 
-docker exec "$NAME" bash /srv/coresmith/tests/Machine/install.sh /srv/coresmith-under-test.git
+docker exec "$NAME" bash /srv/coresmith/tests/Machine/install.sh /srv/coresmith-under-test.git "$DATABASE"
