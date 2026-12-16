@@ -12,8 +12,8 @@ use App\Exceptions\HistoryRefused;
 use App\Models\BackupDestination;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
-use App\Models\Server;
 use App\Services\Database\OffsiteBackups;
+use Closure;
 
 final readonly class HistoryBucket
 {
@@ -21,7 +21,9 @@ final readonly class HistoryBucket
 
     public const PAGES = 1000;
 
-    public const DELETES_A_RUN = 5000;
+    public const SWEEP_SECONDS = 600;
+
+    public const DELETES_AT_ONCE = 500;
 
     private const PIECE = '~/log/([0-9A-F]{24})\.(\d+)\.gz$~';
 
@@ -32,11 +34,11 @@ final readonly class HistoryBucket
         return hash('sha256', implode('|', [$destination->endpoint, $destination->region, $destination->bucket]));
     }
 
-    public static function folder(BackupDestination $destination, Server $server): string
+    public static function folder(BackupDestination $destination, DatabaseHistory $history): string
     {
-        $names = array_map(fn(string $name): string => (string) preg_replace('/[^A-Za-z0-9._-]/', '-', $name), [(string) $server->team?->slug, (string) $server->name]);
+        $names = array_map(fn(string $name): string => (string) preg_replace('/[^A-Za-z0-9._-]/', '-', $name), [(string) $history->server?->team?->slug, (string) $history->server?->name]);
 
-        return implode('/', array_filter([trim((string) $destination->prefix, '/'), ...$names, 'postgresql-history'], fn(string $part): bool => $part !== ''));
+        return implode('/', array_filter([trim((string) $destination->prefix, '/'), ...$names, 'postgresql-history', (string) $history->getKey()], fn(string $part): bool => $part !== ''));
     }
 
     public function pieceAddress(BackupDestination $destination, DatabaseHistory $history, string $name, int $at): string
@@ -68,7 +70,7 @@ final readonly class HistoryBucket
         $history = $copy->history;
         $each = intdiv(0x100000000, max(1, (int) $history->segment_bytes));
         $number = fn(string $name): int => (int) hexdec(substr($name, 8, 8)) * $each + (int) hexdec(substr($name, 16, 8));
-        $folder = "{$history->folder}/{$copy->line}/log/";
+        $folder = "{$copy->folder}/{$copy->line}/log/";
         $found = [];
         $last = 0;
         $next = $number((string) $copy->starts_at);
@@ -98,38 +100,40 @@ final readonly class HistoryBucket
         return $found;
     }
 
-    public function forget(BackupDestination $destination, DatabaseHistoryCopy $copy): void
+    /**
+     * @param  Closure(string, string, string): bool  $needed
+     */
+    public function sweep(BackupDestination $destination, string $folder, Closure $needed): bool
     {
-        $this->deleteUnder($destination, "{$copy->history->folder}/{$copy->line}/copies/{$copy->getKey()}/");
-    }
+        $until = now()->addSeconds(self::SWEEP_SECONDS);
+        $keys = [];
 
-    public function forgetLog(BackupDestination $destination, DatabaseHistory $history, string $line, ?string $before = null): void
-    {
-        $this->deleteUnder($destination, "{$history->folder}/{$line}/log/", $before);
-    }
+        foreach ($this->offsite->everything($destination, "{$folder}/", pages: PHP_INT_MAX) as $object) {
+            [$line, $kind, $name] = [...explode('/', substr($object['key'], strlen($folder) + 1), 3), '', ''];
 
-    public function forgetAll(BackupDestination $destination, DatabaseHistory $history): void
-    {
-        $this->deleteUnder($destination, "{$history->folder}/");
+            if ($needed($line, $kind, $name)) {
+                continue;
+            }
+
+            $keys[] = $object['key'];
+
+            if (count($keys) >= self::DELETES_AT_ONCE) {
+                $this->offsite->deleteAll($destination, $keys);
+                $keys = [];
+
+                if (now()->gte($until)) {
+                    return false;
+                }
+            }
+        }
+
+        $this->offsite->deleteAll($destination, $keys);
+
+        return true;
     }
 
     private function copyKey(DatabaseHistoryCopy $copy, int $number): string
     {
-        return sprintf('%s/%s/copies/%s/%05d', $copy->history->folder, $copy->line, $copy->getKey(), $number);
-    }
-
-    private function deleteUnder(BackupDestination $destination, string $folder, ?string $before = null): void
-    {
-        $keys = [];
-
-        foreach ($this->offsite->everything($destination, $folder, pages: self::PAGES) as $object) {
-            if (($before !== null && basename($object['key']) >= $before) || count($keys) >= self::DELETES_A_RUN) {
-                break;
-            }
-
-            $keys[] = $object['key'];
-        }
-
-        $this->offsite->deleteAll($destination, $keys);
+        return sprintf('%s/%s/copies/%s/%05d', $copy->folder, $copy->line, $copy->getKey(), $number);
     }
 }

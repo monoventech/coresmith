@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
 use App\Exceptions\HistoryRefused;
+use App\Exceptions\OffsiteCleanupFailed;
 use App\Jobs\ChangeEngineVersion;
 use App\Jobs\ClearHistory;
 use App\Jobs\EndHistory;
@@ -27,14 +28,23 @@ use App\Services\Database\History\HistoryServer;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Tests\Support\FakeSSHTransport;
 
 const HISTORY_NOW = '2026-12-16 12:00:00';
+
+const HISTORY_LINE = '01kc0000000000000000000000';
+
+const HISTORY_FOLDER = 'coresmith/northwind/db-01/postgresql-history/01kbzzzzzzzzzzzzzzzzzzzzzz';
 
 const HISTORY_STATE = "history off replica 16777216 0 \n";
 
@@ -67,19 +77,19 @@ function historyOn(Server $server, array $attributes = []): DatabaseHistory
     $destination = $server->team->backupDestination ?? historyBucket($server->team);
     $server->team->unsetRelation('backupDestination');
 
-    return DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => 'line-a', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'coresmith/northwind/db-01/postgresql-history', 'segment_bytes' => 16_777_216, 'major' => 17, ...$attributes]);
+    return DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => HISTORY_LINE, 'bucket' => HistoryBucket::mark($destination), 'folder' => HISTORY_FOLDER, 'segment_bytes' => 16_777_216, 'major' => 17, ...$attributes]);
 }
 
 function historyCopy(DatabaseHistory $history, string $taken, ?string $until, array $attributes = []): DatabaseHistoryCopy
 {
-    return $history->copies()->create(['line' => $history->line, 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [536_870_912, 2_048], 'bytes' => 536_872_960, 'data_bytes' => 2_000_000_000, 'taken_at' => CarbonImmutable::parse($taken, 'UTC'), 'covers_until' => $until === null ? null : CarbonImmutable::parse($until, 'UTC'), ...$attributes]);
+    return $history->copies()->forceCreate(['id' => Str::lower((string) Str::ulid(CarbonImmutable::parse($taken, 'UTC'))), 'line' => $history->line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [536_870_912, 2_048], 'bytes' => 536_872_960, 'data_bytes' => 2_000_000_000, 'taken_at' => CarbonImmutable::parse($taken, 'UTC'), 'covers_until' => $until === null ? null : CarbonImmutable::parse($until, 'UTC'), ...$attributes]);
 }
 
-function historyLook(array $pieces = [], string $more = '', ?int $now = null, string $archiver = 'on 0 0 1797422390 170012 2000000000'): string
+function historyLook(array $pieces = [], string $more = '', ?int $now = null, string $archiver = 'on 0 0 1797422390 170012 2000000000 0', int $disk = 40): string
 {
     $now ??= now()->getTimestamp();
 
-    return "@@now {$now}\n" . implode('', array_map(fn(string $name, int $at): string => "@@piece {$name} 16384 {$at}\n", array_keys($pieces), $pieces)) . '@@waiting ' . count($pieces) . "\n@@archiver {$archiver}\n{$more}";
+    return "@@now {$now}\n" . implode('', array_map(fn(string $name, int $at): string => "@@piece {$name} 16384 {$at}\n", array_keys($pieces), $pieces)) . '@@waiting ' . count($pieces) . "\n@@archiver {$archiver}\n@@disk {$disk}\n{$more}";
 }
 
 function historyKeep(DatabaseHistory $history): DatabaseHistory
@@ -108,13 +118,14 @@ test('turning it on sets up PostgreSQL, restarts it once and starts a full copy 
     $said = historySaid();
     $uploads = $this->ssh->uploads();
     expect($history->refresh()->only(['state', 'error', 'segment_bytes', 'major']))->toBe(['state' => DatabaseHistory::ON, 'error' => null, 'segment_bytes' => 16_777_216, 'major' => 17])
-        ->and($history->folder)->toBe('coresmith/northwind/db-01/postgresql-history')
+        ->and($history->folder)->toBe("coresmith/northwind/db-01/postgresql-history/{$history->id}")
         ->and($uploads['/usr/local/bin/coresmith-keep-log'])->toContain('gzip -3')
         ->and($said)->toContain('ALTER SYSTEM SET archive_mode')->toContain('/usr/local/bin/coresmith-keep-log "%p" "%f" 2097152')
         ->and($said)->toContain("'systemd-run' '--quiet' '--collect' '--unit=coresmith-history-copy'")
         ->and($said . implode("\n", $uploads))->not->toContain('SECRET')
-        ->and(substr_count($uploads['/var/coresmith/history/addresses'], 'X-Amz-Expires=43200'))->toBe(7)
-        ->and($history->copies()->sole()->only(['state', 'major', 'data_bytes']))->toBe(['state' => DatabaseHistoryCopy::RUNNING, 'major' => 17, 'data_bytes' => 2_000_000_000]);
+        ->and(substr_count($uploads['/var/coresmith/history/addresses'], 'X-Amz-Expires=43200'))->toBe(35)
+        ->and($said)->toContain("'fast' '67108864'")
+        ->and($history->copies()->sole()->only(['state', 'major', 'data_bytes', 'bucket', 'folder']))->toBe(['state' => DatabaseHistoryCopy::RUNNING, 'major' => 17, 'data_bytes' => 2_000_000_000, 'bucket' => $history->bucket, 'folder' => $history->folder]);
 });
 
 test('it refuses what it cannot keep, and says why', function (string $state, string $error) {
@@ -155,7 +166,7 @@ test('each minute ships what is waiting and moves the newest moment on', functio
     $config = collect($this->ssh->uploads())->first(fn(string $content): bool => str_contains($content, 'upload-file'));
     expect($copy->refresh()->covers_until->getTimestamp())->toBe($at)
         ->and($config)->toContain('upload-file = "')->toContain('00000001000000000000000A.gz"')
-        ->and($config)->toContain('/coresmith/northwind/db-01/postgresql-history/line-a/log/00000001000000000000000B.' . $at . '.gz?')
+        ->and($config)->toContain('/' . HISTORY_FOLDER . '/' . HISTORY_LINE . '/log/00000001000000000000000B.' . $at . '.gz?')
         ->and($config)->not->toContain('SECRET')
         ->and($history->error)->toBeNull();
 });
@@ -169,13 +180,14 @@ test('with nothing waiting, an idle PostgreSQL is covered up to a minute ago, bu
 
     expect($copy->refresh()->covers_until->format('H:i:s'))->toBe($until);
 })->with([
-    'idle' => ['on 0 0 1797422390 170012 2000000000', '11:58:55'],
-    'stuck' => ['on 4 1797422395 1797422390 170012 2000000000', '11:50:00'],
+    'idle' => ['on 0 0 1797422390 170012 2000000000 0', '11:58:55'],
+    'stuck' => ['on 4 1797422395 1797422390 170012 2000000000 0', '11:50:00'],
+    'behind with what it wrote' => ['on 0 0 1797422390 170012 2000000000 12', '11:50:00'],
 ]);
 
 test('a finished copy becomes the start of what can be gone back to', function () {
     $history = historyOn($this->server);
-    $copy = $history->copies()->create(['line' => 'line-a', 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
+    $copy = $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
     $done = now()->subMinutes(3)->getTimestamp();
     $this->ssh->respondToSequence('@@archiver', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$done} 00000001000000000000001F 536870912,4096,\n")], [historyLook()]]);
 
@@ -191,7 +203,7 @@ test('a finished copy becomes the start of what can be gone back to', function (
 
 test('a copy that fails is tried again later, and the card says why', function () {
     $history = historyOn($this->server);
-    $history->copies()->create(['line' => 'line-a', 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
+    $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
     $this->ssh->respondTo('@@archiver', historyLook(more: "@@copy failed curl: (22) The requested URL returned error: 403\n"));
 
     expect(historyKeep($history)->error)->toBe("Coresmith couldn't make a full copy of PostgreSQL on db-01. It tries again in half an hour. It said: curl: (22) The requested URL returned error: 403")
@@ -231,10 +243,57 @@ test('a hole in the log starts over with a fresh copy, and what came before can 
     historyKeep($history);
 
     $fresh = $history->copies()->whereKeyNot($old->id)->sole();
-    expect($history->line)->not->toBe('line-a')
+    expect($history->line)->not->toBe(HISTORY_LINE)
         ->and($fresh->only(['line', 'state']))->toBe(['line' => $history->line, 'state' => DatabaseHistoryCopy::RUNNING])
         ->and($old->refresh()->covers_until->format('H:i'))->toBe('11:20')
-        ->and(historySaid())->toContain('rm -f ~postgres/coresmith-log/gap');
+        ->and(historySaid())->toContain('systemctl stop coresmith-history-copy 2>/dev/null; rm -f ~postgres/coresmith-log/gap');
+});
+
+test('a nearly full disk is said and starts nothing until there is room again', function () {
+    $history = historyOn($this->server);
+    historyCopy($history, '2026-12-14 02:40:00', '2026-12-16 11:20:00');
+    $full = "db-01's disk is %d%% full, so Coresmith stopped keeping PostgreSQL's changes. Free some space: it starts again once the disk is under 85%% full.";
+
+    $this->ssh->respondToSequence('@@archiver', [[historyLook(more: "@@gap\n", disk: 91)], [historyLook(more: "@@gap\n", disk: 86)], [historyLook(more: "@@gap\n", disk: 84)]]);
+    expect(historyKeep($history)->error)->toBe(sprintf($full, 91))
+        ->and(historyKeep($history)->error)->toBe(sprintf($full, 86))
+        ->and($history->line)->toBe(HISTORY_LINE)
+        ->and($history->copies()->count())->toBe(1)
+        ->and(historySaid())->not->toContain('systemd-run');
+
+    expect(historyKeep($history)->error)->toBeNull()->and($history->line)->not->toBe(HISTORY_LINE)->and(historySaid())->toContain('systemd-run');
+});
+
+test('no full copy starts while changes from before a hole still wait', function () {
+    $history = historyOn($this->server);
+    $this->ssh->respondTo('@@archiver', historyLook(['00000001000000000000000A' => now()->getTimestamp()], "@@gap\n"))->respondTo('curl --fail-early', "@@sent 00000001000000000000000A\n");
+
+    historyKeep($history);
+
+    expect($history->line)->toBe(HISTORY_LINE)->and($history->copies()->count())->toBe(0);
+});
+
+test('changes that stay behind are named once they are ten minutes late', function () {
+    $history = historyOn($this->server);
+    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:52:00');
+    $this->ssh->respondTo('@@archiver', historyLook(archiver: 'on 0 0 1797422390 170012 2000000000 40'));
+
+    expect(historyKeep($history)->error)->toBeNull();
+    $this->travel(3)->minutes();
+    expect(historyKeep($history)->error)->toBe("db-01's newest changes haven't reached your bucket for more than 10 minutes. Coresmith keeps trying.")
+        ->and($copy->refresh()->covers_until->format('H:i'))->toBe('11:52');
+});
+
+test('what the server says when a check fails reaches the card, and a first check that fails is tried again', function () {
+    $history = historyOn($this->server);
+    $this->ssh->respondTo('@@archiver', historyLook(['00000001000000000000000A' => now()->getTimestamp()]))->respondTo('mktemp', 'mktemp: failed to create file: No space left on device', 1);
+    expect(historyKeep($history)->error)->toBe("Coresmith couldn't check PostgreSQL's changes on db-01. It said: mktemp: failed to create file: No space left on device")->and($history->trouble_since)->not->toBeNull();
+
+    $history->delete();
+    $again = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'state' => DatabaseHistory::STARTING]);
+    $this->ssh->respondTo('wal_segment_size', HISTORY_STATE);
+    app()->call([new StartHistory($again), 'handle']);
+    expect($again->refresh()->state)->toBe(DatabaseHistory::ON);
 });
 
 test('trouble shows at once, is emailed after ten minutes, and once more when it works again', function () {
@@ -262,7 +321,7 @@ test('the page offers the minutes it can go back to, and joins the ones that mee
     $history = historyOn($this->server);
     historyCopy($history, '2026-12-08 02:40:00', '2026-12-13 10:15:30');
     historyCopy($history, '2026-12-13 02:40:20', '2026-12-13 10:15:30');
-    historyCopy($history, '2026-12-13 11:00:10', '2026-12-16 11:58:55', ['line' => 'line-b']);
+    historyCopy($history, '2026-12-13 11:00:10', '2026-12-16 11:58:55', ['line' => '01kc1111111111111111111111']);
 
     $this->actingAs(historyMember($this->team))->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page
         ->where('history.state', 'on')
@@ -315,7 +374,7 @@ test('going back makes a new database and leaves the live one alone', function (
 
     $made = ManagedDatabase::query()->where('name', 'shop_back')->sole();
     expect($made->status)->toBe(ManagedDatabase::CREATING)->and($made->restore)->toMatchArray(['copy_of' => 'shop', 'back' => true, 'stamp' => '20261216112000']);
-    Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy->is($copy) && $job->stamp === '20261216112000' && $job->source->is($this->shop));
+    Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy === $copy->id && $job->stamp === '20261216112000' && $job->database->is($made));
 });
 
 test('a moment is rebuilt from the newest copy before it and only the log up to it', function () {
@@ -325,18 +384,38 @@ test('a moment is rebuilt from the newest copy before it and only the log up to 
     $made = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop_back', 'db_user' => 'shop_back', 'status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'stamp' => '20261216112000', 'step' => 'queued', 'copy_of' => 'shop', 'back' => true]]);
     $moment = CarbonImmutable::parse('2026-12-16 11:20:00', 'UTC')->getTimestamp();
     Http::fake(['s3.example.test/*' => Http::response(historyListing(['000000010000000000000003' => $moment - 900, '000000010000000000000004' => $moment - 60, '000000010000000000000005' => $moment + 30, '000000010000000000000006' => $moment + 90]))]);
-    $this->ssh->respondTo('df -P -B1', "50000000000\n");
+    $this->ssh->respondTo("df -P -B1 '/var/lib'", "50000000000\n");
     historyMember($this->team);
 
-    app()->call([new GoBackInTime($made, $this->shop, $copy, '20261216112000', ''), 'handle']);
+    app()->call([new GoBackInTime($made, $copy->id, '20261216112000', ''), 'handle']);
 
     $uploads = $this->ssh->uploads();
     expect($made->fresh()->restore)->toMatchArray(['state' => 'done', 'error' => null, 'steps' => ['rebuilding' => 'done', 'restoring' => 'done']])
-        ->and(historySaid())->toContain("'2026-12-16 11:20:00+00' 'shop' '/var/coresmith/backups/shop_back/.back-20261216112000.sql.gz' '50000000000' '17' '5499'")
-        ->and(preg_match_all('/^\d{8}[0-9A-F]{16} https/m', $uploads['/var/coresmith/history/back/log']))->toBe(3)
-        ->and($uploads['/var/coresmith/history/back/copy'])->toStartWith("536870912 https://s3.example.test/acme/coresmith/northwind/db-01/postgresql-history/line-a/copies/{$copy->id}/00001?");
-    Http::assertSent(fn(Request $request): bool => str_contains(urldecode($request->url()), 'start-after=coresmith/northwind/db-01/postgresql-history/line-a/log/000000010000000000000003'));
+        ->and(historySaid())->toContain("'2026-12-16 11:20:00+00' 'shop' '/var/coresmith/backups/shop_back/.back-20261216112000.sql.gz' '85' '17' '5499'")
+        ->and(historySaid())->toContain("'nice' '-n' '10' 'ionice' '-c' '2' '-n' '7' 'timeout' '-k' '30' '2340' 'bash'")
+        ->and(preg_match_all('/^\d{8}[0-9A-F]{16} https/m', $uploads["/var/coresmith/history/back-{$made->id}/log"]))->toBe(3)
+        ->and($uploads["/var/coresmith/history/back-{$made->id}/copy"])->toStartWith('536870912 https://s3.example.test/acme/' . HISTORY_FOLDER . '/' . HISTORY_LINE . "/copies/{$copy->id}/00001?");
+    Http::assertSent(fn(Request $request): bool => str_contains(urldecode($request->url()), 'start-after=' . HISTORY_FOLDER . '/' . HISTORY_LINE . '/log/000000010000000000000003'));
     Notification::assertSentTo($this->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $mail): bool => $mail->toMail($this->team->members()->first())->subject === 'shop_back holds shop as it was at Dec 16, 11:20 UTC');
+});
+
+test('moments on one server are rebuilt one at a time, each only once', function () {
+    Notification::fake();
+    $history = historyOn($this->server);
+    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
+    $make = fn(string $name, array $restore = []): ManagedDatabase => ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => $name, 'db_user' => $name, 'status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'stamp' => '20261216112000', 'step' => 'queued', 'copy_of' => 'shop', 'back' => true, ...$restore]]);
+    $first = new GoBackInTime($make('shop_back'), $copy->id, '20261216112000', '');
+    $second = new GoBackInTime($make('shop_back_2'), $copy->id, '20261216112000', '');
+    expect($first->middleware()[0]->getLockKey($first))->toBe($second->middleware()[0]->getLockKey($second));
+
+    $half = $make('shop_back_3', ['began_at' => now()->subHour()->toIso8601String()]);
+    app()->call([new GoBackInTime($half, $copy->id, '20261216112000', ''), 'handle']);
+    expect($half->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => "Making shop_back_3 stopped before it finished, so delete it and try again. shop wasn't touched."])
+        ->and($this->ssh->commands())->toBe([]);
+
+    $copy->delete();
+    app()->call([$first, 'handle']);
+    expect($first->database->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => 'Coresmith no longer keeps that moment. Delete shop_back, then pick another minute.']);
 });
 
 test('a hole in the bucket is refused instead of going back further than asked', function (array $pieces, string $error) {
@@ -357,45 +436,36 @@ test('what a rebuild runs into is said in plain words', function (string $output
     $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
     $made = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop_back', 'db_user' => 'shop_back', 'status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'stamp' => '20261216112000', 'copy_of' => 'shop', 'back' => true]]);
     Http::fake(['s3.example.test/*' => Http::response(historyListing(['000000010000000000000003' => 1797420900]))]);
-    $this->ssh->respondTo('df -P -B1', $output === 'full' ? "2000000000\n" : "50000000000\n")->respondTo('recovery_target_time', $output, 1);
+    $this->ssh->respondTo("df -P -B1 '/var/lib'", $output === 'full' ? "2000000000\n" : "50000000000\n")->respondTo('recovery_target_time', $output, 1);
 
-    app()->call([new GoBackInTime($made, $this->shop, $copy, '20261216112000', ''), 'handle']);
+    app()->call([new GoBackInTime($made, $copy->id, '20261216112000', ''), 'handle']);
 
     expect($made->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => $error]);
 })->with([
     'the version is gone' => ["@@stopped gone\n", 'PostgreSQL 17 is no longer on db-01, and this moment was kept by that version.'],
     'it did not exist yet' => ["@@stopped missing\n", "shop didn't exist yet at that moment. Pick a later one."],
+    'it filled the disk' => ["@@stopped full\n", "There isn't room for it on db-01. Free some space, then try again."],
     'the log would not replay' => ["@@said FATAL:  could not access file\n@@stopped log\n", "PostgreSQL couldn't replay its changes up to that moment. It said: FATAL:  could not access file"],
     'no room' => ['full', "There isn't room on db-01 to rebuild that moment. Coresmith needs 3.1 GB free for a while, for a copy of every PostgreSQL database there. Free some space, then delete this one and try again."],
 ]);
 
-test('what is older than a week goes, but never the copy that week still needs', function () {
+test('what is older than a week goes, but never the copy that week still needs or a line that just began', function () {
     $history = historyOn($this->server);
     $gone = historyCopy($history, '2026-12-07 02:40:00', '2026-12-16 11:58:55', ['starts_at' => '000000010000000000000001']);
     $needed = historyCopy($history, '2026-12-09 02:40:00', '2026-12-16 11:58:55', ['starts_at' => '000000010000000000000003']);
     $newest = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55', ['starts_at' => '000000010000000000000009']);
-    $over = historyCopy($history, '2026-12-01 02:40:00', '2026-12-08 02:00:00', ['line' => 'line-0']);
-    $deleted = [];
-    Http::fake(function (Request $request) use (&$deleted, $gone, $over) {
-        $url = urldecode($request->url());
-
-        if ($request->method() === 'DELETE') {
-            $deleted[] = basename((string) parse_url($url, PHP_URL_PATH));
-
-            return Http::response('', 204);
-        }
-
-        return Http::response(match (true) {
-            str_contains($url, $gone->id), str_contains($url, $over->id) => historyObjects(['00001', '00002'], 'copies/x/'),
-            str_contains($url, 'line-0/log') => historyListing(['0000000100000000000000F1' => 1]),
-            default => historyListing(['000000010000000000000001' => 1, '000000010000000000000002' => 2, '000000010000000000000003' => 3]),
-        });
-    });
+    $old = '01kbaaaaaaaaaaaaaaaaaaaaaa';
+    $over = historyCopy($history, '2026-12-01 02:40:00', '2026-12-08 02:00:00', ['line' => $old]);
+    $line = HISTORY_LINE;
+    $new = Str::lower((string) Str::ulid(now()->addSecond()));
+    $goes = ["{$line}/log/000000010000000000000001.1.gz", "{$line}/log/000000010000000000000002.2.gz", "{$line}/copies/{$gone->id}/00001", "{$line}/copies/{$gone->id}/00002", "{$old}/log/0000000100000000000000F1.1.gz", "{$old}/copies/{$over->id}/00001", '01kb9999999999999999999999/log/000000010000000000000007.1.gz'];
+    $stays = ["{$line}/log/000000010000000000000003.3.gz", "{$line}/copies/{$needed->id}/00001", "{$line}/copies/{$newest->id}/00001", "{$line}/copies/{$new}/00001", "{$new}/log/000000010000000000000001.1.gz"];
+    $deleted = historyDeletes([...$goes, ...$stays]);
 
     app()->call([new ClearHistory($history), 'handle']);
 
     expect($history->copies()->pluck('id')->sort()->values()->all())->toBe(collect([$needed->id, $newest->id])->sort()->values()->all())
-        ->and(collect($deleted)->sort(SORT_STRING)->values()->all())->toBe(['000000010000000000000001.1.gz', '000000010000000000000002.2.gz', '0000000100000000000000F1.1.gz', '00001', '00001', '00002', '00002']);
+        ->and($deleted->sort(SORT_STRING)->values()->all())->toBe(collect($goes)->sort(SORT_STRING)->values()->all());
 });
 
 test('turning it off stops the log, clears the server and empties the bucket', function () {
@@ -415,19 +485,93 @@ test('turning it off stops the log, clears the server and empties the bucket', f
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE');
 });
 
-test('a bucket that changes starts over, and one that goes away stops it', function () {
+test('a bucket with more than one run can empty is emptied before the history is forgotten', function () {
     $history = historyOn($this->server);
-    historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
-    $this->team->backupDestination()->first()->forceFill(['bucket' => 'another'])->save();
+    $names = array_map(fn(int $number): string => HISTORY_LINE . '/log/' . sprintf('00000001%016X', $number) . '.1.gz', range(1, 1100));
+    $deleted = historyDeletes($names, fn() => $this->travel(1)->minutes());
+    $job = fn(): EndHistory => (new EndHistory($history))->withFakeQueueInteractions();
+
+    $first = $job();
+    app()->call([$first, 'handle']);
+    $first->assertReleased(5);
+    expect($deleted)->toHaveCount(500)->and($history->fresh())->not->toBeNull()->and(historySaid())->toContain('rm -rf ~postgres/coresmith-log');
+
+    $this->travelBack();
+    $deleted = historyDeletes(array_slice($names, 500));
+    app()->call([$job(), 'handle']);
+    expect($deleted)->toHaveCount(600)->and($history->fresh())->toBeNull();
+});
+
+test('a bucket that refuses deletes is named when turning it off fails', function () {
+    $history = historyOn($this->server, ['state' => DatabaseHistory::STOPPING]);
+    (new EndHistory($history))->failed(OffsiteCleanupFailed::refused('Access Denied'));
+    expect($history->refresh()->only(['state', 'error']))->toBe(['state' => DatabaseHistory::FAILED, 'error' => "Coresmith stopped keeping changes, but couldn't delete the copies from your bucket. Check the bucket's keys and permissions in Settings, Team, then turn this off again."]);
+
+    $this->actingAs(historyMember($this->team))->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('history.state', 'failed')->where('history.can_turn_off', true)->where('history.error', $history->error)->etc());
+});
+
+test('turning it off waits for an upgrade, and the upgrade does not turn it on again', function () {
+    $history = historyOn($this->server, ['state' => DatabaseHistory::STOPPING]);
+    $engine = DatabaseEngine::factory()->for($this->server)->create(['type' => DatabaseType::Postgresql, 'version' => '17.2', 'upgrade' => ['state' => 'running']]);
+
+    $job = (new EndHistory($history))->withFakeQueueInteractions();
+    app()->call([$job, 'handle']);
+    $job->assertReleased(30);
+
+    app(DatabaseHistories::class)->restart(app(SSHConnectionManager::class)->for($this->server), $history);
+    expect($this->ssh->commands())->toBe([])->and($history->fresh()->only(['state', 'line']))->toBe(['state' => DatabaseHistory::STOPPING, 'line' => HISTORY_LINE]);
+
+    $engine->forceFill(['upgrade' => ['state' => 'done']])->save();
+    Http::fake(['s3.example.test/*' => Http::response(historyObjects([]))]);
+    app()->call([new EndHistory($history), 'handle']);
+    expect($history->fresh())->toBeNull()->and(historySaid())->toContain('/bin/true');
+});
+
+test('one that never finished turning off is turned off again the next day', function () {
+    Queue::fake();
+    $history = historyOn($this->server, ['state' => DatabaseHistory::STOPPING]);
+    $clears = collect(app(Schedule::class)->events())->first(fn(Event $event): bool => $event->description === 'coresmith:clear-database-histories');
+
+    $clears->run(app());
+    Queue::assertPushed(EndHistory::class, fn(EndHistory $job): bool => $job->history->is($history));
+    Queue::assertNotPushed(ClearHistory::class);
+});
+
+test('a bucket that changes starts over, one put back brings its minutes back, and one that goes away stops it', function () {
+    $history = historyOn($this->server);
+    $kept = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
+    $destination = $this->team->backupDestination()->first();
     $this->ssh->respondTo('@@archiver', historyLook());
+    $histories = app(DatabaseHistories::class);
 
+    $destination->forceFill(['bucket' => 'another'])->save();
     historyKeep($history);
-    expect($history->line)->not->toBe('line-a')->and($history->copies()->sole()->state)->toBe(DatabaseHistoryCopy::RUNNING);
+    expect($history->line)->not->toBe(HISTORY_LINE)
+        ->and($history->copies()->whereKeyNot($kept->id)->sole()->state)->toBe(DatabaseHistoryCopy::RUNNING)
+        ->and($histories->windows($history))->toBe([]);
 
-    $this->team->backupDestination()->first()->delete();
+    $this->server->forceFill(['name' => 'db-renamed'])->save();
+    $destination->forceFill(['bucket' => 'acme'])->save();
+    historyKeep($history);
+    expect($history->folder)->toBe(HISTORY_FOLDER)->and($histories->windows($history))->toHaveCount(1);
+
+    $destination->delete();
     historyKeep($history);
     expect($history->only(['state', 'error']))->toBe(['state' => DatabaseHistory::FAILED, 'error' => 'Connect a bucket in Settings, Team first. The changes and the copies go there.'])
         ->and(historySaid())->toContain('/bin/true');
+});
+
+test('servers with the same name never share a folder, and a renamed one keeps its own', function () {
+    $history = historyOn($this->server, ['folder' => null, 'bucket' => null]);
+    $twin = DatabaseHistory::query()->create(['server_id' => Server::factory()->for($this->team)->active()->create(['name' => 'db-01'])->id, 'state' => DatabaseHistory::STARTING]);
+    $destination = $this->team->backupDestination()->first();
+    expect(HistoryBucket::folder($destination, $history))->not->toBe(HistoryBucket::folder($destination, $twin));
+
+    $this->ssh->respondTo('@@archiver', historyLook(more: "@@gap\n"));
+    $folder = historyKeep($history)->folder;
+    $line = $history->line;
+    $this->server->forceFill(['name' => 'db-renamed'])->save();
+    expect(historyKeep($history)->folder)->toBe($folder)->and($history->line)->not->toBe($line);
 });
 
 test('an upgrade holds the log, then starts over on the new version', function () {
@@ -439,9 +583,9 @@ test('an upgrade holds the log, then starts over on the new version', function (
     app()->call([new ChangeEngineVersion($engine, 17, 18, false, []), 'handle']);
 
     $said = historySaid();
-    expect($history->refresh()->line)->not->toBe('line-a')
+    expect($history->refresh()->line)->not->toBe(HISTORY_LINE)
         ->and($history->major)->toBeNull()
-        ->and(strpos($said, 'echo upgrade > ~postgres/coresmith-log/gap'))->toBeLessThan(strpos($said, 'rm -f ~postgres/coresmith-log/*.gz'));
+        ->and(strpos($said, 'echo upgrade > ~postgres/coresmith-log/gap'))->toBeLessThan(strpos($said, "find ~postgres/coresmith-log -name '*.gz' -delete"));
 
     $line = $history->line;
     $this->ssh->respondTo('/var/coresmith/backups', 'pg_dump: error', 1);
@@ -495,17 +639,39 @@ test('detaching a server turns it off there and clears the bucket after', functi
 });
 
 /**
+ * @param  list<string>  $names
+ * @return Collection<int, string>
+ */
+function historyDeletes(array $names, ?Closure $after = null): Collection
+{
+    $deleted = collect();
+    Http::swap(new HttpFactory);
+    Http::fake(function (Request $request) use ($names, $deleted, $after) {
+        if ($request->method() !== 'DELETE') {
+            return Http::response(historyObjects($names));
+        }
+
+        $deleted->push(Str::after(urldecode((string) parse_url($request->url(), PHP_URL_PATH)), HISTORY_FOLDER . '/'));
+        $after === null || $deleted->count() % 50 !== 0 || $after();
+
+        return Http::response('', 204);
+    });
+
+    return $deleted;
+}
+
+/**
  * @param  array<string, int>  $pieces
  */
 function historyListing(array $pieces): string
 {
-    return historyObjects(array_map(fn(string $name, int $at): string => "{$name}.{$at}.gz", array_keys($pieces), $pieces), 'coresmith/northwind/db-01/postgresql-history/line-a/log/');
+    return historyObjects(array_map(fn(string $name, int $at): string => "{$name}.{$at}.gz", array_keys($pieces), $pieces), HISTORY_FOLDER . '/' . HISTORY_LINE . '/log/');
 }
 
 /**
  * @param  list<string>  $names
  */
-function historyObjects(array $names, string $folder): string
+function historyObjects(array $names, string $folder = HISTORY_FOLDER . '/'): string
 {
     return '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' . implode('', array_map(fn(string $name): string => "<Contents><Key>{$folder}{$name}</Key><Size>16384</Size></Contents>", $names)) . '</ListBucketResult>';
 }

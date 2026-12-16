@@ -98,8 +98,8 @@ final class MailPreviews
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
         $now = CarbonImmutable::now();
         $engine = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Mysql, 'trouble_since' => $now->subMinutes(2)]);
-        $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => 'line', 'trouble_since' => $now->subMinutes(12)]);
-        $history->copies()->create(['line' => 'line', 'state' => DatabaseHistoryCopy::DONE, 'taken_at' => $now->subDays(5), 'covers_until' => $now->subMinutes(12)]);
+        $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'trouble_since' => $now->subMinutes(12)]);
+        $history->copies()->create(['line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'state' => DatabaseHistoryCopy::DONE, 'taken_at' => $now->subDays(5), 'covers_until' => $now->subMinutes(12)]);
         $postgres = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => '19.0']);
         $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
         $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);

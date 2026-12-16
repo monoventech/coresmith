@@ -67,7 +67,7 @@ final class KeepHistory implements ShouldQueue
         $connection = $connections->brief($history->server, self::CONNECT_SECONDS);
 
         try {
-            $histories->keep($connection, $history);
+            $histories->check($connection, $history);
         } catch (RuntimeException) {
             return;
         } finally {

@@ -23,7 +23,7 @@ final readonly class HistoryPresenter
     public function __construct(private DatabaseHistories $histories) {}
 
     /**
-     * @return array{state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_go_back: bool}|null
+     * @return array{state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_turn_off: bool, can_go_back: bool}|null
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -41,17 +41,18 @@ final readonly class HistoryPresenter
         $refusal = $this->histories->refusal($server);
         $planNote = $this->histories->planNote($server);
         $windows = $history === null ? [] : $this->histories->windows($history, $database->created_at);
-        $largest = $history?->copies()->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
+        $largest = $history?->copies()->where('bucket', $history->bucket)->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
 
         return [
             'state' => $history->state ?? 'off',
-            'error' => $history?->error,
+            'error' => $history?->error === $refusal ? null : $history?->error,
             'plan_note' => $planNote,
             'needs_bucket' => $planNote === null && $server->team?->backupDestination === null,
             'windows' => array_map(fn(array $window): array => array_map(fn(CarbonImmutable $at): string => $at->utc()->format('Y-m-d\TH:i'), $window), $windows),
             'starting_up' => $history !== null && $largest === null,
             'room' => $largest === null ? null : Formats::bytes($largest->roomToRebuild()),
             'can_change' => $mayChange,
+            'can_turn_off' => $mayChange && $history?->line !== null,
             'can_go_back' => $windows !== [] && $refusal === null && $user->can('restore', $database) && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
         ];
     }

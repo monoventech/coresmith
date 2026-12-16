@@ -13,6 +13,7 @@ use App\Jobs\ClearHistory;
 use App\Jobs\CloseUnknownHosts;
 use App\Jobs\CollectServerMetrics;
 use App\Jobs\DetectStaleDeployments;
+use App\Jobs\EndHistory;
 use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
@@ -197,7 +198,7 @@ Schedule::call(function (): void {
     DatabaseHistory::query()->where('state', DatabaseHistory::ON)->whereHas('server', fn($server) => $server->where('status', ServerStatus::Active)->withoutTrashed())->each(fn(DatabaseHistory $history) => KeepHistory::dispatch($history));
 })->everyMinute()->name('coresmith:keep-database-histories')->withoutOverlapping();
 
-Schedule::call(fn() => DatabaseHistory::query()->where('state', '!=', DatabaseHistory::STOPPING)->each(fn(DatabaseHistory $history) => ClearHistory::dispatch($history)))
+Schedule::call(fn() => DatabaseHistory::query()->each(fn(DatabaseHistory $history) => $history->state === DatabaseHistory::STOPPING ? EndHistory::dispatch($history) : ClearHistory::dispatch($history)))
     ->dailyAt('05:20')->name('coresmith:clear-database-histories')->withoutOverlapping();
 
 Schedule::call(fn() => app(ServerLinks::class)->sweep())->hourlyAt(45)->name('coresmith:sync-server-links')->withoutOverlapping();

@@ -18,7 +18,9 @@ final readonly class HistoryReading
         public int $now,
         public array $pieces,
         public int $waiting,
+        public int $queued,
         public bool $gap,
+        public int $disk,
         public bool $answers,
         public bool $keeps,
         public bool $stuck,
@@ -31,13 +33,15 @@ final readonly class HistoryReading
     public static function from(string $output): self
     {
         preg_match_all('/^@@piece ([0-9A-F]{8}(?:[0-9A-F]{16}|\.history)) (\d+) (\d+)$/m', $output, $pieces, PREG_SET_ORDER);
-        $archiver = preg_match('/^@@archiver (\w+) (\d+) (\d+) (\d+) (\d+) (\d+)$/m', $output, $said) === 1 ? $said : null;
+        $archiver = preg_match('/^@@archiver (\w+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+)$/m', $output, $said) === 1 ? $said : null;
 
         return new self(
             now: preg_match('/^@@now (\d+)$/m', $output, $now) === 1 ? (int) $now[1] : 0,
             pieces: array_map(fn(array $piece): array => ['name' => $piece[1], 'size' => (int) $piece[2], 'at' => (int) $piece[3]], $pieces),
             waiting: preg_match('/^@@waiting (\d+)$/m', $output, $waiting) === 1 ? (int) $waiting[1] : 0,
+            queued: $archiver === null ? 0 : (int) $archiver[7],
             gap: preg_match('/^@@gap$/m', $output) === 1,
+            disk: preg_match('/^@@disk (\d+)$/m', $output, $disk) === 1 ? (int) $disk[1] : 0,
             answers: $archiver !== null,
             keeps: $archiver !== null && $archiver[1] !== 'off',
             stuck: $archiver !== null && (int) $archiver[2] > 0 && (int) $archiver[3] > (int) $archiver[4],

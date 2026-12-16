@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\History\HistoryScripts;
 use App\Services\Database\History\HistoryServer;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
@@ -37,7 +38,7 @@ test('a database comes back as it was before an accident, on a real server', fun
     $server = Server::factory()->for($team)->active()->create(['name' => 'db-01', 'ip_address' => '127.0.0.1', 'ssh_port' => (int) $port, 'ssh_user' => (string) getenv('CORESMITH_LIVE_DB_SSH_USER'), 'ssh_private_key' => (string) file_get_contents((string) getenv('CORESMITH_LIVE_DB_SSH_KEY')), 'host_key_fingerprint' => null, 'os_name' => $os]);
     BackupDestination::factory()->create(['team_id' => $team->id, 'endpoint' => $endpoint, 'region' => 'us-east-1', 'bucket' => $bucket, 'prefix' => 'live-' . Str::lower(Str::random(6)), 'path_style' => true, 'access_key_id' => $key, 'secret_access_key' => $secret]);
     $name = 'live_history_' . Str::lower(Str::random(6));
-    $make = fn(string $name): ManagedDatabase => ManagedDatabase::factory()->for($server)->for($team)->create(['type' => DatabaseType::Postgresql, 'name' => $name, 'db_user' => $name, 'db_password' => DatabaseManager::generatePassword(), 'port' => 5432, 'privilege_level' => 'standard', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $make = fn(string $made): ManagedDatabase => ManagedDatabase::factory()->for($server)->for($team)->create(['restore' => $made === $name ? null : ['copy_of' => $name, 'back' => true], 'type' => DatabaseType::Postgresql, 'name' => $made, 'db_user' => $made, 'db_password' => DatabaseManager::generatePassword(), 'port' => 5432, 'privilege_level' => 'standard', 'status' => ManagedDatabase::READY, 'is_external' => false]);
     $shop = $make($name);
     $back = $make("{$name}_back");
     $connection = app(SSHConnectionManager::class)->for($server);
@@ -81,13 +82,13 @@ test('a database comes back as it was before an accident, on a real server', fun
         $found = $histories->copyFor($history, $moment);
         expect($found)->not->toBeNull();
 
-        app()->call([new GoBackInTime($back, $shop, $found, $moment->format('YmdHis'), ''), 'handle']);
+        app()->call([new GoBackInTime($back, $found->id, $moment->format('YmdHis'), ''), 'handle']);
         $restore = $back->fresh()->restore;
 
         expect($restore['state'])->toBe('done', (string) ($restore['error'] ?? ''))
             ->and($sql("SELECT count(*) || ' ' || count(*) FILTER (WHERE note = 'just before') || ' ' || count(*) FILTER (WHERE note = 'after') FROM orders", "{$name}_back"))->toBe('20002 1 0')
             ->and($sql('SELECT count(*) FROM orders'))->toBe('1')
-            ->and(trim($connection->execute('ls -d ~postgres/coresmith-back /var/coresmith/history/back 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
+            ->and(trim($connection->execute('ls -d ~postgres/coresmith-back-* /var/coresmith/history/back-* 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
 
         $quiet = CarbonImmutable::now()->addSeconds(75)->setMicrosecond(0);
 
@@ -97,7 +98,7 @@ test('a database comes back as it was before an accident, on a real server', fun
         }
 
         $idle = $make("{$name}_quiet");
-        app()->call([new GoBackInTime($idle, $shop, $histories->copyFor($history, $quiet), $quiet->format('YmdHis'), ''), 'handle']);
+        app()->call([new GoBackInTime($idle, $histories->copyFor($history, $quiet)->id, $quiet->format('YmdHis'), ''), 'handle']);
 
         expect($idle->fresh()->restore['state'])->toBe('done', (string) ($idle->fresh()->restore['error'] ?? ''))
             ->and($sql("SELECT count(*) || ' ' || max(note) FROM orders", "{$name}_quiet"))->toBe('1 after');
@@ -109,6 +110,23 @@ test('a database comes back as it was before an accident, on a real server', fun
         expect($history->refresh()->line)->not->toBe($line)
             ->and(trim($connection->execute('ls ~postgres/coresmith-log | grep -c gap || true', sudo: true)->output))->toBe('0')
             ->and($histories->copyFor($history, $quiet))->not->toBeNull();
+
+        $tool = HistoryScripts::TOOL;
+        $connection->execute("cp -p {$tool} /usr/local/bin/live-tool; printf '#!/bin/bash\\nsleep 20\\nexec /usr/local/bin/live-tool \"\$@\"\\n' > {$tool}", sudo: true)->throw();
+
+        foreach (range(1, 4) as $round) {
+            $sql("INSERT INTO orders (note) VALUES ('round {$round}'); SELECT pg_switch_wal()");
+        }
+
+        $shipped = app(HistoryServer::class);
+        expect($shipped->look($connection)->queued)->toBeGreaterThan(1);
+        $connection->execute("mv /usr/local/bin/live-tool {$tool}", sudo: true)->throw();
+
+        $connection->execute('install -d -o postgres -g postgres ~postgres/coresmith-back-old ~postgres/coresmith-back-new ~postgres/back-mine /var/coresmith/history/back-old && touch -d "-5 hours" ~postgres/coresmith-back-old ~postgres/back-mine /var/coresmith/history/back-old && touch ~postgres/coresmith-log/000000090000000000000001.gz', sudo: true)->throw();
+        $shipped->sweep($connection);
+        $shipped->empty($connection);
+        expect(trim($connection->execute('cd ~postgres && ls -d coresmith-back-* back-* /var/coresmith/history/back-* 2>/dev/null | tr "\n" " "; ls ~postgres/coresmith-log | grep -c 000000090000000000000001 || true', sudo: true)->output))->toBe('back-mine coresmith-back-new 0');
+        $connection->execute('rmdir ~postgres/coresmith-back-new ~postgres/back-mine', sudo: true);
     } finally {
         rescue(fn() => app(HistoryServer::class)->turnOff($connection), report: false);
         rescue(fn() => $histories->end($history->refresh()), report: false);

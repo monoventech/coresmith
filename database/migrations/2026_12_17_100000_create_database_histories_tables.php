@@ -35,6 +35,8 @@ return new class extends Migration
             $table->ulid('id')->primary();
             $table->foreignUlid('database_history_id')->constrained()->cascadeOnDelete();
             $table->string('line', 26);
+            $table->string('bucket', 64);
+            $table->string('folder', 500);
             $table->string('state', 16);
             $table->string('starts_at', 24)->nullable();
             $table->unsignedSmallInteger('major')->nullable();

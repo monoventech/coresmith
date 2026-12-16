@@ -45,6 +45,11 @@ class DatabaseHistory extends Model
         return $this->hasMany(DatabaseHistoryCopy::class);
     }
 
+    public function usable(): HasMany
+    {
+        return $this->copies()->usable()->where('bucket', $this->bucket);
+    }
+
     /**
      * @return array<string, string>
      */

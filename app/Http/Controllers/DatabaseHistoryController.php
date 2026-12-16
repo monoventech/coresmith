@@ -99,7 +99,7 @@ final class DatabaseHistoryController extends Controller
         ]);
 
         activity()->performedOn($back)->causedBy($request->user())->withProperties(['of' => $database->name, 'at' => $stamp])->log('database_rebuilt');
-        GoBackInTime::dispatch($back, $database, $copy, $stamp, $by);
+        GoBackInTime::dispatch($back, (string) $copy->getKey(), $stamp, $by);
 
         return to_route('servers.databases.show', [$server, $back])->with('success', "Making {$name} as {$database->name} was at {$moment->format('M j, H:i')} UTC.");
     }

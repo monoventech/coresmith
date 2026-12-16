@@ -18,9 +18,15 @@ final class HistoryScripts
 
     public const MOST_WAITING_KB = 2_097_152;
 
-    public const PIECE_BYTES = 536_870_912;
+    public const DISK_AGAIN = 85;
+
+    public const PIECE_BYTES = 67_108_864;
+
+    public const MOST_PIECES = 1000;
 
     public const PORT = 5499;
+
+    public const REBUILD_SECONDS = 2340;
 
     public const KEEP = <<<'BASH'
         #!/bin/bash
@@ -32,7 +38,7 @@ final class HistoryScripts
         if [ -e "$spool/gap" ] || [ -e "$spool/$2.gz" ]; then exit 0; fi
         waiting=$(du -sk "$spool" | cut -f 1)
         full=$(df -P "$spool" | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')
-        if [ "$waiting" -gt "$3" ] || [ "$full" -ge 90 ]; then echo "$2" > "$spool/gap"; exit 0; fi
+        if [ "$waiting" -gt "$3" ] || [ "$full" -ge 90 ]; then : > "$spool/gap"; exit 0; fi
         trap 'rm -f "$spool/.$2"' EXIT
         gzip -3 < "$1" > "$spool/.$2"
         touch -r "$1" "$spool/.$2"
@@ -45,11 +51,12 @@ final class HistoryScripts
         cd /
         spool=~postgres/coresmith-log work=$1
         echo "@@now $(date +%s)"
+        runuser -u postgres -- env PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' psql -XAtq -d postgres -c "SELECT '@@archiver ' || current_setting('archive_mode') || ' ' || failed_count || ' ' || coalesce(extract(epoch FROM last_failed_time)::bigint, 0) || ' ' || coalesce(extract(epoch FROM last_archived_time)::bigint, 0) || ' ' || current_setting('server_version_num') || ' ' || (SELECT sum(pg_database_size(oid)) FROM pg_database) || ' ' || (SELECT count(*) FROM pg_ls_dir('pg_wal/archive_status') AS file WHERE file LIKE '%.ready') FROM pg_stat_archiver" 2>/dev/null
         find "$spool" -maxdepth 1 -type f -name '[0-9A-F]*.gz' -printf '%T@ %f %s\n' 2>/dev/null | sort -n | awk -v most="$2" '
             { total++; if (total <= most) { sub(/\.gz$/, "", $2); printf "@@piece %s %s %d\n", $2, $3, $1 } }
             END { print "@@waiting " total + 0 }'
         [ ! -e "$spool/gap" ] || echo '@@gap'
-        runuser -u postgres -- env PGCONNECT_TIMEOUT=5 PGOPTIONS='-c search_path=pg_catalog' psql -XAtq -d postgres -c "SELECT '@@archiver ' || current_setting('archive_mode') || ' ' || failed_count || ' ' || coalesce(extract(epoch FROM last_failed_time)::bigint, 0) || ' ' || coalesce(extract(epoch FROM last_archived_time)::bigint, 0) || ' ' || current_setting('server_version_num') || ' ' || (SELECT sum(pg_database_size(oid)) FROM pg_database) FROM pg_stat_archiver" 2>/dev/null
+        df -P "$spool" 2>/dev/null | awk 'NR == 2 { sub(/%/, "", $5); print "@@disk " $5 }'
         if systemctl is-active --quiet "$3"; then echo '@@copying'; elif [ -s "$work/said" ]; then sed 's/^/@@copy /' "$work/said"; fi
         exit 0
         BASH;
@@ -73,7 +80,7 @@ final class HistoryScripts
         export work LC_ALL=C SHELL=/bin/bash
         rm -f "$work"/said "$work"/sent "$work"/base "$work"/piece.*
         : > "$work/problems"
-        [ "$(df -P -k "$work" | awk 'NR == 2 { print $4 }')" -gt 1048576 ] || { echo 'failed there is less than 1 GB free on the disk' > "$work/said"; exit 1; }
+        df -P -k "$work" | awk -v need=$((bytes / 1024)) 'NR == 2 { exit !($4 > 2 * need && ($3 + need) * 100 < 88 * ($3 + $4)) }' || { echo 'failed there is not enough free space on the disk' > "$work/said"; exit 1; }
         bin=$(dirname "$(readlink -f "/proc/$(head -n 1 "$(runuser -u postgres -- psql -XAtq -d postgres -c 'SHOW data_directory')/postmaster.pid")/exe")")
         runuser -u postgres -- "$bin/pg_basebackup" -D - -Ft -X none -c "$pace" -l "$label" --no-manifest 2> "$work/base" | gzip -1 | split -b "$bytes" --numeric-suffixes=1 -a 5 --filter='
             at=$((10#${FILE#piece.}))
@@ -114,13 +121,14 @@ final class HistoryScripts
         set -o pipefail
         umask 077
         cd /
-        plans=$1 moment=$2 database=$3 out=$4 room=$5 major=$6 port=$7
-        home=~postgres work=~postgres/coresmith-back
+        plans=$1 moment=$2 database=$3 out=$4 most=$5 major=$6 port=$7
+        work=~postgres/coresmith-$(basename "$plans")
         bin="/usr/lib/postgresql/$major/bin"
         [ -x "$bin/postgres" ] || bin=$(dirname "$(readlink -f "$(command -v postgres || echo /usr/bin/postgres)")")
         as() { runuser -u postgres -- env LC_ALL=C "$@"; }
         ask() { as "$bin/psql" -XAtq -h "$work" -p "$port" "$@" 2>/dev/null; }
         stop() { echo "@@stopped $1"; exit 1; }
+        room() { df -P -B1 "$1" | awk -v most="$most" 'NR == 2 { r = int(($3 + $4) * most / 100) - $3; printf "%.0f", (r > 0 ? r : 0) }'; }
         clear() { [ ! -s "$work/data/postmaster.pid" ] || as "$bin/pg_ctl" -D "$work/data" -m immediate stop > /dev/null 2>&1; rm -rf "$work"; }
         "$bin/postgres" --version 2>/dev/null | grep -q " $major[. ]" || "$bin/postgres" --version 2>/dev/null | grep -q " $major\$" || stop gone
         clear
@@ -155,6 +163,7 @@ final class HistoryScripts
             as "$bin/pg_ctl" -D "$work/data" -W -l "$work/said" start > /dev/null 2>&1
             for try in $(seq 100); do [ ! -s "$work/data/postmaster.pid" ] || break; sleep 0.1; done
             while ! ask -d postgres -c 'SELECT 1' > /dev/null; do
+                [ "$(room "$work")" != 0 ] || stop full
                 as "$bin/pg_ctl" -D "$work/data" status > /dev/null 2>&1 || return 1
                 sleep 1
             done
@@ -167,10 +176,13 @@ final class HistoryScripts
             up || broke
         fi
         [ "$(ask -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$database'")" = 1 ] || stop missing
-        [ "$room" != 0 ] || stop full
-        as "$bin/pg_dump" -h "$work" -p "$port" --no-owner --no-acl "$database" | gzip | { if [ -n "$room" ]; then head -c "$room"; else cat; fi; } > "$out" || { rm -f "$out"; stop dump; }
-        [ -z "$room" ] || [ "$(wc -c < "$out")" -lt "$room" ] || { rm -f "$out"; stop full; }
-        echo "@@size $(wc -c < "$out")"
+        free=$(room "$(dirname "$out")") && free=${free:-9000000000000000}
+        [ "$free" != 0 ] || stop full
+        as "$bin/pg_dump" -h "$work" -p "$port" --no-owner --no-acl "$database" | gzip | head -c "$free" > "$out"
+        code=$? size=$(wc -c < "$out")
+        [ "$size" -lt "$free" ] || { rm -f "$out"; stop full; }
+        [ $code -eq 0 ] || { rm -f "$out"; stop dump; }
+        echo "@@size $size"
         BASH;
 
     public const OFF = <<<'BASH'
@@ -179,4 +191,18 @@ final class HistoryScripts
         sleep 1
         rm -rf ~postgres/coresmith-log "$1" "$3"
         BASH;
+
+    public const SWEEP = <<<'BASH'
+        cd /
+        { find ~postgres -maxdepth 1 -name 'coresmith-back-*' -mmin +180; find "$1" -maxdepth 1 -name 'back-*' -mmin +180; } 2>/dev/null | while read -r old; do
+            pid=$(head -n 1 "$old/data/postmaster.pid" 2>/dev/null)
+            [ -z "$pid" ] || [ "$(readlink "/proc/$pid/cwd")" != "$old/data" ] || kill -QUIT "$pid"
+            rm -rf "$old"
+        done
+        BASH;
+
+    public static function pieceBytes(int $bytes): int
+    {
+        return max(self::PIECE_BYTES, (int) ceil($bytes / self::MOST_PIECES / 1_048_576) * 1_048_576);
+    }
 }

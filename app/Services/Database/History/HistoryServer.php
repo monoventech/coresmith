@@ -10,6 +10,7 @@ namespace App\Services\Database\History;
 
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\SSHCommandFailedException;
+use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineTuner;
 use App\Services\Database\PostgresDriver;
 use App\Services\SafeName;
@@ -25,7 +26,9 @@ final readonly class HistoryServer
 
     public const SHIP_SECONDS = 300;
 
-    public const REBUILD_SECONDS = 2400;
+    public const REBUILD_SECONDS = HistoryScripts::REBUILD_SECONDS + 60;
+
+    public const TIMED_OUT = [124, 137];
 
     private const STATE = "SELECT 'history ' || current_setting('archive_mode') || ' ' || current_setting('wal_level') || ' ' || (SELECT setting FROM pg_settings WHERE name = 'wal_segment_size') || ' ' || (SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')) || ' ' || current_setting('archive_command')";
 
@@ -68,6 +71,7 @@ final readonly class HistoryServer
             '-c', 'ALTER SYSTEM RESET archive_timeout;',
             '-c', 'SELECT pg_reload_conf();',
         ])), sudo: true)->throw();
+        $this->sweep($connection);
         $this->run($connection, HistoryScripts::OFF, [HistoryScripts::WORK, HistoryScripts::UNIT, HistoryScripts::TOOL], self::LOOK_SECONDS)->throw();
     }
 
@@ -129,20 +133,26 @@ final readonly class HistoryServer
 
     public function empty(SSHConnection $connection): void
     {
-        $connection->execute('rm -f ~postgres/coresmith-log/*.gz', sudo: true)->throw();
+        $connection->execute("find ~postgres/coresmith-log -name '*.gz' -delete", sudo: true)->throw();
     }
 
-    public function forgetGap(SSHConnection $connection): void
+    public function startOver(SSHConnection $connection): void
     {
-        $connection->execute('rm -f ~postgres/coresmith-log/gap', sudo: true)->throw();
+        $connection->execute('systemctl stop ' . HistoryScripts::UNIT . ' 2>/dev/null; rm -f ~postgres/coresmith-log/gap', sudo: true)->throw();
+    }
+
+    public function sweep(SSHConnection $connection): void
+    {
+        $this->run($connection, HistoryScripts::SWEEP, [HistoryScripts::WORK], self::LOOK_SECONDS);
     }
 
     /**
      * @param  list<string>  $addresses
      */
-    public function copy(SSHConnection $connection, string $label, array $addresses, bool $fast): void
+    public function copy(SSHConnection $connection, string $label, array $addresses, int $pieceBytes, bool $fast): void
     {
         $work = HistoryScripts::WORK;
+        $this->sweep($connection);
         $connection->execute("install -d -m 700 {$work} && rm -f {$work}/said && install -m 600 /dev/null {$work}/addresses && install -m 600 /dev/null {$work}/copy", sudo: true)->throw();
         $connection->uploadContent(implode("\n", $addresses) . "\n", "{$work}/addresses");
         $connection->uploadContent(HistoryScripts::COPY, "{$work}/copy");
@@ -150,7 +160,7 @@ final readonly class HistoryServer
         $connection->execute(implode(' ', array_map(escapeshellarg(...), [
             'systemd-run', '--quiet', '--collect', '--unit=' . HistoryScripts::UNIT,
             '--property=Nice=10', '--property=IOSchedulingClass=idle', '--property=RuntimeMaxSec=43200',
-            'bash', "{$work}/copy", $work, $label, $fast ? 'fast' : 'spread', (string) HistoryScripts::PIECE_BYTES,
+            'bash', "{$work}/copy", $work, $label, $fast ? 'fast' : 'spread', (string) $pieceBytes,
         ])), sudo: true)->throw();
     }
 
@@ -158,15 +168,17 @@ final readonly class HistoryServer
      * @param  list<array{size: int, url: string}>  $copy
      * @param  array<string, string>  $log
      */
-    public function rebuild(SSHConnection $connection, array $copy, array $log, int $moment, int $major, string $database, string $destination, string $room): void
+    public function rebuild(SSHConnection $connection, string $token, array $copy, array $log, int $moment, int $major, string $database, string $destination): void
     {
-        $plans = HistoryScripts::WORK . '/back';
+        $plans = HistoryScripts::WORK . "/back-{$token}";
         $connection->execute("rm -rf {$plans} && install -d -m 700 " . HistoryScripts::WORK . " {$plans} && for file in copy log fetch; do install -m 600 /dev/null {$plans}/\$file; done", sudo: true)->throw();
         $connection->uploadContent(implode('', array_map(fn(array $piece): string => "{$piece['size']} {$piece['url']}\n", $copy)), "{$plans}/copy");
         $connection->uploadContent(implode('', array_map(fn(string $name, string $url): string => "{$name} {$url}\n", array_keys($log), $log)), "{$plans}/log");
         $connection->uploadContent(HistoryScripts::FETCH, "{$plans}/fetch");
 
-        $result = $this->run($connection, HistoryScripts::REBUILD, [$plans, gmdate('Y-m-d H:i:s', $moment) . '+00', SafeName::assertDatabaseIdentifier($database), $destination, $room, (string) $major, (string) HistoryScripts::PORT], self::REBUILD_SECONDS);
+        $result = $this->run($connection, HistoryScripts::REBUILD, [$plans, gmdate('Y-m-d H:i:s', $moment) . '+00', SafeName::assertDatabaseIdentifier($database), $destination, (string) DatabaseManager::DISK_LIMIT_PERCENT, (string) $major, (string) HistoryScripts::PORT], self::REBUILD_SECONDS, [
+            'nice', '-n', '10', 'ionice', '-c', '2', '-n', '7', 'timeout', '-k', '30', (string) HistoryScripts::REBUILD_SECONDS,
+        ]);
 
         if ($result->successful()) {
             return;
@@ -182,15 +194,16 @@ final readonly class HistoryServer
             'missing' => "{$database} didn't exist yet at that moment. Pick a later one.",
             'full' => "There isn't room for it on {$server}. Free some space, then try again.",
             'dump' => "Coresmith rebuilt that moment but couldn't read {$database} from it. Try again.",
-            default => SSHCommandFailedException::reason(new SSHCommandFailedException($result->output, $result->exitCode)),
+            default => in_array($result->exitCode, self::TIMED_OUT, true) ? "Rebuilding that moment took longer than 39 minutes, so Coresmith stopped it. {$server} may be busy: try again when it's quieter." : SSHCommandFailedException::reason(new SSHCommandFailedException($result->output, $result->exitCode)),
         });
     }
 
     /**
      * @param  list<string>  $arguments
+     * @param  list<string>  $under
      */
-    private function run(SSHConnection $connection, string $script, array $arguments, int $seconds): SSHResult
+    private function run(SSHConnection $connection, string $script, array $arguments, int $seconds, array $under = []): SSHResult
     {
-        return $connection->execute(implode(' ', array_map(escapeshellarg(...), ['bash', '-c', $script, 'history', ...$arguments])), sudo: true, timeout: $seconds);
+        return $connection->execute(implode(' ', array_map(escapeshellarg(...), [...$under, 'bash', '-c', $script, 'history', ...$arguments])), sudo: true, timeout: $seconds);
     }
 }

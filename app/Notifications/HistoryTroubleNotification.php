@@ -37,7 +37,7 @@ final class HistoryTroubleNotification extends Notification implements ShouldQue
     public function toMail(object $notifiable): CoresmithMail
     {
         $server = $this->history->server;
-        $until = $this->history->copies()->usable()->max('covers_until');
+        $until = $this->history->usable()->max('covers_until');
         $mail = (new CoresmithMail)
             ->trail($this->working ? Tone::Success : Tone::Danger, $server->team?->name, $server->name, 'PostgreSQL')
             ->becauseOf(Preferences::SERVER_ALERTS, $server->team)

@@ -8,6 +8,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\DatabaseType;
+use App\Exceptions\OffsiteCleanupFailed;
+use App\Exceptions\OffsiteListFailed;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryServer;
@@ -45,7 +49,7 @@ final class EndHistory implements ShouldQueue
 
     public function retryUntil(): DateTimeInterface
     {
-        return now()->addHour();
+        return now()->addHours(6);
     }
 
     public function handle(SSHConnectionManager $connections, HistoryServer $server, DatabaseHistories $histories): void
@@ -53,16 +57,29 @@ final class EndHistory implements ShouldQueue
         $on = $this->history->server;
 
         if ($on !== null && !$on->trashed()) {
+            if (DatabaseEngine::of($on, DatabaseType::Postgresql)->upgrading()) {
+                $this->release(30);
+
+                return;
+            }
+
             $server->turnOff($connections->for($on));
             $connections->disconnect($on);
         }
 
-        $histories->end($this->history);
+        if (!$histories->end($this->history)) {
+            $this->release(5);
+
+            return;
+        }
+
         $on !== null && activity()->performedOn($on)->log('history_turned_off');
     }
 
     public function failed(?Throwable $exception): void
     {
-        $this->history->forceFill(['state' => DatabaseHistory::FAILED, 'error' => "Coresmith couldn't turn this off everywhere. Check the server is online, then turn it off again."])->save();
+        $this->history->forceFill(['state' => DatabaseHistory::FAILED, 'error' => $exception instanceof OffsiteCleanupFailed || $exception instanceof OffsiteListFailed
+            ? "Coresmith stopped keeping changes, but couldn't delete the copies from your bucket. Check the bucket's keys and permissions in Settings, Team, then turn this off again."
+            : "Coresmith couldn't turn this off everywhere. Check the server is online, then turn it off again."])->save();
     }
 }

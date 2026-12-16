@@ -11,6 +11,8 @@ namespace App\Services\Database\History;
 use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
 use App\Exceptions\HistoryRefused;
+use App\Exceptions\SSHCommandFailedException;
+use App\Exceptions\SSHCommandTimedOut;
 use App\Jobs\EndHistory;
 use App\Jobs\KeepHistory;
 use App\Models\BackupDestination;
@@ -27,12 +29,17 @@ use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 final readonly class DatabaseHistories
 {
     public const LAG_SECONDS = 65;
 
-    public const ROUNDS = 5;
+    public const ROUNDS = 50;
+
+    public const SHIP_SECONDS = 600;
+
+    public const BATCH_BYTES = 128 * 1024 ** 2;
 
     public const TROUBLE_MINUTES = 10;
 
@@ -72,7 +79,23 @@ final readonly class DatabaseHistories
 
         $history->forceFill(['segment_bytes' => $this->server->turnOn($connection)]);
         $this->startLine($history, $destination);
-        $this->keep($connection, $history);
+
+        try {
+            $this->check($connection, $history);
+        } catch (RuntimeException) {
+            return;
+        }
+    }
+
+    public function check(SSHConnection $connection, DatabaseHistory $history): void
+    {
+        try {
+            $this->keep($connection, $history);
+        } catch (SSHCommandFailedException $e) {
+            $this->judge($history, "Coresmith couldn't check PostgreSQL's changes on {$connection->server()->name}. It said: " . SSHCommandFailedException::reason($e));
+        } catch (SSHCommandTimedOut) {
+            $this->judge($history, "{$connection->server()->name} took too long to answer, so PostgreSQL's changes wait there. Coresmith keeps trying.");
+        }
     }
 
     public function keep(SSHConnection $connection, DatabaseHistory $history): void
@@ -89,8 +112,8 @@ final readonly class DatabaseHistories
         }
 
         if ($history->bucket !== HistoryBucket::mark($destination)) {
-            $history->copies()->delete();
             $this->startLine($history, $destination);
+            $this->server->startOver($connection);
         }
 
         $problem = null;
@@ -108,18 +131,24 @@ final readonly class DatabaseHistories
             $history->forceFill(['major' => $reading->major])->save();
         }
 
-        if ($reading->gap && $reading->waiting === 0) {
+        $crowded = $reading->gap && $reading->disk >= HistoryScripts::DISK_AGAIN;
+        $held = $crowded || ($reading->gap && $reading->waiting > 0);
+
+        if ($reading->gap && !$held) {
             $this->startLine($history, $destination);
-            $this->server->forgetGap($connection);
+            $this->server->startOver($connection);
         }
 
-        if ($problem === null && $reading->answers && !$reading->copying && $this->copyIsDue($history)) {
+        if ($problem === null && !$held && $reading->answers && !$reading->copying && $this->copyIsDue($history)) {
             $this->startCopy($connection, $history, $destination, $reading);
         }
 
-        $problem ??= $uncopied ?? match (true) {
+        $problem ??= match (true) {
+            $crowded => "{$server->name}'s disk is {$reading->disk}% full, so Coresmith stopped keeping PostgreSQL's changes. Free some space: it starts again once the disk is under " . HistoryScripts::DISK_AGAIN . '% full.',
+            $uncopied !== null => $uncopied,
             $reading->answers && !$reading->keeps => "PostgreSQL on {$server->name} stopped recording its changes for Coresmith. Turn this off and on again.",
             $reading->stuck => "PostgreSQL on {$server->name} can't save its changes for the bucket. Check that the server's disk isn't full.",
+            $reading->answers && $this->behind($history) => "{$server->name}'s newest changes haven't reached your bucket for more than " . self::TROUBLE_MINUTES . ' minutes. Coresmith keeps trying.',
             default => null,
         };
 
@@ -135,7 +164,7 @@ final readonly class DatabaseHistories
         $edge = $since === null ? $edge : $edge->max($since);
         $windows = [];
 
-        foreach ($history->copies()->usable()->where('covers_until', '>', $edge)->orderBy('taken_at')->get() as $copy) {
+        foreach ($history->usable()->where('covers_until', '>', $edge)->orderBy('taken_at')->get() as $copy) {
             $from = $copy->taken_at->toImmutable()->max($edge)->addMinute()->startOfMinute();
             $until = $copy->covers_until->toImmutable()->startOfMinute();
             $last = array_key_last($windows);
@@ -159,14 +188,15 @@ final readonly class DatabaseHistories
 
     public function copyFor(DatabaseHistory $history, CarbonImmutable $moment): ?DatabaseHistoryCopy
     {
-        return $history->copies()->usable()->where('taken_at', '<=', $moment)->where('covers_until', '>=', $moment)->orderByDesc('taken_at')->first();
+        return $history->usable()->where('taken_at', '<=', $moment)->where('covers_until', '>=', $moment)->orderByDesc('taken_at')->first();
     }
 
-    public function restart(SSHConnection $connection, DatabaseHistory $history): void
+    public function restart(SSHConnection $connection, DatabaseHistory $held): void
     {
+        $history = $held->fresh();
         $destination = $connection->server()->team?->backupDestination;
 
-        if ($destination !== null) {
+        if ($history?->state === DatabaseHistory::ON && $destination !== null) {
             $this->server->empty($connection);
             $history->forceFill(['segment_bytes' => $this->server->turnOn($connection), 'major' => null]);
             $this->startLine($history, $destination);
@@ -192,61 +222,95 @@ final readonly class DatabaseHistories
     {
         $destination = $history->server?->team?->backupDestination;
 
-        if ($destination === null || $history->bucket !== HistoryBucket::mark($destination)) {
+        if ($destination === null) {
             return;
         }
 
+        $began = Str::lower((string) Str::ulid(now()->subMinute()));
+        $mark = HistoryBucket::mark($destination);
         $edge = now()->subDays(DatabaseHistory::DAYS);
+        $starts = $history->state === DatabaseHistory::ON && $history->bucket === $mark ? [$history->line => ''] : [];
+        $history->copies()->where('bucket', '!=', $mark)->where('state', '!=', DatabaseHistoryCopy::RUNNING)->where(fn($query) => $query->whereNull('covers_until')->orWhere('covers_until', '<', $edge))->delete();
 
-        foreach ($history->copies()->where('state', '!=', DatabaseHistoryCopy::RUNNING)->orderBy('taken_at')->get()->groupBy('line') as $line => $copies) {
+        foreach ($history->copies()->where('bucket', $mark)->orderBy('taken_at')->get()->groupBy('line') as $line => $copies) {
             $usable = $copies->where('state', DatabaseHistoryCopy::DONE);
-            $over = ($line !== $history->line || $history->state !== DatabaseHistory::ON) && $usable->max('covers_until') < $edge;
+            $over = !isset($starts[$line]) && $usable->max('covers_until') < $edge;
             $needed = $over ? null : $usable->where('taken_at', '<=', $edge)->last() ?? $usable->first();
 
-            foreach ($copies as $copy) {
-                if ($over || $copy->state === DatabaseHistoryCopy::FAILED || ($needed !== null && $copy->taken_at < $needed->taken_at)) {
-                    $this->bucket->forget($destination, $copy);
-                    $copy->delete();
-                }
+            if (!$over) {
+                $starts[$line] = (string) $needed?->starts_at;
             }
 
-            if ($over || $needed !== null) {
-                $this->bucket->forgetLog($destination, $history, (string) $line, $over ? null : $needed->starts_at);
-            }
+            $copies->filter(fn(DatabaseHistoryCopy $copy): bool => $copy->state === DatabaseHistoryCopy::FAILED || ($copy->state === DatabaseHistoryCopy::DONE && ($over || $copy->taken_at < $needed?->taken_at)))->each->delete();
+        }
+
+        $kept = $history->copies()->where('bucket', $mark)->pluck('id')->flip();
+
+        foreach ($this->folders($history, $mark) as $folder) {
+            $this->bucket->sweep($destination, $folder, fn(string $line, string $kind, string $name): bool => match (true) {
+                $line >= $began => true,
+                $kind === 'copies' => strtok($name, '/') >= $began || isset($kept[strtok($name, '/')]),
+                default => isset($starts[$line]) && $name >= $starts[$line],
+            });
         }
 
         $history->forceFill(['cleared_at' => now()])->save();
     }
 
-    public function end(DatabaseHistory $history): void
+    public function end(DatabaseHistory $history): bool
     {
         $destination = $history->server?->team?->backupDestination;
 
-        if ($destination !== null && $history->folder !== null && $history->bucket === HistoryBucket::mark($destination)) {
-            $this->bucket->forgetAll($destination, $history);
+        foreach ($destination === null ? [] : $this->folders($history, HistoryBucket::mark($destination)) as $folder) {
+            if (!$this->bucket->sweep($destination, $folder, fn(): bool => false)) {
+                return false;
+            }
         }
 
         $history->delete();
+
+        return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function folders(DatabaseHistory $history, string $mark): array
+    {
+        $folders = $history->copies()->where('bucket', $mark)->distinct()->pluck('folder')->push($history->bucket === $mark ? $history->folder : null);
+
+        return array_values($folders->filter()->unique()->all());
     }
 
     private function startLine(DatabaseHistory $history, BackupDestination $destination): void
     {
+        $mark = HistoryBucket::mark($destination);
+        $folder = $history->bucket === $mark ? $history->folder : $history->copies()->where('bucket', $mark)->latest('id')->value('folder');
         $history->copies()->where('state', DatabaseHistoryCopy::RUNNING)->update(['state' => DatabaseHistoryCopy::FAILED]);
         $history->forceFill([
             'state' => DatabaseHistory::ON,
             'error' => null,
-            'line' => Str::lower((string) Str::ulid()),
-            'bucket' => HistoryBucket::mark($destination),
-            'folder' => HistoryBucket::folder($destination, $history->server),
+            'line' => Str::lower((string) Str::ulid(now())),
+            'bucket' => $mark,
+            'folder' => $folder ?? HistoryBucket::folder($destination, $history),
         ])->save();
     }
 
     private function ship(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): HistoryReading
     {
-        for ($round = 0; $reading->pieces !== [] && $round < self::ROUNDS; $round++) {
+        $until = now()->addSeconds(self::SHIP_SECONDS);
+
+        for ($round = 0; $reading->pieces !== [] && $round < self::ROUNDS && now()->lt($until); $round++) {
             $addresses = [];
+            $bytes = 0;
 
             foreach ($reading->pieces as $piece) {
+                $bytes += $piece['size'];
+
+                if ($addresses !== [] && $bytes > self::BATCH_BYTES) {
+                    break;
+                }
+
                 $addresses[$piece['name']] = $this->bucket->pieceAddress($destination, $history, $piece['name'], $piece['at']);
             }
 
@@ -256,7 +320,7 @@ final readonly class DatabaseHistories
             $reading = $this->server->look($connection);
         }
 
-        if ($reading->waiting === 0 && $reading->answers && $reading->keeps && !$reading->stuck && !$reading->gap) {
+        if ($reading->waiting === 0 && $reading->queued === 0 && $reading->answers && $reading->keeps && !$reading->stuck && !$reading->gap) {
             $this->cover($history, $reading->now - self::LAG_SECONDS);
         }
 
@@ -270,6 +334,13 @@ final readonly class DatabaseHistories
         $history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::DONE)
             ->where(fn($query) => $query->whereNull('covers_until')->orWhere('covers_until', '<', $at))
             ->update(['covers_until' => $at]);
+    }
+
+    private function behind(DatabaseHistory $history): bool
+    {
+        $last = $history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
+
+        return $last !== null && ($last->covers_until ?? $last->taken_at)->lt(now()->subMinutes(self::TROUBLE_MINUTES));
     }
 
     private function followCopy(DatabaseHistory $history, HistoryReading $reading): ?string
@@ -325,10 +396,11 @@ final readonly class DatabaseHistories
     private function startCopy(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): void
     {
         $first = $history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::DONE)->doesntExist();
-        $copy = $history->copies()->create(['line' => $history->line, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => $reading->major, 'data_bytes' => $reading->bytes]);
-        $pieces = max(3, (int) ceil($reading->bytes / HistoryScripts::PIECE_BYTES * 1.1) + 2);
+        $copy = $history->copies()->create(['line' => $history->line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => $reading->major, 'data_bytes' => $reading->bytes]);
+        $pieceBytes = HistoryScripts::pieceBytes($reading->bytes);
+        $pieces = max(3, (int) ceil($reading->bytes / $pieceBytes * 1.1) + 2);
 
-        $this->server->copy($connection, "coresmith {$copy->getKey()}", $this->bucket->copyAddresses($destination, $copy, $pieces), $first);
+        $this->server->copy($connection, "coresmith {$copy->getKey()}", $this->bucket->copyAddresses($destination, $copy, $pieces), $pieceBytes, $first);
     }
 
     private function judge(DatabaseHistory $history, ?string $problem): void

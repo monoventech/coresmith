@@ -81,6 +81,7 @@ export type DatabaseHistory = {
     starting_up: boolean
     room: string | null
     can_change: boolean
+    can_turn_off: boolean
     can_go_back: boolean
 }
 

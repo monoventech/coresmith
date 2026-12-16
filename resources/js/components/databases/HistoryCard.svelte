@@ -98,7 +98,7 @@
             Make a new database as {database.name} was at any minute of the last 7 days, for example just before something
             was deleted. Coresmith keeps every change to {server.name}'s PostgreSQL databases in your bucket.
         </p>
-        {#if history.error && history.plan_note === null && !history.needs_bucket}
+        {#if history.error}
             <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
                 {history.error}
             </p>
@@ -120,6 +120,9 @@
                     >Turn on</Button
                 >
             </div>
+        {/if}
+        {#if history.state === 'failed' && history.can_turn_off}
+            {@render turnOff()}
         {/if}
     {:else if history.state === 'starting'}
         <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
@@ -202,15 +205,19 @@
             {/if}
         {/if}
 
-        {#if history.can_change}
-            <div class="mt-4 border-t border-border pt-3.5">
-                <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (asking = 'off')}
-                    >Turn off</Button
-                >
-            </div>
+        {#if history.can_turn_off}
+            {@render turnOff()}
         {/if}
     {/if}
 </div>
+
+{#snippet turnOff()}
+    <div class="mt-4 border-t border-border pt-3.5">
+        <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (asking = 'off')}
+            >Turn off</Button
+        >
+    </div>
+{/snippet}
 
 <Dialog.Root open={asking !== null} onOpenChange={(open) => !open && (asking = null)}>
     <Dialog.Content>

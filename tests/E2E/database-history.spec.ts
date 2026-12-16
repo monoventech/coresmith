@@ -27,8 +27,10 @@ const ON = {
     starting_up: false,
     room: '3.1 GB',
     can_change: true,
+    can_turn_off: true,
     can_go_back: true
 }
+const OFF = { ...ON, state: 'off', windows: [], room: null, can_turn_off: false, can_go_back: false }
 
 async function showing(page: Page, history: Record<string, unknown> | null) {
     const current = { history }
@@ -42,7 +44,7 @@ async function showing(page: Page, history: Record<string, unknown> | null) {
 
 test.describe('going back in time', () => {
     test('turning it on says what happens first, then the card follows along', async ({ page }) => {
-        const current = await showing(page, { ...ON, state: 'off', windows: [], room: null, can_go_back: false })
+        const current = await showing(page, OFF)
 
         await expect(card(page)).toContainText(
             'Make a new database as ledger_production was at any minute of the last 7 days'
@@ -138,13 +140,7 @@ test.describe('going back in time', () => {
     })
 
     test('without a bucket or the plan, the card says what it needs and offers nothing else', async ({ page }) => {
-        const current = await showing(page, {
-            ...ON,
-            state: 'off',
-            needs_bucket: true,
-            windows: [],
-            can_go_back: false
-        })
+        const current = await showing(page, { ...OFF, needs_bucket: true })
         await expect(card(page).getByTestId('history-bucket')).toContainText('It needs a bucket.')
         await expect(card(page).getByRole('link', { name: 'Connect one in Settings' })).toHaveAttribute(
             'href',
@@ -152,16 +148,30 @@ test.describe('going back in time', () => {
         )
         await expect(card(page).getByRole('button')).toHaveCount(0)
 
-        current.history = {
-            ...ON,
-            state: 'off',
-            plan_note: 'Going back in time is part of Business.',
-            windows: [],
-            can_go_back: false
-        }
+        current.history = { ...OFF, plan_note: 'Going back in time is part of Business.' }
         await gotoDatabase(page, 'forge-01', 'ledger_production')
         await expect(card(page).getByTestId('plan-note')).toContainText('Going back in time is part of Business.')
         await expect(card(page).getByRole('button')).toHaveCount(0)
+    })
+
+    test('when turning it off failed, the card says so and offers it again', async ({ page }) => {
+        const current = await showing(page, {
+            ...OFF,
+            state: 'failed',
+            can_turn_off: true,
+            error: "Coresmith couldn't turn this off everywhere. Check the server is online, then turn it off again."
+        })
+
+        await expect(card(page).getByRole('alert')).toContainText("Coresmith couldn't turn this off everywhere.")
+        await expect(card(page).getByRole('button', { name: 'Turn on' })).toBeVisible()
+        await card(page).getByRole('button', { name: 'Turn off' }).click()
+        await expect(dialog(page)).toContainText('Turn off going back in time?')
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+
+        current.history = { ...OFF, state: 'failed', error: "PostgreSQL on forge-01 couldn't restart." }
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await expect(card(page).getByRole('alert')).toContainText("PostgreSQL on forge-01 couldn't restart.")
+        await expect(card(page).getByRole('button')).toHaveText(['Turn on'])
     })
 
     test('turning it off says what is deleted', async ({ page }) => {
