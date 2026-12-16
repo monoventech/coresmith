@@ -20,6 +20,10 @@ test('php gets bzip2 itself, since php-build unpacks a .tar.bz2 and a minimal im
     expect(BuildDependencies::for('php', $os))->toContain('bzip2');
 })->with(['ubuntu', 'debian', 'rocky', 'almalinux', 'fedora', 'amzn']);
 
+test('node gets libatomic where a fresh system leaves it out, since Node 25 and newer do not start without it', function (string $os) {
+    expect(BuildDependencies::for('nodejs', $os))->toContain('libatomic');
+})->with(['rocky', 'almalinux', 'fedora', 'amzn']);
+
 test('ruby gets a rust compiler, so it is built with yjit', function () {
     expect(BuildDependencies::for('ruby', 'ubuntu'))->toContain('rustc')
         ->and(BuildDependencies::for('ruby', 'debian'))->toContain('rustc')

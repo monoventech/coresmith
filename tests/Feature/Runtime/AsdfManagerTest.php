@@ -192,6 +192,17 @@ test('a package source that fails is named in the reason', function () {
         ->and(implode("\n", $transport->commands()))->not->toContain('apt-get install');
 });
 
+test("Node's installer is fetched again when GitHub drops the first try", function () {
+    Sleep::fake();
+    $blip = "Cloning node-build...\nWARNING: Updating node-build failed with exit code 128.\nBinary for node-build not found\n";
+    $transport = (new FakeSSHTransport)->queueResult("no\n", 0)->respondToSequence('asdf install', [[$blip, 1], ['', 0]]);
+    $connection = asdfConnection($transport);
+
+    (new AsdfManager)->install($connection, $connection->server(), 'nodejs', '26.9.0');
+
+    expect(substr_count(implode("\n", $transport->commands()), 'asdf install'))->toBe(2);
+});
+
 test('a network blip while installing build packages is tried again', function (string $blip) {
     Sleep::fake();
     $transport = (new FakeSSHTransport)->queueResult("no\n", 0)->respondToSequence('apt-get install', [[$blip, 100], ['', 0]]);

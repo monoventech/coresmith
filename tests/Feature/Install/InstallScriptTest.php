@@ -622,7 +622,8 @@ test('the machine tests are valid bash that the shell lint covers', function () 
 });
 
 test('caddy only issues certificates for hosts the panel approves, asked over loopback', function () {
-    expect(installScriptBody())->toContain('permission http http://127.0.0.1:8484/api/caddy/ask')
+    expect(installScriptBody())->toContain("printf '    skip_install_trust\\n'")
+        ->and(installScriptBody())->toContain('permission http http://127.0.0.1:8484/api/caddy/ask')
         ->and(installSiteTemplate())->toContain("http://127.0.0.1:8484 {\n    bind 127.0.0.1")
         ->and(installSiteTemplate())->toContain("https:// {\n    tls {\n        on_demand\n");
 });

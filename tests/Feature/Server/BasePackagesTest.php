@@ -13,11 +13,11 @@ test('each system installs packages by the names it knows', function (string $os
 })->with([
     'Ubuntu' => ['ubuntu', '26.04', ['libmysqlclient-dev', 'redis-tools', 'ncdu'], ['default-libmysqlclient-dev']],
     'Debian' => ['debian', '13', ['default-libmysqlclient-dev', 'redis-tools', 'ncdu'], ['libmysqlclient-dev']],
-    'Rocky Linux 9' => ['rocky', '9.8', ['mysql-devel', 'redis', 'ncdu', 'libatomic'], ['redis6', 'valkey']],
+    'Rocky Linux 9' => ['rocky', '9.8', ['mysql-devel', 'redis', 'ncdu'], ['redis6', 'valkey']],
     'Rocky Linux 10' => ['rocky', '10.3', ['mysql8.4-devel', 'valkey', 'ncdu'], ['mysql-devel', 'redis']],
     'AlmaLinux 10' => ['almalinux', '10.1', ['mysql8.4-devel', 'valkey'], ['mysql-devel', 'redis']],
     'Fedora' => ['fedora', '44', ['mysql-devel', 'redis'], ['valkey']],
-    'Amazon Linux' => ['amzn', '2023', ['mariadb-connector-c-devel', 'redis6', 'sqlite', 'libatomic'], ['mysql-devel', 'redis', 'ncdu']],
+    'Amazon Linux' => ['amzn', '2023', ['mariadb-connector-c-devel', 'redis6', 'sqlite'], ['mysql-devel', 'redis', 'ncdu']],
 ]);
 
 test('Amazon Linux swaps its cut-down curl for the full one first', function () {
