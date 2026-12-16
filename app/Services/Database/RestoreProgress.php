@@ -14,14 +14,20 @@ use App\Notifications\DatabaseRestoreNotification;
 use App\Notifications\Mail\Rows\RestoreSteps;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
+use Carbon\CarbonImmutable;
 
 final readonly class RestoreProgress
 {
     public function __construct(private ManagedDatabase $database, private string $stamp, private string $by) {}
 
+    public function at(): CarbonImmutable
+    {
+        return Backup::at($this->stamp);
+    }
+
     public function when(): string
     {
-        return Backup::at($this->stamp)->format('M j, H:i');
+        return $this->at()->format('M j, H:i');
     }
 
     public function import(): ?string
