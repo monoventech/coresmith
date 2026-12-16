@@ -21,8 +21,7 @@
         allowed,
         sql,
         answer,
-        onwrite,
-        onback
+        onwrite
     }: {
         ai: AiButton
         engine: string
@@ -31,7 +30,6 @@
         sql: string
         answer: AiSqlAnswer | null
         onwrite: (answer: AiSqlAnswer) => void
-        onback: ((byKeyboard: boolean) => void) | null
     } = $props()
 
     const SILENT = "AI couldn't answer this time. Ask again in a minute."
@@ -139,14 +137,5 @@
             </div>
         {/if}
     </div>
-    {#if onback}
-        <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            class="mt-2 max-sm:h-11"
-            onclick={(event) => onback(event.detail === 0)}>Put my SQL back</Button
-        >
-    {/if}
     <FieldError message={error} />
 </form>

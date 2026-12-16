@@ -144,6 +144,11 @@ class ManagedDatabase extends Model
         return $this->type !== DatabaseType::Redis;
     }
 
+    public function savedQueries(): HasMany
+    {
+        return $this->hasMany(SavedQuery::class, 'database_id');
+    }
+
     public function extraUsers(): HasMany
     {
         return $this->hasMany(DatabaseUser::class, 'database_id')->orderBy('name');

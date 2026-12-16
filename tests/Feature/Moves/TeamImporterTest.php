@@ -160,14 +160,16 @@ test('apps stay connected to their databases, across servers too, and an older f
     expect(ServerLink::query()->sole()->databaseServer->name)->toBe('db-01');
 });
 
-test("a database's other users come with it, and an older file has none", function () {
+test("a database's other users and saved queries come with it, and an older file has none", function () {
     $owner = User::factory()->create(['email' => 'owner@acme.test']);
     $older = ['server' => 's2', 'type' => 'postgresql', 'name' => 'acme', 'db_user' => 'acme', 'db_password' => 'database-password-moves', 'credentials_shown_at' => null, 'host' => '127.0.0.1', 'port' => 5432, 'status' => 'active', 'privilege_level' => 'standard', 'extensions' => [], 'is_external' => false, 'last_offsite_at' => null, 'last_offsite_key' => null, 'last_offsite_error' => null];
 
-    $team = app(TeamImporter::class)->import(teamImporterPayload(['databases' => [[...$older, 'name' => 'shop', 'db_user' => 'shop', 'users' => [['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']]], $older]]), teamImporterCode($owner), $owner);
+    $team = app(TeamImporter::class)->import(teamImporterPayload(['databases' => [[...$older, 'name' => 'shop', 'db_user' => 'shop', 'users' => [['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']], 'queries' => [['name' => 'Orders', 'sql' => 'SELECT * FROM orders;']]], $older]]), teamImporterCode($owner), $owner);
 
     expect($team->databases()->where('name', 'shop')->sole()->extraUsers->map->only(['name', 'access', 'password'])->all())->toBe([['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-moves']])
-        ->and($team->databases()->where('name', 'acme')->sole()->extraUsers)->toBeEmpty();
+        ->and($team->databases()->where('name', 'shop')->sole()->savedQueries->map->only(['name', 'sql'])->all())->toBe([['name' => 'Orders', 'sql' => 'SELECT * FROM orders;']])
+        ->and($team->databases()->where('name', 'acme')->sole()->extraUsers)->toBeEmpty()
+        ->and($team->databases()->where('name', 'acme')->sole()->savedQueries)->toBeEmpty();
 });
 
 test('teammates are invited with their roles and the importer is not', function () {
