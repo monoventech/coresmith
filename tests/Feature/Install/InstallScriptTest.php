@@ -1290,7 +1290,7 @@ test('it stops before changing anything when something else has a web port, and 
     'nginx' => ['tcp LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=9,fd=6),("nginx",pid=8,fd=6))', 'Port 80 is in use by nginx, and Coresmith needs ports 80 and 443. If this machine can do without nginx, stop it with: systemctl disable --now nginx. Anything it serves goes offline. Then run the installer again.'],
     'a container' => ['tcp LISTEN 0 4096 [::]:443 [::]:* users:(("docker-proxy",pid=9,fd=4))', 'Port 443 is in use by a Docker container, and Coresmith needs ports 80 and 443. Stop that container or publish it on another port, then run the installer again.'],
     'Tailscale on its own address' => ['tcp LISTEN 0 4096 100.64.0.1:443 0.0.0.0:* users:(("tailscaled",pid=9,fd=4))', 'Port 443 is in use by Tailscale Serve, and Coresmith needs ports 80 and 443. Turn it off with: tailscale serve reset. Then run the installer again.'],
-    'another program on a loopback address' => ["tcp LISTEN 0 4096 127.0.0.2:443 0.0.0.0:* users:((\"next-server (v1\",pid=9,fd=4))", 'Port 443 is in use by next-server (v1, and Coresmith needs ports 80 and 443. Stop it or move it to another port, then run the installer again.'],
+    'another program on a loopback address' => ['tcp LISTEN 0 4096 127.0.0.2:443 0.0.0.0:* users:(("next-server (v1",pid=9,fd=4))', 'Port 443 is in use by next-server (v1, and Coresmith needs ports 80 and 443. Stop it or move it to another port, then run the installer again.'],
     'a VPN, whose listener has no name' => ['udp UNCONN 0 0 0.0.0.0:443 0.0.0.0:*', 'UDP port 443 is in use, and Coresmith needs it for HTTP/3. A VPN such as WireGuard may be listening there. Move it to another port, then run the installer again.'],
 ]);
 
