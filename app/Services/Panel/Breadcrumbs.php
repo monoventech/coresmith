@@ -176,7 +176,7 @@ final class Breadcrumbs
     {
         $page = match ($name) {
             'servers.databases.queries.index' => 'Slow queries',
-            'servers.databases.data.index' => 'Data',
+            'servers.databases.data.index', 'servers.databases.keys.index' => 'Data',
             default => null,
         };
 

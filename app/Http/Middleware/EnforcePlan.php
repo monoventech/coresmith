@@ -58,6 +58,8 @@ final class EnforcePlan
         'servers.databases.data.rows',
         'servers.databases.data.row',
         'servers.databases.data.export',
+        'servers.databases.keys.find',
+        'servers.databases.keys.read',
     ];
 
     public const NAMES_ITS_OWN_TEAM = ['servers.store'];

@@ -490,6 +490,8 @@ final class ActivityFeed
             'database_rows_downloaded' => [$this->text('Rows of '), $this->mono($properties['table'] ?? null), $this->text(' in '), $this->mono($database?->name), $this->text(' downloaded')],
             'database_sql_ran' => [$this->text('SQL run on '), $this->mono($database?->name), $this->text(($properties['changed'] ?? []) === [] ? '' : ': ' . implode(', ', (array) $properties['changed']))],
             'query_stats_started_again' => [$this->text('Query numbers of '), $this->mono($database?->name), $this->text(' started again')],
+            'redis_key_deleted' => [$this->text('A key deleted from '), $this->mono($database?->name)],
+            'redis_emptied' => [$this->text('Database ' . (int) ($properties['number'] ?? 0) . ' of '), $this->mono($database?->name), $this->text(' emptied')],
             'redis_settings_changed' => [$this->text('Memory limit of '), $this->mono($database?->name), $this->text(' set to ' . (int) ($properties['memory_mb'] ?? 0) . ' MB, for ' . mb_strtolower((RedisRole::tryFrom((string) ($properties['role'] ?? '')) ?? RedisRole::Mixed)->label()))],
             default => null,
         };

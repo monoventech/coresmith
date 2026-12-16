@@ -159,10 +159,41 @@ export function readable(value: string): string {
     }
 
     try {
-        return JSON.stringify(JSON.parse(value), null, 2)
+        JSON.parse(value)
     } catch {
         return value
     }
+
+    return laidOut(value)
+}
+
+const DEEPEST = 50
+
+function laidOut(json: string): string {
+    const token = /\s*("(?:[^"\\]|\\.)*"|[{[]\s*[\]}]|[{}[\]:,]|[^\s"{}[\]:,]+)/gy
+    const line = (depth: number) => `\n${'  '.repeat(depth)}`
+    let depth = 0
+    let text = ''
+
+    for (const [, part] of json.matchAll(token)) {
+        if (part === '{' || part === '[') {
+            if (depth === DEEPEST) {
+                return json
+            }
+
+            text += part + line(++depth)
+        } else if (part === '}' || part === ']') {
+            text += line(--depth) + part
+        } else if (part === ',') {
+            text += part + line(depth)
+        } else if (part === ':') {
+            text += ': '
+        } else {
+            text += /^[{[]/.test(part) ? part.replace(/\s+/g, '') : part
+        }
+    }
+
+    return text
 }
 
 export function keyOf(columns: ListedTable['columns'], row: Cell[], cut: number[] = []): string[] | null {
