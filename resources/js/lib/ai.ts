@@ -96,6 +96,10 @@ export type AiDeployScriptAnswer = {
     held: string | null
 }
 
+export type AiQueryAnswer = { cause: string; steps: string[]; index: string | null }
+
+export type AiButton = { href: string | null; off: string | null; upgrade: AiUpgrade | null }
+
 export type AiState = {
     id: string | null
     status: 'pending' | 'done' | 'failed' | 'refused' | 'off'

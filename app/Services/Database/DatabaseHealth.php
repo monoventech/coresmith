@@ -28,6 +28,8 @@ final class DatabaseHealth
 
     public const CROWDED_PERCENT = 80;
 
+    public const ENGINE_DAYS = 7;
+
     public function __construct(
         private readonly SSHConnectionManager $connections,
         private readonly PostgresDriver $postgres,
@@ -52,6 +54,10 @@ final class DatabaseHealth
         $reading = $this->read($database) ?? ['error' => true];
 
         Cache::put($this->key($database), $reading, self::CACHE_SECONDS);
+
+        if (($reading['memory_mb'] ?? 0) > 0) {
+            Cache::put($this->engineKey($database), [$reading['memory_mb'], $reading['max_connections']], now()->addDays(self::ENGINE_DAYS));
+        }
 
         return $reading;
     }
@@ -90,7 +96,7 @@ final class DatabaseHealth
     }
 
     /**
-     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
+     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
      */
     private function read(ManagedDatabase $database): ?array
     {
@@ -129,6 +135,7 @@ final class DatabaseHealth
                 'size', pg_database_size(current_database()),
                 'connections', (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()),
                 'max_connections', current_setting('max_connections')::int,
+                'memory_mb', pg_size_bytes(current_setting('shared_buffers')) / 1048576,
                 'tables', (SELECT coalesce(json_agg(biggest), '[]') FROM (
                     SELECT CASE WHEN n.nspname = 'public' THEN c.relname ELSE n.nspname || '.' || c.relname END AS name, greatest(c.reltuples, 0)::bigint AS rows, pg_total_relation_size(c.oid) AS bytes
                     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -148,13 +155,14 @@ final class DatabaseHealth
             SELECT 'version', VERSION();
             SHOW GLOBAL STATUS WHERE Variable_name IN ('Uptime', 'Threads_connected');
             SELECT 'max_connections', @@max_connections;
+            SELECT 'memory_mb', @@innodb_buffer_pool_size DIV 1048576;
             SELECT 'size', COALESCE(SUM(data_length + index_length), 0) FROM information_schema.tables WHERE table_schema = '{$name}';
             SELECT 'table', table_name, COALESCE(table_rows, 0), COALESCE(data_length + index_length, 0) FROM information_schema.tables WHERE table_schema = '{$name}' AND table_type = 'BASE TABLE' ORDER BY 4 DESC, 2 LIMIT {$tables};
             SQL;
     }
 
     /**
-     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
+     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
      */
     private function fromPostgres(string $output): ?array
     {
@@ -170,12 +178,13 @@ final class DatabaseHealth
             'size' => (int) $read['size'],
             'connections' => (int) $read['connections'],
             'max_connections' => (int) $read['max_connections'],
+            'memory_mb' => (int) ($read['memory_mb'] ?? 0),
             'tables' => array_map(fn(array $table): array => ['name' => (string) $table['name'], 'rows' => (int) $table['rows'], 'bytes' => (int) $table['bytes']], (array) ($read['tables'] ?? [])),
         ];
     }
 
     /**
-     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
+     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
      */
     private function fromMysql(string $output): ?array
     {
@@ -202,8 +211,27 @@ final class DatabaseHealth
             'size' => (int) $read['size'],
             'connections' => max(0, (int) $read['threads_connected'] - 1),
             'max_connections' => (int) $read['max_connections'],
+            'memory_mb' => (int) ($read['memory_mb'] ?? 0),
             'tables' => $tables,
         ];
+    }
+
+    public function engine(ManagedDatabase $database): ?EngineSettings
+    {
+        $seen = Cache::get($this->engineKey($database));
+
+        return is_array($seen) ? new EngineSettings((int) $seen[0], (int) $seen[1]) : null;
+    }
+
+    public function forget(ManagedDatabase $database): void
+    {
+        Cache::forget($this->key($database));
+        Cache::forget($this->engineKey($database));
+    }
+
+    private function engineKey(ManagedDatabase $database): string
+    {
+        return "database-engine:{$database->server_id}:{$database->type->value}";
     }
 
     private function key(ManagedDatabase $database): string

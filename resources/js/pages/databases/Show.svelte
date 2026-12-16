@@ -6,8 +6,10 @@
     import AppHead from '@/components/AppHead.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
+    import EngineCard from '@/components/databases/EngineCard.svelte'
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
+    import QueriesCard from '@/components/databases/QueriesCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
@@ -22,6 +24,8 @@
         BackupSchedule,
         DatabaseHealth,
         DatabaseTunnel,
+        EngineSettings,
+        QuerySummary,
         RedisSettings,
         RestoreApp,
         RestoreState,
@@ -46,6 +50,8 @@
         apps = [],
         redis_memory = null,
         health = null,
+        engine = null,
+        queries = null,
         tunnel = null,
         import_address = null
     }: {
@@ -85,6 +91,8 @@
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
+        engine?: EngineSettings | null
+        queries?: QuerySummary | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
     } = $props()
@@ -180,8 +188,33 @@
 
         const timer = setTimeout(() => {
             healthPolls += 1
-            router.reload({ only: ['health'] })
+            router.reload({ only: ['health', 'engine'] })
         }, 2000)
+
+        return () => clearTimeout(timer)
+    })
+
+    $effect(() => {
+        if (!engine?.changing) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['health', 'engine', 'queries'] }), 3000)
+
+        return () => clearInterval(timer)
+    })
+
+    let queryPolls = $state(0)
+
+    $effect(() => {
+        if (queries?.state !== 'reading' || queryPolls >= HEALTH_POLLS) {
+            return
+        }
+
+        const timer = setTimeout(() => {
+            queryPolls += 1
+            router.reload({ only: ['queries'] })
+        }, 2500)
 
         return () => clearTimeout(timer)
     })
@@ -389,6 +422,25 @@
                 databaseName={database.name}
                 serverName={server.name}
                 gaveUp={healthPolls >= HEALTH_POLLS}
+                canRaise={engine?.can_change ?? false}
+            />
+        {/if}
+        {#if queries}
+            <QueriesCard
+                {queries}
+                external={database.is_external}
+                databaseName={database.name}
+                serverName={server.name}
+                href={route('servers.databases.queries.index', [server.id, database.id])}
+                turnOnHref={route('servers.databases.queries.on', [server.id, database.id])}
+                gaveUp={queryPolls >= HEALTH_POLLS}
+            />
+        {/if}
+        {#if engine}
+            <EngineCard
+                {engine}
+                serverName={server.name}
+                href={route('servers.databases.engine.update', [server.id, database.id])}
             />
         {/if}
     </div>

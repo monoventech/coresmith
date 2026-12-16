@@ -133,10 +133,48 @@ final class MysqlDriver
         return "systemctl enable --now {$unit}";
     }
 
+    public static function isMariaDb(?string $osName): bool
+    {
+        return in_array($osName, ['debian', 'amzn'], true);
+    }
+
+    public static function unit(?string $osName): string
+    {
+        return match ($osName) {
+            'ubuntu', 'debian' => self::DEBIAN_UNIT,
+            'amzn' => self::MARIADB_UNIT,
+            default => self::RED_HAT_UNIT,
+        };
+    }
+
+    private function file(string $unit, string $name): string
+    {
+        return ($unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d') . "/coresmith-{$name}.cnf";
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string, 3: string}
+     */
+    public function tune(EngineSettings $settings, ?string $osName): array
+    {
+        $unit = self::unit($osName);
+
+        return [
+            $this->file($unit, 'memory'),
+            $unit,
+            $settings->mysql(self::isMariaDb($osName)),
+            'SET GLOBAL max_connections = ' . $settings->connections . '; SET GLOBAL innodb_buffer_pool_size = ' . ($settings->memoryMb * 1024 * 1024),
+        ];
+    }
+
+    public function runsWith(EngineSettings $settings): string
+    {
+        return "SELECT @@max_connections = {$settings->connections}";
+    }
+
     public function bindToLoopback(string $unit = self::DEBIAN_UNIT): string
     {
-        $directory = $unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d';
-        $file = "{$directory}/coresmith-bind.cnf";
+        $file = $this->file($unit, 'bind');
         $check = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1';
         $overridden = "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in {$file}. Remove that setting, then try again.";
 

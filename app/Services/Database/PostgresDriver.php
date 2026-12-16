@@ -130,6 +130,17 @@ final class PostgresDriver
         return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', self::LOAD, 'load', $source, self::EXTENSION_COMMENTS, $passfile, (string) $port, $user, $database]));
     }
 
+    public function explain(string $database, string $user, int $port, string $passfile, string $sql): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return implode(' ', array_map(escapeshellarg(...), [
+            'runuser', '-u', 'nobody', '--', 'env', "PGPASSFILE={$passfile}", 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000',
+            'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', (string) $port, '-U', $user, '-d', $database, '-c', "EXPLAIN (GENERIC_PLAN) {$sql}",
+        ]));
+    }
+
     public function start(): string
     {
         return '{ test -s /var/lib/pgsql/data/PG_VERSION || postgresql-setup --initdb; } && systemctl enable --now postgresql';
@@ -144,6 +155,27 @@ final class PostgresDriver
             . ' sed -E ' . escapeshellarg("s#{$loopback}#\\1scram-sha-256#") . ' "$hba" > "$hba.coresmith"'
             . ' && cat "$hba.coresmith" > "$hba" && rm -f "$hba.coresmith"'
             . ' && sudo -u postgres psql -c ' . escapeshellarg("ALTER SYSTEM SET password_encryption = 'scram-sha-256';") . ' -c ' . escapeshellarg('SELECT pg_reload_conf();') . '; fi';
+    }
+
+    /**
+     * @param  array<string, string>  $settings
+     * @param  list<string>  $libraries
+     * @return list<string>
+     */
+    public function tune(array $settings, array $libraries): array
+    {
+        $statements = array_map(fn(string $name, string $value): string => "ALTER SYSTEM SET {$name} = {$this->quoteLiteral($value)};", array_keys($settings), $settings);
+
+        if ($libraries !== []) {
+            $statements[] = 'ALTER SYSTEM SET shared_preload_libraries = ' . implode(', ', array_map($this->quoteLiteral(...), $libraries)) . ';';
+        }
+
+        return array_merge(...array_map(fn(string $statement): array => ['-c', $statement], $statements));
+    }
+
+    public function runsWith(EngineSettings $settings): string
+    {
+        return "SELECT pg_size_bytes(current_setting('shared_buffers')) = pg_size_bytes('{$settings->memoryMb}MB') AND current_setting('max_connections')::int = {$settings->connections}";
     }
 
     public function bindToLoopback(): string

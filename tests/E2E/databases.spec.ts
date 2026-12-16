@@ -206,7 +206,7 @@ test.describe('databases', () => {
     test('a database shows how to connect but never a password', async ({ page }) => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
-        await expect(page.getByRole('heading', { name: 'Connection' })).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'Connection', exact: true })).toBeVisible()
         await expect(page.getByRole('main')).toContainText('PostgreSQL · on forge-01 · localhost only · Atlas')
         await expect(page.getByRole('main')).toContainText('postgresql://atlas_app@')
 
@@ -940,7 +940,7 @@ test.describe('the SQLite files of an app', () => {
             "relay-edge.sqlite is Coresmith's name for these files. relay-edge keeps them through every deploy, and each backup has a copy of every one."
         )
         await expect(page.getByTestId('backup-row')).toHaveCount(1)
-        await expect(page.getByRole('heading', { name: 'Connection' })).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: 'Connection', exact: true })).toHaveCount(0)
         await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0)
         await noSidewaysScroll(page)
 
@@ -1076,7 +1076,7 @@ asMember('a deployer sees the shared Redis but cannot move a database off it or 
 asMember('a deployer sees how to connect but cannot show or rotate the password', async ({ page }) => {
     await gotoDatabase(page, 'forge-01', 'atlas_production')
 
-    await expect(page.getByRole('heading', { name: 'Connection' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Connection', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Show password' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Rotate password' })).toHaveCount(0)
 })

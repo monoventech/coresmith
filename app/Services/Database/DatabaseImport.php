@@ -115,6 +115,7 @@ final class DatabaseImport
         /^(\/\*!|CREATE )/ { gsub(/DEFINER=`[^`]+`@`[^`]+`/, "") }
         keep == "mysql mariadb" && !/^INSERT / { gsub(/utf8mb4_0900_[a-z_]+/, "utf8mb4_unicode_ci"); gsub(/utf8mb3_uca1400_[a-z_]+|utf8mb4_uca1400_[a-z_]+/, "utf8mb4_unicode_ci") }
         keep == "mysql" && !/^INSERT / { gsub(/utf8mb4_uca1400_[a-z_]+/, "utf8mb4_0900_ai_ci"); gsub(/utf8mb3_uca1400_[a-z_]+/, "utf8mb3_general_ci") }
+        keep == "mysql" && /sql_mode/ && !/^INSERT / { gsub(/,NO_AUTO_CREATE_USER/, ""); gsub(/NO_AUTO_CREATE_USER,?/, "") }
         /^CREATE TABLE / { tables++ }
         { print }
         END { print "@@tables " (tables + 0) > told }

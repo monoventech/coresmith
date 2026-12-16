@@ -85,7 +85,7 @@ final class Breadcrumbs
             isset(self::ACCOUNT[$name]) => [self::crumb('Your account', route('profile.edit')), self::crumb(self::ACCOUNT[$name])],
             $name === 'projects.show' && $project instanceof Project => [self::crumb('Projects', route('projects.index')), self::crumb($project->name, switch: self::switchTo($project))],
             $application instanceof Application => $this->application($user, $application, $name, $this->bound($route, Deployment::class, $user), $fleet),
-            $database instanceof ManagedDatabase => [...$this->place($user, $database, $fleet), self::crumb($database->name, null, true)],
+            $database instanceof ManagedDatabase => [...$this->place($user, $database, $fleet), ...$this->database($database, $name)],
             $service instanceof Service => $this->service($user, $service, $name, $fleet),
             $server instanceof Server => $this->server($server, $name, $fleet),
             default => [],
@@ -167,6 +167,16 @@ final class Breadcrumbs
             isset(self::APPLICATION_PAGES[$name]) => [...$trail, self::crumb(self::APPLICATION_PAGES[$name])],
             default => $trail,
         };
+    }
+
+    /**
+     * @return list<array{label: string, href: ?string, mono: bool, switch: array{kind: string, id: string}|null}>
+     */
+    private function database(ManagedDatabase $database, string $name): array
+    {
+        return $name === 'servers.databases.queries.index'
+            ? [self::crumb($database->name, route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]), true), self::crumb('Slow queries')]
+            : [self::crumb($database->name, null, true)];
     }
 
     /**
