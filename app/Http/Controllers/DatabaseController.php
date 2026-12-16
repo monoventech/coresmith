@@ -127,18 +127,19 @@ final class DatabaseController extends Controller
     public function create(Request $request, Server $server, DatabaseCreator $creator, ServerLinks $links): Response
     {
         $this->authorize('view', $server);
+        $partners = $links->partners($request->user(), $server, true);
 
         return Inertia::render('databases/Create', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => route('servers.databases.index', $server)],
-            'apps' => Application::query()->where('team_id', $server->team_id)->with(['databases', 'server'])->orderBy('name')->get()
-                ->filter(fn(Application $application): bool => $request->user()->can('manageEnvironment', $application) && $application->server !== null && $links->refusal($request->user(), $server, $application->server) === null)
+            'apps' => Application::query()->whereIn('server_id', $partners->keys())->with('databases')->orderBy('name')->get()
+                ->filter(fn(Application $application): bool => $request->user()->can('manageEnvironment', $application))
                 ->sortBy(fn(Application $application): int => $application->server_id === $server->id ? 0 : 1)
                 ->map(fn(Application $application): array => [
                     'id' => $application->id,
                     'name' => (string) $application->name,
-                    'server' => $application->server_id === $server->id ? null : (string) $application->server->name,
+                    'server' => $application->server_id === $server->id ? null : (string) $partners[$application->server_id]->name,
                     'uses' => AppDatabaseChoice::uses($application),
-                    'names' => [
+                    'names' => $application->server_id !== $server->id ? null : [
                         'postgresql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Postgresql),
                         'mysql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Mysql),
                         'redis' => $creator->freeName($server, $application->slug . '_redis', DatabaseType::Redis),

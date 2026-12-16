@@ -343,3 +343,17 @@ test("a server whose databases other servers' apps use can't be removed, and del
     linkNow();
     expect(ServerLink::query()->count())->toBe(0)->and(ServerLink::refusal($databases))->toBeNull();
 });
+
+test('a working link stays as it was when Coresmith only lost touch with a server', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    app(DatabaseConnections::class)->connect(linkedApp($apps), linkedDatabase($databases));
+    $transports = linkedTransports($databases, $apps);
+    linkNow();
+    $transports['web-01']->refuseConnections();
+
+    linkNow();
+
+    expect(ServerLink::query()->sole()->only(['state', 'error']))->toBe(['state' => ServerLink::LINKED, 'error' => null]);
+});

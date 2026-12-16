@@ -45,13 +45,15 @@ final readonly class AppDatabaseChoice
      */
     public function offered(Server $server, User $user): array
     {
-        return $this->reachable($server)->with('server')->orderBy('name')->get()
-            ->filter(fn(ManagedDatabase $database): bool => $user->can('viewCredentials', $database) && $this->links->refusal($user, $database->server, $server) === null)
+        $partners = $this->links->partners($user, $server, false);
+
+        return $this->reachable($server)->whereIn('server_id', $partners->keys())->orderBy('name')->get()
+            ->filter(fn(ManagedDatabase $database): bool => $user->can('viewCredentials', $database))
             ->map(fn(ManagedDatabase $database): array => [
                 'value' => 'existing:' . $database->getKey(),
                 'name' => (string) $database->name,
                 'type' => (string) $database->type?->value,
-                'server' => $database->server_id === $server->getKey() ? null : (string) $database->server?->name,
+                'server' => $database->server_id === $server->getKey() ? null : (string) $partners[$database->server_id]->name,
             ])
             ->sortBy(fn(array $choice): int => $choice['server'] === null ? 0 : 1)
             ->values()

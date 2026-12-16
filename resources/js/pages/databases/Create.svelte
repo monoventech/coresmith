@@ -18,7 +18,7 @@
         name: string
         server: string | null
         uses: { sql: string | null; redis: string | null }
-        names: Record<Engine, string>
+        names: Record<Engine, string> | null
     }
 
     let {
@@ -191,6 +191,10 @@
                                     Coresmith names the database after the app you pick.
                                 {:else if chosen.uses[kind]}
                                     {chosen.name} already uses {chosen.uses[kind]}. Pick another app or engine.
+                                {:else if chosen.names === null}
+                                    Coresmith names it after {chosen.name}{redis
+                                        ? '.'
+                                        : ', with a user of the same name.'}
                                 {:else}
                                     Called <span class="font-mono text-[12px] text-foreground"
                                         >{chosen.names[engine]}</span

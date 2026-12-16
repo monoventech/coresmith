@@ -108,7 +108,14 @@ final class LinkServers implements ShouldQueue
         } catch (UnsupportedOperatingSystemException) {
             $error = 'Servers can be linked on Ubuntu, Debian, Rocky Linux, AlmaLinux, Fedora and Amazon Linux, and one of these runs something else.';
         } catch (RuntimeException $e) {
-            report($e);
+            if ($e instanceof SSHCommandFailedException) {
+                report($e);
+            }
+
+            if ($link->state === ServerLink::LINKED) {
+                return;
+            }
+
             $error = "Coresmith couldn't finish linking {$apps->name} to {$databases->name}. " . SSHCommandFailedException::reason($e);
         }
 

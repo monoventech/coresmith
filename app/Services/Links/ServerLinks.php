@@ -15,6 +15,7 @@ use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\User;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 final class ServerLinks
@@ -31,6 +32,16 @@ final class ServerLinks
         }
 
         return "Coresmith has to link {$apps->name} to {$databases->name} first. Ask someone who can change both servers.";
+    }
+
+    /**
+     * @return Collection<int, Server>
+     */
+    public function partners(User $user, Server $server, bool $holdsDatabases): Collection
+    {
+        return Server::query()->where('team_id', $server->team_id)->orderBy('name')->get()
+            ->filter(fn(Server $other): bool => ($holdsDatabases ? $this->refusal($user, $server, $other) : $this->refusal($user, $other, $server)) === null)
+            ->keyBy('id');
     }
 
     public function open(Application $application, ManagedDatabase $database): void

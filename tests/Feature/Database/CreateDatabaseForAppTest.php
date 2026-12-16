@@ -42,7 +42,7 @@ test("Create a database lists this server's apps first, then the team's other on
             ->where('apps', [
                 ['id' => $blog->id, 'name' => 'Blog', 'server' => null, 'uses' => ['sql' => null, 'redis' => 'blog_redis'], 'names' => ['postgresql' => 'blog', 'mysql' => 'blog', 'redis' => 'blog_redis_2']],
                 ['id' => $shop->id, 'name' => 'Shop', 'server' => null, 'uses' => ['sql' => null, 'redis' => null], 'names' => ['postgresql' => 'shop', 'mysql' => 'shop', 'redis' => 'shop_redis']],
-                ['id' => $elsewhere->id, 'name' => 'Admin', 'server' => 'web-02', 'uses' => ['sql' => null, 'redis' => null], 'names' => ['postgresql' => 'admin', 'mysql' => 'admin', 'redis' => 'admin_redis']],
+                ['id' => $elsewhere->id, 'name' => 'Admin', 'server' => 'web-02', 'uses' => ['sql' => null, 'redis' => null], 'names' => null],
             ])
             ->where('add_app_href', route('servers.applications.create', $server)));
 });

@@ -21,7 +21,7 @@ const app = (name: string, server: string | null, sql: string | null = null) => 
     name,
     server,
     uses: { sql, redis: null },
-    names: { postgresql: name, mysql: name, redis: `${name}_redis` }
+    names: server ? null : { postgresql: name, mysql: name, redis: `${name}_redis` }
 })
 
 async function connectedTo(page: Page, link: Record<string, unknown>) {
@@ -62,7 +62,9 @@ test.describe('apps and databases on different servers', () => {
             'Coresmith makes a private, encrypted link between web-02 and forge-01. The database stays closed to everyone else.'
         )
         await choice.selectOption('app-shop')
-        await expect(page.getByTestId('database-name-preview')).toContainText('Called shop')
+        await expect(page.getByTestId('database-name-preview')).toHaveText(
+            'Coresmith names it after shop, with a user of the same name.'
+        )
         await noSidewaysScroll(page)
     })
 
