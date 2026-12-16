@@ -70,6 +70,7 @@ final class DatabaseManager
         private readonly RedisInstance $redis = new RedisInstance,
         private readonly CoresmithDatabase $own = new CoresmithDatabase([]),
         private readonly SqliteBackups $sqlite = new SqliteBackups,
+        private readonly DatabaseUsers $users = new DatabaseUsers,
     ) {}
 
     public static function generatePassword(): string
@@ -265,17 +266,17 @@ final class DatabaseManager
         $this->refuseCoresmithsOwn($database);
 
         $name = (string) $database->name;
-        $user = (string) $database->db_user;
+        $users = [(string) $database->db_user, ...($database->type === DatabaseType::Redis ? [] : $database->extraUsers()->pluck('name')->all())];
 
         match ($database->type) {
             DatabaseType::Mysql => $this->run($connection, [
                 $this->mysql->command('SET SESSION lock_wait_timeout = 30; ' . $this->mysql->dropDatabase($name)),
-                $this->mysql->command($this->mysql->dropUser($user)),
+                ...array_map(fn(string $user): string => $this->mysql->command($this->mysql->dropUser($user)), $users),
             ]),
             DatabaseType::Postgresql => $this->run($connection, [
                 $this->postgres->command($this->postgres->endSessions($name)),
                 $this->postgres->command($this->postgres->dropDatabase($name)),
-                $this->postgres->command($this->postgres->dropUser($user)),
+                ...array_map(fn(string $user): string => $this->postgres->command($this->postgres->dropUser($user)), $users),
             ]),
             DatabaseType::Redis => $database->onSharedRedis() ? null : $this->redis->drop($connection, (int) $database->port),
         };
@@ -446,6 +447,10 @@ final class DatabaseManager
             $this->postgres->command($this->postgres->keepOthersOut($name)),
             $this->postgres->command($this->postgres->grant($name, $user, PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard), $name),
         ]);
+
+        foreach ($database->extraUsers as $extra) {
+            $this->users->admit($connection, $database, $extra);
+        }
 
         foreach ((array) $database->extensions as $extension) {
             $connection->execute($this->postgres->command($this->postgres->createExtension((string) $extension, $name), $name), sudo: true)->throw();

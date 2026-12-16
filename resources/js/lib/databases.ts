@@ -114,6 +114,13 @@ export type EngineSettings = {
     can_change: boolean
 }
 
+export type DatabaseUsers = {
+    rows: { id: string; name: string; access: string }[]
+    accesses: { value: string; label: string; description: string }[]
+    full: boolean
+    can_change: boolean
+}
+
 export type StoppedEngine = { name: string; since: string | null; error: string | null; can_start: boolean }
 
 export function megabytes(value: number): string {

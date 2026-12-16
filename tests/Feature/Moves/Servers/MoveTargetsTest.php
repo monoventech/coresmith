@@ -13,6 +13,7 @@ use App\Enums\TeamRole;
 use App\Jobs\CheckDefaultDomain;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -156,6 +157,19 @@ test('owners and admins may move any app, a developer only the apps they added, 
         ->and($developer->can('move', $application))->toBeFalse()
         ->and($developer->can('move', $theirs))->toBeTrue()
         ->and(moveTargetsMember($team, TeamRole::Member)->can('move', $application))->toBeFalse();
+});
+
+test('a server that already has a database user by the same name as one the app moves with says so', function () {
+    [$team, $home, $application] = moveTargetsTeam();
+    $database = ManagedDatabase::factory()->postgres()->for($team)->for($home)->create(['name' => 'atlas_production', 'db_user' => 'atlas_app']);
+    DatabaseUser::factory()->for($database, 'database')->create(['name' => 'analytics']);
+    $application->databases()->attach($database);
+    $busy = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
+    ManagedDatabase::factory()->postgres()->for($team)->for($busy)->create(['name' => 'analytics_db', 'db_user' => 'analytics']);
+
+    $targets = app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application);
+
+    expect($targets[0])->toMatchArray(['name' => 'forge-02', 'usable' => false, 'reason' => 'forge-02 already has a database user called analytics.']);
 });
 
 test('a server that already has a database by the same name as one the app moves with says so', function () {

@@ -14,6 +14,7 @@
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
+    import UsersCard from '@/components/databases/UsersCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
@@ -24,6 +25,7 @@
         BackupSchedule,
         DatabaseHealth,
         DatabaseTunnel,
+        DatabaseUsers,
         EngineSettings,
         QuerySummary,
         RedisSettings,
@@ -55,6 +57,7 @@
         engine = null,
         stopped = null,
         queries = null,
+        users = null,
         tunnel = null,
         import_address = null
     }: {
@@ -98,6 +101,7 @@
         engine?: EngineSettings | null
         stopped?: StoppedEngine | null
         queries?: QuerySummary | null
+        users?: DatabaseUsers | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
     } = $props()
@@ -540,6 +544,9 @@
                     </div>
                 {/if}
             </div>
+        {/if}
+        {#if users}
+            <UsersCard {users} {server} {database} {tunnel} stopped={stopped !== null} />
         {/if}
         {#if redis_memory}
             {#key redis_memory.memory_mb + redis_memory.role}

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Enums\DatabaseAccess;
 use App\Enums\PrivilegeLevel;
 use App\Services\SafeName;
 
@@ -27,6 +28,38 @@ final class PostgresDriver
         case "$(psql --help=commands 2>/dev/null)" in *'\restrict'*) guard=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') ;; esac
         { [ -z "$guard" ] || printf '\\restrict %s\n' "$guard"; gunzip -c "$1" | awk "$2"; } | runuser -u nobody -- env PGPASSFILE="$3" psql -X -h 127.0.0.1 -p "$4" -U "$5" -d "$6" -v ON_ERROR_STOP=1 --single-transaction -q
         BASH;
+
+    public const ADMIT = <<<'SQL'
+        GRANT CONNECT ON DATABASE :"DBNAME" TO :"user";
+        SELECT format('GRANT USAGE ON SCHEMA %1$I TO %2$I; GRANT %3$s ON ALL TABLES IN SCHEMA %1$I TO %2$I; GRANT %4$s ON ALL SEQUENCES IN SCHEMA %1$I TO %2$I', n.nspname, :'user', :'tables', :'sequences')
+        FROM pg_namespace n WHERE n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema'
+        \gexec
+        ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" GRANT USAGE ON SCHEMAS TO :"user";
+        ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" GRANT :tables ON TABLES TO :"user";
+        ALTER DEFAULT PRIVILEGES FOR ROLE :"owner" GRANT :sequences ON SEQUENCES TO :"user";
+
+        SQL;
+
+    public function admit(string $database, string $owner, string $user, DatabaseAccess $access): string
+    {
+        $variables = ['owner' => SafeName::assertDatabaseIdentifier($owner), 'user' => SafeName::assertDatabaseIdentifier($user), 'tables' => $access->tables(), 'sequences' => $access->sequences()];
+
+        return $this->reader($database) . ' -q ' . implode(' ', array_map(fn(string $name, string $value): string => '-v ' . escapeshellarg("{$name}={$value}"), array_keys($variables), $variables));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function sendAway(string $database, string $user): array
+    {
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return [
+            $this->reader() . ' -c ' . escapeshellarg("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = '{$user}'"),
+            $this->reader($database) . ' -c ' . escapeshellarg("DROP OWNED BY \"{$user}\""),
+            $this->reader() . ' -c ' . escapeshellarg($this->dropUser($user)),
+        ];
+    }
 
     public function createDatabase(string $name, string $owner): string
     {

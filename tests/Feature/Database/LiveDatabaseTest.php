@@ -2,15 +2,19 @@
 
 declare(strict_types=1);
 
+use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
+use App\Exceptions\DatabaseUserTaken;
 use App\Jobs\BackupDatabase;
 use App\Jobs\RestoreDatabase;
+use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseIsolation;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\DatabaseUsers;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
@@ -402,3 +406,66 @@ test("a real MySQL user whose database has an underscore in its name can't reach
         $connection->disconnect();
     }
 });
+
+test('real extra users do what their access says, through later tables, a restore, a new password and their removal', function (DatabaseType $type) {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $users = app(DatabaseUsers::class);
+    $suffix = Str::lower(Str::random(8));
+    $postgres = $type === DatabaseType::Postgresql;
+    $database = ManagedDatabase::factory()->for($connection->server())->create(['type' => $type, 'name' => "live_own_{$suffix}", 'db_user' => "live_own_{$suffix}", 'privilege_level' => 'standard', 'port' => $postgres ? 5432 : 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
+    $can = function (string $name, string $password, string $sql) use ($connection, $database): bool {
+        $as = $database->replicate()->forceFill(['db_user' => $name]);
+
+        return $connection->execute(liveDatabaseAs($as, $password, $sql))->successful();
+    };
+    $app = fn(string $sql): bool => $can($database->db_user, $database->db_password, $sql);
+
+    try {
+        $databases->create($connection, $database, $database->db_password);
+        expect($app('CREATE TABLE orders (id INT PRIMARY KEY)'))->toBeTrue();
+
+        [$reader, $writer] = array_map(fn(DatabaseAccess $access): DatabaseUser => DatabaseUser::factory()->for($database, 'database')->create(['name' => "live_{$access->value}_{$suffix}", 'access' => $access, 'password' => DatabaseManager::generatePassword()]), [DatabaseAccess::Read, DatabaseAccess::Write]);
+        $users->add($connection, $database, $reader);
+        $users->add($connection, $database, $writer);
+        expect(fn() => $users->add($connection, $database, $reader))->toThrow(DatabaseUserTaken::class);
+
+        $check = function () use ($app, $can, $reader, $writer, $postgres): void {
+            expect($app('INSERT INTO orders VALUES (1)'))->toBeTrue()
+                ->and($can($reader->name, $reader->password, 'SELECT * FROM orders'))->toBeTrue()
+                ->and($can($reader->name, $reader->password, 'INSERT INTO orders VALUES (2)'))->toBeFalse()
+                ->and($can($reader->name, $reader->password, 'CREATE TABLE mine (id INT)'))->toBeFalse()
+                ->and($can($writer->name, $writer->password, 'INSERT INTO orders VALUES (3)'))->toBeTrue()
+                ->and($can($writer->name, $writer->password, 'DELETE FROM orders'))->toBeTrue()
+                ->and($can($writer->name, $writer->password, 'DROP TABLE orders'))->toBeFalse()
+                ->and($app('CREATE TABLE later (id INT)'))->toBeTrue()
+                ->and($can($reader->name, $reader->password, 'SELECT * FROM later'))->toBeTrue()
+                ->and($app($postgres ? 'CREATE SCHEMA apart; CREATE TABLE apart.things (id INT)' : 'CREATE VIEW seen AS SELECT * FROM orders'))->toBe($postgres)
+                ->and(!$postgres || $can($reader->name, $reader->password, 'SELECT * FROM apart.things'))->toBeTrue()
+                ->and($app('DROP TABLE later'))->toBeTrue()
+                ->and(!$postgres || $app('DROP SCHEMA apart CASCADE'))->toBeTrue();
+        };
+
+        $check();
+        $dump = $databases->backup($connection, $database, now()->format('YmdHis'));
+        $databases->restore($connection, $database->fresh(), $dump);
+        $check();
+
+        $old = $reader->password;
+        $new = DatabaseManager::generatePassword();
+        $users->changePassword($connection, $database, $reader, $new);
+        expect($can($reader->name, $new, 'SELECT * FROM orders'))->toBeTrue()->and($can($reader->name, $old, 'SELECT * FROM orders'))->toBeFalse();
+
+        $users->remove($connection, $database, $reader);
+        expect($can($reader->name, $new, 'SELECT * FROM orders'))->toBeFalse()->and($can($writer->name, $writer->password, 'SELECT * FROM orders'))->toBeTrue();
+        $users->add($connection, $database, $reader);
+        $reader->delete();
+        $users->remove($connection, $database, $reader);
+        $databases->drop($connection, $database->fresh());
+        expect($connection->execute($postgres ? "cd / && sudo -u postgres psql -XAtc \"SELECT count(*) FROM pg_roles WHERE rolname LIKE '%_{$suffix}'\"" : "mysql --protocol=socket -N -e \"SELECT COUNT(*) FROM mysql.user WHERE user LIKE '%_{$suffix}'\"", sudo: true)->output)->toStartWith('0');
+    } finally {
+        $databases->drop($connection, $database->fresh());
+        $connection->execute('rm -rf ' . escapeshellarg(DatabaseManager::BACKUP_ROOT . '/' . $database->name), sudo: true);
+        $connection->disconnect();
+    }
+})->with([DatabaseType::Mysql, DatabaseType::Postgresql]);

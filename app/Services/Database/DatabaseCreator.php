@@ -11,6 +11,7 @@ namespace App\Services\Database;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Jobs\CreateDatabase;
+use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use RuntimeException;
@@ -49,7 +50,7 @@ final readonly class DatabaseCreator
         $base = ctype_digit($base[0]) ? 'app_' . $base : $base;
         $name = $base;
 
-        for ($suffix = 2; $this->own->claims($server, $type, $name) || ManagedDatabase::withTrashed()->where('team_id', $server->team_id)->where('name', $name)->exists(); $suffix++) {
+        for ($suffix = 2; $this->own->claims($server, $type, $name) || ManagedDatabase::withTrashed()->where('team_id', $server->team_id)->where('name', $name)->exists() || DatabaseUser::takenOn($server, $name); $suffix++) {
             $name = $base . '_' . $suffix;
         }
 

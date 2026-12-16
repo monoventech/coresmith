@@ -40,6 +40,7 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
+use App\Services\Database\DatabaseUsers;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\QueryPresenter;
@@ -156,7 +157,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -198,6 +199,7 @@ final class DatabaseController extends Controller
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
+            'users' => fn(): ?array => $users->present($user, $database),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->usedBy()
@@ -396,6 +398,7 @@ final class DatabaseController extends Controller
     {
         try {
             $databases->drop($connections->for($server), $database);
+            $database->extraUsers()->delete();
         } catch (RuntimeException $e) {
             report($e);
 

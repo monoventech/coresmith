@@ -35,6 +35,7 @@ use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseQueriesController;
 use App\Http\Controllers\DatabaseRestoreController;
+use App\Http\Controllers\DatabaseUsersController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
@@ -416,6 +417,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/queries/ai', [QueryAiController::class, 'store'])
         ->middleware('throttle:ai')
         ->name('servers.databases.queries.ai.store');
+    Route::post('servers/{server}/databases/{database}/users', [DatabaseUsersController::class, 'store'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.store');
+    Route::put('servers/{server}/databases/{database}/users/{databaseUser}', [DatabaseUsersController::class, 'update'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.update');
+    Route::delete('servers/{server}/databases/{database}/users/{databaseUser}', [DatabaseUsersController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.destroy');
     Route::put('servers/{server}/databases/{database}/engine', [DatabaseEngineController::class, 'update'])
         ->middleware('throttle:10,1,engine-settings')
         ->name('servers.databases.engine.update');
