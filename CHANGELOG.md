@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.69 (2026-12-16)
+
+### Added
+- feat: a database's size, connections, load and cache hits over a day or a week (#345)
+
+### Fixed
+- fix: Symfony 8.2.2 closes 36 advisories published on 2026-12-16 (#348)
+
 ## v0.8.68 (2026-12-16)
 
 ### Added
