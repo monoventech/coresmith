@@ -28,16 +28,11 @@
     let picked = $state('')
     let errors = $state<Record<string, string>>({})
 
-    const day = new Intl.DateTimeFormat('en-GB', {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: 'UTC'
-    })
-    const here = new Intl.DateTimeFormat('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
+    const month = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' })
+    const weekday = new Intl.DateTimeFormat('en-GB', { weekday: 'long' })
+    const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
     const at = (moment: string) => new Date(`${moment}Z`)
-    const shown = (moment: string) => day.format(at(moment))
+    const shown = (moment: string) => `${month.format(at(moment))} ${at(moment).getUTCDate()}, ${moment.slice(11, 16)}`
     const minute = (time: number) => new Date(time).toISOString().slice(0, 16)
     const holds = (moment: string) => history.windows.some((each) => each.from <= moment && moment <= each.until)
 
@@ -178,7 +173,7 @@
                     />
                     <FieldError message={errors.moment} />
                     <p id="history-moment-note" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
-                        {#if away}That's {here.format(at(chosen))} where you are.{/if}
+                        {#if away}That's {weekday.format(at(chosen))}, {clock.format(at(chosen))} where you are.{/if}
                         {database.name} and its apps stay as they are. While it works, {server.name} needs {history.room}
                         of free disk.
                     </p>
@@ -204,7 +199,9 @@
 
         {#if history.can_change}
             <div class="mt-4 border-t border-border pt-3.5">
-                <Button variant="ghost" size="sm" disabled={working} onclick={() => (asking = 'off')}>Turn off</Button>
+                <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (asking = 'off')}
+                    >Turn off</Button
+                >
             </div>
         {/if}
     {/if}

@@ -114,17 +114,19 @@ test.describe('going back in time', () => {
     test('a hole in what was kept is listed, and trouble is named', async ({ page }) => {
         await showing(page, {
             ...ON,
-            error: 'The bucket refused the log with 403.',
+            error: "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team.",
             windows: [
                 { from: '2026-12-09T02:41', until: '2026-12-12T14:02' },
                 { from: '2026-12-12T14:31', until: '2026-12-16T11:58' }
             ]
         })
 
-        await expect(card(page).getByRole('alert')).toHaveText('The bucket refused the log with 403.')
+        await expect(card(page).getByRole('alert')).toHaveText(
+            "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team."
+        )
         await expect(card(page).getByRole('listitem')).toHaveText([
-            '9 Dec, 02:41 to 12 Dec, 14:02',
-            '12 Dec, 14:31 to 16 Dec, 11:58'
+            'Dec 9, 02:41 to Dec 12, 14:02',
+            'Dec 12, 14:31 to Dec 16, 11:58'
         ])
         await noSidewaysScroll(page)
     })

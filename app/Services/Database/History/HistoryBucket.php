@@ -79,7 +79,7 @@ final readonly class HistoryBucket
             }
 
             if ($number($piece[1]) !== $next) {
-                throw new HistoryRefused("Part of PostgreSQL's log is missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === 0 ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $last) . '.'));
+                throw new HistoryRefused("Some of PostgreSQL's changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === 0 ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $last) . '.'));
             }
 
             $found[$piece[1]] = $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES);
@@ -92,7 +92,7 @@ final readonly class HistoryBucket
         }
 
         if ($found === []) {
-            throw new HistoryRefused("PostgreSQL's log from that time isn't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment.");
+            throw new HistoryRefused("PostgreSQL's changes from that time aren't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment.");
         }
 
         return $found;

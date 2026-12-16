@@ -41,7 +41,7 @@ test('a database comes back as it was before an accident, on a real server', fun
     $shop = $make($name);
     $back = $make("{$name}_back");
     $connection = app(SSHConnectionManager::class)->for($server);
-    $sql = fn(string $query, ?string $on = null): string => trim($connection->execute('sudo -u postgres psql -XAtq -d ' . escapeshellarg($on ?? $name) . ' -c ' . escapeshellarg($query), sudo: true)->throw()->output);
+    $sql = fn(string $query, ?string $on = null): string => trim($connection->execute('cd /; sudo -u postgres psql -XAtq -d ' . escapeshellarg($on ?? $name) . ' -c ' . escapeshellarg($query), sudo: true)->throw()->output);
     $histories = app(DatabaseHistories::class);
     $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::STARTING]);
 

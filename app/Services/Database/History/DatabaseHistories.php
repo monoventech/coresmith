@@ -48,7 +48,7 @@ final readonly class DatabaseHistories
         return match (true) {
             $team === null => 'This server has no team.',
             $this->planNote($server) !== null => $this->planNote($server),
-            $team->backupDestination === null => 'Connect a bucket in Settings, Team first. The log and the copies go there.',
+            $team->backupDestination === null => 'Connect a bucket in Settings, Team first. The changes and the copies go there.',
             default => null,
         };
     }
@@ -116,8 +116,8 @@ final readonly class DatabaseHistories
         }
 
         $problem ??= $uncopied ?? match (true) {
-            $reading->answers && !$reading->keeps => "PostgreSQL on {$server->name} no longer keeps its log. Turn this off and on again.",
-            $reading->stuck => "PostgreSQL on {$server->name} can't hand over its log. Check that the server's disk isn't full.",
+            $reading->answers && !$reading->keeps => "PostgreSQL on {$server->name} stopped recording its changes for Coresmith. Turn this off and on again.",
+            $reading->stuck => "PostgreSQL on {$server->name} can't save its changes for the bucket. Check that the server's disk isn't full.",
             default => null,
         };
 

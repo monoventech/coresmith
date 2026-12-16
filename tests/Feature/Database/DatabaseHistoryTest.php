@@ -126,9 +126,9 @@ test('it refuses what it cannot keep, and says why', function (string $state, st
     expect($history->refresh()->only(['state', 'error']))->toBe(['state' => DatabaseHistory::FAILED, 'error' => $error])
         ->and(historySaid())->not->toContain('ALTER SYSTEM');
 })->with([
-    'a command of its own' => ["history on replica 16777216 0 pgbackrest archive-push %p\n", 'PostgreSQL on db-01 already sends its log somewhere else, so Coresmith leaves it alone.'],
+    'a command of its own' => ["history on replica 16777216 0 pgbackrest archive-push %p\n", 'PostgreSQL on db-01 already archives its write-ahead log with a command of its own, so Coresmith leaves it alone.'],
     'data in other folders' => ["history off replica 16777216 1 \n", "PostgreSQL on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet."],
-    'too little in the log' => ["history off minimal 16777216 0 \n", 'PostgreSQL on db-01 writes too little to its log to go back in time. Set wal_level to replica, then try again.'],
+    'too little in the log' => ["history off minimal 16777216 0 \n", 'PostgreSQL on db-01 has wal_level set to minimal, which records too little to go back in time. Set it to replica, then try again.'],
     'no answer' => ['', "Coresmith couldn't read PostgreSQL's settings on db-01, so nothing changed. Try again."],
 ]);
 
@@ -244,7 +244,7 @@ test('trouble shows at once, is emailed after ten minutes, and once more when it
     $waiting = historyLook(['00000001000000000000000A' => now()->getTimestamp()]);
     $this->ssh->respondTo('@@archiver', $waiting)->respondTo('curl --fail-early', "@@refused 403\n");
 
-    expect(historyKeep($history)->error)->toBe('The bucket refused the log with 403.');
+    expect(historyKeep($history)->error)->toBe('The bucket refused PostgreSQL\'s changes with 403. Check its keys and permissions in Settings, Team.');
     Notification::assertNothingSent();
 
     $this->travel(11)->minutes();
@@ -277,7 +277,7 @@ test('the card says what is missing, and stays away where it means nothing', fun
 
     expect($card($this->shop, $owner))->toMatchArray(['state' => 'off', 'needs_bucket' => true, 'plan_note' => null, 'can_go_back' => false])
         ->and($card($this->shop, historyMember($this->team, TeamRole::Member)))->toBeNull();
-    $this->actingAs($owner)->post(route('servers.databases.history.store', [$this->server, $this->shop]))->assertSessionHas('error', 'Connect a bucket in Settings, Team first. The log and the copies go there.');
+    $this->actingAs($owner)->post(route('servers.databases.history.store', [$this->server, $this->shop]))->assertSessionHas('error', 'Connect a bucket in Settings, Team first. The changes and the copies go there.');
 
     $mysql = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false]);
     $outside = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'old', 'status' => ManagedDatabase::READY, 'is_external' => true]);
@@ -329,9 +329,9 @@ test('a hole in the bucket is refused instead of going back further than asked',
 
     expect(fn() => app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, CarbonImmutable::parse('2026-12-16 11:20:00', 'UTC')->getTimestamp()))->toThrow(HistoryRefused::class, $error);
 })->with([
-    'in the middle' => [['000000010000000000000003' => 1797410000, '000000010000000000000005' => 1797420900], "Part of PostgreSQL's log is missing from the bucket, so Coresmith can't rebuild that moment. The last one before the hole is Dec 16, 08:33."],
-    'at the start' => [['000000010000000000000004' => 1797410000], "Part of PostgreSQL's log is missing from the bucket, so Coresmith can't rebuild that moment. Pick a later one."],
-    'all of it' => [[], "PostgreSQL's log from that time isn't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment."],
+    'in the middle' => [['000000010000000000000003' => 1797410000, '000000010000000000000005' => 1797420900], "Some of PostgreSQL's changes are missing from the bucket, so Coresmith can't rebuild that moment. The last one before the hole is Dec 16, 08:33."],
+    'at the start' => [['000000010000000000000004' => 1797410000], "Some of PostgreSQL's changes are missing from the bucket, so Coresmith can't rebuild that moment. Pick a later one."],
+    'all of it' => [[], "PostgreSQL's changes from that time aren't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment."],
 ]);
 
 test('what a rebuild runs into is said in plain words', function (string $output, string $error) {
@@ -348,7 +348,7 @@ test('what a rebuild runs into is said in plain words', function (string $output
 })->with([
     'the version is gone' => ["@@stopped gone\n", 'PostgreSQL 17 is no longer on db-01, and this moment was kept by that version.'],
     'it did not exist yet' => ["@@stopped missing\n", "shop didn't exist yet at that moment. Pick a later one."],
-    'the log would not replay' => ["@@said FATAL:  could not access file\n@@stopped log\n", "PostgreSQL couldn't replay its log up to that moment. It said: FATAL:  could not access file"],
+    'the log would not replay' => ["@@said FATAL:  could not access file\n@@stopped log\n", "PostgreSQL couldn't replay its changes up to that moment. It said: FATAL:  could not access file"],
     'no room' => ['full', "There isn't room on db-01 to rebuild that moment. Coresmith needs 3.1 GB free for a while, for a copy of every PostgreSQL database there. Free some space, then delete this one and try again."],
 ]);
 
@@ -409,7 +409,7 @@ test('a bucket that changes starts over, and one that goes away stops it', funct
 
     $this->team->backupDestination()->first()->delete();
     historyKeep($history);
-    expect($history->only(['state', 'error']))->toBe(['state' => DatabaseHistory::FAILED, 'error' => 'Connect a bucket in Settings, Team first. The log and the copies go there.'])
+    expect($history->only(['state', 'error']))->toBe(['state' => DatabaseHistory::FAILED, 'error' => 'Connect a bucket in Settings, Team first. The changes and the copies go there.'])
         ->and(historySaid())->toContain('/bin/true');
 });
 

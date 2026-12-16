@@ -44,7 +44,7 @@ final class HistoryTroubleNotification extends Notification implements ShouldQue
             ->fact($this->working ? 'Any minute up to' : 'You can go back no later than', $until === null ? 'Nothing yet' : Formats::moment(now()->parse($until)), fill: $this->working ? Fill::Success : Fill::Danger);
 
         return ($this->working
-            ? $mail->subject("You can go back in time again on {$server->name}")->line("Coresmith keeps {$server->name}'s PostgreSQL log again, so you can make a database as it was at any minute.")
+            ? $mail->subject("You can go back in time again on {$server->name}")->line("PostgreSQL's changes on {$server->name} reach your bucket again, so you can make a database as it was at any minute.")
             : $mail->subject("Going back in time stopped working on {$server->name}")->line((string) $this->problem)->line("Your databases aren't affected, and your other backups carry on. You'll get one more email when it works again."))
             ->action("Open {$server->name}'s databases", app(TeamLinks::class)->serverDatabases($server));
     }

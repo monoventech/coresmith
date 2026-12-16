@@ -138,7 +138,7 @@ final class MailPreviews
             'engine-running-again' => [new EngineRunningAgainNotification($engine, $now->subMinutes(7)), $owner],
             'engine-upgraded' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done'], 'kept_until' => $now->addWeek()->toIso8601String()]), $owner],
             'engine-upgrade-failed' => [new EngineUpgradeNotification($postgres, ['state' => 'failed', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'failed'], 'error' => "PostgreSQL 19 doesn't have timescaledb, which databases here use. Nothing changed."]), $owner],
-            'history-trouble' => [new HistoryTroubleNotification($history, false, 'The bucket refused the log with 403.'), $owner],
+            'history-trouble' => [new HistoryTroubleNotification($history, false, "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team."), $owner],
             'history-working' => [new HistoryTroubleNotification($history, true), $owner],
             'database-went-back' => [new DatabaseRestoreNotification($database, true, 'Dec 16, 14:20', null, ['rebuilding' => 'done', 'restoring' => 'done'], null, 'northwind_production'), $owner],
             'engine-went-back' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => true, 'from' => 19, 'to' => 16, 'steps' => ['stopping' => 'done', 'switching' => 'done', 'starting' => 'done']]), $owner],

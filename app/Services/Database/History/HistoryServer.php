@@ -42,9 +42,9 @@ final readonly class HistoryServer
         [, $mode, $level, $segment, $tablespaces, $command] = $state;
 
         match (true) {
-            $level === 'minimal' => throw new HistoryRefused("PostgreSQL on {$server} writes too little to its log to go back in time. Set wal_level to replica, then try again."),
+            $level === 'minimal' => throw new HistoryRefused("PostgreSQL on {$server} has wal_level set to minimal, which records too little to go back in time. Set it to replica, then try again."),
             $tablespaces !== '0' => throw new HistoryRefused("PostgreSQL on {$server} keeps some of its data in other folders, and Coresmith can't copy those yet."),
-            $mode !== 'off' && !in_array($command, ['', '(disabled)', '/bin/true'], true) && !str_starts_with($command, HistoryScripts::TOOL) => throw new HistoryRefused("PostgreSQL on {$server} already sends its log somewhere else, so Coresmith leaves it alone."),
+            $mode !== 'off' && !in_array($command, ['', '(disabled)', '/bin/true'], true) && !str_starts_with($command, HistoryScripts::TOOL) => throw new HistoryRefused("PostgreSQL on {$server} already archives its write-ahead log with a command of its own, so Coresmith leaves it alone."),
             default => null,
         };
 
@@ -101,9 +101,14 @@ final readonly class HistoryServer
         preg_match_all('/^@@sent (\S+)$/m', $output, $sent);
 
         if ($sent[1] === [] && $addresses !== []) {
-            throw new HistoryRefused(preg_match('/^@@refused (\d+)$/m', $output, $refused) === 1 && $refused[1] !== '000'
-                ? "The bucket refused the log with {$refused[1]}."
-                : 'The server couldn\'t reach the bucket. ' . (preg_match('/^@@said (?:curl: )?(.+)$/m', $output, $said) === 1 ? Str::limit($said[1], 200) : ''));
+            $code = preg_match('/^@@refused (\d+)$/m', $output, $refused) === 1 ? (int) $refused[1] : 0;
+            $said = preg_match('/^@@said (?:curl: )?(.+)$/m', $output, $line) === 1 ? ' It said: ' . Str::limit($line[1], 200) : '';
+
+            throw new HistoryRefused(match (true) {
+                $code >= 400 && $code < 500 => "The bucket refused PostgreSQL's changes with {$code}. Check its keys and permissions in Settings, Team.",
+                $code >= 500 => "The bucket answered {$code}, so PostgreSQL's changes wait on {$connection->server()->name}. Coresmith tries again every minute.",
+                default => "{$connection->server()->name} couldn't reach the bucket, so PostgreSQL's changes wait there.{$said}",
+            });
         }
 
         return $sent[1];
@@ -165,7 +170,7 @@ final readonly class HistoryServer
         throw new HistoryRefused(match (preg_match('/^@@stopped (\w+)$/m', $result->output, $why) === 1 ? $why[1] : null) {
             'gone' => "PostgreSQL {$major} is no longer on {$server}, and this moment was kept by that version.",
             'copy' => "{$server} couldn't bring the full copy from the bucket. Try again.",
-            'log' => "PostgreSQL couldn't replay its log up to that moment.{$said}",
+            'log' => "PostgreSQL couldn't replay its changes up to that moment.{$said}",
             'missing' => "{$database} didn't exist yet at that moment. Pick a later one.",
             'full' => "There isn't room for it on {$server}. Free some space, then try again.",
             'dump' => "Coresmith rebuilt that moment but couldn't read {$database} from it. Try again.",
