@@ -109,7 +109,8 @@ final class DatabaseManager
         $debian = $this->debian($server->os_name);
 
         try {
-            $connection->execute($packages->isInstalled($package) . ' || { ' . $packages->install([$package]) . ' && ' . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            [$there, $install] = $type === DatabaseType::Postgresql && $debian ? $this->postgresOnDebian($server, $packages->install([$package])) : [$packages->isInstalled($package), $packages->install([$package])];
+            $connection->execute("{$there} || { {$install} && " . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
             if (!in_array($type->value, $installed, true)) {
                 $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
@@ -135,6 +136,16 @@ final class DatabaseManager
         }
 
         return false;
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function postgresOnDebian(Server $server, string $shipped): array
+    {
+        $major = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->value('starts_on');
+
+        return ['ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1', $major === null ? $shipped : PostgresVersions::install((int) $major)];
     }
 
     private function fitToServer(SSHConnection $connection, DatabaseType $type): void

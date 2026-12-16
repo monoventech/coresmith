@@ -14,6 +14,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\EngineUpgradeNotification;
+use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\PostgresVersions;
@@ -227,3 +228,42 @@ test('the watch keeps the version up to date and leaves an engine alone while it
     $check("engine postgresql down\n");
     expect($engine->refresh()->trouble)->toBeNull();
 });
+
+test('the first PostgreSQL database on a server picks its version, and later ones take the one that runs', function () {
+    Queue::fake();
+    $server = versionedServer();
+    $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'shop', 'slug' => 'shop']);
+    $this->actingAs(versionedOwner($server));
+    $create = route('servers.databases.create', $server);
+
+    $this->get($create)->assertInertia(fn(AssertableInertia $page) => $page->where('postgres', ['versions' => [16, 17, 18, 19], 'system' => 'Ubuntu']));
+    $this->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $app->id, 'privilege_level' => 'standard', 'version' => 12])->assertSessionHasErrors(['version' => 'Pick one of the versions listed.']);
+    $this->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $app->id, 'privilege_level' => 'standard', 'version' => 18])->assertSessionHasNoErrors();
+
+    expect(DatabaseEngine::of($server, DatabaseType::Postgresql)->starts_on)->toBe(18);
+    $this->get($create)->assertInertia(fn(AssertableInertia $page) => $page->where('postgres.versions', []));
+});
+
+test("a system's own version leaves nothing to remember, and a system that can't change has no choice", function () {
+    $server = versionedServer();
+    DatabaseEngine::startOn($server, 16);
+    DatabaseEngine::startOn($rocky = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']), 18);
+
+    expect(DatabaseEngine::of($server, DatabaseType::Postgresql)->starts_on)->toBeNull()
+        ->and(DatabaseEngine::query()->where('server_id', $rocky->getKey())->exists())->toBeFalse()
+        ->and(PostgresVersions::toStartOn($rocky))->toBe([]);
+});
+
+test('the chosen version is installed, and any PostgreSQL that is already there is left as it is', function (?int $chosen, string $installs, string $not) {
+    $server = versionedServer();
+    DatabaseEngine::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $chosen])->save();
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    app(DatabaseManager::class)->ensureServerInstalled((new SSHConnection($server, $transport))->connect(), DatabaseType::Postgresql);
+
+    $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'bin/postgres'));
+    expect($command)->toStartWith('ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1 || { ')->toContain($installs)->not->toContain($not);
+})->with([
+    'one that was picked' => [18, 'packages postgresql-18', "install -y --no-install-recommends 'postgresql'"],
+    "the system's own" => [null, "'postgresql'", 'apt.postgresql.org'],
+]);
