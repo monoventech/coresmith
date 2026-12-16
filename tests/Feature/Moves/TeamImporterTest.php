@@ -153,6 +153,10 @@ test('apps stay connected to their databases, across servers too, and an older f
         ->and($team->databases()->where('name', 'acme')->sole()->applications)->toBeEmpty();
 
     app(ServerLinks::class)->sweep();
+    expect(ServerLink::query()->count())->toBe(0);
+
+    $team->servers()->update(['status' => ServerStatus::Active]);
+    app(ServerLinks::class)->sweep();
     expect(ServerLink::query()->sole()->databaseServer->name)->toBe('db-01');
 });
 

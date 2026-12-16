@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DatabaseType;
+use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
 use App\Jobs\CreateDatabase;
 use App\Jobs\DeployApplication;
@@ -20,7 +21,9 @@ use App\Services\Database\DatabaseConnections;
 use App\Services\Links\LinkAddresses;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Inertia\Testing\AssertableInertia;
 use Tests\Support\FakeSSHTransport;
 
@@ -340,8 +343,9 @@ test("a server whose databases other servers' apps use can't be removed, and del
     Queue::fake();
     $this->delete(route('servers.databases.destroy', [$databases, $database]), ['confirm' => 'shop'])->assertSessionHas('success');
     Queue::assertPushed(LinkServers::class);
+    expect(app(ServerLinks::class)->removal($databases))->toBeNull();
     linkNow();
-    expect(ServerLink::query()->count())->toBe(0)->and(ServerLink::refusal($databases))->toBeNull();
+    expect(ServerLink::query()->count())->toBe(0);
 });
 
 test('a working link stays as it was when Coresmith only lost touch with a server', function () {
@@ -356,4 +360,94 @@ test('a working link stays as it was when Coresmith only lost touch with a serve
     linkNow();
 
     expect(ServerLink::query()->sole()->only(['state', 'error']))->toBe(['state' => ServerLink::LINKED, 'error' => null]);
+});
+
+test('a check that never got its turn leaves a working link alone, and ends one that was being made', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $link = ServerLink::query()->create(['database_server_id' => $databases->id, 'app_server_id' => $apps->id, 'state' => ServerLink::LINKED]);
+
+    (new LinkServers($link))->failed(null);
+    expect($link->fresh()->only(['state', 'error']))->toBe(['state' => ServerLink::LINKED, 'error' => null]);
+
+    $link->forceFill(['state' => ServerLink::LINKING])->save();
+    (new LinkServers($link))->failed(null);
+    expect($link->fresh()->only(['state', 'error']))->toBe(['state' => ServerLink::FAILED, 'error' => 'Linking the servers stopped before it finished. Try again.']);
+});
+
+test('a server that can\'t be reached keeps its link on the list until it has been cleaned up', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $database = linkedDatabase($databases);
+    $shop = linkedApp($apps);
+    app(DatabaseConnections::class)->connect($shop, $database);
+    $transports = linkedTransports($databases, $apps);
+    linkNow();
+    $transports['web-01']->refuseConnections();
+
+    app(DatabaseConnections::class)->disconnect($shop, $database);
+    linkNow();
+
+    $gone = "systemctl disable --now 'wg-quick@coresmith-link'";
+    expect(ServerLink::query()->count())->toBe(1)
+        ->and(app(ServerLinks::class)->removal($databases))->toBeNull()
+        ->and(implode("\n", $transports['db-01']->commands()))->toContain($gone);
+
+    $again = linkedTransports($databases, $apps);
+    linkNow();
+    expect(ServerLink::query()->count())->toBe(0)->and(implode("\n", $again['web-01']->commands()))->toContain($gone);
+});
+
+test('a link that is needed now waits its turn on both servers', function () {
+    Queue::fake();
+    Sleep::fake(syncWithCarbon: true);
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $shop = linkedApp($apps);
+    app(DatabaseConnections::class)->connect($shop, linkedDatabase($databases));
+    linkedTransports($databases, $apps);
+    $job = new LinkServers(ServerLink::query()->sole());
+    $busy = Cache::lock($job->middleware()[1]->getLockKey($job), 3600);
+    $busy->get();
+
+    expect(app(ServerLinks::class)->bring($shop))->toBe('Coresmith is still working on the links of web-01 or db-01. Try again in a few minutes.')
+        ->and(ServerLink::query()->sole()->state)->toBe(ServerLink::LINKING);
+
+    $busy->release();
+    linkedTransports($databases, $apps);
+    expect(app(ServerLinks::class)->bring($shop))->toBeNull()
+        ->and(ServerLink::query()->sole()->state)->toBe(ServerLink::LINKED)
+        ->and($busy->get())->toBeTrue();
+});
+
+test('servers with no kind of address in common say so', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    $databases = linkedServer($team, 'db-01');
+    $apps = linkedServer($team, 'web-01', ['ip_address' => '2001:db8::2', 'public_addresses' => ['ipv4' => null, 'ipv6' => ['2001:db8::2']]]);
+    app(DatabaseConnections::class)->connect(linkedApp($apps), linkedDatabase($databases));
+    linkedTransports($databases, $apps)['web-01']->respondTo('latest-handshakes', "DB-KEY=\t0\n");
+
+    linkNow();
+
+    expect(ServerLink::query()->sole()->error)->toBe("web-01 and db-01 can't reach each other, because one has only IPv4 and the other only IPv6. Give one of them both, then try again.");
+});
+
+test('the hourly check leaves a server alone until it is ready', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    linkedApp($apps)->databases()->attach(linkedDatabase($databases));
+    $apps->forceFill(['status' => ServerStatus::Moving])->save();
+
+    app(ServerLinks::class)->sweep();
+    expect(ServerLink::query()->count())->toBe(0);
+    Queue::assertNotPushed(LinkServers::class);
+
+    $apps->forceFill(['status' => ServerStatus::Active])->save();
+    app(ServerLinks::class)->sweep();
+    expect(ServerLink::query()->sole()->state)->toBe(ServerLink::LINKING);
+    Queue::assertPushed(LinkServers::class, 1);
 });

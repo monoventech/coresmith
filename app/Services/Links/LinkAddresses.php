@@ -35,6 +35,13 @@ final class LinkAddresses
         return $address === null ? null : (str_contains($address, ':') ? "[{$address}]" : $address) . ':' . ServerLink::PORT;
     }
 
+    public static function apart(Server $one, Server $other): bool
+    {
+        [$first, $second] = [self::families($one), self::families($other)];
+
+        return $first !== [] && $second !== [] && array_intersect_key($first, $second) === [];
+    }
+
     private static function give(Server $server): string
     {
         $given = $server->fresh()?->link_address;

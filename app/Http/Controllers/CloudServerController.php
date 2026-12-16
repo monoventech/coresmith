@@ -18,13 +18,13 @@ use App\Jobs\RunCloudTask;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
-use App\Models\ServerLink;
 use App\Services\Billing\PlanGate;
 use App\Services\Cloud\CloudSize;
 use App\Services\Cloud\Contracts\CloudApiFactory;
 use App\Services\Cloud\ResizeOptions;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
+use App\Services\Links\ServerLinks;
 use App\Services\Panel\CloudPresenter;
 use App\Services\Panel\Formats;
 use App\Services\Server\ProvisioningLog;
@@ -102,7 +102,7 @@ final class CloudServerController extends Controller
 
     public function destroy(DestroyCloudServerRequest $request, Server $server): RedirectResponse
     {
-        $serving = ServerFrontDoor::refusal($server) ?? ServerLink::refusal($server);
+        $serving = ServerFrontDoor::refusal($server) ?? app(ServerLinks::class)->removal($server);
 
         if ($serving !== null) {
             return back()->with('error', $serving);

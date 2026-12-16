@@ -18,9 +18,11 @@ use App\Services\Links\LinkSync;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use Throwable;
 
@@ -29,6 +31,8 @@ final class LinkServers implements ShouldQueue
     use Queueable;
 
     public const WAIT_SECONDS = 10;
+
+    public const PATIENCE_SECONDS = 120;
 
     public bool $deleteWhenMissingModels = true;
 
@@ -57,6 +61,21 @@ final class LinkServers implements ShouldQueue
         return now()->addHour();
     }
 
+    public function runNow(): void
+    {
+        $locks = collect($this->middleware())
+            ->map(fn(WithoutOverlapping $turn): string => $turn->getLockKey($this))
+            ->sort()
+            ->map(fn(string $key): Lock => Cache::lock($key, $this->timeout));
+
+        try {
+            $locks->each(fn(Lock $lock) => $lock->block(self::PATIENCE_SECONDS));
+            app()->call([$this, 'handle'], ['connections' => new SSHConnectionManager]);
+        } finally {
+            $locks->each(fn(Lock $lock) => $lock->release());
+        }
+    }
+
     public function handle(SSHConnectionManager $connections, LinkSync $sync, ServerLinks $links): void
     {
         $link = $this->link->fresh(['databaseServer', 'appServer']);
@@ -79,8 +98,8 @@ final class LinkServers implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $link = $this->link->fresh();
-        $link?->forceFill(['state' => ServerLink::FAILED, 'error' => 'Linking the servers stopped before it finished. Try again.', 'checked_at' => now()])->save();
+        ServerLink::query()->whereKey($this->link->getKey())->where('state', '!=', ServerLink::LINKED)
+            ->update(['state' => ServerLink::FAILED, 'error' => 'Linking the servers stopped before it finished. Try again.', 'checked_at' => now()]);
     }
 
     private function join(ServerLink $link, SSHConnectionManager $connections, LinkSync $sync, ServerLinks $links): void
@@ -132,13 +151,13 @@ final class LinkServers implements ShouldQueue
      */
     private function part(ServerLink $link, array $servers, SSHConnectionManager $connections, LinkSync $sync, ServerLinks $links): void
     {
-        $link->delete();
+        $cleaned = array_filter($servers, fn(Server $server): bool => rescue(function () use ($link, $server, $connections, $sync, $links): bool {
+            $others = $links->neighbours($server, $link);
+            $others === [] ? $sync->remove($connections->for($server)) : $sync->apply($connections->for($server), $others, $links->ports($server));
 
-        foreach ($servers as $server) {
-            rescue(function () use ($server, $connections, $sync, $links): void {
-                $others = $links->neighbours($server);
-                $others === [] ? $sync->remove($connections->for($server)) : $sync->apply($connections->for($server), $others, $links->ports($server));
-            }, report: false);
-        }
+            return true;
+        }, false, report: false));
+
+        count($cleaned) === count($servers) ? $link->delete() : $link->forceFill(['state' => ServerLink::LINKING, 'error' => null, 'checked_at' => now()])->save();
     }
 }

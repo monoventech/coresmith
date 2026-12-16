@@ -8,12 +8,15 @@ declare(strict_types=1);
 
 namespace App\Services\Links;
 
+use App\Enums\ServerStatus;
 use App\Jobs\LinkServers;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\User;
+use Illuminate\Contracts\Cache\LockTimeoutException;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -53,18 +56,31 @@ final class ServerLinks
         LinkServers::dispatch($this->row((string) $database->server_id, (string) $application->server_id));
     }
 
+    /**
+     * @return Collection<int, ServerLink>
+     */
+    public function needed(Application $application): Collection
+    {
+        return $application->databases()->where('databases.server_id', '!=', $application->server_id)->get()->unique('server_id')->values()
+            ->map(fn(ManagedDatabase $database): ServerLink => $this->row((string) $database->server_id, (string) $application->server_id));
+    }
+
     public function bring(Application $application): ?string
     {
-        foreach ($application->databases()->get()->filter(fn(ManagedDatabase $database): bool => self::across($application, $database))->unique('server_id') as $database) {
-            $link = $this->row((string) $database->server_id, (string) $application->server_id);
-            app()->call([new LinkServers($link), 'handle']);
+        return $this->needed($application)->reduce(fn(?string $refused, ServerLink $link): ?string => $refused ?? $this->join($link));
+    }
 
-            if ($link->refresh()->state !== ServerLink::LINKED) {
-                return (string) $link->error;
-            }
+    public function join(ServerLink $link): ?string
+    {
+        try {
+            (new LinkServers($link))->runNow();
+        } catch (LockTimeoutException) {
+            return "Coresmith is still working on the links of {$link->appServer?->name} or {$link->databaseServer?->name}. Try again in a few minutes.";
         }
 
-        return null;
+        $link->refresh();
+
+        return $link->state === ServerLink::LINKED ? null : (string) $link->error;
     }
 
     public function settle(Server $databases, Server $apps): void
@@ -78,11 +94,21 @@ final class ServerLinks
 
     public function sweep(): void
     {
-        foreach ($this->pairs()->distinct()->get(['databases.server_id as database', 'places.server_id as app']) as $pair) {
+        foreach ($this->pairs()->where('database_servers.status', ServerStatus::Active)->where('app_servers.status', ServerStatus::Active)->distinct()->get(['databases.server_id as database', 'places.server_id as app']) as $pair) {
             $this->row((string) $pair->database, (string) $pair->app);
         }
 
-        ServerLink::query()->each(fn(ServerLink $link) => LinkServers::dispatch($link));
+        ServerLink::query()
+            ->whereDoesntHave('databaseServer', fn(EloquentBuilder $server) => $server->where('status', '!=', ServerStatus::Active))
+            ->whereDoesntHave('appServer', fn(EloquentBuilder $server) => $server->where('status', '!=', ServerStatus::Active))
+            ->each(fn(ServerLink $link) => LinkServers::dispatch($link));
+    }
+
+    public function removal(Server $server): ?string
+    {
+        $apps = $this->pairs()->where('databases.server_id', $server->getKey())->orderBy('app_servers.name')->value('app_servers.name');
+
+        return $apps === null ? null : "Apps on {$apps} use a database on {$server->name}. Connect them to another one first.";
     }
 
     public function wanted(ServerLink $link): bool
@@ -108,9 +134,9 @@ final class ServerLinks
     /**
      * @return list<Server>
      */
-    public function neighbours(Server $server): array
+    public function neighbours(Server $server, ?ServerLink $except = null): array
     {
-        return ServerLink::query()->of($server)->with(['databaseServer', 'appServer'])->get()
+        return ServerLink::query()->of($server)->whereKeyNot($except?->getKey())->with(['databaseServer', 'appServer'])->get()
             ->map(fn(ServerLink $link): ?Server => $link->database_server_id === $server->getKey() ? $link->appServer : $link->databaseServer)
             ->filter(fn(?Server $other): bool => $other?->link_key !== null)
             ->unique(fn(Server $other): string => (string) $other->getKey())

@@ -44,13 +44,15 @@ final readonly class MoveTargets
             return [];
         }
 
+        $holding = $application->databases()->where('databases.server_id', '!=', $application->server_id)->with('server')->get()->pluck('server')->filter()->unique('id');
+
         return $this->access->servers($user, $team)
             ->where('status', ServerStatus::Active->value)
             ->whereKeyNot($application->server_id)
             ->orderBy('name')
             ->get()
-            ->map(function (Server $server) use ($application, $user): array {
-                $reason = $this->reason($server) ?? $this->clash($application, $server) ?? $this->unlinked($user, $application, $server);
+            ->map(function (Server $server) use ($application, $user, $holding): array {
+                $reason = $this->reason($server) ?? $this->clash($application, $server) ?? $holding->map(fn(Server $databases): ?string => $this->links->refusal($user, $databases, $server))->filter()->first();
 
                 return ['id' => (string) $server->getKey(), 'name' => (string) $server->name, 'usable' => $reason === null, 'reason' => $reason, 'note' => $this->note($application, $server)];
             })
@@ -115,19 +117,6 @@ final readonly class MoveTargets
         $user = $databases->flatMap->extraUsers->pluck('name')->first(fn(string $name): bool => DatabaseUser::takenOn($server, $name));
 
         return $user === null ? null : "{$server->name} already has a database user called {$user}.";
-    }
-
-    private function unlinked(User $user, Application $application, Server $server): ?string
-    {
-        foreach ($application->databases()->where('databases.server_id', '!=', $application->server_id)->with('server')->get() as $database) {
-            $refused = $database->server === null ? null : $this->links->refusal($user, $database->server, $server);
-
-            if ($refused !== null) {
-                return $refused;
-            }
-        }
-
-        return null;
     }
 
     private function reason(Server $server): ?string

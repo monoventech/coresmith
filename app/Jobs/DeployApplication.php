@@ -30,6 +30,7 @@ use App\Models\Deployment;
 use App\Models\SourceProvider;
 use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Caddy\CaddyApiClient;
+use App\Services\Database\DatabaseWait;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
@@ -644,6 +645,8 @@ final class DeployApplication implements ShouldQueue
 
     private function finish(SSHConnection $connection, DeploymentCommands $commands, ReleasePaths $paths, string $release, Application $application, Stack $stack): void
     {
+        app(DatabaseWait::class)->for($application, $this->appendLog(...), $this->checkpoint(...));
+
         if ($this->hasCustomBlueprint($application)) {
             $this->checkpoint();
             $this->pastCancelPoint = true;

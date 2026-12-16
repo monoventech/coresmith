@@ -66,6 +66,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
@@ -216,10 +217,7 @@ final class DatabaseController extends Controller
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
-            'connected' => $database->usedBy()
-                ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
-                ->map(fn(Application $application): array => ['name' => $application->name, 'href' => route('servers.applications.show', [$application->server ?? $server, $application]), ...$this->link($server, $application, $user)])
-                ->values()->all(),
+            'connected' => $this->connected($user, $server, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
             'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
                 ->map(fn(Application $application): array => [
@@ -250,21 +248,29 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{server: string|null, link: array{state: string, error: string|null, retry: string|null}|null}
+     * @param  Collection<int, Application>  $applications
+     * @return list<array{name: string, href: string, server: string|null, link: array{state: string, error: string|null, retry: string|null}|null}>
      */
-    private function link(Server $server, Application $application, User $user): array
+    private function connected(User $user, Server $server, Collection $applications): array
     {
-        if ($application->server === null || $application->server->is($server)) {
-            return ['server' => null, 'link' => null];
-        }
+        $elsewhere = Server::query()->whereKey($applications->pluck('server_id')->unique())->whereKeyNot($server->getKey())->get()->keyBy('id');
+        $links = $elsewhere->isEmpty() ? collect() : ServerLink::query()->where('database_server_id', $server->getKey())->get()->keyBy('app_server_id');
 
-        $link = ServerLink::between($server, $application->server);
+        return $applications->map(function (Application $application) use ($user, $server, $elsewhere, $links): array {
+            $apps = $elsewhere[$application->server_id] ?? null;
+            $link = $links[$application->server_id] ?? null;
 
-        return ['server' => (string) $application->server->name, 'link' => [
-            'state' => $link->state ?? ServerLink::LINKING,
-            'error' => $link?->error,
-            'retry' => $link !== null && $user->can('update', $server) && $user->can('update', $application->server) ? route('servers.links.retry', [$server, $link]) : null,
-        ]];
+            return [
+                'name' => (string) $application->name,
+                'href' => route('servers.applications.show', [$apps ?? $server, $application]),
+                'server' => $apps?->name,
+                'link' => $apps === null || $link === null ? null : [
+                    'state' => $link->state,
+                    'error' => $link->error,
+                    'retry' => $user->can('update', $server) && $user->can('update', $apps) ? route('servers.links.retry', [$server, $link]) : null,
+                ],
+            ];
+        })->values()->all();
     }
 
     /**
