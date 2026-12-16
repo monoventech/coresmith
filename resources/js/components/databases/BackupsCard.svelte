@@ -81,17 +81,21 @@
         >
             {#if restore.state === 'running'}
                 <p class="m-0 font-medium">
-                    {restore.copy_of
-                        ? `Filling ${databaseName} from the ${restore.when} backup of ${restore.copy_of}…`
-                        : `Restoring ${databaseName} from ${restore.when}…`}
+                    {#if restore.import}Importing data from {restore.import}…{:else if restore.copy_of}Filling {databaseName}
+                        from the {restore.when} backup of {restore.copy_of}…{:else}Restoring {databaseName} from {restore.when}…{/if}
                 </p>
                 <p class="m-0 mt-0.5">{restoreStep(restore.step, databaseName, !!restore.copy_of)}</p>
             {:else if restore.state === 'done'}
                 <p class="m-0">
-                    {restore.copy_of
-                        ? `${databaseName} now holds the ${restore.when} backup of ${restore.copy_of}.`
-                        : `Restored ${databaseName} from ${restore.when}.`}
+                    {#if restore.import}{databaseName} now holds the data from {restore.import}.{:else if restore.copy_of}{databaseName}
+                        now holds the {restore.when} backup of {restore.copy_of}.{:else}Restored {databaseName} from {restore.when}.{/if}
                 </p>
+                {#if restore.left?.length}
+                    <p class="m-0 mt-0.5" data-testid="import-left">
+                        {serverName} doesn't have {restore.left.join(', ')}, which the other database used. Coresmith
+                        left {restore.left.length === 1 ? 'it' : 'them'} out.
+                    </p>
+                {/if}
             {:else}
                 <p class="m-0">{restore.error}</p>
             {/if}
@@ -122,7 +126,9 @@
                 {#each backups.rows as row (row.stamp)}
                     <div class="flex min-h-11 items-center gap-3 border-t border-border" data-testid="backup-row">
                         <span class="min-w-0 flex-1 font-mono text-[12.5px] text-muted-foreground">
-                            <span class="text-foreground">{row.when}</span> · {row.size} · {where(row)}
+                            <span class="text-foreground">{row.when}</span> · {row.size} · {where(row)}{row.note
+                                ? ` · ${row.note}`
+                                : ''}
                         </span>
                         {#if canRestore}
                             <Button

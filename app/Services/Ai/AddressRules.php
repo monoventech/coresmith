@@ -10,14 +10,10 @@ namespace App\Services\Ai;
 
 use App\Exceptions\AiProviderRefused;
 use App\Services\Network\AddressResolver;
-use Symfony\Component\HttpFoundation\IpUtils;
+use App\Services\Network\ProviderMetadata;
 
 final class AddressRules
 {
-    private const METADATA_HOSTS = ['metadata.google.internal', 'metadata.goog', 'metadata'];
-
-    private const METADATA_RANGES = ['169.254.0.0/16', 'fe80::/10', 'fd00:ec2::254/128', '100.100.100.200/32'];
-
     private const METADATA = "That address belongs to your cloud provider's internal services. Use your model server's address.";
 
     public static function problem(string $url): ?string
@@ -42,7 +38,7 @@ final class AddressRules
             return 'Write the address as a name, or as an IP address like 10.0.0.12.';
         }
 
-        if (in_array($host, self::METADATA_HOSTS, true) || collect(self::addresses($host))->contains(fn(string $address): bool => IpUtils::checkIp(self::unmapped($address), self::METADATA_RANGES))) {
+        if (ProviderMetadata::is($host, self::addresses($host))) {
             return self::METADATA;
         }
 
@@ -102,20 +98,5 @@ final class AddressRules
         }
 
         return array_values(array_filter(app(AddressResolver::class)->addresses($host), fn(string $address): bool => filter_var($address, FILTER_VALIDATE_IP) !== false));
-    }
-
-    private static function unmapped(string $address): string
-    {
-        $packed = @inet_pton($address);
-
-        if ($packed === false || strlen($packed) !== 16) {
-            return $address;
-        }
-
-        $prefix = substr($packed, 0, 12);
-
-        return $prefix === str_repeat("\0", 10) . "\xff\xff" || $prefix === str_repeat("\0", 12)
-            ? (string) inet_ntop(substr($packed, 12))
-            : $address;
     }
 }

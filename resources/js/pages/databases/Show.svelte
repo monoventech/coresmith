@@ -7,6 +7,7 @@
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import HealthCard from '@/components/databases/HealthCard.svelte'
+    import ImportDialog from '@/components/databases/ImportDialog.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
@@ -45,7 +46,8 @@
         apps = [],
         redis_memory = null,
         health = null,
-        tunnel = null
+        tunnel = null,
+        import_address = null
     }: {
         server: { id: string; name: string; href: string | null }
         place?: { label: string; href: string | null } | null
@@ -71,6 +73,7 @@
             backup: boolean
             delete: boolean
             restore: boolean
+            import: boolean
             copy: boolean
             retry: boolean
         }
@@ -83,6 +86,7 @@
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
         tunnel?: DatabaseTunnel | null
+        import_address?: string | null
     } = $props()
 
     let deleting = $state(false)
@@ -93,6 +97,7 @@
     let typed = $state('')
     let restoring = $state<BackupRow | null>(null)
     let copying = $state<BackupRow | null>(null)
+    let importing = $state(false)
     let polls = $state(0)
 
     const LISTING_POLLS = 15
@@ -122,6 +127,7 @@
     }
     const takesBackups = $derived(database.type !== 'redis')
     const running = $derived(restore?.state === 'running')
+    const empty = $derived(health?.state === 'read' && health.tables.length === 0)
 
     $effect(() => {
         const listing = takesBackups && !backups && polls < LISTING_POLLS
@@ -452,6 +458,17 @@
                 onBackup={backup}
             />
         {/if}
+        {#if can.import}
+            <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="import-card">
+                <h3 class="type-h3 m-0 mb-1">Import data</h3>
+                <p class="m-0 mb-3 text-[12.5px] text-muted-foreground">
+                    Bring in a database from another host, using its address or a link to a dump.
+                </p>
+                <Button variant="outline" size="sm" disabled={running} onclick={() => (importing = true)}
+                    >Import data</Button
+                >
+            </div>
+        {/if}
         {#if can.delete}
             <div class="border-danger flex-1 rounded-xl border bg-card px-5.5 py-5">
                 <h3 class="type-h3 m-0 mb-1">Danger zone</h3>
@@ -569,6 +586,10 @@
         </Form>
     </Dialog.Content>
 </Dialog.Root>
+
+{#if can.import}
+    <ImportDialog bind:open={importing} {server} {database} {empty} address={import_address} {apps} />
+{/if}
 
 {#if can.restore}
     <RestoreDialog

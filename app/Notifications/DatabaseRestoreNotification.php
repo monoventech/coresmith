@@ -33,6 +33,7 @@ final class DatabaseRestoreNotification extends Notification implements ShouldQu
         public readonly string $when,
         public readonly ?string $error = null,
         public readonly array $steps = [],
+        public readonly ?string $import = null,
     ) {}
 
     /**
@@ -49,18 +50,22 @@ final class DatabaseRestoreNotification extends Notification implements ShouldQu
         $server = $this->database->server;
         $states = $this->steps ?? [];
         $steps = RestoreSteps::of($states);
+        $import = $this->import ?? null;
         $down = $this->succeeded && ($states['starting'] ?? null) === RestoreSteps::FAILED;
 
         $mail = (new CoresmithMail)
-            ->subject($this->succeeded ? "Restored {$name} from {$this->when}" : "Restoring {$name} failed")
+            ->subject(match (true) {
+                $import !== null => $this->succeeded ? "Imported {$import}'s data into {$name}" : "Importing into {$name} failed",
+                default => $this->succeeded ? "Restored {$name} from {$this->when}" : "Restoring {$name} failed",
+            })
             ->trail(match (true) {
                 $down => Tone::Warning,
                 $this->succeeded => Tone::Success,
                 default => Tone::Danger,
             }, $this->database->team?->name, $server?->name, $name)
-            ->line($this->succeeded ? "{$name} on {$server?->name} now holds the backup from {$this->when}." : (string) $this->error)
+            ->line($this->succeeded ? "{$name} on {$server?->name} now holds " . ($import === null ? "the backup from {$this->when}." : "the data from {$import}.") : (string) $this->error)
             ->steps($steps)
-            ->fact('Backup from', $steps === [] ? $this->when : null);
+            ->fact('Backup from', $steps === [] && $import === null ? $this->when : null);
 
         if ($down) {
             $mail->line(RestoreDatabase::APP_STAYED_DOWN);

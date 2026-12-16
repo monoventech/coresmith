@@ -42,6 +42,7 @@ use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
+use App\Services\Network\ServerAddresses;
 use App\Services\Panel\Formats;
 use App\Services\Panel\Paging;
 use App\Services\Panel\ProjectPresenter;
@@ -156,6 +157,7 @@ final class DatabaseController extends Controller
         $user = $request->user();
         $restore = $user->can('restore', $database) && $database->takesBackups();
         $sqlite = $database instanceof SqliteDatabase ? $database : null;
+        $import = $restore && $database->importsData() && !app(CoresmithDatabase::class)->holds($database);
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
@@ -167,6 +169,7 @@ final class DatabaseController extends Controller
                 'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
                 'delete' => $user->can('delete', $database) && ($sqlite === null || $sqlite->files === []),
                 'restore' => $restore,
+                'import' => $import,
                 'copy' => $restore && $sqlite === null && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
                 'retry' => $this->mayRetry($user, $server, $database),
             ],
@@ -184,6 +187,7 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
+            'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->usedBy()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
@@ -237,7 +241,7 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}|null
+     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}|null
      */
     private function listedBackups(Request $request, ManagedDatabase $database, DatabaseBackups $backups): ?array
     {
@@ -253,20 +257,27 @@ final class DatabaseController extends Controller
             return null;
         }
 
-        return $this->backups($request, $listing);
+        return $this->backups($request, $database, $listing);
     }
 
     /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}
+     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}
      */
-    private function backups(Request $request, BackupListing $listing): array
+    private function backups(Request $request, ManagedDatabase $database, BackupListing $listing): array
     {
+        $restore = (array) $database->restore;
+        $import = is_string($restore['import'] ?? null) ? $restore['import'] : null;
         $rows = array_map(fn(Backup $backup): array => [
             'stamp' => $backup->stamp,
             'when' => $backup->at->format('M j, H:i'),
             'size' => Formats::bytes($backup->size),
             'on_server' => $backup->onServer(),
             'in_s3' => $backup->inS3(),
+            'note' => match ($backup->stamp) {
+                $restore['safety'] ?? null => $import === null ? 'before the restore' : 'before the import',
+                $import === null ? null : ($restore['stamp'] ?? null) => "data from {$import}",
+                default => null,
+            },
         ], $listing->backups);
         $last = max(1, (int) ceil(count($rows) / self::BACKUPS_PER_PAGE));
         $current = min(Paging::page($request->query('backups_page')), $last);
@@ -298,6 +309,8 @@ final class DatabaseController extends Controller
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
+            'import' => is_string($restore['import'] ?? null) ? $restore['import'] : null,
+            'left' => array_values(array_filter((array) ($restore['left'] ?? []), is_string(...))),
         ];
     }
 

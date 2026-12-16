@@ -97,13 +97,35 @@ final class MysqlDriver
         return "[client]\nuser=\"{$user}\"\npassword=\"" . addcslashes($password, '\\"') . "\"\nprotocol=socket\n";
     }
 
+    public const REFUSES_TRIGGERS = 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators';
+
+    public function lend(string $database, string $user): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return "GRANT ALL PRIVILEGES ON `{$database}`.* TO '{$user}'@'localhost';";
+    }
+
+    public function trustTriggers(bool $trust): string
+    {
+        return 'SET GLOBAL log_bin_trust_function_creators = ' . ($trust ? '1' : '0') . ';';
+    }
+
+    public function outsideCredentials(DataSource $source): string
+    {
+        $quoted = fn(string $value): string => '"' . addcslashes($value, '\\"') . '"';
+
+        return "[client]\nhost={$quoted($source->host)}\nport={$source->port}\nuser={$quoted($source->user)}\npassword={$quoted($source->password)}\nprotocol=tcp\n";
+    }
+
     public function restore(string $database, string $source, string $credentials, bool $anotherOwner = false): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode ' . escapeshellarg($database);
     }
 
     public function start(string $unit = self::RED_HAT_UNIT): string

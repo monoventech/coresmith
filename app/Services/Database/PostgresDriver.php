@@ -15,9 +15,18 @@ final class PostgresDriver
 {
     public const PORT = 5432;
 
+    public const SAFE_EXTENSIONS = ['vector', 'postgis', 'postgis_topology', 'pg_stat_statements', 'earthdistance', 'pg_buffercache', 'amcheck', 'intagg'];
+
     public const EXTENSION_COMMENTS = <<<'AWK'
-        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } { print }
+        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } !copy && /^\\(un)?restrict / { next } { print }
         AWK;
+
+    private const LOAD = <<<'BASH'
+        set -o pipefail
+        guard=
+        case "$(psql --help=commands 2>/dev/null)" in *'\restrict'*) guard=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') ;; esac
+        { [ -z "$guard" ] || printf '\\restrict %s\n' "$guard"; gunzip -c "$1" | awk "$2"; } | runuser -u nobody -- env PGPASSFILE="$3" psql -X -h 127.0.0.1 -p "$4" -U "$5" -d "$6" -v ON_ERROR_STOP=1 --single-transaction -q
+        BASH;
 
     public function createDatabase(string $name, string $owner): string
     {
@@ -108,14 +117,17 @@ final class PostgresDriver
         return "127.0.0.1:{$port}:{$database}:{$user}:" . addcslashes($password, '\\:') . "\n";
     }
 
+    public function outsidePassfile(DataSource $source): string
+    {
+        return implode(':', array_map(fn(string $part): string => addcslashes($part, '\\:'), [$source->host, (string) $source->port, $source->name, $source->user, $source->password])) . "\n";
+    }
+
     public function restore(string $database, string $user, int $port, string $source, string $passfile): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | awk ' . escapeshellarg(self::EXTENSION_COMMENTS)
-            . ' | PGPASSFILE=' . escapeshellarg($passfile) . " psql -h 127.0.0.1 -p {$port} -U " . escapeshellarg($user)
-            . ' -d ' . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 --single-transaction -q';
+        return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', self::LOAD, 'load', $source, self::EXTENSION_COMMENTS, $passfile, (string) $port, $user, $database]));
     }
 
     public function start(): string
@@ -145,7 +157,7 @@ final class PostgresDriver
         return $this->client($database) . ' -c ' . escapeshellarg($sql);
     }
 
-    public function reader(string $database): string
+    public function reader(string $database = 'postgres'): string
     {
         return "sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -v ON_ERROR_STOP=1 -d " . escapeshellarg(SafeName::assertDatabaseIdentifier($database));
     }

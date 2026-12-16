@@ -14,7 +14,7 @@ final class PackageNames
 {
     private const NAMES = [
         'debian' => ['libmysqlclient-dev' => 'default-libmysqlclient-dev', 'mysql-server' => 'default-mysql-server'],
-        'amzn' => ['ncdu' => null, 'mysql-devel' => 'mariadb-connector-c-devel', 'mysql-server' => 'mariadb118-server', 'postgresql-server' => 'postgresql17-server', 'redis' => 'redis6'],
+        'amzn' => ['ncdu' => null, 'mysql-devel' => 'mariadb-connector-c-devel', 'mysql-server' => 'mariadb118-server', 'postgresql-server' => 'postgresql17-server', 'postgresql-contrib' => 'postgresql17-contrib', 'redis' => 'redis6'],
         'el10' => ['mysql-devel' => 'mysql8.4-devel', 'mysql-server' => 'mysql8.4-server', 'redis' => 'valkey'],
     ];
 
