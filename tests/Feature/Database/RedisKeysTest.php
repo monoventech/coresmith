@@ -45,23 +45,23 @@ function keysAsk(string $what, array $body = [], ?ManagedDatabase $database = nu
 
 test('a Redis has a data page of its own, reached from its page and noted once', function () {
     $owner = keysMember();
-    $this->cache->applications()->attach(Application::factory()->for($this->server)->create(['name' => 'atlas']));
+    $this->cache->applications()->attach(Application::factory()->for($this->server)->for($this->team)->create(['name' => 'atlas']));
     $this->actingAs($owner)->get(route('servers.databases.show', [$this->server, $this->cache]))->assertInertia(fn(AssertableInertia $page) => $page->where('data_href', route('servers.databases.keys.index', [$this->server, $this->cache]))->etc());
 
     foreach ([1, 2] as $visit) {
         $this->get(route('servers.databases.keys.index', [$this->server, $this->cache]))->assertInertia(fn(AssertableInertia $page) => $page->component('databases/Keys')
-            ->where('database.name', 'cache')->where('database.shared', false)->where('used_by', ['atlas'])->where('blocked', null)->where('looks_at', 50_000)->etc());
+            ->where('database.name', 'cache')->where('database.shared', false)->where('used_by', ['atlas'])->where('blocked', null)->etc());
     }
 
     expect(Activity::query()->where('description', 'database_data_opened')->count())->toBe(1);
 });
 
 test('keys come from the first numbered database that has any, with nothing private on the command line', function () {
-    $this->ssh->respondTo('keyspace', KEYS_SIZES)->respondTo("'\\''SCAN'\\''", "ok\n17\n" . bin2hex('user:10') . " string -1 72\n" . bin2hex('user:9') . " hash 60000 1536\n" . bin2hex("\xff\x00") . " set -1 -1\n");
+    $this->ssh->respondTo('keyspace', KEYS_SIZES)->respondTo("'\\''SCAN'\\''", "ok\n17\n300\n" . bin2hex('user:10') . " string -1 72\n" . bin2hex('user:9') . " hash 60000 1536\n" . bin2hex("\xff\x00") . " set -1 -1\n");
 
     $this->actingAs(keysMember());
 
-    keysAsk('find', ['search' => 'user:', 'kind' => null, 'cursor' => '0'])->assertOk()->assertJson(['number' => 0, 'numbers' => [['number' => 0, 'keys' => 3], ['number' => 1, 'keys' => 18400]], 'cursor' => '17'])
+    keysAsk('find', ['search' => 'user:', 'kind' => null, 'cursor' => '0'])->assertOk()->assertJson(['number' => 0, 'numbers' => [['number' => 0, 'keys' => 3], ['number' => 1, 'keys' => 18400]], 'cursor' => '17', 'looked' => 300])
         ->assertJsonPath('keys.2.name', '\xff\x00')
         ->assertJsonPath('keys.0', ['id' => bin2hex('user:9'), 'name' => 'user:9', 'kind' => 'hash', 'expires' => 60_000, 'bytes' => 1536, 'size' => "1.5\u{a0}KB"])
         ->assertJsonPath('keys.1.name', 'user:10')->assertJsonPath('keys.1.expires', null)->assertJsonPath('keys.2.size', null);
@@ -75,7 +75,7 @@ test('keys come from the first numbered database that has any, with nothing priv
 });
 
 test('a wildcard is kept as it was typed, and the rest is taken literally', function (string $typed, string $pattern) {
-    $this->ssh->respondTo('keyspace', KEYS_SIZES)->respondTo("'\\''SCAN'\\''", "ok\n0\n");
+    $this->ssh->respondTo('keyspace', KEYS_SIZES)->respondTo("'\\''SCAN'\\''", "ok\n0\n100\n");
 
     $this->actingAs(keysMember());
     keysAsk('find', ['number' => 1, 'search' => $typed])->assertOk()->assertJson(['number' => 1, 'keys' => [], 'cursor' => null]);
@@ -91,7 +91,7 @@ test('a value is read with what it is and how long it has', function () {
 
     keysAsk('read', ['number' => 0, 'key' => $key])->assertExactJson(['value' => [
         'kind' => 'hash', 'expires' => 60_000, 'bytes' => 512, 'size' => "512\u{a0}B", 'total' => 2, 'after' => null, 'shown' => true,
-        'items' => [['name' => 'name', 'text' => 'Ada', 'length' => 3, 'cut' => false], ['name' => 'note', 'text' => '', 'length' => 0, 'cut' => false]],
+        'items' => [['name' => 'name', 'text' => 'Ada', 'length' => 3, 'kept' => 3], ['name' => 'note', 'text' => '', 'length' => 0, 'kept' => 0]],
     ]]);
     keysAsk('read', ['number' => 0, 'key' => $key])->assertExactJson(['value' => null]);
     keysAsk('read', ['number' => 0, 'key' => $key])->assertJsonPath('value.shown', false);
@@ -120,7 +120,7 @@ test('deleting and emptying ask for what they need and never log a key', functio
 
 test('a Redis that apps share can be read but not emptied, and Coresmith\'s own never shows', function () {
     $shared = ManagedDatabase::factory()->redis()->for($this->server)->for($this->team)->create(['name' => 'shared', 'port' => ManagedDatabase::SHARED_REDIS_PORT, 'db_password' => null, 'status' => ManagedDatabase::READY]);
-    $this->ssh->respondTo('keyspace', KEYS_SIZES)->respondTo("'\\''SCAN'\\''", "ok\n0\n");
+    $this->ssh->respondTo('keyspace', KEYS_SIZES)->respondTo("'\\''SCAN'\\''", "ok\n0\n100\n");
     $this->actingAs(keysMember());
 
     keysAsk('find', [], $shared)->assertOk()->assertJsonPath('trouble', null);
@@ -160,7 +160,31 @@ test('text stays text, and bytes that are not text are spelled out', function (s
 })->with([
     ["naïve\nline\ttab", "naïve\nline\ttab"],
     ["\x00\x01 ok", '\x00\x01 ok'],
-    ["h\xc3\xa9llo \xe2\x82", 'héllo '],
+    ["h\xc3\xa9llo \xe2\x82", 'h\xc3\xa9llo \xe2\x82'],
+    ["caf\xe9", 'caf\xe9'],
     ["\xff\xfeab", '\xff\xfeab'],
     ['', ''],
 ]);
+
+test('a text cut in the middle of a character loses only the half', function () {
+    expect(RedisKeys::readable("h\xc3\xa9llo \xe2\x82", true))->toBe('héllo ')->and(RedisKeys::readable("\xff\xfe", true))->toBe('\xff\xfe');
+});
+
+test('a Redis that takes too long is not called unreachable, and a change that may have gone through says so', function () {
+    $this->ssh->respondTo('keyspace', '', 124)->respondTo('UNLINK', '', 124);
+    $this->actingAs(keysMember());
+
+    keysAsk('find')->assertOk()->assertJsonPath('trouble.text', 'Redis on forge-01 took too long to answer, so Coresmith stopped waiting.');
+    keysAsk('delete', ['number' => 0, 'key' => '61'])->assertJsonPath('trouble.text', 'Redis on forge-01 took too long to answer, so Coresmith stopped waiting. It may still have gone through, so read the keys again before you try once more.');
+    expect($this->ssh->commands()[0])->toContain('timeout -s INT -k 2')->toEndWith("'12'");
+});
+
+test('someone who sees only some apps is not told the names of the others', function () {
+    $developer = User::factory()->create(['current_team_id' => $this->team->id]);
+    $this->team->members()->attach($developer, ['role' => TeamRole::Developer->value]);
+    $apps = array_map(fn(string $name): string => Application::factory()->for($this->server)->for($this->team)->create(['name' => $name, 'created_by' => $name === 'atlas' ? $developer->id : null])->id, ['atlas', 'billing']);
+    $this->cache->forceFill(['created_by' => $developer->id])->save();
+    $this->cache->applications()->attach($apps);
+
+    $this->actingAs($developer->fresh())->get(route('servers.databases.keys.index', [$this->server, $this->cache]))->assertInertia(fn(AssertableInertia $page) => $page->where('used_by', ['atlas'])->etc());
+});

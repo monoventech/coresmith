@@ -148,6 +148,8 @@ export function readable(value: string): string {
     return laidOut(value)
 }
 
+const DEEPEST = 50
+
 function laidOut(json: string): string {
     const token = /\s*("(?:[^"\\]|\\.)*"|[{[]\s*[\]}]|[{}[\]:,]|[^\s"{}[\]:,]+)/gy
     const line = (depth: number) => `\n${'  '.repeat(depth)}`
@@ -156,6 +158,10 @@ function laidOut(json: string): string {
 
     for (const [, part] of json.matchAll(token)) {
         if (part === '{' || part === '[') {
+            if (depth === DEEPEST) {
+                return json
+            }
+
             text += part + line(++depth)
         } else if (part === '}' || part === ']') {
             text += line(--depth) + part

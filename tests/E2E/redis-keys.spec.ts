@@ -42,6 +42,7 @@ const found = (props: Record<string, unknown> = {}) => ({
         key('user:9', { kind: 'hash', size: '512 B' })
     ],
     cursor: '17',
+    looked: 100,
     ...props
 })
 
@@ -49,7 +50,7 @@ const item = (text: string, name: string | null = null, props: Record<string, un
     name,
     text,
     length: text.length,
-    cut: false,
+    kept: text.length,
     ...props
 })
 
@@ -98,7 +99,8 @@ test.describe('looking through a Redis', () => {
         await expect(list(page)).toContainText('List · 1.2 MB · no expiry')
 
         await pick(page, 'atlas_cache:settings')
-        await expect(shown(page).getByRole('heading', { name: 'atlas_cache:settings' })).toBeFocused()
+        const heading = shown(page).getByRole('heading', { name: 'atlas_cache:settings' })
+        await (isMobile(testInfo) ? expect(heading).toBeFocused() : expect(heading).toBeVisible())
         await expect(shown(page)).toContainText('"id": 12345678901234567890')
         expect(asked[0]).toEqual({ number: 0, key: Buffer.from('atlas_cache:settings').toString('hex'), after: '' })
         expect(page.url()).not.toContain('settings')
@@ -133,15 +135,20 @@ test.describe('looking through a Redis', () => {
 
     test('a long search says how far it looked, and looks further when asked', async ({ page }) => {
         const asked = await answering(page, 'find', (body) =>
-            body.search === 'rare' && body.cursor === '0' ? found({ keys: [], cursor: '99' }) : found()
+            body.search === 'rare' && body.cursor !== '77'
+                ? found({ keys: [], cursor: body.cursor === '0' ? '99' : '77', looked: 50_000 })
+                : found()
         )
         await page.goto(KEYS)
         await page.getByRole('searchbox', { name: 'Find keys' }).fill('rare')
 
-        await expect(page.getByTestId('keys-none')).toContainText('None in the 50,000 keys Coresmith looked at.')
+        const none = page.getByTestId('keys-none')
+        await expect(none).toContainText('Nothing yet in the 50,000 keys Coresmith looked at.')
+        await page.getByRole('button', { name: 'Keep looking' }).click()
+        await expect(none).toContainText('Nothing yet in the 100,000 keys Coresmith looked at.')
         await page.getByRole('button', { name: 'Keep looking' }).click()
         await expect(list(page)).toBeVisible()
-        expect(asked.at(-1)).toMatchObject({ search: 'rare', cursor: '99' })
+        expect(asked.map((body) => body.cursor).slice(-3)).toEqual(['0', '99', '77'])
     })
 
     test('pages go on and back', async ({ page }) => {
@@ -169,7 +176,7 @@ test.describe('looking through a Redis', () => {
                           kind: 'list',
                           total: 101,
                           after: '100',
-                          items: [item('{"job":1}', '0'), item('x'.repeat(50), '1', { length: 9000, cut: true })]
+                          items: [item('{"job":1}', '0'), item('x'.repeat(50), '1', { length: 9000 })]
                       }
             )
         )
@@ -224,6 +231,44 @@ test.describe('looking through a Redis', () => {
         await expect(shown(page)).toHaveCount(0)
         expect(asked).toEqual([{ number: 0, key: Buffer.from('user:9').toString('hex') }])
         await expect(page.getByRole('combobox', { name: 'Database number' })).toContainText('db0 · 119 keys')
+    })
+
+    test('what is emptied is the database on screen, even when another one could not be read', async ({ page }) => {
+        await answering(page, 'find', (body) =>
+            body.number === 1
+                ? { trouble: { kind: 'late', text: 'Redis on forge-01 took too long to answer.', words: null } }
+                : found()
+        )
+        let refuse = true
+        const asked = await answering(page, 'empty', () =>
+            refuse
+                ? {
+                      trouble: {
+                          kind: 'busy',
+                          text: 'That was a lot at once. Wait a minute, then try again.',
+                          words: null
+                      }
+                  }
+                : { emptied: true }
+        )
+        await page.goto(KEYS)
+        await page.getByRole('combobox', { name: 'Database number' }).selectOption('1')
+        await expect(page.getByRole('alert')).toContainText('took too long to answer')
+        await expect(page.getByRole('combobox', { name: 'Database number' })).toHaveValue('0')
+        await expect(page.getByRole('button', { name: 'Empty db0' })).toHaveCount(0)
+
+        await page.getByRole('button', { name: 'Try again' }).click()
+        await page.getByRole('button', { name: 'Empty db0' }).click()
+        const name = dialog(page).getByLabel('Type cache_production to confirm')
+        await name.fill('cache_production')
+        await dialog(page).getByRole('button', { name: 'Empty db0' }).click()
+        await expect(dialog(page).getByRole('alert')).toContainText('That was a lot at once.')
+        await expect(name).toHaveValue('cache_production')
+
+        refuse = false
+        await dialog(page).getByRole('button', { name: 'Empty db0' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        expect(asked.map((body) => body.number)).toEqual([0, 0])
     })
 
     test('emptying a numbered database takes its name first', async ({ page }) => {

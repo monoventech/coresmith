@@ -6,9 +6,15 @@ export type RedisKey = { id: string; name: string; kind: string; expires: number
 
 export type RedisNumber = { number: number; keys: number }
 
-export type FoundKeys = { number: number; numbers: RedisNumber[]; keys: RedisKey[]; cursor: string | null }
+export type FoundKeys = {
+    number: number
+    numbers: RedisNumber[]
+    keys: RedisKey[]
+    cursor: string | null
+    looked: number
+}
 
-export type RedisItem = { name: string | null; text: string; length: number; cut: boolean }
+export type RedisItem = { name: string | null; text: string; length: number; kept: number }
 
 export type RedisValue = {
     kind: string
@@ -61,7 +67,7 @@ export function expiry(milliseconds: number | null): string {
     }
 
     const seconds = Math.max(1, Math.round(milliseconds / 1000))
-    const [unit, size] = STEPS.find(([, each]) => seconds >= each) ?? STEPS[STEPS.length - 1]
+    const [unit, size] = STEPS.find(([, each]) => seconds >= each * 0.99) ?? STEPS[STEPS.length - 1]
 
     return `expires ${away.format(Math.round(seconds / size), unit)}`
 }

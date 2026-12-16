@@ -37,7 +37,8 @@
     let trail = $state<string[]>([''])
     let deleting = $state(false)
     let working = $state(false)
-    let copied = $state(false)
+    let copied = $state<'copied' | 'blocked' | null>(null)
+    let refused = $state<Trouble | null>(null)
     let heading = $state<HTMLHeadingElement | null>(null)
     let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -55,8 +56,7 @@
 
     const WIDTHS: Record<string, string> = { list: 'w-20', zset: 'w-28' }
 
-    const rest = (item: RedisItem) =>
-        `The first ${count(new TextEncoder().encode(item.text).length)} of ${count(item.length)} bytes.`
+    const rest = (item: RedisItem) => `The first ${count(item.kept)} of ${count(item.length)} bytes.`
 
     async function read(after: string[]) {
         reading = true
@@ -79,23 +79,31 @@
         working = true
         const reply = await ask<{ deleted: boolean }>(urls.delete, { number, key: key.id })
         working = false
-        deleting = false
-        trouble = reply.trouble
+        refused = reply.trouble
 
         if (reply.trouble === null) {
+            deleting = false
             ondeleted()
         }
     }
 
     async function copy(text: string) {
-        await navigator.clipboard.writeText(text)
-        copied = true
+        try {
+            await navigator.clipboard.writeText(text)
+            copied = 'copied'
+        } catch {
+            copied = 'blocked'
+        }
+
         clearTimeout(timer)
-        timer = setTimeout(() => (copied = false), 2000)
+        timer = setTimeout(() => (copied = null), 3000)
     }
 
     onMount(() => {
-        heading?.focus({ preventScroll: true })
+        if (!window.matchMedia('(min-width: 64rem)').matches) {
+            heading?.focus({ preventScroll: true })
+        }
+
         void read([''])
     })
 
@@ -111,7 +119,7 @@
                 item.text
             )}</pre>
     {/if}
-    {#if item.cut}
+    {#if item.kept < item.length}
         <p class="m-0 mt-1.5 text-[12px] text-muted-foreground">{rest(item)}</p>
     {/if}
 {/snippet}
@@ -139,7 +147,11 @@
                     {#if value.kind === 'string' && value.items[0]?.text}
                         {@const whole = value.items[0].text}
                         <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => copy(whole)}
-                            >{copied ? 'Copied' : 'Copy'}</Button
+                            >{copied === 'copied'
+                                ? 'Copied'
+                                : copied === 'blocked'
+                                  ? 'Copying is blocked'
+                                  : 'Copy'}</Button
                         >
                     {/if}
                     <Button
@@ -218,15 +230,15 @@
                                 variant="outline"
                                 size="sm"
                                 class="max-sm:h-11"
-                                disabled={trail.length === 1 || reading}
-                                onclick={() => read(trail.slice(0, -1))}>Previous</Button
+                                disabled={trail.length === 1}
+                                onclick={() => !reading && read(trail.slice(0, -1))}>Previous</Button
                             >
                             <Button
                                 variant="outline"
                                 size="sm"
                                 class="max-sm:h-11"
-                                disabled={after === null || reading}
-                                onclick={() => after !== null && read([...trail, after])}>Next</Button
+                                disabled={after === null}
+                                onclick={() => !reading && after !== null && read([...trail, after])}>Next</Button
                             >
                         </div>
                     </div>
@@ -236,7 +248,7 @@
     </div>
 </section>
 
-<Dialog.Root bind:open={deleting}>
+<Dialog.Root bind:open={deleting} onOpenChange={() => (refused = null)}>
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Delete this key?</Dialog.Title>
@@ -245,6 +257,9 @@
                 read it any more.</Dialog.Description
             >
         </Dialog.Header>
+        {#if refused}
+            <DataTrouble trouble={refused} />
+        {/if}
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (deleting = false)}>Keep it</Button>
             <Button variant="destructive" disabled={working} onclick={remove}

@@ -31,8 +31,7 @@
         urls,
         used_by,
         blocked,
-        kinds,
-        looks_at
+        kinds
     }: {
         server: { name: string }
         database: { name: string; href: string; shared: boolean }
@@ -40,7 +39,6 @@
         used_by: string[]
         blocked: Trouble | null
         kinds: string[]
-        looks_at: number
     } = $props()
 
     const TYPING_MS = 400
@@ -53,7 +51,9 @@
     let searched = $state('')
     let kind = $state('')
     let trail = $state<string[]>(['0'])
-    let chosen = $state<RedisKey | null>(null)
+    let chosen = $state<(RedisKey & { number: number }) | null>(null)
+    let passed = $state(0)
+    let refused = $state<Trouble | null>(null)
     let said = $state('')
     let emptying = $state(false)
     let confirmed = $state('')
@@ -85,11 +85,17 @@
         trouble = reply.trouble
 
         if (reply.trouble === null && reply.answer) {
+            if (reply.answer.number !== found?.number) {
+                chosen = null
+            }
+
             found = reply.answer
-            number = reply.answer.number
             searched = typed.trim()
+            passed = after.length > 1 ? passed + reply.answer.looked : reply.answer.looked
             trail = after
         }
+
+        number = found?.number ?? null
     }
 
     function again() {
@@ -121,14 +127,13 @@
 
     async function empty() {
         working = true
-        const reply = await ask<{ emptied: boolean }>(urls.empty, { number, name: confirmed })
+        const reply = await ask<{ emptied: boolean }>(urls.empty, { number: found?.number, name: confirmed })
         working = false
-        emptying = false
-        confirmed = ''
+        refused = reply.trouble
 
-        if (reply.trouble) {
-            trouble = reply.trouble
-        } else {
+        if (reply.trouble === null) {
+            emptying = false
+            confirmed = ''
             said = 'Emptied.'
             again()
         }
@@ -173,7 +178,7 @@
                     <NativeSelect
                         aria-label="Database number"
                         class="h-9 max-sm:h-11"
-                        value={String(found.number)}
+                        value={String(number ?? found.number)}
                         options={found.numbers.map((each) => ({
                             value: String(each.number),
                             label: `db${each.number} · ${keysIn(each)}`
@@ -218,7 +223,7 @@
                 onclick={again}
                 ><RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" /></Button
             >
-            {#if !database.shared && current && current.keys > 0}
+            {#if !database.shared && current && current.keys > 0 && !trouble && number === found.number}
                 <Button
                     variant="ghost"
                     size="sm"
@@ -255,7 +260,7 @@
         >
             <p class="m-0" role="status">
                 {#if cursor !== null}
-                    None in the {count(looks_at * trail.length)} keys Coresmith looked at.
+                    Nothing yet in the {count(passed)} keys Coresmith looked at.
                 {:else if filtered}
                     No key in db{found.number} matches.
                 {:else}
@@ -282,17 +287,17 @@
                     page={trail.length}
                     more={cursor !== null}
                     {reading}
-                    onchoose={(key) => ((chosen = key), (said = ''))}
+                    onchoose={(key) => ((chosen = { ...key, number: found?.number ?? 0 }), (said = ''))}
                     onprevious={() => ((chosen = null), find(trail.slice(0, -1)))}
                     onnext={() => cursor !== null && ((chosen = null), find([...trail, cursor]))}
                 />
             </div>
             <div class={cn('min-w-0', !chosen && 'max-lg:hidden')}>
                 {#if chosen}
-                    {#key chosen.id}
+                    {#key `${chosen.number} ${chosen.id}`}
                         <KeyValue
                             key={chosen}
-                            number={found.number}
+                            number={chosen.number}
                             {urls}
                             {usedBy}
                             onclose={() => (chosen = null)}
@@ -311,7 +316,7 @@
     {/if}
 {/if}
 
-<Dialog.Root bind:open={emptying} onOpenChange={(open) => !open && (confirmed = '')}>
+<Dialog.Root bind:open={emptying} onOpenChange={() => ((confirmed = ''), (refused = null))}>
     <Dialog.Content>
         <form
             onsubmit={(event) => {
@@ -335,6 +340,9 @@
                     bind:value={confirmed}
                 />
             </div>
+            {#if refused}
+                <DataTrouble trouble={refused} class="mt-4" />
+            {/if}
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (emptying = false)}>Keep them</Button>
                 <Button variant="destructive" type="submit" disabled={working || confirmed !== database.name}

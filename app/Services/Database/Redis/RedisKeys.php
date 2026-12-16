@@ -27,7 +27,13 @@ final class RedisKeys
 
     public const ITEM_BYTES = 8192;
 
-    public const SECONDS = 15;
+    public const NAME_BYTES = 65_536;
+
+    public const PAGE_BYTES = 1_048_576;
+
+    public const SECONDS = 12;
+
+    private const LATE = [124, 137];
 
     public const KINDS = ['string', 'hash', 'list', 'set', 'zset', 'stream'];
 
@@ -53,7 +59,7 @@ final class RedisKeys
     }
 
     /**
-     * @return array{keys: list<array{id: string, name: string, kind: string, expires: int|null, bytes: int|null}>, cursor: string|null}
+     * @return array{keys: list<array{id: string, name: string, kind: string, expires: int|null, bytes: int|null}>, cursor: string|null, looked: int}
      */
     public function find(SSHConnection $connection, ManagedDatabase $database, int $number, string $search, string $kind, string $cursor): array
     {
@@ -63,10 +69,11 @@ final class RedisKeys
             'exact' => bin2hex($search),
             'kind' => $kind,
             'most' => self::PAGE,
+            'name' => self::NAME_BYTES,
             'step' => self::STEP,
             'turns' => self::STEPS,
         ]);
-        $next = (string) array_shift($lines);
+        [$next, $looked] = array_splice($lines, 0, 2);
         $keys = array_map(function (string $line): array {
             [$id, $kind, $left, $bytes] = explode(' ', $line);
 
@@ -74,15 +81,15 @@ final class RedisKeys
         }, $lines);
         usort($keys, fn(array $one, array $other): int => strnatcasecmp($one['name'], $other['name']));
 
-        return ['keys' => $keys, 'cursor' => $next === '0' ? null : $next];
+        return ['keys' => $keys, 'cursor' => $next === '0' ? null : $next, 'looked' => (int) $looked];
     }
 
     /**
-     * @return array{kind: string, expires: int|null, bytes: int|null, total: int, after: string|null, items: list<array{name: string|null, text: string, length: int, cut: bool}>, shown: bool}|null
+     * @return array{kind: string, expires: int|null, bytes: int|null, total: int, after: string|null, items: list<array{name: string|null, text: string, length: int, kept: int}>, shown: bool}|null
      */
     public function read(SSHConnection $connection, ManagedDatabase $database, int $number, string $id, string $after): ?array
     {
-        $lines = $this->ask($connection, $database, $number, RedisScripts::READ, ['key' => $id, 'after' => $after, 'most' => self::ITEMS, 'text' => self::TEXT_BYTES, 'item' => self::ITEM_BYTES]);
+        $lines = $this->ask($connection, $database, $number, RedisScripts::READ, ['key' => $id, 'after' => $after, 'most' => self::ITEMS, 'budget' => self::PAGE_BYTES, 'text' => self::TEXT_BYTES, 'item' => self::ITEM_BYTES]);
         $kind = (string) array_shift($lines);
 
         if ($kind === 'none') {
@@ -102,7 +109,7 @@ final class RedisKeys
                 [$length, $value] = array_slice($parts, -2);
                 $text = (string) hex2bin($value);
 
-                return ['name' => count($parts) === 4 ? self::readable((string) hex2bin($parts[1])) : null, 'text' => self::readable($text), 'length' => (int) $length, 'cut' => strlen($text) < (int) $length];
+                return ['name' => count($parts) === 4 ? self::readable((string) hex2bin($parts[1])) : null, 'text' => self::readable($text, strlen($text) < (int) $length), 'length' => (int) $length, 'kept' => strlen($text)];
             }, $lines),
             'shown' => in_array($kind, self::KINDS, true),
         ];
@@ -118,9 +125,13 @@ final class RedisKeys
         $this->ask($connection, $database, $number, RedisScripts::EMPTY, []);
     }
 
-    public static function readable(string $bytes): string
+    public static function readable(string $bytes, bool $cut = false): string
     {
-        $whole = mb_check_encoding($bytes, 'UTF-8') ? $bytes : self::withoutHalf($bytes);
+        $whole = match (true) {
+            mb_check_encoding($bytes, 'UTF-8') => $bytes,
+            $cut => self::withoutHalf($bytes),
+            default => null,
+        };
 
         return $whole !== null && preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/', $whole) === 0
             ? $whole
@@ -156,13 +167,14 @@ final class RedisKeys
     private function ask(SSHConnection $connection, ManagedDatabase $database, int $number, string $script, array $question): array
     {
         $password = $database->onSharedRedis() ? '' : (string) $database->db_password;
-        $command = 'bash -c ' . implode(' ', array_map(escapeshellarg(...), [RedisScripts::RUN, 'redis', (string) (int) $database->port, (string) $number, $script]));
-        $output = $connection->executeWithInput($command, $password . "\n" . json_encode((object) $question, JSON_THROW_ON_ERROR), self::SECONDS, sudo: true)->output;
+        $command = 'bash -c ' . implode(' ', array_map(escapeshellarg(...), [RedisScripts::RUN, 'redis', (string) (int) $database->port, (string) $number, $script, (string) self::SECONDS]));
+        $result = $connection->executeWithInput($command, $password . "\n" . json_encode((object) $question, JSON_THROW_ON_ERROR), self::SECONDS + 8, sudo: true);
+        $output = $result->output;
         $lines = explode("\n", (string) preg_replace('/\n\z/', '', $output));
         $start = array_search('ok', $lines, true);
 
         if ($start === false) {
-            throw new RedisRefused(trim(mb_scrub(mb_substr($output, 0, 300))));
+            throw new RedisRefused(trim(mb_scrub(mb_substr($output, 0, 300))), in_array($result->exitCode, self::LATE, true));
         }
 
         return array_slice($lines, $start + 1);

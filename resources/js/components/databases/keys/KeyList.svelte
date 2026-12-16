@@ -57,11 +57,15 @@
                     variant="outline"
                     size="sm"
                     class="max-lg:h-11"
-                    disabled={page === 1 || reading}
-                    onclick={onprevious}>Previous</Button
+                    disabled={page === 1}
+                    onclick={() => !reading && onprevious()}>Previous</Button
                 >
-                <Button variant="outline" size="sm" class="max-lg:h-11" disabled={!more || reading} onclick={onnext}
-                    >Next</Button
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="max-lg:h-11"
+                    disabled={!more}
+                    onclick={() => !reading && onnext()}>Next</Button
                 >
             </div>
         </div>

@@ -10,4 +10,10 @@ namespace App\Exceptions;
 
 use RuntimeException;
 
-final class RedisRefused extends RuntimeException {}
+final class RedisRefused extends RuntimeException
+{
+    public function __construct(string $said, public readonly bool $late = false)
+    {
+        parent::__construct($said);
+    }
+}

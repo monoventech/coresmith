@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Exceptions\RedisRefused;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DataPresenter;
@@ -16,6 +17,7 @@ use App\Services\Database\Redis\RedisKeys;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -33,7 +35,7 @@ final class RedisKeysController extends Controller
 
     private const MOST_NUMBER = 9999;
 
-    private const KEY = ['required', 'string', 'max:8192', 'regex:/\A(?:[0-9a-f]{2})+\z/'];
+    private const KEY = ['required', 'string', 'max:' . RedisKeys::NAME_BYTES * 2, 'regex:/\A(?:[0-9a-f]{2})++\z/'];
 
     public function __construct(
         private readonly RedisKeys $keys,
@@ -41,7 +43,7 @@ final class RedisKeysController extends Controller
         private readonly SSHConnectionManager $connections,
     ) {}
 
-    public function index(Request $request, Server $server, ManagedDatabase $database): Response
+    public function index(Request $request, Server $server, ManagedDatabase $database, TeamAccess $access): Response
     {
         $this->allow($server, $database);
 
@@ -53,10 +55,9 @@ final class RedisKeysController extends Controller
             'server' => ['name' => $server->name],
             'database' => ['name' => $database->name, 'href' => route('servers.databases.show', [$server, $database]), 'shared' => $database->onSharedRedis()],
             'urls' => collect(['find', 'read', 'delete', 'empty'])->mapWithKeys(fn(string $name): array => [$name => route("servers.databases.keys.{$name}", [$server, $database])])->all(),
-            'used_by' => $database->usedBy()->pluck('name')->all(),
+            'used_by' => $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($request->user(), $application))->pluck('name')->values()->all(),
             'blocked' => $this->presenter->blocked($server, $database),
             'kinds' => RedisKeys::KINDS,
-            'looks_at' => RedisKeys::STEP * RedisKeys::STEPS,
         ]);
     }
 
@@ -82,6 +83,7 @@ final class RedisKeysController extends Controller
                 'numbers' => array_map(fn(int $each, int $keys): array => ['number' => $each, 'keys' => $keys], array_keys($sizes), $sizes),
                 'keys' => array_map(fn(array $key): array => [...$key, 'size' => $key['bytes'] === null ? null : Formats::bytes($key['bytes'])], $found['keys']),
                 'cursor' => $found['cursor'],
+                'looked' => $found['looked'],
             ];
         });
     }
@@ -108,7 +110,7 @@ final class RedisKeysController extends Controller
             $deleted && activity()->performedOn($database)->causedBy($request->user())->log('redis_key_deleted');
 
             return ['deleted' => $deleted];
-        });
+        }, changing: true);
     }
 
     public function empty(Request $request, Server $server, ManagedDatabase $database): JsonResponse
@@ -122,7 +124,7 @@ final class RedisKeysController extends Controller
             activity()->performedOn($database)->causedBy($request->user())->withProperties(['number' => (int) $asked['number']])->log('redis_emptied');
 
             return ['emptied' => true];
-        });
+        }, changing: true);
     }
 
     /**
@@ -142,7 +144,7 @@ final class RedisKeysController extends Controller
     /**
      * @param  Closure(SSHConnection): array<string, mixed>  $work
      */
-    private function reach(Server $server, ManagedDatabase $database, Closure $work): JsonResponse
+    private function reach(Server $server, ManagedDatabase $database, Closure $work, bool $changing = false): JsonResponse
     {
         $blocked = $this->presenter->blocked($server, $database);
 
@@ -155,7 +157,7 @@ final class RedisKeysController extends Controller
         try {
             return response()->json($work($connection));
         } catch (RedisRefused $refused) {
-            return response()->json(['trouble' => $this->presenter->refusedByRedis($server, $refused->getMessage())]);
+            return response()->json(['trouble' => $this->presenter->refusedByRedis($server, $refused, $changing)]);
         } catch (RuntimeException) {
             return response()->json(['trouble' => $this->presenter->unreachable($server)]);
         } finally {

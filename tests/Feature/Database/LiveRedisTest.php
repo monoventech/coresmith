@@ -232,7 +232,7 @@ test('every kind of key is found, read, deleted and emptied on a real Redis', fu
     $database = ManagedDatabase::factory()->redis()->for($server)->create(['name' => 'live_keys', 'port' => $port, 'db_password' => $password, 'status' => ManagedDatabase::READY]);
     $odd = "sess:\"it's\" \$(touch /tmp/live-keys) `id`; é\n*[x]\\";
     $bytes = "\x00\x01\xff\xfe raw \"quoted\"";
-    $fill = fn(string $script, array $values = []) => $connection->executeWithInput('bash -c ' . escapeshellarg(RedisScripts::RUN) . ' redis ' . $port . ' 1 ' . escapeshellarg('local ask = cjson.decode(ARGV[1]) ' . $script . " return {'ok'}"), $password . "\n" . json_encode((object) $values), sudo: true)->throw();
+    $fill = fn(string $script, array $values = []) => $connection->executeWithInput('bash -c ' . escapeshellarg(RedisScripts::RUN) . ' redis ' . $port . ' 1 ' . escapeshellarg('local ask = cjson.decode(ARGV[1]) ' . $script . " return {'ok'}") . ' 12', $password . "\n" . json_encode((object) $values), sudo: true)->throw();
     $raw = "local function raw(h) return (h:gsub('..', function(c) return string.char(tonumber(c, 16)) end)) end ";
 
     try {
@@ -243,9 +243,10 @@ test('every kind of key is found, read, deleted and emptied on a real Redis', fu
             redis.call('HSET', 'small', 'name', 'Ada', 'note', '') for n = 1, 1000 do redis.call('HSET', 'large', 'field ' .. n, 'value ' .. n) end
             redis.call('SADD', 'tags', 'one', 'two', 'three') redis.call('ZADD', 'board', 1.5, 'ada', 20, 'grace')
             for n = 1, 150 do redis.call('XADD', 'events', n .. '-1', 'kind', 'click', 'n', n) end
+            for n = 1, 30 do redis.call('RPUSH', 'heavy', string.rep('y', 200000)) end
             for n = 1, 3000 do redis.call('SET', 'cache:' .. n, n) end", ['odd' => bin2hex($odd), 'bytes' => bin2hex($bytes)]);
 
-        expect($keys->sizes($connection, $database))->toBe([1 => 3010]);
+        expect($keys->sizes($connection, $database))->toBe([1 => 3011]);
 
         $seen = [];
         $cursor = '0';
@@ -259,12 +260,13 @@ test('every kind of key is found, read, deleted and emptied on a real Redis', fu
             $pages++;
         } while ($cursor !== null);
 
-        expect(array_unique($seen))->toHaveCount(3010)->and($pages)->toBeGreaterThan(5);
+        expect(array_unique($seen))->toHaveCount(3011)->and($seen)->toHaveCount(3011)->and($pages)->toBeGreaterThan(5);
 
         $one = fn(string $search, string $kind = ''): array => $keys->find($connection, $database, 1, $search, $kind, '0')['keys'];
         $found = $one("it's");
         expect($found)->toHaveCount(1)->and($found[0]['id'])->toBe(bin2hex($odd))->and($found[0]['name'])->toBe($odd)->and($found[0]['kind'])->toBe('string')->and($found[0]['expires'])->toBeGreaterThan(500_000)->toBeLessThanOrEqual(600_000)->and($found[0]['bytes'])->toBeGreaterThan(30)
             ->and(array_column($one('[jb]*'), 'name'))->toBe(['big', 'board', 'json'])
+            ->and($keys->find($connection, $database, 1, 'cache:2999', '', '0')['looked'])->toBeGreaterThan(2000)
             ->and(array_column($one('[x]'), 'name'))->toBe([$odd])
             ->and(array_column($one('cache:299?'), 'name'))->toHaveCount(10)
             ->and($one('cache:2999')[0]['expires'])->toBeNull()
@@ -272,19 +274,22 @@ test('every kind of key is found, read, deleted and emptied on a real Redis', fu
             ->and($one('nothing like it'))->toBe([]);
 
         $read = fn(string $key, string $after = ''): ?array => $keys->read($connection, $database, 1, bin2hex($key), $after);
-        expect($read($odd)['items'][0])->toBe(['name' => null, 'text' => '\x00\x01\xff\xfe raw "quoted"', 'length' => 17, 'cut' => false])
+        expect($read($odd)['items'][0])->toBe(['name' => null, 'text' => '\x00\x01\xff\xfe raw "quoted"', 'length' => 17, 'kept' => 17])
             ->and($read('json')['items'][0]['text'])->toBe('{"id":12345678901234567890,"a":[1,2]}')
-            ->and($read('empty')['items'])->toBe([['name' => null, 'text' => '', 'length' => 0, 'cut' => false]])
+            ->and($read('empty')['items'])->toBe([['name' => null, 'text' => '', 'length' => 0, 'kept' => 0]])
             ->and($read('big')['items'][0]['text'])->toBe(str_repeat('é', 32_768))
-            ->and($read('big')['items'][0])->toMatchArray(['length' => 200_000, 'cut' => true])
+            ->and($read('big')['items'][0])->toMatchArray(['length' => 200_000, 'kept' => 65_536])
             ->and($read('gone'))->toBeNull();
 
         $queue = $read('queue');
-        expect($queue)->toMatchArray(['kind' => 'list', 'total' => 251, 'after' => '100'])->and($queue['items'][99])->toBe(['name' => '99', 'text' => 'job 99', 'length' => 6, 'cut' => false])
-            ->and($read('queue', '200')['after'])->toBeNull()->and($read('queue', '200')['items'][50])->toMatchArray(['name' => '250', 'length' => 9000, 'cut' => true])
-            ->and($read('small')['items'])->toBe([['name' => 'name', 'text' => 'Ada', 'length' => 3, 'cut' => false], ['name' => 'note', 'text' => '', 'length' => 0, 'cut' => false]])
-            ->and($read('board')['items'])->toBe([['name' => '1.5', 'text' => 'ada', 'length' => 3, 'cut' => false], ['name' => '20', 'text' => 'grace', 'length' => 5, 'cut' => false]])
+        expect($queue)->toMatchArray(['kind' => 'list', 'total' => 251, 'after' => '100'])->and($queue['items'][99])->toBe(['name' => '99', 'text' => 'job 99', 'length' => 6, 'kept' => 6])
+            ->and($read('queue', '200')['after'])->toBeNull()->and($read('queue', '200')['items'][50])->toMatchArray(['name' => '250', 'length' => 9000, 'kept' => 8192])
+            ->and($read('small')['items'])->toBe([['name' => 'name', 'text' => 'Ada', 'length' => 3, 'kept' => 3], ['name' => 'note', 'text' => '', 'length' => 0, 'kept' => 0]])
+            ->and($read('board')['items'])->toBe([['name' => '1.5', 'text' => 'ada', 'length' => 3, 'kept' => 3], ['name' => '20', 'text' => 'grace', 'length' => 5, 'kept' => 5]])
             ->and(collect($read('tags')['items'])->pluck('text')->sort()->values()->all())->toBe(['one', 'three', 'two']);
+
+        $heavy = $read('heavy');
+        expect(count($heavy['items']))->toBeGreaterThan(2)->toBeLessThan(9)->and($heavy['after'])->toBe((string) count($heavy['items']))->and($heavy['items'][0])->toMatchArray(['length' => 200_000, 'kept' => 8192]);
 
         $fields = [];
         $after = '';
