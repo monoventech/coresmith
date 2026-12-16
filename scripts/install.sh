@@ -553,7 +553,7 @@ adopt_existing_install() {
 
 ensure_database_password() {
     if [ "$DB_DRIVER" != "sqlite" ] && [ -z "$DB_PASSWORD" ]; then
-        DB_PASSWORD="$(openssl rand -hex 16)"
+        DB_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         log "Database password generated and written to .env."
     fi
 }
@@ -614,7 +614,7 @@ install_dnf_packages() {
         "$php-fpm" "$php-cli" "$php-mbstring" "$php-xml" "$php-zip" "$php-bcmath" \
         "$php-gd" "$php-pdo" "$php-pecl-redis6" "$php-intl" "$php-pgsql" "$php-mysqlnd" \
         "$php-process" "$php-sodium"
-    run dnf install -y --allowerasing git curl wget unzip zip jq sqlite "$redis" acl fail2ban
+    run dnf install -y --allowerasing git curl wget unzip zip jq openssl sqlite "$redis" acl fail2ban
     curl -fsSL https://rpm.nodesource.com/setup_24.x | run bash -
     run dnf install -y nodejs
 }
@@ -653,7 +653,7 @@ install_system_packages() {
             "php${PHP_VERSION}-redis" "php${PHP_VERSION}-intl" "php${PHP_VERSION}-readline" \
             "php${PHP_VERSION}-pgsql" "php${PHP_VERSION}-mysql"
 
-        run apt-get install -y -qq git curl wget unzip zip jq sqlite3 redis-server acl fail2ban
+        run apt-get install -y -qq git curl wget unzip zip jq openssl sqlite3 redis-server acl fail2ban
         curl -fsSL https://deb.nodesource.com/setup_24.x | run bash -
         run apt-get install -y -qq nodejs
         ;;
