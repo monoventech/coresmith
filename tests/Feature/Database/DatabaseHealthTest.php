@@ -14,7 +14,10 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\FakeSSHTransport;
 
-const HEALTH_POSTGRES = '{"version" : "16.4 (Ubuntu 16.4-1.pgdg24.04+1)", "started" : 1796860800, "size" : 1288490188, "connections" : 84, "max_connections" : 100, "tables" : [{"name":"orders","rows":120431,"bytes":734003200},{"name":"audit.events","rows":9000,"bytes":73400320}]}';
+const HEALTH_POSTGRES = <<<'JSON'
+    {"version" : "16.4 (Ubuntu 16.4-1.pgdg24.04+1)", "started" : 1796860800, "size" : 1288490188, "connections" : 84, "max_connections" : 100, "tables" : [{"name":"orders","rows":120431,"bytes":734003200}, 
+     {"name":"audit.events","rows":9000,"bytes":73400320}]}
+    JSON;
 
 function healthDatabase(string $type = 'postgresql', array $attributes = []): ManagedDatabase
 {
@@ -54,7 +57,7 @@ test('a PostgreSQL database shows its size, connections, version, uptime and big
             ['name' => 'orders', 'rows' => 120431, 'size' => "700\u{00A0}MB", 'share' => 100],
             ['name' => 'audit.events', 'rows' => 9000, 'size' => "70\u{00A0}MB", 'share' => 10],
         ],
-    ])->and(implode("\n", $transport->commands()))->toContain("sudo -u postgres psql -v ON_ERROR_STOP=1 -d 'shop' -At -c");
+    ])->and(implode("\n", $transport->commands()))->toContain("sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -v ON_ERROR_STOP=1 -d 'shop' -At -c");
 });
 
 test('what an older psql says about its folder is not taken for the reading', function () {

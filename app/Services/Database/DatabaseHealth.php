@@ -107,7 +107,7 @@ final class DatabaseHealth
             $connection = $this->connections->brief($server, self::READ_SECONDS);
 
             try {
-                $output = $connection->execute($postgres ? $this->postgres->client($name) . ' -At -c ' . escapeshellarg($this->postgresQuery()) : $this->mysql->client() . ' -NB -e ' . escapeshellarg($this->mysqlQuery($name)), sudo: true, timeout: self::READ_SECONDS)->throw()->output;
+                $output = $connection->execute($postgres ? $this->postgres->reader($name) . ' -At -c ' . escapeshellarg($this->postgresQuery()) : $this->mysql->client() . ' -NB -e ' . escapeshellarg($this->mysqlQuery($name)), sudo: true, timeout: self::READ_SECONDS)->throw()->output;
             } finally {
                 $connection->disconnect();
             }
@@ -158,7 +158,7 @@ final class DatabaseHealth
      */
     private function fromPostgres(string $output): ?array
     {
-        $read = preg_match('/^\{.*\}$/m', $output, $match) === 1 ? json_decode($match[0], true) : null;
+        $read = preg_match('/^\{.*\}$/ms', $output, $match) === 1 ? json_decode($match[0], true) : null;
 
         if (!is_array($read) || !isset($read['version'], $read['started'], $read['size'], $read['connections'], $read['max_connections'])) {
             return null;
