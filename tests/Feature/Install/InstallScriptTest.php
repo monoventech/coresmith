@@ -601,7 +601,7 @@ test('the machine test is valid bash that the shell lint covers', function () {
 
     expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
         ->and(is_executable(base_path('tests/Machine/updates.sh')))->toBeTrue()
-        ->and((string) file_get_contents(base_path('package.json')))->toContain('"lint:sh": "shellcheck -S style scripts/*.sh tests/Machine/*.sh"');
+        ->and((string) file_get_contents(base_path('package.json')))->toContain('"lint:sh": "shellcheck -S style scripts/*.sh tests/Machine/*.sh tests/Packages/*.sh"');
 });
 
 test('caddy only issues certificates for hosts the panel approves, asked over loopback', function () {
