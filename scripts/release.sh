@@ -26,6 +26,7 @@ VERSION=""
 YES=false
 UNSIGNED=false
 SKIP_GATES=false
+BROWSERS=true
 OMIT=""
 OMITTED=""
 INCLUDED=""
@@ -63,7 +64,7 @@ usage() {
     cat <<USAGE
 Cut a Coresmith release. A stable release reaches main through a pull request, then publishing tags it.
 
-Usage: ./scripts/release.sh <version> [--omit <commit>]... [--skip-gates] [--yes] [--unsigned]
+Usage: ./scripts/release.sh <version> [--omit <commit>]... [--skip-gates | --without-browsers] [--yes] [--unsigned]
        ./scripts/release.sh publish <version> [--yes] [--unsigned]
 
   ./scripts/release.sh 1.0.2                  Open a pull request into main with every commit dev has that main lacks
@@ -71,10 +72,11 @@ Usage: ./scripts/release.sh <version> [--omit <commit>]... [--skip-gates] [--yes
   ./scripts/release.sh publish 1.0.2          Once the pull request is merged, tag it and publish the GitHub release
   ./scripts/release.sh 1.0.3-beta.1           A pre-release: tag dev as it is, with no pull request
 
-  --omit <commit>  Leave one of dev's commits out of the release; repeat it for more
-  --skip-gates     Skip the gates when the release is exactly dev and dev has just passed bun run ci
-  --yes            Release without asking first
-  --unsigned       Tag without a signature while no release key ships
+  --omit <commit>     Leave one of dev's commits out of the release; repeat it for more
+  --skip-gates        Skip the gates when the release is exactly dev and dev has just passed bun run ci
+  --without-browsers  Leave the browser tests until after a release that can't wait for them
+  --yes               Release without asking first
+  --unsigned          Tag without a signature while no release key ships
 
 Environment:
   CORESMITH_RELEASE_REMOTE   The remote to push to (default origin)
@@ -99,6 +101,7 @@ parse_args() {
         --yes) YES=true ;;
         --unsigned) UNSIGNED=true ;;
         --skip-gates) SKIP_GATES=true ;;
+        --without-browsers) BROWSERS=false ;;
         --omit)
             if [ $# -lt 2 ] || [ -z "$2" ]; then
                 fail "--omit needs a commit."
@@ -303,8 +306,8 @@ validate() {
         fail "A pre-release is published as it is cut. Run ./scripts/release.sh ${VERSION}."
     fi
 
-    if { [ "$ACTION" = "publish" ] || prerelease; } && { [ -n "$OMIT" ] || $SKIP_GATES; }; then
-        fail "--omit and --skip-gates are for preparing a stable release."
+    if { [ "$ACTION" = "publish" ] || prerelease; } && { [ -n "$OMIT" ] || $SKIP_GATES || ! $BROWSERS; }; then
+        fail "--omit, --skip-gates and --without-browsers are for preparing a stable release."
     fi
 
     if [ "$ACTION" = "prepare" ] && [ -n "$(git status --porcelain --untracked-files=no)" ]; then
@@ -486,8 +489,13 @@ gate() {
 }
 
 gates() {
-    gate bun run ci
-    success "Every gate passed"
+    if $BROWSERS; then
+        gate bun run ci
+        success "Every gate passed"
+    else
+        gate bun run ci:merge
+        warn "Every gate passed but the browser tests. Run bun run ci:browser on v${VERSION} next."
+    fi
 }
 
 corpus_gate() {
