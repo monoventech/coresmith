@@ -4,10 +4,16 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseType;
 use App\Enums\RedisRole;
+use App\Exceptions\RedisRefused;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\Redis\RedisKeys;
+use App\Services\Database\Redis\RedisScripts;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\SharedRedis;
+use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 
@@ -84,6 +90,8 @@ beforeEach(function () {
     if (liveRedisSettings() === null) {
         $this->markTestSkipped('No live Redis server configured. Set CORESMITH_LIVE_REDIS_SSH_HOST, CORESMITH_LIVE_REDIS_SSH_USER and CORESMITH_LIVE_REDIS_SSH_KEY (a private key file), and optionally CORESMITH_LIVE_REDIS_SSH_PORT and CORESMITH_LIVE_REDIS_OS, for a server where that user has sudo.');
     }
+
+    $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
 });
 
 test('two Redis databases on a real server are two instances that only open with their own password', function () {
@@ -211,5 +219,98 @@ test('keys in a Redis from before memory settings survive the settings, restarts
         $instances->drop($connection, 6382);
         $instances->drop($connection, 6383);
         $connection->execute('rm -f /tmp/coresmith-live-move.rdb', sudo: true);
+    }
+});
+
+test('every kind of key is found, read, deleted and emptied on a real Redis', function () {
+    $connection = liveRedisConnection();
+    $server = $connection->server();
+    $redis = app(RedisInstance::class);
+    $keys = app(RedisKeys::class);
+    $port = RedisInstance::LAST_PORT;
+    $password = DatabaseManager::generatePassword();
+    $database = ManagedDatabase::factory()->redis()->for($server)->create(['name' => 'live_keys', 'port' => $port, 'db_password' => $password, 'status' => ManagedDatabase::READY]);
+    $odd = "sess:\"it's\" \$(touch /tmp/live-keys) `id`; é\n*[x]\\";
+    $bytes = "\x00\x01\xff\xfe raw \"quoted\"";
+    $fill = fn(string $script, array $values = []) => $connection->executeWithInput('bash -c ' . escapeshellarg(RedisScripts::RUN) . ' redis ' . $port . ' 1 ' . escapeshellarg('local ask = cjson.decode(ARGV[1]) ' . $script . " return {'ok'}"), $password . "\n" . json_encode((object) $values), sudo: true)->throw();
+    $raw = "local function raw(h) return (h:gsub('..', function(c) return string.char(tonumber(c, 16)) end)) end ";
+
+    try {
+        $redis->create($connection, $port, $password, 64, RedisRole::Mixed);
+        $fill($raw . "redis.call('SET', raw(ask.odd), raw(ask.bytes)) redis.call('PEXPIRE', raw(ask.odd), 600000)
+            redis.call('SET', 'json', '{\"id\":12345678901234567890,\"a\":[1,2]}') redis.call('SET', 'empty', '') redis.call('SET', 'big', string.rep('é', 100000))
+            for n = 0, 249 do redis.call('RPUSH', 'queue', 'job ' .. n) end redis.call('RPUSH', 'queue', string.rep('x', 9000))
+            redis.call('HSET', 'small', 'name', 'Ada', 'note', '') for n = 1, 1000 do redis.call('HSET', 'large', 'field ' .. n, 'value ' .. n) end
+            redis.call('SADD', 'tags', 'one', 'two', 'three') redis.call('ZADD', 'board', 1.5, 'ada', 20, 'grace')
+            for n = 1, 150 do redis.call('XADD', 'events', n .. '-1', 'kind', 'click', 'n', n) end
+            for n = 1, 3000 do redis.call('SET', 'cache:' .. n, n) end", ['odd' => bin2hex($odd), 'bytes' => bin2hex($bytes)]);
+
+        expect($keys->sizes($connection, $database))->toBe([1 => 3010]);
+
+        $seen = [];
+        $cursor = '0';
+        $pages = 0;
+
+        do {
+            $page = $keys->find($connection, $database, 1, '', '', $cursor);
+            expect(count($page['keys']))->toBeLessThan(400);
+            $seen = [...$seen, ...array_column($page['keys'], 'id')];
+            $cursor = $page['cursor'];
+            $pages++;
+        } while ($cursor !== null);
+
+        expect(array_unique($seen))->toHaveCount(3010)->and($pages)->toBeGreaterThan(5);
+
+        $one = fn(string $search, string $kind = ''): array => $keys->find($connection, $database, 1, $search, $kind, '0')['keys'];
+        $found = $one("it's");
+        expect($found)->toHaveCount(1)->and($found[0]['id'])->toBe(bin2hex($odd))->and($found[0]['name'])->toBe($odd)->and($found[0]['kind'])->toBe('string')->and($found[0]['expires'])->toBeGreaterThan(500_000)->toBeLessThanOrEqual(600_000)->and($found[0]['bytes'])->toBeGreaterThan(30)
+            ->and(array_column($one('[jb]*'), 'name'))->toBe(['big', 'board', 'json'])
+            ->and(array_column($one('[x]'), 'name'))->toBe([$odd])
+            ->and(array_column($one('cache:299?'), 'name'))->toHaveCount(10)
+            ->and($one('cache:2999')[0]['expires'])->toBeNull()
+            ->and(array_column($one('', 'zset'), 'name'))->toBe(['board'])
+            ->and($one('nothing like it'))->toBe([]);
+
+        $read = fn(string $key, string $after = ''): ?array => $keys->read($connection, $database, 1, bin2hex($key), $after);
+        expect($read($odd)['items'][0])->toBe(['name' => null, 'text' => '\x00\x01\xff\xfe raw "quoted"', 'length' => 17, 'cut' => false])
+            ->and($read('json')['items'][0]['text'])->toBe('{"id":12345678901234567890,"a":[1,2]}')
+            ->and($read('empty')['items'])->toBe([['name' => null, 'text' => '', 'length' => 0, 'cut' => false]])
+            ->and($read('big')['items'][0]['text'])->toBe(str_repeat('é', 32_768))
+            ->and($read('big')['items'][0])->toMatchArray(['length' => 200_000, 'cut' => true])
+            ->and($read('gone'))->toBeNull();
+
+        $queue = $read('queue');
+        expect($queue)->toMatchArray(['kind' => 'list', 'total' => 251, 'after' => '100'])->and($queue['items'][99])->toBe(['name' => '99', 'text' => 'job 99', 'length' => 6, 'cut' => false])
+            ->and($read('queue', '200')['after'])->toBeNull()->and($read('queue', '200')['items'][50])->toMatchArray(['name' => '250', 'length' => 9000, 'cut' => true])
+            ->and($read('small')['items'])->toBe([['name' => 'name', 'text' => 'Ada', 'length' => 3, 'cut' => false], ['name' => 'note', 'text' => '', 'length' => 0, 'cut' => false]])
+            ->and($read('board')['items'])->toBe([['name' => '1.5', 'text' => 'ada', 'length' => 3, 'cut' => false], ['name' => '20', 'text' => 'grace', 'length' => 5, 'cut' => false]])
+            ->and(collect($read('tags')['items'])->pluck('text')->sort()->values()->all())->toBe(['one', 'three', 'two']);
+
+        $fields = [];
+        $after = '';
+
+        do {
+            $page = $read('large', $after);
+            $fields = [...$fields, ...array_column($page['items'], 'name')];
+            $after = $page['after'];
+        } while ($after !== null);
+
+        expect(array_unique($fields))->toHaveCount(1000);
+
+        $events = $read('events');
+        $later = $read('events', $events['after']);
+        expect($events['items'])->toHaveCount(100)->and($events['items'][0])->toMatchArray(['name' => '1-1', 'text' => "kind: click\nn: 1"])->and($later['items'])->toHaveCount(50)->and($later['items'][0]['name'])->toBe('101-1')->and($later['after'])->toBeNull();
+
+        expect($keys->delete($connection, $database, 1, bin2hex($odd)))->toBeTrue()->and($keys->delete($connection, $database, 1, bin2hex($odd)))->toBeFalse()
+            ->and(trim($connection->execute('ls /tmp/live-keys 2>/dev/null | wc -l')->output))->toBe('0');
+
+        $keys->empty($connection, $database, 1);
+        expect($keys->sizes($connection, $database))->toBe([]);
+
+        $database->db_password = 'wrong';
+        expect(fn() => $keys->sizes($connection, $database))->toThrow(RedisRefused::class);
+    } finally {
+        $redis->drop($connection, $port);
+        $connection->disconnect();
     }
 });
