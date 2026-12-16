@@ -140,6 +140,11 @@ class ManagedDatabase extends Model
         return $this->type !== DatabaseType::Redis;
     }
 
+    public function importsData(): bool
+    {
+        return in_array($this->type, [DatabaseType::Postgresql, DatabaseType::Mysql], true) && $this->status === self::READY;
+    }
+
     public function backupsInTrouble(): bool
     {
         $since = $this->backup_trouble_since;

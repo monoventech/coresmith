@@ -26,6 +26,7 @@ use App\Services\Server\PackageManagerFactory;
 use App\Services\Server\PackageNames;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHResult;
 use Illuminate\Support\Str;
 use LogicException;
 use RuntimeException;
@@ -112,6 +113,8 @@ final class DatabaseManager
 
             if ($type === DatabaseType::Mysql) {
                 $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
+            } else {
+                $this->installExtensions($connection)?->throw();
             }
 
             $connection->execute($this->bindCommand($type, $server->os_name), sudo: true)->throw();
@@ -120,6 +123,20 @@ final class DatabaseManager
         }
 
         return false;
+    }
+
+    public function installExtensions(SSHConnection $connection): ?SSHResult
+    {
+        $server = $connection->server();
+
+        if ($this->debian($server->os_name)) {
+            return null;
+        }
+
+        $packages = PackageManagerFactory::for($server);
+        $package = (string) PackageNames::on($server, 'postgresql-contrib');
+
+        return $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS);
     }
 
     private function ensureRedisPackage(SSHConnection $connection): void
@@ -329,14 +346,38 @@ final class DatabaseManager
             $connection->uploadContent($database->type === DatabaseType::Mysql
                 ? $this->mysql->credentials($user, (string) $database->db_password)
                 : $this->postgres->passfile($name, $user, $port, (string) $database->db_password), $credentials);
+            $connection->execute('chown nobody ' . escapeshellarg($credentials), sudo: true)->throw();
 
             $this->recreate($connection, $database);
 
-            $connection->execute($database->type === DatabaseType::Mysql
-                ? $this->mysql->restore($name, $source, $credentials, $anotherOwner)
-                : $this->postgres->restore($name, $user, $port, $source, $credentials), sudo: true)->throw();
+            if ($database->type === DatabaseType::Mysql) {
+                $this->loadMysql($connection, $database, $this->mysql->restore($name, $source, $credentials, $anotherOwner));
+            } else {
+                $connection->execute($this->postgres->restore($name, $user, $port, $source, $credentials), sudo: true)->throw();
+            }
         } finally {
             $connection->execute('rm -f ' . escapeshellarg($credentials), sudo: true);
+        }
+    }
+
+    private function loadMysql(SSHConnection $connection, ManagedDatabase $database, string $load): void
+    {
+        $name = (string) $database->name;
+        $user = (string) $database->db_user;
+        $refuses = trim($connection->execute($this->mysql->client() . ' -NBe ' . escapeshellarg(MysqlDriver::REFUSES_TRIGGERS), sudo: true)->output) === '1';
+
+        $this->run($connection, [$this->mysql->command($this->mysql->lend($name, $user)), ...($refuses ? [$this->mysql->command($this->mysql->trustTriggers(true))] : [])]);
+
+        try {
+            $connection->execute($load, sudo: true)->throw();
+        } finally {
+            foreach ([
+                ...($refuses ? [$this->mysql->trustTriggers(false)] : []),
+                $this->mysql->revokeAll($name, $user),
+                $this->mysql->grant($name, $user, PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard),
+            ] as $statement) {
+                $connection->execute($this->mysql->command($statement), sudo: true);
+            }
         }
     }
 
@@ -353,7 +394,7 @@ final class DatabaseManager
         }
     }
 
-    private function room(string $directory): string
+    public function room(string $directory): string
     {
         return 'df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}'";
     }

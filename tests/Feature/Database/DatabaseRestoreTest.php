@@ -198,7 +198,7 @@ test('backups are listed in the background, and the page shows them once they ar
     $this->actingAs($admin)
         ->get(route('servers.databases.show', [$database->server, $database]))
         ->assertInertia(fn($page) => $page
-            ->where('backups.rows', [['stamp' => '20261110023000', 'when' => 'Nov 10, 02:30', 'size' => "2\u{00A0}KB", 'on_server' => true, 'in_s3' => false]])
+            ->where('backups.rows', [['stamp' => '20261110023000', 'when' => 'Nov 10, 02:30', 'size' => "2\u{00A0}KB", 'on_server' => true, 'in_s3' => false, 'note' => null]])
             ->where('backups.pages.total', 1)
             ->where('backups.pages.older', null)
             ->where('backups.server_error', null)
@@ -206,6 +206,22 @@ test('backups are listed in the background, and the page shows them once they ar
 
     Queue::assertPushed(ListDatabaseBackups::class, 1);
 });
+
+test('the backups a restore or an import left say what they are', function (array $restore, array $notes) {
+    Queue::fake();
+    $database = databaseRestoreFixture();
+    $database->forceFill(['restore' => ['state' => 'done', 'stamp' => '20261110023000', 'safety' => '20261112090100', ...$restore]])->save();
+    databaseRestoreListing("shop-20261110023000.sql.gz\t2048\nshop-20261111023000.sql.gz\t2048\nshop-20261112090100.sql.gz\t2048\n");
+    app()->call([new ListDatabaseBackups($database), 'handle']);
+
+    $this->actingAs(databaseRestoreMember($database->team))
+        ->get(route('servers.databases.show', [$database->server, $database]))
+        ->assertInertia(fn($page) => $page->where('backups.rows', fn($rows): bool => collect($rows)->pluck('note', 'stamp')->all() === $notes));
+})->with([
+    'a restore' => [[], ['20261112090100' => 'before the restore', '20261111023000' => null, '20261110023000' => null]],
+    'an import' => [['import' => 'db.example.com'], ['20261112090100' => 'before the import', '20261111023000' => null, '20261110023000' => 'data from db.example.com']],
+    'a restore that took no copy first' => [['safety' => null], ['20261112090100' => null, '20261111023000' => null, '20261110023000' => null]],
+]);
 
 test('a backup or a restore lists the backups afresh', function (Closure $work) {
     $database = databaseRestoreFixture();
@@ -238,7 +254,7 @@ test('a restore that finished today is shown, and an old one is not', function (
     $this->actingAs(databaseRestoreMember($database->team))
         ->get(route('servers.databases.show', [$database->server, $database]))
         ->assertInertia(fn($page) => $shown
-            ? $page->where('restore', ['state' => 'failed', 'when' => 'Nov 10, 02:30', 'step' => null, 'error' => 'It broke.', 'copy_of' => null])
+            ? $page->where('restore', ['state' => 'failed', 'when' => 'Nov 10, 02:30', 'step' => null, 'error' => 'It broke.', 'copy_of' => null, 'import' => null, 'left' => []])
             : $page->where('restore', null));
 })->with([
     'an hour ago' => ['2026-11-11 13:00:00', true],

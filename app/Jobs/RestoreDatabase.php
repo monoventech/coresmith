@@ -66,7 +66,7 @@ final class RestoreDatabase implements ShouldQueue
         $folder = DatabaseManager::BACKUP_ROOT . '/' . $name;
         $extension = $this->database->backupExtension();
         $working = "{$folder}/.restore-{$this->stamp}.{$extension}";
-        $when = $this->progress()->when();
+        $source = $this->progress()->source();
         $stopped = [];
 
         try {
@@ -89,7 +89,7 @@ final class RestoreDatabase implements ShouldQueue
             try {
                 $this->copy($connections, $offsite, "{$folder}/{$name}-{$this->stamp}.{$extension}", $working);
             } catch (Throwable $e) {
-                $this->progress()->finish(false, "Coresmith couldn't get the backup from {$when} ready, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
+                $this->progress()->finish(false, "Coresmith couldn't get {$source} ready, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
 
                 return;
             }
@@ -127,10 +127,10 @@ final class RestoreDatabase implements ShouldQueue
                     }
 
                     $error = $safety === null
-                        ? "Coresmith couldn't restore the backup from {$when}. {$reason}"
-                        : "Coresmith couldn't restore the backup from {$when}, so it put back the copy it took first. {$reason}";
+                        ? "Coresmith couldn't restore {$source}. {$reason}"
+                        : "Coresmith couldn't restore {$source}, so it put back the copy it took first. {$reason}";
                 } catch (Throwable) {
-                    $error = "Coresmith couldn't restore the backup from {$when}, or put back the copy it took first, so {$name} may be empty. Restore {$safety} on {$server->name} by hand. {$reason}";
+                    $error = "Coresmith couldn't restore {$source}, or put back the copy it took first, so {$name} may be empty. Restore {$safety} on {$server->name} by hand. {$reason}";
                 }
 
                 $this->progress()->end('restoring', RestoreSteps::FAILED);

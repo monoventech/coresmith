@@ -769,6 +769,21 @@ test.describe('backups and restore', () => {
         await reloaded
     })
 
+    test('a refused restore says why and keeps the chosen apps', async ({ page }) => {
+        await backupsShowing(page)
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+        await page.getByRole('button', { name: 'Restore the backup from Nov 10, 02:30' }).click()
+        await dialog(page).getByLabel('atlas').click()
+        await dialog(page).getByLabel('relay').click()
+        await dialog(page).getByRole('button', { name: 'Continue' }).click()
+        await dialog(page).getByLabel('Type atlas_production to restore it').fill('atlas_production')
+        await dialog(page).getByRole('button', { name: 'Restore atlas_production' }).click()
+
+        await expect(dialog(page)).toContainText('Only apps on forge-01 can be stopped.')
+        await expect(dialog(page).getByLabel('atlas')).not.toBeChecked()
+        await expect(dialog(page).getByLabel('relay')).toBeChecked()
+    })
+
     test('cancelling either step restores nothing', async ({ page }) => {
         await backupsShowing(page)
         await gotoDatabase(page, 'forge-01', 'atlas_production')

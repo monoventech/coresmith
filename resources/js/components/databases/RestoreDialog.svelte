@@ -1,12 +1,12 @@
 <script lang="ts">
-    import FieldError from '@/components/FieldError.svelte'
+    import StopApps from '@/components/databases/StopApps.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Button } from '@/components/ui/button'
-    import { Checkbox } from '@/components/ui/checkbox'
     import * as Dialog from '@/components/ui/dialog'
-    import { Label } from '@/components/ui/label'
     import type { BackupRow, RestoreApp } from '@/lib/databases'
+    import { appsToStop } from '@/lib/databases'
     import { router } from '@inertiajs/svelte'
+    import { untrack } from 'svelte'
 
     let {
         backup = $bindable(null),
@@ -30,23 +30,17 @@
     let processing = $state(false)
     let errors = $state<Record<string, string>>({})
 
-    const running = $derived(apps.filter((app) => app.running))
-
     $effect.pre(() => {
         if (backup) {
             step = 'what'
             typed = ''
             errors = {}
-            stop = apps.filter((app) => app.running && app.uses).map((app) => app.id)
+            stop = untrack(() => appsToStop(apps))
         }
     })
 
     function close() {
         backup = null
-    }
-
-    function tick(id: string, on: boolean) {
-        stop = on ? [...stop.filter((each) => each !== id), id] : stop.filter((each) => each !== id)
     }
 
     function restore() {
@@ -60,7 +54,10 @@
             { stamp: backup.stamp, name: typed, stop },
             {
                 preserveScroll: true,
-                onError: (failed) => (errors = failed),
+                onError: (failed) => {
+                    errors = failed
+                    step = failed.name || failed.stamp ? 'sure' : 'what'
+                },
                 onSuccess: close,
                 onFinish: () => (processing = false)
             }
@@ -86,27 +83,7 @@
                     {stops} stops until it's done, and visitors see the maintenance page.
                 </p>
             {/if}
-            {#if running.length > 0}
-                <fieldset class="m-0 mt-4 border-0 p-0" data-testid="restore-apps">
-                    <legend class="mb-1.5 p-0 text-[13px] font-medium">Stop while it restores:</legend>
-                    {#each running as app (app.id)}
-                        <div class="flex min-h-9 items-center gap-2.5">
-                            <Checkbox
-                                id="restore-stop-{app.id}"
-                                checked={stop.includes(app.id)}
-                                onCheckedChange={(on) => tick(app.id, on === true)}
-                            />
-                            <Label for="restore-stop-{app.id}" class="font-mono text-[13px] font-normal"
-                                >{app.name}</Label
-                            >
-                        </div>
-                    {/each}
-                    <p class="m-0 mt-1.5 text-[12.5px] text-muted-foreground">
-                        Visitors see the maintenance page and workers stop until it's done.
-                    </p>
-                    <FieldError message={Object.entries(errors).find(([key]) => key.startsWith('stop'))?.[1]} />
-                </fieldset>
-            {/if}
+            <StopApps id="restore" {apps} bind:stop {errors} />
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={close}>Cancel</Button>
                 <Button type="button" onclick={() => (step = 'sure')}>Continue</Button>
