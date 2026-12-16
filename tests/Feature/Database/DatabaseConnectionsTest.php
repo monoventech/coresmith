@@ -130,8 +130,8 @@ test('the database page lists the apps connected to it, linked, and no others', 
 
     $this->actingAs($owner->fresh())->get(route('servers.databases.show', [$server, $database]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('connected', [
-            ['name' => 'blog', 'href' => route('servers.applications.show', [$server, $blog])],
-            ['name' => 'shop', 'href' => route('servers.applications.show', [$server, $shop])],
+            ['name' => 'blog', 'href' => route('servers.applications.show', [$server, $blog]), 'server' => null, 'link' => null],
+            ['name' => 'shop', 'href' => route('servers.applications.show', [$server, $shop]), 'server' => null, 'link' => null],
         ]));
 });
 
@@ -147,7 +147,7 @@ test('the app page links the databases the app is connected to', function () {
 
     $this->actingAs($owner->fresh())->get(route('servers.applications.show', [$server, $application]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('application.databases', [
-            ['name' => 'cache', 'href' => route('servers.databases.show', [$server, $cache]), 'status' => 'active'],
-            ['name' => 'shop', 'href' => route('servers.databases.show', [$server, $database]), 'status' => 'active'],
+            ['name' => 'cache', 'href' => route('servers.databases.show', [$server, $cache]), 'status' => 'active', 'server' => null],
+            ['name' => 'shop', 'href' => route('servers.databases.show', [$server, $database]), 'status' => 'active', 'server' => null],
         ]));
 });

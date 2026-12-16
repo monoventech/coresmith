@@ -34,6 +34,7 @@ final class DatabaseRestoreNotification extends Notification implements ShouldQu
         public readonly ?string $error = null,
         public readonly array $steps = [],
         public readonly ?string $import = null,
+        public readonly ?string $back = null,
     ) {}
 
     /**
@@ -51,10 +52,12 @@ final class DatabaseRestoreNotification extends Notification implements ShouldQu
         $states = $this->steps ?? [];
         $steps = RestoreSteps::of($states);
         $import = $this->import ?? null;
+        $back = $this->back ?? null;
         $down = $this->succeeded && ($states['starting'] ?? null) === RestoreSteps::FAILED;
 
         $mail = (new CoresmithMail)
             ->subject(match (true) {
+                $back !== null => $this->succeeded ? "{$name} holds {$back} as it was at {$this->when} UTC" : "Going back to {$this->when} UTC failed for {$back}",
                 $import !== null => $this->succeeded ? "Imported {$import}'s data into {$name}" : "Importing into {$name} failed",
                 default => $this->succeeded ? "Restored {$name} from {$this->when}" : "Restoring {$name} failed",
             })
@@ -63,9 +66,13 @@ final class DatabaseRestoreNotification extends Notification implements ShouldQu
                 $this->succeeded => Tone::Success,
                 default => Tone::Danger,
             }, $this->database->team?->name, $server?->name, $name)
-            ->line($this->succeeded ? "{$name} on {$server?->name} now holds " . ($import === null ? "the backup from {$this->when}." : "the data from {$import}.") : (string) $this->error)
+            ->line(match (true) {
+                !$this->succeeded => (string) $this->error,
+                $back !== null => "It's a new database on {$server?->name}, with a user and password of its own. {$back} wasn't touched.",
+                default => "{$name} on {$server?->name} now holds " . ($import === null ? "the backup from {$this->when}." : "the data from {$import}."),
+            })
             ->steps($steps)
-            ->fact('Backup from', $steps === [] && $import === null ? $this->when : null);
+            ->fact('Backup from', $steps === [] && $import === null && $back === null ? $this->when : null);
 
         if ($down) {
             $mail->line(RestoreDatabase::APP_STAYED_DOWN);

@@ -30,6 +30,7 @@ use App\Models\Deployment;
 use App\Models\SourceProvider;
 use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Caddy\CaddyApiClient;
+use App\Services\Database\DatabaseWait;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
@@ -466,6 +467,7 @@ final class DeployApplication implements ShouldQueue
 
         $this->appendLog($this->stamp() . ' release ' . $this->timestamp . ' · branch ' . $application->repository_branch . ' · triggered by ' . $this->trigger());
 
+        app(DatabaseWait::class)->for($application, $this->appendLog(...), $this->checkpoint(...));
         $this->claimPorts($connection, $application);
 
         $this->reconnecting($connection, DeploymentPhases::CLONE, fn() => $this->prepare($connection, $paths, $release));

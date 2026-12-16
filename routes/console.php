@@ -9,12 +9,15 @@ use App\Jobs\CheckCertificates;
 use App\Jobs\CheckGitHubWebhooks;
 use App\Jobs\CheckProtections;
 use App\Jobs\CheckThisMachineSsh;
+use App\Jobs\ClearHistory;
 use App\Jobs\CloseUnknownHosts;
 use App\Jobs\CollectServerMetrics;
 use App\Jobs\DetectStaleDeployments;
+use App\Jobs\EndHistory;
 use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
+use App\Jobs\KeepHistory;
 use App\Jobs\MoveCaddyAdminToSocket;
 use App\Jobs\OpenCaddyTimeouts;
 use App\Jobs\PollRepositories;
@@ -30,6 +33,7 @@ use App\Jobs\SyncServerTunnel;
 use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\InstanceSetting;
 use App\Models\MoveCode;
 use App\Models\Server;
@@ -47,6 +51,7 @@ use App\Services\Address\Reachability;
 use App\Services\Address\WaitingDomains;
 use App\Services\Caddy\CaddyInstaller;
 use App\Services\Deployment\RemovedApplicationFolders;
+use App\Services\Links\ServerLinks;
 use App\Services\Updates\UpdateChecker;
 use App\Services\Updates\UpdateState;
 use Illuminate\Support\Facades\Schedule;
@@ -188,6 +193,15 @@ Schedule::call(function (): void {
             }
         });
 })->hourlyAt(40)->name('coresmith:read-server-addresses')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    DatabaseHistory::query()->where('state', DatabaseHistory::ON)->whereHas('server', fn($server) => $server->where('status', ServerStatus::Active)->withoutTrashed())->each(fn(DatabaseHistory $history) => KeepHistory::dispatch($history));
+})->everyMinute()->name('coresmith:keep-database-histories')->withoutOverlapping();
+
+Schedule::call(fn() => DatabaseHistory::query()->each(fn(DatabaseHistory $history) => $history->state === DatabaseHistory::STOPPING ? EndHistory::dispatch($history) : ClearHistory::dispatch($history)))
+    ->dailyAt('05:20')->name('coresmith:clear-database-histories')->withoutOverlapping();
+
+Schedule::call(fn() => app(ServerLinks::class)->sweep())->hourlyAt(45)->name('coresmith:sync-server-links')->withoutOverlapping();
 
 Schedule::call(function (): void {
     $host = app(InstallationAddress::class)->host();

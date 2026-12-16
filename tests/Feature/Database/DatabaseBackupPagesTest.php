@@ -10,8 +10,8 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
+use App\Services\Database\DatabaseBackups;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 
 function backupPagesOwner(Team $team): User
@@ -30,7 +30,7 @@ function backupPagesListed(ManagedDatabase $database, int $count): void
         return new Backup($at->format('YmdHis'), $at, 2048, path: '/var/backups/coresmith/' . $at->format('YmdHis') . '.sql.gz');
     }, range(0, $count - 1));
 
-    Cache::put('database-backups:' . $database->getKey(), new BackupListing($backups), 600);
+    app(DatabaseBackups::class)->keep($database, new BackupListing($backups));
 }
 
 beforeEach(fn() => Queue::fake());

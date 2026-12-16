@@ -20,6 +20,9 @@ use App\Services\Deployment\LogSanitizer;
 use App\Services\Network\OutboundAddress;
 use App\Services\SSH\SSHConnection;
 use Aws\S3\S3Client;
+use Generator;
+use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Throwable;
@@ -35,6 +38,11 @@ final class OffsiteBackups
     public const LIST_PAGES = 5;
 
     public const LIST_SECONDS = 10;
+
+    public const DELETES_AT_ONCE = 20;
+
+    /** @var array<string, S3Client> */
+    private array $clients = [];
 
     public function __construct(private readonly LogSanitizer $sanitizer, private readonly OutboundAddress $outbound) {}
 
@@ -79,14 +87,14 @@ final class OffsiteBackups
         return $this->covers($database) && $team?->backupDestination?->runsHourly(app(TeamBilling::class)->status($team)) === true;
     }
 
-    public function presignedPut(BackupDestination $destination, string $key): string
+    public function presignedPut(BackupDestination $destination, string $key, int $minutes = self::URL_MINUTES): string
     {
-        return $this->presigned($destination, 'PutObject', ['Key' => $key]);
+        return $this->presigned($destination, 'PutObject', ['Key' => $key], $minutes);
     }
 
-    public function presignedGet(BackupDestination $destination, string $key): string
+    public function presignedGet(BackupDestination $destination, string $key, int $minutes = self::URL_MINUTES): string
     {
-        return $this->presigned($destination, 'GetObject', ['Key' => $key]);
+        return $this->presigned($destination, 'GetObject', ['Key' => $key], $minutes);
     }
 
     public function presignedDownload(BackupDestination $destination, string $key, string $file): string
@@ -110,10 +118,25 @@ final class OffsiteBackups
     public function objects(BackupDestination $destination, string $folder, string $pattern): array
     {
         $objects = [];
+
+        foreach ($this->everything($destination, $folder) as $object) {
+            if (preg_match($pattern, $object['key'], $match) === 1) {
+                $objects[] = [...$object, 'stamp' => str_replace('-', '', $match[1])];
+            }
+        }
+
+        return $objects;
+    }
+
+    /**
+     * @return Generator<int, array{key: string, size: int}>
+     */
+    public function everything(BackupDestination $destination, string $folder, string $after = '', int $pages = self::LIST_PAGES): Generator
+    {
         $token = null;
 
-        for ($page = 0; $page < self::LIST_PAGES; $page++) {
-            $url = $this->presigned($destination, 'ListObjectsV2', ['Prefix' => $folder, ...($token === null ? [] : ['ContinuationToken' => $token])]);
+        for ($page = 0; $page < $pages; $page++) {
+            $url = $this->presigned($destination, 'ListObjectsV2', ['Prefix' => $folder, ...($after === '' ? [] : ['StartAfter' => $after]), ...($token === null ? [] : ['ContinuationToken' => $token])]);
 
             try {
                 $options = $this->outbound->options($url);
@@ -129,9 +152,7 @@ final class OffsiteBackups
             }
 
             foreach ($xml->Contents as $object) {
-                if (preg_match($pattern, (string) $object->Key, $match) === 1) {
-                    $objects[] = ['key' => (string) $object->Key, 'size' => (int) $object->Size, 'stamp' => str_replace('-', '', $match[1])];
-                }
+                yield ['key' => (string) $object->Key, 'size' => (int) $object->Size];
             }
 
             $token = (string) $xml->NextContinuationToken;
@@ -140,8 +161,6 @@ final class OffsiteBackups
                 break;
             }
         }
-
-        return $objects;
     }
 
     public function delete(BackupDestination $destination, string $key): void
@@ -160,6 +179,34 @@ final class OffsiteBackups
             $xml = @simplexml_load_string($response->body());
 
             throw OffsiteCleanupFailed::refused($xml === false ? null : (string) $xml->Message);
+        }
+    }
+
+    /**
+     * @param  list<string>  $keys
+     */
+    public function deleteAll(BackupDestination $destination, array $keys): void
+    {
+        foreach (array_chunk($keys, self::DELETES_AT_ONCE) as $chunk) {
+            $urls = array_map(fn(string $key): string => $this->presigned($destination, 'DeleteObject', ['Key' => $key]), $chunk);
+
+            try {
+                $options = $this->outbound->options($urls[0]);
+            } catch (RuntimeException) {
+                throw OffsiteCleanupFailed::unreachable();
+            }
+
+            foreach (Http::pool(fn(Pool $pool): array => array_map(fn(string $url) => $pool->withOptions($options)->timeout(self::LIST_SECONDS)->delete($url), $urls)) as $response) {
+                if (!$response instanceof Response) {
+                    throw OffsiteCleanupFailed::unreachable();
+                }
+
+                if (!$response->successful() && $response->status() !== 404) {
+                    $xml = @simplexml_load_string($response->body());
+
+                    throw OffsiteCleanupFailed::refused($xml === false ? null : (string) $xml->Message);
+                }
+            }
         }
     }
 
@@ -206,19 +253,20 @@ final class OffsiteBackups
     /**
      * @param  array<string, string>  $arguments
      */
-    private function presigned(BackupDestination $destination, string $command, array $arguments): string
+    private function presigned(BackupDestination $destination, string $command, array $arguments, int $minutes = self::URL_MINUTES): string
     {
-        $client = new S3Client([
+        $config = [
             'version' => 'latest',
             'region' => $destination->region,
             'credentials' => ['key' => (string) $destination->access_key_id, 'secret' => (string) $destination->secret_access_key],
             'use_path_style_endpoint' => $destination->path_style,
             'use_aws_shared_config_files' => false,
-        ] + ($destination->endpoint ? ['endpoint' => $destination->endpoint] : []));
+        ] + ($destination->endpoint ? ['endpoint' => $destination->endpoint] : []);
+        $client = $this->clients[hash('xxh128', serialize($config))] ??= new S3Client($config);
 
         return (string) $client->createPresignedRequest(
             $client->getCommand($command, ['Bucket' => $destination->bucket, ...$arguments]),
-            '+' . self::URL_MINUTES . ' minutes',
+            "+{$minutes} minutes",
         )->getUri();
     }
 

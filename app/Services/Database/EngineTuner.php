@@ -118,12 +118,32 @@ final class EngineTuner
         $this->write($connection, $type, $settings, $serverMb, false);
     }
 
+    /**
+     * @param  list<string>  $arguments
+     */
+    public function set(SSHConnection $connection, array $arguments, string $taken, bool $restart): void
+    {
+        $this->run($connection, DatabaseType::Postgresql, 'while it keeps its log', [
+            self::START . "\n" . self::POSTGRES, 'engine', DatabaseManager::LOCK, (string) self::BUSY_SECONDS, $restart ? '1' : '0', $taken,
+            ...$arguments,
+            ...($restart ? [] : ['-c', 'SELECT pg_reload_conf();']),
+        ]);
+    }
+
     private function write(SSHConnection $connection, DatabaseType $type, EngineSettings $settings, int $serverMb, bool $now): void
     {
         $arguments = $type === DatabaseType::Postgresql
             ? [self::START . "\n" . self::POSTGRES, 'engine', DatabaseManager::LOCK, (string) self::BUSY_SECONDS, $now ? '1' : '0', $this->postgres->runsWith($settings), ...$this->postgres->tune($settings->postgres($serverMb), $this->libraries($connection))]
             : [self::START . "\n" . self::MYSQL, 'engine', DatabaseManager::LOCK, (string) self::BUSY_SECONDS, $now ? '1' : '0', $this->mysql->runsWith($settings), ...$this->mysql->tune($settings, $connection->server()->os_name)];
 
+        $this->run($connection, $type, "with {$settings->memoryMb} MB and {$settings->connections} connections", $arguments);
+    }
+
+    /**
+     * @param  list<string>  $arguments
+     */
+    private function run(SSHConnection $connection, DatabaseType $type, string $with, array $arguments): void
+    {
         $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), $arguments)), sudo: true, timeout: self::SECONDS);
 
         if ($result->successful()) {
@@ -134,7 +154,7 @@ final class EngineTuner
             throw new EngineBusy;
         }
 
-        throw new EngineSettingsRefused($this->reason($result->output, $type, $settings, $connection->server()));
+        throw new EngineSettingsRefused($this->reason($result->output, $type, $with, $connection->server()));
     }
 
     /**
@@ -156,7 +176,7 @@ final class EngineTuner
         return preg_match('/^' . self::SAYS . ' (?:FATAL:|\[ERROR\]) *(?:\[[\w-]+\] +)*(.+)$/m', $output, $match) === 1 ? ' It said: ' . Str::limit(trim($match[1]), 200) : '';
     }
 
-    private function reason(string $output, DatabaseType $type, EngineSettings $settings, Server $on): string
+    private function reason(string $output, DatabaseType $type, string $with, Server $on): string
     {
         $server = (string) $on->name;
         $engine = DatabaseEngine::nameOn($on, $type);
@@ -167,7 +187,7 @@ final class EngineTuner
         }
 
         return str_contains($output, self::SAYS)
-            ? "{$engine} didn't start with {$settings->memoryMb} MB and {$settings->connections} connections, so Coresmith put the old settings back.{$said}"
+            ? "{$engine} didn't start {$with}, so Coresmith put the old settings back.{$said}"
             : "Coresmith couldn't change {$engine} on {$server}, so nothing changed. " . Str::limit(trim($output), 200);
     }
 }

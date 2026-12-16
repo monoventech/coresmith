@@ -1858,11 +1858,24 @@ test("the PHP archive's keyring downloads into a directory only root can open, w
 test('every package refresh in the installer accepts an archive that changed its label', function () {
     preg_match_all('/apt-get update[^\n]*/', installScriptBody(), $matches);
 
-    expect($matches[0])->not->toBeEmpty()->each->toEndWith(' --allow-releaseinfo-change-label');
+    expect($matches[0])->not->toBeEmpty()->each->toContain(' --allow-releaseinfo-change-label');
 });
 
+test('a package refresh that meets a mirror in the middle of a sync is tried twice more', function (int $failures, int $exit, int $tries) {
+    $process = installScriptRun("set -euo pipefail\nlog() { echo \"\$*\"; }\nsleep() { echo \"slept \$1\"; }\ntries=0\nrun() { tries=\$((tries + 1)); echo \"try \$tries\"; [ \"\$tries\" -gt {$failures} ]; }\n" . installScriptFunctions('refresh_packages') . "\nrefresh_packages\necho refreshed\n");
+
+    expect($process->getExitCode())->toBe($exit)
+        ->and(substr_count($process->getOutput(), 'try '))->toBe($tries)
+        ->and(substr_count($process->getOutput(), 'slept 20'))->toBe($tries - 1)
+        ->and(str_contains($process->getOutput(), 'refreshed'))->toBe($exit === 0);
+})->with([
+    'a healthy mirror' => [0, 0, 1],
+    'one bad answer' => [1, 0, 2],
+    'a mirror that stays broken' => [9, 1, 3],
+]);
+
 test('the installer drops the deprecated archive before its first package refresh, and needs no add-apt-repository', function () {
-    expect(installScriptFunctions('install_system_packages'))->toMatch('/retire_php_ppa\n\s+run apt-get update [^\n]+\n\s+run apt-get install -y -qq ca-certificates curl gnupg lsb-release\n\s+add_php_repository\n\s+run apt-get update /')
+    expect(installScriptFunctions('install_system_packages'))->toMatch('/retire_php_ppa\n\s+refresh_packages\n\s+run apt-get install -y -qq ca-certificates curl gnupg lsb-release\n\s+add_php_repository\n\s+refresh_packages\n/')
         ->and(installScriptBody())->not->toContain('add-apt-repository')
         ->not->toContain('software-properties-common');
 });

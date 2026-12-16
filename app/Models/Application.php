@@ -198,6 +198,11 @@ class Application extends Model
         return $this->belongsTo(Team::class);
     }
 
+    public function scopeNear(Builder $query, string $server, ?string $database = null): void
+    {
+        $query->where(fn(Builder $either) => $either->where('server_id', $server)->orWhereHas('databases', fn(Builder $databases) => $databases->where('databases.server_id', $server)->when($database !== null, fn(Builder $one) => $one->where('databases.id', $database))));
+    }
+
     public function databases(): BelongsToMany
     {
         return $this->belongsToMany(ManagedDatabase::class, 'application_database', 'application_id', 'database_id')->withTimestamps();

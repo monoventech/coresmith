@@ -14,11 +14,13 @@ use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\PackageCredential;
 use App\Models\Server;
+use App\Models\ServerLink;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Services\Git\GitHub\ApplicationRelinker;
+use App\Services\Links\ServerLinks;
 use App\Services\Moves\MoveCodes;
 use App\Services\Moves\TeamImporter;
 use App\Services\SSH\KeyPairGenerator;
@@ -135,6 +137,27 @@ test('a Redis of its own keeps its memory limit and what it holds, and one from 
         ->and($cache->max_memory_mb)->toBe(300)
         ->and($jobs->redisRole())->toBe(RedisRole::Mixed)
         ->and($jobs->max_memory_mb)->toBeNull();
+});
+
+test('apps stay connected to their databases, across servers too, and an older file connects none', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $payload = teamImporterPayload();
+    $payload['servers'][1] += ['link_address' => '10.206.0.7', 'link_key' => 'LINKKEY='];
+    $payload['databases'][] = [...$payload['databases'][0], 'name' => 'shop', 'db_user' => 'shop', 'applications' => ['a1', 'gone']];
+
+    $team = app(TeamImporter::class)->import($payload, teamImporterCode($owner), $owner);
+    $shop = $team->databases()->where('name', 'shop')->sole();
+
+    expect($shop->applications->pluck('name')->all())->toBe(['site'])
+        ->and($shop->server->only(['link_address', 'link_key']))->toBe(['link_address' => '10.206.0.7', 'link_key' => 'LINKKEY='])
+        ->and($team->databases()->where('name', 'acme')->sole()->applications)->toBeEmpty();
+
+    app(ServerLinks::class)->sweep();
+    expect(ServerLink::query()->count())->toBe(0);
+
+    $team->servers()->update(['status' => ServerStatus::Active]);
+    app(ServerLinks::class)->sweep();
+    expect(ServerLink::query()->sole()->databaseServer->name)->toBe('db-01');
 });
 
 test("a database's other users come with it, and an older file has none", function () {

@@ -31,7 +31,7 @@ export PATH="$PATH:/usr/local/bin"
 
 LAST_STEP=""
 
-readonly CORESMITH_VERSION="0.8.67"
+readonly CORESMITH_VERSION="0.8.68"
 readonly CORESMITH_REPO="${CORESMITH_REPO:-https://github.com/monoventech/coresmith.git}"
 readonly CORESMITH_ROOT="/opt/coresmith"
 readonly RELEASES_DIR="$CORESMITH_ROOT/releases"
@@ -636,6 +636,17 @@ redis_service() {
     run systemctl "$@" redis-server || run systemctl "$@" redis || run systemctl "$@" valkey || run systemctl "$@" redis6
 }
 
+refresh_packages() {
+    local try
+
+    for try in 1 2 3; do
+        run apt-get update -qq --allow-releaseinfo-change-label && return 0
+        [ "$try" -lt 3 ] || return 1
+        log "The package lists didn't arrive whole. Trying again in 20 seconds..."
+        sleep 20
+    done
+}
+
 install_system_packages() {
     log "Phase 1/8: installing system packages..."
 
@@ -643,10 +654,10 @@ install_system_packages() {
     apt)
         export DEBIAN_FRONTEND=noninteractive
         retire_php_ppa
-        run apt-get update -qq --allow-releaseinfo-change-label
+        refresh_packages
         run apt-get install -y -qq ca-certificates curl gnupg lsb-release
         add_php_repository
-        run apt-get update -qq --allow-releaseinfo-change-label
+        refresh_packages
         run apt-get install -y -qq \
             "php${PHP_VERSION}-fpm" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-mbstring" \
             "php${PHP_VERSION}-xml" "php${PHP_VERSION}-curl" "php${PHP_VERSION}-zip" \
@@ -794,7 +805,7 @@ install_caddy() {
         curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' \
             >/etc/apt/sources.list.d/caddy-stable.list
         printf 'Package: caddy\nPin: origin dl.cloudsmith.io\nPin-Priority: 1001\n' >/etc/apt/preferences.d/caddy
-        run apt-get update -qq --allow-releaseinfo-change-label
+        refresh_packages
         run apt-get install -y -qq caddy
         ;;
     dnf)

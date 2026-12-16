@@ -14,6 +14,7 @@ use App\Exceptions\EngineBusy;
 use App\Exceptions\EngineUpgradeRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
 use App\Notifications\Mail\Rows\EngineSteps;
 use App\Services\Database\AppPause;
@@ -21,6 +22,8 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\History\HistoryServer;
 use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\QueryStats;
 use App\Services\SSH\SSHConnection;
@@ -54,6 +57,8 @@ final class ChangeEngineVersion implements ShouldQueue
         $server = $this->engine->server;
         $progress = new EngineUpgrade($this->engine);
         $pause = AppPause::of($server?->getKey(), $this->stop);
+        $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('state', DatabaseHistory::ON)->first();
+        $held = null;
         $error = null;
         $version = null;
 
@@ -73,6 +78,8 @@ final class ChangeEngineVersion implements ShouldQueue
             }
 
             $progress->step('switching');
+            $held = $history;
+            $held === null || app(HistoryServer::class)->hold($connections->for($server));
             $version = $this->back ? $upgrade->goBack($connections->for($server), $this->from, $this->to) : $upgrade->upgrade($connections->for($server), $this->from, $this->to);
         } catch (EngineBusy) {
             $error = "A backup or a restore is running on {$server->name}, so nothing changed. Try again once it's done.";
@@ -82,6 +89,8 @@ final class ChangeEngineVersion implements ShouldQueue
             report($e);
             $error = "Coresmith lost touch with {$server->name} while it changed {$this->engine->name()}. Its page says which version it runs. " . SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
         }
+
+        $held === null || rescue(fn() => app(DatabaseHistories::class)->restart($connections->for($server), $held));
 
         if ($pause->holdsAny()) {
             $error === null ? $progress->step('starting') : $progress->end('starting', EngineSteps::RUNNING);

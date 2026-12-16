@@ -81,11 +81,11 @@ final class EnginePresenter
     {
         $users = DB::table('application_database')->whereIn('database_id', ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->select('id'))->pluck('application_id')->all();
 
-        return app(TeamAccess::class)->applicationsOn($user, $server)->orderBy('name')->get()->map(fn(Application $application): array => [
+        return Application::query()->near((string) $server->getKey())->with('server')->orderBy('name')->get()->filter(fn(Application $application): bool => app(TeamAccess::class)->canSeeApplication($user, $application))->map(fn(Application $application): array => [
             'id' => (string) $application->getKey(),
-            'name' => (string) $application->name,
+            'name' => $application->name . ($application->server_id === $server->getKey() ? '' : " on {$application->server?->name}"),
             'uses' => in_array($application->getKey(), $users, true),
-            'running' => $application->power_state === PowerState::Active,
+            'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
         ])->values()->all();
     }
 

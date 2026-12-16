@@ -32,6 +32,15 @@ final class FirewallRule
         return $protocol;
     }
 
+    public static function interface(string $interface): string
+    {
+        if (preg_match('/^[a-z][a-z0-9-]{0,14}$/D', $interface) !== 1) {
+            throw new InvalidArgumentException("[{$interface}] is not a valid interface name.");
+        }
+
+        return $interface;
+    }
+
     public static function ip(string $ip): string
     {
         $address = explode('/', $ip, 2);

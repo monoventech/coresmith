@@ -34,7 +34,7 @@ trait ReplacesData
         return [
             'name' => ['required', 'string', Rule::in([(string) $this->database()->name])],
             'stop' => ['array'],
-            'stop.*' => ['string', Rule::exists('applications', 'id')->where('server_id', $this->database()->server_id), $this->seen(...)],
+            'stop.*' => ['string', $this->near(...), $this->seen(...)],
         ];
     }
 
@@ -48,9 +48,17 @@ trait ReplacesData
         return [
             'name.required' => $confirm,
             'name.in' => $confirm,
-            'stop.*.exists' => "Only apps on {$this->database()->server?->name} can be stopped.",
             'data_from.required' => 'Enter the address of the other database, or a link to a dump.',
         ];
+    }
+
+    private function near(string $attribute, mixed $value, Closure $fail): void
+    {
+        $database = $this->database();
+
+        if (!is_string($value) || !Application::query()->near((string) $database->server_id, (string) $database->getKey())->whereKey($value)->exists()) {
+            $fail("Only apps on {$database->server?->name}, or connected to {$database->name}, can be stopped.");
+        }
     }
 
     private function seen(string $attribute, mixed $value, Closure $fail): void

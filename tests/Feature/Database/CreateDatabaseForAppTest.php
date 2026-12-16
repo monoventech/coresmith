@@ -28,19 +28,21 @@ function createForAppApp(Server $server, string $name, string $slug): Applicatio
     return Application::factory()->create(['server_id' => $server->id, 'team_id' => $server->team_id, 'name' => $name, 'slug' => $slug, 'env_variables' => "APP_NAME={$name}"]);
 }
 
-test('Create a database lists the apps on this server with what each already uses and the names Coresmith would give', function () {
+test("Create a database lists this server's apps first, then the team's other ones, with what each already uses and the names Coresmith would give", function () {
     [$owner, $server] = createForAppOwner();
     $shop = createForAppApp($server, 'Shop', 'shop');
     $blog = createForAppApp($server, 'Blog', 'blog');
     $redis = ManagedDatabase::factory()->redis()->for($server->team)->for($server)->create(['name' => 'blog_redis']);
     $blog->databases()->attach($redis);
-    createForAppApp(Server::factory()->for($server->team)->create(), 'Elsewhere', 'elsewhere');
+    $elsewhere = createForAppApp(Server::factory()->for($server->team)->create(['name' => 'web-02']), 'Admin', 'admin');
+    createForAppApp(Server::factory()->create(), 'Stranger', 'stranger');
 
     $this->actingAs($owner)->get(route('servers.databases.create', $server))
         ->assertInertia(fn(AssertableInertia $page) => $page
             ->where('apps', [
-                ['id' => $blog->id, 'name' => 'Blog', 'uses' => ['sql' => null, 'redis' => 'blog_redis'], 'names' => ['postgresql' => 'blog', 'mysql' => 'blog', 'redis' => 'blog_redis_2']],
-                ['id' => $shop->id, 'name' => 'Shop', 'uses' => ['sql' => null, 'redis' => null], 'names' => ['postgresql' => 'shop', 'mysql' => 'shop', 'redis' => 'shop_redis']],
+                ['id' => $blog->id, 'name' => 'Blog', 'server' => null, 'uses' => ['sql' => null, 'redis' => 'blog_redis'], 'names' => ['postgresql' => 'blog', 'mysql' => 'blog', 'redis' => 'blog_redis_2']],
+                ['id' => $shop->id, 'name' => 'Shop', 'server' => null, 'uses' => ['sql' => null, 'redis' => null], 'names' => ['postgresql' => 'shop', 'mysql' => 'shop', 'redis' => 'shop_redis']],
+                ['id' => $elsewhere->id, 'name' => 'Admin', 'server' => 'web-02', 'uses' => ['sql' => null, 'redis' => null], 'names' => null],
             ])
             ->where('add_app_href', route('servers.applications.create', $server)));
 });
@@ -52,7 +54,7 @@ test("a database created for an app is named after it and its connection is in t
 
     $this->actingAs($owner)->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $shop->id, 'privilege_level' => 'extended'])
         ->assertRedirect(route('servers.databases.index', $server))
-        ->assertSessionHas('success', "Creating shop for Shop. Its connection is already in Shop's variables, so deploy Shop once it's ready.");
+        ->assertSessionHas('success', "Creating shop for Shop. Its connection is already in Shop's variables, so deploy Shop to use it.");
 
     $database = ManagedDatabase::query()->sole();
 
@@ -80,7 +82,7 @@ test('an app gets one SQL database and one Redis, so a second of the same kind i
     expect(ManagedDatabase::query()->pluck('name')->sort()->values()->all())->toBe(['shop', 'shop_redis']);
 });
 
-test('an app on another server, or none at all, is refused', function (Closure $id) {
+test("another team's app, or none at all, is refused", function (Closure $id) {
     Queue::fake();
     [$owner, $server] = createForAppOwner();
 
@@ -89,7 +91,6 @@ test('an app on another server, or none at all, is refused', function (Closure $
 
     expect(ManagedDatabase::query()->count())->toBe(0);
 })->with([
-    'another server' => [fn(Server $server) => createForAppApp(Server::factory()->for($server->team)->create(), 'Elsewhere', 'elsewhere')->id],
     'another team' => [fn(Server $server) => Application::factory()->create()->id],
     'none' => [fn(Server $server) => ''],
 ]);

@@ -31,7 +31,7 @@ function restoreDatabaseFixture(array $attributes = []): ManagedDatabase
 
 function restoreDatabaseApp(ManagedDatabase $database, string $name, PowerState $state = PowerState::Active): Application
 {
-    return Application::factory()->for($database->team)->for($database->server)->create(['name' => $name, 'power_state' => $state]);
+    return Application::factory()->for($database->team)->for($database->server)->create(['name' => $name, 'power_state' => $state, 'current_release' => '20261201-090000']);
 }
 
 function restoreDatabaseTransport(): FakeSSHTransport
@@ -222,7 +222,7 @@ test('an app that was already stopped stays stopped', function () {
 test('an app on another server is never stopped', function () {
     Notification::fake();
     $database = restoreDatabaseFixture();
-    $elsewhere = Application::factory()->for($database->team)->for(Server::factory()->for($database->team))->create(['power_state' => PowerState::Active]);
+    $elsewhere = Application::factory()->for($database->team)->for(Server::factory()->for($database->team))->create(['power_state' => PowerState::Active, 'current_release' => '20261201-090000']);
 
     $transport = restoreDatabaseRun($database, restoreDatabaseTransport(), stop: [$elsewhere->id]);
 

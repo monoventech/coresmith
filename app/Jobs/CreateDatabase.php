@@ -55,8 +55,9 @@ final class CreateDatabase implements ShouldQueue
 
                 $databases->create($connection, $this->database, $password);
 
-                $this->database->forceFill(['db_password' => $password, 'credentials_shown_at' => null, 'is_external' => $external, 'status' => ManagedDatabase::READY, 'creation_error' => null])->save();
+                $this->database->forceFill(['db_password' => $password, 'credentials_shown_at' => null, 'is_external' => $external, 'status' => ManagedDatabase::READY, 'creation_error' => null]);
                 app(DatabaseConnections::class)->refresh($this->database);
+                $this->database->save();
             } finally {
                 $connections->disconnect($server);
             }

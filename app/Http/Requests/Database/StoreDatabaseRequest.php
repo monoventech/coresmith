@@ -15,6 +15,7 @@ use App\Models\Application;
 use App\Models\Server;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\PostgresVersions;
+use App\Services\Links\ServerLinks;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -56,7 +57,15 @@ final class StoreDatabaseRequest extends FormRequest
             $application = $this->application();
 
             if ($application === null || !$this->user()->can('manageEnvironment', $application)) {
-                $validator->errors()->add('application_id', 'Pick an app on this server that you can change.');
+                $validator->errors()->add('application_id', 'Pick an app you can change.');
+
+                return;
+            }
+
+            $refused = $application->server === null ? null : app(ServerLinks::class)->refusal($this->user(), $this->route('server'), $application->server);
+
+            if ($refused !== null) {
+                $validator->errors()->add('application_id', $refused);
 
                 return;
             }
@@ -73,7 +82,7 @@ final class StoreDatabaseRequest extends FormRequest
     {
         $server = $this->route('server');
 
-        return $server instanceof Server ? $server->applications()->whereKey($this->string('application_id')->value())->first() : null;
+        return $server instanceof Server ? Application::query()->where('team_id', $server->team_id)->whereKey($this->string('application_id')->value())->first() : null;
     }
 
     public function type(): DatabaseType

@@ -33,6 +33,7 @@ use App\Http\Controllers\DatabaseCopyController;
 use App\Http\Controllers\DatabaseDataController;
 use App\Http\Controllers\DatabaseEngineController;
 use App\Http\Controllers\DatabaseExtensionsController;
+use App\Http\Controllers\DatabaseHistoryController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseQueriesController;
@@ -59,6 +60,7 @@ use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerFirewallController;
 use App\Http\Controllers\ServerFrontDoorController;
 use App\Http\Controllers\ServerHostKeyController;
+use App\Http\Controllers\ServerLinkController;
 use App\Http\Controllers\ServerLogsController;
 use App\Http\Controllers\ServerProtectionController;
 use App\Http\Controllers\ServerRuntimeController;
@@ -214,6 +216,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('servers/{server}/tunnel', [ServerTunnelController::class, 'destroy'])
         ->middleware('throttle:6,1,server-tunnel')
         ->name('servers.tunnel.destroy');
+    Route::post('servers/{server}/links/{serverLink}/retry', [ServerLinkController::class, 'retry'])
+        ->middleware('throttle:6,1,server-links')
+        ->name('servers.links.retry');
     Route::post('servers/{server}/front-door', [ServerFrontDoorController::class, 'store'])
         ->middleware('throttle:6,1,server-front-door')
         ->name('servers.front-door.store');
@@ -400,6 +405,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
         ->name('servers.databases.copy');
+    Route::post('servers/{server}/databases/{database}/history', [DatabaseHistoryController::class, 'store'])
+        ->middleware('throttle:6,1,database-history')
+        ->name('servers.databases.history.store');
+    Route::delete('servers/{server}/databases/{database}/history', [DatabaseHistoryController::class, 'destroy'])
+        ->middleware('throttle:6,1,database-history')
+        ->name('servers.databases.history.destroy');
+    Route::post('servers/{server}/databases/{database}/back', [DatabaseHistoryController::class, 'back'])
+        ->middleware('throttle:6,1,database-back')
+        ->name('servers.databases.back');
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')
         ->name('servers.databases.password.show');

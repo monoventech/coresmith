@@ -42,7 +42,7 @@ final class ApplicationDatabaseController extends Controller
         };
 
         return back()->with('success', str_starts_with((string) ($database ?? $redis), 'new')
-            ? "Creating a {$engine} database for {$application->name}. Its settings are in the variables, so deploy once it's ready."
+            ? "Creating a {$engine} database for {$application->name}. Its settings are in the variables, so deploy to use it."
             : "Connected {$application->name} to {$connected->name}. Its settings are in the variables, so deploy to use it.");
     }
 }

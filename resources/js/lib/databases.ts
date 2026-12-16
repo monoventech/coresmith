@@ -12,6 +12,13 @@ export type BackupRow = {
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
+export type ConnectedApp = {
+    name: string
+    href: string
+    server?: string | null
+    link?: { state: 'linking' | 'linked' | 'failed'; error: string | null; retry: string | null } | null
+}
+
 export type BackupSchedule = { every: 'night' | 'hour'; kept: number; last: string | null; error: string | null }
 
 export type RestoreState = {
@@ -20,6 +27,7 @@ export type RestoreState = {
     step: string | null
     error: string | null
     copy_of: string | null
+    back?: boolean
     import: string | null
     left: string[]
 }
@@ -39,7 +47,7 @@ export type SqliteFiles = {
     rails: boolean
 }
 
-export function restoreStep(step: string | null, database: string, copy = false): string {
+export function restoreStep(step: string | null, database: string, copy = false, back = false): string {
     switch (step) {
         case 'bringing':
             return `Copying the data over. ${database} stays as it is until that's done.`
@@ -47,15 +55,34 @@ export function restoreStep(step: string | null, database: string, copy = false)
             return `Backing up ${database} as it is now.`
         case 'copying':
             return 'Getting the backup ready.'
+        case 'rebuilding':
+            return 'Rebuilding that moment from the copies in your bucket. The more data there is, the longer it takes.'
         case 'stopping':
             return 'Stopping apps.'
         case 'restoring':
-            return copy ? 'Loading the backup.' : `Replacing what's in ${database}.`
+            return back
+                ? 'Loading it into the new database.'
+                : copy
+                  ? 'Loading the backup.'
+                  : `Replacing what's in ${database}.`
         case 'starting':
             return 'Starting apps again.'
         default:
             return 'Waiting to start.'
     }
+}
+
+export type DatabaseHistory = {
+    state: 'off' | 'starting' | 'on' | 'failed' | 'stopping'
+    error: string | null
+    plan_note: string | null
+    needs_bucket: boolean
+    windows: { from: string; until: string }[]
+    starting_up: boolean
+    room: string | null
+    can_change: boolean
+    can_turn_off: boolean
+    can_go_back: boolean
 }
 
 export type ExpectedDatabase = {
