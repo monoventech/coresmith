@@ -73,10 +73,15 @@ final class EngineTuner
     private const BEGIN = <<<'BASH'
         cd /; kind=$1; unit=$2; units=("$unit"); [ "$kind" = mysql ] || units=('postgresql*')
         up() { if [ "$kind" = mysql ]; then mysqladmin --protocol=socket --connect-timeout=3 ping >/dev/null 2>&1; else pg_isready -q -t 3; fi; }
-        began=$(date +%s)
-        systemctl reset-failed "${units[@]}" 2>/dev/null; systemctl start "$unit"
-        for try in $(seq 30); do up && exit 0; sleep 1; done
-        echo "coresmith-engine: $(journalctl -u "${units[0]}" -u mariadb --since "@$began" -o cat 2>/dev/null | grep -m 1 -oE '(FATAL:|\[ERROR\]).*' || echo refused)"
+        stuck() { [ -n "$(systemctl list-units --state=failed,auto-restart --plain --no-legend "${units[@]}")" ] || systemctl show -p NRestarts --value "${units[@]}" 2>/dev/null | grep -q '^[1-9]'; }
+        began=$(date +%s); since=$(date -u +%FT%T)
+        systemctl reset-failed "${units[@]}" 2>/dev/null; systemctl start --no-block "$unit"
+        left=60
+        while [ $left -gt 0 ]; do up && exit 0; if stuck && [ $left -gt 4 ]; then left=4; fi; left=$((left - 1)); sleep 1; done
+        stuck || { echo 'coresmith-engine: starting'; exit 4; }
+        said=$(journalctl -u "${units[0]}" -u mariadb --since "@$began" -o cat 2>/dev/null | grep -m 1 -oE '(FATAL:|\[ERROR\]).*')
+        [ -n "$said" ] || [ "$kind" != mysql ] || said=$(tail -q -n 300 /var/log/mysql/error.log /var/log/mysqld.log /var/log/mysql/mysqld.log 2>/dev/null | awk -v since="$since" '$1 >= since' | grep -m 1 -oE '\[ERROR\].*')
+        echo "coresmith-engine: ${said:-refused}"
         exit 3
         BASH;
 
@@ -88,11 +93,19 @@ final class EngineTuner
         $unit = $type === DatabaseType::Postgresql ? 'postgresql' : MysqlDriver::unit($server->os_name);
         $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN, 'engine', $type->value, $unit])), sudo: true, timeout: self::SECONDS);
 
-        if ($result->failed()) {
-            $said = $this->said($result->output);
-
-            throw new EngineSettingsRefused(DatabaseEngine::nameOn($server, $type) . " didn't start on {$server->name}." . ($said === '' ? ' Read its log to see why.' : $said));
+        if ($result->successful()) {
+            return;
         }
+
+        $engine = DatabaseEngine::nameOn($server, $type);
+
+        if (str_contains($result->output, self::SAYS . ' starting')) {
+            throw new EngineSettingsRefused("{$engine} is still starting on {$server->name}. After a crash, that can take a few minutes for a big database.");
+        }
+
+        $said = $this->said($result->output);
+
+        throw new EngineSettingsRefused("{$engine} didn't start on {$server->name}." . ($said === '' ? ' Read its log to see why.' : $said));
     }
 
     public function apply(SSHConnection $connection, DatabaseType $type, EngineSettings $settings, int $serverMb): void
@@ -140,7 +153,7 @@ final class EngineTuner
 
     private function said(string $output): string
     {
-        return preg_match('/^' . self::SAYS . ' (?:FATAL:|\[ERROR\]) *(.+)$/m', $output, $match) === 1 ? ' It said: ' . Str::limit(trim($match[1]), 200) : '';
+        return preg_match('/^' . self::SAYS . ' (?:FATAL:|\[ERROR\]) *(?:\[[\w-]+\] +)*(.+)$/m', $output, $match) === 1 ? ' It said: ' . Str::limit(trim($match[1]), 200) : '';
     }
 
     private function reason(string $output, DatabaseType $type, EngineSettings $settings, Server $on): string

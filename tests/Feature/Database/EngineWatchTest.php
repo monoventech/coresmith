@@ -307,4 +307,6 @@ test('starting it says so when it runs, and why when it does not', function (str
     'it runs' => ['', 0, null, null],
     'it says why not' => ["coresmith-engine: FATAL:  could not write lock file \"postmaster.pid\": No space left on device\n", 3, 'PostgreSQL didn\'t start on forge-01. It said: could not write lock file "postmaster.pid": No space left on device', 'down'],
     'it says nothing' => ["coresmith-engine: refused\n", 3, "PostgreSQL didn't start on forge-01. Read its log to see why.", 'down'],
+    'it says it the way MySQL does' => ["coresmith-engine: [ERROR] [MY-000067] [Server] unknown variable 'pool=banana'.\n", 3, "PostgreSQL didn't start on forge-01. It said: unknown variable 'pool=banana'.", 'down'],
+    'it is still going through its data' => ["coresmith-engine: starting\n", 4, 'PostgreSQL is still starting on forge-01. After a crash, that can take a few minutes for a big database.', 'down'],
 ]);
