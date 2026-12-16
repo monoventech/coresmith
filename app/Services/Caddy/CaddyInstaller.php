@@ -184,6 +184,7 @@ final class CaddyInstaller
         $config['logging']['logs']['access']['exclude'] = [CoresmithSite::LOGGER_NAME];
         $config['logging']['logs'][CoresmithSite::LOGGER] = $site->logger();
         $config['apps']['http']['servers'][CoresmithSite::INTERNAL_SERVER] = $site->internalServer();
+        $config['apps']['pki'] = ['certificate_authorities' => ['local' => ['install_trust' => false]]];
         $config['apps']['tls'] = [
             'automation' => [
                 'policies' => [...$policies, ...$site->sitePolicies(), $site->anyPolicy()],
