@@ -18,6 +18,7 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseIsolation;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsers;
+use App\Services\Database\DataExport;
 use App\Services\Database\DataTable;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\RowsAsked;
@@ -699,3 +700,99 @@ test('the tables of a real database are listed and read a page at a time, whatev
         $connection->disconnect();
     }
 })->with([DatabaseType::Mysql, DatabaseType::Postgresql]);
+
+test('rows of a real database are changed, added, deleted and taken out as CSV', function (DatabaseType $type) {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $data = app(DatabaseData::class);
+    $export = app(DataExport::class);
+    $postgres = $type === DatabaseType::Postgresql;
+    $name = 'live_rows_' . Str::lower(Str::random(8));
+    $database = ManagedDatabase::factory()->for($connection->server())->create(['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => 'standard', 'port' => $postgres ? 5432 : 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
+    $odd = "O'Brien \\ \"q\"; DROP TABLE people; -- é\n\tnext, line\r\n\\! id";
+
+    try {
+        $databases->create($connection, $database, $database->db_password);
+        $made = $data->run($connection, $database, $postgres
+            ? "CREATE TABLE people (id serial PRIMARY KEY, \"na\"\"me\" text, bio text NOT NULL DEFAULT 'none', age int CHECK (age > 0), active boolean, tags text[], extra jsonb, price numeric(8,2), seen timestamptz, photo bytea); INSERT INTO people (\"na\"\"me\", bio, age, active, tags, extra, price, seen, photo) VALUES ('Ada', '', 36, true, '{a,\"b c\"}', '{\"a\": 1}', 1.50, '2026-12-16 10:00:00+00', '\\x00ff'), (NULL, 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL); CREATE TABLE pairs (a text, b int, PRIMARY KEY (a, b)); INSERT INTO pairs VALUES ('x y', 1), ('x y', 2); CREATE TABLE defaults (id serial PRIMARY KEY, made timestamptz DEFAULT now());"
+            : "CREATE TABLE people (id int AUTO_INCREMENT PRIMARY KEY, `na\"me` varchar(200), bio varchar(200) NOT NULL DEFAULT 'none', age int CHECK (age > 0), active tinyint(1), kind enum('a','b''c') NULL, extra json, price decimal(8,2), seen datetime, photo blob, flags bit(4)); INSERT INTO people (`na\"me`, bio, age, active, kind, extra, price, seen, photo, flags) VALUES ('Ada', '', 36, 1, 'a', '{\"a\": 1}', 1.50, '2026-12-16 10:00:00', x'00ff', b'0101'), (NULL, 'x', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL); CREATE TABLE pairs (a varchar(50), b int, PRIMARY KEY (a, b)); INSERT INTO pairs VALUES ('x y', 1), ('x y', 2); CREATE TABLE defaults (id int AUTO_INCREMENT PRIMARY KEY, made timestamp DEFAULT CURRENT_TIMESTAMP);", true);
+        expect($made->trouble)->toBeNull($made->error ?? '');
+
+        $tables = collect($data->tables($connection, $database))->keyBy('name');
+        $people = $tables['people'];
+        $at = fn(array $row, string $column): ?string => $row[array_search($column, array_column($people->columns, 'name'), true)];
+        $row = fn(string $id): array => $data->row($connection, $database, $people, [$id])->results[0]->rows[0] ?? [];
+        $change = fn(string $id, array $before, array $set): SqlAnswer => $data->change($connection, $database, $people, [$id], $before, $set);
+
+        $named = $change('1', ['na"me' => 'Ada', 'bio' => '', 'age' => '36'], ['na"me' => $odd, 'bio' => "it's", 'age' => '37']);
+        expect($named->trouble)->toBeNull($named->error ?? '')->and($at($named->results[0]->rows[0], 'na"me'))->toBe($odd)->and($at($named->results[0]->rows[0], 'age'))->toBe('37');
+
+        expect($change('1', ['na"me' => 'Ada'], ['na"me' => 'late'])->trouble)->toBe(SqlAnswer::MOVED)
+            ->and($change('1', ['bio' => "IT'S"], ['bio' => 'late'])->trouble)->toBe(SqlAnswer::MOVED)
+            ->and($change('99', ['bio' => 'x'], ['bio' => 'late'])->trouble)->toBe(SqlAnswer::MOVED)
+            ->and($at($row('1'), 'na"me'))->toBe($odd);
+
+        $nothing = $change('2', ['na"me' => null, 'age' => null], ['na"me' => '', 'age' => '5']);
+        expect($at($nothing->results[0]->rows[0], 'na"me'))->toBe('')
+            ->and($at($change('2', ['na"me' => ''], ['na"me' => null])->results[0]->rows[0], 'na"me'))->toBeNull();
+
+        $bad = $change('2', ['age' => '5'], ['age' => '-1']);
+        expect($bad->trouble)->toBe(SqlAnswer::REFUSED)->and($bad->error)->toContain('people')->and($at($row('2'), 'age'))->toBe('5')
+            ->and($change('2', ['age' => '5'], ['age' => 'old'])->trouble)->toBe(SqlAnswer::REFUSED);
+
+        $before = $row('1');
+        $typed = $postgres ? ['active' => 'false', 'tags' => '{"x, y",z}', 'extra' => '{"b": [1, 2]}', 'price' => '2.25', 'seen' => '2027-01-01 00:00:00+00'] : ['active' => '0', 'kind' => "b'c", 'extra' => '{"b": [1, 2]}', 'price' => '2.25', 'seen' => '2027-01-01 00:00:00'];
+        $after = $change('1', collect($typed)->map(fn(string $value, string $column): ?string => $at($before, $column))->all(), $typed);
+        expect($after->trouble)->toBeNull($after->error ?? '');
+        foreach ($typed as $column => $value) {
+            expect($at($after->results[0]->rows[0], $column))->toBe($value, $column);
+        }
+
+        $key = $change('2', ['id' => '2'], ['id' => '20']);
+        expect($at($key->results[0]->rows[0], 'id'))->toBe('20')->and($row('2'))->toBe([]);
+
+        $pairs = $tables['pairs'];
+        $gone = $data->remove($connection, $database, $pairs, ['x y', '1']);
+        expect($gone->trouble)->toBeNull($gone->error ?? '')->and($data->remove($connection, $database, $pairs, ['x y', '1'])->trouble)->toBe(SqlAnswer::MOVED)
+            ->and($data->rows($connection, $database, $pairs, new RowsAsked)->results[0]->rows)->toBe([['x y', '2']]);
+
+        expect($data->add($connection, $database, $tables['defaults'], [])->trouble)->toBeNull()
+            ->and($data->add($connection, $database, $people, ['na"me' => $odd, 'age' => null])->trouble)->toBeNull()
+            ->and($data->add($connection, $database, $people, ['age' => '-5'])->trouble)->toBe(SqlAnswer::REFUSED);
+
+        $csv = function (DataTable $table, RowsAsked $asked) use ($connection, $database, $export): array {
+            $wrote = $export->write($connection, $database, $table, $asked);
+            expect($wrote)->toBeArray($wrote instanceof SqlAnswer ? (string) $wrote->error : '');
+            $text = '';
+            $export->send($connection, $wrote['folder'], $wrote['bytes'], function (string $part) use (&$text): void {
+                $text .= $part;
+            });
+            $export->clean($connection, $wrote['folder']);
+            expect(strlen($text))->toBe($wrote['bytes'])->and(trim($connection->execute('ls -d ' . $wrote['folder'] . ' 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
+            $file = fopen('php://memory', 'r+');
+            fwrite($file, $text);
+            rewind($file);
+            $rows = [];
+
+            while (($line = fgetcsv($file, escape: '')) !== false) {
+                $rows[] = $line;
+            }
+
+            return $rows;
+        };
+
+        $rows = $csv($people, new RowsAsked(sort: 'id'));
+        expect($rows[0])->toBe(array_column($people->columns, 'name'))->and(collect($rows)->skip(1)->pluck(1)->sort()->values()->all())->toBe(['', $odd, $odd])
+            ->and($csv($people, new RowsAsked(column: 'na"me', test: RowTest::Nothing)))->toHaveCount(2)
+            ->and($csv($pairs, new RowsAsked))->toBe([['a', 'b'], ['x y', '2']]);
+
+        $data->run($connection, $database, $postgres ? "CREATE TABLE big AS SELECT n AS id, repeat('x', 1000) AS v FROM generate_series(1, 60000) n" : "CREATE TABLE big (id int, v varchar(1000)); INSERT INTO big SELECT a.n * 1000 + b.n, REPEAT('x', 1000) FROM (SELECT ORDINAL_POSITION + 0 AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'information_schema' LIMIT 250) a, (SELECT ORDINAL_POSITION AS n FROM information_schema.COLUMNS LIMIT 250) b", true);
+        $big = collect($data->tables($connection, $database))->firstWhere('name', 'big');
+        $much = $export->write($connection, $database, $big, new RowsAsked);
+        expect($much)->toBeInstanceOf(SqlAnswer::class)->and($much->trouble)->toBe(SqlAnswer::TOO_MUCH)
+            ->and(trim($connection->execute('ls -d /tmp/coresmith-export.* 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
+    } finally {
+        rescue(fn() => $databases->drop($connection, $database), report: false);
+        $connection->disconnect();
+    }
+})->with([DatabaseType::Postgresql, DatabaseType::Mysql]);

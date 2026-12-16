@@ -74,6 +74,8 @@ final class DataPresenter
             SqlAnswer::COMMAND => "Commands that start with a backslash don't work here, only SQL does.",
             SqlAnswer::TOO_BIG => 'The result is too big to read here. Add a LIMIT, then run it again.',
             SqlAnswer::TOO_OLD => "PostgreSQL on {$server->name} is missing a security update this page needs. Install the server's package updates, then try again.",
+            SqlAnswer::TOO_MUCH => "That's more than Coresmith can hand over at once. Filter the rows first, or download a backup from the database's page.",
+            SqlAnswer::MOVED => "This row isn't as it was when you opened it, so nothing changed. Close it and read the rows again.",
             SqlAnswer::SIGN_IN => "{$engine} on {$server->name} didn't let Coresmith in as {$database->db_user}.",
             default => "{$engine} refused it.",
         }, in_array($answer->trouble, [SqlAnswer::SIGN_IN, SqlAnswer::REFUSED], true) ? $answer->error : null);

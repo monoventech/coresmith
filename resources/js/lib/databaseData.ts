@@ -30,11 +30,29 @@ export type DataView = {
     starter: string | null
 }
 
-export type DataUrls = { page: string; tables: string; rows: string; row: string; sql: string }
+export type DataUrls = {
+    page: string
+    tables: string
+    rows: string
+    row: string
+    change: string
+    remove: string
+    export: string
+    sql: string
+}
 
-export type DataLimits = { seconds: number; rows: number; characters: number }
+export type DataLimits = { seconds: number; rows: number; characters: number; whole: number; exported: number }
 
 export type Trouble = { kind: string; text: string; words: string | null }
+
+export type RowChanges = {
+    engine: string
+    longest: number
+    why: string | null
+    waiting: boolean
+    save: (set: Record<string, Cell>) => Promise<Trouble | null>
+    remove: () => Promise<Trouble | null>
+}
 
 export type RowFilter = { column: string; test: string; value: string }
 
@@ -154,4 +172,62 @@ export function keyOf(columns: ListedTable['columns'], row: Cell[]): string[] | 
         .map((part) => part.value)
 
     return key.length > 0 && key.every((value): value is string => value !== null) ? key : null
+}
+
+const FIXED = {
+    postgresql: /^bytea$/i,
+    mysql: /^(tiny|medium|long)?blob\b|^(var)?binary\b|^vector\b|^bit\b|^(multi)?(point|linestring|polygon)\b|^geom/i
+}
+
+export function choicesOf(type: string | null, engine: string): string[] | null {
+    if (engine === 'postgresql') {
+        return type === 'boolean' ? ['true', 'false'] : null
+    }
+
+    const listed = /^enum\((.*)\)$/is.exec(type ?? '')
+
+    return listed
+        ? [...listed[1].matchAll(/'((?:[^']|'')*)'/g)].map(([, choice]) => choice.replaceAll("''", "'"))
+        : null
+}
+
+export const writable = (type: string | null, engine: string) =>
+    !FIXED[engine === 'postgresql' ? 'postgresql' : 'mysql'].test(type ?? '')
+
+export const longType = (type: string | null) => /text|json|xml|\[\]|char|hstore|vector/i.test(type ?? '')
+
+export function csv(columns: string[], rows: Cell[][]): string {
+    const cell = (value: Cell) =>
+        value === null ? '' : value === '' || /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value
+
+    return [columns, ...rows].map((row) => `${row.map(cell).join(',')}\n`).join('')
+}
+
+export function saveFile(name: string, content: Blob) {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(content)
+    link.download = name
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+
+export async function download(url: string, body: Record<string, unknown>, name: string): Promise<Trouble | null> {
+    try {
+        const response = await sendJson(url, 'POST', body)
+
+        if (response.headers.get('content-type')?.startsWith('text/csv')) {
+            saveFile(name, await response.blob())
+
+            return null
+        }
+
+        const data = (await response.json().catch(() => null)) as {
+            trouble?: Trouble | null
+            message?: string
+        } | null
+
+        return response.ok ? (data?.trouble ?? UNANSWERED) : refusal(response.status, data?.message)
+    } catch {
+        return UNANSWERED
+    }
 }

@@ -89,6 +89,42 @@ final class DatabaseData
         return $this->sql->run($connection, $database, $this->queries->row($database->type, $table, $key, self::ALL_CHARACTERS), rows: 1);
     }
 
+    /**
+     * @param  list<string>  $key
+     * @param  array<string, string|null>  $before
+     * @param  array<string, string|null>  $set
+     */
+    public function change(SSHConnection $connection, ManagedDatabase $database, DataTable $table, array $key, array $before, array $set): SqlAnswer
+    {
+        $answer = $this->sql->run($connection, $database, $this->queries->change($database->type, $table, $key, $before, $set), changes: true);
+
+        if ($answer->failed()) {
+            return $answer;
+        }
+
+        $now = array_map(fn(DataColumn $column, string $value): string => $set[$column->name] ?? $value, $table->key(), $key);
+
+        return $answer->found() ? $this->row($connection, $database, $table, $now) : new SqlAnswer(trouble: SqlAnswer::MOVED);
+    }
+
+    /**
+     * @param  array<string, string|null>  $set
+     */
+    public function add(SSHConnection $connection, ManagedDatabase $database, DataTable $table, array $set): SqlAnswer
+    {
+        return $this->sql->run($connection, $database, $this->queries->add($database->type, $table, $set), changes: true);
+    }
+
+    /**
+     * @param  list<string>  $key
+     */
+    public function remove(SSHConnection $connection, ManagedDatabase $database, DataTable $table, array $key): SqlAnswer
+    {
+        $answer = $this->sql->run($connection, $database, $this->queries->remove($database->type, $table, $key), changes: true);
+
+        return $answer->failed() || $answer->found() ? $answer : new SqlAnswer(trouble: SqlAnswer::MOVED);
+    }
+
     public function run(SSHConnection $connection, ManagedDatabase $database, string $sql, bool $changes): SqlAnswer
     {
         try {

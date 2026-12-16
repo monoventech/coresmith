@@ -9,11 +9,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Exceptions\SSHCommandFailedException;
+use App\Http\Requests\Database\ChangeRowRequest;
 use App\Http\Requests\Database\ReadRowsRequest;
 use App\Http\Requests\Database\RunSqlRequest;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseData;
+use App\Services\Database\DataExport;
 use App\Services\Database\DataPresenter;
 use App\Services\Database\DataTable;
 use App\Services\Database\History\DatabaseHistories;
@@ -31,6 +33,7 @@ use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 final class DatabaseDataController extends Controller
 {
@@ -69,10 +72,10 @@ final class DatabaseDataController extends Controller
                 'descending' => $request->query('dir') === 'desc',
                 'starter' => $sql && $table !== null ? $this->data->starter($database, $table, new RowsAsked) : null,
             ],
-            'urls' => collect(['page' => 'index', 'tables' => 'tables', 'rows' => 'rows', 'row' => 'row', 'sql' => 'sql'])
+            'urls' => collect(['page' => 'index', 'tables' => 'tables', 'rows' => 'rows', 'row' => 'row', 'change' => 'change', 'remove' => 'remove', 'export' => 'export', 'sql' => 'sql'])
                 ->map(fn(string $name): string => route("servers.databases.data.{$name}", [$server, $database]))->all(),
             'blocked' => $this->presenter->blocked($server, $database),
-            'limits' => ['seconds' => SqlRunner::SECONDS, 'rows' => SqlRunner::ROWS, 'characters' => DatabaseData::CHARACTERS],
+            'limits' => ['seconds' => SqlRunner::SECONDS, 'rows' => SqlRunner::ROWS, 'characters' => DatabaseData::CHARACTERS, 'whole' => DatabaseData::ALL_CHARACTERS, 'exported' => DataExport::ROWS],
         ]);
     }
 
@@ -105,6 +108,81 @@ final class DatabaseDataController extends Controller
         return $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($database, $key): ?SqlAnswer {
             return $key !== [] && count($key) === count($table->key()) ? $this->data->row($connection, $database, $table, $key) : null;
         }, fn(DataTable $table, SqlAnswer $answer): array => ['row' => $answer->results[0]->rows[0] ?? null]);
+    }
+
+    public function change(ChangeRowRequest $request, Server $server, ManagedDatabase $database): JsonResponse
+    {
+        $this->allow($server, $database);
+        $key = $request->key();
+
+        return $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($request, $database, $key): SqlAnswer {
+            $set = $request->set($database->type, $table);
+
+            if ($key === []) {
+                return $this->data->add($connection, $database, $table, $set);
+            }
+
+            $before = $request->before();
+
+            return match (true) {
+                count($key) !== count($table->key()), array_diff_key($set, $before) !== [] => new SqlAnswer(trouble: SqlAnswer::MOVED),
+                $set === [] => $this->data->row($connection, $database, $table, $key),
+                default => $this->data->change($connection, $database, $table, $key, $before, $set),
+            };
+        }, function (DataTable $table, SqlAnswer $answer) use ($request, $database, $key): array {
+            $columns = array_keys($request->set($database->type, $table));
+            activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name, ...($key === [] ? [] : ['columns' => $columns])])->log($key === [] ? 'database_row_added' : 'database_row_changed');
+
+            return $key === [] ? ['added' => true] : ['row' => $answer->results[0]->rows[0] ?? null];
+        });
+    }
+
+    public function remove(Request $request, Server $server, ManagedDatabase $database): JsonResponse
+    {
+        $this->allow($server, $database);
+        $asked = $request->validate(['schema' => ['nullable', 'string', 'max:63'], 'table' => ['required', 'string', 'max:64'], 'key' => ['required', 'json', 'max:20000']]);
+        $key = array_values(array_filter((array) json_decode($asked['key'], true), is_string(...)));
+
+        return $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($database, $key): SqlAnswer {
+            return $key === [] || count($key) !== count($table->key()) ? new SqlAnswer(trouble: SqlAnswer::MOVED) : $this->data->remove($connection, $database, $table, $key);
+        }, function (DataTable $table) use ($request, $database): array {
+            activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name])->log('database_row_deleted');
+
+            return ['removed' => true];
+        });
+    }
+
+    public function export(ReadRowsRequest $request, Server $server, ManagedDatabase $database, DataExport $export): JsonResponse|StreamedResponse
+    {
+        $this->allow($server, $database);
+        $file = null;
+        $answer = $this->onTable($request, $server, $database, function (SSHConnection $connection, DataTable $table) use ($request, $database, $export, &$file): SqlAnswer {
+            $wrote = $export->write($connection, $database, $table, $request->asked());
+
+            if ($wrote instanceof SqlAnswer) {
+                return $wrote;
+            }
+
+            $file = $wrote;
+            activity()->performedOn($database)->causedBy($request->user())->withProperties(['table' => $table->name])->log('database_rows_downloaded');
+
+            return new SqlAnswer;
+        }, fn(): array => []);
+
+        return $file === null ? $answer : response()->streamDownload(function () use ($server, $export, $file): void {
+            $connection = $this->connections->brief($server, self::SIGN_IN_SECONDS);
+
+            try {
+                $export->send($connection, $file['folder'], $file['bytes'], function (string $part): void {
+                    echo $part;
+                    ob_get_level() > 0 && ob_flush();
+                    flush();
+                });
+            } finally {
+                $export->clean($connection, $file['folder']);
+                $connection->disconnect();
+            }
+        }, preg_replace('/[^A-Za-z0-9._-]+/', '-', $request->string('table')->value()) . '.csv', ['Content-Type' => 'text/csv; charset=utf-8', 'Content-Length' => (string) $file['bytes'], 'X-Accel-Buffering' => 'no']);
     }
 
     public function run(RunSqlRequest $request, Server $server, ManagedDatabase $database): JsonResponse

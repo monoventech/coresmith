@@ -4,6 +4,7 @@
     // See LICENSE file in the project root.
     import DataGrid from '@/components/databases/data/DataGrid.svelte'
     import DataTrouble from '@/components/databases/data/DataTrouble.svelte'
+    import NewRowSheet from '@/components/databases/data/NewRowSheet.svelte'
     import RowSheet from '@/components/databases/data/RowSheet.svelte'
     import StayLink from '@/components/StayLink.svelte'
     import { Button, buttonVariants } from '@/components/ui/button'
@@ -21,12 +22,13 @@
         TableRows,
         Trouble
     } from '@/lib/databaseData'
-    import { ask, keyOf, needsValue, rowRange, tableLabel, TESTS } from '@/lib/databaseData'
+    import { ask, download, keyOf, needsValue, rowRange, tableLabel, TESTS } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
     import { ArrowLeft, ChevronLeft, ChevronRight, ListFilter } from '@lucide/svelte'
 
     let {
         urls,
+        engine,
         table,
         view,
         limits,
@@ -35,6 +37,7 @@
         onsql
     }: {
         urls: DataUrls
+        engine: string
         table: ListedTable
         view: DataView
         limits: DataLimits
@@ -54,6 +57,10 @@
     let opened = $state<number | null>(null)
     let whole = $state<Record<number, Cell[]>>({})
     let missed = $state<number | null>(null)
+    let adding = $state(false)
+    let saving = $state(false)
+    let exportTrouble = $state<Trouble | null>(null)
+    let said = $state('')
 
     const label = $derived(tableLabel(table))
     const columns = $derived<GridColumn[]>(
@@ -119,6 +126,73 @@
         draft = { column: '', test: 'is', value: '' }
     }
 
+    const named = () => ({ schema: table.schema, table: table.name })
+
+    async function change(at: number, set: Record<string, Cell>): Promise<Trouble | null> {
+        const values = whole[at] ?? answer?.rows[at] ?? []
+        const before = Object.fromEntries(
+            Object.keys(set).map((name) => [name, values[columns.findIndex((column) => column.name === name)] ?? null])
+        )
+        const reply = await ask<{ row: Cell[] | null }>(urls.change, {
+            ...named(),
+            key: JSON.stringify(keyOf(table.columns, values)),
+            before: JSON.stringify(before),
+            set: JSON.stringify(set)
+        })
+
+        if (reply.trouble === null && reply.answer?.row && answer) {
+            whole[at] = reply.answer.row
+            answer.rows[at] = reply.answer.row.map((cell) => cell?.slice(0, limits.characters) ?? null)
+        }
+
+        return reply.trouble
+    }
+
+    async function remove(at: number): Promise<Trouble | null> {
+        const reply = await ask<{ removed: boolean }>(urls.remove, {
+            ...named(),
+            key: JSON.stringify(keyOf(table.columns, whole[at] ?? answer?.rows[at] ?? []))
+        })
+
+        if (reply.trouble === null) {
+            opened = null
+            again += 1
+            said = 'Deleted.'
+        }
+
+        return reply.trouble
+    }
+
+    async function add(set: Record<string, Cell>): Promise<Trouble | null> {
+        const reply = await ask<{ added: boolean }>(urls.change, { ...named(), set: JSON.stringify(set) })
+
+        if (reply.trouble === null) {
+            adding = false
+            again += 1
+            said = 'Added.'
+        }
+
+        return reply.trouble
+    }
+
+    async function save() {
+        saving = true
+        said = ''
+        exportTrouble = await download(
+            urls.export,
+            { ...named(), sort: view.sort, descending: view.descending, ...(filter ?? {}) },
+            `${label}.csv`
+        )
+        saving = false
+
+        if (exportTrouble === null) {
+            said =
+                (answer?.total?.count ?? 0) > limits.exported
+                    ? `Downloaded the first ${limits.exported.toLocaleString('en-GB')} rows.`
+                    : 'Downloaded.'
+        }
+    }
+
     async function open(row: number) {
         opened = row
         missed = null
@@ -160,10 +234,17 @@
         <div class="min-w-0 flex-1 max-lg:basis-full">
             <h2 class="m-0 truncate font-mono text-[14px] font-semibold" title={label}>{label}</h2>
             <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground" role="status" data-testid="rows-range">
-                {#if answer}{rowRange(answer)}{table.size ? ` · ${table.size}` : ''}{:else if reading}Reading {label}…{:else}&nbsp;{/if}
+                {#if answer}{rowRange(answer)}{table.size ? ` · ${table.size}` : ''}{said
+                        ? ` · ${said}`
+                        : ''}{:else if reading}Reading {label}…{:else}&nbsp;{/if}
             </p>
         </div>
-        <div class="flex gap-2">
+        <div class="flex flex-wrap gap-2">
+            {#if !table.view}
+                <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => ((adding = true), (said = ''))}
+                    >Add a row</Button
+                >
+            {/if}
             <Button
                 variant="outline"
                 size="sm"
@@ -183,8 +264,19 @@
                 class={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-sm:h-11')}
                 onfollow={() => answer && onsql(answer.sql)}>Open in SQL</StayLink
             >
+            <Button
+                variant="outline"
+                size="sm"
+                class="max-sm:h-11"
+                disabled={saving || !answer?.rows.length}
+                onclick={save}>{saving ? 'Preparing…' : 'Download CSV'}</Button
+            >
         </div>
     </div>
+
+    {#if exportTrouble}
+        <div class="border-t border-border p-4"><DataTrouble trouble={exportTrouble} /></div>
+    {/if}
 
     {#if filtering}
         <form
@@ -327,5 +419,19 @@
               : 'Reading the rest…'}
         previous={at > 0 ? () => open(at - 1) : null}
         next={at < answer.rows.length - 1 ? () => open(at + 1) : null}
+        changes={table.view
+            ? null
+            : {
+                  engine,
+                  longest: limits.whole,
+                  why: keyOf(table.columns, answer.rows[at])
+                      ? null
+                      : "This table has no primary key, so rows can't be changed here. Use the SQL tab instead.",
+                  waiting: cutIn.length > 0,
+                  save: (set) => change(at, set),
+                  remove: () => remove(at)
+              }}
     />
 {/if}
+
+<NewRowSheet bind:open={adding} table={label} {columns} {engine} longest={limits.whole} {add} />
