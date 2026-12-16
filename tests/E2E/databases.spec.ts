@@ -789,7 +789,7 @@ test.describe('backups and restore', () => {
         await dialog(page).getByLabel('Type atlas_production to restore it').fill('atlas_production')
         await dialog(page).getByRole('button', { name: 'Restore atlas_production' }).click()
 
-        await expect(dialog(page)).toContainText('Only apps on forge-01 can be stopped.')
+        await expect(dialog(page)).toContainText('Only apps on forge-01, or connected to atlas_production, can be stopped.')
         await expect(dialog(page).getByLabel('atlas')).not.toBeChecked()
         await expect(dialog(page).getByLabel('relay')).toBeChecked()
     })
