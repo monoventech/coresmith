@@ -13,7 +13,6 @@ use App\Notifications\Mail\CoresmithMail;
 use App\Notifications\Mail\Rows\EngineSteps;
 use App\Notifications\Mail\Tone;
 use App\Services\Database\EngineUpgrade;
-use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -46,9 +45,9 @@ final class EngineUpgradeNotification extends Notification implements ShouldQueu
         $worked = ($this->upgrade['state'] ?? null) === EngineUpgrade::DONE;
         $back = (bool) ($this->upgrade['back'] ?? false);
         $to = (string) ($this->upgrade['to'] ?? '');
-        $until = is_string($this->upgrade['kept_until'] ?? null) ? CarbonImmutable::parse($this->upgrade['kept_until']) : null;
+        $until = is_string($this->upgrade['kept_until'] ?? null) ? CarbonImmutable::parse($this->upgrade['kept_until'])->format('M j') : 'a week from now';
 
-        $mail = (new CoresmithMail)
+        return (new CoresmithMail)
             ->subject(match (true) {
                 $worked => $back ? "{$name} on {$server->name} is back on {$to}" : "{$name} on {$server->name} now runs {$to}",
                 default => $back ? "{$name} on {$server->name} couldn't go back to {$to}" : "Upgrading {$name} on {$server->name} failed",
@@ -57,13 +56,9 @@ final class EngineUpgradeNotification extends Notification implements ShouldQueu
             ->line(match (true) {
                 !$worked => (string) ($this->upgrade['error'] ?? ''),
                 $back => "Its databases hold what they held before the upgrade to {$this->upgrade['from']}.",
-                default => "{$name} {$this->upgrade['from']} stays on {$server->name}, stopped, for a week. Until then you can go back to it from any {$name} database's page.",
+                default => "{$name} {$this->upgrade['from']} stays on {$server->name}, stopped, until {$until}. You can go back to it from any {$name} database's page until then.",
             })
-            ->steps(EngineSteps::of((array) ($this->upgrade['steps'] ?? [])));
-
-        return $mail
-            ->fact('Runs', $this->engine->version)
-            ->fact('Old version removed', $worked && !$back ? Formats::moment($until) : null)
+            ->steps(EngineSteps::of((array) ($this->upgrade['steps'] ?? [])))
             ->action("Open {$server->name}'s databases", app(TeamLinks::class)->serverDatabases($server))
             ->becauseOf(Preferences::SERVER_ALERTS, $server->team);
     }

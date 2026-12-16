@@ -94,12 +94,20 @@ final class PostgresExtensions
     }
 
     /**
+     * @return list<string>
+     */
+    public static function installableOn(Server $server): array
+    {
+        return PostgresVersions::canChangeOn($server) ? array_keys(self::PACKAGES) : [];
+    }
+
+    /**
      * @param  list<string>  $available
      * @return list<string>
      */
     public static function offeredOn(Server $server, array $available): array
     {
-        return array_values(array_filter(self::names(), fn(string $name): bool => in_array($name, $available, true) || (isset(self::PACKAGES[$name]) && PostgresVersions::canChangeOn($server))));
+        return array_values(array_intersect(self::names(), [...$available, ...self::installableOn($server)]));
     }
 
     /**
@@ -127,7 +135,7 @@ final class PostgresExtensions
 
     public function turnOn(SSHConnection $connection, ManagedDatabase $database, string $name): void
     {
-        $package = PostgresVersions::canChangeOn($connection->server()) ? (self::PACKAGES[$name] ?? '') : '';
+        $package = in_array($name, self::installableOn($connection->server()), true) ? self::PACKAGES[$name] : '';
 
         $this->run($connection, $database, $name, PostgresRepository::FUNCTIONS . self::TURN_ON, $package, self::SHADOWED, isset(self::OFFERED[$name]) ? 'SCHEMA public' : '');
     }

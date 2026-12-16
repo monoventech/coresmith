@@ -208,7 +208,7 @@ final class DatabaseImport
 
         $names = $connection->execute($this->postgres->reader() . ' -At -c ' . escapeshellarg("SELECT DISTINCT name FROM pg_available_extension_versions WHERE trusted OR name IN ('" . implode("', '", PostgresDriver::SAFE_EXTENSIONS) . "')"), sudo: true)->throw()->output;
 
-        return ' ' . implode(' ', preg_split('/\s+/', trim($names)) ?: []) . ' ';
+        return ' ' . implode(' ', array_unique([...(preg_split('/\s+/', trim($names)) ?: []), ...($database->is_external ? [] : PostgresExtensions::installableOn($connection->server()))])) . ' ';
     }
 
     private function flavour(SSHConnection $connection): string
