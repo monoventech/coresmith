@@ -35,7 +35,7 @@ final class StoreDatabaseRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => ['required', Rule::enum(DatabaseType::class)],
+            'type' => ['required', Rule::enum(DatabaseType::class)->only(DatabaseType::servers())],
             'application_id' => ['required', 'string'],
             'privilege_level' => ['required_unless:type,redis', 'nullable', Rule::enum(PrivilegeLevel::class)],
         ];

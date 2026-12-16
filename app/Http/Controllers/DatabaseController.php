@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\Ability;
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Enums\PowerState;
 use App\Enums\RedisRole;
@@ -23,6 +24,7 @@ use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\SqliteDatabase;
 use App\Models\User;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\Backup;
@@ -47,6 +49,7 @@ use App\Services\Panel\ServerPresenter;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -60,6 +63,8 @@ final class DatabaseController extends Controller
 
     public const BACKUPS_PER_PAGE = 10;
 
+    public const SQLITE_FILES = 10;
+
     public function index(Request $request, Server $server, ServerPresenter $presenter, SharedRedis $sharedRedis, TeamAccess $access): Response|RedirectResponse
     {
         if ($server->trashed()) {
@@ -69,7 +74,12 @@ final class DatabaseController extends Controller
         $this->authorize('view', $server);
 
         $visible = fn() => $access->databasesOn($request->user(), $server);
-        $databases = $visible()->orderBy('name')->orderBy('id')->paginate(self::PER_PAGE)->withQueryString()->fragment('databases');
+        $sqlite = fn() => $access->sqliteOn($request->user(), $server);
+        $databases = ManagedDatabase::query()
+            ->withoutGlobalScope(ManagedDatabase::ENGINE_SCOPE)
+            ->where(fn(Builder $query) => $query->whereIn('id', $visible()->select('id'))->orWhereIn('id', $sqlite()->select('id')))
+            ->with('application')
+            ->orderBy('name')->orderBy('id')->paginate(self::PER_PAGE)->withQueryString()->fragment('databases');
 
         if ($databases->isEmpty() && $databases->currentPage() > 1) {
             return redirect()->to($databases->url($databases->lastPage()));
@@ -80,12 +90,15 @@ final class DatabaseController extends Controller
             'databases' => $databases->getCollection()->map(
                 fn(ManagedDatabase $database): array => [
                     ...$this->summarise($database),
+                    'app' => $database->application?->name,
                     'href' => route('servers.databases.show', [$server, $database]),
                 ],
             )->values(),
             'pages' => Paging::present($databases),
             'notes' => [
                 'external' => $visible()->where('is_external', true)->exists(),
+                'sqlite' => $sqlite()->exists(),
+                'only_sqlite' => !$visible()->exists(),
                 'shared_redis' => $visible()->where('type', DatabaseType::Redis->value)->where('port', ManagedDatabase::SHARED_REDIS_PORT)->exists(),
             ],
             'can' => [
@@ -142,17 +155,19 @@ final class DatabaseController extends Controller
 
         $user = $request->user();
         $restore = $user->can('restore', $database) && $database->takesBackups();
+        $sqlite = $database instanceof SqliteDatabase ? $database : null;
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
             'database' => $this->summarise($database),
-            'place' => app(ProjectPresenter::class)->place($user, $database),
+            'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
+            'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
             'can' => [
                 'viewCredentials' => $user->can('viewCredentials', $database),
                 'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
-                'delete' => $user->can('delete', $database),
+                'delete' => $user->can('delete', $database) && ($sqlite === null || $sqlite->files === []),
                 'restore' => $restore,
-                'copy' => $restore && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
+                'copy' => $restore && $sqlite === null && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
                 'retry' => $this->mayRetry($user, $server, $database),
             ],
             'offsite' => !$this->goesToS3($database) ? null : [
@@ -169,12 +184,12 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
-            'tunnel' => $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
-            'connected' => $database->applications()->orderBy('name')->get()
+            'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
+            'connected' => $database->usedBy()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
                 ->map(fn(Application $application): array => ['name' => $application->name, 'href' => route('servers.applications.show', [$server, $application])])
                 ->values()->all(),
-            'apps' => !$restore ? [] : $server->applications()->orderBy('name')->get()
+            'apps' => !$restore || $sqlite !== null ? [] : $server->applications()->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
                 ->map(fn(Application $application): array => [
                     'id' => $application->id,
@@ -186,11 +201,29 @@ final class DatabaseController extends Controller
     }
 
     /**
+     * @return array{app: string, href: string, running: bool, files: list<array{path: string, size: string}>, more: int, rails: bool}
+     */
+    private function sqlite(Server $server, SqliteDatabase $database): array
+    {
+        $application = $database->application;
+        $files = (array) $database->files;
+
+        return [
+            'app' => (string) $application->name,
+            'href' => route('servers.applications.show', [$server, $application]),
+            'running' => $application->power_state === PowerState::Active,
+            'files' => array_map(fn(array $file): array => ['path' => (string) $file['path'], 'size' => Formats::bytes((int) $file['bytes'])], array_slice($files, 0, self::SQLITE_FILES)),
+            'more' => max(0, count($files) - self::SQLITE_FILES),
+            'rails' => $application->type === ApplicationType::Ruby && strtolower((string) $application->framework) === 'rails',
+        ];
+    }
+
+    /**
      * @return array<string, mixed>|null
      */
     private function health(ManagedDatabase $database, DatabaseHealth $health): ?array
     {
-        if ($database->type === DatabaseType::Redis || $database->status !== ManagedDatabase::READY) {
+        if (in_array($database->type, [DatabaseType::Redis, DatabaseType::Sqlite], true) || $database->status !== ManagedDatabase::READY) {
             return null;
         }
 
@@ -271,6 +304,11 @@ final class DatabaseController extends Controller
     public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith): RedirectResponse
     {
         $this->assertBelongsTo($server, $database);
+
+        if ($database instanceof SqliteDatabase) {
+            return $this->forget($server, $database);
+        }
+
         $own = $coresmith->holds($database);
 
         $lock = $database->credentialsLock();
@@ -299,6 +337,17 @@ final class DatabaseController extends Controller
             $database->type === DatabaseType::Redis => "Deleted {$database->name} and its Redis instance from {$server->name}.",
             default => "Deleted {$database->name} and its user from {$server->name}.",
         });
+    }
+
+    private function forget(Server $server, SqliteDatabase $database): RedirectResponse
+    {
+        abort_unless($database->files === [], 404);
+
+        $application = $database->application;
+        $database->forceDelete();
+        activity()->performedOn($application)->withProperties(['database' => $database->name])->log('sqlite_backups_stopped');
+
+        return to_route('servers.applications.show', [$server, $application])->with('success', "Coresmith stopped looking for {$application->name}'s SQLite files. If it keeps some again, backups start again.");
     }
 
     private function dropped(SSHConnectionManager $connections, DatabaseManager $databases, Server $server, ManagedDatabase $database): bool

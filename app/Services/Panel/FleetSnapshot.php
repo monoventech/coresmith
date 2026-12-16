@@ -16,6 +16,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerMetric;
+use App\Models\SqliteDatabase;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\CheckIns\CheckInPresenter;
@@ -298,7 +299,15 @@ final class FleetSnapshot
             ->orderBy('name')
             ->get();
 
-        foreach ($databases as $database) {
+        $sqlite = SqliteDatabase::query()
+            ->where('team_id', $this->team->getKey())
+            ->whereNotNull('backup_trouble_since')
+            ->whereHas('application')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn(SqliteDatabase $database): bool => $this->viewer === null || app(TeamAccess::class)->canSeeDatabase($this->viewer, $database));
+
+        foreach ([...$databases, ...$sqlite] as $database) {
             $missing = $database->status === ManagedDatabase::FAILED;
 
             if (!$missing && !$database->backupsInTrouble()) {

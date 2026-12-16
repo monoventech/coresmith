@@ -8,10 +8,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\DatabaseType;
 use App\Exceptions\BackupServerBusy;
 use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\HostKeyChangedException;
+use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\SSHCommandFailedException;
 use App\Exceptions\SSHCommandTimedOut;
 use App\Models\ManagedDatabase;
@@ -58,8 +58,8 @@ final class BackupDatabase implements ShouldQueue
             if (!$this->offsite) {
                 rescue(fn() => $databases->prune($connection, $this->database, $path), report: false);
             }
-        } catch (BackupWouldFillDisk $full) {
-            $this->database->forceFill(['last_backup_error' => $full->getMessage()])->save();
+        } catch (BackupWouldFillDisk | NoSqliteFiles $skipped) {
+            $this->database->forceFill(['last_backup_error' => $skipped->getMessage()])->save();
 
             return null;
         } catch (BackupServerBusy $busy) {
@@ -77,7 +77,7 @@ final class BackupDatabase implements ShouldQueue
 
         $this->database->forceFill(['last_backup_at' => now(), 'last_backup_error' => null])->save();
 
-        if ($this->offsite && in_array($this->database->type, [DatabaseType::Mysql, DatabaseType::Postgresql], true)) {
+        if ($this->offsite && $this->database->takesBackups()) {
             SendBackupOffsite::dispatch($this->database, $path)->onQueue($this->queue ?? 'server-tasks');
         }
 

@@ -72,8 +72,8 @@
         {/if}
     </div>
     <p class="mb-3 text-[12.5px] text-muted-foreground">
-        {offsite?.frequency === 'hourly' ? 'Every hour' : 'Every night at 02:30'}, each MySQL and PostgreSQL database
-        goes from its server straight to your bucket. Coresmith never holds the dump.
+        {offsite?.frequency === 'hourly' ? 'Every hour' : 'Every night at 02:30'}, each MySQL, PostgreSQL and SQLite
+        database goes from its server straight to your bucket. Coresmith never holds the dump.
     </p>
     {#if offsite}
         {#if planNote}

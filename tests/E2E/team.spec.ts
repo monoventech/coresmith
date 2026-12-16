@@ -299,7 +299,7 @@ test.describe('database backups to s3', () => {
 
         await expect(toast(page)).toContainText('Saved. Databases go to S3 every hour.')
         await expect(card).toContainText(
-            'Every hour, each MySQL and PostgreSQL database goes from its server straight to your bucket.'
+            'Every hour, each MySQL, PostgreSQL and SQLite database goes from its server straight to your bucket.'
         )
         await expect(card).toContainText('s3://lab-backups/')
         await expect(card.getByTestId('offsite-kept')).toHaveText(
