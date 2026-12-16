@@ -169,13 +169,16 @@ final class AiPresenter
             null => $request->status === AiRequestStatus::Refused ? self::declined($request->task) : null,
             'key_refused' => self::keyRefused($provider, $team !== null && $viewer->can('manageAi', $team)),
             'busy' => "{$provider} is busy right now. Ask again in a minute.",
-            'failed' => $request->task === AiTask::WriteCron && in_array('unchecked', array_column((array) $request->attempts, 'outcome'), true)
-                ? "AI couldn't turn that into a schedule. Try other words, or pick one below."
-                : "AI couldn't answer this time. Ask again in a minute.",
+            'failed' => match (in_array('unchecked', array_column((array) $request->attempts, 'outcome'), true) ? $request->task : null) {
+                AiTask::WriteCron => "AI couldn't turn that into a schedule. Try other words, or pick one below.",
+                AiTask::WriteQuery => "AI couldn't write that. Say it in other words, or name the table you mean.",
+                default => "AI couldn't answer this time. Ask again in a minute.",
+            },
             'refused' => self::declined($request->task),
             'read_expired' => 'Coresmith read the repository too long ago. Check it again, then ask.',
             'no_errors' => 'Those errors are no longer in the logs Coresmith keeps. Ask about the errors on screen now.',
             'nothing_stuck' => "Coresmith isn't stuck on that any more.",
+            'no_tables' => "Coresmith couldn't read any tables, so AI has nothing to go on. Check that the database has some, then ask again.",
             'query_gone' => "That query isn't in the list any more. Reload the page.",
             'subject_gone' => "That's gone now, so there's nothing for AI to read.",
             default => $team !== null && in_array($request->error, array_column(AiOffReason::cases(), 'value'), true)
@@ -189,6 +192,7 @@ final class AiPresenter
         return match ($task) {
             AiTask::ReviewDeployScript => 'The AI declined to read this script. That can happen when a script quotes attacks or exploits.',
             AiTask::ExplainQuery => 'The AI declined to read this query.',
+            AiTask::WriteQuery => 'The AI declined to write that.',
             default => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
         };
     }
