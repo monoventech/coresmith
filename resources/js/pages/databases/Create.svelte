@@ -16,6 +16,7 @@
     type App = {
         id: string
         name: string
+        server: string | null
         uses: { sql: string | null; redis: string | null }
         names: Record<Engine, string>
     }
@@ -53,10 +54,11 @@
     const appOptions = $derived(
         apps.map((app) => {
             const uses = app.uses[kind]
+            const name = app.server ? `${app.name} on ${app.server}` : app.name
 
             return {
                 value: app.id,
-                label: uses ? `${app.name} (already uses ${uses})` : app.name,
+                label: uses ? `${name} (already uses ${uses})` : name,
                 disabled: uses !== null
             }
         })
@@ -168,6 +170,15 @@
                                     >{redis ? '.' : ', with a user of the same name.'}
                                 {/if}
                             </p>
+                            {#if chosen?.server}
+                                <p
+                                    class="m-0 mt-1.5 text-[12.5px] text-muted-foreground"
+                                    data-testid="other-server-note"
+                                >
+                                    {chosen.name} runs on {chosen.server}. Coresmith makes a private, encrypted link
+                                    between the two servers, and the database stays closed to everyone else.
+                                </p>
+                            {/if}
                         </div>
                         {#if redis}
                             <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="redis-instance-note">

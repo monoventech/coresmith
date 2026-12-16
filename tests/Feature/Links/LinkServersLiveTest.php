@@ -13,6 +13,7 @@ use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Str;
 
@@ -92,7 +93,7 @@ test('an app on one real server reaches a database on another through a link, an
     }
 })->with([DatabaseType::Postgresql, DatabaseType::Mysql]);
 
-function liveLinkRules(App\Services\SSH\SSHConnection $connection): string
+function liveLinkRules(SSHConnection $connection): string
 {
     return trim($connection->execute('{ ufw status 2>/dev/null || { firewall-cmd --list-all; firewall-cmd --zone=coresmith-link --list-ports; }; } 2>/dev/null | grep -cE "coresmith-link|51872|5432/tcp|3306/tcp" || true', sudo: true)->output);
 }

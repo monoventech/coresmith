@@ -25,6 +25,7 @@
         BackupList,
         BackupRow,
         BackupSchedule,
+        ConnectedApp,
         DatabaseExtensions,
         DatabaseHealth,
         DatabaseTunnel,
@@ -101,7 +102,7 @@
         backups?: BackupList | null
         schedule?: BackupSchedule | null
         restore?: RestoreState | null
-        connected?: { name: string; href: string }[]
+        connected?: ConnectedApp[]
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
@@ -262,6 +263,23 @@
 
         return () => clearInterval(timer)
     })
+
+    const unlinked = $derived(connected.filter((app) => app.link?.state === 'failed'))
+
+    $effect(() => {
+        if (!connected.some((app) => app.link?.state === 'linking')) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['connected'] }), 3000)
+
+        return () => clearInterval(timer)
+    })
+
+    function relink(href: string) {
+        working = true
+        router.post(href, {}, { preserveScroll: true, onFinish: () => (working = false) })
+    }
 
     const START_POLLS = 20
     let startPolls = $state(START_POLLS)
@@ -588,10 +606,33 @@
                                         href={app.href}
                                         class="focus-ring inline-flex min-h-7 items-center rounded-sm font-mono text-[12.5px] text-primary-strong underline-offset-4 hover:underline"
                                         >{app.name}</Link
-                                    >
+                                    >{#if app.server}<span class="text-[12.5px] text-muted-foreground"
+                                            >&nbsp;on {app.server}{app.link?.state === 'linking'
+                                                ? ', linking…'
+                                                : ''}</span
+                                        >{/if}
                                 </li>
                             {/each}
                         </ul>
+                        {#each unlinked as app (app.href)}
+                            <div
+                                class="tint-warning mt-2.5 rounded-lg border px-3.5 py-3 text-[12.5px]"
+                                role="status"
+                                data-testid="link-failed"
+                            >
+                                <p class="m-0">{app.link?.error}</p>
+                                {#if app.link?.retry}
+                                    {@const retryHref = app.link.retry}
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        class="mt-2.5 max-sm:h-11"
+                                        disabled={working}
+                                        onclick={() => relink(retryHref)}>Try again</Button
+                                    >
+                                {/if}
+                            </div>
+                        {/each}
                         <p class="mt-1.5 text-[12px] text-muted-foreground">
                             Their variables hold its password, so anyone who can edit their variables can read it.
                         </p>
