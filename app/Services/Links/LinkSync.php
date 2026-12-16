@@ -69,7 +69,7 @@ final class LinkSync
         put() { if cmp -s "$1.next" "$1"; then rm -f "$1.next"; else mv -f "$1.next" "$1"; changed=1; fi; }
         for port in "$@"; do
           printf '[Unit]\nDescription=Port %s for apps on linked servers\nDefaultDependencies=no\nBindsTo=wg-quick@%s.service\nAfter=wg-quick@%s.service\nConflicts=shutdown.target\nBefore=shutdown.target\n\n[Socket]\nListenStream=%s:%s\nBindToDevice=%s\n\n[Install]\nWantedBy=wg-quick@%s.service\n' "$port" "$name" "$name" "$address" "$port" "$name" "$name" > "$units/$name-$port.socket.next"
-          printf '[Unit]\nDescription=Port %s for apps on linked servers\nRequires=%s-%s.socket\nAfter=%s-%s.socket\n\n[Service]\nExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 127.0.0.1:%s\nDynamicUser=yes\nLimitNOFILE=16384\n' "$port" "$name" "$port" "$name" "$port" "$port" > "$units/$name-$port.service.next"
+          printf '[Unit]\nDescription=Port %s for apps on linked servers\nRequires=%s-%s.socket\nAfter=%s-%s.socket\n\n[Service]\nExecStart=/usr/lib/systemd/systemd-socket-proxyd --connections-max=4096 127.0.0.1:%s\nUser=nobody\nLimitNOFILE=16384\n' "$port" "$name" "$port" "$name" "$port" "$port" > "$units/$name-$port.service.next"
           put "$units/$name-$port.socket"
           put "$units/$name-$port.service"
         done
@@ -88,6 +88,8 @@ final class LinkSync
           systemctl is-active --quiet "$name-$port.socket" || systemctl restart "$name-$port.socket"
         done
         BASH;
+
+    private const LET_DOORS_OPEN = '{ ! getsebool systemd_socket_proxyd_bind_any systemd_socket_proxyd_connect_any | grep -q off || setsebool -P systemd_socket_proxyd_bind_any=on systemd_socket_proxyd_connect_any=on; }';
 
     private const GONE = "systemctl disable --now 'wg-quick@coresmith-link' 2>/dev/null; rm -f /etc/wireguard/coresmith-link.conf /etc/wireguard/coresmith-link.key";
 
@@ -116,7 +118,7 @@ final class LinkSync
         $connection->execute($this->script(self::PEERS, $address, (string) ServerLink::PORT, ...$peers), sudo: true)->throw();
 
         if ($ports !== []) {
-            $connection->execute(Selinux::whereOn('setsebool -P systemd_socket_proxyd_connect_any on'), sudo: true);
+            $connection->execute(Selinux::whereOn(self::LET_DOORS_OPEN), sudo: true);
         }
 
         $closed = $connection->execute($this->script(self::DOORS, $address, ...array_map(strval(...), $ports)), sudo: true)->throw()->output;
