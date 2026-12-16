@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
 
@@ -142,6 +143,11 @@ class ManagedDatabase extends Model
     public function takesBackups(): bool
     {
         return $this->type !== DatabaseType::Redis;
+    }
+
+    public function pool(): HasOne
+    {
+        return $this->hasOne(DatabasePool::class, 'database_id');
     }
 
     public function extraUsers(): HasMany

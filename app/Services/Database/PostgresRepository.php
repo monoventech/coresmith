@@ -21,7 +21,7 @@ final class PostgresRepository
             fi
             . /etc/os-release
             printf 'Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: %s-pgdg\nComponents: main\nSigned-By: %s\n' "$VERSION_CODENAME" "$key" > /etc/apt/sources.list.d/coresmith-postgresql.sources
-            printf 'Package: *\nPin: release o=apt.postgresql.org\nPin-Priority: 100\n\nPackage: libpq5 libpq-dev libpq-oauth postgresql-common postgresql-common-dev postgresql-client-common\nPin: release o=apt.postgresql.org\nPin-Priority: 500\n' > /etc/apt/preferences.d/coresmith-postgresql
+            printf 'Package: *\nPin: release o=apt.postgresql.org\nPin-Priority: 100\n\nPackage: pgbouncer libpq5 libpq-dev libpq-oauth postgresql-common postgresql-common-dev postgresql-client-common\nPin: release o=apt.postgresql.org\nPin-Priority: 500\n' > /etc/apt/preferences.d/coresmith-postgresql
             printf 'Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org"; };\n' > /etc/apt/apt.conf.d/52coresmith-postgresql
         }
         packages() {

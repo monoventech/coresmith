@@ -1,0 +1,173 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Database\Pool;
+
+use App\Exceptions\PoolRefused;
+use App\Models\DatabasePool;
+use App\Services\Database\PostgresRepository;
+use App\Services\SafeName;
+use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHResult;
+
+final class PoolServer
+{
+    public const SECONDS = 600;
+
+    private const SAYS = 'coresmith-pool:';
+
+    private const LOOKUP = 'coresmith-lookup';
+
+    private const BEGIN = <<<'BASH'
+        set -u
+        cd /
+        export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+        home=/etc/coresmith-pooler; unit=coresmith-pooler; file=/etc/systemd/system/coresmith-pooler.service
+        say() { echo "coresmith-pool: $*"; }
+
+        BASH;
+
+    private const INSTALL = <<<'BASH'
+        install() {
+            command -v pgbouncer > /dev/null && return 0
+            systemctl mask pgbouncer.service pgbouncer.socket > /dev/null 2>&1
+            if command -v apt-get > /dev/null; then
+                repository
+                packages pgbouncer || exit 3
+                return 0
+            fi
+            . /etc/os-release
+            local arch key system log
+            arch=$(uname -m); key=PGDG-RPM-GPG-KEY; [ "$arch" != aarch64 ] || key=$key-AARCH64
+            case "$ID" in
+                fedora) system= ;;
+                amzn) system=amzn/amzn-$VERSION_ID; key=$key-AMAZONLINUX ;;
+                *) system=redhat/rhel-${VERSION_ID%%.*}; key=$key-RHEL ;;
+            esac
+            [ -z "$system" ] || printf '[coresmith-pgbouncer]\nname=PgBouncer from the repository of PostgreSQL\nbaseurl=https://download.postgresql.org/pub/repos/yum/common/%s-%s\nenabled=1\ngpgcheck=1\ngpgkey=https://download.postgresql.org/pub/repos/yum/keys/%s\nincludepkgs=pgbouncer\n' "$system" "$arch" "$key" > /etc/yum.repos.d/coresmith-pgbouncer.repo
+            log=$(mktemp)
+            dnf install -y --setopt=install_weak_deps=False pgbouncer > "$log" 2>&1 || { tail -n 25 "$log"; say "install $(grep -m 1 '^Error' "$log")"; rm -f "$log"; exit 3; }
+            rm -f "$log"
+        }
+
+        BASH;
+
+    private const SETUP = <<<'BASH'
+        port=$1; shift
+        ask() { sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -At -q -v ON_ERROR_STOP=1 "$@"; }
+        install
+        systemctl is-active --quiet "$unit" || [ -z "$(ss -Hltn "sport = :$port")" ] || { say port; exit 3; }
+        install_folder() { mkdir -p "$home" && chown root:postgres "$home" && chmod 750 "$home"; }
+        install_folder || exit 1
+        changed=0
+        put() { chown root:"$2" "$1.next" && chmod "$3" "$1.next" || exit 1; if cmp -s "$1.next" "$1"; then rm -f "$1.next"; else mv -f "$1.next" "$1"; changed=1; fi; }
+        secret=$(sed -n 's/^"coresmith_pooler" "\([0-9a-f]\{48\}\)"$/\1/p' "$home/users" 2> /dev/null)
+        [ -n "$secret" ] || secret=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+        said=$(ask 2>&1 <<SQL
+        SET log_statement = 'none'; SET log_min_duration_statement = -1; SET log_min_error_statement = 'panic';
+        DO \$\$ BEGIN CREATE ROLE coresmith_pooler; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+        ALTER ROLE coresmith_pooler WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT CONNECTION LIMIT 5 PASSWORD '$secret';
+        CREATE SCHEMA IF NOT EXISTS coresmith_pooler AUTHORIZATION postgres;
+        CREATE OR REPLACE FUNCTION coresmith_pooler.password_of(wanted text) RETURNS TABLE (usename name, passwd text) LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
+            AS \$\$ SELECT rolname, rolpassword FROM pg_authid WHERE rolname = wanted AND rolcanlogin AND NOT rolsuper AND NOT rolreplication AND (rolvaliduntil IS NULL OR rolvaliduntil > now()) \$\$;
+        REVOKE ALL ON SCHEMA coresmith_pooler FROM PUBLIC; REVOKE ALL ON FUNCTION coresmith_pooler.password_of(text) FROM PUBLIC;
+        GRANT CONNECT ON DATABASE postgres TO coresmith_pooler; GRANT USAGE ON SCHEMA coresmith_pooler TO coresmith_pooler; GRANT EXECUTE ON FUNCTION coresmith_pooler.password_of(text) TO coresmith_pooler;
+        SQL
+        ) || { say "refused $(printf '%s\n' "$said" | grep -m 1 'ERROR:')"; exit 3; }
+        printf '"coresmith_pooler" "%s"\n' "$secret" > "$home/users.next"; put "$home/users" postgres 640
+        {
+            echo '[databases]'
+            for pool in "$@"; do
+                read -r name engine mode size <<< "$pool"
+                printf '%s = host=127.0.0.1 port=%s dbname=%s pool_mode=%s pool_size=%s\n' "$name" "$engine" "$name" "$mode" "$size"
+            done
+            printf 'coresmith-lookup = host=127.0.0.1 port=%s dbname=postgres pool_size=2\n\n[pgbouncer]\n' "$engine"
+            printf '%s\n' 'listen_addr = 127.0.0.1' "listen_port = $port" "unix_socket_dir = /run/$unit" 'auth_type = md5' "auth_file = $home/users" 'auth_user = coresmith_pooler' 'auth_dbname = coresmith-lookup' 'auth_query = SELECT usename, passwd FROM coresmith_pooler.password_of($1)' 'max_client_conn = 2000' 'max_prepared_statements = 200' 'server_tls_sslmode = disable' 'server_idle_timeout = 300' 'ignore_startup_parameters = extra_float_digits' 'log_connections = 0' 'log_disconnections = 0'
+        } > "$home/pooler.ini.next"; put "$home/pooler.ini" postgres 640
+        settings=$changed; changed=0
+        printf '%s\n' '[Unit]' 'Description=Coresmith database pooler' 'After=network.target postgresql.service' '' '[Service]' 'Type=notify' 'User=postgres' "RuntimeDirectory=$unit" "ExecStart=$(command -v pgbouncer) $home/pooler.ini" 'ExecReload=/bin/kill -HUP $MAINPID' 'Restart=always' 'RestartSec=2' 'LimitNOFILE=16384' '' '[Install]' 'WantedBy=multi-user.target' > "$file.next"; put "$file" root 644
+        began=$(date +%s)
+        if [ "$changed" = 1 ] || ! systemctl is-active --quiet "$unit"; then
+            systemctl daemon-reload; systemctl reset-failed "$unit" 2> /dev/null; systemctl enable --quiet "$unit"; systemctl restart "$unit"
+        elif [ "$settings" = 1 ]; then
+            systemctl reload "$unit"
+        fi
+        for try in 1 2 3 4 5 6 7 8 9 10; do pg_isready -q -h 127.0.0.1 -p "$port" -t 2 && exit 0; sleep 1; done
+        say "down $(journalctl -u "$unit" --since "@$began" -o cat 2> /dev/null | grep -m 1 -iE 'fatal|error|could not|cannot')"
+        exit 3
+        BASH;
+
+    private const REMOVE = <<<'BASH'
+        systemctl disable --now "$unit" 2> /dev/null
+        rm -rf "$home" "$file"; systemctl daemon-reload
+        sudo -u postgres psql -X -q -c 'DROP SCHEMA IF EXISTS coresmith_pooler CASCADE' -c 'DROP OWNED BY coresmith_pooler' -c 'DROP ROLE IF EXISTS coresmith_pooler' > /dev/null 2>&1 || true
+        BASH;
+
+    private const NUMBERS = "runuser -u postgres -- psql -h /run/coresmith-pooler -p %d -U pgbouncer -d pgbouncer -XAt -c 'SHOW POOLS'";
+
+    /**
+     * @param  list<DatabasePool>  $pools
+     */
+    public function keep(SSHConnection $connection, array $pools): void
+    {
+        $listed = array_map(fn(DatabasePool $pool): string => implode(' ', [
+            SafeName::assertDatabaseIdentifier((string) $pool->database->name), (string) (int) $pool->database->port, $pool->mode->value, (string) $pool->size,
+        ]), $pools);
+        $result = $this->run($connection, PostgresRepository::FUNCTIONS . self::INSTALL . self::SETUP, (string) DatabasePool::PORT, ...$listed);
+
+        if (!$result->successful()) {
+            throw new PoolRefused($this->reason($connection, $result->output));
+        }
+    }
+
+    public function remove(SSHConnection $connection): void
+    {
+        $this->run($connection, self::REMOVE)->throw();
+    }
+
+    /**
+     * @return array<string, array{clients: int, waiting: int, busy: int, open: int}>
+     */
+    public function numbers(SSHConnection $connection): array
+    {
+        $numbers = [];
+
+        foreach (explode("\n", trim($connection->execute(sprintf(self::NUMBERS, DatabasePool::PORT), sudo: true)->output)) as $line) {
+            $cells = explode('|', $line);
+
+            if (count($cells) < 10 || !ctype_digit($cells[2])) {
+                continue;
+            }
+
+            $before = $numbers[$cells[0]] ?? ['clients' => 0, 'waiting' => 0, 'busy' => 0, 'open' => 0];
+            $numbers[$cells[0]] = ['clients' => $before['clients'] + (int) $cells[2], 'waiting' => $before['waiting'] + (int) $cells[3], 'busy' => $before['busy'] + (int) $cells[6], 'open' => $before['open'] + (int) $cells[6] + (int) $cells[9] + (int) $cells[10]];
+        }
+
+        return $numbers;
+    }
+
+    private function run(SSHConnection $connection, string $script, string ...$arguments): SSHResult
+    {
+        return $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN . $script, 'pool', ...$arguments])), sudo: true, timeout: self::SECONDS);
+    }
+
+    private function reason(SSHConnection $connection, string $output): string
+    {
+        $server = $connection->server()->name;
+        preg_match('/^' . self::SAYS . ' (\w+) ?(.*)$/m', $output, $said);
+        $why = trim($said[2] ?? '') === '' ? '' : ' It said: ' . trim($said[2]);
+
+        return match ($said[1] ?? null) {
+            'install' => "The package couldn't be installed on {$server}.{$why}",
+            'port' => "Something else on {$server} already uses port " . DatabasePool::PORT . '. Stop it, or move it to another port, then try again.',
+            'refused' => "PostgreSQL on {$server} refused the setup.{$why}",
+            'down' => "The pool didn't start on {$server}.{$why}",
+            default => "Coresmith couldn't set it up on {$server}. Check the server is online, then try again.",
+        };
+    }
+}
