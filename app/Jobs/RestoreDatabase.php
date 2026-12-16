@@ -140,6 +140,10 @@ final class RestoreDatabase implements ShouldQueue
 
             $this->start($stopped);
             $this->progress()->finish(true, null);
+
+            if ($safety === null) {
+                BackupDatabase::dispatch($this->database->fresh() ?? $this->database, now()->format('YmdHis'), $offsite->covers($this->database));
+            }
         } finally {
             rescue(fn() => $connections->for($server)->execute('rm -f ' . escapeshellarg($working), sudo: true), report: false);
             $connections->disconnect($server);

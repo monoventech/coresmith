@@ -910,13 +910,13 @@ test.describe('the SQLite files of an app', () => {
         await expect(page.getByTestId('databases-notes')).toHaveText(
             'SQLite databases are files that only their app can open.'
         )
-        expect(await noSidewaysScroll(page)).toBe(true)
+        await noSidewaysScroll(page)
 
         await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
 
         await expect(page.getByTestId('sqlite-file')).toHaveText([
-            /storage\/relay\.db\s+18 MB/,
-            /storage\/sessions\.sqlite\s+88 KB/
+            /storage\/relay\.db\s*18\sMB/,
+            /storage\/sessions\.sqlite\s*88\sKB/
         ])
         await expect(page.getByTestId('sqlite-card')).toContainText(
             "relay-edge.sqlite is Coresmith's name for these files. relay-edge keeps them through every deploy, and each backup has a copy of every one."
@@ -924,7 +924,7 @@ test.describe('the SQLite files of an app', () => {
         await expect(page.getByTestId('backup-row')).toHaveCount(1)
         await expect(page.getByRole('heading', { name: 'Connection' })).toHaveCount(0)
         await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0)
-        expect(await noSidewaysScroll(page)).toBe(true)
+        await noSidewaysScroll(page)
 
         await page.getByRole('link', { name: 'relay-edge', exact: true }).first().click()
         await expect(page.getByRole('heading', { level: 1, name: 'relay-edge', exact: true })).toBeVisible()

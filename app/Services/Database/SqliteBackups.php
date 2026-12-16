@@ -14,6 +14,8 @@ use App\Models\SqliteDatabase;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 final class SqliteBackups
@@ -26,7 +28,7 @@ final class SqliteBackups
 
     public const APP_SECONDS = 60;
 
-    public const COPY_SECONDS = 300;
+    public const COPY_SECONDS = 30;
 
     private const FOUND = '@@sqlite';
 
@@ -57,7 +59,9 @@ final class SqliteBackups
       if [ ! -f "$file" ]; then echo "$file is gone." >&2; exit 1; fi
       if ! timeout {seconds} sqlite3 -cmd '.timeout 15000' "./$file" ".backup '$copy'" </dev/null >&2; then
         rm -f "$copy" "$copy-journal" "$copy-wal" "$copy-shm"
+        mode=$(sqlite3 -cmd '.timeout 15000' "./$file" 'PRAGMA journal_mode' </dev/null)
         sqlite3 -cmd '.timeout 15000' "./$file" "VACUUM INTO '$copy'" </dev/null >&2 || { echo "Could not copy $file." >&2; exit 1; }
+        if [ "$mode" = wal ]; then sqlite3 "$copy" 'PRAGMA journal_mode=WAL' </dev/null >/dev/null; fi
       fi
       mkdir -p "$2/files/$(dirname "$file")" && mv "$copy" "$2/files/$file" || exit 1
     done
@@ -114,7 +118,13 @@ final class SqliteBackups
             'server_id' => $application->server_id,
             'team_id' => $application->team_id,
             'files' => $files,
-        ])->save();
+        ]);
+
+        try {
+            DB::transaction(fn(): bool => $database->save());
+        } catch (UniqueConstraintViolationException) {
+            return SqliteDatabase::query()->where('application_id', $application->getKey())->first();
+        }
 
         return $database;
     }

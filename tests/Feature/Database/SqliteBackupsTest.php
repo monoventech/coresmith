@@ -31,6 +31,8 @@ use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
@@ -154,6 +156,21 @@ test('an app that keeps SQLite files gets backups of its own, named after it, an
         ->toContain("'/var/coresmith/apps/{$blog->slug}/shared'")
         ->not->toContain('brochure')
         ->not->toContain('never-deployed');
+});
+
+test('two looks at once leave one record', function () {
+    $application = sqliteApp();
+    $raced = false;
+    DB::listen(function (QueryExecuted $query) use ($application, &$raced): void {
+        if (!$raced && str_starts_with($query->sql, 'select') && in_array($application->id, $query->bindings, true)) {
+            $raced = true;
+            SqliteDatabase::factory()->for($application)->create(['name' => 'storefront.sqlite']);
+        }
+    });
+
+    expect(app(SqliteBackups::class)->keep($application, [['path' => 'database/database.sqlite', 'bytes' => 1]])?->name)->toBe('storefront.sqlite')
+        ->and($raced)->toBeTrue()
+        ->and(SqliteDatabase::query()->count())->toBe(1);
 });
 
 test('a later look updates the files, and keeps the backups of an app whose files are gone', function () {
@@ -437,8 +454,9 @@ test('a restore stops the app whatever was asked, puts the files back and starts
     Notification::assertSentTo($owner, DatabaseRestoreNotification::class);
 });
 
-test('files that went missing can still be restored, without a copy of what is not there', function () {
+test('files that went missing can still be restored, without a copy of what is not there, and are backed up at once', function () {
     Notification::fake();
+    Queue::fake([BackupDatabase::class]);
     $database = SqliteDatabase::factory()->for(sqliteApp())->create(['files' => []]);
     $owner = sqlitePerson($database->application);
     $transport = (new FakeSSHTransport)->respondTo('finder=', SqliteBackups::NO_FILES . "\n", SqliteBackups::NO_FILES_STATUS);
@@ -446,6 +464,7 @@ test('files that went missing can still be restored, without a copy of what is n
     sqliteThrough($transport, fn() => app()->call([new RestoreDatabase($database, SQLITE_STAMP, null, 2048, [$database->application_id], (string) $owner->id), 'handle']));
 
     expect($database->fresh()->restore)->toMatchArray(['state' => 'done', 'safety' => null, 'error' => null]);
+    Queue::assertPushed(BackupDatabase::class, fn(BackupDatabase $job): bool => $job->database->is($database) && !$job->offsite);
 
     $broken = (new FakeSSHTransport)->respondTo('finder=', SqliteBackups::NO_FILES . "\n", SqliteBackups::NO_FILES_STATUS)->respondTo('gunzip -c', 'gzip: unexpected end of file', 1);
     sqliteThrough($broken, fn() => app()->call([new RestoreDatabase($database->fresh(), SQLITE_STAMP, null, 2048, [$database->application_id], (string) $owner->id), 'handle']));
@@ -453,6 +472,7 @@ test('files that went missing can still be restored, without a copy of what is n
     expect($database->fresh()->restore['state'])->toBe('failed')
         ->and($database->fresh()->restore['error'])->toStartWith("Coresmith couldn't restore the backup from")
         ->not->toContain('copy it took first');
+    Queue::assertPushed(BackupDatabase::class, 1);
 });
 
 test('a bucket is asked for the archives of the app', function () {
@@ -519,6 +539,28 @@ test('the real scripts copy live files whole, leave the rest, and put them back'
             ->and(file_exists("{$shared}/database/database.sqlite-wal"))->toBeFalse()
             ->and(glob("{$shared}/*/*.restoring"))->toBe([]);
     } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+test('a file that is written to all the time is copied another way, and keeps its WAL setting', function () {
+    $application = sqliteApp();
+    $database = SqliteDatabase::factory()->for($application)->create();
+    ['root' => $root, 'shared' => $shared, 'run' => $run] = sqliteSandbox($application);
+
+    try {
+        File::put("{$root}/bin/timeout", "#!/bin/bash\nexit 124\n");
+        $live = sqliteFile("{$shared}/database/database.sqlite", 'busy', wal: true);
+        $transport = new FakeSSHTransport;
+        $path = app(DatabaseManager::class)->backup((new SSHConnection($application->server, $transport))->connect(), $database, SQLITE_STAMP);
+        $backup = $run((string) collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail')));
+        (new Process(['tar', '-xzf', str_replace('/var/coresmith', $root, $path), '-C', $root]))->mustRun();
+
+        expect($backup->getExitCode())->toBe(0)
+            ->and(sqliteNote("{$root}/database/database.sqlite"))->toBe('busy')
+            ->and((new PDO("sqlite:{$root}/database/database.sqlite"))->query('PRAGMA journal_mode')->fetchColumn())->toBe('wal');
+    } finally {
+        unset($live);
         File::deleteDirectory($root);
     }
 });
