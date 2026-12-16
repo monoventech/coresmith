@@ -11,8 +11,8 @@
     import { Label } from '@/components/ui/label'
     import { Skeleton } from '@/components/ui/skeleton'
     import { Textarea } from '@/components/ui/textarea'
-    import type { DataLimits, ListedTable, SqlCheck, SqlRun, Trouble } from '@/lib/databaseData'
-    import { ask } from '@/lib/databaseData'
+    import type { DataLimits, ListedTable, SqlCheck, SqlResult, SqlRun, Trouble } from '@/lib/databaseData'
+    import { ask, csv, saveFile } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
     import { onDestroy } from 'svelte'
 
@@ -102,6 +102,10 @@
         if (changes && run) {
             onchanged()
         }
+    }
+
+    function save(from: SqlResult) {
+        saveFile(`${database.name}.csv`, new Blob([csv(from.columns ?? [], from.rows)], { type: 'text/csv' }))
     }
 
     function allowAndRun() {
@@ -228,11 +232,18 @@
                 aria-label="Result"
                 data-testid="sql-result"
             >
-                <p class="m-0 px-4 py-3 text-[13px]">
-                    <span class="font-medium">{result.done}</span>{#if result.took}<span class="text-muted-foreground"
-                            >&nbsp;· {result.took}</span
-                        >{/if}
-                </p>
+                <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
+                    <p class="m-0 text-[13px]">
+                        <span class="font-medium">{result.done}</span>{#if result.took}<span
+                                class="text-muted-foreground">&nbsp;· {result.took}</span
+                            >{/if}
+                    </p>
+                    {#if !lines && result.rows.length > 0}
+                        <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => save(result)}
+                            >Download CSV</Button
+                        >
+                    {/if}
+                </div>
                 {#if lines}
                     <pre
                         class="m-0 max-h-[62vh] overflow-auto border-t border-border px-4 py-3 font-mono text-[12.5px] leading-[1.6]">{result.rows

@@ -4,6 +4,7 @@
 
 import { realtime, realtimeConfigured } from '@/lib/echo'
 import { sendJson } from '@/lib/http'
+import { randomId } from '@/lib/utils'
 
 export type Change = { key: string; title: string; detail: string }
 export type Ended = {
@@ -47,12 +48,6 @@ export function decode(data: string): Uint8Array {
 
 function wait(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function randomId(): string {
-    return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-        ? crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 }
 
 export class TerminalLink {

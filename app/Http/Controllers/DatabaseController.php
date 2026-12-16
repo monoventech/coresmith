@@ -46,11 +46,13 @@ use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
+use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\QueryPresenter;
 use App\Services\Database\QueryStats;
+use App\Services\Database\Redis\RedisKeys;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
@@ -208,7 +210,7 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
-            'data_href' => $user->can('viewCredentials', $database) && app(DataPresenter::class)->offers($database) ? route('servers.databases.data.index', [$server, $database]) : null,
+            'data_href' => $this->dataHref($user, $server, $database),
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
@@ -216,6 +218,7 @@ final class DatabaseController extends Controller
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'users' => fn(): ?array => $users->present($user, $database),
             'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
+            'numbers' => fn(): ?array => app(NumbersPresenter::class)->for($database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
@@ -230,6 +233,16 @@ final class DatabaseController extends Controller
                     'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
                 ])->values()->all(),
         ]);
+    }
+
+    private function dataHref(User $user, Server $server, ManagedDatabase $database): ?string
+    {
+        return match (true) {
+            !$user->can('viewCredentials', $database) => null,
+            RedisKeys::offered($database) => route('servers.databases.keys.index', [$server, $database]),
+            app(DataPresenter::class)->offers($database) => route('servers.databases.data.index', [$server, $database]),
+            default => null,
+        };
     }
 
     /**

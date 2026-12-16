@@ -50,6 +50,7 @@ use App\Services\Address\PointAddress;
 use App\Services\Address\Reachability;
 use App\Services\Address\WaitingDomains;
 use App\Services\Caddy\CaddyInstaller;
+use App\Services\Database\DatabaseNumbers;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Links\ServerLinks;
 use App\Services\Updates\UpdateChecker;
@@ -200,6 +201,8 @@ Schedule::call(function (): void {
 
 Schedule::call(fn() => DatabaseHistory::query()->each(fn(DatabaseHistory $history) => $history->state === DatabaseHistory::STOPPING ? EndHistory::dispatch($history) : ClearHistory::dispatch($history)))
     ->dailyAt('05:20')->name('coresmith:clear-database-histories')->withoutOverlapping();
+
+Schedule::call(fn() => app(DatabaseNumbers::class)->prune())->dailyAt('03:25')->name('coresmith:prune-database-readings')->withoutOverlapping();
 
 Schedule::call(fn() => app(ServerLinks::class)->sweep())->hourlyAt(45)->name('coresmith:sync-server-links')->withoutOverlapping();
 

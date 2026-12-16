@@ -24,6 +24,12 @@ final readonly class SqlAnswer
 
     public const REFUSED = 'refused';
 
+    public const MOVED = 'moved';
+
+    public const TOO_MUCH = 'too much';
+
+    public const STOPPED = 'stopped';
+
     private const OPENS = ['BEGIN', 'START', 'START TRANSACTION'];
 
     private const CLOSES = ['COMMIT', 'ROLLBACK', 'END', 'ABORT'];
@@ -42,6 +48,13 @@ final readonly class SqlAnswer
     public function failed(): bool
     {
         return $this->trouble !== null;
+    }
+
+    public function found(): bool
+    {
+        $asked = collect($this->results)->first(fn(SqlResult $result): bool => $result->columns !== null || $result->verb === 'SELECT');
+
+        return $asked !== null && $asked->rows !== [];
     }
 
     public function leftOpen(): bool
