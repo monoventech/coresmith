@@ -17,6 +17,7 @@ use App\Services\SafeName;
 use App\Services\Server\AptPackageManager;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
@@ -40,8 +41,6 @@ final class AsdfManager
     public const UV_DIR = self::DATA_DIR . '/uv';
 
     public const MAVEN_DIR = self::DATA_DIR . '/maven';
-
-    public const DOWNLOAD_RETRIES = 2;
 
     public const INDEX_LOCK_RETRIES = 30;
 
@@ -71,8 +70,6 @@ final class AsdfManager
     private const STABLE_PHPREDIS = '6.3.0';
 
     private const STABLE_PHPREDIS_UP_TO = '8.5';
-
-    private const DOWNLOAD_ERRORS = ['curl: (', 'Could not resolve host', 'Failed to download', 'Connection timed out', 'Connection reset', 'ECONNRESET', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'unable to download', 'SSL_ERROR_SYSCALL', 'Temporary failure resolving', 'Could not connect to', 'Unable to connect to', 'Binary for node-build not found'];
 
     private const INDEX_LOCKED = 'Could not get lock';
 
@@ -266,7 +263,7 @@ final class AsdfManager
                 throw InvalidRuntimeException::version($version);
             }
 
-            $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::JAVA_SCRIPT, [
+            Downloads::run($connection, $this->asRuntimeUser($connection, self::JAVA_SCRIPT, [
                 'CORESMITH_JAVA' => $version,
                 'CORESMITH_JAVA_BUILD' => $build,
                 'CORESMITH_JAVA_DIR' => self::INSTALL_DIR . '/java',
@@ -276,7 +273,7 @@ final class AsdfManager
         }
 
         if ($runtime === 'rust') {
-            $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::RUST_SCRIPT, [
+            Downloads::run($connection, $this->asRuntimeUser($connection, self::RUST_SCRIPT, [
                 'CORESMITH_RUST' => $version,
                 'CORESMITH_RUST_DIR' => self::INSTALL_DIR . '/rust',
                 'CORESMITH_RUST_TARGETS' => 'rust-std:wasm32-unknown-unknown',
@@ -286,7 +283,7 @@ final class AsdfManager
         }
 
         if ($runtime === 'go') {
-            $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::GO_SCRIPT, [
+            Downloads::run($connection, $this->asRuntimeUser($connection, self::GO_SCRIPT, [
                 'CORESMITH_GO' => $version,
                 'CORESMITH_GO_DIR' => self::INSTALL_DIR . '/go',
             ]), self::INSTALL_SECONDS);
@@ -312,9 +309,9 @@ final class AsdfManager
             $this->installPackages($connection, $server, BuildDependencies::for($runtime, $server->os_name));
         }
 
-        $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, 'asdf plugin update "$CORESMITH_RUNTIME"', ['CORESMITH_RUNTIME' => $runtime]), SSHTransport::COMMAND_SECONDS);
+        Downloads::run($connection, $this->asRuntimeUser($connection, 'asdf plugin update "$CORESMITH_RUNTIME"', ['CORESMITH_RUNTIME' => $runtime]), SSHTransport::COMMAND_SECONDS);
 
-        $install = fn() => $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'install', $runtime, $version, $this->buildEnvironment($runtime, $version)), self::INSTALL_SECONDS);
+        $install = fn() => Downloads::run($connection, $this->asdfCommand($connection, 'install', $runtime, $version, $this->buildEnvironment($runtime, $version)), self::INSTALL_SECONDS);
 
         in_array($runtime, self::COMPILED, true) ? $this->memory->during($connection, $install, $note) : $install();
     }
@@ -347,13 +344,13 @@ final class AsdfManager
         $packages = PackageManagerFactory::for($server);
 
         $this->refreshIndex($connection, $server, $packages->update());
-        $this->withDownloadRetries($connection, $packages->install($dependencies), SSHTransport::PACKAGE_SECONDS);
+        Downloads::run($connection, $packages->install($dependencies), SSHTransport::PACKAGE_SECONDS);
     }
 
     private function installPrebuiltRuby(SSHConnection $connection, string $version): ?string
     {
         try {
-            $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::RUBY_SCRIPT, [
+            Downloads::run($connection, $this->asRuntimeUser($connection, self::RUBY_SCRIPT, [
                 'CORESMITH_RUBY' => $version,
                 'CORESMITH_RUBY_DIR' => self::INSTALL_DIR . '/ruby',
                 'CORESMITH_RUBY_BUILDS' => self::RUBY_BUILDS,
@@ -363,12 +360,12 @@ final class AsdfManager
                 $e->exitCode() === self::NO_RUBY_BUILD => "No prebuilt Ruby {$version} is published for this server",
                 $e->exitCode() === self::RUBY_BUILD_MISMATCH => "The prebuilt Ruby {$version} didn't match its published checksum",
                 $e->exitCode() === self::RUBY_BUILD_WONT_RUN => "The prebuilt Ruby {$version} doesn't run on this server",
-                $this->downloadFailed($e->output()) => "The prebuilt Ruby {$version} couldn't be downloaded",
+                Downloads::failed($e->output()) => "The prebuilt Ruby {$version} couldn't be downloaded",
                 default => "The prebuilt Ruby {$version} couldn't be installed",
             };
         }
 
-        $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'reshim', 'ruby', $version), SSHTransport::COMMAND_SECONDS);
+        Downloads::run($connection, $this->asdfCommand($connection, 'reshim', 'ruby', $version), SSHTransport::COMMAND_SECONDS);
 
         return null;
     }
@@ -391,7 +388,7 @@ final class AsdfManager
 
         $sums = (array) config('coresmith.uv.sha256');
 
-        $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::UV_SCRIPT, [
+        Downloads::run($connection, $this->asRuntimeUser($connection, self::UV_SCRIPT, [
             'CORESMITH_UV_VERSION' => $this->uvVersion(),
             'CORESMITH_UV_DIR' => self::UV_DIR,
             'CORESMITH_UV_SHA256_X86_64' => (string) ($sums['x86_64'] ?? ''),
@@ -412,7 +409,7 @@ final class AsdfManager
             return false;
         }
 
-        $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::MAVEN_SCRIPT, [
+        Downloads::run($connection, $this->asRuntimeUser($connection, self::MAVEN_SCRIPT, [
             'CORESMITH_MAVEN_VERSION' => $this->mavenVersion(),
             'CORESMITH_MAVEN_SHA512' => (string) config('coresmith.maven.sha512'),
             'CORESMITH_MAVEN_DIR' => self::MAVEN_DIR,
@@ -447,28 +444,11 @@ final class AsdfManager
     {
         $this->ensureUv($connection);
 
-        $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, self::PYTHON_SCRIPT, [
+        Downloads::run($connection, $this->asRuntimeUser($connection, self::PYTHON_SCRIPT, [
             'CORESMITH_UV' => $this->uvPath(),
             'CORESMITH_PYTHON' => $version,
             'CORESMITH_PYTHON_DIR' => self::INSTALL_DIR . '/python',
         ]), self::INSTALL_SECONDS);
-    }
-
-    public function withDownloadRetries(SSHConnection $connection, string $command, int $timeout): void
-    {
-        for ($attempt = 0; ; $attempt++) {
-            $result = $connection->execute($command, sudo: true, timeout: $timeout);
-
-            if ($result->successful()) {
-                return;
-            }
-
-            if ($attempt >= self::DOWNLOAD_RETRIES || !$this->downloadFailed($result->output)) {
-                $result->throw();
-            }
-
-            Sleep::for(10)->seconds();
-        }
     }
 
     private function refreshIndex(SSHConnection $connection, Server $server, string $command): void
@@ -485,7 +465,7 @@ final class AsdfManager
 
             $retry = Str::contains($result->output, self::INDEX_LOCKED)
                 ? $locks++ < self::INDEX_LOCK_RETRIES
-                : $this->downloadFailed($result->output) && $blips++ < self::DOWNLOAD_RETRIES;
+                : Downloads::failed($result->output) && $blips++ < Downloads::RETRIES;
 
             if (!$retry) {
                 $failure = new SSHCommandFailedException($result->output, $result->exitCode);
@@ -496,17 +476,6 @@ final class AsdfManager
 
             Sleep::for(10)->seconds();
         }
-    }
-
-    private function downloadFailed(string $output): bool
-    {
-        foreach (self::DOWNLOAD_ERRORS as $needle) {
-            if (str_contains($output, $needle)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     public function uninstall(SSHConnection $connection, string $runtime, string $version): void
