@@ -555,7 +555,7 @@ test('the installer workflow proves the instance it built actually works', funct
     $workflow = (string) file_get_contents(base_path('.github/workflows/installer.yml'));
     $script = (string) file_get_contents(base_path('tests/Machine/install.sh'));
 
-    expect($workflow)->toContain('sudo bash tests/Machine/install.sh /srv/coresmith-under-test.git')
+    expect((string) file_get_contents(base_path('tests/Machine/container.sh')))->toContain('tests/Machine/install.sh /srv/coresmith-under-test.git "$DATABASE"')
         ->and($script)->toContain('scripts/install.sh')
         ->and($script)->toContain('expect_mode "$DATA/setup-token" 600')
         ->and($script)->toContain('expect_answer /install 403')
@@ -567,24 +567,26 @@ test('the installer workflow proves the instance it built actually works', funct
 test('the installer workflow installs on every system a server may run', function () {
     $jobs = Yaml::parseFile(base_path('.github/workflows/installer.yml'))['jobs'];
     $images = ['ubuntu' => 'ubuntu', 'debian' => 'debian', 'rocky' => 'rockylinux/rockylinux', 'almalinux' => 'almalinux', 'fedora' => 'fedora', 'amzn' => 'amazonlinux'];
-    $runners = array_map(fn(string $runner): string => str_replace('ubuntu-', 'ubuntu:', $runner), $jobs['install']['strategy']['matrix']['os']);
     $tested = collect(OsDetector::TESTED)->flatMap(fn(array $system, string $os): array => array_map(fn(string $version): string => "{$images[$os]}:{$version}", $system[1]))->values()->all();
 
-    expect([...$runners, ...$jobs['systems']['strategy']['matrix']['image']])->toEqualCanonicalizing($tested)
+    expect([...$jobs['install']['strategy']['matrix']['image'], ...$jobs['systems']['strategy']['matrix']['image']])->toEqualCanonicalizing($tested)
         ->and($jobs['systems']['strategy']['matrix']['database'])->toBe(['sqlite', 'pgsql', 'mysql'])
         ->and(last($jobs['systems']['steps'])['run'])->toBe("bash tests/Machine/container.sh '\${{ matrix.image }}' /srv/coresmith-under-test.git \${{ matrix.database }}");
 });
 
 test('the installer workflow updates, rolls back and uninstalls the instance it built', function () {
     $workflow = (string) file_get_contents(base_path('.github/workflows/installer.yml'));
+    $container = (string) file_get_contents(base_path('tests/Machine/container.sh'));
+    $updates = (string) file_get_contents(base_path('tests/Machine/updates.sh'));
 
-    expect($workflow)->toContain('sudo bash tests/Machine/updates.sh /srv/coresmith-under-test.git')
+    expect(last(Yaml::parse($workflow)['jobs']['install']['steps'])['run'])->toBe("bash tests/Machine/container.sh '\${{ matrix.image }}' /srv/coresmith-under-test.git sqlite updates")
+        ->and($container)->toContain('tests/Machine/updates.sh /srv/coresmith-under-test.git')
         ->and($workflow)->toContain('timeout-minutes: 90')
         ->and($workflow)->toContain("'app/Services/Updates/**'")
         ->and($workflow)->toContain("'tests/Machine/**'")
         ->and($workflow)->toContain("'scripts/**'")
-        ->and($workflow)->toContain('journalctl -u coresmith-update -n 100')
-        ->and($workflow)->toContain('/var/lib/coresmith/updates/status.json');
+        ->and($updates)->toContain('journalctl -u "$service" -n 80')
+        ->and($updates)->toContain('cat "$UPDATES/status.json"');
 });
 
 test('the machine test checks each scenario it promises', function () {
@@ -1274,6 +1276,30 @@ function installScriptRun(string $script, ?string $input = null, ?array $env = n
 
     return $process;
 }
+
+test('it stops before changing anything when something else has a web port, and says how to free it', function (string $sockets, string $refusal) {
+    $process = installScriptRun("ss() { printf '%s\\n' " . escapeshellarg($sockets) . "; }\n" . installScriptFunctions('busy_web_port', 'refuse_busy_ports') . "\nrefuse_busy_ports\necho went on");
+
+    expect(trim($process->getErrorOutput()))->toBe($refusal)
+        ->and(trim($process->getOutput()))->toBe($refusal === '' ? 'went on' : '')
+        ->and($process->getExitCode())->toBe($refusal === '' ? 0 : 1);
+})->with([
+    'nothing' => ['', ''],
+    "Coresmith's own web server" => ["udp UNCONN 0 0 *:443 *:* users:((\"caddy\",pid=7,fd=7))\ntcp LISTEN 0 4096 *:80 *:* users:((\"caddy\",pid=7,fd=8))", ''],
+    'a program using UDP 80, which Coresmith leaves alone' => ['udp UNCONN 0 0 0.0.0.0:80 0.0.0.0:* users:(("thing",pid=7,fd=7))', ''],
+    'nginx' => ['tcp LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:(("nginx",pid=9,fd=6),("nginx",pid=8,fd=6))', 'Port 80 is in use by nginx, and Coresmith needs ports 80 and 443. If this machine can do without nginx, stop it with: systemctl disable --now nginx. Anything it serves goes offline. Then run the installer again.'],
+    'a container' => ['tcp LISTEN 0 4096 [::]:443 [::]:* users:(("docker-proxy",pid=9,fd=4))', 'Port 443 is in use by a Docker container, and Coresmith needs ports 80 and 443. Stop that container or publish it on another port, then run the installer again.'],
+    'Tailscale on its own address' => ['tcp LISTEN 0 4096 100.64.0.1:443 0.0.0.0:* users:(("tailscaled",pid=9,fd=4))', 'Port 443 is in use by Tailscale Serve, and Coresmith needs ports 80 and 443. Turn it off with: tailscale serve reset. Then run the installer again.'],
+    'another program on a loopback address' => ["tcp LISTEN 0 4096 127.0.0.2:443 0.0.0.0:* users:((\"next-server (v1\",pid=9,fd=4))", 'Port 443 is in use by next-server (v1, and Coresmith needs ports 80 and 443. Stop it or move it to another port, then run the installer again.'],
+    'a VPN, whose listener has no name' => ['udp UNCONN 0 0 0.0.0.0:443 0.0.0.0:*', 'UDP port 443 is in use, and Coresmith needs it for HTTP/3. A VPN such as WireGuard may be listening there. Move it to another port, then run the installer again.'],
+]);
+
+test('a machine without ss installs as before', function () {
+    $process = installScriptRun("command() { return 1; }\n" . installScriptFunctions('busy_web_port', 'refuse_busy_ports') . "\nrefuse_busy_ports\necho went on");
+
+    expect(trim($process->getOutput()))->toBe('went on')
+        ->and($process->getExitCode())->toBe(0);
+});
 
 test('a release is named after its version and the first seven characters of its commit', function (string $version, ?string $name) {
     $base = installScriptScratch();
