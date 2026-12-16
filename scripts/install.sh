@@ -55,6 +55,9 @@ readonly UNINSTALL_ANSWERS="/run/coresmith-uninstall"
 readonly NEEDRESTART_CONF="/etc/needrestart/conf.d/coresmith.conf"
 readonly CADDY_PERSIST="/usr/local/libexec/coresmith/persist-caddy-config"
 readonly APPS_SLICE="/etc/systemd/system/coresmith-apps.slice"
+readonly SYSTEM_UNITS="/usr/lib/systemd/system"
+readonly LOCAL_UNITS="/etc/systemd/system"
+readonly UNCONFINED_DROP_IN="coresmith-selinux.conf"
 readonly REDIS_CONFIGS="/etc/redis/redis.conf /etc/redis.conf"
 readonly SETUP_TOKEN_FILE="/var/lib/coresmith/setup-token"
 readonly LOG_FILE="/var/log/coresmith-install.log"
@@ -93,6 +96,7 @@ PKG_MANAGER=""
 SERVER_IP=""
 PUBLIC_IP=""
 ON_CLOUD=false
+UNCONFINED=""
 SSH_PORT="22"
 PANEL_HOST=""
 PANEL_URL=""
@@ -263,6 +267,11 @@ preflight() {
     esac
 
     success "$OS_NAME $OS_VERSION (package manager: $PKG_MANAGER)"
+
+    if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != "Disabled" ]; then
+        UNCONFINED="/usr/bin/env "
+        success "SELinux is on, and stays on"
+    fi
 
     SERVER_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
     [ -n "$SERVER_IP" ] || SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -740,16 +749,6 @@ install_caddy() {
     success "Caddy installed: $(caddy version | head -1)"
 }
 
-let_web_server_past_selinux() {
-    if ! command -v getenforce >/dev/null 2>&1 || [ "$(getenforce)" = "Disabled" ]; then
-        return 0
-    fi
-
-    command -v semanage >/dev/null 2>&1 || run "$PKG_MANAGER" install -y policycoreutils-python-utils
-    run semanage permissive -a httpd_t
-    success "SELinux stays $(getenforce | tr '[:upper:]' '[:lower:]'), and lets Caddy and PHP do their work for Coresmith"
-}
-
 # ── Phase 3: user and directories ────────────────────────────────────────────
 
 create_user_and_dirs() {
@@ -1134,6 +1133,7 @@ create_systemd_services() {
     install_this_machine_helper
     install_uninstall_helper
     create_apps_slice
+    start_unconfined caddy php-fpm
 
     cat >/etc/systemd/system/coresmith-horizon.service <<UNIT
 [Unit]
@@ -1145,7 +1145,7 @@ Type=simple
 User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/php artisan horizon
+ExecStart=${UNCONFINED}/usr/bin/php artisan horizon
 Restart=always
 RestartSec=5
 StandardOutput=append:${HORIZON_LOG}
@@ -1173,7 +1173,7 @@ Type=simple
 User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/php artisan reverb:start --host=127.0.0.1 --port=6001
+ExecStart=${UNCONFINED}/usr/bin/php artisan reverb:start --host=127.0.0.1 --port=6001
 Restart=always
 RestartSec=5
 StandardOutput=append:${REVERB_LOG}
@@ -1200,7 +1200,7 @@ Type=oneshot
 User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/php artisan schedule:run --no-interaction
+ExecStart=${UNCONFINED}/usr/bin/php artisan schedule:run --no-interaction
 UNIT
 
     cat >/etc/systemd/system/coresmith-scheduler.timer <<'UNIT'
@@ -1227,7 +1227,7 @@ User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
 ExecStartPre=-/bin/mv -f ${UPDATES_DIR}/request.json ${UPDATES_DIR}/request.taken.json
-ExecStart=/usr/bin/php artisan coresmith:update --requested --no-interaction
+ExecStart=${UNCONFINED}/usr/bin/php artisan coresmith:update --requested --no-interaction
 TimeoutStartSec=2h
 NoNewPrivileges=true
 PrivateTmp=true
@@ -1258,7 +1258,7 @@ User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
 ExecStartPre=-/bin/mv -f ${ADDRESS_DIR}/request.json ${ADDRESS_DIR}/request.taken.json
-ExecStart=/usr/bin/php artisan coresmith:address --no-interaction
+ExecStart=${UNCONFINED}/usr/bin/php artisan coresmith:address --no-interaction
 ExecStartPost=+${CADDY_PERSIST}
 TimeoutStartSec=10min
 NoNewPrivileges=true
@@ -1335,6 +1335,21 @@ UNIT
     success "Systemd services created"
 }
 
+start_unconfined() {
+    local service folder
+
+    [ -n "$UNCONFINED" ] || return 0
+
+    for service in "$@"; do
+        folder="$LOCAL_UNITS/${service}.service.d"
+        mkdir -p "$folder"
+        {
+            printf '[Service]\n'
+            sed -nE "s#^(ExecStart|ExecReload)=(/.*)#\\1=\\n\\1=${UNCONFINED}\\2#p" "$SYSTEM_UNITS/${service}.service"
+        } >"$folder/$UNCONFINED_DROP_IN"
+    done
+}
+
 remove_legacy_caddy_drop_in() {
     if [ -f "$CADDY_DROP_IN" ] && grep -qF "ExecStartPost=/bin/bash -c 'sleep 2 && grep -qs" "$CADDY_DROP_IN"; then
         rm -f "$CADDY_DROP_IN"
@@ -1375,6 +1390,7 @@ install_uninstall_helper() {
 	UNINSTALL_DIR="/var/lib/coresmith-uninstall"
 	ANSWER_DIR="/run/coresmith-uninstall"
 	APPS_SLICE="/etc/systemd/system/coresmith-apps.slice"
+	UNCONFINED_DROP_INS="/etc/systemd/system/caddy.service.d/coresmith-selinux.conf /etc/systemd/system/php-fpm.service.d/coresmith-selinux.conf"
 	CADDYFILE="/etc/caddy/Caddyfile"
 	PANEL_SITE_DIR="/etc/caddy/coresmith"
 	LEGACY_PANEL_SITE="/etc/caddy/panel.caddy"
@@ -1689,6 +1705,11 @@ install_uninstall_helper() {
 
 	    for unit in $UNITS; do
 	        rm -f "$SYSTEMD_DIR/$unit"
+	    done
+
+	    for unit in $UNCONFINED_DROP_INS; do
+	        rm -f "$unit"
+	        rmdir "${unit%/*}" >/dev/null 2>&1 || true
 	    done
 
 	    if [ -z "$APPS" ]; then
@@ -2628,7 +2649,6 @@ main() {
 
     install_system_packages
     install_caddy
-    let_web_server_past_selinux
     create_user_and_dirs
     install_coresmith_app
     configure_environment
