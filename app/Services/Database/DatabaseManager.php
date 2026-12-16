@@ -48,6 +48,8 @@ final class DatabaseManager
 
     private const BUSY = 'coresmith-backup-busy';
 
+    private const UNTIL_SYSTEMD_ANSWERS = 'for try in $(seq 1 40); do systemctl show --property=Version >/dev/null 2>&1 && break; sleep 0.5; done';
+
     private const REDIS_NAMES = 'for tool in server cli; do for name in valkey redis6; do if [ ! -e /usr/bin/redis-$tool ] && [ -e /usr/bin/$name-$tool ]; then ln -s $name-$tool /usr/bin/redis-$tool; fi; done; done';
 
     private const SERVICES = [
@@ -98,7 +100,7 @@ final class DatabaseManager
         $debian = $this->debian($server->os_name);
 
         try {
-            $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            $connection->execute($packages->isInstalled($package) . ' || { ' . $packages->install([$package]) . ' && ' . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
             if (!in_array($type->value, $installed, true)) {
                 $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
@@ -127,7 +129,7 @@ final class DatabaseManager
         $package = $this->packageFor($server, DatabaseType::Redis);
 
         if (!$connection->execute($packages->isInstalled($package), sudo: true)->successful()) {
-            $connection->execute($packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            $connection->execute($packages->install([$package]) . ' && ' . self::UNTIL_SYSTEMD_ANSWERS, sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
             $connection->execute('systemctl disable --now ' . $package, sudo: true);
         }
 

@@ -30,6 +30,10 @@ final class CaddyInstaller
 
     public const SERVICE_DROP_IN = '/etc/systemd/system/caddy.service.d/coresmith.conf';
 
+    public const RESTART_DROP_IN = '/etc/systemd/system/caddy.service.d/coresmith-restart.conf';
+
+    public const RESTARTS = 'caddy_restarts';
+
     public const ADMIN_TMPFILES = '/etc/tmpfiles.d/coresmith-caddy.conf';
 
     public const ADMIN_TMPFILES_ENTRY = "d /run/caddy-admin 0700 caddy caddy -\n";
@@ -61,7 +65,6 @@ final class CaddyInstaller
 
         $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute($packages->install(['caddy']), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute(Selinux::whereOn(Selinux::LET_WEB_SERVER_PAST), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
     }
 
     /**
@@ -105,10 +108,22 @@ final class CaddyInstaller
 
         $connection->execute('chmod 644 ' . self::CONFIG_FILE . ' ' . self::SERVICE_DROP_IN, sudo: true)->throw();
 
+        $this->restartAfterCrash($connection);
+
         $this->prepareAdminSocket($connection);
 
         $server = $connection->server();
         $server->forceFill(['meta' => [...(array) $server->meta, 'caddy_admin' => 'socket', ...($server->runs_coresmith ? [] : ['caddy_unknown_hosts' => 'closed'])]])->save();
+    }
+
+    public function restartAfterCrash(SSHConnection $connection): void
+    {
+        $connection->execute('mkdir -p ' . dirname(self::RESTART_DROP_IN), sudo: true)->throw();
+        $connection->uploadContent("[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n", self::RESTART_DROP_IN);
+        $connection->execute('chmod 644 ' . self::RESTART_DROP_IN . ' && systemctl daemon-reload', sudo: true)->throw();
+
+        $server = $connection->server();
+        $server->forceFill(['meta' => [...(array) ($server->fresh() ?? $server)->meta, self::RESTARTS => true]])->save();
     }
 
     public function prepareAdminSocket(SSHConnection $connection): void
@@ -266,14 +281,15 @@ final class CaddyInstaller
 
     public function serviceDropIn(): string
     {
+        $caddy = Selinux::START_UNCONFINED . ' /usr/bin/caddy';
         $file = self::CONFIG_FILE;
 
         return <<<UNIT
         [Service]
         ExecStart=
-        ExecStart=/usr/bin/caddy run --environ --config {$file}
+        ExecStart={$caddy} run --environ --config {$file}
         ExecReload=
-        ExecReload=/usr/bin/caddy reload --config {$file} --force
+        ExecReload={$caddy} reload --config {$file} --force
 
         UNIT;
     }

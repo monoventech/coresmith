@@ -21,6 +21,7 @@ use App\Jobs\PollRepositories;
 use App\Jobs\PruneRemovedApplications;
 use App\Jobs\ReadServerAddresses;
 use App\Jobs\RefreshRuntimeReleases;
+use App\Jobs\RestartCaddyAfterCrash;
 use App\Jobs\ResumeCloudTasks;
 use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerFrontDoor;
@@ -42,6 +43,7 @@ use App\Services\Address\InstallationAddress;
 use App\Services\Address\PointAddress;
 use App\Services\Address\Reachability;
 use App\Services\Address\WaitingDomains;
+use App\Services\Caddy\CaddyInstaller;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Updates\UpdateChecker;
 use App\Services\Updates\UpdateState;
@@ -129,6 +131,18 @@ Schedule::call(function (): void {
             }
         });
 })->hourly()->name('coresmith:open-caddy-timeouts')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    Server::query()
+        ->where('status', ServerStatus::Active->value)
+        ->whereNull('unreachable_since')
+        ->whereNull('pending_host_key_fingerprint')
+        ->each(function (Server $server): void {
+            if ((((array) $server->meta)[CaddyInstaller::RESTARTS] ?? null) !== true) {
+                RestartCaddyAfterCrash::dispatch($server);
+            }
+        });
+})->hourly()->name('coresmith:restart-caddy-after-crash')->withoutOverlapping();
 
 Schedule::call(function (): void {
     Server::query()

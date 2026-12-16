@@ -10,9 +10,7 @@ namespace App\Services\Server;
 
 final class Selinux
 {
-    public const LET_WEB_SERVER_PAST = 'semanage permissive -a httpd_t';
-
-    public const LET_REDIS_PAST = 'semanage permissive -a redis_t';
+    public const START_UNCONFINED = '/usr/bin/env';
 
     public const LET_APPS_LOG = "{ semanage fcontext -a -t var_log_t '/var/coresmith/logs(/.*)?' 2>/dev/null || true; } && restorecon -RF /var/coresmith/logs";
 

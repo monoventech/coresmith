@@ -302,7 +302,7 @@ final class PanelUpdater
 
         foreach (self::TOOLS as $tool) {
             try {
-                $found = Process::timeout(30)->run([$tool, '--version'])->successful();
+                $found = Process::timeout(30)->env(ToolPath::environment())->run([$tool, '--version'])->successful();
             } catch (Throwable) {
                 $found = false;
             }
