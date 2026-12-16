@@ -1,0 +1,48 @@
+name: Packages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/packages.yml'
+      - 'app/Services/Runtime/BuildDependencies.php'
+      - 'app/Services/Server/BasePackages.php'
+      - 'app/Services/Server/PackageNames.php'
+      - 'app/Services/Database/DatabaseManager.php'
+      - 'tests/Packages/**'
+  pull_request:
+    paths:
+      - '.github/workflows/packages.yml'
+      - 'app/Services/Runtime/BuildDependencies.php'
+      - 'app/Services/Server/BasePackages.php'
+      - 'app/Services/Server/PackageNames.php'
+      - 'app/Services/Database/DatabaseManager.php'
+      - 'tests/Packages/**'
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  names:
+    name: Package names on every system
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, xml, curl, zip, bcmath, gd, sqlite3, intl, redis
+          coverage: none
+
+      - name: Install PHP dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+
+      - name: Ask each system whether it has them
+        run: bash tests/Packages/check.sh

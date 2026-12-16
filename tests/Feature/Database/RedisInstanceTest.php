@@ -92,7 +92,7 @@ test('where SELinux is on, its port and data folder are labelled before it start
     $starts = array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, 'systemctl restart coresmith-redis-6380.service')));
 
     expect($labels)->toBeLessThan($starts)
-        ->and($commands[$labels])->toStartWith('if command -v getenforce')
+        ->and($commands[$labels])->toStartWith('if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != Disabled ]')
         ->toContain("semanage fcontext -a -t redis_var_lib_t '/var/lib/coresmith-redis(/.*)?'");
 });
 

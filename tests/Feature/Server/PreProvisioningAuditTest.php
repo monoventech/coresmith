@@ -178,11 +178,11 @@ test('disk and memory thresholds', function (string $disk, string $memory, ?stri
     'too small' => ['3145728', '262144', 'blocker', 'blocker'],
 ]);
 
-test('selinux enforcing is a warning that says Coresmith has no policies for it', function () {
+test('SELinux being on is noted, with what Coresmith lets past it', function () {
     $finding = auditFinding(auditFindings(auditProbe(['selinux' => ['Enforcing'], 'apparmor' => []])), 'selinux');
 
-    expect($finding['severity'])->toBe('warning')
-        ->and($finding['detail'])->toContain('no SELinux policies');
+    expect($finding['severity'])->toBe('info')
+        ->and($finding['detail'])->toBe('Coresmith lets its web server past it, so people can reach your apps, and leaves it on for everything else.');
 });
 
 test('system runtimes and version managers are noted', function () {

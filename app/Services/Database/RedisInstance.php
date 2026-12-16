@@ -10,6 +10,7 @@ namespace App\Services\Database;
 
 use App\Enums\RedisRole;
 use App\Exceptions\RedisSettingsRefused;
+use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Sleep;
@@ -25,14 +26,7 @@ final class RedisInstance
 
     public const DATA_DIR = '/var/lib/coresmith-redis';
 
-    private const LABEL = <<<'BASH'
-    if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != Disabled ]; then
-      command -v semanage >/dev/null 2>&1 || dnf install -y policycoreutils-python-utils || exit 1
-      semanage port -a -t redis_port_t -p tcp {port} 2>/dev/null || semanage port -m -t redis_port_t -p tcp {port} || exit 1
-      semanage fcontext -a -t redis_var_lib_t '{data}(/.*)?' 2>/dev/null || true
-      restorecon -RF {data}
-    fi
-    BASH;
+    private const LABEL = "{ semanage port -a -t redis_port_t -p tcp {port} 2>/dev/null || semanage port -m -t redis_port_t -p tcp {port}; } && { semanage fcontext -a -t redis_var_lib_t '{data}(/.*)?' 2>/dev/null || true; } && restorecon -RF {data}";
 
     public const ATTEMPTS = 10;
 
@@ -69,7 +63,7 @@ final class RedisInstance
         $connection->execute("install -m 0640 -o root -g {$user} /dev/null " . self::configPath($port), sudo: true)->throw();
         $connection->uploadContent($this->config($port, $password, $memoryMb, $role), self::configPath($port));
         $connection->uploadContent($this->unitFile($port), self::unitPath($port));
-        $connection->execute(strtr(self::LABEL, ['{port}' => (string) $port, '{data}' => self::DATA_DIR]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        $connection->execute(Selinux::whereOn(strtr(self::LABEL, ['{port}' => (string) $port, '{data}' => self::DATA_DIR])), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute('systemctl daemon-reload && { systemctl reset-failed ' . self::unit($port) . ' 2>/dev/null || true; } && systemctl enable ' . self::unit($port) . ' && systemctl restart ' . self::unit($port), sudo: true)->throw();
 
         $this->assertAnswers($connection, $port, $password);

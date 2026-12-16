@@ -13,6 +13,7 @@ use App\Models\InstanceSetting;
 use App\Services\Server\AptPackageManager;
 use App\Services\Server\MetricsCollector;
 use App\Services\Server\PackageManagerFactory;
+use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use stdClass;
@@ -60,6 +61,7 @@ final class CaddyInstaller
 
         $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute($packages->install(['caddy']), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        $connection->execute(Selinux::whereOn('semanage permissive -a httpd_t'), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
     }
 
     /**

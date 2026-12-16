@@ -31,7 +31,8 @@ test('Amazon Linux takes the web server built for enterprise Linux 9, since it h
 
     rescue(fn() => app(CaddyInstaller::class)->install((new SSHConnection($server, $transport))->connect()), report: false);
 
-    expect($transport->commands())->toContain($enable);
+    expect($transport->commands())->toContain($enable)
+        ->and(implode("\n", $transport->commands()))->toContain('!= Disabled ]; then { command -v semanage >/dev/null 2>&1 || dnf install -y policycoreutils-python-utils; } && semanage permissive -a httpd_t; fi');
 })->with([
     ['amzn', 'dnf copr enable @caddy/caddy epel-9-"$(uname -m)" -y'],
     ['rocky', 'dnf copr enable @caddy/caddy -y'],

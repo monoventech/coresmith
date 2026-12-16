@@ -310,7 +310,7 @@ final class PreProvisioningAudit
         $findings = [];
 
         if (strcasecmp($selinux, 'Enforcing') === 0) {
-            $findings[] = new AuditFinding('selinux', AuditSeverity::Warning, 'SELinux is enforcing', 'Coresmith has no SELinux policies yet, so Coresmith or your apps may be blocked. Set it to permissive before provisioning, or be ready to allow them yourself.');
+            $findings[] = new AuditFinding('selinux', AuditSeverity::Info, 'SELinux is on', 'Coresmith lets its web server past it, so people can reach your apps, and leaves it on for everything else.');
         }
 
         if (in_array(strtoupper($apparmor), ['Y', 'YES'], true)) {
