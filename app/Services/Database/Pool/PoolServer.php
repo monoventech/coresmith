@@ -10,6 +10,8 @@ namespace App\Services\Database\Pool;
 
 use App\Exceptions\PoolRefused;
 use App\Models\DatabasePool;
+use App\Models\ManagedDatabase;
+use App\Services\Database\PostgresDriver;
 use App\Services\Database\PostgresRepository;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
@@ -20,8 +22,6 @@ final class PoolServer
     public const SECONDS = 600;
 
     private const SAYS = 'coresmith-pool:';
-
-    private const LOOKUP = 'coresmith-lookup';
 
     private const BEGIN = <<<'BASH'
         set -u
@@ -108,7 +108,14 @@ final class PoolServer
         sudo -u postgres psql -X -q -c 'DROP SCHEMA IF EXISTS coresmith_pooler CASCADE' -c 'DROP OWNED BY coresmith_pooler' -c 'DROP ROLE IF EXISTS coresmith_pooler' > /dev/null 2>&1 || true
         BASH;
 
+    private const SIGN_IN = <<<'BASH'
+        umask 077; pass=$(mktemp) || exit 1; trap 'rm -f "$pass"' EXIT; cat > "$pass"
+        [ "$(PGPASSFILE="$pass" PGCONNECT_TIMEOUT=10 psql -XAt -h 127.0.0.1 -p "$1" -U "$2" -d "$3" -c 'SELECT 1' 2>&1)" = 1 ]
+        BASH;
+
     private const NUMBERS = "runuser -u postgres -- psql -h /run/coresmith-pooler -p %d -U pgbouncer -d pgbouncer -XAt -c 'SHOW POOLS'";
+
+    public function __construct(private readonly PostgresDriver $postgres) {}
 
     /**
      * @param  list<DatabasePool>  $pools
@@ -123,6 +130,14 @@ final class PoolServer
         if (!$result->successful()) {
             throw new PoolRefused($this->reason($connection, $result->output));
         }
+    }
+
+    public function letsIn(SSHConnection $connection, ManagedDatabase $database): bool
+    {
+        return $connection->executeWithInput(
+            'bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::SIGN_IN, 'pool', (string) DatabasePool::PORT, (string) $database->db_user, (string) $database->name])),
+            $this->postgres->passfile((string) $database->name, (string) $database->db_user, DatabasePool::PORT, (string) $database->db_password),
+        )->successful();
     }
 
     public function remove(SSHConnection $connection): void
