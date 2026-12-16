@@ -33,6 +33,7 @@ use App\Http\Controllers\DatabaseCopyController;
 use App\Http\Controllers\DatabaseDataController;
 use App\Http\Controllers\DatabaseEngineController;
 use App\Http\Controllers\DatabaseExtensionsController;
+use App\Http\Controllers\DatabaseHistoryController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseQueriesController;
@@ -404,6 +405,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
         ->name('servers.databases.copy');
+    Route::post('servers/{server}/databases/{database}/history', [DatabaseHistoryController::class, 'store'])
+        ->middleware('throttle:6,1,database-history')
+        ->name('servers.databases.history.store');
+    Route::delete('servers/{server}/databases/{database}/history', [DatabaseHistoryController::class, 'destroy'])
+        ->middleware('throttle:6,1,database-history')
+        ->name('servers.databases.history.destroy');
+    Route::post('servers/{server}/databases/{database}/back', [DatabaseHistoryController::class, 'back'])
+        ->middleware('throttle:6,1,database-back')
+        ->name('servers.databases.back');
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')
         ->name('servers.databases.password.show');

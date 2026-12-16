@@ -30,6 +30,7 @@ use App\Models\Team;
 use App\Services\Billing\PlanGate;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
+use App\Services\Database\History\DatabaseHistories;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Links\ServerLinks;
 use App\Services\Panel\ApplicationPresenter;
@@ -198,6 +199,7 @@ final class ServerController extends Controller
 
         $uncertain = CreateServerTask::uncertain($server);
         $exists = $label === null || (!$uncertain && $server->provider_server_id !== null);
+        app(DatabaseHistories::class)->leave($server);
         $key = $exists ? $keys->takeOff($server) : null;
 
         activity()->performedOn($server)->log('server_detached');

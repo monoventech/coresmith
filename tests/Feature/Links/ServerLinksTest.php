@@ -271,7 +271,7 @@ test('a restore can stop the apps connected from other servers, and no others', 
     $team = Team::factory()->create();
     [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
     $database = linkedDatabase($databases);
-    [$shop, $other, $beside] = [linkedApp($apps), linkedApp($apps, 'other'), linkedApp($databases, 'beside')];
+    [$shop, $other, $beside] = [linkedApp($apps, 'shop', ['current_release' => '20261201-090000']), linkedApp($apps, 'other', ['current_release' => '20261201-090000']), linkedApp($databases, 'beside', ['current_release' => '20261201-090000'])];
     $shop->databases()->attach($database);
     $owner = linkedMember($team);
 

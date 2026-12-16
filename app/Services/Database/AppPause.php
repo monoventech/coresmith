@@ -35,6 +35,7 @@ final class AppPause
             ->near((string) $server)
             ->whereIn('id', $ids)
             ->where('power_state', PowerState::Active->value)
+            ->whereNotNull('current_release')
             ->orderBy('name')
             ->orderBy('id')
             ->get()

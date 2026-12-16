@@ -15,6 +15,7 @@ use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Database\AppPause;
 use App\Services\Database\DatabaseBackups;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
@@ -164,9 +165,10 @@ test('the page lists apps on the server, ticking those whose environment names t
     Queue::fake();
     $database = databaseRestoreFixture();
     $team = $database->team;
-    $uses = Application::factory()->for($team)->for($database->server)->create(['name' => 'storefront', 'power_state' => PowerState::Active, 'env_variables' => "APP_NAME=Storefront\nDB_DATABASE=shop\n"]);
+    $uses = Application::factory()->for($team)->for($database->server)->create(['name' => 'storefront', 'power_state' => PowerState::Active, 'current_release' => '20261201-090000', 'env_variables' => "APP_NAME=Storefront\nDB_DATABASE=shop\n"]);
     $byUrl = Application::factory()->for($team)->for($database->server)->create(['name' => 'reports', 'power_state' => PowerState::Stopped, 'env_variables' => "DATABASE_URL=\"mysql://shop_user:secret@127.0.0.1:3306/shop\"\n"]);
-    $other = Application::factory()->for($team)->for($database->server)->create(['name' => 'blog', 'power_state' => PowerState::Active, 'env_variables' => "DB_DATABASE=shop_old\n"]);
+    $other = Application::factory()->for($team)->for($database->server)->create(['name' => 'blog', 'power_state' => PowerState::Active, 'current_release' => '20261201-090000', 'env_variables' => "DB_DATABASE=shop_old\n"]);
+    $new = Application::factory()->for($team)->for($database->server)->create(['name' => 'undeployed', 'power_state' => PowerState::Active, 'current_release' => null, 'env_variables' => "DB_DATABASE=shop\n"]);
     Application::factory()->for($team)->for(Server::factory()->for($team))->create(['name' => 'elsewhere']);
 
     $this->actingAs(databaseRestoreMember($team))
@@ -178,7 +180,9 @@ test('the page lists apps on the server, ticking those whose environment names t
                 ['id' => $other->id, 'name' => 'blog', 'uses' => false, 'running' => true],
                 ['id' => $byUrl->id, 'name' => 'reports', 'uses' => true, 'running' => false],
                 ['id' => $uses->id, 'name' => 'storefront', 'uses' => true, 'running' => true],
+                ['id' => $new->id, 'name' => 'undeployed', 'uses' => true, 'running' => false],
             ]));
+    expect(AppPause::of($database->server_id, [$new->id])->isEmpty())->toBeTrue()->and(AppPause::of($database->server_id, [$uses->id])->isEmpty())->toBeFalse();
 });
 
 test('backups are listed in the background, and the page shows them once they are in', function () {
@@ -254,7 +258,7 @@ test('a restore that finished today is shown, and an old one is not', function (
     $this->actingAs(databaseRestoreMember($database->team))
         ->get(route('servers.databases.show', [$database->server, $database]))
         ->assertInertia(fn($page) => $shown
-            ? $page->where('restore', ['state' => 'failed', 'when' => 'Nov 10, 02:30', 'step' => null, 'error' => 'It broke.', 'copy_of' => null, 'import' => null, 'left' => []])
+            ? $page->where('restore', ['state' => 'failed', 'when' => 'Nov 10, 02:30', 'step' => null, 'error' => 'It broke.', 'copy_of' => null, 'back' => false, 'import' => null, 'left' => []])
             : $page->where('restore', null));
 })->with([
     'an hour ago' => ['2026-11-11 13:00:00', true],

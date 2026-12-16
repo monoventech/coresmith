@@ -19,6 +19,8 @@ use App\Models\Application;
 use App\Models\CheckIn;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
+use App\Models\DatabaseHistoryCopy;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -43,6 +45,7 @@ use App\Notifications\DiskPressureNotification;
 use App\Notifications\EngineRunningAgainNotification;
 use App\Notifications\EngineTroubleNotification;
 use App\Notifications\EngineUpgradeNotification;
+use App\Notifications\HistoryTroubleNotification;
 use App\Notifications\MonitorAlertNotification;
 use App\Notifications\MonitorRecoveredNotification;
 use App\Notifications\PanelUpdateFailedNotification;
@@ -95,6 +98,8 @@ final class MailPreviews
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
         $now = CarbonImmutable::now();
         $engine = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Mysql, 'trouble_since' => $now->subMinutes(2)]);
+        $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'trouble_since' => $now->subMinutes(12)]);
+        $history->copies()->create(['line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'state' => DatabaseHistoryCopy::DONE, 'taken_at' => $now->subDays(5), 'covers_until' => $now->subMinutes(12)]);
         $postgres = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => '19.0']);
         $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
         $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);
@@ -133,6 +138,9 @@ final class MailPreviews
             'engine-running-again' => [new EngineRunningAgainNotification($engine, $now->subMinutes(7)), $owner],
             'engine-upgraded' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done'], 'kept_until' => $now->addWeek()->toIso8601String()]), $owner],
             'engine-upgrade-failed' => [new EngineUpgradeNotification($postgres, ['state' => 'failed', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'failed'], 'error' => "PostgreSQL 19 doesn't have timescaledb, which databases here use. Nothing changed."]), $owner],
+            'history-trouble' => [new HistoryTroubleNotification($history, false, "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team."), $owner],
+            'history-working' => [new HistoryTroubleNotification($history, true), $owner],
+            'database-went-back' => [new DatabaseRestoreNotification($database, true, 'Dec 16, 14:20', null, ['rebuilding' => 'done', 'restoring' => 'done'], null, 'northwind_production'), $owner],
             'engine-went-back' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => true, 'from' => 19, 'to' => 16, 'steps' => ['stopping' => 'done', 'switching' => 'done', 'starting' => 'done']]), $owner],
             'disk-pressure' => [new DiskPressureNotification($server, 88), $owner],
             'disk-full' => [new DiskPressureNotification($server, 96, critical: true), $owner],
