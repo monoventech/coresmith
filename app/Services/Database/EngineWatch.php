@@ -19,6 +19,7 @@ use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 final class EngineWatch
@@ -33,7 +34,9 @@ final class EngineWatch
 
     public const SECONDS = 20;
 
-    private const CLEAR = ['trouble' => null, 'trouble_since' => null, 'bad_checks' => 0, 'start_error' => null];
+    public const SETTLE_EVERY = 3600;
+
+    private const CLEAR = ['trouble' => null, 'trouble_since' => null, 'last_check' => null, 'bad_checks' => 0, 'start_error' => null];
 
     private const RESTARTS = "[Unit]\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=3\n";
 
@@ -97,7 +100,7 @@ final class EngineWatch
         $engine = DatabaseEngine::of($server, $type);
         $restarts = $type !== DatabaseType::Postgresql || $engine->restarts_itself;
 
-        if (($engine->isolated && $restarts) || !ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $type)->where('is_external', false)->exists()) {
+        if (($engine->isolated && $restarts) || !ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $type)->where('is_external', false)->exists() || !Cache::add("engine-settles:{$engine->getKey()}", true, self::SETTLE_EVERY)) {
             return;
         }
 
@@ -135,20 +138,23 @@ final class EngineWatch
             $share >= self::CROWDED_PERCENT => DatabaseEngine::CROWDED,
             default => null,
         };
-        $engine->forceFill(['connections' => $state === 'up' ? $open : null]);
+        $engine->forceFill([
+            'connections' => $state === 'up' ? $open : null,
+            'bad_checks' => match ($trouble) {
+                null => 0,
+                $engine->last_check => min(200, $engine->bad_checks + 1),
+                default => 1,
+            },
+            'last_check' => $trouble,
+        ])->save();
 
         if ($trouble === null) {
-            $calm = $engine->trouble === null || $engine->trouble === DatabaseEngine::DOWN || $share < self::CALM_PERCENT;
-            $engine->forceFill(['bad_checks' => 0])->save();
-
-            if ($engine->trouble !== null && $calm) {
+            if ($engine->trouble === DatabaseEngine::DOWN || ($engine->trouble !== null && $share < self::CALM_PERCENT)) {
                 $this->end($server, $engine);
             }
 
             return;
         }
-
-        $engine->forceFill(['bad_checks' => min(200, $engine->bad_checks + 1)])->save();
 
         if ($engine->trouble === DatabaseEngine::DOWN && $trouble === DatabaseEngine::CROWDED) {
             $this->end($server, $engine);

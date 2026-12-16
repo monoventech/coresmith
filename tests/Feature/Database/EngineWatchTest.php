@@ -120,6 +120,31 @@ test('an engine that is full and then stops is told about as stopped', function 
     Notification::assertSentToTimes($owner, EngineTroubleNotification::class, 2);
 });
 
+test('one missed check is still nothing when the engine was short of connections before it', function () {
+    $server = watchedServer();
+    watchedDatabase($server);
+    $owner = watchedOwner($server);
+
+    expect(watchedJudge($server, [['full'], ['full'], ['full'], ['down'], ['up', 95, 100]])->trouble)->toBe('crowded');
+    Notification::assertSentToTimes($owner, EngineTroubleNotification::class, 1);
+});
+
+test('a step that fails is tried again an hour later, not every minute', function () {
+    $server = watchedServer();
+    watchedDatabase($server);
+    $transport = (new FakeSSHTransport)->respondTo('engine postgresql', "engine postgresql up 3 100\n")->respondToSequence('mkdir -p', [['No space left on device', 1], ['', 0]])->respondTo('mktemp', "/tmp/coresmith-upload-abc123\n");
+    $connection = (new SSHConnection($server, $transport))->connect();
+    $tries = fn(): int => count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'mkdir -p')));
+
+    expect(fn() => app(EngineWatch::class)->check($connection))->toThrow(RuntimeException::class);
+    app(EngineWatch::class)->check($connection);
+    expect($tries())->toBe(1)->and(DatabaseEngine::query()->sole()->restarts_itself)->toBeFalse();
+
+    $this->travel(61)->minutes();
+    app(EngineWatch::class)->check($connection);
+    expect($tries())->toBe(2)->and(DatabaseEngine::query()->sole()->restarts_itself)->toBeTrue();
+});
+
 test('an engine Coresmith is restarting is not judged', function () {
     $server = watchedServer();
     watchedDatabase($server);
@@ -274,7 +299,7 @@ test("trouble is forgotten once the engine's last database is gone", function ()
 
     app(EngineWatch::class)->check((new SSHConnection($server, new FakeSSHTransport))->connect());
 
-    expect($engine->refresh()->only(['trouble', 'trouble_since', 'bad_checks']))->toBe(['trouble' => null, 'trouble_since' => null, 'bad_checks' => 0]);
+    expect($engine->refresh()->only(['trouble', 'trouble_since', 'last_check', 'bad_checks']))->toBe(['trouble' => null, 'trouble_since' => null, 'last_check' => null, 'bad_checks' => 0]);
     Notification::assertNotSentTo($owner, EngineRunningAgainNotification::class);
 });
 

@@ -16,6 +16,7 @@ return new class extends Migration
     {
         Schema::table('database_engines', function (Blueprint $table): void {
             $table->unsignedInteger('connections')->nullable();
+            $table->string('last_check', 10)->nullable();
             $table->unsignedTinyInteger('bad_checks')->default(0);
             $table->string('trouble', 10)->nullable();
             $table->timestamp('trouble_since')->nullable();
@@ -28,7 +29,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('database_engines', function (Blueprint $table): void {
-            $table->dropColumn(['connections', 'bad_checks', 'trouble', 'trouble_since', 'start_error', 'restarts_itself', 'isolated']);
+            $table->dropColumn(['connections', 'last_check', 'bad_checks', 'trouble', 'trouble_since', 'start_error', 'restarts_itself', 'isolated']);
         });
     }
 };
