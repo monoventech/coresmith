@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.68 (2026-12-16)
+
+### Added
+- feat: make a PostgreSQL database as it was at any minute of the last 7 days (#342)
+- feat: an app can use a database on another server, over a private link (#341)
+
+### Fixed
+- fix: a package mirror caught mid-sync no longer stops an install or a server's setup (#343)
+- fix: a database's backups show on its page instead of "Listing backups…" for good (#340)
+
 ## v0.8.67 (2026-12-16)
 
 ### Added
