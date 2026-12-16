@@ -478,6 +478,8 @@ final class ActivityFeed
             'database_user_added' => [$this->text('User '), $this->mono($properties['user'] ?? null), $this->text(' added to '), $this->mono($database?->name), $this->text(isset($properties['access']) ? ', ' . strtolower((string) $properties['access']) : '')],
             'database_user_password_rotated' => [$this->text('Password of '), $this->mono($properties['user'] ?? null), $this->text(' on '), $this->mono($database?->name), $this->text(' rotated')],
             'database_user_removed' => [$this->text('User '), $this->mono($properties['user'] ?? null), $this->text(' removed from '), $this->mono($database?->name)],
+            'database_data_opened' => [$this->text('Data of '), $this->mono($database?->name), $this->text(' opened')],
+            'database_sql_ran' => [$this->text('SQL run on '), $this->mono($database?->name), $this->text(($properties['changed'] ?? []) === [] ? '' : ': ' . implode(', ', (array) $properties['changed']))],
             'query_stats_started_again' => [$this->text('Query numbers of '), $this->mono($database?->name), $this->text(' started again')],
             'redis_settings_changed' => [$this->text('Memory limit of '), $this->mono($database?->name), $this->text(' set to ' . (int) ($properties['memory_mb'] ?? 0) . ' MB, for ' . mb_strtolower((RedisRole::tryFrom((string) ($properties['role'] ?? '')) ?? RedisRole::Mixed)->label()))],
             default => null,

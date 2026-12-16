@@ -89,6 +89,7 @@ final class SqlRunner
 
         [$code, $said] = explode("\n", substr($output, $end + strlen("\nm{$key} ")), 2) + [1 => ''];
         $text = substr($output, 0, $end);
+        $said = mb_scrub($said);
 
         return $postgres
             ? $this->postgresAnswer($text, $said, (int) $code, $key, $rows)

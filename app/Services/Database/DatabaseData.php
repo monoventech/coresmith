@@ -82,6 +82,17 @@ final class DatabaseData
         return $this->sql->run($connection, $database, $this->queries->row($database->type, $table, $key, self::ALL_CHARACTERS), rows: 1);
     }
 
+    public function run(SSHConnection $connection, ManagedDatabase $database, string $sql, bool $changes): SqlAnswer
+    {
+        try {
+            return $this->sql->run($connection, $database, $sql, $changes);
+        } finally {
+            if ($changes) {
+                $this->forget($database);
+            }
+        }
+    }
+
     private function key(ManagedDatabase $database): string
     {
         return "database:{$database->getKey()}:tables";

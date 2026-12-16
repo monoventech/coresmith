@@ -174,9 +174,15 @@ final class Breadcrumbs
      */
     private function database(ManagedDatabase $database, string $name): array
     {
-        return $name === 'servers.databases.queries.index'
-            ? [self::crumb($database->name, route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]), true), self::crumb('Slow queries')]
-            : [self::crumb($database->name, null, true)];
+        $page = match ($name) {
+            'servers.databases.queries.index' => 'Slow queries',
+            'servers.databases.data.index' => 'Data',
+            default => null,
+        };
+
+        return $page === null
+            ? [self::crumb($database->name, null, true)]
+            : [self::crumb($database->name, route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]), true), self::crumb($page)];
     }
 
     /**
