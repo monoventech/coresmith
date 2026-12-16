@@ -435,6 +435,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/data/row', [DatabaseDataController::class, 'row'])
         ->middleware('throttle:120,1,database-data-row')
         ->name('servers.databases.data.row');
+    Route::post('servers/{server}/databases/{database}/data/change', [DatabaseDataController::class, 'change'])
+        ->middleware('throttle:60,1,database-data-change')
+        ->name('servers.databases.data.change');
+    Route::post('servers/{server}/databases/{database}/data/remove', [DatabaseDataController::class, 'remove'])
+        ->middleware('throttle:60,1,database-data-remove')
+        ->name('servers.databases.data.remove');
+    Route::post('servers/{server}/databases/{database}/data/export', [DatabaseDataController::class, 'export'])
+        ->middleware('throttle:10,1,database-data-export')
+        ->name('servers.databases.data.export');
     Route::post('servers/{server}/databases/{database}/data/sql', [DatabaseDataController::class, 'run'])
         ->middleware('throttle:60,1,database-data-sql')
         ->name('servers.databases.data.sql');

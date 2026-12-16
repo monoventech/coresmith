@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DatabaseType;
+use App\Enums\RowTest;
 use App\Enums\TeamRole;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
@@ -10,9 +11,14 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\CoresmithDatabase;
+use App\Services\Database\DatabaseData;
+use App\Services\Database\DataQueries;
+use App\Services\Database\DataTable;
+use App\Services\Database\RowsAsked;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -132,6 +138,9 @@ test("nobody reads another team's data, Redis or Coresmith's own database here",
     $this->postJson($address('rows'), ['table' => 'people'])->assertNotFound();
     $this->postJson($address('row'), ['table' => 'people', 'key' => '["1"]'])->assertNotFound();
     $this->postJson($address('sql'), ['sql' => 'SELECT 1'])->assertNotFound();
+    $this->postJson($address('change'), ['table' => 'people', 'set' => '{"email":"x"}'])->assertNotFound();
+    $this->postJson($address('remove'), ['table' => 'people', 'key' => '["1"]'])->assertNotFound();
+    $this->postJson($address('export'), ['table' => 'people'])->assertNotFound();
     expect($transport->commands())->toBe([]);
 })->with([
     "another team's" => [fn() => dataDatabase(), function (ManagedDatabase $database): User {
@@ -186,9 +195,9 @@ test('rows come a page at a time, sorted and filtered, with long values cut and 
 
     $this->actingAs(dataMember($database))->postJson(route('servers.databases.data.rows', [$database->server, $database]), ['table' => 'people', 'page' => 2, 'sort' => 'email', 'descending' => true, 'column' => 'email', 'test' => 'has', 'value' => "50%_o'c"])
         ->assertOk()
-        ->assertExactJson(['rows' => [['51', str_repeat('é', 1000)], ['52', null]], 'cut' => [[0, 1]], 'from' => 51, 'to' => 52, 'more' => false, 'total' => ['count' => 1234, 'exact' => true], 'sql' => "SELECT *\nFROM \"people\"\nWHERE \"email\"::text ILIKE '%50\\%\\_o''c%'\nORDER BY \"email\" DESC, \"id\" DESC\nLIMIT 50;"]);
+        ->assertExactJson(['rows' => [['51', str_repeat('é', 1000)], ['52', null]], 'cut' => [[0, 1]], 'from' => 51, 'to' => 52, 'more' => false, 'total' => ['count' => 1234, 'exact' => true], 'sql' => "SELECT *\nFROM \"people\"\nWHERE \"email\"::text ILIKE '%50|%|_o''c%' ESCAPE '|'\nORDER BY \"email\" DESC, \"id\" DESC\nLIMIT 50;"]);
 
-    expect(dataTail($transport, 1))->toBe('SELECT left(t."id"::text, 1001) AS "id", left(t."email"::text, 1001) AS "email" FROM "public"."people" t WHERE t."email"::text ILIKE \'%50\%\_o\'\'c%\' ORDER BY t."email" DESC, t."id" DESC LIMIT 51 OFFSET 50;' . "\n" . 'SELECT COUNT(*) FROM "public"."people" t WHERE t."email"::text ILIKE \'%50\%\_o\'\'c%\';' . "\n");
+    expect(dataTail($transport, 1))->toBe('SELECT left(t."id"::text, 1001) AS "id", left(t."email"::text, 1001) AS "email" FROM "public"."people" t WHERE t."email"::text ILIKE \'%50|%|_o\'\'c%\' ESCAPE \'|\' ORDER BY t."email" DESC, t."id" DESC LIMIT 51 OFFSET 50;' . "\n" . 'SELECT COUNT(*) FROM "public"."people" t WHERE t."email"::text ILIKE \'%50|%|_o\'\'c%\' ESCAPE \'|\';' . "\n");
 });
 
 test('a big table shows about how many rows it has instead of counting them', function () {
@@ -366,4 +375,184 @@ test('a request that makes no sense is turned away before any server is asked', 
     ['row', ['table' => 'people', 'key' => 'nope'], 'key'],
     ['sql', ['sql' => '  '], 'sql'],
     ['sql', ['sql' => str_repeat('x', 100_001)], 'sql'],
+]);
+
+function dataCounted(int $found, ?string $did = null): string
+{
+    return "BEGIN\nTime: 0.1 ms\n" . dataResult(['found'], array_fill(0, $found, ['1'])) . ($did ?? "UPDATE {$found}") . "\nTime: 0.2 ms\nCOMMIT\nTime: 0.1 ms\n";
+}
+
+test('a row is changed by its key and the values it had, and comes back as it is now', function () {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing(), dataPrinted(dataCounted(1)), dataPrinted(dataResult(['id', 'email'], [['7', '']])), dataPrinted(dataCounted(0)));
+    $this->actingAs(dataMember($database));
+    $change = fn(array $set, array $before): TestResponse => $this->postJson(route('servers.databases.data.change', [$database->server, $database]), ['schema' => null, 'table' => 'people', 'key' => '["7"]', 'before' => json_encode($before), 'set' => json_encode($set)]);
+
+    $change(['email' => ''], ['email' => "o'ne"])->assertOk()->assertExactJson(['row' => ['7', '']]);
+    expect(dataTail($transport, 1))->toBe("BEGIN;\nSELECT 1 AS found FROM \"public\".\"people\" t WHERE t.\"id\" = '7' AND t.\"email\"::text IS NOT DISTINCT FROM 'o''ne' FOR UPDATE;\nUPDATE \"public\".\"people\" t SET \"email\" = '' WHERE t.\"id\" = '7' AND t.\"email\"::text IS NOT DISTINCT FROM 'o''ne';\nCOMMIT;\n")
+        ->and($transport->commands()[1])->toContain('default_transaction_read_only=off');
+
+    $change(['email' => null], ['email' => 'old'])->assertOk()->assertJsonPath('trouble.kind', 'moved')->assertJsonPath('trouble.text', "This row isn't as it was when you opened it, so nothing changed.");
+    expect(dataTail($transport, 3))->toContain('SET "email" = NULL');
+
+    $logged = Activity::query()->where('description', 'database_row_changed')->sole();
+    expect($logged->properties->all())->toBe(['table' => 'people', 'columns' => ['email']])->and($logged->toJson())->not->toContain("o'ne");
+});
+
+test('a changed key is read back by its new value, and MySQL compares as it was written', function () {
+    $database = dataDatabase(DatabaseType::Mysql);
+    $row = fn(string $name, array $value): string => "\n  <row>\n\t<field name=\"{$name}\">" . htmlspecialchars((string) json_encode($value)) . "</field>\n  </row>\n";
+    $printed = fn(string $sql, string $rows, int $count): string => "--------------\n{$sql}\n--------------\n\n<?xml version=\"1.0\"?>\n\n<resultset statement=\"x\">{$rows}</resultset>\n{$count} rows in set (0.00 sec)\n\n";
+    $ok = fn(string $sql, int $rows = 0): string => "--------------\n{$sql}\n--------------\n\nQuery OK, {$rows} rows affected (0.00 sec)\n\n";
+    $end = "Bye\n\nm" . str_repeat('K', 12) . " 0\n";
+    $transport = dataTransport(
+        $ok('SET SESSION x') . $ok('SET SESSION y') . $printed('SELECT a', $row('t', ['name' => 'people', 'view' => 0, 'rows' => 3, 'bytes' => 16384]), 1) . $printed('SELECT b', $row('c', ['people', 'id', 'int', 1]) . $row('c', ['people', 'email', 'varchar(255)', null]) . $row('c', ['people', 'photo', 'blob', null]), 3) . $end,
+        $ok('SET SESSION x') . $ok('START TRANSACTION') . $printed('SELECT 1', "\n  <row>\n\t<field name=\"found\">1</field>\n  </row>\n", 1) . $ok('UPDATE people', 1) . $ok('COMMIT') . $end,
+        $ok('SET SESSION x') . $ok('SET SESSION y') . $printed('SELECT c', "\n  <row>\n\t<field name=\"id\">8</field>\n\t<field name=\"email\">a\\b</field>\n\t<field name=\"photo\" xsi:nil=\"true\" />\n  </row>\n", 1) . $end,
+    );
+    $this->actingAs(dataMember($database));
+    $change = fn(array $set, array $before): TestResponse => $this->postJson(route('servers.databases.data.change', [$database->server, $database]), ['table' => 'people', 'key' => '["7"]', 'before' => json_encode($before), 'set' => json_encode($set)]);
+
+    $change(['id' => '8', 'email' => 'a\b'], ['id' => '7', 'email' => null])->assertOk()->assertExactJson(['row' => ['8', 'a\b', null]]);
+    expect(dataTail($transport, 1))->toContain("START TRANSACTION;\nSELECT 1 AS found FROM `people` WHERE `people`.`id` = '7' AND CAST(`people`.`id` AS CHAR) COLLATE utf8mb4_bin <=> '7' AND CAST(`people`.`email` AS CHAR) COLLATE utf8mb4_bin <=> NULL FOR UPDATE;\nUPDATE `people` SET `id` = '8', `email` = _utf8mb4 x'615c62' WHERE `people`.`id` = '7' AND CAST(`people`.`id` AS CHAR) COLLATE utf8mb4_bin <=> '7' AND CAST(`people`.`email` AS CHAR) COLLATE utf8mb4_bin <=> NULL LIMIT 1;\nCOMMIT;")
+        ->and(dataTail($transport, 2))->toContain("WHERE t.`id` = '8' LIMIT 1;");
+
+    $change(['photo' => '0x00'], ['photo' => null])->assertStatus(422)->assertJsonPath('message', "photo can't be changed here. Use the SQL tab instead.");
+    $change(['nope' => '1'], ['nope' => null])->assertStatus(422);
+});
+
+test('a row is added with only what was filled in, and one is deleted by its key', function () {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing(), dataPrinted("INSERT 0 1\nTime: 0.1 ms\n"), dataPrinted("INSERT 0 1\nTime: 0.1 ms\n"), dataPrinted(dataCounted(1)), dataPrinted(dataCounted(0)), dataPrinted('', 3, "ERROR:  duplicate key value violates unique constraint \"people_pkey\"\n"), dataListing());
+    $this->actingAs(dataMember($database));
+    $add = fn(string $set): TestResponse => $this->postJson(route('servers.databases.data.change', [$database->server, $database]), ['table' => 'people', 'set' => $set]);
+    $remove = fn(): TestResponse => $this->postJson(route('servers.databases.data.remove', [$database->server, $database]), ['table' => 'people', 'key' => '["7"]']);
+
+    $add('{"email":"a@b.c"}')->assertExactJson(['added' => true]);
+    $add('{}')->assertExactJson(['added' => true]);
+    $remove()->assertExactJson(['removed' => true]);
+    $remove()->assertJsonPath('trouble.kind', 'moved');
+    $add('{"id":"1"}')->assertJsonPath('trouble.kind', 'refused')->assertJsonPath('trouble.words', 'duplicate key value violates unique constraint "people_pkey"');
+
+    expect(dataTail($transport, 1))->toBe("INSERT INTO \"public\".\"people\" (\"email\") VALUES ('a@b.c');\n")
+        ->and(dataTail($transport, 2))->toBe("INSERT INTO \"public\".\"people\" DEFAULT VALUES;\n")
+        ->and(dataTail($transport, 3))->toContain("DELETE FROM \"public\".\"people\" t WHERE t.\"id\" = '7';\nCOMMIT;")
+        ->and(Activity::query()->whereIn('description', ['database_row_added', 'database_row_deleted'])->orderBy('description')->pluck('description')->countBy()->all())->toBe(['database_row_added' => 2, 'database_row_deleted' => 1]);
+});
+
+test('a backslash means the same whatever the database is set to', function () {
+    $table = DataTable::from(['schema' => null, 'name' => 'people', 'view' => false, 'rows' => 1, 'bytes' => 1, 'columns' => [['id', 'bigint', 1], ['email', 'text', null]]]);
+    $queries = app(DataQueries::class);
+    $asked = new RowsAsked(column: 'email', test: RowTest::Starts, value: "C:\\it's|50%");
+
+    expect($queries->add(DatabaseType::Postgresql, $table, ['email' => "C:\\it's"]))->toBe("INSERT INTO \"public\".\"people\" (\"email\") VALUES (E'C:\\\\it''s');")
+        ->and($queries->add(DatabaseType::Mysql, $table, ['email' => "C:\\it's"]))->toBe("INSERT INTO `people` (`email`) VALUES (_utf8mb4 x'" . bin2hex("C:\\it's") . "');")
+        ->and($queries->rows(DatabaseType::Postgresql, $table, $asked, 10, 50))->toContain("ILIKE E'C:|\\\\it''s||50|%%' ESCAPE '|' ORDER BY")
+        ->and($queries->rows(DatabaseType::Mysql, $table, $asked, 10, 50))->toContain("LIKE _utf8mb4 x'" . bin2hex("C:|\\it's||50|%%") . "' ESCAPE '|' ORDER BY");
+});
+
+test('a row that a trigger kept as it was says so', function () {
+    $database = dataDatabase();
+    dataTransport(dataListing(), dataPrinted(dataCounted(1, 'UPDATE 0')), dataPrinted(dataCounted(1, 'DELETE 0')));
+    $this->actingAs(dataMember($database));
+    $said = ['kind' => 'stopped', 'text' => 'The database kept the row as it was. A trigger on the table may have stopped the change.', 'words' => null];
+
+    $this->postJson(route('servers.databases.data.change', [$database->server, $database]), ['table' => 'people', 'key' => '["7"]', 'before' => '{"email":"a"}', 'set' => '{"email":"b"}'])->assertOk()->assertExactJson(['trouble' => $said]);
+    $this->postJson(route('servers.databases.data.remove', [$database->server, $database]), ['table' => 'people', 'key' => '["7"]'])->assertOk()->assertExactJson(['trouble' => $said]);
+
+    expect(Activity::query()->whereIn('description', ['database_row_changed', 'database_row_deleted'])->exists())->toBeFalse();
+});
+
+test('a row sent twice by the same form is added once, and another one is added too', function () {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing(), dataPrinted("INSERT 0 1\nTime: 0.1 ms\n"));
+    $this->actingAs(dataMember($database));
+    $add = fn(string $set, ?string $once): TestResponse => $this->postJson(route('servers.databases.data.change', [$database->server, $database]), ['table' => 'people', 'set' => $set, 'once' => $once])->assertOk()->assertExactJson(['added' => true]);
+
+    $add('{"email":"a@b.c"}', 'form-0001');
+    $add('{"email":"a@b.c"}', 'form-0001');
+    expect($transport->sent())->toHaveCount(2);
+
+    $add('{"email":"d@b.c"}', 'form-0001');
+    $add('{"email":"a@b.c"}', 'form-0002');
+    $add('{"email":"a@b.c"}', null);
+    expect($transport->sent())->toHaveCount(5)->and(Activity::query()->where('description', 'database_row_added')->count())->toBe(4);
+});
+
+test("a change that lost contact midway says it may have been saved, and one that never started doesn't", function () {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing())->dropConnectionOn('default_transaction_read_only=off');
+    $this->actingAs(dataMember($database));
+    $add = fn(): TestResponse => $this->postJson(route('servers.databases.data.change', [$database->server, $database]), ['table' => 'people', 'set' => '{"email":"a@b.c"}', 'once' => 'form-0001']);
+
+    $add()->assertJsonPath('trouble', ['kind' => 'unreachable', 'text' => "Coresmith lost touch with forge-01, so it doesn't know whether that was saved. Read the rows again before you try once more.", 'words' => null]);
+
+    $transport->refuseConnections();
+    $add()->assertJsonPath('trouble.text', "Coresmith couldn't reach forge-01. Check it's online, then try again.");
+});
+
+test('a table whose columns were cut off at the end of a long list counts as one without a key', function () {
+    $database = dataDatabase(DatabaseType::Mysql);
+    $listed = fn(string $statement, array $values): string => "--------------\n{$statement}\n--------------\n\n<?xml version=\"1.0\"?>\n\n<resultset statement=\"x\">" . implode('', array_map(fn(array $value): string => "\n  <row>\n\t<field name=\"t\">" . htmlspecialchars((string) json_encode($value)) . "</field>\n  </row>\n", $values)) . "</resultset>\n" . count($values) . " rows in set (0.00 sec)\n\n";
+    $table = fn(string $name): array => ['name' => $name, 'view' => 0, 'rows' => 3, 'bytes' => 16384];
+    $columns = [['people', 'id', 'int', 1], ...array_map(fn(int $n): array => ['wide', "c{$n}", 'int', $n === 1 ? 1 : null], range(1, 9_999))];
+    dataTransport("--------------\nSET SESSION x\n--------------\n\nQuery OK, 0 rows affected (0.00 sec)\n\n--------------\nSET SESSION y\n--------------\n\nQuery OK, 0 rows affected (0.00 sec)\n\n" . $listed('SELECT a', [$table('people'), $table('wide')]) . $listed('SELECT b', $columns) . "Bye\n\nm" . str_repeat('K', 12) . " 0\n");
+
+    $tables = app(DatabaseData::class)->tables(app(SSHConnectionManager::class)->brief($database->server, 5), $database);
+
+    expect(array_map(fn(DataTable $table): int => count($table->key()), $tables))->toBe([1, 0])->and($tables[1]->columns)->toHaveCount(9_999);
+});
+
+test('a table is downloaded as CSV with its filter and order, and nothing stays on the server', function () {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing());
+    $csv = "id,email\n1,\"o'ne\"\n";
+    $transport->respondTo('coresmith-export.*', 'export 0 ' . strlen($csv) . " /tmp/coresmith-export.abcDEF0123\n")->respondTo('dd if=', $csv);
+    $this->actingAs(dataMember($database));
+
+    $answer = $this->postJson(route('servers.databases.data.export', [$database->server, $database]), ['table' => 'people', 'sort' => 'email', 'column' => 'email', 'test' => 'has', 'value' => 'hush@']);
+    $answer->assertOk()->assertHeader('Content-Type', 'text/csv; charset=utf-8')->assertDownload('people.csv');
+    expect($answer->streamedContent())->toBe($csv)
+        ->and(dataTail($transport, 1))->toBe("COPY (SELECT t.\"id\", t.\"email\" FROM \"public\".\"people\" t WHERE t.\"email\"::text ILIKE '%hush@%' ORDER BY t.\"email\" ASC, t.\"id\" ASC LIMIT 100000) TO STDOUT WITH (FORMAT csv, HEADER true);\n")
+        ->and(implode("\n", $transport->commands()))->not->toContain('hush@')->not->toContain('sekret')
+        ->and($transport->commands())->toContain("rm -rf '/tmp/coresmith-export.abcDEF0123'")
+        ->and(Activity::query()->where('description', 'database_rows_downloaded')->sole()->properties['table'])->toBe('people');
+});
+
+test('one person downloads one table at a time', function () {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing());
+    $transport->respondTo('coresmith-export.*', "export 0 3 /tmp/coresmith-export.abcDEF0123\n")->respondTo('dd if=', 'id,');
+    $this->actingAs(dataMember($database));
+    $ask = fn(): TestResponse => $this->postJson(route('servers.databases.data.export', [$database->server, $database]), ['table' => 'people']);
+
+    $first = $ask()->assertOk()->assertDownload('people.csv');
+    $ask()->assertStatus(409)->assertJsonPath('message', 'Your last download is still on its way. Try again when it has arrived.');
+    expect($first->streamedContent())->toBe('id,');
+
+    $transport->respondTo('coresmith-export.*', "export 3 0 /tmp/coresmith-export.abcDEF0123\nERROR:  permission denied for table people\n");
+    $ask()->assertJsonPath('trouble.kind', 'refused');
+    $ask()->assertJsonPath('trouble.kind', 'refused');
+});
+
+test('a download from a PostgreSQL without its security update asks for it', function () {
+    $database = dataDatabase();
+    dataTransport(dataListing())->respondTo('coresmith-export.*', "export old\n");
+
+    $this->actingAs(dataMember($database))->postJson(route('servers.databases.data.export', [$database->server, $database]), ['table' => 'people'])->assertOk()->assertJsonPath('trouble.kind', 'too old');
+});
+
+test('a download that is too much or goes wrong says so, and clears up', function (string $said, string $kind, int $cleared) {
+    $database = dataDatabase();
+    $transport = dataTransport(dataListing(), dataListing());
+    $transport->respondTo('coresmith-export.*', $said);
+
+    $this->actingAs(dataMember($database))->postJson(route('servers.databases.data.export', [$database->server, $database]), ['table' => 'people'])->assertOk()->assertJsonPath('trouble.kind', $kind);
+
+    expect(collect($transport->commands())->filter(fn(string $command): bool => str_starts_with($command, 'rm -rf'))->count())->toBe($cleared)->and(Activity::query()->where('description', 'database_rows_downloaded')->exists())->toBeFalse();
+})->with([
+    'too big' => ["export 141 52428800 /tmp/coresmith-export.abcDEF0123\n", 'too much', 1],
+    'too slow' => ["export 124 10 /tmp/coresmith-export.abcDEF0123\n", 'too much', 1],
+    'refused' => ["export 3 0 /tmp/coresmith-export.abcDEF0123\nERROR:  permission denied for table people\n", 'refused', 1],
+    'an odd answer' => ["export 0 5 /etc\n", 'unreachable', 0],
 ]);
