@@ -8,6 +8,17 @@
 ### Changed
 - chore: a release can leave the browser tests for afterwards when it can't wait (#329)
 
+If you're on 0.8.64, update now.
+
+## Fixed
+
+- **Looking at a PostgreSQL database can't run code from inside it.** 0.8.64 reads a database's health as PostgreSQL's superuser, and someone with that database's password could leave code in it for that superuser to run. With it they could reach every other PostgreSQL database on the same server. Older versions don't have the **Health** card, so they aren't affected, and neither are MySQL databases.
+- **The Health card shows for PostgreSQL databases with more than one table.** It said Coresmith couldn't read them.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Coresmith Cloud is already on this version.
+
 ## v0.8.64 (2026-12-16)
 
 ### Added
