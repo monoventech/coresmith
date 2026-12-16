@@ -20,8 +20,10 @@ use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Models\Server;
 use App\Models\SqliteDatabase;
 use App\Services\Server\PackageManagerFactory;
+use App\Services\Server\PackageNames;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Str;
@@ -45,6 +47,8 @@ final class DatabaseManager
     private const DISK_FULL = 'coresmith-backup-would-fill-disk';
 
     private const BUSY = 'coresmith-backup-busy';
+
+    private const REDIS_NAMES = 'for tool in server cli; do for name in valkey redis6; do if [ ! -e /usr/bin/redis-$tool ] && [ -e /usr/bin/$name-$tool ]; then ln -s $name-$tool /usr/bin/redis-$tool; fi; done; done';
 
     private const SERVICES = [
         'mysql' => ['mysql', 'mysqld', 'mariadb'],
@@ -90,7 +94,7 @@ final class DatabaseManager
         }
 
         $packages = PackageManagerFactory::for($server);
-        $package = $this->packageFor($server->os_name, $type);
+        $package = $this->packageFor($server, $type);
         $debian = $this->debian($server->os_name);
 
         try {
@@ -101,14 +105,14 @@ final class DatabaseManager
             }
 
             if (!$debian) {
-                $connection->execute($this->startCommand($type), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+                $connection->execute($this->startCommand($type, $server->os_name), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
             }
 
             if ($type === DatabaseType::Mysql) {
                 $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
             }
 
-            $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
+            $connection->execute($this->bindCommand($type, $server->os_name), sudo: true)->throw();
         } catch (SSHCommandFailedException $e) {
             throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
@@ -120,14 +124,16 @@ final class DatabaseManager
     {
         $server = $connection->server();
         $packages = PackageManagerFactory::for($server);
-        $package = $this->packageFor($server->os_name, DatabaseType::Redis);
+        $package = $this->packageFor($server, DatabaseType::Redis);
 
-        if ($connection->execute($packages->isInstalled($package), sudo: true)->successful()) {
-            return;
+        if (!$connection->execute($packages->isInstalled($package), sudo: true)->successful()) {
+            $connection->execute($packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            $connection->execute('systemctl disable --now ' . $package, sudo: true);
         }
 
-        $connection->execute($packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute('systemctl disable --now ' . $package, sudo: true);
+        if (!$this->debian($server->os_name)) {
+            $connection->execute(self::REDIS_NAMES, sudo: true)->throw();
+        }
     }
 
     private function alreadyRunning(SSHConnection $connection, DatabaseType $type): bool
@@ -408,19 +414,28 @@ final class DatabaseManager
         }
     }
 
-    private function startCommand(DatabaseType $type): string
+    private function startCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->start(),
+            DatabaseType::Mysql => $this->mysql->start($this->mysqlUnit($osName)),
             DatabaseType::Postgresql => $this->postgres->start() . ' && ' . $this->postgres->passwordLogins(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
     }
 
-    private function bindCommand(DatabaseType $type, bool $debian): string
+    private function mysqlUnit(?string $osName): string
+    {
+        return match (true) {
+            $this->debian($osName) => MysqlDriver::DEBIAN_UNIT,
+            $osName === 'amzn' => MysqlDriver::MARIADB_UNIT,
+            default => MysqlDriver::RED_HAT_UNIT,
+        };
+    }
+
+    private function bindCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->bindToLoopback($debian),
+            DatabaseType::Mysql => $this->mysql->bindToLoopback($this->mysqlUnit($osName)),
             DatabaseType::Postgresql => $this->postgres->bindToLoopback(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
@@ -431,15 +446,15 @@ final class DatabaseManager
         return in_array($osName, ['ubuntu', 'debian'], true);
     }
 
-    private function packageFor(?string $osName, DatabaseType $type): string
+    private function packageFor(Server $server, DatabaseType $type): string
     {
-        $debian = $this->debian($osName);
+        $debian = $this->debian($server->os_name);
 
-        return match ($type) {
-            DatabaseType::Mysql => $debian ? 'mysql-server' : 'mysql-server',
+        return (string) PackageNames::on($server, match ($type) {
+            DatabaseType::Mysql => 'mysql-server',
             DatabaseType::Postgresql => $debian ? 'postgresql' : 'postgresql-server',
             DatabaseType::Redis => $debian ? 'redis-server' : 'redis',
-        };
+        });
     }
 
     private function dumpWithinDisk(string $dump, string $directory, string $destination, ?Application $sqlite = null): string

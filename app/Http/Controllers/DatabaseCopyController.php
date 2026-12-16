@@ -31,10 +31,6 @@ final class DatabaseCopyController extends Controller
 
         $backup = $backups->find($database, (string) $request->validate(['stamp' => ['required', 'string', 'digits:14']])['stamp']);
 
-        if ($backup === null) {
-            return back()->with('error', "That backup isn't there anymore. Pick another one.");
-        }
-
         $name = $creator->freeName($server, $database->name . '_copy', $database->type);
         $by = (string) $request->user()->getKey();
 

@@ -8,8 +8,11 @@ declare(strict_types=1);
 
 namespace App\Services\Server;
 
+use App\Exceptions\RuntimeBuildRanOutOfMemory;
+use App\Exceptions\SSHCommandFailedException;
 use App\Models\Server;
 use App\Services\Runtime\AsdfManager;
+use App\Services\Runtime\BuildMemory;
 use App\Services\Runtime\Catalog;
 use App\Services\Runtime\RuntimeBinaries;
 use App\Services\SSH\SSHConnection;
@@ -33,7 +36,11 @@ final readonly class RuntimeInstaller
                     $this->asdf->uninstall($connection, $runtime, $version);
                 }
 
-                $this->asdf->install($connection, $server, $runtime, $version, $note);
+                try {
+                    $this->asdf->install($connection, $server, $runtime, $version, $note);
+                } catch (SSHCommandFailedException $failure) {
+                    throw BuildMemory::ranOut($failure->output()) ? RuntimeBuildRanOutOfMemory::compiling($server, $this->catalog->label($runtime) . ' ' . $version, $failure) : $failure;
+                }
 
                 foreach ($this->binaries->ensure($connection, $runtime, $version) as $line) {
                     $note($line);

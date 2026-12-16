@@ -49,6 +49,8 @@ final class AsdfManager
 
     public const RUBY_BUILDS = 'https://github.com/spinel-coop/rv-ruby/releases/latest/download';
 
+    private const COMPILED = ['php', 'ruby'];
+
     private const COMPILES_INSTEAD = ', so Coresmith compiles it instead, usually 5–15 minutes the first time';
 
     private const NO_RUBY_BUILD = 103;
@@ -218,6 +220,8 @@ final class AsdfManager
     mv "$stage/java" "$CORESMITH_JAVA_DIR/$CORESMITH_JAVA"
     BASH;
 
+    public function __construct(private readonly BuildMemory $memory = new BuildMemory) {}
+
     public static function assertValid(string $runtime, string $version): void
     {
         if (!in_array($runtime, self::RUNTIMES, true)) {
@@ -309,7 +313,10 @@ final class AsdfManager
         }
 
         $this->withDownloadRetries($connection, $this->asRuntimeUser($connection, 'asdf plugin update "$CORESMITH_RUNTIME"', ['CORESMITH_RUNTIME' => $runtime]), SSHTransport::COMMAND_SECONDS);
-        $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'install', $runtime, $version, $this->buildEnvironment($runtime, $version)), self::INSTALL_SECONDS);
+
+        $install = fn() => $this->withDownloadRetries($connection, $this->asdfCommand($connection, 'install', $runtime, $version, $this->buildEnvironment($runtime, $version)), self::INSTALL_SECONDS);
+
+        in_array($runtime, self::COMPILED, true) ? $this->memory->during($connection, $install, $note) : $install();
     }
 
     /**

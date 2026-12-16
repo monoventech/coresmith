@@ -72,6 +72,7 @@ final class RestoreDatabase implements ShouldQueue
         try {
             $this->progress()->step('backing_up');
             $safetyStamp = now()->format('YmdHis');
+            $safetyStamp = $safetyStamp === $this->stamp ? now()->addSecond()->format('YmdHis') : $safetyStamp;
 
             try {
                 $safety = $databases->backup($connections->for($server), $this->database, $safetyStamp);

@@ -85,6 +85,7 @@ final class BasePackages
     {
         return match ($server->os_name) {
             'rocky', 'almalinux' => 'dnf install -y epel-release dnf-plugins-core && dnf config-manager --set-enabled epel && crb enable',
+            'amzn' => 'dnf install -y --allowerasing curl libcurl',
             default => null,
         };
     }
@@ -94,10 +95,12 @@ final class BasePackages
      */
     public static function for(Server $server): array
     {
-        return match ($server->os_name) {
+        $packages = match ($server->os_name) {
             'ubuntu', 'debian' => self::DEBIAN,
             'rocky', 'almalinux', 'fedora', 'amzn' => self::RHEL,
             default => self::COMMON,
         };
+
+        return array_values(array_filter(array_map(fn(string $package): ?string => PackageNames::on($server, $package), $packages)));
     }
 }

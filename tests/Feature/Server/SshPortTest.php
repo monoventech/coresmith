@@ -54,6 +54,19 @@ test('a server reached on the port it listens on is set up as before, and forget
         ->and($server->fresh()->meta)->not->toHaveKey(SshPort::META);
 });
 
+test('when the connection cannot say, SSH keeps the port it is set to listen on', function (string $settings, int $port) {
+    $transport = (new FakeSSHTransport)->respondTo('SSH_CONNECTION', 'UNKNOWN 65535 UNKNOWN 65535')->respondTo('sshd -T', $settings);
+    $server = sshPortServer();
+
+    expect(SshPort::read((new SSHConnection($server, $transport))->connect()))->toBe($port)
+        ->and(SshPort::of($server->fresh()))->toBe($port);
+})->with([
+    'another port than the one dialled' => ["port 22\naddressfamily any\n", 22],
+    'the one dialled' => ["port 2222\n", 2222],
+    'both' => ["port 22\nport 2222\n", 2222],
+    'nothing readable' => ["sshd: no hostkeys available -- exiting.\n", 2222],
+]);
+
 test('an answer that is no port falls back to the one Coresmith connects to', function (string $answer) {
     $server = sshPortServer();
 

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Exceptions\BackupNotListed;
 use App\Exceptions\OffsiteListFailed;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
@@ -83,15 +84,17 @@ final class DatabaseBackups
         Cache::forget($this->cacheKey($database));
     }
 
-    public function find(ManagedDatabase $database, string $stamp): ?Backup
+    public function find(ManagedDatabase $database, string $stamp): Backup
     {
-        foreach ($this->list($database)->backups as $backup) {
+        $listing = $this->list($database);
+
+        foreach ($listing->backups as $backup) {
             if ($backup->stamp === $stamp) {
                 return $backup;
             }
         }
 
-        return null;
+        throw BackupNotListed::in($listing);
     }
 
     private function cacheKey(ManagedDatabase $database): string

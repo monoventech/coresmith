@@ -7,7 +7,6 @@ use App\Models\Server;
 use App\Services\Server\AptPackageManager;
 use App\Services\Server\DnfPackageManager;
 use App\Services\Server\PackageManagerFactory;
-use App\Services\Server\YumPackageManager;
 
 test('apt builds a non-interactive update command that accepts an archive which changed its label', function () {
     expect((new AptPackageManager)->update())->toBe('DEBIAN_FRONTEND=noninteractive apt-get update -y --allow-releaseinfo-change-label');
@@ -38,7 +37,7 @@ test('apt names the source a failed refresh came from', function (string $output
 ]);
 
 test('a package name carrying shell metacharacters stays a single quoted argument', function () {
-    foreach ([new AptPackageManager, new DnfPackageManager, new YumPackageManager] as $manager) {
+    foreach ([new AptPackageManager, new DnfPackageManager] as $manager) {
         expect($manager->install(['curl; rm -rf /']))->toContain("'curl; rm -rf /'");
     }
 });
@@ -48,15 +47,9 @@ test('dnf builds install and update commands', function () {
         ->and((new DnfPackageManager)->install(['curl']))->toContain('dnf install -y');
 });
 
-test('yum builds install and update commands', function () {
-    expect((new YumPackageManager)->update())->toContain('yum')
-        ->and((new YumPackageManager)->install(['curl']))->toContain('yum install -y');
-});
-
 test('each manager can check whether a package is installed', function () {
     expect((new AptPackageManager)->isInstalled('curl'))->toContain('dpkg-query')
-        ->and((new DnfPackageManager)->isInstalled('curl'))->toContain('rpm -q')
-        ->and((new YumPackageManager)->isInstalled('curl'))->toContain('rpm -q');
+        ->and((new DnfPackageManager)->isInstalled('curl'))->toContain('rpm -q');
 });
 
 test('installing nothing yields a harmless command', function () {
@@ -71,7 +64,7 @@ test('the factory resolves the right manager per distribution', function (string
     ['rocky', DnfPackageManager::class],
     ['almalinux', DnfPackageManager::class],
     ['fedora', DnfPackageManager::class],
-    ['amzn', YumPackageManager::class],
+    ['amzn', DnfPackageManager::class],
 ]);
 
 test('the factory rejects an unsupported os', function () {

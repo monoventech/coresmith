@@ -18,8 +18,7 @@ final class PackageManagerFactory
     {
         return match ($server->os_name) {
             'ubuntu', 'debian' => new AptPackageManager,
-            'rocky', 'almalinux', 'fedora' => new DnfPackageManager,
-            'amzn' => new YumPackageManager,
+            'rocky', 'almalinux', 'fedora', 'amzn' => new DnfPackageManager,
             default => throw UnsupportedOperatingSystemException::forOs($server->os_name),
         };
     }

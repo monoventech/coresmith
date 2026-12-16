@@ -207,6 +207,8 @@ test('a backup too big to pass on, or one that is gone, says what to do', functi
 
     $ask("shop-20261214023100.sql.gz\t" . (600 * 1024 ** 2) . "\n")->assertSessionHas('error', "This backup is 600\u{00A0}MB, and Coresmith passes on up to 500\u{00A0}MB. Copy /var/coresmith/backups/shop/shop-20261214023100.sql.gz from forge-01 over SSH, or send backups to S3 and download it from there.");
     $ask('')->assertSessionHas('error', "That backup isn't there anymore. Pick another one.");
+    copyThrough((new FakeSSHTransport)->refuseConnections(), fn() => $this->actingAs($owner)->get(route('servers.databases.backups.download', [$database->server, $database, COPY_STAMP])))
+        ->assertSessionHas('error', "Coresmith couldn't reach forge-01 to list its backups. Check it's online, then try again.");
     $this->actingAs(copyPerson($database, TeamRole::Member))->get(route('servers.databases.backups.download', [$database->server, $database, COPY_STAMP]))->assertForbidden();
 
     expect(Activity::query()->where('description', 'database_backup_downloaded')->count())->toBe(0);
