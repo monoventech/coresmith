@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.65 (2026-12-16)
+
+### Fixed
+- fix: a database's health can't run what's inside the database, and shows when it has several tables (#328)
+
+### Changed
+- chore: a release can leave the browser tests for afterwards when it can't wait (#329)
+
 ## v0.8.64 (2026-12-16)
 
 ### Added

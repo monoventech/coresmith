@@ -31,7 +31,7 @@ export PATH="$PATH:/usr/local/bin"
 
 LAST_STEP=""
 
-readonly CORESMITH_VERSION="0.8.64"
+readonly CORESMITH_VERSION="0.8.65"
 readonly CORESMITH_REPO="${CORESMITH_REPO:-https://github.com/monoventech/coresmith.git}"
 readonly CORESMITH_ROOT="/opt/coresmith"
 readonly RELEASES_DIR="$CORESMITH_ROOT/releases"
