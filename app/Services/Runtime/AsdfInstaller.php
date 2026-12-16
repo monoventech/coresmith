@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Runtime;
 
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 
 final class AsdfInstaller
@@ -41,10 +42,7 @@ final class AsdfInstaller
         $dir = self::ASDF_DIR;
         $user = $connection->server()->runtimeUser();
 
-        $connection->execute(
-            "test -d {$dir}/.git || git clone https://github.com/asdf-vm/asdf.git {$dir} --branch " . self::ASDF_VERSION,
-            sudo: true,
-        )->throw();
+        Downloads::run($connection, "test -d {$dir}/.git || git clone https://github.com/asdf-vm/asdf.git {$dir} --branch " . self::ASDF_VERSION);
 
         $connection->execute("chown -R {$user}:{$user} {$dir} && chmod 755 {$dir}", sudo: true)->throw();
     }
@@ -82,7 +80,7 @@ final class AsdfInstaller
         foreach (AsdfManager::PLUGINS as $plugin) {
             $command = "asdf plugin list | grep -qx {$plugin} || asdf plugin add {$plugin}";
 
-            $connection->execute(AsdfManager::asSystemUser($command, [], $connection->server()->runtimeUser()), sudo: true)->throw();
+            Downloads::run($connection, AsdfManager::asSystemUser($command, [], $connection->server()->runtimeUser()));
         }
     }
 

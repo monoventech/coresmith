@@ -15,6 +15,7 @@ use App\Services\Server\MetricsCollector;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 use stdClass;
 
@@ -60,11 +61,11 @@ final class CaddyInstaller
         $packages = PackageManagerFactory::for($server);
 
         foreach ($this->repositorySetup($server->os_name) as $command) {
-            $connection->execute($command, sudo: true)->throw();
+            Downloads::run($connection, $command);
         }
 
-        $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute($packages->install(['caddy']), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        Downloads::run($connection, $packages->update(), SSHTransport::PACKAGE_SECONDS);
+        Downloads::run($connection, $packages->install(['caddy']), SSHTransport::PACKAGE_SECONDS);
     }
 
     /**
@@ -75,8 +76,8 @@ final class CaddyInstaller
         return match ($osName) {
             'ubuntu', 'debian' => [
                 (new AptPackageManager)->install(['debian-keyring', 'debian-archive-keyring', 'apt-transport-https', 'curl', 'gnupg']),
-                "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg",
-                "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list",
+                "curl -1fsSL 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg",
+                "curl -1fsSL 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list",
                 "printf 'Package: caddy\\nPin: origin dl.cloudsmith.io\\nPin-Priority: 1001\\n' > /etc/apt/preferences.d/caddy",
             ],
             'rocky', 'almalinux', 'fedora' => [
@@ -184,6 +185,7 @@ final class CaddyInstaller
         $config['logging']['logs']['access']['exclude'] = [CoresmithSite::LOGGER_NAME];
         $config['logging']['logs'][CoresmithSite::LOGGER] = $site->logger();
         $config['apps']['http']['servers'][CoresmithSite::INTERNAL_SERVER] = $site->internalServer();
+        $config['apps']['pki'] = ['certificate_authorities' => ['local' => ['install_trust' => false]]];
         $config['apps']['tls'] = [
             'automation' => [
                 'policies' => [...$policies, ...$site->sitePolicies(), $site->anyPolicy()],

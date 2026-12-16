@@ -25,6 +25,7 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
@@ -125,6 +126,24 @@ test('phase 3 installs asdf as the coresmith user and adds every plugin', functi
         ->and($commands)->toContain('asdf plugin add bun')
         ->and($commands)->toContain('sudo -u coresmith');
 });
+
+test('a download that drops once during setup is tried again', function (string $command, string $blip) {
+    Sleep::fake();
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'audit_logging_enabled' => true]);
+    $transport = provisioningTransport()->respondToSequence($command, [[$blip, 1], ['', 0]]);
+
+    provision($server, $transport);
+
+    expect($server->fresh()->provisioning_phase)->toBe(8)
+        ->and(substr_count(implode("\n", $transport->commands()), $command))->toBe(2);
+})->with([
+    'asdf' => ['asdf-vm/asdf.git', "fatal: unable to access 'https://github.com/asdf-vm/asdf.git/': Failed to connect to github.com port 443 after 30007 ms: Couldn't connect to server"],
+    'a runtime plugin' => ['asdf plugin add bun', "fatal: unable to access 'https://github.com/cometkim/asdf-bun.git/': Failed to connect to github.com port 443 after 30007 ms: Could not connect to server"],
+    'the web server' => ['gpg.key', 'curl: (28) SSL connection timeout'],
+    'the firewall' => ["'ufw'", "Temporary failure resolving 'ports.ubuntu.com'"],
+    'the audit log' => ["'auditd'", "Temporary failure resolving 'ports.ubuntu.com'"],
+    'automatic updates' => ["'unattended-upgrades'", "Temporary failure resolving 'ports.ubuntu.com'"],
+]);
 
 test('a re-run skips already completed phases', function () {
     $server = Server::factory()->create([

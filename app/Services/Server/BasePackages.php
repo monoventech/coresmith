@@ -68,7 +68,6 @@ final class BasePackages
         'make',
         'autoconf',
         'automake',
-        'libatomic',
         'openssl',
         'openssl-devel',
         'mysql-devel',
