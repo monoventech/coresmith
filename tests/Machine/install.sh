@@ -40,7 +40,8 @@ on_exit() {
         printf 'not ok %s (exit %s)\n' "$SCENARIO" "$status" >&2
         tail -n 60 /var/log/coresmith-install.log 2>/dev/null >&2 || true
         systemctl list-units --failed --no-legend >&2 2>/dev/null || true
-        journalctl --since -15min --no-pager -o cat 2>/dev/null | grep -E 'loading (initial|new) config' | tail -n 5 | cut -c1-600 >&2 || true
+        failed_starts >&2
+        journalctl --boot --no-pager --lines=400 2>/dev/null | grep -vE ': [A-Za-z_.]+=[^ ]*$' | tail -n 40 | cut -c1-300 >&2 || true
         tail -n 20 /var/log/caddy/access.log 2>/dev/null | cut -c1-600 >&2 || true
         ss -tulnp 2>/dev/null | grep -E ':(80|443|6379|8484) ' >&2 || true
     fi
@@ -143,6 +144,10 @@ only_its_owner_gets_past_the_door() {
     ok
 }
 
+failed_starts() {
+    journalctl --boot --no-pager --output=cat 2>/dev/null | grep -E '^Error: (loading|adapting|reading)' | sort | uniq -c | cut -c1-600 || true
+}
+
 it_survives_a_crash_of() {
     local service="" name process
 
@@ -161,8 +166,11 @@ it_survives_a_crash_of() {
     process="$(systemctl show --property=MainPID --value "$service")"
     kill -KILL "$process"
 
-    for _ in $(seq 1 30); do
-        if systemctl is-active --quiet "$service" && [ "$(systemctl show --property=MainPID --value "$service")" != "$process" ]; then
+    sleep 3
+    wait_until_it_answers
+
+    for _ in $(seq 1 20); do
+        if systemctl is-active --quiet "$service"; then
             break
         fi
 
@@ -170,7 +178,8 @@ it_survives_a_crash_of() {
     done
 
     systemctl is-active --quiet "$service" || fail "$service stayed down"
-    wait_until_it_answers
+    [ "$(systemctl show --property=MainPID --value "$service")" != "$process" ] || fail "$service wasn't killed"
+    failed_starts
     ok
 }
 
