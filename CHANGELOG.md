@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.66 (2026-12-16)
+
+### Added
+- feat: Coresmith watches PostgreSQL and MySQL, shows their logs, and keeps each app's user out of other databases (#333)
+- feat: see a database's slowest queries, and set how much memory and how many connections PostgreSQL and MySQL get (#332)
+- feat: import data into a database, from its address at another host or a link to a dump (#331)
+
+### Fixed
+- fix: a download that drops once while a server is set up is tried again, and Node installs get libatomic (#327)
+
 ## v0.8.65 (2026-12-16)
 
 ### Fixed
