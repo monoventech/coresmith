@@ -39,9 +39,21 @@ final class ServerLinks
             return;
         }
 
-        $link = ServerLink::query()->firstOrCreate(['database_server_id' => $database->server_id, 'app_server_id' => $application->server_id], ['state' => ServerLink::LINKING]);
+        LinkServers::dispatch($this->row((string) $database->server_id, (string) $application->server_id));
+    }
 
-        LinkServers::dispatch($link);
+    public function bring(Application $application): ?string
+    {
+        foreach ($application->databases()->get()->filter(fn(ManagedDatabase $database): bool => self::across($application, $database))->unique('server_id') as $database) {
+            $link = $this->row((string) $database->server_id, (string) $application->server_id);
+            app()->call([new LinkServers($link), 'handle']);
+
+            if ($link->refresh()->state !== ServerLink::LINKED) {
+                return (string) $link->error;
+            }
+        }
+
+        return null;
     }
 
     public function settle(Server $databases, Server $apps): void
@@ -55,8 +67,8 @@ final class ServerLinks
 
     public function sweep(): void
     {
-        foreach ($this->pairs()->distinct()->get(['databases.server_id as database_server_id', 'applications.server_id as app_server_id']) as $pair) {
-            ServerLink::query()->firstOrCreate((array) $pair, ['state' => ServerLink::LINKING]);
+        foreach ($this->pairs()->distinct()->get(['databases.server_id as database', 'places.server_id as app']) as $pair) {
+            $this->row((string) $pair->database, (string) $pair->app);
         }
 
         ServerLink::query()->each(fn(ServerLink $link) => LinkServers::dispatch($link));
@@ -64,7 +76,7 @@ final class ServerLinks
 
     public function wanted(ServerLink $link): bool
     {
-        return $this->pairs()->where('databases.server_id', $link->database_server_id)->where('applications.server_id', $link->app_server_id)->exists();
+        return $this->pairs()->where('databases.server_id', $link->database_server_id)->where('places.server_id', $link->app_server_id)->exists();
     }
 
     /**
@@ -74,7 +86,7 @@ final class ServerLinks
     {
         return $this->pairs()
             ->where('databases.server_id', $databases->getKey())
-            ->when($apps !== null, fn(Builder $query) => $query->where('applications.server_id', $apps?->getKey()))
+            ->when($apps !== null, fn(Builder $query) => $query->where('places.server_id', $apps?->getKey()))
             ->distinct()
             ->orderBy('databases.port')
             ->pluck('databases.port')
@@ -96,14 +108,22 @@ final class ServerLinks
             ->all();
     }
 
+    private function row(string $databases, string $apps): ServerLink
+    {
+        return ServerLink::query()->firstOrCreate(['database_server_id' => $databases, 'app_server_id' => $apps], ['state' => ServerLink::LINKING]);
+    }
+
     private function pairs(): Builder
     {
+        $places = DB::table('applications')->whereNull('deleted_at')->select(['id as application_id', 'server_id'])
+            ->union(DB::table('application_moves')->whereNull('finished_at')->select(['application_id', 'from_server_id as server_id']));
+
         return DB::table('application_database')
-            ->join('applications', 'applications.id', '=', 'application_database.application_id')
+            ->joinSub($places, 'places', 'places.application_id', '=', 'application_database.application_id')
             ->join('databases', 'databases.id', '=', 'application_database.database_id')
             ->join('servers as database_servers', 'database_servers.id', '=', 'databases.server_id')
-            ->join('servers as app_servers', 'app_servers.id', '=', 'applications.server_id')
-            ->whereNull(['applications.deleted_at', 'databases.deleted_at', 'database_servers.deleted_at', 'app_servers.deleted_at'])
-            ->whereColumn('applications.server_id', '!=', 'databases.server_id');
+            ->join('servers as app_servers', 'app_servers.id', '=', 'places.server_id')
+            ->whereNull(['databases.deleted_at', 'database_servers.deleted_at', 'app_servers.deleted_at'])
+            ->whereColumn('places.server_id', '!=', 'databases.server_id');
     }
 }

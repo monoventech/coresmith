@@ -11,6 +11,7 @@ namespace App\Services\Database;
 use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Models\Server;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Links\LinkAddresses;
@@ -70,6 +71,17 @@ final readonly class DatabaseConnections
         }
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_disconnected');
+    }
+
+    public function follow(Application $application, ?Server $left = null, bool $link = true): void
+    {
+        foreach ($application->databases()->with('server')->get()->reject(fn(ManagedDatabase $database): bool => $left !== null && $database->server_id === $left->getKey()) as $database) {
+            $this->write($application, $database);
+
+            if ($link) {
+                $this->links->open($application, $database);
+            }
+        }
     }
 
     /**

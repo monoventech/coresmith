@@ -5,8 +5,11 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
 use App\Jobs\CreateDatabase;
+use App\Jobs\DeployApplication;
 use App\Jobs\LinkServers;
+use App\Jobs\MoveApplication;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
@@ -276,3 +279,48 @@ test('a restore can stop the apps connected from other servers, and no others', 
         ->and(Application::query()->near($databases->id, $database->id)->pluck('name')->sort()->values()->all())->toBe(['beside', 'shop'])
         ->and(Application::query()->near($databases->id)->whereKey($other->id)->exists())->toBeFalse();
 });
+
+test("a moving app's link stays on the server it leaves until it has left, and its variables follow it", function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $from, $to] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01'), linkedServer($team, 'web-02')];
+    $shop = linkedApp($from);
+    $database = linkedDatabase($databases);
+    $connections = app(DatabaseConnections::class);
+    $connections->connect($shop, $database);
+    $links = app(ServerLinks::class);
+    $old = ServerLink::query()->sole();
+
+    $move = ApplicationMove::query()->create(['application_id' => $shop->id, 'team_id' => $team->id, 'from_server_id' => $from->id, 'to_server_id' => $to->id, 'state' => ApplicationMove::DEPLOYING, 'snapshot' => []]);
+    $shop->forceFill(['server_id' => $to->id])->save();
+    $connections->follow($shop->fresh(), $from);
+
+    $new = ServerLink::between($databases, $to);
+    expect($new)->not->toBeNull()->and($links->wanted($new))->toBeTrue()->and($links->wanted($old))->toBeTrue()
+        ->and($shop->fresh()->env_variables)->toContain('DB_HOST="10.206.0.1"');
+
+    $move->forceFill(['state' => ApplicationMove::FINISHED, 'finished_at' => now()])->save();
+    expect($links->wanted($old))->toBeFalse()->and($links->wanted($new))->toBeTrue();
+
+    $shop->forceFill(['server_id' => $databases->id])->save();
+    $connections->follow($shop->fresh());
+    expect($shop->fresh()->env_variables)->toContain('DB_HOST="127.0.0.1"')->and($links->wanted($new))->toBeFalse();
+});
+
+test('a move waits for the new server to be linked, and goes back when it cannot be', function (bool $reaches) {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $from, $to] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01'), linkedServer($team, 'web-02')];
+    $shop = linkedApp($to);
+    $shop->databases()->attach(linkedDatabase($databases));
+    $move = ApplicationMove::query()->create(['application_id' => $shop->id, 'team_id' => $team->id, 'from_server_id' => $from->id, 'to_server_id' => $to->id, 'state' => ApplicationMove::DEPLOYING, 'snapshot' => ['server_id' => $from->id, 'slug' => 'shop', 'base_port' => 8000]]);
+    $transports = linkedTransports($databases, $from, $to);
+    $transports['web-02']->respondTo('latest-handshakes', "DB-KEY=\t" . ($reaches ? now()->getTimestamp() : 0) . "\n");
+
+    app()->call([new MoveApplication($move), 'handle']);
+
+    expect($move->fresh()->state)->toBe($reaches ? ApplicationMove::DEPLOYING : ApplicationMove::FAILED)
+        ->and($move->fresh()->failure)->toBe($reaches ? null : "web-02 and db-01 can't reach each other. Allow UDP 51872 into one of them in your provider's firewall, then try again.")
+        ->and($shop->fresh()->server_id)->toBe($reaches ? $to->id : $from->id);
+    $reaches ? Queue::assertPushed(DeployApplication::class) : Queue::assertNotPushed(DeployApplication::class);
+})->with([true, false]);
