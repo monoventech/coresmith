@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Enums\ServerStatus;
 use App\Models\Server;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Database\DatabaseNumbers;
 use App\Services\Database\EngineWatch;
 use App\Services\Server\MetricsCollector;
 use App\Services\Server\ProcessStates;
@@ -44,7 +45,7 @@ final class CollectServerMetrics implements ShouldBeUnique, ShouldQueue
         return (string) $this->server->getKey();
     }
 
-    public function handle(SSHConnectionManager $connections, MetricsCollector $metrics, ServerReachability $reachability, ProcessStates $processes, ServiceStates $services, EngineWatch $engines): void
+    public function handle(SSHConnectionManager $connections, MetricsCollector $metrics, ServerReachability $reachability, ProcessStates $processes, ServiceStates $services, EngineWatch $engines, DatabaseNumbers $numbers): void
     {
         if ($this->server->status !== ServerStatus::Active || $this->server->pending_host_key_fingerprint !== null || CloudTask::running($this->server)) {
             return;
@@ -61,7 +62,7 @@ final class CollectServerMetrics implements ShouldBeUnique, ShouldQueue
             $metrics->recordOomKills($connection);
             $metrics->recordCronRuns($connection);
 
-            foreach ([$processes->read(...), $services->read(...), $engines->check(...)] as $read) {
+            foreach ([$processes->read(...), $services->read(...), $engines->check(...), $numbers->take(...)] as $read) {
                 try {
                     $read($connection);
                 } catch (Throwable $e) {

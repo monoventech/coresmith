@@ -46,6 +46,7 @@ use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
+use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
@@ -216,6 +217,7 @@ final class DatabaseController extends Controller
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'users' => fn(): ?array => $users->present($user, $database),
             'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
+            'numbers' => fn(): ?array => app(NumbersPresenter::class)->for($database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,

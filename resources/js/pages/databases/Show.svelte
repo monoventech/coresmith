@@ -11,6 +11,7 @@
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import HistoryCard from '@/components/databases/HistoryCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
+    import NumbersCard from '@/components/databases/NumbersCard.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
@@ -42,6 +43,7 @@
         StoppedEngine
     } from '@/lib/databases'
     import { databaseState, databaseUrl } from '@/lib/databases'
+    import type { DatabaseNumbers } from '@/lib/numbers'
     import { ENGINES } from '@/lib/projects'
     import { cn } from '@/lib/utils'
     import { Form, Link, page, router } from '@inertiajs/svelte'
@@ -71,6 +73,7 @@
         users = null,
         extensions = null,
         history = null,
+        numbers = null,
         tunnel = null,
         import_address = null
     }: {
@@ -120,6 +123,7 @@
         users?: DatabaseUsers | null
         extensions?: DatabaseExtensions | null
         history?: DatabaseHistory | null
+        numbers?: DatabaseNumbers | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
     } = $props()
@@ -577,6 +581,14 @@
                 dataHref={data_href}
                 logsHref={logs_href}
                 stopped={stopped?.name ?? null}
+            />
+        {/if}
+        {#if numbers}
+            <NumbersCard
+                {numbers}
+                type={database.type}
+                serverName={server.name}
+                canRaise={engine?.can_change ?? false}
             />
         {/if}
         {#if queries && !stopped}
