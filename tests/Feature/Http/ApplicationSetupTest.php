@@ -137,7 +137,7 @@ test('a new Redis picked on Edit setup is created and connected, and a Horizon a
     $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), setupPayload(['redis' => 'new']))
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('servers.applications.show', [$server, $shop]))
-        ->assertSessionHas('success', "Saved. Coresmith is creating a Redis database for shop. Its settings are in the variables, so deploy to use it.");
+        ->assertSessionHas('success', 'Saved. Coresmith is creating a Redis database for shop. Its settings are in the variables, so deploy to use it.');
 
     $redis = ManagedDatabase::query()->where('type', DatabaseType::Redis->value)->sole();
 
