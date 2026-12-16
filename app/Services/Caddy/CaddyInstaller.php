@@ -61,7 +61,6 @@ final class CaddyInstaller
 
         $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute($packages->install(['caddy']), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute(Selinux::whereOn(Selinux::LET_WEB_SERVER_PAST), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
     }
 
     /**
@@ -266,14 +265,15 @@ final class CaddyInstaller
 
     public function serviceDropIn(): string
     {
+        $caddy = Selinux::START_UNCONFINED . ' /usr/bin/caddy';
         $file = self::CONFIG_FILE;
 
         return <<<UNIT
         [Service]
         ExecStart=
-        ExecStart=/usr/bin/caddy run --environ --config {$file}
+        ExecStart={$caddy} run --environ --config {$file}
         ExecReload=
-        ExecReload=/usr/bin/caddy reload --config {$file} --force
+        ExecReload={$caddy} reload --config {$file} --force
 
         UNIT;
     }

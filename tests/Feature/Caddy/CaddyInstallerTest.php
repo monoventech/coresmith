@@ -67,8 +67,8 @@ test('caddy starts from the config the panel keeps, so app routes come back afte
     caddyInstall($transport);
 
     expect($transport->uploads()[CaddyInstaller::SERVICE_DROP_IN])
-        ->toContain("ExecStart=\nExecStart=/usr/bin/caddy run --environ --config " . CaddyInstaller::CONFIG_FILE)
-        ->toContain("ExecReload=\nExecReload=/usr/bin/caddy reload --config " . CaddyInstaller::CONFIG_FILE . ' --force')
+        ->toContain("ExecStart=\nExecStart=/usr/bin/env /usr/bin/caddy run --environ --config " . CaddyInstaller::CONFIG_FILE)
+        ->toContain("ExecReload=\nExecReload=/usr/bin/env /usr/bin/caddy reload --config " . CaddyInstaller::CONFIG_FILE . ' --force')
         ->and(strpos(implode("\n", $transport->commands()), 'daemon-reload'))->toBeLessThan(strpos(implode("\n", $transport->commands()), 'systemctl restart caddy'));
 });
 
