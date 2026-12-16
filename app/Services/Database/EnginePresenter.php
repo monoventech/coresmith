@@ -13,11 +13,27 @@ use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Panel\Formats;
 use App\Services\Server\ServerMemory;
 
 final class EnginePresenter
 {
     public function __construct(private readonly DatabaseHealth $health) {}
+
+    /**
+     * @return array{name: string, since: string|null, error: string|null, can_start: bool}|null
+     */
+    public function stopped(User $user, Server $server, ManagedDatabase $database): ?array
+    {
+        $engine = $database->importsData() ? DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', $database->type)->where('trouble', DatabaseEngine::DOWN)->first() : null;
+
+        return $engine === null ? null : [
+            'name' => $engine->name(),
+            'since' => Formats::when($engine->trouble_since),
+            'error' => $engine->start_error,
+            'can_start' => $database->tunable() && $user->can('update', $server),
+        ];
+    }
 
     /**
      * @return array{name: string, memory_mb: int, max_connections: int, suggested_mb: int, smallest_mb: int, largest_mb: int, step_mb: int, fewest: int, most: int, restarts: bool, changing: bool, error: string|null, can_change: bool}|null

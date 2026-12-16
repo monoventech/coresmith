@@ -30,6 +30,9 @@ final class ExplorerPresenter
     /** @var array<string, array{severity: string, summary: string}> */
     private array $concerns = [];
 
+    /** @var list<string> */
+    private array $stopped = [];
+
     public function __construct(
         private readonly TeamAccess $access,
         private readonly DeploymentPhases $phases,
@@ -43,6 +46,7 @@ final class ExplorerPresenter
     {
         $fleet ??= new FleetSnapshot($team, $user);
         $this->concerns = $fleet->concerns();
+        $this->stopped = $fleet->stoppedEngines();
         $applications = $this->access->applications($user, $team)->with('server')->orderBy('name')->get();
         $databases = $this->access->databases($user, $team)->orderBy('name')->get();
         $running = $fleet->running();
@@ -99,20 +103,22 @@ final class ExplorerPresenter
                 'name' => $database->name,
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'engine' => $database->type->value,
-                'state' => self::databaseState($database),
+                'state' => self::databaseState($database, $this->stopped),
                 'alert' => $this->concerns['database:' . $database->getKey()] ?? null,
             ])->values()->all(),
         ];
     }
 
     /**
+     * @param  list<string>  $stopped
      * @return array{key: string, label: string, tone: string}
      */
-    public static function databaseState(ManagedDatabase $database): array
+    public static function databaseState(ManagedDatabase $database, array $stopped = []): array
     {
-        return match ($database->status) {
+        return match ($database->standing($stopped)) {
             ManagedDatabase::CREATING => ['key' => 'creating', 'label' => 'Creating', 'tone' => 'accent'],
             ManagedDatabase::FAILED => ['key' => 'failed', 'label' => 'Not created', 'tone' => 'destructive'],
+            ManagedDatabase::DOWN => ['key' => 'down', 'label' => 'Not running', 'tone' => 'destructive'],
             default => ['key' => 'ready', 'label' => 'Ready', 'tone' => 'success'],
         };
     }

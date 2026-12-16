@@ -29,6 +29,11 @@ final readonly class TeamLinks
         return $this->under($server->team, route('servers.show', $server, false));
     }
 
+    public function serverDatabases(Server $server): string
+    {
+        return $this->under($server->team, route('servers.databases.index', $server, false));
+    }
+
     public function application(Application $application): string
     {
         return $this->under($application->team, route('servers.applications.show', [$this->keys->server($application->server_id), $application], false));

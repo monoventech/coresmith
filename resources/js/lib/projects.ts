@@ -41,6 +41,7 @@ export type ProjectDatabase = {
     id: string
     name: string
     type: string
+    down: boolean
     href: string
     server: Place
     offsite: { label: string; tone: 'success' | 'destructive' } | null

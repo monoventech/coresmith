@@ -1537,7 +1537,9 @@
                             ? ' (being created)'
                             : database.status === 'failed'
                               ? ' (not created)'
-                              : ''}{/each}. Coresmith updates {application.databases.length === 1 ? 'its' : 'their'} settings
+                              : database.status === 'down'
+                                ? ' (not running)'
+                                : ''}{/each}. Coresmith updates {application.databases.length === 1 ? 'its' : 'their'} settings
                     here when {application.databases.length === 1 ? 'its' : 'a'} password or port changes.
                 </p>
             {/if}

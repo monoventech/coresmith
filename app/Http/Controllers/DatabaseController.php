@@ -23,6 +23,7 @@ use App\Jobs\ReadDatabaseHealth;
 use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SqliteDatabase;
@@ -90,11 +91,13 @@ final class DatabaseController extends Controller
             return redirect()->to($databases->url($databases->lastPage()));
         }
 
+        $stopped = DatabaseEngine::stoppedOn([$server->getKey()]);
+
         return Inertia::render('servers/Databases', [
             'server' => $presenter->header($server, $request->user()),
             'databases' => $databases->getCollection()->map(
                 fn(ManagedDatabase $database): array => [
-                    ...$this->summarise($database),
+                    ...$this->summarise($database, $stopped),
                     'app' => $database->application?->name,
                     'href' => route('servers.databases.show', [$server, $database]),
                 ],
@@ -165,7 +168,7 @@ final class DatabaseController extends Controller
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
-            'database' => $this->summarise($database),
+            'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()])),
             'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
             'can' => [
@@ -193,6 +196,7 @@ final class DatabaseController extends Controller
             'health' => $this->health($database, $health),
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
+            'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
@@ -472,9 +476,10 @@ final class DatabaseController extends Controller
     }
 
     /**
+     * @param  list<string>  $stopped
      * @return array<string, mixed>
      */
-    private function summarise(ManagedDatabase $database): array
+    private function summarise(ManagedDatabase $database, array $stopped): array
     {
         return [
             'id' => $database->id,
@@ -483,7 +488,7 @@ final class DatabaseController extends Controller
             'db_user' => $database->db_user,
             'host' => $database->host,
             'port' => $database->port,
-            'status' => $database->status,
+            'status' => $database->standing($stopped),
             'creation_error' => $database->creation_error,
             'privilege_level' => $database->privilege_level,
             'is_external' => (bool) $database->is_external,

@@ -26,6 +26,7 @@ use App\Jobs\ReservePortBlock;
 use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\DatabaseEngine;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
@@ -240,6 +241,8 @@ final class ApplicationController extends Controller
         $publicKey = $usesKey ? $keys->ensure($application)->deploy_key_public : null;
         $visit = $application->current_release === null ? null : $application->openableDomain();
 
+        $stopped = DatabaseEngine::stoppedOn([$server->getKey()]);
+
         return Inertia::render('applications/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null],
             'place' => app(ProjectPresenter::class)->place($user, $application),
@@ -285,7 +288,7 @@ final class ApplicationController extends Controller
                 'environment' => $this->environmentPreview((string) $application->env_variables, $canManageEnvironment),
                 'databases' => $application->databases()->orderBy('name')->get()
                     ->filter(fn(ManagedDatabase $database): bool => $request->user()->can('view', $database))
-                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$server, $database]), 'status' => (string) $database->status])
+                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$server, $database]), 'status' => $database->standing($stopped)])
                     ->values()->all(),
                 'sqlite' => $this->sqlite($user, $server, $application),
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),
