@@ -12,6 +12,7 @@ use App\Http\Requests\Database\RestoreDatabaseRequest;
 use App\Jobs\RestoreDatabase;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\SqliteDatabase;
 use App\Services\Database\DatabaseBackups;
 use Illuminate\Http\RedirectResponse;
 
@@ -28,7 +29,7 @@ final class DatabaseRestoreController extends Controller
         $backup = $backups->find($database, $request->string('stamp')->value());
 
         $by = (string) $request->user()->getKey();
-        $claimed = ManagedDatabase::query()
+        $claimed = $database->newQuery()
             ->whereKey($database->getKey())
             ->where(fn($query) => $query->whereNull('restore')->orWhere('restore->state', '!=', 'running'))
             ->update(['restore' => json_encode([
@@ -46,7 +47,9 @@ final class DatabaseRestoreController extends Controller
             return back()->with('error', "{$database->name} is already being restored.");
         }
 
-        RestoreDatabase::dispatch($database->fresh() ?? $database, $backup->stamp, $backup->onServer() ? null : $backup->key, $backup->size, array_values(array_map(strval(...), (array) $request->validated('stop', []))), $by);
+        $stop = $database instanceof SqliteDatabase ? [$database->application_id] : (array) $request->validated('stop', []);
+
+        RestoreDatabase::dispatch($database->fresh() ?? $database, $backup->stamp, $backup->onServer() ? null : $backup->key, $backup->size, array_values(array_map(strval(...), $stop)), $by);
 
         return back()->with('success', "Restoring {$database->name} from {$backup->at->format('M j, H:i')}.");
     }

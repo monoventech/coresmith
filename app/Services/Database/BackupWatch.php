@@ -8,10 +8,9 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
-use App\Enums\DatabaseType;
-use App\Enums\ServerStatus;
 use App\Events\FleetChanged;
 use App\Models\ManagedDatabase;
+use App\Models\SqliteDatabase;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\BackupsFailedNotification;
@@ -56,25 +55,27 @@ final class BackupWatch
         $failed = [];
         $working = [];
 
-        $this->backedUp()->chunkById(200, function ($databases) use ($since, &$failed, &$working): void {
-            foreach ($databases as $database) {
-                if ($database->restoring() || $this->own->holds($database)) {
-                    continue;
-                }
+        foreach ([ManagedDatabase::class, SqliteDatabase::class] as $kind) {
+            $kind::query()->backedUp()->with(['server', 'team'])->chunkById(200, function ($databases) use ($since, &$failed, &$working): void {
+                foreach ($databases as $database) {
+                    if ($database->restoring() || $this->own->holds($database)) {
+                        continue;
+                    }
 
-                $problem = $this->problem($database, $since);
+                    $problem = $this->problem($database, $since);
 
-                if (($problem === null) === ($database->backup_trouble_since === null) || !$this->mark($database, $problem !== null)) {
-                    continue;
-                }
+                    if (($problem === null) === ($database->backup_trouble_since === null) || !$this->mark($database, $problem !== null)) {
+                        continue;
+                    }
 
-                if ($problem === null) {
-                    $working[(string) $database->team_id][] = ['database' => $database, 'problem' => null];
-                } else {
-                    $failed[(string) $database->team_id][] = ['database' => $database, 'problem' => $problem];
+                    if ($problem === null) {
+                        $working[(string) $database->team_id][] = ['database' => $database, 'problem' => null];
+                    } else {
+                        $failed[(string) $database->team_id][] = ['database' => $database, 'problem' => $problem];
+                    }
                 }
-            }
-        });
+            });
+        }
 
         return [
             'failed' => $this->tell($failed, fn(Team $team, array $databases): Notification => new BackupsFailedNotification($team, $databases)),
@@ -113,21 +114,9 @@ final class BackupWatch
         ];
     }
 
-    /**
-     * @return Builder<ManagedDatabase>
-     */
-    private function backedUp(): Builder
-    {
-        return ManagedDatabase::query()
-            ->whereIn('type', [DatabaseType::Mysql, DatabaseType::Postgresql])
-            ->where('status', ManagedDatabase::READY)
-            ->whereHas('server', fn(Builder $server) => $server->where('status', ServerStatus::Active))
-            ->with(['server', 'team']);
-    }
-
     private function mark(ManagedDatabase $database, bool $failed): bool
     {
-        $marked = ManagedDatabase::query()
+        $marked = $database->newQuery()
             ->whereKey($database->getKey())
             ->when($failed, fn(Builder $query) => $query->whereNull('backup_trouble_since'), fn(Builder $query) => $query->whereNotNull('backup_trouble_since'))
             ->toBase()

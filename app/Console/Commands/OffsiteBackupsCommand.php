@@ -8,14 +8,14 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
-use App\Enums\ServerStatus;
 use App\Jobs\BackupDatabase;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
+use App\Models\SqliteDatabase;
 use App\Services\Billing\TeamBilling;
 use App\Services\Database\CoresmithDatabase;
+use Closure;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -25,7 +25,7 @@ final class OffsiteBackupsCommand extends Command
 
     protected $signature = 'coresmith:backup-databases {--hourly : Back up the teams that send backups every hour}';
 
-    protected $description = 'Back up every MySQL and PostgreSQL database on its server, and send them to S3 for teams with a bucket';
+    protected $description = 'Back up every MySQL, PostgreSQL and SQLite database on its server, and send them to S3 for teams with a bucket';
 
     public function handle(TeamBilling $billing, CoresmithDatabase $own): int
     {
@@ -48,13 +48,13 @@ final class OffsiteBackupsCommand extends Command
                 return;
             }
 
-            $queued += $this->queue($this->databases()->where('team_id', $team->getKey()), $own, $timestamp, offsite: true);
+            $queued += $this->queue(fn(Builder $databases) => $databases->where('team_id', $team->getKey()), $own, $timestamp, offsite: true);
 
             $destination->forceFill(['last_run_at' => now()])->save();
         });
 
         if (!$hourly) {
-            $queued += $this->queue($this->databases()->whereNotIn('team_id', $toS3), $own, $timestamp, offsite: false);
+            $queued += $this->queue(fn(Builder $databases) => $databases->whereNotIn('team_id', $toS3), $own, $timestamp, offsite: false);
         }
 
         $this->info($queued === 1 ? 'Queued 1 database backup.' : "Queued {$queued} database backups.");
@@ -63,32 +63,22 @@ final class OffsiteBackupsCommand extends Command
     }
 
     /**
-     * @return Builder<ManagedDatabase>
+     * @param  Closure(Builder<ManagedDatabase>): Builder<ManagedDatabase>  $teams
      */
-    private function databases(): Builder
-    {
-        return ManagedDatabase::query()
-            ->whereIn('type', [DatabaseType::Mysql, DatabaseType::Postgresql])
-            ->where('status', ManagedDatabase::READY)
-            ->whereHas('server', fn(Builder $server) => $server->where('status', ServerStatus::Active))
-            ->with('server');
-    }
-
-    /**
-     * @param  Builder<ManagedDatabase>  $databases
-     */
-    private function queue(Builder $databases, CoresmithDatabase $own, string $timestamp, bool $offsite): int
+    private function queue(Closure $teams, CoresmithDatabase $own, string $timestamp, bool $offsite): int
     {
         $queued = 0;
 
-        $databases->lazyById()->each(function (ManagedDatabase $database) use ($own, $timestamp, $offsite, &$queued): void {
-            if ($database->restoring() || $own->holds($database)) {
-                return;
-            }
+        foreach ([ManagedDatabase::class, SqliteDatabase::class] as $kind) {
+            $teams($kind::query()->backedUp()->with('server'))->lazyById()->each(function (ManagedDatabase $database) use ($own, $timestamp, $offsite, &$queued): void {
+                if ($database->restoring() || $own->holds($database)) {
+                    return;
+                }
 
-            BackupDatabase::dispatch($database, $timestamp, offsite: $offsite)->onQueue(self::QUEUE);
-            $queued++;
-        });
+                BackupDatabase::dispatch($database, $timestamp, offsite: $offsite)->onQueue(self::QUEUE);
+                $queued++;
+            });
+        }
 
         return $queued;
     }

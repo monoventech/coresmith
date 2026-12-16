@@ -16,6 +16,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\SqliteDatabase;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -156,6 +157,14 @@ final class TeamAccess
         return $databases->whereIn('id', $this->databases($user, $team)->select('id'));
     }
 
+    /**
+     * @return Builder<SqliteDatabase>
+     */
+    public function sqliteOn(User $user, Server $server): Builder
+    {
+        return SqliteDatabase::query()->where('server_id', $server->getKey())->whereIn('application_id', $this->applicationsOn($user, $server)->select('id'));
+    }
+
     public function servicesOn(User $user, Server $server): HasMany
     {
         $services = $server->services();
@@ -196,6 +205,10 @@ final class TeamAccess
 
     public function canSeeDatabase(User $user, ManagedDatabase $database): bool
     {
+        if ($database instanceof SqliteDatabase) {
+            return $database->application !== null && $this->canSeeApplication($user, $database->application);
+        }
+
         $team = $database->team;
 
         if ($team === null || !$this->membership($user, $team)['member']) {

@@ -13,6 +13,7 @@
     import { databaseState } from '@/lib/databases'
     import { toneText } from '@/lib/fleet'
     import type { Pages } from '@/lib/paging'
+    import { ENGINES } from '@/lib/projects'
     import type { ServerHeader } from '@/lib/servers'
     import { cn } from '@/lib/utils'
     import { Link, router } from '@inertiajs/svelte'
@@ -29,6 +30,7 @@
         privilege_level: string
         is_external: boolean
         backups_failing: boolean
+        app: string | null
         href: string
     }
 
@@ -36,14 +38,14 @@
         server,
         databases = [],
         pages = null,
-        notes = { external: false, shared_redis: false },
+        notes = { external: false, shared_redis: false, sqlite: false, only_sqlite: false },
         can,
         shared_redis = null
     }: {
         server: ServerHeader
         databases: DatabaseRow[]
         pages?: Pages | null
-        notes?: { external: boolean; shared_redis: boolean }
+        notes?: { external: boolean; shared_redis: boolean; sqlite: boolean; only_sqlite: boolean }
         can: { create: boolean; update: boolean }
         shared_redis?: { databases: number; can_turn_off: boolean } | null
     } = $props()
@@ -60,7 +62,6 @@
         )
     }
 
-    const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
     const columns = 'grid grid-cols-[1.3fr_1fr_1fr_0.8fr_0.7fr] gap-3 max-sm:grid-cols-[1fr_auto]'
     const hasExternal = $derived(notes.external)
     const hasSharedRedis = $derived(notes.shared_redis)
@@ -137,13 +138,17 @@
                     >{ENGINES[database.type] ?? database.type}{database.is_external ? ' · existing server' : ''}</span
                 >
                 <span class="truncate font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{database.type !== 'redis'
-                        ? database.db_user
-                        : database.shared_redis
-                          ? 'none, shared'
-                          : 'password'}</span
+                    >{database.type === 'sqlite'
+                        ? `only ${database.app}`
+                        : database.type !== 'redis'
+                          ? database.db_user
+                          : database.shared_redis
+                            ? 'none, shared'
+                            : 'password'}</span
                 >
-                <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden">{database.port}</span>
+                <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
+                    >{database.type === 'sqlite' ? 'none' : database.port}</span
+                >
                 <span class={cn('inline-flex items-center gap-1.5 text-[12.5px] font-medium', toneText(state.tone))}>
                     <StateDot tone={state.tone} state={state.key} size="sm" />{state.label}
                 </span>
@@ -159,13 +164,16 @@
             />
         {/if}
         <div class="flex flex-wrap items-center justify-between gap-3 px-5.5 py-3">
-            <p class="m-0 text-[12.5px] text-muted-foreground">
-                {hasExternal
-                    ? "Databases Coresmith installed listen on localhost only; it doesn't control network access for the rest."
-                    : 'Databases listen on localhost only.'}
-                {hasSharedRedis
-                    ? 'Each has credentials of its own, except Redis databases on the shared Redis, which every app on this server can reach.'
-                    : 'Each one has its own credentials, never shared between apps.'}
+            <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="databases-notes">
+                {#if !notes.only_sqlite}
+                    {hasExternal
+                        ? "Databases Coresmith installed listen on localhost only; it doesn't control network access for the rest."
+                        : 'Databases listen on localhost only.'}
+                    {hasSharedRedis
+                        ? 'Each has credentials of its own, except Redis databases on the shared Redis, which every app on this server can reach.'
+                        : 'Each one has its own credentials, never shared between apps.'}
+                {/if}
+                {#if notes.sqlite}SQLite databases are files that only their app can open.{/if}
             </p>
         </div>
     </div>

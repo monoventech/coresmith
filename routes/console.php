@@ -12,6 +12,7 @@ use App\Jobs\CheckThisMachineSsh;
 use App\Jobs\CloseUnknownHosts;
 use App\Jobs\CollectServerMetrics;
 use App\Jobs\DetectStaleDeployments;
+use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
 use App\Jobs\MoveCaddyAdminToSocket;
@@ -231,6 +232,15 @@ Schedule::command('model:prune', ['--model' => [AiRequest::class]])->dailyAt('05
 Schedule::command('coresmith:trial-reminders')->dailyAt('09:00')->name('coresmith:trial-reminders')->withoutOverlapping();
 
 Schedule::command('coresmith:backup')->dailyAt('04:00')->name('coresmith:backup')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    Server::query()
+        ->where('status', ServerStatus::Active->value)
+        ->whereNull('unreachable_since')
+        ->whereNull('pending_host_key_fingerprint')
+        ->whereHas('applications', fn($applications) => FindSqliteDatabases::deployed($applications))
+        ->each(fn(Server $server) => FindSqliteDatabases::dispatch($server));
+})->dailyAt('02:10')->name('coresmith:find-sqlite')->withoutOverlapping();
 
 Schedule::command('coresmith:backup-databases')->dailyAt('02:30')->name('coresmith:backup-databases')->withoutOverlapping();
 

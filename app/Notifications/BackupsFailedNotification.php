@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\ManagedDatabase;
+use App\Models\SqliteDatabase;
 use App\Models\Team;
 use App\Notifications\Mail\CoresmithMail;
 use App\Notifications\Mail\Fill;
@@ -68,7 +69,7 @@ final class BackupsFailedNotification extends Notification implements ShouldQueu
      */
     public static function open(CoresmithMail $mail, Team $team, array $databases): CoresmithMail
     {
-        $database = count($databases) === 1 ? ManagedDatabase::query()->find($databases[0]['id']) : null;
+        $database = count($databases) === 1 ? ManagedDatabase::query()->find($databases[0]['id']) ?? SqliteDatabase::query()->find($databases[0]['id']) : null;
 
         return $database === null
             ? $mail->action('Open Coresmith', app(TeamLinks::class)->fleet($team))

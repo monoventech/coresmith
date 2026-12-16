@@ -13,4 +13,13 @@ enum DatabaseType: string
     case Mysql = 'mysql';
     case Postgresql = 'postgresql';
     case Redis = 'redis';
+    case Sqlite = 'sqlite';
+
+    /**
+     * @return list<self>
+     */
+    public static function servers(): array
+    {
+        return [self::Mysql, self::Postgresql, self::Redis];
+    }
 }

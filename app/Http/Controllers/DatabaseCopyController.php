@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\Ability;
+use App\Enums\DatabaseType;
 use App\Jobs\FillNewDatabase;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -26,7 +27,7 @@ final class DatabaseCopyController extends Controller
     {
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
-        abort_unless($database->server_id === $server->id && $database->takesBackups(), 404);
+        abort_unless($database->server_id === $server->id && $database->takesBackups() && $database->type !== DatabaseType::Sqlite, 404);
 
         $backup = $backups->find($database, (string) $request->validate(['stamp' => ['required', 'string', 'digits:14']])['stamp']);
 

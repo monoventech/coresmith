@@ -40,7 +40,7 @@ final class DatabaseBackupDownloadController extends Controller
         $backup = $backups->find($database, $stamp);
 
         $destination = $database->team?->backupDestination;
-        $file = "{$database->name}-{$backup->stamp}.sql.gz";
+        $file = "{$database->name}-{$backup->stamp}.{$database->backupExtension()}";
 
         if ($backup->inS3() && $destination instanceof BackupDestination) {
             $this->record($request, $database, $backup);
@@ -101,7 +101,7 @@ final class DatabaseBackupDownloadController extends Controller
 
     private function record(Request $request, ManagedDatabase $database, Backup $backup): void
     {
-        activity()->performedOn($database)->causedBy($request->user())->withProperties(['from' => $backup->stamp])->log('database_backup_downloaded');
+        activity()->performedOn($database->subject())->causedBy($request->user())->withProperties(['from' => $backup->stamp, 'database' => $database->name])->log('database_backup_downloaded');
     }
 
     private function size(int $bytes): string

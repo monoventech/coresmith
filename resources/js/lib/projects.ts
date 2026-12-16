@@ -81,4 +81,9 @@ export type ProjectPerson = { name: string; role: string; reach: string }
 
 export type Candidate = { id: string; name: string; where: string }
 
-export const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
+export const ENGINES: Record<string, string> = {
+    mysql: 'MySQL',
+    postgresql: 'PostgreSQL',
+    redis: 'Redis',
+    sqlite: 'SQLite'
+}
