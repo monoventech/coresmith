@@ -1,0 +1,245 @@
+<script lang="ts">
+    // Copyright 2026 Monoven Ltd. All rights reserved.
+    // Licensed under the Elastic License v2 (ELv2).
+    // See LICENSE file in the project root.
+    import FieldError from '@/components/FieldError.svelte'
+    import { Button } from '@/components/ui/button'
+    import * as Dialog from '@/components/ui/dialog'
+    import { Input } from '@/components/ui/input'
+    import { Label } from '@/components/ui/label'
+    import * as RadioGroup from '@/components/ui/radio-group'
+    import { ask } from '@/lib/databaseData'
+    import type { DatabasePool, PoolNumbers } from '@/lib/databases'
+    import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
+
+    let {
+        pool,
+        serverName,
+        databaseName,
+        href,
+        busy = false
+    }: {
+        pool: DatabasePool
+        serverName: string
+        databaseName: string
+        href: string
+        busy?: boolean
+    } = $props()
+
+    const WAYS = [
+        {
+            value: 'session',
+            label: 'They open one for each request',
+            note: 'PHP apps do, such as Laravel and WordPress. Everything works as it did.'
+        },
+        {
+            value: 'transaction',
+            label: 'They keep theirs open',
+            note: "Most Node.js, Python, Ruby, Go and Java apps do. LISTEN, session locks, SET and temporary tables only last until a transaction ends, and PHP apps don't work this way."
+        }
+    ]
+
+    const names = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' })
+
+    let asking = $state<'set' | 'off' | null>(null)
+    let mode = $state('session')
+    let size = $state<number | null>(null)
+    let working = $state(false)
+    let errors = $state<Record<string, string>>({})
+    let numbers = $state<PoolNumbers | null>(null)
+
+    const on = $derived(pool.state === 'on')
+    const waiting = $derived(
+        names.format([...pool.to_deploy, ...(pool.more_to_deploy > 0 ? [`${pool.more_to_deploy} more`] : [])])
+    )
+
+    function open() {
+        mode = pool.mode
+        size = pool.size
+        errors = {}
+        asking = 'set'
+    }
+
+    function send() {
+        const options = {
+            preserveScroll: true,
+            onStart: () => (working = true),
+            onSuccess: () => (asking = null),
+            onError: (failed: Record<string, string>) => (errors = failed),
+            onFinish: () => (working = false)
+        }
+
+        if (asking === 'off') {
+            router.delete(href, options)
+        } else {
+            router.post(href, { mode, size }, options)
+        }
+    }
+
+    $effect(() => {
+        const request = new AbortController()
+
+        numbers = null
+
+        if (on) {
+            void ask<{ numbers: PoolNumbers | null }>(href, undefined, request.signal).then((reply) => {
+                if (!request.signal.aborted) {
+                    numbers = reply.answer?.numbers ?? null
+                }
+            })
+        }
+
+        return () => request.abort()
+    })
+</script>
+
+<div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="pool-card">
+    <h3 class="type-h3 m-0 mb-1">Connection pooling</h3>
+
+    {#if pool.state === 'off' || pool.state === 'failed'}
+        <p class="m-0 text-[12.5px] text-muted-foreground">
+            Keeps connections to PostgreSQL open and lends them to your apps. An app that opens one for each request
+            answers a little faster, and at a busy moment it waits its turn instead of failing with "too many clients".
+        </p>
+        {#if pool.error}
+            <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
+                {pool.error}
+            </p>
+        {/if}
+        <div class="mt-3">
+            <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}
+                >{pool.state === 'failed' ? 'Try again' : 'Turn on'}</Button
+            >
+        </div>
+    {:else if pool.state === 'starting'}
+        <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
+            Setting it up on {serverName}. Your apps connect as before until it's ready.
+        </p>
+    {:else if on}
+        <p class="m-0 text-[13px]">
+            Up to {pool.size} connections, for apps that {pool.mode === 'session'
+                ? 'open one for each request'
+                : 'keep theirs open'}.
+            {#if numbers}
+                <span class="text-muted-foreground" data-testid="pool-numbers"
+                    >{numbers.busy} in use now{numbers.waiting > 0 ? `, ${numbers.waiting} waiting for one` : ''}.</span
+                >
+            {/if}
+        </p>
+        {#if waiting !== ''}
+            <p class="tint-primary m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
+                Deploy {waiting} to use it.
+            </p>
+        {/if}
+        {#if pool.mode === 'transaction'}
+            <p class="m-0 mt-2 text-[12.5px] text-muted-foreground">
+                If a migration fails on a lock, run it on port 5432, which still goes straight to PostgreSQL.
+            </p>
+        {/if}
+        {#if pool.can_change}
+            <div class="mt-3 flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}
+                    >Change</Button
+                >
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    class="max-sm:h-11"
+                    disabled={busy || working}
+                    onclick={() => (asking = 'off')}>Turn off</Button
+                >
+            </div>
+        {/if}
+    {:else}
+        <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
+            {waiting === '' ? 'Turning it off.' : `Turned off. Deploy ${waiting}, which still connects through it.`}
+        </p>
+    {/if}
+</div>
+
+<Dialog.Root bind:open={() => asking === 'set', (open) => !open && (asking = null)}>
+    <Dialog.Content>
+        <form
+            class="flex flex-col gap-4"
+            onsubmit={(event) => {
+                event.preventDefault()
+                send()
+            }}
+        >
+            <Dialog.Header>
+                <Dialog.Title>Connection pooling for {databaseName}</Dialog.Title>
+                <Dialog.Description
+                    >Your apps switch to it when you next deploy them. Until then they connect as they do now.</Dialog.Description
+                >
+            </Dialog.Header>
+            <div class="flex flex-col gap-1.5">
+                <p id="pool-mode-label" class="m-0 text-[13px] font-medium">How your apps use connections</p>
+                <RadioGroup.Root bind:value={mode} aria-labelledby="pool-mode-label" class="gap-2">
+                    {#each WAYS as way (way.value)}
+                        <label
+                            class={cn(
+                                'flex cursor-pointer items-start gap-3 rounded-md border px-3.5 py-3 hover:bg-muted',
+                                mode === way.value ? 'option-selected' : 'border-border'
+                            )}
+                        >
+                            <RadioGroup.Item
+                                value={way.value}
+                                class="mt-0.5"
+                                aria-labelledby="pool-mode-{way.value}"
+                                aria-describedby="pool-mode-{way.value}-note"
+                            />
+                            <span class="flex min-w-0 flex-col gap-0.5">
+                                <span id="pool-mode-{way.value}" class="text-[13.5px] font-medium">{way.label}</span>
+                                <span id="pool-mode-{way.value}-note" class="text-[12px] text-muted-foreground"
+                                    >{way.note}</span
+                                >
+                            </span>
+                        </label>
+                    {/each}
+                </RadioGroup.Root>
+                <FieldError message={errors.mode} />
+            </div>
+            <div class="flex flex-col gap-1.5">
+                <Label for="pool-size">Connections to PostgreSQL</Label>
+                <Input
+                    id="pool-size"
+                    type="number"
+                    inputmode="numeric"
+                    min={pool.fewest}
+                    max={pool.most}
+                    bind:value={size}
+                    class="w-32 max-sm:h-11"
+                    aria-describedby="pool-size-hint"
+                    aria-invalid={errors.size ? 'true' : undefined}
+                />
+                <p id="pool-size-hint" class="m-0 text-[12px] text-muted-foreground">
+                    The most it opens at once, up to {pool.most} here.{mode === 'session'
+                        ? ' A queue worker, or anything else that keeps running, holds one for itself.'
+                        : ''}
+                </p>
+                <FieldError message={errors.size} />
+            </div>
+            <Dialog.Footer>
+                <Button variant="ghost" type="button" onclick={() => (asking = null)}>Cancel</Button>
+                <Button type="submit" disabled={working}>{on ? 'Save' : 'Turn on'}</Button>
+            </Dialog.Footer>
+        </form>
+    </Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={() => asking === 'off', (open) => !open && (asking = null)}>
+    <Dialog.Content>
+        <Dialog.Header>
+            <Dialog.Title>Turn off connection pooling?</Dialog.Title>
+            <Dialog.Description
+                >Your apps go back to connecting straight to PostgreSQL when you next deploy them. Until then they keep
+                using the pool.</Dialog.Description
+            >
+        </Dialog.Header>
+        <Dialog.Footer>
+            <Button variant="ghost" type="button" onclick={() => (asking = null)}>Keep it on</Button>
+            <Button variant="destructive" type="button" disabled={working} onclick={send}>Turn off</Button>
+        </Dialog.Footer>
+    </Dialog.Content>
+</Dialog.Root>

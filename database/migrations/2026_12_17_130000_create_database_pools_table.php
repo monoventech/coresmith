@@ -21,7 +21,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('size');
             $table->string('state', 12);
             $table->string('error', 500)->nullable();
-            $table->timestamp('ended_at')->nullable();
+            $table->timestamp('switched_at')->nullable();
             $table->timestamps();
         });
     }

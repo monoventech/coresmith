@@ -42,6 +42,6 @@ class DatabasePool extends Model
      */
     protected function casts(): array
     {
-        return ['mode' => PoolMode::class, 'ended_at' => 'datetime'];
+        return ['mode' => PoolMode::class, 'switched_at' => 'datetime'];
     }
 }

@@ -85,6 +85,22 @@ export type DatabaseHistory = {
     can_go_back: boolean
 }
 
+export type DatabasePool = {
+    state: 'off' | 'starting' | 'on' | 'failed' | 'ending'
+    error: string | null
+    mode: 'session' | 'transaction'
+    size: number
+    usual: number
+    fewest: number
+    most: number
+    port: number
+    to_deploy: string[]
+    more_to_deploy: number
+    can_change: boolean
+}
+
+export type PoolNumbers = { clients: number; waiting: number; busy: number; open: number }
+
 export type ExpectedDatabase = {
     key: string
     lead: string

@@ -65,20 +65,20 @@ final readonly class DatabasePools
             throw new PoolRefused("The pool on {$database->server->name} didn't let {$database->db_user} in, so your apps still connect as before. Rotate the password on this page, then try again.");
         }
 
-        $pool->forceFill(['state' => DatabasePool::ON, 'error' => null, 'ended_at' => null])->save();
+        $pool->forceFill(['state' => DatabasePool::ON, 'error' => null, 'switched_at' => now()])->save();
         $this->handOver($database);
     }
 
     public function end(DatabasePool $pool): void
     {
-        $pool->forceFill(['state' => DatabasePool::ENDING, 'error' => null, 'ended_at' => now()])->save();
+        $pool->forceFill(['state' => DatabasePool::ENDING, 'error' => null, 'switched_at' => now()])->save();
         $this->handOver($pool->database);
     }
 
     public function settle(SSHConnection $connection, Server $server): void
     {
         $this->on($server)
-            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->stillUsing($pool)->isEmpty())
+            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toDeploy($pool)->isEmpty())
             ->each(fn(DatabasePool $pool) => $pool->delete());
 
         $pools = $this->on($server);
@@ -88,10 +88,10 @@ final readonly class DatabasePools
     /**
      * @return Collection<int, Application>
      */
-    public function stillUsing(DatabasePool $pool): Collection
+    public function toDeploy(DatabasePool $pool): Collection
     {
         return $pool->database->applications()->whereNotNull('current_release')
-            ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $pool->ended_at))
+            ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $pool->switched_at))
             ->orderBy('name')->get();
     }
 
