@@ -91,6 +91,7 @@ final class LinkServers implements ShouldQueue
         try {
             foreach ([$databases, $apps] as $server) {
                 $sync->prepare($connections->for($server));
+                $server->refresh();
             }
 
             foreach ([$databases, $apps] as $server) {

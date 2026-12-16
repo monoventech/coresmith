@@ -95,7 +95,7 @@ test('SQLite sets a Laravel app to SQLite in the database file deploys keep, and
         ->and(ManagedDatabase::query()->count())->toBe(0);
 });
 
-test("a server that isn't ready yet can't get a new database, and a database from another server can't be picked", function () {
+test("a server that isn't ready yet can't get a new database, and another team's database can't be picked", function () {
     $pending = choiceServer(ServerStatus::Pending);
     $other = ManagedDatabase::factory()->create();
 
@@ -104,7 +104,7 @@ test("a server that isn't ready yet can't get a new database, and a database fro
 
     $server = choiceServer();
     choiceAdd($server, ['database' => 'existing:' . $other->getKey()])
-        ->assertSessionHasErrors(['database' => "That database isn't on {$server->name}. Pick another one."]);
+        ->assertSessionHasErrors(['database' => 'Pick one of the databases in the list.']);
 
     expect(Application::query()->count())->toBe(0);
 });
@@ -118,8 +118,8 @@ test("Add an app offers the server's own databases by name, and new ones once th
     $this->actingAs(choiceOwner($server))->get(route('servers.applications.create', $server))
         ->assertInertia(fn(AssertableInertia $page) => $page
             ->where('databases.choices', [
-                ['value' => 'existing:' . $cache->getKey(), 'name' => 'cache', 'type' => 'redis'],
-                ['value' => 'existing:' . $ledger->getKey(), 'name' => 'ledger', 'type' => 'mysql'],
+                ['value' => 'existing:' . $cache->getKey(), 'name' => 'cache', 'type' => 'redis', 'server' => null],
+                ['value' => 'existing:' . $ledger->getKey(), 'name' => 'ledger', 'type' => 'mysql', 'server' => null],
             ])
             ->where('databases.can_create', true));
 
@@ -136,6 +136,6 @@ test('an existing database is only connected by someone who may see its password
     $server->team->members()->attach($deployer, ['role' => TeamRole::Member->value, 'sees_everything' => true]);
     $choice = app(AppDatabaseChoice::class);
 
-    expect($choice->problems($server, $deployer->fresh(), 'existing:' . $ledger->getKey(), null))->toBe(['database' => "That database isn't on {$server->name}. Pick another one."])
+    expect($choice->problems($server, $deployer->fresh(), 'existing:' . $ledger->getKey(), null))->toBe(['database' => 'Pick one of the databases in the list.'])
         ->and($choice->problems($server, choiceOwner($server), 'existing:' . $ledger->getKey(), null))->toBe([]);
 });

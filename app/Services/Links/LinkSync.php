@@ -46,8 +46,9 @@ final class LinkSync
         systemctl enable --quiet "wg-quick@$name"
         case "$(ip -4 -o addr show dev "$name" 2>/dev/null)" in
           *" $address/32 "*) ;;
-          *) systemctl restart "wg-quick@$name"; exit 0 ;;
+          *) ip link delete dev "$name" 2>/dev/null || true; systemctl restart "wg-quick@$name"; exit 0 ;;
         esac
+        wg set "$name" private-key "/etc/wireguard/$name.key" listen-port "$port"
         for peer in "$@"; do
           read -r key at endpoint <<< "$peer"
           wanted="$wanted$key "

@@ -74,7 +74,7 @@ final readonly class AppDatabaseChoice
 
             if (str_starts_with($choice, 'existing:')) {
                 $existing = $this->existing($server, substr($choice, 9), $types);
-                $refused = $existing === null || !$user->can('viewCredentials', $existing) ? "That database isn't there any more. Pick another one." : $this->links->refusal($user, $existing->server, $server);
+                $refused = $existing === null || !$user->can('viewCredentials', $existing) ? 'Pick one of the databases in the list.' : $this->links->refusal($user, $existing->server, $server);
 
                 if ($refused !== null) {
                     $problems[$field] = $refused;
