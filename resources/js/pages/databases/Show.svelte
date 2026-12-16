@@ -8,6 +8,7 @@
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
     import ExtensionsCard from '@/components/databases/ExtensionsCard.svelte'
+    import HistoryCard from '@/components/databases/HistoryCard.svelte'
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
@@ -28,6 +29,7 @@
         ConnectedApp,
         DatabaseExtensions,
         DatabaseHealth,
+        DatabaseHistory,
         DatabaseTunnel,
         DatabaseUsers,
         EngineSettings,
@@ -68,6 +70,7 @@
         queries = null,
         users = null,
         extensions = null,
+        history = null,
         tunnel = null,
         import_address = null
     }: {
@@ -116,6 +119,7 @@
         queries?: QuerySummary | null
         users?: DatabaseUsers | null
         extensions?: DatabaseExtensions | null
+        history?: DatabaseHistory | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
     } = $props()
@@ -262,6 +266,23 @@
         }
 
         const timer = setInterval(() => router.reload({ only: ['extensions', 'health'] }), 3000)
+
+        return () => clearInterval(timer)
+    })
+
+    const settlingHistory = $derived(
+        history !== null &&
+            (history.state === 'starting' ||
+                history.state === 'stopping' ||
+                (history.state === 'on' && history.windows.length === 0))
+    )
+
+    $effect(() => {
+        if (!settlingHistory) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['history'] }), 5000)
 
         return () => clearInterval(timer)
     })
@@ -688,6 +709,9 @@
                 onRestore={(row) => (restoring = row)}
                 onBackup={backup}
             />
+        {/if}
+        {#if history}
+            <HistoryCard {history} {server} {database} busy={unavailable || version?.state === 'running'} />
         {/if}
         {#if can.import}
             <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="import-card">

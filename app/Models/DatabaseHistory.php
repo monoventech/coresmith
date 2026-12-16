@@ -22,6 +22,8 @@ class DatabaseHistory extends Model
 
     public const ON = 'on';
 
+    public const STOPPING = 'stopping';
+
     public const FAILED = 'failed';
 
     public const DAYS = 7;
@@ -35,7 +37,7 @@ class DatabaseHistory extends Model
 
     public function server(): BelongsTo
     {
-        return $this->belongsTo(Server::class);
+        return $this->belongsTo(Server::class)->withTrashed();
     }
 
     public function copies(): HasMany

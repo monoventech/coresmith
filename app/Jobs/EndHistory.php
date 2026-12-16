@@ -52,7 +52,7 @@ final class EndHistory implements ShouldQueue
     {
         $on = $this->history->server;
 
-        if ($on !== null) {
+        if ($on !== null && !$on->trashed()) {
             $server->turnOff($connections->for($on));
             $connections->disconnect($on);
         }

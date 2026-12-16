@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\DatabaseType;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\SSH\SSHConnectionManager;
@@ -50,7 +52,7 @@ final class KeepHistory implements ShouldQueue
     {
         $history = $this->history->fresh('server');
 
-        if ($history === null || $history->state !== DatabaseHistory::ON || $history->server === null) {
+        if ($history === null || $history->state !== DatabaseHistory::ON || $history->server === null || DatabaseEngine::of($history->server, DatabaseType::Postgresql)->upgrading()) {
             return;
         }
 

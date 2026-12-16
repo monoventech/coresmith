@@ -81,13 +81,16 @@
         >
             {#if restore.state === 'running'}
                 <p class="m-0 font-medium">
-                    {#if restore.import}Importing data from {restore.import}…{:else if restore.copy_of}Filling {databaseName}
+                    {#if restore.import}Importing data from {restore.import}…{:else if restore.back}Making {databaseName}
+                        as
+                        {restore.copy_of} was at {restore.when} UTC…{:else if restore.copy_of}Filling {databaseName}
                         from the {restore.when} backup of {restore.copy_of}…{:else}Restoring {databaseName} from {restore.when}…{/if}
                 </p>
                 <p class="m-0 mt-0.5">{restoreStep(restore.step, databaseName, !!restore.copy_of)}</p>
             {:else if restore.state === 'done'}
                 <p class="m-0">
-                    {#if restore.import}{databaseName} now holds the data from {restore.import}.{:else if restore.copy_of}{databaseName}
+                    {#if restore.import}{databaseName} now holds the data from {restore.import}.{:else if restore.back}{databaseName}
+                        holds {restore.copy_of} as it was at {restore.when} UTC.{:else if restore.copy_of}{databaseName}
                         now holds the {restore.when} backup of {restore.copy_of}.{:else}Restored {databaseName} from {restore.when}.{/if}
                 </p>
                 {#if restore.left?.length}

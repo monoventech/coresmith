@@ -27,6 +27,7 @@ export type RestoreState = {
     step: string | null
     error: string | null
     copy_of: string | null
+    back?: boolean
     import: string | null
     left: string[]
 }
@@ -54,15 +55,29 @@ export function restoreStep(step: string | null, database: string, copy = false)
             return `Backing up ${database} as it is now.`
         case 'copying':
             return 'Getting the backup ready.'
+        case 'rebuilding':
+            return 'Rebuilding that moment from the copies in your bucket. The more data there is, the longer it takes.'
         case 'stopping':
             return 'Stopping apps.'
         case 'restoring':
-            return copy ? 'Loading the backup.' : `Replacing what's in ${database}.`
+            return copy ? 'Loading the data.' : `Replacing what's in ${database}.`
         case 'starting':
             return 'Starting apps again.'
         default:
             return 'Waiting to start.'
     }
+}
+
+export type DatabaseHistory = {
+    state: 'off' | 'starting' | 'on' | 'failed' | 'stopping'
+    error: string | null
+    plan_note: string | null
+    needs_bucket: boolean
+    windows: { from: string; until: string }[]
+    copying: boolean
+    room: string | null
+    can_change: boolean
+    can_go_back: boolean
 }
 
 export type ExpectedDatabase = {

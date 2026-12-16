@@ -10,6 +10,8 @@ namespace App\Services\Database\History;
 
 use App\Enums\PlanFeature;
 use App\Exceptions\HistoryRefused;
+use App\Jobs\EndHistory;
+use App\Jobs\KeepHistory;
 use App\Models\BackupDestination;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
@@ -19,6 +21,7 @@ use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\Billing\TeamBilling;
 use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 
@@ -36,7 +39,7 @@ final readonly class DatabaseHistories
 
     public const QUIET_HOURS = [1, 2, 3, 4];
 
-    public function __construct(private HistoryServer $server, private HistoryBucket $bucket, private TeamBilling $billing, private TeamNotifier $notifier) {}
+    public function __construct(private HistoryServer $server, private HistoryBucket $bucket, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections) {}
 
     public function refusal(Server $server): ?string
     {
@@ -44,10 +47,15 @@ final readonly class DatabaseHistories
 
         return match (true) {
             $team === null => 'This server has no team.',
-            !$this->billing->status($team)->allows(PlanFeature::History) => PlanFeature::History->note(),
+            $this->planNote($server) !== null => $this->planNote($server),
             $team->backupDestination === null => 'Connect a bucket in Settings, Team first. The log and the copies go there.',
             default => null,
         };
+    }
+
+    public function planNote(Server $server): ?string
+    {
+        return $server->team === null || $this->billing->status($server->team)->allows(PlanFeature::History) ? null : PlanFeature::History->note();
     }
 
     public function begin(SSHConnection $connection, DatabaseHistory $history): void
@@ -101,13 +109,13 @@ final readonly class DatabaseHistories
             $this->server->forgetGap($connection);
         }
 
-        $problem ??= $this->followCopy($history, $reading);
+        $uncopied = $this->followCopy($history, $reading);
 
         if ($problem === null && $reading->answers && !$reading->copying && $this->copyIsDue($history)) {
             $this->startCopy($connection, $history, $destination, $reading);
         }
 
-        $problem ??= match (true) {
+        $problem ??= $uncopied ?? match (true) {
             $reading->answers && !$reading->keeps => "PostgreSQL on {$server->name} no longer keeps its log. Turn this off and on again.",
             $reading->stuck => "PostgreSQL on {$server->name} can't hand over its log. Check that the server's disk isn't full.",
             default => null,
@@ -149,9 +157,25 @@ final readonly class DatabaseHistories
         $destination = $connection->server()->team?->backupDestination;
 
         if ($destination !== null) {
+            $this->server->empty($connection);
             $history->forceFill(['segment_bytes' => $this->server->turnOn($connection), 'major' => null]);
             $this->startLine($history, $destination);
         }
+    }
+
+    public function leave(Server $server): void
+    {
+        $history = DatabaseHistory::of($server);
+
+        if ($history === null) {
+            return;
+        }
+
+        $connection = $this->connections->brief($server, KeepHistory::CONNECT_SECONDS);
+        rescue(fn() => $this->server->turnOff($connection), report: false);
+        $connection->disconnect();
+        $history->forceFill(['state' => DatabaseHistory::STOPPING])->save();
+        EndHistory::dispatch($history);
     }
 
     public function clear(DatabaseHistory $history): void
@@ -242,14 +266,10 @@ final readonly class DatabaseHistories
     {
         $copy = $history->copies()->where('state', DatabaseHistoryCopy::RUNNING)->latest('id')->first();
 
-        if ($copy === null) {
-            $last = $history->copies()->where('line', $history->line)->latest('id')->first();
+        if ($copy === null || $reading->copying) {
+            $last = $history->copies()->where('line', $history->line)->where('state', '!=', DatabaseHistoryCopy::RUNNING)->latest('id')->first();
 
             return $last?->state === DatabaseHistoryCopy::FAILED ? $history->error : null;
-        }
-
-        if ($reading->copying) {
-            return null;
         }
 
         $copied = $reading->copied;

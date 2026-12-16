@@ -45,6 +45,7 @@ use App\Services\Database\DatabaseUsers;
 use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
+use App\Services\Database\History\HistoryPresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
@@ -214,6 +215,7 @@ final class DatabaseController extends Controller
             'version' => fn(): ?array => $engines->version($user, $server, $database),
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
             'users' => fn(): ?array => $users->present($user, $database),
+            'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
@@ -379,6 +381,7 @@ final class DatabaseController extends Controller
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
+            'back' => (bool) ($restore['back'] ?? false),
             'import' => is_string($restore['import'] ?? null) ? $restore['import'] : null,
             'left' => array_values(array_filter((array) ($restore['left'] ?? []), is_string(...))),
         ];

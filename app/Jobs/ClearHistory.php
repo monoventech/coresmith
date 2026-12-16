@@ -33,7 +33,7 @@ final class ClearHistory implements ShouldQueue
     public function handle(DatabaseHistories $histories): void
     {
         try {
-            $histories->clear($this->history);
+            $this->history->server?->trashed() === true ? $histories->end($this->history) : $histories->clear($this->history);
         } catch (OffsiteCleanupFailed | OffsiteListFailed $e) {
             $this->history->server?->team?->backupDestination?->forceFill(['cleanup_error' => mb_substr($e->getMessage(), 0, 500)])->save();
         }

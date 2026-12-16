@@ -1,0 +1,58 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Database\History;
+
+use App\Enums\Ability;
+use App\Enums\DatabaseType;
+use App\Models\DatabaseHistory;
+use App\Models\DatabaseHistoryCopy;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\User;
+use App\Services\Panel\Formats;
+use Carbon\CarbonImmutable;
+
+final readonly class HistoryPresenter
+{
+    public function __construct(private DatabaseHistories $histories) {}
+
+    /**
+     * @return array{state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, copying: bool, room: string|null, can_change: bool, can_go_back: bool}|null
+     */
+    public function for(User $user, Server $server, ManagedDatabase $database): ?array
+    {
+        if ($database->type !== DatabaseType::Postgresql || !$database->tunable()) {
+            return null;
+        }
+
+        $history = DatabaseHistory::of($server);
+        $mayChange = $user->can('update', $server);
+
+        if ($history === null && !$mayChange) {
+            return null;
+        }
+
+        $refusal = $this->histories->refusal($server);
+        $planNote = $this->histories->planNote($server);
+        $windows = $history === null ? [] : $this->histories->windows($history);
+        $largest = $history?->copies()->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
+
+        return [
+            'state' => $history->state ?? 'off',
+            'error' => $history?->error,
+            'plan_note' => $planNote,
+            'needs_bucket' => $planNote === null && $server->team?->backupDestination === null,
+            'windows' => array_map(fn(array $window): array => array_map(fn(CarbonImmutable $at): string => $at->utc()->format('Y-m-d\TH:i'), $window), $windows),
+            'copying' => $history?->copies()->where('state', DatabaseHistoryCopy::RUNNING)->exists() ?? false,
+            'room' => $largest === null ? null : Formats::bytes($largest->roomToRebuild()),
+            'can_change' => $mayChange,
+            'can_go_back' => $windows !== [] && $refusal === null && $user->can('restore', $database) && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
+        ];
+    }
+}

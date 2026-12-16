@@ -109,6 +109,16 @@ final readonly class HistoryServer
         return $sent[1];
     }
 
+    public function hold(SSHConnection $connection): void
+    {
+        $connection->execute('echo upgrade > ~postgres/coresmith-log/gap', sudo: true);
+    }
+
+    public function empty(SSHConnection $connection): void
+    {
+        $connection->execute('rm -f ~postgres/coresmith-log/*.gz', sudo: true)->throw();
+    }
+
     public function forgetGap(SSHConnection $connection): void
     {
         $connection->execute('rm -f ~postgres/coresmith-log/gap', sudo: true)->throw();
