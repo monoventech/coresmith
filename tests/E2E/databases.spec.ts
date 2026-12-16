@@ -627,6 +627,16 @@ test.describe('backups and restore', () => {
         ])
     })
 
+    test('backups Coresmith has already listed show without asking the server again', async ({ page }) => {
+        await gotoDatabase(page, 'bench-01', 'bench_archive')
+
+        await expect(page.getByTestId('backups-card').getByTestId('backup-row')).toHaveText([
+            'Dec 1, 02:30 · 1.4 MB · on bench-01 Restore',
+            'Nov 30, 02:30 · 2 KB · on bench-01 Restore'
+        ])
+        await expect(page.getByTestId('backups-loading')).toHaveCount(0)
+    })
+
     test('no backups explains and offers Back up now', async ({ page }) => {
         await backupsShowing(page, { backups: { rows: [], server_error: null, s3_error: null } })
         await gotoDatabase(page, 'forge-01', 'atlas_production')

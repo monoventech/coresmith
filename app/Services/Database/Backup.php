@@ -20,6 +20,22 @@ final readonly class Backup
         public ?string $key = null,
     ) {}
 
+    /**
+     * @param  array{stamp: string, size: int, path: string|null, key: string|null}  $stored
+     */
+    public static function fromArray(array $stored): self
+    {
+        return new self($stored['stamp'], self::at($stored['stamp']), $stored['size'], path: $stored['path'], key: $stored['key']);
+    }
+
+    /**
+     * @return array{stamp: string, size: int, path: string|null, key: string|null}
+     */
+    public function toArray(): array
+    {
+        return ['stamp' => $this->stamp, 'size' => $this->size, 'path' => $this->path, 'key' => $this->key];
+    }
+
     public static function at(string $stamp): CarbonImmutable
     {
         return CarbonImmutable::createFromFormat('YmdHis', $stamp, (string) config('app.timezone', 'UTC')) ?: CarbonImmutable::now();
