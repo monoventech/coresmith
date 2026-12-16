@@ -157,6 +157,17 @@ test('an index that stays locked for five minutes stops the install', function (
     Sleep::assertSleptTimes(30);
 });
 
+test('a mirror in the middle of a sync is asked again', function () {
+    Sleep::fake();
+    $syncing = "E: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/resolute-updates/main/binary-amd64/Packages.gz  File has unexpected size (1221532 != 1221553). Mirror sync in progress? [IP: 91.189.91.83 80]\nE: Some index files failed to download. They have been ignored, or old ones used instead.\n";
+    $transport = (new FakeSSHTransport)->queueResult("no\n", 0)->respondToSequence('apt-get update -y', [[$syncing, 100], ['', 0]]);
+    $connection = asdfConnection($transport);
+
+    (new AsdfManager)->install($connection, $connection->server(), 'php', '8.5.5');
+
+    expect(substr_count(implode("\n", $transport->commands()), 'apt-get update -y'))->toBe(2);
+});
+
 test('a network blip while refreshing the index is tried again, twice at most', function (int $blips, int $updates, bool $installed) {
     Sleep::fake();
     $blip = "W: Failed to fetch http://archive.ubuntu.com/ubuntu/dists/noble/InRelease  Temporary failure resolving 'archive.ubuntu.com'\nE: Some index files failed to download. They have been ignored, or old ones used instead.\n";
