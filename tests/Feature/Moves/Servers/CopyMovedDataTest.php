@@ -6,6 +6,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
 use App\Enums\PowerState;
 use App\Enums\TeamRole;
@@ -15,6 +16,7 @@ use App\Jobs\StartApplication;
 use App\Jobs\SweepApplicationMoves;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
@@ -110,6 +112,25 @@ test('a database is copied under its own name, user and password, and the app sw
     'PostgreSQL' => [DatabaseType::Postgresql, 5432, 'pg_dump --no-owner', 'PGPASSFILE='],
     'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --single-transaction', 'mysql --defaults-file='],
 ]);
+
+test("a database's other users come along with the same names, passwords and access, before its data loads", function () {
+    $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Postgresql, 'port' => 5432]);
+    DatabaseUser::factory()->for($database, 'database')->create(['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-kept']);
+    $transport = copyDataTransport();
+
+    copyDataRun($move);
+
+    $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole();
+    $commands = $transport->commands();
+    $admitted = array_keys(array_filter($commands, fn(string $command): bool => str_contains($command, "'user=analytics'")));
+
+    expect($copy->extraUsers->map->only(['name', 'access', 'password'])->all())->toBe([['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-kept']])
+        ->and($database->extraUsers()->count())->toBe(1)
+        ->and(collect($transport->sent())->contains(fn(array $sent): bool => str_contains($sent[1], 'CREATE ROLE "analytics" LOGIN PASSWORD \'analytics-kept\'')))->toBeTrue()
+        ->and($admitted)->toHaveCount(2)
+        ->and(max($admitted))->toBeLessThan(array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, 'PGPASSFILE='))))
+        ->and(implode("\n", $commands))->not->toContain('analytics-kept');
+});
 
 test("an app's own Redis comes with its data, sent on standard input, and the shared Redis starts empty", function () {
     $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Redis, 'port' => 6380, 'name' => 'atlas_cache', 'max_memory_mb' => 64]);

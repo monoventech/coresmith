@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DatabaseAccess;
 use App\Enums\DeploymentStatus;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
@@ -10,6 +11,7 @@ use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\PackageCredential;
@@ -82,6 +84,13 @@ test("the export carries a Redis's memory limit and what it holds", function () 
     $redis = collect(app(TeamExporter::class)->payload($team, $team->owner)['databases'])->firstWhere('name', 'acme_cache');
 
     expect($redis)->toMatchArray(['type' => 'redis', 'port' => 6380, 'redis_role' => 'cache', 'max_memory_mb' => 300]);
+});
+
+test("the export carries each database's other users", function () {
+    $team = teamExporterTeam();
+    DatabaseUser::factory()->for($team->databases()->sole(), 'database')->create(['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-moves']);
+
+    expect(app(TeamExporter::class)->payload($team, $team->owner)['databases'][0]['users'])->toBe([['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']]);
 });
 
 test('the export carries the team, its servers, apps and databases with their secrets in the clear', function () {

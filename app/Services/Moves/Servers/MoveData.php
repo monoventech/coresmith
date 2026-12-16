@@ -15,6 +15,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\DatabaseUsers;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisPorts;
 use App\Services\Deployment\AppAccount;
@@ -40,6 +41,7 @@ final readonly class MoveData
         private SSHConnectionManager $connections,
         private ApplicationDetacher $detacher,
         private DatabaseManager $databases,
+        private DatabaseUsers $users,
         private DatabaseConnections $links,
         private RedisPorts $redisPorts,
         private MoveTransfer $transfer,
@@ -206,6 +208,14 @@ final readonly class MoveData
 
         $copy->forceFill(['is_external' => $this->databases->ensureServerInstalled($new, $source->type ?? DatabaseType::Postgresql, $copy)])->save();
         $this->databases->create($new, $copy, (string) $source->db_password);
+
+        $there = $copy->extraUsers()->pluck('name');
+
+        foreach ($source->extraUsers->whereNotIn('name', $there) as $extra) {
+            $user = $extra->replicate()->forceFill(['database_id' => $copy->getKey()]);
+            $this->users->add($new, $copy, $user);
+            $user->save();
+        }
 
         $target = DatabaseManager::BACKUP_ROOT . '/' . $copy->name . '/' . $name;
         $new->execute('install -d -m 700 ' . escapeshellarg(dirname($target)) . ' && mv ' . escapeshellarg($carried) . ' ' . escapeshellarg($target), sudo: true)->throw();

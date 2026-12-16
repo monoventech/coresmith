@@ -18,6 +18,7 @@ use App\Jobs\TakeOverServer;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\PackageCredential;
@@ -205,7 +206,12 @@ final class TeamImporter
         }
 
         foreach ($this->records($payload, 'databases') as $record) {
-            (new ManagedDatabase)->forceFill(['team_id' => $team->id, 'server_id' => $servers[(string) $record['server']]->id, 'project_id' => $projects[(string) ($record['project'] ?? '')] ?? $environments[(string) ($record['environment'] ?? '')]['project'] ?? null, ...MoveColumns::pick($record, MoveColumns::DATABASES)])->save();
+            $database = (new ManagedDatabase)->forceFill(['team_id' => $team->id, 'server_id' => $servers[(string) $record['server']]->id, 'project_id' => $projects[(string) ($record['project'] ?? '')] ?? $environments[(string) ($record['environment'] ?? '')]['project'] ?? null, ...MoveColumns::pick($record, MoveColumns::DATABASES)]);
+            $database->save();
+
+            foreach ((array) ($record['users'] ?? []) as $user) {
+                (new DatabaseUser)->forceFill(['database_id' => $database->getKey(), ...MoveColumns::pick($user, MoveColumns::DATABASE_USERS)])->save();
+            }
         }
 
         foreach ($this->records($payload, 'services') as $record) {

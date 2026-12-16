@@ -13,6 +13,7 @@ use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Jobs\CheckDefaultDomain;
 use App\Models\Application;
+use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
@@ -102,13 +103,17 @@ final readonly class MoveTargets
 
     private function clash(Application $application, Server $server): ?string
     {
-        $names = $application->databases()->where('server_id', $application->server_id)->get()
-            ->reject(fn(ManagedDatabase $database): bool => $database->onSharedRedis())
-            ->pluck('name')
-            ->all();
+        $databases = $application->databases()->where('server_id', $application->server_id)->with('extraUsers')->get()->reject(fn(ManagedDatabase $database): bool => $database->onSharedRedis());
+        $names = $databases->pluck('name')->all();
         $taken = $names === [] ? null : ManagedDatabase::query()->where('server_id', $server->getKey())->whereIn('name', $names)->value('name');
 
-        return $taken === null ? null : "{$server->name} already has a database called {$taken}.";
+        if ($taken !== null) {
+            return "{$server->name} already has a database called {$taken}.";
+        }
+
+        $user = $databases->flatMap->extraUsers->pluck('name')->first(fn(string $name): bool => DatabaseUser::takenOn($server, $name));
+
+        return $user === null ? null : "{$server->name} already has a database user called {$user}.";
     }
 
     private function reason(Server $server): ?string

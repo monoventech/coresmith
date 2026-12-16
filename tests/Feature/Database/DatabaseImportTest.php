@@ -206,6 +206,21 @@ test('an import never fills the disk', function (string $room, string $curl) {
     'a file bigger than the room' => ['4096', fn() => 'for i in $(seq 1 500); do echo "INSERT INTO a VALUES ($i);"; done'],
 ]);
 
+test('an import keeps pgvector where the server can have it, and leaves it out where it cannot', function (string $os, string $version, bool $external, string $available, bool $keeps) {
+    $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => $os, 'os_version' => $version]);
+    $database = ManagedDatabase::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop', 'is_external' => $external]);
+    $transport = (new FakeSSHTransport)->respondTo('pg_available_extension_versions', $available)->respondTo('mktemp', "/tmp/tmp.ImPoRt1234\n");
+
+    app(DatabaseImport::class)->bring((new SSHConnection($server, $transport))->connect(), $database, DataSource::read(DatabaseType::Postgresql, 'postgres://shop:secret@db.example.com/live'), '/var/coresmith/backups/shop/shop-20261216080000.sql.gz');
+
+    expect(str_contains((string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith-import')), ' vector '))->toBe($keeps);
+})->with([
+    'Coresmith installs it' => ['ubuntu', '24.04', false, "pg_trgm\n", true],
+    'the server has it' => ['rocky', '9.8', false, "pg_trgm\nvector\n", true],
+    'nobody can' => ['rocky', '9.8', false, "pg_trgm\n", false],
+    "somebody else's PostgreSQL without it" => ['ubuntu', '24.04', true, "pg_trgm\n", false],
+]);
+
 test("an import first adds the extensions a Red Hat family server keeps apart, unless its PostgreSQL isn't Coresmith's", function (string $os, bool $external, bool $adds) {
     $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => $os]);
     $database = ManagedDatabase::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop', 'is_external' => $external]);
