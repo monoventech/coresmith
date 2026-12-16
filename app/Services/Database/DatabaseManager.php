@@ -19,13 +19,16 @@ use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SqliteDatabase;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\Server\PackageNames;
+use App\Services\Server\ServerMemory;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHResult;
 use Illuminate\Support\Str;
 use LogicException;
 use RuntimeException;
@@ -35,6 +38,10 @@ final class DatabaseManager
     public const PASSWORD_LENGTH = 32;
 
     public const BACKUP_ROOT = '/var/coresmith/backups';
+
+    public const LOCK = self::BACKUP_ROOT . '/.backup.lock';
+
+    public const LOAD_LOCK = self::BACKUP_ROOT . '/.load.lock';
 
     public const KEEP_ON_SERVER = 7;
 
@@ -112,6 +119,8 @@ final class DatabaseManager
 
             if ($type === DatabaseType::Mysql) {
                 $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
+            } else {
+                $this->installExtensions($connection)?->throw();
             }
 
             $connection->execute($this->bindCommand($type, $server->os_name), sudo: true)->throw();
@@ -119,7 +128,39 @@ final class DatabaseManager
             throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
 
+        if (!$managed) {
+            $this->fitToServer($connection, $type);
+        }
+
         return false;
+    }
+
+    private function fitToServer(SSHConnection $connection, DatabaseType $type): void
+    {
+        $server = $connection->server();
+        $memory = ServerMemory::mb($server);
+        $settings = EngineSettings::suggested($type, $memory);
+
+        try {
+            (new EngineTuner($this->postgres, $this->mysql))->apply($connection, $type, $settings, $memory);
+            DatabaseEngine::of($server, $type)->took($settings, true);
+        } catch (RuntimeException) {
+            return;
+        }
+    }
+
+    public function installExtensions(SSHConnection $connection): ?SSHResult
+    {
+        $server = $connection->server();
+
+        if ($this->debian($server->os_name)) {
+            return null;
+        }
+
+        $packages = PackageManagerFactory::for($server);
+        $package = (string) PackageNames::on($server, 'postgresql-contrib');
+
+        return $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS);
     }
 
     private function ensureRedisPackage(SSHConnection $connection): void
@@ -329,14 +370,43 @@ final class DatabaseManager
             $connection->uploadContent($database->type === DatabaseType::Mysql
                 ? $this->mysql->credentials($user, (string) $database->db_password)
                 : $this->postgres->passfile($name, $user, $port, (string) $database->db_password), $credentials);
+            $connection->execute('chown nobody ' . escapeshellarg($credentials), sudo: true)->throw();
 
             $this->recreate($connection, $database);
 
-            $connection->execute($database->type === DatabaseType::Mysql
-                ? $this->mysql->restore($name, $source, $credentials, $anotherOwner)
-                : $this->postgres->restore($name, $user, $port, $source, $credentials), sudo: true)->throw();
+            if ($database->type === DatabaseType::Mysql) {
+                $this->loadMysql($connection, $database, $this->besideRestarts($this->mysql->restore($name, $source, $credentials, $anotherOwner)));
+            } else {
+                $connection->execute($this->besideRestarts($this->postgres->restore($name, $user, $port, $source, $credentials)), sudo: true)->throw();
+            }
         } finally {
             $connection->execute('rm -f ' . escapeshellarg($credentials), sudo: true);
+        }
+    }
+
+    private function besideRestarts(string $load): string
+    {
+        return 'exec 8>' . escapeshellarg(self::LOAD_LOCK) . ' && flock -s -w ' . self::LOCK_SECONDS . ' 8 && { ' . $load . '; }';
+    }
+
+    private function loadMysql(SSHConnection $connection, ManagedDatabase $database, string $load): void
+    {
+        $name = (string) $database->name;
+        $user = (string) $database->db_user;
+        $refuses = trim($connection->execute($this->mysql->client() . ' -NBe ' . escapeshellarg(MysqlDriver::REFUSES_TRIGGERS), sudo: true)->output) === '1';
+
+        $this->run($connection, [$this->mysql->command($this->mysql->lend($name, $user)), ...($refuses ? [$this->mysql->command($this->mysql->trustTriggers(true))] : [])]);
+
+        try {
+            $connection->execute($load, sudo: true)->throw();
+        } finally {
+            foreach ([
+                ...($refuses ? [$this->mysql->trustTriggers(false)] : []),
+                $this->mysql->revokeAll($name, $user),
+                $this->mysql->grant($name, $user, PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard),
+            ] as $statement) {
+                $connection->execute($this->mysql->command($statement), sudo: true);
+            }
         }
     }
 
@@ -353,7 +423,7 @@ final class DatabaseManager
         }
     }
 
-    private function room(string $directory): string
+    public function room(string $directory): string
     {
         return 'df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}'";
     }
@@ -373,6 +443,7 @@ final class DatabaseManager
             $this->postgres->command($this->postgres->endSessions($name)),
             $this->postgres->command($this->postgres->dropDatabase($name)),
             $this->postgres->command($this->postgres->createDatabase($name, $user)),
+            $this->postgres->command($this->postgres->keepOthersOut($name)),
             $this->postgres->command($this->postgres->grant($name, $user, PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard), $name),
         ]);
 
@@ -393,6 +464,7 @@ final class DatabaseManager
         $this->send($connection, $this->postgres->client(), $this->postgres->createUser($user, $password));
         $this->run($connection, [
             $this->postgres->command($this->postgres->createDatabase($name, $user)),
+            $this->postgres->command($this->postgres->keepOthersOut($name)),
             $this->postgres->command($this->postgres->grant($name, $user, $level), $name),
         ]);
 
@@ -419,25 +491,16 @@ final class DatabaseManager
     private function startCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->start($this->mysqlUnit($osName)),
+            DatabaseType::Mysql => $this->mysql->start(MysqlDriver::unit($osName)),
             DatabaseType::Postgresql => $this->postgres->start() . ' && ' . $this->postgres->passwordLogins(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
-        };
-    }
-
-    private function mysqlUnit(?string $osName): string
-    {
-        return match (true) {
-            $this->debian($osName) => MysqlDriver::DEBIAN_UNIT,
-            $osName === 'amzn' => MysqlDriver::MARIADB_UNIT,
-            default => MysqlDriver::RED_HAT_UNIT,
         };
     }
 
     private function bindCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->bindToLoopback($this->mysqlUnit($osName)),
+            DatabaseType::Mysql => $this->mysql->bindToLoopback(MysqlDriver::unit($osName)),
             DatabaseType::Postgresql => $this->postgres->bindToLoopback(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
@@ -467,7 +530,7 @@ final class DatabaseManager
         return implode('; ', [
             'set -o pipefail',
             'umask 077',
-            'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
+            'exec 9>' . escapeshellarg(self::LOCK),
             'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
             'room=$(' . $this->room($directory) . ')',
             'if [ "$room" = 0 ]; then ' . $full . '; fi',

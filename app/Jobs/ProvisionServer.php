@@ -28,6 +28,7 @@ use App\Services\Server\ProvisioningVerifier;
 use App\Services\Server\ReturningServer;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Closure;
@@ -169,11 +170,11 @@ final class ProvisionServer implements ShouldQueue
         $repositories = BasePackages::repositories($server);
 
         if ($repositories !== null) {
-            $connection->execute($repositories, sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            Downloads::run($connection, $repositories, SSHTransport::PACKAGE_SECONDS);
         }
 
-        $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute($packages->install(BasePackages::for($server)), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        Downloads::run($connection, $packages->update(), SSHTransport::PACKAGE_SECONDS);
+        Downloads::run($connection, $packages->install(BasePackages::for($server)), SSHTransport::PACKAGE_SECONDS);
     }
 
     private function phase(int $number, Closure $work): void

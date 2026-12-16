@@ -51,7 +51,7 @@ final class MysqlDriver
         $user = SafeName::assertDatabaseIdentifier($user);
         $grants = implode(', ', $level->mysqlGrants());
 
-        return "GRANT {$grants} ON `{$database}`.* TO '{$user}'@'localhost'; FLUSH PRIVILEGES;";
+        return "GRANT {$grants} ON {$this->exactly($database)}.* TO '{$user}'@'localhost'; FLUSH PRIVILEGES;";
     }
 
     public function revokeAll(string $database, string $user): string
@@ -59,7 +59,7 @@ final class MysqlDriver
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return "REVOKE ALL PRIVILEGES ON `{$database}`.* FROM '{$user}'@'localhost'; FLUSH PRIVILEGES;";
+        return "REVOKE ALL PRIVILEGES ON {$this->exactly($database)}.* FROM '{$user}'@'localhost'; FLUSH PRIVILEGES;";
     }
 
     public function dropDatabase(string $name): string
@@ -97,13 +97,35 @@ final class MysqlDriver
         return "[client]\nuser=\"{$user}\"\npassword=\"" . addcslashes($password, '\\"') . "\"\nprotocol=socket\n";
     }
 
+    public const REFUSES_TRIGGERS = 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators';
+
+    public function lend(string $database, string $user): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return "GRANT ALL PRIVILEGES ON {$this->exactly($database)}.* TO '{$user}'@'localhost';";
+    }
+
+    public function trustTriggers(bool $trust): string
+    {
+        return 'SET GLOBAL log_bin_trust_function_creators = ' . ($trust ? '1' : '0') . ';';
+    }
+
+    public function outsideCredentials(DataSource $source): string
+    {
+        $quoted = fn(string $value): string => '"' . addcslashes($value, '\\"') . '"';
+
+        return "[client]\nhost={$quoted($source->host)}\nport={$source->port}\nuser={$quoted($source->user)}\npassword={$quoted($source->password)}\nprotocol=tcp\n";
+    }
+
     public function restore(string $database, string $source, string $credentials, bool $anotherOwner = false): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode ' . escapeshellarg($database);
     }
 
     public function start(string $unit = self::RED_HAT_UNIT): string
@@ -111,10 +133,48 @@ final class MysqlDriver
         return "systemctl enable --now {$unit}";
     }
 
+    public static function isMariaDb(?string $osName): bool
+    {
+        return in_array($osName, ['debian', 'amzn'], true);
+    }
+
+    public static function unit(?string $osName): string
+    {
+        return match ($osName) {
+            'ubuntu', 'debian' => self::DEBIAN_UNIT,
+            'amzn' => self::MARIADB_UNIT,
+            default => self::RED_HAT_UNIT,
+        };
+    }
+
+    private function file(string $unit, string $name): string
+    {
+        return ($unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d') . "/coresmith-{$name}.cnf";
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: string, 3: string}
+     */
+    public function tune(EngineSettings $settings, ?string $osName): array
+    {
+        $unit = self::unit($osName);
+
+        return [
+            $this->file($unit, 'memory'),
+            $unit,
+            $settings->mysql(self::isMariaDb($osName)),
+            'SET GLOBAL max_connections = ' . $settings->connections . '; SET GLOBAL innodb_buffer_pool_size = ' . ($settings->memoryMb * 1024 * 1024),
+        ];
+    }
+
+    public function runsWith(EngineSettings $settings): string
+    {
+        return "SELECT @@max_connections = {$settings->connections}";
+    }
+
     public function bindToLoopback(string $unit = self::DEBIAN_UNIT): string
     {
-        $directory = $unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d';
-        $file = "{$directory}/coresmith-bind.cnf";
+        $file = $this->file($unit, 'bind');
         $check = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1';
         $overridden = "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in {$file}. Remove that setting, then try again.";
 
@@ -143,6 +203,11 @@ final class MysqlDriver
     public function client(): string
     {
         return 'mysql --protocol=socket';
+    }
+
+    public function exactly(string $database): string
+    {
+        return '`' . str_replace('_', '\\_', SafeName::assertDatabaseIdentifier($database)) . '`';
     }
 
     private function quoteLiteral(string $value): string

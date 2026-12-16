@@ -150,7 +150,7 @@ test('a failed restore puts back the copy taken first and says so', function () 
     $storefront = restoreDatabaseApp($database, 'storefront');
 
     $transport = restoreDatabaseRun($database, restoreDatabaseTransport()->respondToSequence('gunzip -c', [['ERROR 1064 (42000) at line 12', 1], ['', 0]]), stop: [$storefront->id]);
-    $dumps = collect($transport->commands())->filter(fn(string $command): bool => str_starts_with($command, 'set -o pipefail; gunzip -c'))->values();
+    $dumps = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'set -o pipefail; gunzip -c'))->values();
 
     expect($dumps)->toHaveCount(2)
         ->and($dumps[1])->toContain("'/var/coresmith/backups/shop/shop-20261111140000.sql.gz'")

@@ -24,6 +24,7 @@ final class ReturningServer
     public const FOLLOWS = [
         'applications' => ['server_id' => ['slug']],
         'databases' => ['server_id' => ['type', 'name']],
+        'database_engines' => ['server_id' => ['type']],
         'services' => ['server_id' => ['slug']],
         'access_grants' => ['server_id' => ['user_id']],
         'server_monitors' => ['server_id' => ['kind']],

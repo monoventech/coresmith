@@ -83,6 +83,20 @@ final class Formats
         return rtrim(rtrim(number_format($value, 1, '.', ''), '0'), '.');
     }
 
+    /**
+     * @param  list<string>  $names
+     */
+    public static function some(array $names, int $shown = 4): ?string
+    {
+        $more = count($names) - $shown;
+
+        return match (true) {
+            $names === [] => null,
+            $more > 0 => implode(', ', array_slice($names, 0, $shown)) . " and {$more} more",
+            default => collect($names)->join(', ', ' and '),
+        };
+    }
+
     public static function uptime(?CarbonInterface $bootedAt): ?string
     {
         if ($bootedAt === null) {

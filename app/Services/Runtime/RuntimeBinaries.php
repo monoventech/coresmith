@@ -10,6 +10,7 @@ namespace App\Services\Runtime;
 
 use App\Exceptions\RuntimeUnavailable;
 use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 
 final class RuntimeBinaries
@@ -110,7 +111,7 @@ final class RuntimeBinaries
         $notes = [];
 
         if ($connection->execute('test -x ' . escapeshellarg($root . '/bin/composer'))->failed()) {
-            $this->asdf->withDownloadRetries($connection, $this->asdf->asRuntimeUser($connection, $this->composerScript(), [
+            Downloads::run($connection, $this->asdf->asRuntimeUser($connection, $this->composerScript(), [
                 'CORESMITH_PHP' => $root . '/bin/php',
                 'CORESMITH_BIN' => $root . '/bin',
             ]), SSHTransport::COMMAND_SECONDS);
@@ -148,7 +149,7 @@ final class RuntimeBinaries
             return [];
         }
 
-        $this->asdf->withDownloadRetries($connection, $this->asdf->asRuntimeUser($connection, 'PATH="$CORESMITH_BIN:$PATH" npm install -g corepack', [
+        Downloads::run($connection, $this->asdf->asRuntimeUser($connection, 'PATH="$CORESMITH_BIN:$PATH" npm install -g corepack', [
             'CORESMITH_BIN' => $root . '/bin',
         ]), SSHTransport::COMMAND_SECONDS);
 

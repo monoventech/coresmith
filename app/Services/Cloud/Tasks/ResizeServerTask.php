@@ -11,15 +11,19 @@ namespace App\Services\Cloud\Tasks;
 use App\Enums\CloudFailure;
 use App\Enums\CloudInstanceState;
 use App\Exceptions\CloudProviderException;
+use App\Exceptions\EngineBusy;
 use App\Exceptions\HostKeyChangedException;
+use App\Jobs\ApplyRedisSettings;
 use App\Jobs\SyncAuthorizedKeys;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Cloud\CloudCatalog;
 use App\Services\Cloud\Contracts\CloudApi;
+use App\Services\Database\EngineResize;
 use App\Services\Server\OsDetector;
 use App\Services\Server\ProvisioningLog;
 use App\Services\SSH\SSHConnectionManager;
+use RuntimeException;
 use Throwable;
 
 final class ResizeServerTask implements CloudTaskHandler
@@ -38,6 +42,7 @@ final class ResizeServerTask implements CloudTaskHandler
         private readonly SSHConnectionManager $connections,
         private readonly OsDetector $detector,
         private readonly CloudCatalog $catalog,
+        private readonly EngineResize $engines,
     ) {}
 
     public function step(Server $server, CloudTask $task, CloudApi $api): StepResult
@@ -86,6 +91,9 @@ final class ResizeServerTask implements CloudTaskHandler
             ->withProperties(['from' => $from, 'to' => $to, 'provider' => $api->type()->label()])
             ->log('server_resized');
 
+        $this->engines->after($server);
+        ApplyRedisSettings::followSize($server);
+
         SyncAuthorizedKeys::dispatch($server);
     }
 
@@ -96,6 +104,8 @@ final class ResizeServerTask implements CloudTaskHandler
             ->causedBy($task->by === null ? null : User::query()->find($task->by))
             ->withProperties(['from' => self::from($task), 'to' => self::to($task), 'reason' => $reason])
             ->log('server_resize_failed');
+
+        $this->engines->after($server);
 
         SyncAuthorizedKeys::dispatch($server);
     }
@@ -112,6 +122,12 @@ final class ResizeServerTask implements CloudTaskHandler
             return StepResult::next('change', ['powered_off' => true]);
         }
 
+        $refusal = $this->fitDatabases($server, $task);
+
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
         try {
             $api->powerOff(self::id($server));
         } catch (CloudProviderException $e) {
@@ -123,6 +139,27 @@ final class ResizeServerTask implements CloudTaskHandler
         }
 
         return StepResult::next('wait_off', ['powered_off' => true]);
+    }
+
+    private function fitDatabases(Server $server, CloudTask $task): ?StepResult
+    {
+        try {
+            $memory = $this->catalog->for($server->cloudProvider)->size(self::to($task))?->memoryMb;
+        } catch (CloudProviderException) {
+            return null;
+        }
+
+        try {
+            $this->engines->before($server, $memory);
+        } catch (EngineBusy) {
+            return StepResult::fail("A database backup is running on {$server->name}, so nothing changed. Resize it once the backup is done.");
+        } catch (RuntimeException) {
+            return StepResult::fail("The databases on {$server->name} have to use less memory before it gets smaller, and Coresmith couldn't change that. Nothing changed. Check {$server->name} is online, then try again.");
+        } finally {
+            $this->connections->disconnect($server);
+        }
+
+        return null;
     }
 
     private function waitOff(Server $server, CloudApi $api): StepResult
@@ -147,6 +184,12 @@ final class ResizeServerTask implements CloudTaskHandler
 
             if ($instance->size === self::to($task)) {
                 return StepResult::next('wait_change');
+            }
+
+            $refusal = self::powerCycle($task) ? null : $this->fitDatabases($server, $task);
+
+            if ($refusal !== null) {
+                return $refusal;
             }
 
             $api->resize(self::id($server), self::to($task));

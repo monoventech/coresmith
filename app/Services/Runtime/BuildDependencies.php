@@ -75,7 +75,7 @@ final class BuildDependencies
         ],
         'nodejs' => [
             'apt' => ['python3', 'g++', 'make'],
-            'dnf' => ['python3', 'gcc-c++', 'make'],
+            'dnf' => ['python3', 'gcc-c++', 'libatomic', 'make'],
         ],
         'ruby' => [
             'apt' => ['libssl-dev', 'libreadline-dev', 'zlib1g-dev', 'libyaml-dev', 'libffi-dev', 'libgmp-dev', 'patch', 'rustc'],

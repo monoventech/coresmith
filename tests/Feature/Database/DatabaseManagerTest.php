@@ -69,7 +69,7 @@ test('standard grants exclude every administrative privilege', function (string 
 test('grants are scoped to the apps own database only', function () {
     $sql = (new MysqlDriver)->grant('app_db', 'app_user', PrivilegeLevel::Standard);
 
-    expect($sql)->toContain('ON `app_db`.*')
+    expect($sql)->toContain('ON `app\\_db`.*')
         ->and($sql)->not->toContain('ON *.*')
         ->and($sql)->toContain("TO 'app_user'@'localhost'");
 });
@@ -309,6 +309,8 @@ test('each system gets the database packages it has', function (string $os, stri
     ['fedora', '44', DatabaseType::Mysql, 'mysql-server'],
     ['amzn', '2023', DatabaseType::Mysql, 'mariadb118-server'],
     ['amzn', '2023', DatabaseType::Postgresql, 'postgresql17-server'],
+    ['amzn', '2023', DatabaseType::Postgresql, 'postgresql17-contrib'],
+    ['rocky', '9.8', DatabaseType::Postgresql, 'postgresql-contrib'],
 ]);
 
 test('where Redis comes under another name, it answers to its usual one', function (string $os, string $version, string $package) {
@@ -452,6 +454,11 @@ test('a dump waits its turn, stops short of filling the disk past 85%, and one t
     'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
 ]);
 
+function databaseManagerLoads(string $load): string
+{
+    return "exec 8>'/var/coresmith/backups/.load.lock' && flock -s -w 300 8 && { {$load}; }";
+}
+
 function databaseManagerRestoreTransport(): FakeSSHTransport
 {
     return (new FakeSSHTransport)->respondTo('mktemp', "/tmp/tmp.ReStOrE123\n");
@@ -459,15 +466,21 @@ function databaseManagerRestoreTransport(): FakeSSHTransport
 
 test('restoring mysql recreates the database as root, then runs the dump as its own user', function () {
     $transport = databaseManagerRestoreTransport();
-    $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Mysql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd']);
+    $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Mysql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd', 'privilege_level' => PrivilegeLevel::Standard->value]);
+    $mysql = new MysqlDriver;
 
     databaseManager()->restore(databaseConnection($transport), $database, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz');
 
     expect($transport->commands())->toBe([
         "test -f '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz'",
         'mktemp',
+        "chown nobody '/tmp/tmp.ReStOrE123'",
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
-        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | mysql --defaults-file='/tmp/tmp.ReStOrE123' 'app_db'",
+        "mysql --protocol=socket -NBe 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators'",
+        "mysql --protocol=socket -e 'GRANT ALL PRIVILEGES ON `app\\_db`.* TO '\\''app_user'\\''@'\\''localhost'\\'';'",
+        databaseManagerLoads("set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode 'app_db'"),
+        $mysql->command($mysql->revokeAll('app_db', 'app_user')),
+        $mysql->command($mysql->grant('app_db', 'app_user', PrivilegeLevel::Standard)),
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "[client]\nuser=\"app_user\"\npassword=\"S3cretPassw0rd\"\nprotocol=socket\n"]);
@@ -483,16 +496,39 @@ test('restoring postgres recreates it owned by its user with its grants and exte
     expect($transport->commands())->toBe([
         "test -f '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz'",
         'mktemp',
+        "chown nobody '/tmp/tmp.ReStOrE123'",
         $postgres->command($postgres->endSessions('app_db')),
         $postgres->command($postgres->dropDatabase('app_db')),
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
+        $postgres->command($postgres->keepOthersOut('app_db')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
         $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
-        "set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | awk " . escapeshellarg(PostgresDriver::EXTENSION_COMMENTS) . " | PGPASSFILE='/tmp/tmp.ReStOrE123' psql -h 127.0.0.1 -p 5432 -U 'app_user' -d 'app_db' -v ON_ERROR_STOP=1 --single-transaction -q",
+        databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "127.0.0.1:5432:app_db:app_user:S3cretPassw0rd\n"]);
 });
+
+test('where MySQL keeps a binary log, triggers are let in only while the data loads, even when it fails', function (bool $fails) {
+    $transport = databaseManagerRestoreTransport()->respondTo('SELECT @@log_bin', "1\n");
+    $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Mysql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd']);
+
+    if ($fails) {
+        $transport->respondTo('gunzip -c', 'ERROR 1064 (42000) at line 3', 1);
+    }
+
+    rescue(fn() => databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz'), report: false);
+
+    $steps = array_values(array_filter(array_map(fn(string $command): ?string => match (true) {
+        str_contains($command, 'creators = 1') => 'let in',
+        str_contains($command, 'gunzip -c') => 'load',
+        str_contains($command, 'creators = 0') => 'shut out',
+        str_contains($command, 'REVOKE ALL') => 'take back',
+        default => null,
+    }, $transport->commands())));
+
+    expect($steps)->toBe(['let in', 'load', 'shut out', 'take back']);
+})->with([false, true]);
 
 test('on a server reached as a sudo user, the credentials file belongs to root, so root can write it in /tmp', function () {
     $transport = (new FakeSSHTransport)->respondTo('coresmith-upload', "/tmp/coresmith-upload.AbCdEfGhIj\n")->respondTo('mktemp', "/tmp/tmp.ReStOrE123\n");
@@ -505,17 +541,17 @@ test('on a server reached as a sudo user, the credentials file belongs to root, 
         ->and(collect($transport->commands())->last())->toBe("sudo rm -f '/tmp/tmp.ReStOrE123'");
 });
 
-test('a dump never runs through the superuser', function (DatabaseType $type) {
+test('a dump never runs through the superuser, or as root', function (DatabaseType $type) {
     $transport = databaseManagerRestoreTransport();
     $database = ManagedDatabase::factory()->create(['type' => $type, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd']);
 
     databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz');
 
-    $dump = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail; gunzip -c'));
+    $dump = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'gunzip -c'));
 
     expect($dump)->not->toContain('sudo -u postgres')
         ->and($dump)->not->toContain('mysql --protocol=socket')
-        ->and($dump)->toMatch($type === DatabaseType::Mysql ? '/\| mysql --defaults-file=/' : "/-U 'app_user'/");
+        ->and($dump)->toContain(...($type === DatabaseType::Mysql ? ['| runuser -u nobody -- mysql --defaults-file='] : ['| runuser -u nobody -- env PGPASSFILE=', "'app_user' 'app_db'"]));
 })->with([DatabaseType::Mysql, DatabaseType::Postgresql]);
 
 test('the credentials file goes even when the dump fails', function (DatabaseType $type) {

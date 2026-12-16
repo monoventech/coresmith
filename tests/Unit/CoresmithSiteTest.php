@@ -157,6 +157,10 @@ test("on Coresmith's machine its site comes first, the apps after it and its cat
         ->and($servers['coresmith-internal']['listen'])->toBe(['127.0.0.1:8484']);
 });
 
+test("Caddy never tries to add its own certificate authority to Coresmith's machine, which it can't do and which holds up every start", function () {
+    expect(json_decode(coresmithSiteComposed(coresmithSiteCurrent()), true)['apps']['pki'])->toBe(['certificate_authorities' => ['local' => ['install_trust' => false]]]);
+});
+
 test("the composed config keeps every empty object Caddy needs, in Coresmith's site and in the apps", function () {
     $json = coresmithSiteComposed(coresmithSiteCurrent());
 

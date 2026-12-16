@@ -20,8 +20,10 @@ use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\ListDatabaseBackups;
 use App\Jobs\ReadDatabaseHealth;
+use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\SqliteDatabase;
@@ -38,10 +40,14 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
+use App\Services\Database\EnginePresenter;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\QueryPresenter;
+use App\Services\Database\QueryStats;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\SharedRedis;
+use App\Services\Network\ServerAddresses;
 use App\Services\Panel\Formats;
 use App\Services\Panel\Paging;
 use App\Services\Panel\ProjectPresenter;
@@ -85,11 +91,13 @@ final class DatabaseController extends Controller
             return redirect()->to($databases->url($databases->lastPage()));
         }
 
+        $stopped = DatabaseEngine::stoppedOn([$server->getKey()]);
+
         return Inertia::render('servers/Databases', [
             'server' => $presenter->header($server, $request->user()),
             'databases' => $databases->getCollection()->map(
                 fn(ManagedDatabase $database): array => [
-                    ...$this->summarise($database),
+                    ...$this->summarise($database, $stopped),
                     'app' => $database->application?->name,
                     'href' => route('servers.databases.show', [$server, $database]),
                 ],
@@ -148,7 +156,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -156,10 +164,11 @@ final class DatabaseController extends Controller
         $user = $request->user();
         $restore = $user->can('restore', $database) && $database->takesBackups();
         $sqlite = $database instanceof SqliteDatabase ? $database : null;
+        $import = $restore && $database->importsData() && !app(CoresmithDatabase::class)->holds($database);
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
-            'database' => $this->summarise($database),
+            'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()])),
             'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
             'can' => [
@@ -167,6 +176,7 @@ final class DatabaseController extends Controller
                 'backup' => $user->can('backup', $database) && $database->takesBackups() && !app(CoresmithDatabase::class)->holds($database),
                 'delete' => $user->can('delete', $database) && ($sqlite === null || $sqlite->files === []),
                 'restore' => $restore,
+                'import' => $import,
                 'copy' => $restore && $sqlite === null && $user->hasTeamAbility($server->team, Ability::CreateDatabase),
                 'retry' => $this->mayRetry($user, $server, $database),
             ],
@@ -184,6 +194,11 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
+            'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
+            'engine' => fn(): ?array => $engines->for($user, $server, $database),
+            'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
+            'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
+            'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->usedBy()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
@@ -221,6 +236,24 @@ final class DatabaseController extends Controller
     /**
      * @return array<string, mixed>|null
      */
+    private function queries(User $user, Server $server, ManagedDatabase $database, QueryStats $stats, QueryPresenter $queries): ?array
+    {
+        if (!$database->importsData()) {
+            return null;
+        }
+
+        $reading = $stats->cached($database);
+
+        if ($reading === null) {
+            ReadQueryStats::dispatch($database);
+        }
+
+        return $queries->card($user, $server, $database, $reading);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
     private function health(ManagedDatabase $database, DatabaseHealth $health): ?array
     {
         if (in_array($database->type, [DatabaseType::Redis, DatabaseType::Sqlite], true) || $database->status !== ManagedDatabase::READY) {
@@ -237,7 +270,7 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}|null
+     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}|null
      */
     private function listedBackups(Request $request, ManagedDatabase $database, DatabaseBackups $backups): ?array
     {
@@ -253,20 +286,27 @@ final class DatabaseController extends Controller
             return null;
         }
 
-        return $this->backups($request, $listing);
+        return $this->backups($request, $database, $listing);
     }
 
     /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}
+     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}
      */
-    private function backups(Request $request, BackupListing $listing): array
+    private function backups(Request $request, ManagedDatabase $database, BackupListing $listing): array
     {
+        $restore = (array) $database->restore;
+        $import = is_string($restore['import'] ?? null) ? $restore['import'] : null;
         $rows = array_map(fn(Backup $backup): array => [
             'stamp' => $backup->stamp,
             'when' => $backup->at->format('M j, H:i'),
             'size' => Formats::bytes($backup->size),
             'on_server' => $backup->onServer(),
             'in_s3' => $backup->inS3(),
+            'note' => match ($backup->stamp) {
+                $restore['safety'] ?? null => $import === null ? 'before the restore' : 'before the import',
+                $import === null ? null : ($restore['stamp'] ?? null) => "data from {$import}",
+                default => null,
+            },
         ], $listing->backups);
         $last = max(1, (int) ceil(count($rows) / self::BACKUPS_PER_PAGE));
         $current = min(Paging::page($request->query('backups_page')), $last);
@@ -298,6 +338,8 @@ final class DatabaseController extends Controller
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
+            'import' => is_string($restore['import'] ?? null) ? $restore['import'] : null,
+            'left' => array_values(array_filter((array) ($restore['left'] ?? []), is_string(...))),
         ];
     }
 
@@ -434,9 +476,10 @@ final class DatabaseController extends Controller
     }
 
     /**
+     * @param  list<string>  $stopped
      * @return array<string, mixed>
      */
-    private function summarise(ManagedDatabase $database): array
+    private function summarise(ManagedDatabase $database, array $stopped): array
     {
         return [
             'id' => $database->id,
@@ -445,7 +488,7 @@ final class DatabaseController extends Controller
             'db_user' => $database->db_user,
             'host' => $database->host,
             'port' => $database->port,
-            'status' => $database->status,
+            'status' => $database->standing($stopped),
             'creation_error' => $database->creation_error,
             'privilege_level' => $database->privilege_level,
             'is_external' => (bool) $database->is_external,

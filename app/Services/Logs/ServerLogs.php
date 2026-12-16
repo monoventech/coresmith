@@ -18,6 +18,12 @@ final class ServerLogs
 
     public const JOURNAL_ENTRIES = 500;
 
+    public const ENGINE_LOGS = [
+        'PostgreSQL' => '/var/log/postgresql/*.log /var/lib/pgsql/data/log/*.log',
+        'MySQL' => '/var/log/mysql/error.log /var/log/mysql/mysqld.log /var/log/mysqld.log',
+        'MariaDB' => '/var/log/mariadb/*.log',
+    ];
+
     public function __construct(private readonly LogEntryParser $parser) {}
 
     /**
@@ -58,6 +64,8 @@ final class ServerLogs
             $mark('web') . '; ' . $journal('-u caddy'),
             $mark('signins') . '; ' . $journal('-u ssh -u sshd'),
             $mark('firewall') . '; ' . self::file(self::FIREWALL_LOG, $query->bytes(), $search),
+            ...array_map(fn(string $engine, string $logs): string => self::newest($mark('databases ' . $engine), $logs, $query->bytes(), $search), array_keys(self::ENGINE_LOGS), self::ENGINE_LOGS),
+            $mark('engines') . '; ' . AppUnits::enginesListed() . ' && ' . $journal(AppUnits::journalMatches()),
             $mark('apps') . '; ' . AppUnits::listed() . ' && ' . $journal(AppUnits::journalMatches()) . '; ' . AppUnits::servicesListed() . ' && ' . $journal(AppUnits::serviceEvents()),
             $mark('system') . '; journalctl -o json --no-pager -r -p warning' . $range . ' 2>/dev/null | grep -v -F ' . escapeshellarg('"MESSAGE":"[UFW ') . $search . ' | head -n ' . self::JOURNAL_ENTRIES . ' | tac',
         ]);
@@ -68,6 +76,11 @@ final class ServerLogs
         $blob = base64_decode(explode(' ', trim((string) $publicKey))[1] ?? '', true);
 
         return $blob === false || $blob === '' ? null : 'SHA256:' . rtrim(base64_encode(hash('sha256', $blob, true)), '=');
+    }
+
+    private static function newest(string $mark, string $logs, int $bytes, string $filter): string
+    {
+        return "ls -tr {$logs} 2>/dev/null | tail -n 2 | while IFS= read -r log; do {$mark}; stat -c '%s %Y' \"\$log\"; if [ \"\$(stat -c %s \"\$log\")\" -gt {$bytes} ]; then tail -c {$bytes} \"\$log\" | tail -n +2; else cat \"\$log\"; fi{$filter}; done";
     }
 
     private static function file(string $path, int $bytes, string $filter): string

@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Server;
 
 use App\Models\Server;
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Arr;
 
@@ -26,7 +27,7 @@ final class FirewallConfigurator
         $firewall = FirewallManagerFactory::for($server);
         $packages = PackageManagerFactory::for($server);
 
-        $connection->execute($packages->install([FirewallManagerFactory::packageFor($server)]), sudo: true)->throw();
+        Downloads::run($connection, $packages->install([FirewallManagerFactory::packageFor($server)]));
 
         $keepsSsh = $server->runs_coresmith && $connection->execute($firewall->isActive(), sudo: true)->successful();
 

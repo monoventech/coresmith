@@ -125,7 +125,7 @@ test('the new database is created, filled and ready, and the old one is only rea
         ->and($commands)->toContain('cp -p')
         ->toContain('/var/coresmith/backups/shop/shop-20261214023100.sql.gz')
         ->toContain('/var/coresmith/backups/shop_copy/.restore-20261214023100.sql.gz')
-        ->toContain("-U 'shop_copy'")
+        ->toContain("'shop_copy' 'shop_copy'")
         ->not->toContain('DROP DATABASE IF EXISTS "shop";')
         ->and($transport->commands()[array_key_last($transport->commands())])->toContain('rm -f');
 

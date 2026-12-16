@@ -31,7 +31,7 @@ export PATH="$PATH:/usr/local/bin"
 
 LAST_STEP=""
 
-readonly CORESMITH_VERSION="0.8.65"
+readonly CORESMITH_VERSION="0.8.66"
 readonly CORESMITH_REPO="${CORESMITH_REPO:-https://github.com/monoventech/coresmith.git}"
 readonly CORESMITH_ROOT="/opt/coresmith"
 readonly RELEASES_DIR="$CORESMITH_ROOT/releases"
@@ -1114,6 +1114,7 @@ configure_caddy() {
         printf '{\n'
         printf '    admin unix/%s|0222\n' "$CADDY_ADMIN_SOCKET"
         [ -n "$ACME_EMAIL" ] && printf '    email %s\n' "$ACME_EMAIL"
+        printf '    skip_install_trust\n'
         printf '    on_demand_tls {\n        permission http http://127.0.0.1:8484/api/caddy/ask\n    }\n'
         printf '    log {\n        output file /var/log/caddy/access.log\n        format json\n    }\n'
         printf '}\n\n'

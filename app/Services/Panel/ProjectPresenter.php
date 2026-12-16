@@ -73,6 +73,7 @@ final class ProjectPresenter
         $fleet = new FleetSnapshot($team, $viewer);
         $fill = Gate::forUser($viewer)->allows('fill', $project);
         $developer = $viewer->roleIn($team) === TeamRole::Developer;
+        $stopped = $fleet->stoppedEngines();
         $attention = $this->attention($applications, $databases, $servers, $last, $fleet, $viewer);
         $shares = Gate::forUser($viewer)->allows('shareAccess', $team);
 
@@ -105,6 +106,7 @@ final class ProjectPresenter
                 'id' => $database->getKey(),
                 'name' => $database->name,
                 'type' => $database->type->value,
+                'down' => $database->standing($stopped) === ManagedDatabase::DOWN,
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'server' => $this->where($viewer, $database->server),
                 'offsite' => $database->last_offsite_error !== null
@@ -269,8 +271,12 @@ final class ProjectPresenter
         }
 
         foreach ($databases as $database) {
-            if ($database->last_offsite_error !== null || $database->backupsInTrouble()) {
-                $items[] = ['severity' => 'warning', 'subject' => $database->name, 'summary' => $database->last_offsite_error === null ? 'not backed up' : 'offsite backup failing', 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database])];
+            $page = route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]);
+
+            if ($database->standing($fleet->stoppedEngines()) === ManagedDatabase::DOWN) {
+                $items[] = ['severity' => 'critical', 'subject' => $database->name, 'summary' => 'not running', 'href' => $page];
+            } elseif ($database->last_offsite_error !== null || $database->backupsInTrouble()) {
+                $items[] = ['severity' => 'warning', 'subject' => $database->name, 'summary' => $database->last_offsite_error === null ? 'not backed up' : 'offsite backup failing', 'href' => $page];
             }
         }
 

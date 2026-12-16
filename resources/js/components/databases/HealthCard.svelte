@@ -4,13 +4,25 @@
     // See LICENSE file in the project root.
     import type { DatabaseHealth } from '@/lib/databases'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
 
     let {
         health,
         databaseName,
         serverName,
-        gaveUp
-    }: { health: DatabaseHealth; databaseName: string; serverName: string; gaveUp: boolean } = $props()
+        gaveUp,
+        canRaise = false,
+        logsHref = null,
+        stopped = null
+    }: {
+        health: DatabaseHealth
+        databaseName: string
+        serverName: string
+        gaveUp: boolean
+        canRaise?: boolean
+        logsHref?: string | null
+        stopped?: string | null
+    } = $props()
 
     const count = new Intl.NumberFormat('en-GB')
     const engine = $derived(health.version?.split(' ')[0])
@@ -23,8 +35,21 @@
 </script>
 
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="health-card">
-    <h3 class="type-h3 m-0 mb-1">Health</h3>
-    {#if health.state !== 'read'}
+    <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 class="type-h3 m-0">Health</h3>
+        {#if logsHref}
+            <Link
+                href={logsHref}
+                class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
+                >See the engine's log</Link
+            >
+        {/if}
+    </div>
+    {#if stopped}
+        <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="health-stopped">
+            There's nothing to read while {stopped} is stopped.
+        </p>
+    {:else if health.state !== 'read'}
         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="health-waiting">
             {health.state === 'unread' || gaveUp
                 ? `Coresmith couldn't read ${databaseName} just now. Check ${serverName} is online, then reload the page.`
@@ -46,7 +71,9 @@
         </dl>
         {#if health.crowded}
             <p class="m-0 mt-3 text-[12.5px] text-warning-strong" data-testid="health-crowded">
-                {engine} on {serverName} has almost no connections left. When it runs out, apps can't reach their databases.
+                {engine} on {serverName} has almost no connections left. When it runs out, apps can't reach their databases.{canRaise
+                    ? ' Raise the limit under Memory and connections.'
+                    : ''}
             </p>
         {/if}
         {#if health.tables.length > 0}

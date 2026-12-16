@@ -15,9 +15,18 @@ final class PostgresDriver
 {
     public const PORT = 5432;
 
+    public const SAFE_EXTENSIONS = ['vector', 'postgis', 'postgis_topology', 'pg_stat_statements', 'earthdistance', 'pg_buffercache', 'amcheck', 'intagg'];
+
     public const EXTENSION_COMMENTS = <<<'AWK'
-        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } { print }
+        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } !copy && /^\\(un)?restrict / { next } { print }
         AWK;
+
+    private const LOAD = <<<'BASH'
+        set -o pipefail
+        guard=
+        case "$(psql --help=commands 2>/dev/null)" in *'\restrict'*) guard=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n') ;; esac
+        { [ -z "$guard" ] || printf '\\restrict %s\n' "$guard"; gunzip -c "$1" | awk "$2"; } | runuser -u nobody -- env PGPASSFILE="$3" psql -X -h 127.0.0.1 -p "$4" -U "$5" -d "$6" -v ON_ERROR_STOP=1 --single-transaction -q
+        BASH;
 
     public function createDatabase(string $name, string $owner): string
     {
@@ -25,6 +34,13 @@ final class PostgresDriver
         $owner = SafeName::assertDatabaseIdentifier($owner);
 
         return "CREATE DATABASE \"{$name}\" OWNER \"{$owner}\";";
+    }
+
+    public function keepOthersOut(string $database): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+
+        return "REVOKE CONNECT, TEMPORARY ON DATABASE \"{$database}\" FROM PUBLIC;";
     }
 
     public function createUser(string $user, string $password): string
@@ -48,6 +64,7 @@ final class PostgresDriver
         $user = SafeName::assertDatabaseIdentifier($user);
 
         $statements = [
+            'REVOKE CREATE ON SCHEMA public FROM PUBLIC;',
             "GRANT CONNECT ON DATABASE \"{$database}\" TO \"{$user}\";",
             "GRANT USAGE, CREATE ON SCHEMA public TO \"{$user}\";",
             "GRANT SELECT, INSERT, UPDATE, DELETE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public TO \"{$user}\";",
@@ -108,14 +125,28 @@ final class PostgresDriver
         return "127.0.0.1:{$port}:{$database}:{$user}:" . addcslashes($password, '\\:') . "\n";
     }
 
+    public function outsidePassfile(DataSource $source): string
+    {
+        return implode(':', array_map(fn(string $part): string => addcslashes($part, '\\:'), [$source->host, (string) $source->port, $source->name, $source->user, $source->password])) . "\n";
+    }
+
     public function restore(string $database, string $user, int $port, string $source, string $passfile): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | awk ' . escapeshellarg(self::EXTENSION_COMMENTS)
-            . ' | PGPASSFILE=' . escapeshellarg($passfile) . " psql -h 127.0.0.1 -p {$port} -U " . escapeshellarg($user)
-            . ' -d ' . escapeshellarg($database) . ' -v ON_ERROR_STOP=1 --single-transaction -q';
+        return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', self::LOAD, 'load', $source, self::EXTENSION_COMMENTS, $passfile, (string) $port, $user, $database]));
+    }
+
+    public function explain(string $database, string $user, int $port, string $passfile, string $sql): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return implode(' ', array_map(escapeshellarg(...), [
+            'runuser', '-u', 'nobody', '--', 'env', "PGPASSFILE={$passfile}", 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000',
+            'psql', '-X', '-At', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', (string) $port, '-U', $user, '-d', $database, '-c', "EXPLAIN (GENERIC_PLAN) {$sql}",
+        ]));
     }
 
     public function start(): string
@@ -134,6 +165,27 @@ final class PostgresDriver
             . ' && sudo -u postgres psql -c ' . escapeshellarg("ALTER SYSTEM SET password_encryption = 'scram-sha-256';") . ' -c ' . escapeshellarg('SELECT pg_reload_conf();') . '; fi';
     }
 
+    /**
+     * @param  array<string, string>  $settings
+     * @param  list<string>  $libraries
+     * @return list<string>
+     */
+    public function tune(array $settings, array $libraries): array
+    {
+        $statements = array_map(fn(string $name, string $value): string => "ALTER SYSTEM SET {$name} = {$this->quoteLiteral($value)};", array_keys($settings), $settings);
+
+        if ($libraries !== []) {
+            $statements[] = 'ALTER SYSTEM SET shared_preload_libraries = ' . implode(', ', array_map($this->quoteLiteral(...), $libraries)) . ';';
+        }
+
+        return array_merge(...array_map(fn(string $statement): array => ['-c', $statement], $statements));
+    }
+
+    public function runsWith(EngineSettings $settings): string
+    {
+        return "SELECT pg_size_bytes(current_setting('shared_buffers')) = pg_size_bytes('{$settings->memoryMb}MB') AND current_setting('max_connections')::int = {$settings->connections}";
+    }
+
     public function bindToLoopback(): string
     {
         return 'test "$(sudo -u postgres psql -Atc ' . escapeshellarg('SHOW listen_addresses') . ')" = 127.0.0.1'
@@ -145,7 +197,7 @@ final class PostgresDriver
         return $this->client($database) . ' -c ' . escapeshellarg($sql);
     }
 
-    public function reader(string $database): string
+    public function reader(string $database = 'postgres'): string
     {
         return "sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -v ON_ERROR_STOP=1 -d " . escapeshellarg(SafeName::assertDatabaseIdentifier($database));
     }

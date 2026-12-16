@@ -31,7 +31,7 @@
     linesHref={server.lines_href}
     place={server.name}
     kicker={server.name}
-    description="Every app's requests, sign-ins, blocked addresses and system warnings on {server.name}, as they happen."
+    description="Requests, sign-ins, blocked addresses, databases and system warnings on {server.name}, as they happen."
     label="Logs for {server.name}"
     wideTags
     {sources}

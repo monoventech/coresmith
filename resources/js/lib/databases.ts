@@ -1,7 +1,14 @@
 import type { StateTone } from '@/lib/fleet'
 import type { Pages } from '@/lib/paging'
 
-export type BackupRow = { stamp: string; when: string; size: string; on_server: boolean; in_s3: boolean }
+export type BackupRow = {
+    stamp: string
+    when: string
+    size: string
+    on_server: boolean
+    in_s3: boolean
+    note?: string | null
+}
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
@@ -13,9 +20,15 @@ export type RestoreState = {
     step: string | null
     error: string | null
     copy_of: string | null
+    import: string | null
+    left: string[]
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
+
+export function appsToStop(apps: RestoreApp[]): string[] {
+    return apps.filter((app) => app.running && app.uses).map((app) => app.id)
+}
 
 export type SqliteFiles = {
     app: string
@@ -28,6 +41,8 @@ export type SqliteFiles = {
 
 export function restoreStep(step: string | null, database: string, copy = false): string {
     switch (step) {
+        case 'bringing':
+            return `Copying the data over. ${database} stays as it is until that's done.`
         case 'backing_up':
             return `Backing up ${database} as it is now.`
         case 'copying':
@@ -62,6 +77,8 @@ export function databaseState(status: string, backupsFailing = false): { key: st
             return { key: 'creating', label: 'Creating', tone: 'accent' }
         case 'failed':
             return { key: 'failed', label: 'Not created', tone: 'destructive' }
+        case 'down':
+            return { key: 'down', label: 'Not running', tone: 'destructive' }
         default:
             return { key: status, label: status, tone: 'default' }
     }
@@ -79,6 +96,60 @@ export type RedisSettings = {
     applied: boolean
     error: string | null
     can_change: boolean
+}
+
+export type EngineSettings = {
+    name: string
+    memory_mb: number
+    max_connections: number
+    suggested_mb: number
+    smallest_mb: number
+    largest_mb: number
+    step_mb: number
+    fewest: number
+    most: number
+    restarts: boolean
+    changing: boolean
+    error: string | null
+    can_change: boolean
+}
+
+export type StoppedEngine = { name: string; since: string | null; error: string | null; can_start: boolean }
+
+export function megabytes(value: number): string {
+    return `${value.toLocaleString('en-GB')}\u00a0MB`
+}
+
+export type QueryRow = {
+    id: string
+    sql: string
+    calls: string
+    average: string
+    total: string
+    share: number
+    rows: string
+    hint: string | null
+}
+
+export type QuerySummary = {
+    state: 'reading' | 'unread' | 'off' | 'read'
+    engine: string
+    since: string | null
+    count: number
+    rows: QueryRow[]
+    can_turn_on: boolean
+    turns_on: boolean
+}
+
+export type QueryList = QuerySummary & {
+    sort: string
+    sorts: { value: string; label: string }[]
+    pages: Pages
+    most: number
+}
+
+export function oneLine(sql: string): string {
+    return sql.replace(/\s+/g, ' ').trim()
 }
 
 export type DatabaseHealth = {

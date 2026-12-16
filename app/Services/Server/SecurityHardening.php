@@ -15,6 +15,7 @@ use App\Models\SshKey;
 use App\Models\User;
 use App\Services\SafeName;
 use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Downloads;
 use App\Services\SSH\SSHConnection;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Collection;
@@ -118,10 +119,7 @@ final class SecurityHardening
 
         $packages = PackageManagerFactory::for($connection->server());
 
-        $connection->execute(
-            'command -v auditctl >/dev/null 2>&1 || { ' . $packages->install(['auditd']) . '; }',
-            sudo: true,
-        )->throw();
+        Downloads::run($connection, 'command -v auditctl >/dev/null 2>&1 || { ' . $packages->install(['auditd']) . '; }');
 
         $connection->execute('mkdir -p /etc/audit/rules.d', sudo: true)->throw();
         $connection->uploadContent($this->auditRules(), self::AUDIT_RULES);
@@ -418,7 +416,7 @@ final class SecurityHardening
     {
         $server = $connection->server();
 
-        $connection->execute($this->fail2banInstallCommand($server), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        Downloads::run($connection, $this->fail2banInstallCommand($server), SSHTransport::PACKAGE_SECONDS);
         $connection->execute('mkdir -p /etc/fail2ban/jail.d', sudo: true)->throw();
         $connection->uploadContent($this->fail2banJail(SshPort::read($connection)), self::FAIL2BAN_JAIL);
         $connection->execute('systemctl enable fail2ban && systemctl restart fail2ban', sudo: true)->throw();
@@ -441,7 +439,7 @@ final class SecurityHardening
 
     private function configureAutomaticUpdates(SSHConnection $connection): void
     {
-        $connection->execute($this->automaticUpdatesCommand($connection->server()), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        Downloads::run($connection, $this->automaticUpdatesCommand($connection->server()), SSHTransport::PACKAGE_SECONDS);
     }
 
     public function automaticUpdatesCommand(Server $server): string

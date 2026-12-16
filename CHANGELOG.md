@@ -1,5 +1,39 @@
 # Changelog
 
+## v0.8.66 (2026-12-16)
+
+### Added
+- feat: Coresmith watches PostgreSQL and MySQL, shows their logs, and keeps each app's user out of other databases (#333)
+- feat: see a database's slowest queries, and set how much memory and how many connections PostgreSQL and MySQL get (#332)
+- feat: import data into a database, from its address at another host or a link to a dump (#331)
+
+### Fixed
+- fix: a download that drops once while a server is set up is tried again, and Node installs get libatomic (#327)
+
+## What's new
+
+- **Import a database from another host.** On a PostgreSQL or MySQL database's page, **Import data** takes the old database's address, or a link to a dump, and replaces what's in this one with it. Coresmith copies the data first, backs up what's there, then loads it. If the data can't be loaded, the backup goes back by itself.
+- **Find slow queries.** The same page lists the queries that took the most time, how often each ran and how long it takes, without the values your apps sent. On Pro and Business, and on self-hosted Coresmith with an AI provider connected, **Ask AI why it's slow** explains one and writes the index that would help.
+- **Set how much memory and how many connections PostgreSQL and MySQL get.** Coresmith suggests an amount that suits the server. If the engine won't start with your numbers, the old ones go back.
+- **An email when PostgreSQL or MySQL stops, or is almost out of connections.** Coresmith checks every minute. A stopped engine's databases read **Not running**, and one button starts it again.
+- **The database engines' own logs.** They're on the server's **Logs** page, under **Databases**, and each database's page links to them.
+
+## Fixed
+
+- **An app's PostgreSQL user can no longer connect to another app's database.** It couldn't read the other app's rows, but it could see the names of its tables. On PostgreSQL 14 and older it could also create tables there. Coresmith closes the databases you already have within minutes of the update. Roles you made yourself can still connect.
+- **An app's MySQL user reaches one database only.** Before, the user of `shop_1` could also use a database called `shopa1`, because MySQL reads an underscore in a grant as any character.
+- **PostgreSQL starts again by itself after a crash.** MySQL already did.
+- **New PostgreSQL and MySQL servers get more than the stock settings.** Coresmith gives each an eighth of the server's memory, and at least 128 MB, when it installs it.
+- **Setting up a server tries a dropped download again.** One lost connection to GitHub used to stop the setup.
+- **New Node versions run on Rocky Linux and AlmaLinux servers set up before 0.8.64.** Those servers lack a library Node now needs. Coresmith installs it the next time it installs Node there.
+- **A dialog keeps what you typed when the page behind it updates.** The one for restoring a backup could go back to its first step.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- Coresmith doesn't change the memory of databases you already have. The suggestion is on each database's page, under **Memory and connections**.
+- Coresmith doesn't start or change a PostgreSQL or MySQL that was on the server before it.
+
 ## v0.8.65 (2026-12-16)
 
 ### Fixed

@@ -554,7 +554,7 @@ test.describe('a server that is not connected yet', () => {
 
         const card = page.getByTestId('server-connect')
 
-        await expect(card.getByRole('heading', { name: 'Connection' })).toBeVisible()
+        await expect(card.getByRole('heading', { name: 'Connection', exact: true })).toBeVisible()
         await expect(card).toContainText('Connected. Coresmith signs in as root with its own key.')
         await expect(card.getByLabel('Password')).toHaveCount(0)
         await expect(page.getByTestId('connect-command')).toHaveCount(0)
