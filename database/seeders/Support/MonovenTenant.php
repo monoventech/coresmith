@@ -18,6 +18,7 @@ use App\Models\AppCheckDay;
 use App\Models\Application;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseReading;
 use App\Models\Deployment;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
@@ -311,11 +312,37 @@ final class MonovenTenant
     private function databases(): void
     {
         $this->applications['atlas']->databases()->attach(ManagedDatabase::factory()->postgres()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'atlas_production', 'db_user' => 'atlas_app']));
-        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'ledger_production', 'db_user' => 'ledger_app']);
+        $ledger = ManagedDatabase::factory()->postgres()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'ledger_production', 'db_user' => 'ledger_app']);
         DatabaseEngine::factory()->for($this->servers['forge-01'])->create(['memory_mb' => 1024]);
-        ManagedDatabase::factory()->for($this->team)->for($this->servers['anvil-01'])->create(['name' => 'warehouse', 'db_user' => 'warehouse_app']);
+        $warehouse = ManagedDatabase::factory()->for($this->team)->for($this->servers['anvil-01'])->create(['name' => 'warehouse', 'db_user' => 'warehouse_app']);
         ManagedDatabase::factory()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'legacy_reports', 'db_user' => 'reports_app', 'is_external' => true]);
-        ManagedDatabase::factory()->redis()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'cache_production', 'db_user' => null, 'port' => 6380]);
+        $cache = ManagedDatabase::factory()->redis()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'cache_production', 'db_user' => null, 'port' => 6380]);
+        $this->readings($ledger, 1_181_116_006, 5200, 42, 99.1);
+        $this->readings($warehouse, 8_804_682_957, 21_000, 130, 84.0);
+        $this->readings($cache, 301_989_888, 0, 260, 93.5, 18_400);
+    }
+
+    private function readings(ManagedDatabase $database, int $bytes, int $grows, float $perSecond, float $fromMemory, ?int $keys = null): void
+    {
+        $rows = [];
+
+        for ($minutesAgo = 7 * 24 * 60; $minutesAgo >= 0; $minutesAgo -= 5) {
+            $wave = $this->wave([50, 34, 0], (7 * 24 * 60 - $minutesAgo) / 60, $minutesAgo) / 50;
+            $backup = intdiv($minutesAgo, 5) % 288 === 100;
+            $rows[] = [
+                'database_id' => $database->id,
+                'at' => now()->subMinutes($minutesAgo)->toDateTimeString(),
+                'bytes' => (int) ($keys === null ? $bytes - $minutesAgo * $grows : $bytes * (0.7 + $wave / 5)),
+                'connections' => (int) round(4 + 6 * $wave) + ($backup ? 2 : 0),
+                'keys' => $keys === null ? null : (int) ($keys * (0.7 + $wave / 4)),
+                'per_second' => round($perSecond * $wave * ($backup ? 1.8 : 1), 2),
+                'from_memory' => round(min(100, $fromMemory + $wave / 2 - ($backup ? 14 : 0)), 2),
+            ];
+        }
+
+        foreach (array_chunk($rows, 500) as $chunk) {
+            DatabaseReading::query()->insert($chunk);
+        }
     }
 
     private function projects(): void
