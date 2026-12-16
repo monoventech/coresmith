@@ -95,6 +95,7 @@ final readonly class DatabaseHistories
 
         $problem = null;
         $reading = $this->server->look($connection);
+        $uncopied = $this->followCopy($history, $reading);
 
         try {
             $reading = $this->ship($connection, $history, $destination, $reading);
@@ -111,8 +112,6 @@ final readonly class DatabaseHistories
             $this->startLine($history, $destination);
             $this->server->forgetGap($connection);
         }
-
-        $uncopied = $this->followCopy($history, $reading);
 
         if ($problem === null && $reading->answers && !$reading->copying && $this->copyIsDue($history)) {
             $this->startCopy($connection, $history, $destination, $reading);
@@ -201,7 +200,7 @@ final readonly class DatabaseHistories
 
         foreach ($history->copies()->where('state', '!=', DatabaseHistoryCopy::RUNNING)->orderBy('taken_at')->get()->groupBy('line') as $line => $copies) {
             $usable = $copies->where('state', DatabaseHistoryCopy::DONE);
-            $over = $line !== $history->line && $usable->max('covers_until') < $edge;
+            $over = ($line !== $history->line || $history->state !== DatabaseHistory::ON) && $usable->max('covers_until') < $edge;
             $needed = $over ? null : $usable->where('taken_at', '<=', $edge)->last() ?? $usable->first();
 
             foreach ($copies as $copy) {

@@ -47,7 +47,7 @@ export type SqliteFiles = {
     rails: boolean
 }
 
-export function restoreStep(step: string | null, database: string, copy = false): string {
+export function restoreStep(step: string | null, database: string, copy = false, back = false): string {
     switch (step) {
         case 'bringing':
             return `Copying the data over. ${database} stays as it is until that's done.`
@@ -60,7 +60,11 @@ export function restoreStep(step: string | null, database: string, copy = false)
         case 'stopping':
             return 'Stopping apps.'
         case 'restoring':
-            return copy ? 'Loading the data.' : `Replacing what's in ${database}.`
+            return back
+                ? 'Loading it into the new database.'
+                : copy
+                  ? 'Loading the backup.'
+                  : `Replacing what's in ${database}.`
         case 'starting':
             return 'Starting apps again.'
         default:

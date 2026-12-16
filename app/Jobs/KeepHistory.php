@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Enums\DatabaseType;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
+use App\Models\ManagedDatabase;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -53,6 +54,13 @@ final class KeepHistory implements ShouldQueue
         $history = $this->history->fresh('server');
 
         if ($history === null || $history->state !== DatabaseHistory::ON || $history->server === null || DatabaseEngine::of($history->server, DatabaseType::Postgresql)->upgrading()) {
+            return;
+        }
+
+        if (ManagedDatabase::query()->where('server_id', $history->server_id)->where('type', DatabaseType::Postgresql)->where('is_external', false)->doesntExist()) {
+            $history->forceFill(['state' => DatabaseHistory::STOPPING])->save();
+            EndHistory::dispatch($history);
+
             return;
         }
 

@@ -86,7 +86,7 @@
                         {restore.copy_of} was at {restore.when} UTC…{:else if restore.copy_of}Filling {databaseName}
                         from the {restore.when} backup of {restore.copy_of}…{:else}Restoring {databaseName} from {restore.when}…{/if}
                 </p>
-                <p class="m-0 mt-0.5">{restoreStep(restore.step, databaseName, !!restore.copy_of)}</p>
+                <p class="m-0 mt-0.5">{restoreStep(restore.step, databaseName, !!restore.copy_of, restore.back)}</p>
             {:else if restore.state === 'done'}
                 <p class="m-0">
                     {#if restore.import}{databaseName} now holds the data from {restore.import}.{:else if restore.back}{databaseName}

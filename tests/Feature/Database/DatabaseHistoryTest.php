@@ -23,6 +23,7 @@ use App\Notifications\DatabaseRestoreNotification;
 use App\Notifications\HistoryTroubleNotification;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryBucket;
+use App\Services\Database\History\HistoryServer;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
@@ -452,6 +453,36 @@ test('an upgrade holds the log, then starts over on the new version', function (
     historyKeep($history);
     expect($this->ssh->commands())->toHaveCount($before);
 });
+
+test('once the plan no longer has it, what was kept ages out to the last copy', function () {
+    $history = historyOn($this->server, ['state' => DatabaseHistory::FAILED, 'error' => 'Going back in time is part of Business.']);
+    historyCopy($history, '2026-12-01 02:40:00', '2026-12-08 11:00:00');
+    Http::fake(fn(Request $request) => Http::response($request->method() === 'DELETE' ? '' : historyListing(['000000010000000000000003' => 1]), $request->method() === 'DELETE' ? 204 : 200));
+
+    app()->call([new ClearHistory($history), 'handle']);
+
+    expect($history->copies()->count())->toBe(0);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_contains($request->url(), '/log/000000010000000000000003'));
+});
+
+test('it stops by itself when the last PostgreSQL database on the server goes', function () {
+    Queue::fake();
+    $history = historyOn($this->server);
+    $this->shop->delete();
+
+    historyKeep($history);
+
+    expect($history->state)->toBe(DatabaseHistory::STOPPING)->and($this->ssh->commands())->toBe([]);
+    Queue::assertPushed(EndHistory::class, 1);
+});
+
+test('a server that comes from another Coresmith stops keeping what that one asked for', function (string $answer, bool $stops) {
+    $this->ssh->respondTo('still-kept', $answer);
+
+    app(HistoryServer::class)->turnOffLeftover(app(SSHConnectionManager::class)->for($this->server));
+
+    expect(str_contains(historySaid(), '/bin/true'))->toBe($stops);
+})->with([['still-kept', true], ['', false]]);
 
 test('detaching a server turns it off there and clears the bucket after', function () {
     Queue::fake();

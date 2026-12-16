@@ -12,6 +12,7 @@ use App\Exceptions\HistoryRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Services\Database\EngineTuner;
 use App\Services\Database\PostgresDriver;
+use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHResult;
 use Illuminate\Support\Str;
@@ -68,6 +69,13 @@ final readonly class HistoryServer
             '-c', 'SELECT pg_reload_conf();',
         ])), sudo: true)->throw();
         $this->run($connection, HistoryScripts::OFF, [HistoryScripts::WORK, HistoryScripts::UNIT, HistoryScripts::TOOL], self::LOOK_SECONDS)->throw();
+    }
+
+    public function turnOffLeftover(SSHConnection $connection): void
+    {
+        if (str_contains($connection->execute('[ ! -x ' . HistoryScripts::TOOL . ' ] || echo still-kept')->output, 'still-kept')) {
+            $this->turnOff($connection);
+        }
     }
 
     public function look(SSHConnection $connection): HistoryReading
@@ -158,7 +166,7 @@ final readonly class HistoryServer
         $connection->uploadContent(implode('', array_map(fn(string $name, string $url): string => "{$name} {$url}\n", array_keys($log), $log)), "{$plans}/log");
         $connection->uploadContent(HistoryScripts::FETCH, "{$plans}/fetch");
 
-        $result = $this->run($connection, HistoryScripts::REBUILD, [$plans, gmdate('Y-m-d H:i:s', $moment) . '+00', $database, $destination, $room, (string) $major, (string) HistoryScripts::PORT], self::REBUILD_SECONDS);
+        $result = $this->run($connection, HistoryScripts::REBUILD, [$plans, gmdate('Y-m-d H:i:s', $moment) . '+00', SafeName::assertDatabaseIdentifier($database), $destination, $room, (string) $major, (string) HistoryScripts::PORT], self::REBUILD_SECONDS);
 
         if ($result->successful()) {
             return;
