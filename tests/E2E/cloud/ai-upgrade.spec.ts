@@ -54,7 +54,7 @@ test.describe('starter teams and AI help on coresmith cloud', () => {
         const offer = page.getByTestId('ai-upgrade')
 
         await expect(offer).toContainText('Get AI help with Pro')
-        await expect(offer).toContainText('It explains failed deploys and app errors')
+        await expect(offer).toContainText('It explains failed deploys, app errors and slow queries')
         await expect(page.getByTestId('ai-allowance')).toHaveCount(0)
 
         await offer.getByRole('button', { name: 'Switch to Pro' }).click()
@@ -107,6 +107,20 @@ test.describe('starter teams and AI help on coresmith cloud', () => {
 
         await expect(words.getByLabel('Describe when it runs')).toBeDisabled()
         await expect(words.getByRole('button', { name: 'Write the schedule' })).toBeDisabled()
+        await expect(words).toContainText('AI help is part of Pro and Business. Switch to Pro.')
+
+        await words.getByRole('link', { name: 'Switch to Pro' }).click()
+        await expectBillingOnPro(page)
+    })
+
+    test('the SQL tab offers pro beside the words, and the offer opens billing on pro', async ({ page }) => {
+        await page.route(/\/data\/tables/, (route) => route.fulfill({ json: { tables: [], more: false } }))
+        await page.goto('/solo/servers/solo-01/databases/solo_shop/data?tab=sql')
+
+        const words = page.getByTestId('sql-words')
+
+        await expect(words.getByLabel('Describe what you want')).toBeDisabled()
+        await expect(words.getByRole('button', { name: 'Write the SQL' })).toBeDisabled()
         await expect(words).toContainText('AI help is part of Pro and Business. Switch to Pro.')
 
         await words.getByRole('link', { name: 'Switch to Pro' }).click()

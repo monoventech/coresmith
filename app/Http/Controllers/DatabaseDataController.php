@@ -15,6 +15,7 @@ use App\Http\Requests\Database\ReadRowsRequest;
 use App\Http\Requests\Database\RunSqlRequest;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Services\Ai\Tasks\WriteQueryTask;
 use App\Services\Database\DatabaseData;
 use App\Services\Database\DataExport;
 use App\Services\Database\DataPresenter;
@@ -24,6 +25,7 @@ use App\Services\Database\RowsAsked;
 use App\Services\Database\SqlAnswer;
 use App\Services\Database\SqlDangers;
 use App\Services\Database\SqlRunner;
+use App\Services\Panel\AiPresenter;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -80,8 +82,9 @@ final class DatabaseDataController extends Controller
             ],
             'urls' => collect(['page' => 'index', 'tables' => 'tables', 'rows' => 'rows', 'row' => 'row', 'change' => 'change', 'remove' => 'remove', 'export' => 'export', 'sql' => 'sql'])
                 ->map(fn(string $name): string => route("servers.databases.data.{$name}", [$server, $database]))->all(),
+            'ai' => AiPresenter::button($database->team, route('servers.databases.data.ai', [$server, $database]), $request->user()),
             'blocked' => $this->presenter->blocked($server, $database),
-            'limits' => ['seconds' => SqlRunner::SECONDS, 'rows' => SqlRunner::ROWS, 'characters' => DatabaseData::CHARACTERS, 'whole' => DatabaseData::ALL_CHARACTERS, 'exported' => DataExport::ROWS],
+            'limits' => ['seconds' => SqlRunner::SECONDS, 'rows' => SqlRunner::ROWS, 'characters' => DatabaseData::CHARACTERS, 'whole' => DatabaseData::ALL_CHARACTERS, 'exported' => DataExport::ROWS, 'words' => WriteQueryTask::MOST_WORDS, 'written' => WriteQueryTask::MOST_SQL],
         ]);
     }
 

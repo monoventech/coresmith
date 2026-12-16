@@ -470,6 +470,77 @@ test.describe('running SQL', () => {
         expect(asked.map((each) => each.sql)).toEqual(['SELECT nope', 'SELECT nope'])
     })
 
+    test('AI writes the SQL from words, says what it does, and gives back what was there', async ({ page }) => {
+        await withTables(page)
+        await answering(page, 'sql', ran())
+        const written = {
+            id: '01JF0000000000000000000005',
+            status: 'done',
+            answer: {
+                sql: 'DELETE FROM people\nWHERE email IS NULL;',
+                says: 'Deletes the `people` without an email.',
+                changes: true
+            },
+            model: 'Fake Large',
+            seconds: 2,
+            error: null,
+            rating: null,
+            off: null
+        }
+        const asked = await answering(page, 'ai', () => written)
+        await page.goto(`${DATA}?tab=sql`)
+        const words = page.getByTestId('sql-words')
+        const write = words.getByRole('button', { name: 'Write the SQL' })
+        await expect(words).toContainText('never your rows')
+        await expect(write).toBeDisabled()
+        await editor(page).fill('SELECT 1')
+        await words.getByLabel('Describe what you want').fill('delete the people without an email')
+        await words.getByLabel('Describe what you want').press('Enter')
+
+        await expect(editor(page)).toContainText('WHERE email IS NULL;')
+        await expect(page.getByTestId('sql-says')).toContainText('Deletes the people without an email.')
+        await expect(page.getByTestId('sql-says')).toContainText('tick Allow changes before you run it')
+        await expect(page.getByTestId('sql-says')).toContainText('Written by AI. Check it before you run it.')
+        expect(asked).toEqual([{ words: 'delete the people without an email', sql: 'SELECT 1' }])
+        await page.getByLabel('Allow changes').click()
+        await expect(page.getByTestId('sql-says')).not.toContainText('tick Allow changes')
+
+        await words.getByRole('button', { name: 'Put my SQL back' }).click()
+        await expect(editor(page)).toHaveText('SELECT 1')
+        await expect(page.getByTestId('sql-says')).toHaveCount(0)
+    })
+
+    test('what AI could not write is said, and the SQL stays as it was', async ({ page }) => {
+        await withTables(page)
+        const nothing = { id: null, answer: null, model: null, seconds: null, error: null, rating: null, off: null }
+        const failed = "AI couldn't write that. Say it in other words, or name the table you mean."
+        let reply: Record<string, unknown> = { ...nothing, status: 'failed', error: failed }
+        const asked = await answering(page, 'ai', () => reply)
+        await page.goto(`${DATA}?tab=sql`)
+        const words = page.getByTestId('sql-words')
+        const write = words.getByRole('button', { name: 'Write the SQL' })
+        await editor(page).fill('SELECT 1')
+        await words.getByLabel('Describe what you want').fill('unpaid invoices')
+        await write.click()
+        await expect(words.getByRole('alert')).toHaveText(failed)
+
+        reply = {
+            ...nothing,
+            status: 'done',
+            answer: { sql: null, says: 'None of these tables holds invoices.', changes: false }
+        }
+        await write.click()
+        await expect(page.getByTestId('sql-says')).toHaveText('None of these tables holds invoices.')
+        await expect(words.getByRole('alert')).toHaveCount(0)
+        await expect(words.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
+        await expect(editor(page)).toHaveText('SELECT 1')
+
+        await editor(page).fill(`SELECT '${'x'.repeat(4000)}'`)
+        await expect(words).toContainText('too long for AI to read')
+        await write.click()
+        await expect.poll(() => asked.map((each) => each.sql)).toEqual(['SELECT 1', 'SELECT 1', ''])
+    })
+
     test('it suggests the tables and columns that are really there', async ({ page }) => {
         await withTables(page)
         await page.goto(`${DATA}?tab=sql`)

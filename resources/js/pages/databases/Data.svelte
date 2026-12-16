@@ -15,6 +15,7 @@
     import PageTabs from '@/components/PageTabs.svelte'
     import { Button } from '@/components/ui/button'
     import { Skeleton } from '@/components/ui/skeleton'
+    import type { AiButton } from '@/lib/ai'
     import type { DataLimits, DataUrls, DataView, TableList, TableName, Trouble } from '@/lib/databaseData'
     import { ask, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
@@ -24,6 +25,7 @@
         server,
         database,
         urls,
+        ai,
         view,
         blocked,
         limits
@@ -31,6 +33,7 @@
         server: { name: string }
         database: { name: string; type: string; href: string }
         urls: DataUrls
+        ai: AiButton
         view: DataView
         blocked: Trouble | null
         limits: DataLimits
@@ -189,6 +192,7 @@
             <SqlConsole
                 {database}
                 url={urls.sql}
+                {ai}
                 tables={list?.tables ?? []}
                 {limits}
                 bind:sql

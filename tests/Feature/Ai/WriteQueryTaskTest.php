@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\AiOffReason;
 use App\Enums\AiTask;
 use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
@@ -11,12 +12,17 @@ use App\Models\AiRequest;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Ai\AiStatus;
 use App\Services\Ai\Brief;
+use App\Services\Ai\ModelSource;
 use App\Services\Ai\Tasks\WriteQueryTask;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia;
 use Tests\Support\AiFixtures;
+use Tests\Support\FakeModelSource;
 use Tests\Support\FakeSSHTransport;
 
 const WRITE_QUERY_TABLES = [
@@ -107,6 +113,20 @@ test('fences go, a missing answer says what is missing, and silence is no answer
         ->and(writeQueryCheck('', 'There is no table about refunds.'))->toBe(['sql' => null, 'says' => 'There is no table about refunds.', 'changes' => false])
         ->and(writeQueryCheck('SELECT 1', ''))->toBeNull()
         ->and(writeQueryCheck('', app(WriteQueryTask::class)->instructions()))->toBeNull();
+});
+
+test('the SQL tab offers it where AI is on, and gives the reason where it is blocked', function () {
+    $database = writeQueryDatabase();
+    $page = fn(array $ai): TestResponse => $this->actingAs($database->team->owner)->get(route('servers.databases.data.index', [$database->server, $database, 'tab' => 'sql']))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('ai', $ai)->where('limits.words', WriteQueryTask::MOST_WORDS)->where('limits.written', WriteQueryTask::MOST_SQL)->etc());
+
+    $page(['href' => route('servers.databases.data.ai', [$database->server, $database]), 'off' => null, 'upgrade' => null]);
+
+    app()->instance(ModelSource::class, new FakeModelSource([], AiStatus::off(AiOffReason::Paused)));
+    $page(['href' => null, 'off' => 'AI help is paused for this team. Contact support to turn it back on.', 'upgrade' => null]);
+
+    app()->instance(ModelSource::class, new FakeModelSource([], AiStatus::off(AiOffReason::NotSetUp)));
+    $page(['href' => null, 'off' => null, 'upgrade' => null]);
 });
 
 test('only people who may see the password can ask, and what they asked is what is sent', function () {

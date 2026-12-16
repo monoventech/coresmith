@@ -275,6 +275,8 @@ final class CloudE2ESeeder extends Seeder
         }
 
         $shop = Application::factory()->for($team)->for($team->servers()->where('name', 'solo-01')->sole())->create(['name' => 'solo-shop', 'current_release' => null]);
+        ManagedDatabase::factory()->for($team)->for($shop->server)->create(['type' => DatabaseType::Postgresql, 'name' => 'solo_shop', 'db_user' => 'solo_shop', 'db_password' => 'cloud-fixture', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false]);
+
         $started = CarbonImmutable::now()->subMinutes(20);
 
         Deployment::factory()->for($shop)->create([

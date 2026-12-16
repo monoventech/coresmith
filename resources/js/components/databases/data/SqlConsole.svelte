@@ -5,12 +5,14 @@
     import DataGrid from '@/components/databases/data/DataGrid.svelte'
     import DataTrouble from '@/components/databases/data/DataTrouble.svelte'
     import RowSheet from '@/components/databases/data/RowSheet.svelte'
+    import WriteSql from '@/components/databases/data/WriteSql.svelte'
     import { Button } from '@/components/ui/button'
     import { Checkbox } from '@/components/ui/checkbox'
     import * as Dialog from '@/components/ui/dialog'
     import { Label } from '@/components/ui/label'
     import { Skeleton } from '@/components/ui/skeleton'
     import { Textarea } from '@/components/ui/textarea'
+    import type { AiButton } from '@/lib/ai'
     import type { DataLimits, ListedTable, SqlCheck, SqlResult, SqlRun, Trouble } from '@/lib/databaseData'
     import { ask, csv, saveFile } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
@@ -19,6 +21,7 @@
     let {
         database,
         url,
+        ai,
         tables,
         limits,
         sql = $bindable(''),
@@ -26,6 +29,7 @@
     }: {
         database: { name: string; type: string }
         url: string
+        ai: AiButton
         tables: ListedTable[]
         limits: DataLimits
         sql?: string
@@ -113,6 +117,10 @@
         void execute(false, refused)
     }
 </script>
+
+{#if ai.href || ai.off}
+    <WriteSql {ai} {limits} allowed={changes} bind:sql />
+{/if}
 
 <div
     class="overflow-hidden rounded-xl border border-border bg-card has-[.cm-focused]:border-ring has-[.cm-focused]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]"
