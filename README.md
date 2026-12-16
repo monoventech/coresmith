@@ -31,7 +31,7 @@ Self-hosting is for teams who want full control and are happy to run Coresmith t
 
 ### What you need
 
-- A Linux server with systemd and root access (`sudo`). Ubuntu 22.04 and 24.04 are tested; the installer also accepts Debian 11 and 12, Rocky Linux and AlmaLinux 8 and 9, Fedora and Amazon Linux.
+- A server with root access (`sudo`) that runs Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, Rocky Linux or AlmaLinux 9 or 10, Fedora 44, or Amazon Linux 2023. On Rocky Linux and AlmaLinux, SELinux can stay on. On Fedora it can too, unless your apps go on the same machine.
 - At least 5GB of free disk (10GB or more recommended) and 2GB of RAM or more (it runs with less, slowly).
 - Ports 80 and 443 open to your users. The installer opens them. If a firewall is already on, it leaves that firewall's SSH rules as they are; if it turns ufw on itself, it keeps your SSH port open.
 - For HTTPS on a name, a domain whose DNS points at the server. Without one Coresmith answers on the server's IP address.
