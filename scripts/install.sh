@@ -679,6 +679,16 @@ install_system_packages() {
     success "System packages installed"
 }
 
+wait_for_systemd() {
+    for _ in $(seq 1 40); do
+        if systemctl show --property=Version >/dev/null 2>&1; then
+            return 0
+        fi
+
+        sleep 0.5
+    done
+}
+
 accept_postgres_passwords() {
     local hba ident='^(host[[:space:]]+all[[:space:]]+all[[:space:]]+(127\.0\.0\.1/32|::1/128)[[:space:]]+)ident[[:space:]]*$'
 
@@ -719,6 +729,7 @@ install_database_engine() {
                 ;;
             esac
         fi
+        wait_for_systemd
         run systemctl enable --now postgresql
         accept_postgres_passwords
 
@@ -743,6 +754,7 @@ install_database_engine() {
                 printf '[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n' >/etc/my.cnf.d/coresmith-bind.cnf
             fi
         fi
+        wait_for_systemd
         run systemctl enable --now mysqld || run systemctl enable --now mysql || run systemctl enable --now mariadb || true
         close_mysql_root
 

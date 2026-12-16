@@ -1946,6 +1946,19 @@ test('the services Coresmith relies on come back after a crash, unless their own
         ->and(file_get_contents("{$directory}/caddy.service.d/coresmith-restart.conf"))->toBe("[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n");
 });
 
+test('a database starts only once the system takes commands again after the package install', function () {
+    $directory = installScriptScratch();
+    $systemctl = 'systemctl() { echo "systemctl $*" >>' . escapeshellarg("{$directory}/calls") . '; [ "$(wc -l <' . escapeshellarg("{$directory}/calls") . ')" -ge 3 ]; }';
+
+    $process = installScriptRun("set -euo pipefail\nsleep() { :; }\n{$systemctl}\n" . installScriptFunctions('wait_for_systemd') . "\nwait_for_systemd\necho ready\n");
+    $engine = installScriptFunctions('install_database_engine');
+
+    expect($process->getOutput())->toBe("ready\n")
+        ->and(file("{$directory}/calls"))->toHaveCount(3)
+        ->and($engine)->toContain("wait_for_systemd\n        run systemctl enable --now postgresql")
+        ->and($engine)->toContain("wait_for_systemd\n        run systemctl enable --now mysqld");
+});
+
 test("PostgreSQL's packaged rule that refuses passwords on this server is replaced, and every other rule stays", function () {
     $directory = installScriptScratch();
     $rules = "local   all             all                                     peer\nhost    all             all             127.0.0.1/32            ident\nhost    all             all             ::1/128                 ident\nhost    shop            shop            10.0.0.0/8              md5\n";
