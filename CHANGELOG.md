@@ -17,6 +17,42 @@
 - fix: someone with no team picked always lands on the first one they joined (#322)
 - fix: a server behind a forwarded SSH port is no longer locked out when it's set up (#319)
 
+## What's new
+
+- **Backups for apps on SQLite.** Coresmith finds the SQLite files a Laravel, Rails or Django app keeps between deploys and backs them up every night, like every other database. They go to S3 with the rest on Pro and Business. The server's **Databases** tab lists them, and the app's page links there.
+- **An email when backups stop.** If a database's backups fail, or the next one doesn't come, it reads **Not backed up** and people who get server alerts are emailed, once. They hear again when it's backed up.
+- **Choose how long S3 keeps backups.** Under **Keep each backup for**, pick from 7 days to a year, or **Forever**. Coresmith deletes older ones after each new backup and always keeps the newest three. Coresmith's own copies in S3 have the same choice.
+- **Download a backup, or restore it as a new database.** Both are in the menu beside a backup. A new database leaves the one your apps use alone, so you can look at last week's data first.
+- **See how a database is doing.** A PostgreSQL or MySQL database's page shows its size, version, connections and biggest tables, and warns you when the server is nearly out of connections.
+- **Connect from your computer.** The same page has the command and the address for a database app on your own machine, and opens TablePlus for you.
+- **Install Coresmith on more systems.** The installer now works on Rocky Linux and AlmaLinux 9 and 10, Fedora 44 and Amazon Linux 2023, with SELinux on, and it's tested on Debian 12 and 13 and Ubuntu 26.04 too. It used to stop partway on every Red Hat-type system.
+- **A detached server comes back whole.** Add a server you detached to the same team again, and its apps, databases and services return with their settings, variables and past deploys.
+- **Reset someone's password without email.** On a Coresmith that can't send email yet, owners get a key beside each person in **Settings**, **Team** that makes a reset link to pass on. If you're the only owner and locked out, `coresmith:password-link` on the server makes one for you.
+
+## Fixed
+
+- **A web server that crashes starts again by itself.** Before, every site on that server stayed down until someone restarted it. Servers you already have get this within an hour of the update.
+- **A server behind a router that forwards another SSH port could lock everyone out when it was set up.** Coresmith wrote the outside port into the server's own SSH settings and firewall. It now uses the port the server listens on.
+- **Servers on Debian, Amazon Linux 2023, Rocky Linux 10 and AlmaLinux 10 can be set up.** Setup stopped at the first package these systems call something else. Each one now sets up, serves apps and runs PostgreSQL, MySQL and Redis.
+- **Apps run on Rocky Linux and AlmaLinux with SELinux on.** No app could be reached there before, and Node 25 and newer didn't start. Coresmith lets its web server and Redis past SELinux, and it stays on for everything else.
+- **A Fedora server needs SELinux set to permissive before it can run apps.** The check before setup now stops there and says how to change it. It also warns about a version nobody has tried, such as Debian 11.
+- **PHP can be compiled on small servers.** On a server short of memory, the first Laravel app could fail while PHP was being built. Coresmith now adds 2 GB of temporary swap for the build and removes it afterwards. If memory still runs out, the deploy says so.
+- Apps on a detached server left every list, and adding the server again was refused because Coresmith's own web server was already there.
+- A backup file could be read by other users on the server until it was finished. It's private from the start now.
+- When Coresmith can't reach a server to find a backup, it says that. It used to say the backup was gone.
+- A restore started in the same second as the backup it restores no longer overwrites that backup with the copy it takes first.
+- Restoring a MySQL backup into another database keeps its views, triggers and routines working for the new user.
+- Restores now show up in the activity feed.
+- Someone in several teams who hasn't picked one always lands on the first team they joined.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- For Coresmith's own web server and PHP to start again after a crash too, run the installer once more on its machine: `curl -fsSL https://get.coresmith.io/install | sudo bash`. It keeps your settings and data.
+- SQLite backups start the night after you update, at 02:30. They're kept on the app's own server, like the others.
+- If SELinux kept apps from loading on a Rocky Linux or AlmaLinux server, detach the server and add it again. Its apps and databases come back with it.
+- An S3 bucket you already use keeps everything until you choose how long under **Change**. To delete old backups, its key needs `s3:DeleteObject`.
+
 ## v0.8.63 (2026-12-15)
 
 ### Added
