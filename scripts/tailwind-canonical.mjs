@@ -40,6 +40,14 @@ function canonicalFor(candidate) {
     return canonical.get(candidate)
 }
 
+function isCode(content, { candidate, position }) {
+    return (
+        candidate.startsWith('!') &&
+        (/^\s*(?:&&|\|\||\?|[)};,]|[!=]==)/.test(content.slice(position + candidate.length, position + candidate.length + 12)) ||
+            /(?:&&|\|\||[({=?:]|\bif|\breturn)\s*$/.test(content.slice(Math.max(0, position - 12), position)))
+    )
+}
+
 const problems = []
 
 for (const file of [...sources(path.join(root, 'resources/js')), ...sources(path.join(root, 'resources/views'))]) {
@@ -48,6 +56,7 @@ for (const file of [...sources(path.join(root, 'resources/js')), ...sources(path
     const edits = scanner
         .getCandidatesWithPositions({ content, extension })
         .filter(({ candidate, position }) => content.slice(position, position + candidate.length) === candidate)
+        .filter((found) => !isCode(content, found))
         .map(({ candidate, position }) => ({ candidate, position, replacement: canonicalFor(candidate) }))
         .filter(({ candidate, replacement }) => replacement !== candidate)
 

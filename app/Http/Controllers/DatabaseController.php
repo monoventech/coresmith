@@ -40,8 +40,13 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
+use App\Services\Database\DatabaseUsers;
+use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
+use App\Services\Database\ExtensionChange;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\PostgresExtensions;
+use App\Services\Database\PostgresVersions;
 use App\Services\Database\QueryPresenter;
 use App\Services\Database\QueryStats;
 use App\Services\Database\RedisMemory;
@@ -137,12 +142,14 @@ final class DatabaseController extends Controller
                 ])
                 ->values()->all(),
             'add_app_href' => $request->user()->hasTeamAbility($server->team, Ability::CreateApplication) ? route('servers.applications.create', $server) : null,
+            'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'system' => ucfirst((string) $server->os_name)],
         ]);
     }
 
     public function store(StoreDatabaseRequest $request, Server $server, AppDatabaseChoice $choice, DatabaseConnections $connections): RedirectResponse
     {
         $application = $request->application();
+        DatabaseEngine::startOn($server, $request->version());
 
         try {
             $database = $choice->create($application, $request->type(), $request->privileges());
@@ -156,7 +163,7 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response
     {
         $this->authorize('view', $database);
         $this->assertBelongsTo($server, $database);
@@ -194,10 +201,14 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
+            'data_href' => $user->can('viewCredentials', $database) && app(DataPresenter::class)->offers($database) ? route('servers.databases.data.index', [$server, $database]) : null,
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
+            'version' => fn(): ?array => $engines->version($user, $server, $database),
             'queries' => fn(): ?array => $this->queries($user, $server, $database, $stats, $queries),
+            'users' => fn(): ?array => $users->present($user, $database),
+            'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'connected' => $database->usedBy()
@@ -396,6 +407,7 @@ final class DatabaseController extends Controller
     {
         try {
             $databases->drop($connections->for($server), $database);
+            $database->extraUsers()->delete();
         } catch (RuntimeException $e) {
             report($e);
 

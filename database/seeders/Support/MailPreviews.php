@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Database\Seeders\Support;
 
+use App\Enums\DatabaseType;
 use App\Enums\DeploymentStatus;
 use App\Enums\MonitorKind;
 use App\Enums\Plan;
@@ -41,6 +42,7 @@ use App\Notifications\DeploymentFailedNotification;
 use App\Notifications\DiskPressureNotification;
 use App\Notifications\EngineRunningAgainNotification;
 use App\Notifications\EngineTroubleNotification;
+use App\Notifications\EngineUpgradeNotification;
 use App\Notifications\MonitorAlertNotification;
 use App\Notifications\MonitorRecoveredNotification;
 use App\Notifications\PanelUpdateFailedNotification;
@@ -92,7 +94,8 @@ final class MailPreviews
         $stopped = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'power_state' => PowerState::Stopped]);
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
         $now = CarbonImmutable::now();
-        $engine = DatabaseEngine::factory()->for($server)->create(['type' => $database->type, 'trouble_since' => $now->subMinutes(2)]);
+        $engine = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Mysql, 'trouble_since' => $now->subMinutes(2)]);
+        $postgres = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => '19.0']);
         $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
         $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);
         self::checks($application, $now);
@@ -128,6 +131,9 @@ final class MailPreviews
             'engine-not-running' => [new EngineTroubleNotification($engine, DatabaseEngine::DOWN), $owner],
             'engine-crowded' => [new EngineTroubleNotification($engine, DatabaseEngine::CROWDED, 94, 100), $owner],
             'engine-running-again' => [new EngineRunningAgainNotification($engine, $now->subMinutes(7)), $owner],
+            'engine-upgraded' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done'], 'kept_until' => $now->addWeek()->toIso8601String()]), $owner],
+            'engine-upgrade-failed' => [new EngineUpgradeNotification($postgres, ['state' => 'failed', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'failed'], 'error' => "PostgreSQL 19 doesn't have timescaledb, which databases here use. Nothing changed."]), $owner],
+            'engine-went-back' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => true, 'from' => 19, 'to' => 16, 'steps' => ['stopping' => 'done', 'switching' => 'done', 'starting' => 'done']]), $owner],
             'disk-pressure' => [new DiskPressureNotification($server, 88), $owner],
             'disk-full' => [new DiskPressureNotification($server, 96, critical: true), $owner],
             'memory-alert' => [new MonitorAlertNotification($server, MonitorKind::Memory, 91.4, $limit(MonitorKind::Memory, 90), 93.2), $owner],

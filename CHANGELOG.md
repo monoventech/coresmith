@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.8.67 (2026-12-16)
+
+### Added
+- feat: look through a database's tables and run SQL in the browser (#337)
+- feat: pick the PostgreSQL version of a server's first database, and keep it through a move (#336)
+- feat: more users for a database, PostgreSQL upgrades you can undo, and its extensions (#335)
+
+### Fixed
+- fix: a long list in the explorer no longer stretches every page with empty space (#338)
+
+## What's new
+
+- **Look through a database and run SQL in the browser.** **Browse data** on a PostgreSQL or MySQL database's page lists its tables and shows their rows, with sorting and filters. The **SQL** tab runs queries and suggests your own tables and columns. It only reads until you tick **Allow changes**, and Coresmith asks before a statement that would wipe data.
+- **Upgrade PostgreSQL, and go back if you need to.** The **Version** card moves a server's PostgreSQL databases to a newer version, up to 19, on Ubuntu 22.04, 24.04 and 26.04 and Debian 12 and 13. Coresmith backs them up, stops the apps you tick and copies the data across. The old version stays for a week, and **Go back** returns to it.
+- **Turn on pgvector, PostGIS and nine more extensions.** The **Extensions** card on a PostgreSQL database's page lists them, and Coresmith installs what the server needs.
+- **Give a database more users.** A reporting tool, a teammate or an AI agent can have a user of its own, read only or read and write, up to ten for each database.
+- **Pick the PostgreSQL version of a server's first database.** Later ones on that server share it. A database that moves to a server without PostgreSQL keeps the version it had.
+
+## Fixed
+
+- **Importing a MySQL dump can't copy files off the server.** On Debian and Amazon Linux servers, a dump made to do it could copy files that every user on the server can read into the database. If you used 0.8.66 to import a dump from someone you don't trust, look through its tables.
+- **An import brings pgvector and PostGIS along.** They were left out before, with everything that needed them.
+- **Pages no longer scroll into empty space.** On a computer, a long list of apps and servers on the left used to add blank space below every page.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- PostgreSQL stays on its version until you choose **Upgrade**.
+
 ## v0.8.66 (2026-12-16)
 
 ### Added

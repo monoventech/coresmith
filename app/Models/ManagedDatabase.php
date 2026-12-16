@@ -14,6 +14,7 @@ use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
+use App\Services\Database\PostgresVersions;
 use App\Services\Database\RedisMemory;
 use Database\Factories\ManagedDatabaseFactory;
 use Illuminate\Contracts\Cache\Lock;
@@ -24,6 +25,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
 
@@ -142,6 +144,11 @@ class ManagedDatabase extends Model
         return $this->type !== DatabaseType::Redis;
     }
 
+    public function extraUsers(): HasMany
+    {
+        return $this->hasMany(DatabaseUser::class, 'database_id')->orderBy('name');
+    }
+
     /**
      * @param  list<string>  $stopped
      */
@@ -158,6 +165,11 @@ class ManagedDatabase extends Model
     public function tunable(): bool
     {
         return $this->importsData() && !$this->is_external;
+    }
+
+    public function versioned(): bool
+    {
+        return $this->type === DatabaseType::Postgresql && $this->tunable() && $this->server !== null && PostgresVersions::canChangeOn($this->server);
     }
 
     public function backupsInTrouble(): bool

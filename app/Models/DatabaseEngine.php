@@ -11,7 +11,9 @@ namespace App\Models;
 use App\Enums\DatabaseType;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\EngineUpgrade;
 use App\Services\Database\MysqlDriver;
+use App\Services\Database\PostgresVersions;
 use Database\Factories\DatabaseEngineFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -47,6 +49,13 @@ class DatabaseEngine extends Model
         return self::query()->where('trouble', self::DOWN)->whereIn('server_id', $servers)->get()->map(fn(self $engine): string => $engine->key())->all();
     }
 
+    public static function startOn(Server $server, ?int $major): void
+    {
+        if ($major !== null && in_array($major, PostgresVersions::toStartOn($server), true)) {
+            self::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $major === PostgresVersions::shippedOn($server) ? null : $major])->save();
+        }
+    }
+
     public static function nameOn(?Server $server, DatabaseType $type): string
     {
         return match (true) {
@@ -78,7 +87,12 @@ class DatabaseEngine extends Model
 
     public function changing(): bool
     {
-        return $this->wanted !== null && $this->updated_at?->gt(now()->subMinutes(self::GIVES_UP_MINUTES)) === true;
+        return ($this->wanted !== null || $this->upgrading()) && $this->updated_at?->gt(now()->subMinutes(self::GIVES_UP_MINUTES)) === true;
+    }
+
+    public function upgrading(): bool
+    {
+        return (((array) $this->upgrade)['state'] ?? null) === EngineUpgrade::RUNNING;
     }
 
     public function settings(): ?EngineSettings
@@ -122,6 +136,8 @@ class DatabaseEngine extends Model
             'trouble_since' => 'datetime',
             'restarts_itself' => 'boolean',
             'isolated' => 'boolean',
+            'starts_on' => 'integer',
+            'upgrade' => 'array',
         ];
     }
 }

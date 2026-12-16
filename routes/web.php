@@ -30,16 +30,20 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
+use App\Http\Controllers\DatabaseDataController;
 use App\Http\Controllers\DatabaseEngineController;
+use App\Http\Controllers\DatabaseExtensionsController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseQueriesController;
 use App\Http\Controllers\DatabaseRestoreController;
+use App\Http\Controllers\DatabaseUsersController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
 use App\Http\Controllers\DeployScriptAiController;
 use App\Http\Controllers\DomainTwinController;
+use App\Http\Controllers\EngineVersionController;
 use App\Http\Controllers\EnvController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InstallationController;
@@ -405,6 +409,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/redis', [RedisSettingsController::class, 'update'])
         ->middleware('throttle:10,1,redis-settings')
         ->name('servers.databases.redis.update');
+    Route::get('servers/{server}/databases/{database}/data', [DatabaseDataController::class, 'index'])
+        ->name('servers.databases.data.index');
+    Route::get('servers/{server}/databases/{database}/data/tables', [DatabaseDataController::class, 'tables'])
+        ->middleware('throttle:60,1,database-data-tables')
+        ->name('servers.databases.data.tables');
+    Route::post('servers/{server}/databases/{database}/data/rows', [DatabaseDataController::class, 'rows'])
+        ->middleware('throttle:120,1,database-data-rows')
+        ->name('servers.databases.data.rows');
+    Route::post('servers/{server}/databases/{database}/data/row', [DatabaseDataController::class, 'row'])
+        ->middleware('throttle:120,1,database-data-row')
+        ->name('servers.databases.data.row');
+    Route::post('servers/{server}/databases/{database}/data/sql', [DatabaseDataController::class, 'run'])
+        ->middleware('throttle:60,1,database-data-sql')
+        ->name('servers.databases.data.sql');
     Route::get('servers/{server}/databases/{database}/queries', [DatabaseQueriesController::class, 'index'])
         ->name('servers.databases.queries.index');
     Route::post('servers/{server}/databases/{database}/queries/on', [DatabaseQueriesController::class, 'turnOn'])
@@ -416,9 +434,30 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/queries/ai', [QueryAiController::class, 'store'])
         ->middleware('throttle:ai')
         ->name('servers.databases.queries.ai.store');
+    Route::post('servers/{server}/databases/{database}/extensions', [DatabaseExtensionsController::class, 'store'])
+        ->middleware('throttle:10,1,database-extensions')
+        ->name('servers.databases.extensions.store');
+    Route::delete('servers/{server}/databases/{database}/extensions/{extension}', [DatabaseExtensionsController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-extensions')
+        ->name('servers.databases.extensions.destroy');
+    Route::post('servers/{server}/databases/{database}/users', [DatabaseUsersController::class, 'store'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.store');
+    Route::put('servers/{server}/databases/{database}/users/{databaseUser}', [DatabaseUsersController::class, 'update'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.update');
+    Route::delete('servers/{server}/databases/{database}/users/{databaseUser}', [DatabaseUsersController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.destroy');
     Route::put('servers/{server}/databases/{database}/engine', [DatabaseEngineController::class, 'update'])
         ->middleware('throttle:10,1,engine-settings')
         ->name('servers.databases.engine.update');
+    Route::put('servers/{server}/databases/{database}/engine/version', [EngineVersionController::class, 'update'])
+        ->middleware('throttle:6,1,engine-version')
+        ->name('servers.databases.engine.version.update');
+    Route::post('servers/{server}/databases/{database}/engine/version/back', [EngineVersionController::class, 'back'])
+        ->middleware('throttle:6,1,engine-version')
+        ->name('servers.databases.engine.version.back');
     Route::post('servers/{server}/databases/{database}/engine/start', [DatabaseEngineController::class, 'start'])
         ->middleware('throttle:6,1,engine-start')
         ->name('servers.databases.engine.start');

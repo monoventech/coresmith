@@ -7,9 +7,16 @@
     let {
         id,
         apps,
+        legend = 'Stop while it loads:',
         stop = $bindable([]),
         errors = {}
-    }: { id: string; apps: RestoreApp[]; stop: string[]; errors?: Record<string, string> } = $props()
+    }: {
+        id: string
+        apps: RestoreApp[]
+        legend?: string
+        stop: string[]
+        errors?: Record<string, string>
+    } = $props()
 
     const running = $derived(apps.filter((app) => app.running))
 
@@ -20,7 +27,7 @@
 
 {#if running.length > 0}
     <fieldset class="m-0 mt-4 border-0 p-0" data-testid="{id}-apps">
-        <legend class="mb-1.5 p-0 text-[13px] font-medium">Stop while it loads:</legend>
+        <legend class="mb-1.5 p-0 text-[13px] font-medium">{legend}</legend>
         {#each running as app (app.id)}
             <div class="flex min-h-9 items-center gap-2.5">
                 <Checkbox

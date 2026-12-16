@@ -37,6 +37,8 @@ final class MoveColumns
         'is_external', 'last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'redis_role', 'max_memory_mb',
     ];
 
+    public const DATABASE_USERS = ['name', 'access', 'password'];
+
     public const SERVICES = [
         'name', 'slug', 'system_user', 'marker', 'kind', 'command', 'folder', 'variables', 'memory_mb', 'local_network', 'wanted', 'awaits_sign_in', 'created_at',
     ];

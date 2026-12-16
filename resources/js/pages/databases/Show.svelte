@@ -7,6 +7,7 @@
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
+    import ExtensionsCard from '@/components/databases/ExtensionsCard.svelte'
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
@@ -14,17 +15,22 @@
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
+    import UsersCard from '@/components/databases/UsersCard.svelte'
+    import VersionCard from '@/components/databases/VersionCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
-    import { Button } from '@/components/ui/button'
+    import { Button, buttonVariants } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import type {
         BackupList,
         BackupRow,
         BackupSchedule,
+        DatabaseExtensions,
         DatabaseHealth,
         DatabaseTunnel,
+        DatabaseUsers,
         EngineSettings,
+        EngineVersion,
         QuerySummary,
         RedisSettings,
         RestoreApp,
@@ -34,6 +40,7 @@
     } from '@/lib/databases'
     import { databaseState, databaseUrl } from '@/lib/databases'
     import { ENGINES } from '@/lib/projects'
+    import { cn } from '@/lib/utils'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
 
@@ -51,10 +58,14 @@
         apps = [],
         redis_memory = null,
         health = null,
+        data_href = null,
         logs_href = null,
         engine = null,
         stopped = null,
+        version = null,
         queries = null,
+        users = null,
+        extensions = null,
         tunnel = null,
         import_address = null
     }: {
@@ -94,10 +105,14 @@
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
         health?: DatabaseHealth | null
+        data_href?: string | null
         logs_href?: string | null
         engine?: EngineSettings | null
         stopped?: StoppedEngine | null
+        version?: EngineVersion | null
         queries?: QuerySummary | null
+        users?: DatabaseUsers | null
+        extensions?: DatabaseExtensions | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
     } = $props()
@@ -225,6 +240,29 @@
         return () => clearTimeout(timer)
     })
 
+    $effect(() => {
+        if (version?.state !== 'running') {
+            return
+        }
+
+        const timer = setInterval(
+            () => router.reload({ only: ['version', 'stopped', 'database', 'health', 'engine'] }),
+            3000
+        )
+
+        return () => clearInterval(timer)
+    })
+
+    $effect(() => {
+        if (extensions?.change?.state !== 'running') {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['extensions', 'health'] }), 3000)
+
+        return () => clearInterval(timer)
+    })
+
     const START_POLLS = 20
     let startPolls = $state(START_POLLS)
 
@@ -345,9 +383,20 @@
             </p>
         {/if}
     </div>
-    {#if can.backup}
-        <Button variant="outline" disabled={unavailable} onclick={backup}>Back up now</Button>
-    {/if}
+    <div class="flex flex-wrap gap-2 max-sm:w-full">
+        {#if data_href}
+            <Link
+                href={data_href}
+                class={cn(buttonVariants({ variant: 'outline' }), 'max-sm:h-11 max-sm:flex-1')}
+                data-testid="browse-data">Browse data</Link
+            >
+        {/if}
+        {#if can.backup}
+            <Button variant="outline" class="max-sm:h-11 max-sm:flex-1" disabled={unavailable} onclick={backup}
+                >Back up now</Button
+            >
+        {/if}
+    </div>
 </div>
 
 {#if database.status === 'failed'}
@@ -481,6 +530,7 @@
                 serverName={server.name}
                 gaveUp={healthPolls >= HEALTH_POLLS}
                 canRaise={engine?.can_change ?? false}
+                dataHref={data_href}
                 logsHref={logs_href}
                 stopped={stopped?.name ?? null}
             />
@@ -501,6 +551,14 @@
                 {engine}
                 serverName={server.name}
                 href={route('servers.databases.engine.update', [server.id, database.id])}
+            />
+        {/if}
+        {#if version}
+            <VersionCard
+                {version}
+                {server}
+                databaseId={database.id}
+                busy={stopped !== null || engine?.changing || running}
             />
         {/if}
     </div>
@@ -540,6 +598,17 @@
                     </div>
                 {/if}
             </div>
+        {/if}
+        {#if users}
+            <UsersCard {users} {server} {database} {tunnel} stopped={stopped !== null} />
+        {/if}
+        {#if extensions}
+            <ExtensionsCard
+                {extensions}
+                {server}
+                {database}
+                busy={stopped !== null || running || version?.state === 'running'}
+            />
         {/if}
         {#if redis_memory}
             {#key redis_memory.memory_mb + redis_memory.role}

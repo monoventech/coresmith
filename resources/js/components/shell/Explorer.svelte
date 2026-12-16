@@ -575,7 +575,7 @@
     {#if filtering}
         <div
             id="explorer-results"
-            class="-mx-3 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3"
+            class="relative -mx-3 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3"
             data-testid="explorer-results"
         >
             <p id="explorer-filter-status" class="m-0 px-1.5 text-xs text-muted-foreground" aria-live="polite">
@@ -643,7 +643,7 @@
 
     <div
         bind:this={lists}
-        class={cn('-mx-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3', filtering && 'hidden')}
+        class={cn('relative -mx-3 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3', filtering && 'hidden')}
         data-testid="explorer-lists"
     >
         {#if pinnedRows.length > 0}

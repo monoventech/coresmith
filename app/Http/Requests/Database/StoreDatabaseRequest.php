@@ -14,6 +14,7 @@ use App\Enums\PrivilegeLevel;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Database\AppDatabaseChoice;
+use App\Services\Database\PostgresVersions;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -38,6 +39,7 @@ final class StoreDatabaseRequest extends FormRequest
             'type' => ['required', Rule::enum(DatabaseType::class)->only(DatabaseType::servers())],
             'application_id' => ['required', 'string'],
             'privilege_level' => ['required_unless:type,redis', 'nullable', Rule::enum(PrivilegeLevel::class)],
+            'version' => ['nullable', 'integer', Rule::in($this->route('server') instanceof Server ? PostgresVersions::toStartOn($this->route('server')) : [])],
         ];
     }
 
@@ -79,6 +81,11 @@ final class StoreDatabaseRequest extends FormRequest
         return DatabaseType::from($this->string('type')->value());
     }
 
+    public function version(): ?int
+    {
+        return $this->type() === DatabaseType::Postgresql && $this->filled('version') ? $this->integer('version') : null;
+    }
+
     public function privileges(): PrivilegeLevel
     {
         return PrivilegeLevel::tryFrom($this->string('privilege_level')->value()) ?? PrivilegeLevel::Standard;
@@ -91,6 +98,7 @@ final class StoreDatabaseRequest extends FormRequest
     {
         return [
             'application_id.required' => 'Pick the app this database is for.',
+            'version.*' => 'Pick one of the versions listed.',
         ];
     }
 }

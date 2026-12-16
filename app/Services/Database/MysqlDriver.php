@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Enums\DatabaseAccess;
 use App\Enums\PrivilegeLevel;
 use App\Services\SafeName;
 
@@ -30,12 +31,19 @@ final class MysqlDriver
         return "CREATE DATABASE IF NOT EXISTS `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
     }
 
-    public function createUser(string $user, string $password): string
+    public function createUser(string $user, string $password, bool $new = false): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
         $escaped = $this->quoteLiteral($password);
 
-        return "CREATE USER IF NOT EXISTS '{$user}'@'localhost' IDENTIFIED BY {$escaped};";
+        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$escaped};";
+    }
+
+    public function admit(string $database, string $user, DatabaseAccess $access): string
+    {
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return "GRANT {$access->tables()}, SHOW VIEW ON {$this->exactly($database)}.* TO '{$user}'@'localhost';";
     }
 
     public function changePassword(string $user, #[\SensitiveParameter] string $password): string
@@ -125,7 +133,7 @@ final class MysqlDriver
 
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode ' . escapeshellarg($database);
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
     }
 
     public function start(string $unit = self::RED_HAT_UNIT): string

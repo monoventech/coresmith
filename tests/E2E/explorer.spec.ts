@@ -190,6 +190,21 @@ test.describe('the explorer', () => {
         await expect(explorer(page).getByRole('link', { name: /^ledger,/ })).toHaveAttribute('aria-current', 'page')
     })
 
+    test('a long list scrolls inside it and never stretches the page', async ({ page }) => {
+        await page.goto('/dashboard')
+        const apps = explorer(page).getByRole('button', { name: /^Show \d+ more$/ })
+
+        while ((await apps.count()) > 0) {
+            await apps.first().click()
+        }
+
+        await expect
+            .poll(() =>
+                page.evaluate(() => document.documentElement.scrollHeight - document.documentElement.clientHeight)
+            )
+            .toBe(0)
+    })
+
     test('folding a project is remembered across a reload', async ({ page }) => {
         await page.goto('/dashboard')
 

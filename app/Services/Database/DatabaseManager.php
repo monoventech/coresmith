@@ -70,6 +70,8 @@ final class DatabaseManager
         private readonly RedisInstance $redis = new RedisInstance,
         private readonly CoresmithDatabase $own = new CoresmithDatabase([]),
         private readonly SqliteBackups $sqlite = new SqliteBackups,
+        private readonly DatabaseUsers $users = new DatabaseUsers,
+        private readonly PostgresExtensions $extensions = new PostgresExtensions,
     ) {}
 
     public static function generatePassword(): string
@@ -107,7 +109,8 @@ final class DatabaseManager
         $debian = $this->debian($server->os_name);
 
         try {
-            $connection->execute($packages->isInstalled($package) . ' || { ' . $packages->install([$package]) . ' && ' . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            [$there, $install] = $type === DatabaseType::Postgresql && $debian ? $this->postgresOnDebian($server, $packages->install([$package])) : [$packages->isInstalled($package), $packages->install([$package])];
+            $connection->execute("{$there} || { {$install} && " . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
             if (!in_array($type->value, $installed, true)) {
                 $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
@@ -133,6 +136,16 @@ final class DatabaseManager
         }
 
         return false;
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function postgresOnDebian(Server $server, string $shipped): array
+    {
+        $major = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->value('starts_on');
+
+        return ['ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1', $major === null ? $shipped : PostgresVersions::install((int) $major)];
     }
 
     private function fitToServer(SSHConnection $connection, DatabaseType $type): void
@@ -265,17 +278,17 @@ final class DatabaseManager
         $this->refuseCoresmithsOwn($database);
 
         $name = (string) $database->name;
-        $user = (string) $database->db_user;
+        $users = [(string) $database->db_user, ...($database->type === DatabaseType::Redis ? [] : $database->extraUsers()->pluck('name')->all())];
 
         match ($database->type) {
             DatabaseType::Mysql => $this->run($connection, [
                 $this->mysql->command('SET SESSION lock_wait_timeout = 30; ' . $this->mysql->dropDatabase($name)),
-                $this->mysql->command($this->mysql->dropUser($user)),
+                ...array_map(fn(string $user): string => $this->mysql->command($this->mysql->dropUser($user)), $users),
             ]),
             DatabaseType::Postgresql => $this->run($connection, [
                 $this->postgres->command($this->postgres->endSessions($name)),
                 $this->postgres->command($this->postgres->dropDatabase($name)),
-                $this->postgres->command($this->postgres->dropUser($user)),
+                ...array_map(fn(string $user): string => $this->postgres->command($this->postgres->dropUser($user)), $users),
             ]),
             DatabaseType::Redis => $database->onSharedRedis() ? null : $this->redis->drop($connection, (int) $database->port),
         };
@@ -447,8 +460,12 @@ final class DatabaseManager
             $this->postgres->command($this->postgres->grant($name, $user, PrivilegeLevel::tryFrom((string) $database->privilege_level) ?? PrivilegeLevel::Standard), $name),
         ]);
 
+        foreach ($database->extraUsers as $extra) {
+            $this->users->admit($connection, $database, $extra);
+        }
+
         foreach ((array) $database->extensions as $extension) {
-            $connection->execute($this->postgres->command($this->postgres->createExtension((string) $extension, $name), $name), sudo: true)->throw();
+            $this->extensions->turnOn($connection, $database, (string) $extension);
         }
     }
 
@@ -469,7 +486,7 @@ final class DatabaseManager
         ]);
 
         foreach ((array) $database->extensions as $extension) {
-            $connection->execute($this->postgres->command($this->postgres->createExtension((string) $extension, $name), $name), sudo: true)->throw();
+            $this->extensions->turnOn($connection, $database, (string) $extension);
         }
     }
 

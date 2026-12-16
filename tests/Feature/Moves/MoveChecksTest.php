@@ -101,6 +101,18 @@ test('a database whose settings are broken is refused', function () {
         ->toBe(["The drop table; database's settings in the file aren't valid. Download the move file again."]);
 });
 
+test("a database's other users have to be ones Coresmith could have made", function (array $users, bool $fine) {
+    CloudBilling::enable();
+
+    expect(app(MoveChecks::class)->problems(moveChecksWith('databases', ['users' => $users])) === [])->toBe($fine);
+})->with([
+    'none' => [[], true],
+    'a reader' => [[['name' => 'analytics', 'access' => 'read', 'password' => 'secret']], true],
+    'a name with a quote in it' => [[['name' => 'a"; DROP ROLE x', 'access' => 'read', 'password' => 'secret']], false],
+    'an access Coresmith does not know' => [[['name' => 'analytics', 'access' => 'superuser', 'password' => 'secret']], false],
+    'no password' => [[['name' => 'analytics', 'access' => 'read']], false],
+]);
+
 test("Coresmith Cloud checks the team's S3 settings like its own form", function () {
     CloudBilling::enable();
     $payload = moveChecksPayload();

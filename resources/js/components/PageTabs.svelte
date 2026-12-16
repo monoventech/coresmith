@@ -2,12 +2,18 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
+    import StayLink from '@/components/StayLink.svelte'
     import { cn } from '@/lib/utils'
     import { Link, page } from '@inertiajs/svelte'
 
     type Tab = { label: string; href: string; current?: boolean }
 
-    let { tabs = [], label = 'Sections', class: className }: { tabs: Tab[]; label?: string; class?: string } = $props()
+    let {
+        tabs = [],
+        label = 'Sections',
+        stay = null,
+        class: className
+    }: { tabs: Tab[]; label?: string; stay?: string[] | null; class?: string } = $props()
 
     let nav = $state<HTMLElement | null>(null)
     let more = $state({ start: false, end: false })
@@ -79,17 +85,13 @@
     )}
     aria-label={label}
 >
-    {#each tabs as tab (tab.href)}
+    {#each tabs as tab (tab.label)}
         {@const current = tab.current ?? path === pathOf(tab.href)}
-        <Link
-            href={tab.href}
-            preserveScroll
-            aria-current={current ? 'page' : undefined}
-            class={cn(
-                'focus-ring relative -mb-px shrink-0 rounded-sm bg-transparent px-0.5 py-2.5 text-[14px] font-medium no-underline transition-colors duration-(--dur-fast) ease-(--ease-out-soft)',
-                current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
-            )}
-        >
+        {@const look = cn(
+            'focus-ring relative -mb-px shrink-0 rounded-sm bg-transparent px-0.5 py-2.5 text-[14px] font-medium no-underline transition-colors duration-(--dur-fast) ease-(--ease-out-soft)',
+            current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+        )}
+        {#snippet words()}
             {tab.label}
             <span
                 aria-hidden="true"
@@ -98,6 +100,15 @@
                     current ? 'opacity-100' : 'opacity-0'
                 )}
             ></span>
-        </Link>
+        {/snippet}
+        {#if stay}
+            <StayLink href={tab.href} only={stay} aria-current={current ? 'page' : undefined} class={look}
+                >{@render words()}</StayLink
+            >
+        {:else}
+            <Link href={tab.href} preserveScroll aria-current={current ? 'page' : undefined} class={look}
+                >{@render words()}</Link
+            >
+        {/if}
     {/each}
 </nav>

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\DatabaseAccess;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
@@ -134,6 +135,16 @@ test('a Redis of its own keeps its memory limit and what it holds, and one from 
         ->and($cache->max_memory_mb)->toBe(300)
         ->and($jobs->redisRole())->toBe(RedisRole::Mixed)
         ->and($jobs->max_memory_mb)->toBeNull();
+});
+
+test("a database's other users come with it, and an older file has none", function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $older = ['server' => 's2', 'type' => 'postgresql', 'name' => 'acme', 'db_user' => 'acme', 'db_password' => 'database-password-moves', 'credentials_shown_at' => null, 'host' => '127.0.0.1', 'port' => 5432, 'status' => 'active', 'privilege_level' => 'standard', 'extensions' => [], 'is_external' => false, 'last_offsite_at' => null, 'last_offsite_key' => null, 'last_offsite_error' => null];
+
+    $team = app(TeamImporter::class)->import(teamImporterPayload(['databases' => [[...$older, 'name' => 'shop', 'db_user' => 'shop', 'users' => [['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']]], $older]]), teamImporterCode($owner), $owner);
+
+    expect($team->databases()->where('name', 'shop')->sole()->extraUsers->map->only(['name', 'access', 'password'])->all())->toBe([['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-moves']])
+        ->and($team->databases()->where('name', 'acme')->sole()->extraUsers)->toBeEmpty();
 });
 
 test('teammates are invited with their roles and the importer is not', function () {

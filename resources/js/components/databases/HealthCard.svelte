@@ -12,6 +12,7 @@
         serverName,
         gaveUp,
         canRaise = false,
+        dataHref = null,
         logsHref = null,
         stopped = null
     }: {
@@ -20,9 +21,16 @@
         serverName: string
         gaveUp: boolean
         canRaise?: boolean
+        dataHref?: string | null
         logsHref?: string | null
         stopped?: string | null
     } = $props()
+
+    function rowsOf(name: string): string {
+        const [schema, table] = name.includes('.') ? name.split(/\.(.*)/s) : [null, name]
+
+        return `${dataHref}?${new URLSearchParams({ table, ...(schema ? { schema } : {}) })}`
+    }
 
     const count = new Intl.NumberFormat('en-GB')
     const engine = $derived(health.version?.split(' ')[0])
@@ -82,7 +90,15 @@
                 {#each health.tables as table (table.name)}
                     <li class="border-t border-border py-2">
                         <div class="flex items-baseline gap-3 text-[12.5px]">
-                            <span class="min-w-0 flex-1 truncate font-mono" title={table.name}>{table.name}</span>
+                            {#if dataHref}
+                                <Link
+                                    href={rowsOf(table.name)}
+                                    class="focus-ring min-w-0 flex-1 truncate rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
+                                    title="See the rows of {table.name}">{table.name}</Link
+                                >
+                            {:else}
+                                <span class="min-w-0 flex-1 truncate font-mono" title={table.name}>{table.name}</span>
+                            {/if}
                             <span class="text-muted-foreground"
                                 >{count.format(table.rows)} {table.rows === 1 ? 'row' : 'rows'}</span
                             >

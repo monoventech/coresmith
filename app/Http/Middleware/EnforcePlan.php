@@ -55,6 +55,8 @@ final class EnforcePlan
         'settings.moving.destroy',
         'settings.removal.store',
         'settings.offsite-backups.destroy',
+        'servers.databases.data.rows',
+        'servers.databases.data.row',
     ];
 
     public const NAMES_ITS_OWN_TEAM = ['servers.store'];

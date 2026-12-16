@@ -11,12 +11,14 @@ namespace App\Services\Moves;
 use App\Enums\ApplicationStatus;
 use App\Enums\ApplicationType;
 use App\Enums\CloudProviderType;
+use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
 use App\Enums\Edition;
 use App\Enums\PackageSource;
 use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
 use App\Http\Requests\Service\ServiceRequest;
+use App\Models\DatabaseUser;
 use App\Models\Service;
 use App\Services\Database\S3DestinationInput;
 use App\Services\Network\OwnAddress;
@@ -150,6 +152,10 @@ final class MoveChecks
             'db_user' => ['nullable', 'string', 'regex:' . SafeName::DATABASE_PATTERN],
             'port' => ['nullable', 'integer', 'between:1,65535'],
             'project' => ['nullable', Rule::in($refs['projects'])],
+            'users' => ['sometimes', 'array', 'max:' . DatabaseUser::MOST],
+            'users.*.name' => ['required', 'string', 'regex:' . SafeName::DATABASE_PATTERN, 'max:32'],
+            'users.*.access' => ['required', Rule::enum(DatabaseAccess::class)],
+            'users.*.password' => ['required', 'string', 'max:255'],
         ];
     }
 
