@@ -58,6 +58,7 @@ final class ChangeEngineVersion implements ShouldQueue
         $progress = new EngineUpgrade($this->engine);
         $pause = AppPause::of($server?->getKey(), $this->stop);
         $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('state', DatabaseHistory::ON)->first();
+        $held = null;
         $error = null;
         $version = null;
 
@@ -77,7 +78,8 @@ final class ChangeEngineVersion implements ShouldQueue
             }
 
             $progress->step('switching');
-            $history === null || app(HistoryServer::class)->hold($connections->for($server));
+            $held = $history;
+            $held === null || app(HistoryServer::class)->hold($connections->for($server));
             $version = $this->back ? $upgrade->goBack($connections->for($server), $this->from, $this->to) : $upgrade->upgrade($connections->for($server), $this->from, $this->to);
         } catch (EngineBusy) {
             $error = "A backup or a restore is running on {$server->name}, so nothing changed. Try again once it's done.";
@@ -88,7 +90,7 @@ final class ChangeEngineVersion implements ShouldQueue
             $error = "Coresmith lost touch with {$server->name} while it changed {$this->engine->name()}. Its page says which version it runs. " . SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
         }
 
-        $history === null || rescue(fn() => app(DatabaseHistories::class)->restart($connections->for($server), $history));
+        $held === null || rescue(fn() => app(DatabaseHistories::class)->restart($connections->for($server), $held));
 
         if ($pause->holdsAny()) {
             $error === null ? $progress->step('starting') : $progress->end('starting', EngineSteps::RUNNING);

@@ -227,7 +227,7 @@ final class DatabaseController extends Controller
                     'id' => $application->id,
                     'name' => $application->name . ($application->server_id === $server->id ? '' : " on {$application->server?->name}"),
                     'uses' => $usage->mentions($application, $database),
-                    'running' => $application->power_state === PowerState::Active,
+                    'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
                 ])->values()->all(),
         ]);
     }

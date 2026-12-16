@@ -442,6 +442,11 @@ test('an upgrade holds the log, then starts over on the new version', function (
         ->and($history->major)->toBeNull()
         ->and(strpos($said, 'echo upgrade > ~postgres/coresmith-log/gap'))->toBeLessThan(strpos($said, 'rm -f ~postgres/coresmith-log/*.gz'));
 
+    $line = $history->line;
+    $this->ssh->respondTo('/var/coresmith/backups', 'pg_dump: error', 1);
+    app()->call([new ChangeEngineVersion($engine, 18, 19, false, []), 'handle']);
+    expect($history->refresh()->line)->toBe($line);
+
     $engine->forceFill(['upgrade' => ['state' => 'running']])->save();
     $before = count($this->ssh->commands());
     historyKeep($history);
