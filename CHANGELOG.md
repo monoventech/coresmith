@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.67 (2026-12-16)
+
+### Added
+- feat: look through a database's tables and run SQL in the browser (#337)
+- feat: pick the PostgreSQL version of a server's first database, and keep it through a move (#336)
+- feat: more users for a database, PostgreSQL upgrades you can undo, and its extensions (#335)
+
+### Fixed
+- fix: a long list in the explorer no longer stretches every page with empty space (#338)
+
 ## v0.8.66 (2026-12-16)
 
 ### Added
