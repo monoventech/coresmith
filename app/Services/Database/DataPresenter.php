@@ -49,9 +49,11 @@ final class DataPresenter
     /**
      * @return array{kind: string, text: string, words: string|null}
      */
-    public function unreachable(Server $server): array
+    public function unreachable(Server $server, bool $unsure = false): array
     {
-        return $this->trouble(self::UNREACHABLE, "Coresmith couldn't reach {$server->name}. Check it's online, then try again.");
+        return $this->trouble(self::UNREACHABLE, $unsure
+            ? "Coresmith lost touch with {$server->name}, so it doesn't know whether that was saved. Read the rows again before you try once more."
+            : "Coresmith couldn't reach {$server->name}. Check it's online, then try again.");
     }
 
     /**
@@ -91,6 +93,9 @@ final class DataPresenter
             SqlAnswer::COMMAND => "Commands that start with a backslash don't work here, only SQL does.",
             SqlAnswer::TOO_BIG => 'The result is too big to read here. Add a LIMIT, then run it again.',
             SqlAnswer::TOO_OLD => "PostgreSQL on {$server->name} is missing a security update this page needs. Install the server's package updates, then try again.",
+            SqlAnswer::TOO_MUCH => "That's more than Coresmith can hand over at once. Filter the rows first, or download a backup from the database's page.",
+            SqlAnswer::MOVED => "This row isn't as it was when you opened it, so nothing changed.",
+            SqlAnswer::STOPPED => 'The database kept the row as it was. A trigger on the table may have stopped the change.',
             SqlAnswer::SIGN_IN => "{$engine} on {$server->name} didn't let Coresmith in as {$database->db_user}.",
             default => "{$engine} refused it.",
         }, in_array($answer->trouble, [SqlAnswer::SIGN_IN, SqlAnswer::REFUSED], true) ? $answer->error : null);

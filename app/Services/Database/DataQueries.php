@@ -55,6 +55,31 @@ final class DataQueries
             . "\nLIMIT {$perPage};";
     }
 
+    public function export(DatabaseType $type, DataTable $table, RowsAsked $asked, int $rows): string
+    {
+        $postgres = $type === DatabaseType::Postgresql;
+        $rest = " FROM {$this->table($type, $table)} t" . $this->clause(' WHERE ', $this->matching($type, $table, $asked, 't.')) . $this->clause(' ORDER BY ', $this->order($type, $table, $asked, 't.')) . " LIMIT {$rows}";
+
+        if ($postgres) {
+            return 'COPY (SELECT ' . implode(', ', array_map(fn(DataColumn $column): string => 't.' . $this->quoted($type, $column->name), $table->columns)) . "{$rest}) TO STDOUT WITH (FORMAT csv, HEADER true);";
+        }
+
+        $heads = implode(',', array_map(fn(DataColumn $column): string => '"' . str_replace('"', '""', $column->name) . '"', $table->columns));
+        $cells = implode(", ',', ", array_map(function (DataColumn $column) use ($type): string {
+            $name = 't.' . $this->quoted($type, $column->name);
+            $text = match (true) {
+                $column->binary($type) => "CONCAT('0x', LOWER(HEX({$name})))",
+                $column->is(['bit']) => "BIN({$name} + 0)",
+                $column->shape() => "ST_AsText({$name})",
+                default => "REPLACE(CAST({$name} AS CHAR), '\"', '\"\"')",
+            };
+
+            return "IF({$name} IS NULL, '', CONCAT('\"', {$text}, '\"'))";
+        }, $table->columns));
+
+        return "SELECT {$this->literal($type, $heads)};\nSELECT CONCAT({$cells}){$rest};";
+    }
+
     public function count(DatabaseType $type, DataTable $table, RowsAsked $asked): string
     {
         return "SELECT COUNT(*) FROM {$this->table($type, $table)} t" . $this->clause(' WHERE ', $this->matching($type, $table, $asked, 't.')) . ';';
@@ -65,9 +90,80 @@ final class DataQueries
      */
     public function row(DatabaseType $type, DataTable $table, array $values, int $characters): string
     {
-        $matches = array_map(fn(DataColumn $column, string $value): string => "t.{$this->quoted($type, $column->name)} = {$this->literal($type, $value, $column)}", $table->key(), $values);
+        return $this->cells($type, $table, $characters) . ' WHERE ' . implode(' AND ', $this->keyed($type, $table, $values)) . ' LIMIT 1;';
+    }
 
-        return $this->cells($type, $table, $characters) . ' WHERE ' . implode(' AND ', $matches) . ' LIMIT 1;';
+    /**
+     * @param  list<string>  $key
+     * @param  array<string, string|null>  $before
+     * @param  array<string, string|null>  $set
+     */
+    public function change(DatabaseType $type, DataTable $table, array $key, array $before, array $set): string
+    {
+        $postgres = $type === DatabaseType::Postgresql;
+        $of = $this->rowOf($type, $table);
+        $same = array_map(function (string $name) use ($type, $postgres, $before, $of): string {
+            $column = "{$of}." . $this->quoted($type, $name);
+            $was = $this->value($type, $before[$name] ?? null);
+
+            return $postgres ? "{$column}::text IS NOT DISTINCT FROM {$was}" : "CAST({$column} AS CHAR) COLLATE utf8mb4_bin <=> {$was}";
+        }, array_keys($set));
+        $where = implode(' AND ', [...$this->keyed($type, $table, $key, $of), ...$same]);
+        $values = implode(', ', array_map(fn(string $name, ?string $value): string => $this->quoted($type, $name) . " = {$this->value($type, $value)}", array_keys($set), $set));
+
+        return $this->alone($type, $table, $where, 'UPDATE ' . $this->table($type, $table) . ($postgres ? ' t' : '') . " SET {$values} WHERE {$where}" . ($postgres ? ';' : ' LIMIT 1;'));
+    }
+
+    /**
+     * @param  list<string>  $key
+     */
+    public function remove(DatabaseType $type, DataTable $table, array $key): string
+    {
+        $postgres = $type === DatabaseType::Postgresql;
+        $where = implode(' AND ', $this->keyed($type, $table, $key, $this->rowOf($type, $table)));
+
+        return $this->alone($type, $table, $where, 'DELETE FROM ' . $this->table($type, $table) . ($postgres ? ' t' : '') . " WHERE {$where}" . ($postgres ? ';' : ' LIMIT 1;'));
+    }
+
+    /**
+     * @param  array<string, string|null>  $set
+     */
+    public function add(DatabaseType $type, DataTable $table, array $set): string
+    {
+        if ($set === []) {
+            return "INSERT INTO {$this->table($type, $table)} " . ($type === DatabaseType::Postgresql ? 'DEFAULT VALUES;' : '() VALUES ();');
+        }
+
+        $names = implode(', ', array_map(fn(string $name): string => $this->quoted($type, $name), array_keys($set)));
+        $values = implode(', ', array_map(fn(?string $value): string => $this->value($type, $value), $set));
+
+        return "INSERT INTO {$this->table($type, $table)} ({$names}) VALUES ({$values});";
+    }
+
+    private function alone(DatabaseType $type, DataTable $table, string $where, string $change): string
+    {
+        $postgres = $type === DatabaseType::Postgresql;
+
+        return ($postgres ? 'BEGIN' : 'START TRANSACTION') . ";\nSELECT 1 AS found FROM {$this->table($type, $table)}" . ($postgres ? ' t' : '') . " WHERE {$where} FOR UPDATE;\n{$change}\nCOMMIT;";
+    }
+
+    private function rowOf(DatabaseType $type, DataTable $table): string
+    {
+        return $type === DatabaseType::Postgresql ? 't' : $this->table($type, $table);
+    }
+
+    /**
+     * @param  list<string>  $key
+     * @return list<string>
+     */
+    private function keyed(DatabaseType $type, DataTable $table, array $key, string $of = 't'): array
+    {
+        return array_map(fn(DataColumn $column, string $value): string => "{$of}.{$this->quoted($type, $column->name)} = {$this->literal($type, $value, $column)}", $table->key(), $key);
+    }
+
+    private function value(DatabaseType $type, ?string $value): string
+    {
+        return $value === null ? 'NULL' : $this->literal($type, $value);
     }
 
     private function cells(DatabaseType $type, DataTable $table, int $characters): string
@@ -119,7 +215,8 @@ final class DataQueries
         $text = $postgres ? "{$name}::text" : "CAST({$name} AS CHAR) COLLATE utf8mb4_unicode_ci";
         $same = $postgres && $column->is(self::COMPARED_AS_TEXT) ? $text : $name;
         $value = $this->literal($type, $asked->value, $column);
-        $like = ($postgres ? 'ILIKE ' : 'LIKE ') . $this->literal($type, ($asked->test === RowTest::Has ? '%' : '') . addcslashes($asked->value, '\\%_') . '%');
+        $escaped = preg_replace('/[|%_\\\\]/', '|$0', $asked->value);
+        $like = ($postgres ? 'ILIKE ' : 'LIKE ') . $this->literal($type, ($asked->test === RowTest::Has ? '%' : '') . $escaped . '%') . ($escaped === $asked->value ? '' : " ESCAPE '|'");
 
         return match ($asked->test) {
             RowTest::Is => "{$same} = {$value}",
@@ -152,6 +249,10 @@ final class DataQueries
             return $postgres ? "'\\x{$hex[1]}'" : "x'{$hex[1]}'";
         }
 
-        return "'" . str_replace("'", "''", $postgres ? $value : str_replace('\\', '\\\\', $value)) . "'";
+        if (!str_contains($value, '\\')) {
+            return "'" . str_replace("'", "''", $value) . "'";
+        }
+
+        return $postgres ? "E'" . str_replace(['\\', "'"], ['\\\\', "''"], $value) . "'" : "_utf8mb4 x'" . bin2hex($value) . "'";
     }
 }

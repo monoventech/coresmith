@@ -155,6 +155,7 @@
                         {#key tableLabel(table)}
                             <TableRows
                                 {urls}
+                                engine={database.type}
                                 {table}
                                 {view}
                                 {limits}
