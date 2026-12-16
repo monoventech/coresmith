@@ -464,7 +464,7 @@ test.describe('running SQL', () => {
         )
         await expect(page.getByTestId('sql-left-open')).toHaveCount(0)
 
-        await editor(page).press('ControlOrMeta+a')
+        await editor(page).locator('.cm-line').click({ clickCount: 3 })
         await page.getByRole('button', { name: 'Run the selection' }).click()
         await expect.poll(() => asked.length).toBe(2)
         expect(asked.map((each) => each.sql)).toEqual(['SELECT nope', 'SELECT nope'])
