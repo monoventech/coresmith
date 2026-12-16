@@ -48,6 +48,9 @@ use App\Models\TerminalSession;
 use App\Models\User;
 use App\Services\Cloud\CloudCatalog;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Database\Backup;
+use App\Services\Database\BackupListing;
+use App\Services\Database\DatabaseBackups;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveCodes;
@@ -224,7 +227,12 @@ final class E2ESeeder extends Seeder
         $this->scriptFailedLatest($this->application('scripted', 9930, ['custom_blueprint' => "bun install --frozen-lockfile\nbun run check\n"]));
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'fresh_db', 'db_user' => 'fresh_db', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'broken_db', 'db_user' => 'broken_db', 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
-        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
+        $archive = ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
+        app(DatabaseBackups::class)->keep($archive, new BackupListing(array_map(
+            fn(string $stamp, int $size): Backup => new Backup($stamp, Backup::at($stamp), $size, path: "/var/coresmith/backups/bench_archive/bench_archive-{$stamp}.sql.gz"),
+            ['20261201023000', '20261130023000'],
+            [1_468_006, 2_048],
+        )), 31_536_000);
         SqliteDatabase::factory()->for(Application::query()->where('slug', 'relay-edge')->sole())->create([
             'files' => [['path' => 'storage/relay.db', 'bytes' => 18_874_368], ['path' => 'storage/sessions.sqlite', 'bytes' => 90_112]],
             'last_backup_at' => now()->subHours(5),
