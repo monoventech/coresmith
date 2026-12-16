@@ -17,6 +17,8 @@ use App\Services\Database\DatabaseIsolation;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsers;
 use App\Services\Database\PostgresExtensions;
+use App\Services\Database\SqlAnswer;
+use App\Services\Database\SqlRunner;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
@@ -513,3 +515,74 @@ test('a real PostgreSQL gets pgvector, keeps it through a restore, and lets go o
         $connection->disconnect();
     }
 });
+
+test("SQL runs on a real server as the database's own user, reads only until changes are allowed, and never gets out of the database", function (DatabaseType $type) {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $suffix = Str::lower(Str::random(8));
+    $postgres = $type === DatabaseType::Postgresql;
+    $database = ManagedDatabase::factory()->for($connection->server())->create(['type' => $type, 'name' => "live_sql_{$suffix}", 'db_user' => "live_sql_{$suffix}", 'privilege_level' => 'standard', 'port' => $postgres ? 5432 : 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
+    $run = fn(string $sql, bool $changes = false, int $rows = SqlRunner::ROWS): SqlAnswer => app(SqlRunner::class)->run($connection, $database, $sql, $changes, $rows);
+
+    try {
+        $databases->create($connection, $database, $database->db_password);
+
+        $made = $run('CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(100), photo ' . ($postgres ? 'BYTEA' : 'BLOB') . ");\nINSERT INTO people VALUES (1, 'Ada', NULL), (2, '', NULL), (3, NULL, NULL), (4, 'two\nlines & <b>\t\"q\"', NULL);\nUPDATE people SET name = 'Grace' WHERE id = 1", changes: true);
+        expect($made->trouble)->toBeNull($made->error ?? '')
+            ->and(array_column($made->results, 'verb'))->toBe($postgres ? ['CREATE TABLE', 'INSERT', 'UPDATE'] : ['CREATE', 'INSERT', 'UPDATE'])
+            ->and($made->results[1]->affected)->toBe(4)
+            ->and($made->results[2]->affected)->toBe(1);
+
+        $read = $run('SELECT id, name, photo FROM people ORDER BY id; SELECT id FROM people WHERE id > 99');
+        expect($read->trouble)->toBeNull($read->error ?? '')
+            ->and($read->results)->toHaveCount(2)
+            ->and($read->results[0]->columns)->toBe(['id', 'name', 'photo'])
+            ->and($read->results[0]->rows)->toBe([['1', 'Grace', null], ['2', '', null], ['3', null, null], ['4', "two\nlines & <b>\t\"q\"", null]])
+            ->and($read->results[0]->more)->toBeFalse()
+            ->and($read->results[1]->rows)->toBe([]);
+
+        $few = $run('SELECT id FROM people ORDER BY id', rows: 3);
+        expect($few->results[0]->rows)->toBe([['1'], ['2'], ['3']])->and($few->results[0]->more)->toBeTrue();
+
+        foreach (["UPDATE people SET name = 'x'", 'DELETE FROM people', 'DROP TABLE people', 'CREATE TABLE mine (id INT)'] as $change) {
+            expect($run("SELECT 1; {$change}; SELECT 2"))->trouble->toBe(SqlAnswer::CHANGES, $change)->results->toHaveCount(1);
+        }
+
+        foreach (['\! touch /tmp/coresmith-live-sql', 'SELECT 1; \! touch /tmp/coresmith-live-sql', $postgres ? '\unrestrict guess' : '\. /etc/passwd', $postgres ? '\i /etc/passwd' : '\P id'] as $escape) {
+            expect($run($escape, changes: true)->trouble)->toBe(SqlAnswer::COMMAND, $escape);
+        }
+
+        foreach ($postgres
+            ? ["COPY (SELECT 1) TO PROGRAM 'touch /tmp/coresmith-live-sql'", "COPY people (name) FROM '/etc/passwd'", "SELECT pg_read_file('/etc/passwd')", "SELECT lo_import('/etc/passwd')"]
+            : ['system touch /tmp/coresmith-live-sql', 'source /etc/passwd', "LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE people (name)", "LOAD DATA INFILE '/etc/passwd' INTO TABLE people (name)", "SELECT 1 INTO OUTFILE '/tmp/coresmith-live-sql'"] as $escape) {
+            expect($run($escape, changes: true)->trouble)->toBe(SqlAnswer::REFUSED, $escape);
+        }
+
+        expect($connection->execute('test -e /tmp/coresmith-live-sql', sudo: true)->successful())->toBeFalse()
+            ->and($connection->execute('ls -A /tmp | grep -c "^tmp\." || true', sudo: true)->output)->toStartWith('0');
+
+        $wrong = $run("SELECT id,\n  nope\nFROM people");
+        expect($wrong->trouble)->toBe(SqlAnswer::REFUSED)
+            ->and($wrong->error)->toStartWith($postgres ? "column \"nope\" does not exist\n  nope\n  ^" : "Unknown column 'nope' in");
+
+        $open = $run("BEGIN;\nDELETE FROM people;\nSELECT COUNT(*) FROM people", changes: true);
+        expect($open->leftOpen())->toBeTrue()
+            ->and($run('SELECT COUNT(*) FROM people')->results[0]->rows)->toBe([['4']]);
+
+        $wide = $run($postgres ? "SELECT repeat('x', 100000) FROM generate_series(1, 1000)" : "SELECT REPEAT('x', 100000) FROM information_schema.COLUMNS LIMIT 1000");
+        expect($wide->cut)->toBeTrue()->and($wide->trouble)->toBeNull()->and($wide->results[0]->rows)->not->toBeEmpty();
+
+        if ($postgres) {
+            $huge = $run("WITH wide AS (SELECT repeat('x', 100000) AS x FROM generate_series(1, 50000)) SELECT * FROM wide");
+            expect($huge->cut || $huge->trouble === SqlAnswer::TOO_BIG)->toBeTrue("It ended as {$huge->trouble}: {$huge->error}");
+        }
+
+        $started = microtime(true);
+        expect($run($postgres ? 'SELECT pg_sleep(60)' : 'SELECT SLEEP(60)')->trouble)->toBe(SqlAnswer::LATE)
+            ->and(microtime(true) - $started)->toBeLessThan(SqlRunner::SECONDS + 5)
+            ->and($run($postgres ? "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(60%' AND pid <> pg_backend_pid()" : "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP(60%' AND ID <> CONNECTION_ID()")->results[0]->rows)->toBe([['0']]);
+    } finally {
+        $databases->drop($connection, $database->fresh());
+        $connection->disconnect();
+    }
+})->with([DatabaseType::Mysql, DatabaseType::Postgresql]);

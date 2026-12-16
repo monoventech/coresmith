@@ -479,7 +479,7 @@ test('restoring mysql recreates the database as root, then runs the dump as its 
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
         "mysql --protocol=socket -NBe 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators'",
         "mysql --protocol=socket -e 'GRANT ALL PRIVILEGES ON `app\\_db`.* TO '\\''app_user'\\''@'\\''localhost'\\'';'",
-        databaseManagerLoads("set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode 'app_db'"),
+        databaseManagerLoads("set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode --local-infile=0 'app_db'"),
         $mysql->command($mysql->revokeAll('app_db', 'app_user')),
         $mysql->command($mysql->grant('app_db', 'app_user', PrivilegeLevel::Standard)),
         "rm -f '/tmp/tmp.ReStOrE123'",
