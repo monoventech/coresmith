@@ -11,6 +11,7 @@ namespace App\Models;
 use App\Enums\DatabaseType;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\EngineUpgrade;
 use App\Services\Database\MysqlDriver;
 use Database\Factories\DatabaseEngineFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -78,7 +79,12 @@ class DatabaseEngine extends Model
 
     public function changing(): bool
     {
-        return $this->wanted !== null && $this->updated_at?->gt(now()->subMinutes(self::GIVES_UP_MINUTES)) === true;
+        return ($this->wanted !== null || $this->upgrading()) && $this->updated_at?->gt(now()->subMinutes(self::GIVES_UP_MINUTES)) === true;
+    }
+
+    public function upgrading(): bool
+    {
+        return (((array) $this->upgrade)['state'] ?? null) === EngineUpgrade::RUNNING;
     }
 
     public function settings(): ?EngineSettings
@@ -122,6 +128,7 @@ class DatabaseEngine extends Model
             'trouble_since' => 'datetime',
             'restarts_itself' => 'boolean',
             'isolated' => 'boolean',
+            'upgrade' => 'array',
         ];
     }
 }

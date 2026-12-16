@@ -8,13 +8,13 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\PowerState;
+use App\Exceptions\AppWouldNotStop;
 use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\SSHCommandFailedException;
-use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Notifications\Mail\Rows\RestoreSteps;
+use App\Services\Database\AppPause;
 use App\Services\Database\Backup;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
@@ -67,7 +67,7 @@ final class RestoreDatabase implements ShouldQueue
         $extension = $this->database->backupExtension();
         $working = "{$folder}/.restore-{$this->stamp}.{$extension}";
         $source = $this->progress()->source();
-        $stopped = [];
+        $pause = AppPause::of($this->database->server_id, $this->stop);
 
         try {
             $this->progress()->step('backing_up');
@@ -94,24 +94,17 @@ final class RestoreDatabase implements ShouldQueue
                 return;
             }
 
-            $applications = $this->applications();
-
-            if ($applications !== []) {
+            if (!$pause->isEmpty()) {
                 $this->progress()->step('stopping');
             }
 
-            foreach ($applications as $application) {
-                try {
-                    app()->call([new StopApplication($application), 'handle']);
-                    $stopped[] = $application;
-                    app()->call([new SyncApplicationRoute($application->fresh() ?? $application), 'handle']);
-                } catch (Throwable $e) {
-                    $error = "Coresmith couldn't stop {$application->name}, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e));
-                    $this->progress()->end('stopping', RestoreSteps::FAILED);
-                    $this->progress()->finish(false, $this->start($stopped) ? $error : "{$error} " . self::APP_STAYED_DOWN);
+            try {
+                $pause->stop();
+            } catch (AppWouldNotStop $e) {
+                $this->progress()->end('stopping', RestoreSteps::FAILED);
+                $this->progress()->finish(false, $this->start($pause) ? $e->getMessage() : "{$e->getMessage()} " . self::APP_STAYED_DOWN);
 
-                    return;
-                }
+                return;
             }
 
             $this->progress()->step('restoring');
@@ -134,12 +127,12 @@ final class RestoreDatabase implements ShouldQueue
                 }
 
                 $this->progress()->end('restoring', RestoreSteps::FAILED);
-                $this->progress()->finish(false, $this->start($stopped) ? $error : "{$error} " . self::APP_STAYED_DOWN);
+                $this->progress()->finish(false, $this->start($pause) ? $error : "{$error} " . self::APP_STAYED_DOWN);
 
                 return;
             }
 
-            $this->start($stopped);
+            $this->start($pause);
             $this->progress()->finish(true, null);
 
             if ($safety === null) {
@@ -179,40 +172,14 @@ final class RestoreDatabase implements ShouldQueue
         $offsite->fetch($connection, $destination, $this->key, $working, $this->size);
     }
 
-    /**
-     * @return list<Application>
-     */
-    private function applications(): array
+    private function start(AppPause $pause): bool
     {
-        return Application::query()
-            ->where('server_id', $this->database->server_id)
-            ->whereIn('id', $this->stop)
-            ->where('power_state', PowerState::Active->value)
-            ->orderBy('name')
-            ->orderBy('id')
-            ->get()
-            ->all();
-    }
-
-    /**
-     * @param  list<Application>  $applications
-     */
-    private function start(array $applications): bool
-    {
-        if ($applications === []) {
+        if (!$pause->holdsAny()) {
             return true;
         }
 
         $this->progress()->step('starting');
-
-        $started = array_map(fn(Application $application): bool => rescue(function () use ($application): bool {
-            app()->call([new StartApplication($application), 'handle']);
-            app()->call([new SyncApplicationRoute($application->fresh() ?? $application), 'handle']);
-
-            return true;
-        }, false), $applications);
-
-        $all = !in_array(false, $started, true);
+        $all = $pause->start();
         $this->progress()->end('starting', $all ? RestoreSteps::DONE : RestoreSteps::FAILED);
 
         return $all;

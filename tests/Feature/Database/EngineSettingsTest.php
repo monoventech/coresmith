@@ -91,7 +91,7 @@ test('the page shows what the engine uses now and what Coresmith suggests', func
     engineRead($database);
 
     $this->actingAs(engineUser($server))->get(route('servers.databases.show', [$server, $database]))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
-        ->where('engine', ['name' => 'PostgreSQL', 'memory_mb' => 128, 'max_connections' => 100, 'suggested_mb' => 512, 'smallest_mb' => 128, 'largest_mb' => 2048, 'step_mb' => 1, 'fewest' => 20, 'most' => 400, 'restarts' => true, 'changing' => false, 'error' => null, 'can_change' => true]));
+        ->where('engine', ['name' => 'PostgreSQL', 'memory_mb' => 128, 'max_connections' => 100, 'suggested_mb' => 512, 'smallest_mb' => 128, 'largest_mb' => 2048, 'step_mb' => 1, 'fewest' => 20, 'most' => 400, 'restarts' => true, 'changing' => false, 'upgrading' => false, 'error' => null, 'can_change' => true]));
 });
 
 test("the page leads people who may change the server to the engine's log", function (TeamRole $role, bool $leads) {

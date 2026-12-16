@@ -31,15 +31,18 @@ use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
 use App\Http\Controllers\DatabaseEngineController;
+use App\Http\Controllers\DatabaseExtensionsController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseQueriesController;
 use App\Http\Controllers\DatabaseRestoreController;
+use App\Http\Controllers\DatabaseUsersController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
 use App\Http\Controllers\DeployScriptAiController;
 use App\Http\Controllers\DomainTwinController;
+use App\Http\Controllers\EngineVersionController;
 use App\Http\Controllers\EnvController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\InstallationController;
@@ -416,9 +419,30 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/queries/ai', [QueryAiController::class, 'store'])
         ->middleware('throttle:ai')
         ->name('servers.databases.queries.ai.store');
+    Route::post('servers/{server}/databases/{database}/extensions', [DatabaseExtensionsController::class, 'store'])
+        ->middleware('throttle:10,1,database-extensions')
+        ->name('servers.databases.extensions.store');
+    Route::delete('servers/{server}/databases/{database}/extensions/{extension}', [DatabaseExtensionsController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-extensions')
+        ->name('servers.databases.extensions.destroy');
+    Route::post('servers/{server}/databases/{database}/users', [DatabaseUsersController::class, 'store'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.store');
+    Route::put('servers/{server}/databases/{database}/users/{databaseUser}', [DatabaseUsersController::class, 'update'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.update');
+    Route::delete('servers/{server}/databases/{database}/users/{databaseUser}', [DatabaseUsersController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-users')
+        ->name('servers.databases.users.destroy');
     Route::put('servers/{server}/databases/{database}/engine', [DatabaseEngineController::class, 'update'])
         ->middleware('throttle:10,1,engine-settings')
         ->name('servers.databases.engine.update');
+    Route::put('servers/{server}/databases/{database}/engine/version', [EngineVersionController::class, 'update'])
+        ->middleware('throttle:6,1,engine-version')
+        ->name('servers.databases.engine.version.update');
+    Route::post('servers/{server}/databases/{database}/engine/version/back', [EngineVersionController::class, 'back'])
+        ->middleware('throttle:6,1,engine-version')
+        ->name('servers.databases.engine.version.back');
     Route::post('servers/{server}/databases/{database}/engine/start', [DatabaseEngineController::class, 'start'])
         ->middleware('throttle:6,1,engine-start')
         ->name('servers.databases.engine.start');

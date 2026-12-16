@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
+use App\Services\Database\PostgresExtensions;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -490,6 +491,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
     $transport = databaseManagerRestoreTransport();
     $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd', 'port' => 5432, 'extensions' => ['pg_trgm'], 'privilege_level' => PrivilegeLevel::Standard->value]);
     $postgres = new PostgresDriver;
+    (new PostgresExtensions)->turnOn(databaseConnection($turnedOn = new FakeSSHTransport), $database, 'pg_trgm');
 
     databaseManager()->restore(databaseConnection($transport), $database, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz');
 
@@ -502,7 +504,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
         $postgres->command($postgres->keepOthersOut('app_db')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
-        $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
+        ...$turnedOn->commands(),
         databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
@@ -579,12 +581,14 @@ test('quotes, colons and backslashes in a password cannot break out of either cr
         ->and((new PostgresDriver)->passfile('app_db', 'app_user', 5432, 'pa:ss\\word'))->toBe("127.0.0.1:5432:app_db:app_user:pa\\:ss\\\\word\n");
 });
 
-test('the extension comment filter keeps data rows and drops only comment statements', function () {
-    $dump = "SET client_encoding = 'UTF8';\n"
+test('the dump filter keeps data rows and drops only what an older version or another owner would refuse', function () {
+    $dump = "SET transaction_timeout = 0;\n"
+        . "SET client_encoding = 'UTF8';\n"
         . "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n"
         . "COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';\n"
         . "COPY public.notes (id, body) FROM stdin;\n"
         . "1\tCOMMENT ON EXTENSION is my note\n"
+        . "SET transaction_timeout = 0;\tis a row\n"
         . "\\.\n"
         . "COMMENT ON TABLE public.notes IS 'kept';\n";
 
@@ -594,6 +598,7 @@ test('the extension comment filter keeps data rows and drops only comment statem
         . "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n"
         . "COPY public.notes (id, body) FROM stdin;\n"
         . "1\tCOMMENT ON EXTENSION is my note\n"
+        . "SET transaction_timeout = 0;\tis a row\n"
         . "\\.\n"
         . "COMMENT ON TABLE public.notes IS 'kept';\n");
 });

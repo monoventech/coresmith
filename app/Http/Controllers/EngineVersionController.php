@@ -1,0 +1,53 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers;
+
+use App\Http\Requests\Database\EngineVersionRequest;
+use App\Jobs\ChangeEngineVersion;
+use App\Models\DatabaseEngine;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Services\Database\EngineUpgrade;
+use App\Services\Database\PostgresVersions;
+use Illuminate\Http\RedirectResponse;
+
+final class EngineVersionController extends Controller
+{
+    public function update(EngineVersionRequest $request, Server $server, ManagedDatabase $database): RedirectResponse
+    {
+        $engine = DatabaseEngine::of($server, $database->type);
+
+        return $this->change($request, $server, $engine, (int) PostgresVersions::major($engine->version), (int) $request->validated('to'), false);
+    }
+
+    public function back(EngineVersionRequest $request, Server $server, ManagedDatabase $database): RedirectResponse
+    {
+        $engine = DatabaseEngine::of($server, $database->type);
+        $kept = ((array) $engine->upgrade)['kept'] ?? null;
+        abort_unless(is_int($kept), 404);
+
+        return $this->change($request, $server, $engine, (int) PostgresVersions::major($engine->version), $kept, true);
+    }
+
+    private function change(EngineVersionRequest $request, Server $server, DatabaseEngine $engine, int $from, int $to, bool $back): RedirectResponse
+    {
+        if ($this->busy($server, $engine) || !EngineUpgrade::claim($engine, $from, $to, $back, (string) $request->user()->getKey())) {
+            return back()->with('error', "{$engine->name()} on {$server->name} is busy with something else. Try again once it's done.");
+        }
+
+        ChangeEngineVersion::dispatch($engine->refresh(), $from, $to, $back, $request->stops());
+
+        return back()->with('success', $back ? "Going back to {$engine->name()} {$to}." : "Upgrading {$engine->name()} to {$to}.");
+    }
+
+    private function busy(Server $server, DatabaseEngine $engine): bool
+    {
+        return $engine->changing() || ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $engine->type)->get()->contains(fn(ManagedDatabase $database): bool => $database->restoring());
+    }
+}

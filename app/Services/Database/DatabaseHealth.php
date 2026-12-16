@@ -96,7 +96,7 @@ final class DatabaseHealth
     }
 
     /**
-     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
+     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, extensions?: array<string, string>, available?: list<string>, tables: list<array{name: string, rows: int, bytes: int}>}|null
      */
     private function read(ManagedDatabase $database): ?array
     {
@@ -127,6 +127,7 @@ final class DatabaseHealth
     private function postgresQuery(): string
     {
         $tables = self::TABLES;
+        $offered = "'" . implode("', '", PostgresExtensions::names()) . "'";
 
         return <<<SQL
             SELECT json_build_object(
@@ -136,6 +137,8 @@ final class DatabaseHealth
                 'connections', (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid()),
                 'max_connections', current_setting('max_connections')::int,
                 'memory_mb', pg_size_bytes(current_setting('shared_buffers')) / 1048576,
+                'extensions', (SELECT coalesce(json_object_agg(e.extname, e.extversion), '{}') FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname <> 'plpgsql' AND n.nspname <> 'coresmith'),
+                'available', (SELECT coalesce(json_agg(name), '[]') FROM pg_available_extensions WHERE name IN ({$offered})),
                 'tables', (SELECT coalesce(json_agg(biggest), '[]') FROM (
                     SELECT CASE WHEN n.nspname = 'public' THEN c.relname ELSE n.nspname || '.' || c.relname END AS name, greatest(c.reltuples, 0)::bigint AS rows, pg_total_relation_size(c.oid) AS bytes
                     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -162,7 +165,7 @@ final class DatabaseHealth
     }
 
     /**
-     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, tables: list<array{name: string, rows: int, bytes: int}>}|null
+     * @return array{version: string, started: int, size: int, connections: int, max_connections: int, memory_mb: int, extensions: array<string, string>, available: list<string>, tables: list<array{name: string, rows: int, bytes: int}>}|null
      */
     private function fromPostgres(string $output): ?array
     {
@@ -179,6 +182,8 @@ final class DatabaseHealth
             'connections' => (int) $read['connections'],
             'max_connections' => (int) $read['max_connections'],
             'memory_mb' => (int) ($read['memory_mb'] ?? 0),
+            'extensions' => array_map(strval(...), (array) ($read['extensions'] ?? [])),
+            'available' => array_values(array_map(strval(...), (array) ($read['available'] ?? []))),
             'tables' => array_map(fn(array $table): array => ['name' => (string) $table['name'], 'rows' => (int) $table['rows'], 'bytes' => (int) $table['bytes']], (array) ($read['tables'] ?? [])),
         ];
     }

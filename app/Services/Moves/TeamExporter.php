@@ -14,6 +14,7 @@ use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Models\Application;
 use App\Models\CloudProvider;
+use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\PackageCredential;
@@ -83,8 +84,8 @@ final class TeamExporter
             ])->values()->all(),
             'webhook_endpoints' => WebhookEndpoint::query()->whereIn('application_id', $applications->pluck('id'))->orderBy('id')->get()
                 ->map(fn(WebhookEndpoint $endpoint): array => ['application' => $endpoint->application_id, ...MoveColumns::read($endpoint, MoveColumns::WEBHOOK_ENDPOINTS)])->values()->all(),
-            'databases' => $team->databases()->orderBy('id')->get()
-                ->map(fn(ManagedDatabase $database): array => ['server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES)])->values()->all(),
+            'databases' => $team->databases()->with('extraUsers')->orderBy('id')->get()
+                ->map(fn(ManagedDatabase $database): array => ['server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES), 'users' => $database->extraUsers->map(fn(DatabaseUser $user): array => MoveColumns::read($user, MoveColumns::DATABASE_USERS))->all()])->values()->all(),
             'services' => Service::query()->where('team_id', $team->id)->where('status', ServiceStatus::Ready->value)->whereIn('server_id', $servers->modelKeys())->orderBy('id')->get()
                 ->map(fn(Service $service): array => ['server' => $service->server_id, ...MoveColumns::read($service, MoveColumns::SERVICES)])->values()->all(),
             'backup_destination' => $team->backupDestination === null ? null : MoveColumns::read($team->backupDestination, MoveColumns::BACKUP_DESTINATION),
