@@ -6,6 +6,7 @@ use App\Enums\ApplicationType;
 use App\Enums\DeploymentStatus;
 use App\Exceptions\InvalidRuntimeException;
 use App\Exceptions\PackageSourceFailed;
+use App\Exceptions\RuntimeBuildRanOutOfMemory;
 use App\Exceptions\RuntimeUnavailable;
 use App\Exceptions\SSHCommandFailedException;
 use App\Exceptions\SSHCommandTimedOut;
@@ -154,6 +155,19 @@ test('a compile that fails ends the deploy with the build output, removes the re
         ->and(Cache::lock('deploy:' . $deployment->application_id, 10)->get())->toBeTrue();
 
     Queue::assertNotPushed(DeployApplication::class);
+});
+
+test('a compile the server had no memory for says so, and keeps its output in the log', function () {
+    Queue::fake();
+    $deployment = installingDeployment();
+    $transport = installTransport()->respondTo('asdf install', "cc: fatal error: Killed signal terminated program cc1\ncompilation terminated.\nmake: *** [Makefile:3541: Zend/zend_execute.lo] Error 1\n", 1);
+
+    expect(fn() => installRun($deployment, $transport, [['runtime' => 'php', 'version' => '8.6.0']]))->toThrow(RuntimeBuildRanOutOfMemory::class);
+
+    expect($deployment->fresh())
+        ->status->toBe(DeploymentStatus::Failed)
+        ->failure_reason->toBe('web-1 ran out of memory while compiling PHP 8.6.0, so nothing changed. Free some memory on it, or use a server with more, then try again.')
+        ->log->toContain('Killed signal terminated program cc1');
 });
 
 test('a package source that fails is named in the reason and its output is in the log', function () {

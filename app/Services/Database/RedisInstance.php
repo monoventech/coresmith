@@ -10,6 +10,8 @@ namespace App\Services\Database;
 
 use App\Enums\RedisRole;
 use App\Exceptions\RedisSettingsRefused;
+use App\Services\Server\Selinux;
+use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Sleep;
 use RuntimeException;
@@ -59,7 +61,8 @@ final class RedisInstance
         $connection->execute("install -m 0640 -o root -g {$user} /dev/null " . self::configPath($port), sudo: true)->throw();
         $connection->uploadContent($this->config($port, $password, $memoryMb, $role), self::configPath($port));
         $connection->uploadContent($this->unitFile($port), self::unitPath($port));
-        $connection->execute('systemctl daemon-reload && systemctl enable ' . self::unit($port) . ' && systemctl restart ' . self::unit($port), sudo: true)->throw();
+        $connection->execute(Selinux::whereOn(Selinux::LET_REDIS_PAST), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        $connection->execute('systemctl daemon-reload && { systemctl reset-failed ' . self::unit($port) . ' 2>/dev/null || true; } && systemctl enable ' . self::unit($port) . ' && systemctl restart ' . self::unit($port), sudo: true)->throw();
 
         $this->assertAnswers($connection, $port, $password);
     }

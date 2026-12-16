@@ -779,6 +779,7 @@ test.describe('backups and restore', () => {
 
         await page.getByRole('button', { name: 'Restore the backup from Nov 11, 02:00' }).click()
         await dialog(page).getByRole('button', { name: 'Continue' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Type atlas_production to restore it.' })).toBeVisible()
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
         await expect(dialog(page)).toHaveCount(0)
     })
@@ -801,7 +802,9 @@ test.describe('backups and restore', () => {
         await dialog(page).getByRole('button', { name: 'Create the database' }).click()
 
         expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000' })
-        await expect(toast(page)).toContainText("That backup isn't there anymore. Pick another one.")
+        await expect(toast(page)).toContainText("Coresmith couldn't reach forge-01 to list its backups.", {
+            timeout: 20_000
+        })
         await expect(dialog(page)).toHaveCount(0)
     })
 

@@ -108,7 +108,7 @@ test('build packages are installed from a fresh index', function (string $os, st
 })->with([
     'apt' => ['ubuntu', 'apt-get update -y', 'apt-get install -y --no-install-recommends'],
     'dnf' => ['rocky', 'dnf check-update -y || true', 'dnf install -y'],
-    'yum' => ['amzn', 'yum check-update -y || true', 'yum install -y'],
+    'Amazon Linux' => ['amzn', 'dnf check-update -y || true', 'dnf install -y'],
 ]);
 
 test('a runtime with no build packages refreshes no index', function () {

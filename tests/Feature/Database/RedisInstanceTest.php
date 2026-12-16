@@ -79,7 +79,20 @@ test('an instance runs sandboxed so it can only write its own data', function ()
         ->toContain('PrivateTmp=true')
         ->toContain('ProtectHome=true')
         ->toContain('WantedBy=multi-user.target')
-        ->and($transport->commands())->toContain('systemctl daemon-reload && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service');
+        ->and($transport->commands())->toContain('systemctl daemon-reload && { systemctl reset-failed coresmith-redis-6380.service 2>/dev/null || true; } && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service');
+});
+
+test('where SELinux is on, Redis is let past it before it starts', function () {
+    $transport = redisInstanceAnswering();
+
+    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
+
+    $commands = $transport->commands();
+    $past = array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, 'semanage permissive -a redis_t')));
+    $starts = array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, 'systemctl restart coresmith-redis-6380.service')));
+
+    expect($past)->toBeLessThan($starts)
+        ->and($commands[$past])->toStartWith('if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != Disabled ]');
 });
 
 test('an instance is only ready once it answers its own password, checked without putting it on the command line', function () {

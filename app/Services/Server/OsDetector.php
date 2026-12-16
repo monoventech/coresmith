@@ -15,6 +15,15 @@ final class OsDetector
 {
     public const SUPPORTED = ['ubuntu', 'debian', 'amzn', 'rocky', 'almalinux', 'fedora'];
 
+    public const TESTED = [
+        'ubuntu' => ['Ubuntu', ['22.04', '24.04', '26.04']],
+        'debian' => ['Debian', ['12', '13']],
+        'rocky' => ['Rocky Linux', ['9', '10']],
+        'almalinux' => ['AlmaLinux', ['9', '10']],
+        'fedora' => ['Fedora', ['44']],
+        'amzn' => ['Amazon Linux', ['2023']],
+    ];
+
     public function detect(SSHConnection $connection): OsInfo
     {
         $release = $connection->execute('cat /etc/os-release');

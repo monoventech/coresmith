@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseType;
 use App\Enums\ServerStatus;
+use App\Exceptions\BackupNotListed;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -162,6 +163,6 @@ test('a backup is found by its time, wherever it is', function () {
     $database = databaseBackupsDatabase(s3: false);
     databaseBackupsOnServer((new FakeSSHTransport)->respondTo('find ', "shop-20261110023000.sql.gz\t200\n"));
 
-    expect(app(DatabaseBackups::class)->find($database, '20261110023000')?->size)->toBe(200)
-        ->and(app(DatabaseBackups::class)->find($database, '20261109000000'))->toBeNull();
+    expect(app(DatabaseBackups::class)->find($database, '20261110023000')->size)->toBe(200)
+        ->and(fn() => app(DatabaseBackups::class)->find($database, '20261109000000'))->toThrow(BackupNotListed::class, "That backup isn't there anymore. Pick another one.");
 });

@@ -24,6 +24,7 @@ function hardenSshSettings(string $password = 'no', string $root = 'without-pass
 
 function hardenSshRun(Server $server, FakeSSHTransport $transport): FakeSSHTransport
 {
+    $transport->respondTo('SSH_CONNECTION', "198.51.100.9 50122 192.0.2.20 {$server->ssh_port}");
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
     app()->call([new HardenSsh($server), 'handle']);
 

@@ -13,6 +13,7 @@ use App\Models\InstanceSetting;
 use App\Services\Server\AptPackageManager;
 use App\Services\Server\MetricsCollector;
 use App\Services\Server\PackageManagerFactory;
+use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use stdClass;
@@ -60,6 +61,7 @@ final class CaddyInstaller
 
         $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute($packages->install(['caddy']), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        $connection->execute(Selinux::whereOn(Selinux::LET_WEB_SERVER_PAST), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
     }
 
     /**
@@ -74,9 +76,13 @@ final class CaddyInstaller
                 "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list",
                 "printf 'Package: caddy\\nPin: origin dl.cloudsmith.io\\nPin-Priority: 1001\\n' > /etc/apt/preferences.d/caddy",
             ],
-            'rocky', 'almalinux', 'fedora', 'amzn' => [
+            'rocky', 'almalinux', 'fedora' => [
                 "dnf install -y 'dnf-command(copr)' || true",
                 'dnf copr enable @caddy/caddy -y',
+            ],
+            'amzn' => [
+                "dnf install -y 'dnf-command(copr)' || true",
+                'dnf copr enable @caddy/caddy epel-9-"$(uname -m)" -y',
             ],
             default => throw UnsupportedOperatingSystemException::forOs($osName),
         };

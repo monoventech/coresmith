@@ -158,7 +158,7 @@ final class DatabaseHealth
      */
     private function fromPostgres(string $output): ?array
     {
-        $read = json_decode(trim($output), true);
+        $read = preg_match('/^\{.*\}$/m', $output, $match) === 1 ? json_decode($match[0], true) : null;
 
         if (!is_array($read) || !isset($read['version'], $read['started'], $read['size'], $read['connections'], $read['max_connections'])) {
             return null;
