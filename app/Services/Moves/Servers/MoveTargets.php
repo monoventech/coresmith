@@ -27,6 +27,7 @@ use App\Services\Links\ServerLinks;
 use App\Services\Panel\SmartToggles;
 use App\Services\Server\PortAllocator;
 use App\Services\Teams\TeamAccess;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 final readonly class MoveTargets
@@ -56,6 +57,19 @@ final readonly class MoveTargets
 
                 return ['id' => (string) $server->getKey(), 'name' => (string) $server->name, 'usable' => $reason === null, 'reason' => $reason, 'note' => $this->note($application, $server)];
             })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function staying(Application $application): array
+    {
+        return $application->databases()->where('databases.server_id', '!=', $application->server_id)->with('server')->orderBy('name')->get()
+            ->groupBy('server_id')
+            ->map(fn(Collection $databases): string => $databases->pluck('name')->join(', ', ' and ') . ($databases->count() === 1 ? ' stays' : ' stay')
+                . " on {$databases->first()?->server?->name}. {$application->name} keeps using " . ($databases->count() === 1 ? 'it.' : 'them.'))
             ->values()
             ->all();
     }

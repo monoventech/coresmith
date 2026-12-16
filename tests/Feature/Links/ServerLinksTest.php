@@ -310,6 +310,23 @@ test("a moving app's link stays on the server it leaves until it has left, and i
     expect($shop->fresh()->env_variables)->toContain('DB_HOST="127.0.0.1"')->and($links->wanted($new))->toBeFalse();
 });
 
+test('the move dialog says which databases stay on other servers', function () {
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    linkedServer($team, 'web-02');
+    [$shop, $local] = [linkedApp($apps), linkedApp($apps, 'local')];
+    $shop->databases()->attach([linkedDatabase($databases)->id, linkedDatabase($databases, ['type' => DatabaseType::Redis, 'name' => 'shop_redis', 'port' => 6380])->id]);
+    $local->databases()->attach(linkedDatabase($apps, ['name' => 'local']));
+    $this->actingAs(linkedMember($team));
+    linkedTransports($databases, $apps);
+
+    $this->getJson(route('servers.applications.move.check', [$apps, $shop]))->assertJsonPath('stays', ['shop and shop_redis stay on db-01. shop keeps using them.'])->assertJsonPath('copies', []);
+    $this->getJson(route('servers.applications.move.check', [$apps, $local]))->assertJsonPath('stays', []);
+
+    $shop->databases()->detach(ManagedDatabase::query()->where('name', 'shop_redis')->sole());
+    $this->getJson(route('servers.applications.move.check', [$apps, $shop]))->assertJsonPath('stays', ['shop stays on db-01. shop keeps using it.']);
+});
+
 test('a move waits for the new server to be linked, and goes back when it cannot be', function (bool $reaches) {
     Queue::fake();
     $team = Team::factory()->create();

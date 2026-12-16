@@ -6,6 +6,7 @@ import type { Page } from '@playwright/test'
 import {
     blockingViolations,
     expect,
+    gotoApplication,
     gotoDatabase,
     gotoServerTab,
     noSidewaysScroll,
@@ -101,6 +102,22 @@ test.describe('apps and databases on different servers', () => {
         const sent = page.waitForRequest((request) => request.url().endsWith('/retry') && request.method() === 'POST')
         await failed.getByRole('button', { name: 'Try again' }).click()
         await sent
+    })
+
+    test('moving an app says which database stays where it is', async ({ page }) => {
+        await page.route('**/applications/atlas/move', async (route) => {
+            const answer = await route.fetch()
+            await route.fulfill({
+                response: answer,
+                json: { ...(await answer.json()), data: null, stays: ['shop stays on db-01. atlas keeps using it.'] }
+            })
+        })
+        await gotoApplication(page, 'forge-01', 'atlas')
+        await page.getByRole('button', { name: 'Move to another server' }).click()
+        await expect(page.getByRole('dialog').getByTestId('move-stays')).toHaveText(
+            'shop stays on db-01. atlas keeps using it.'
+        )
+        await noSidewaysScroll(page)
     })
 
     for (const theme of ['light', 'dark'] as const) {

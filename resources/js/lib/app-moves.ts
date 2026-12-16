@@ -27,6 +27,7 @@ export type MovePreview = {
     check: MoveCheck
     data: string | null
     copies: string[]
+    stays: string[]
 }
 
 export type AppMove = {
