@@ -157,8 +157,8 @@ final class MoveChecks
             'users.*.name' => ['required', 'string', 'regex:' . SafeName::DATABASE_PATTERN, 'max:32'],
             'users.*.access' => ['required', Rule::enum(DatabaseAccess::class)],
             'users.*.password' => ['required', 'string', 'max:255'],
-            'queries' => ['sometimes', 'array', 'max:' . SavedQuery::MOST],
-            'queries.*.name' => ['required', 'string', 'distinct:ignore_case', 'max:' . SavedQuery::LONGEST_NAME],
+            'queries' => ['sometimes', 'array', 'max:' . SavedQuery::MOST, fn(string $attribute, mixed $queries, Closure $fail) => SavedQuery::namedApart(array_column(array_filter((array) $queries, is_array(...)), 'name')) || $fail('Two saved queries have one name.')],
+            'queries.*.name' => ['required', 'string', 'max:' . SavedQuery::LONGEST_NAME],
             'queries.*.sql' => ['required', 'string', 'max:' . SavedQuery::LONGEST],
         ];
     }

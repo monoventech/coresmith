@@ -25,6 +25,7 @@
         Trouble
     } from '@/lib/databaseData'
     import { ask, csv, saveFile } from '@/lib/databaseData'
+    import { SqlDraft } from '@/lib/sqlDraft.svelte'
     import { cn } from '@/lib/utils'
     import { onDestroy, tick, untrack } from 'svelte'
 
@@ -32,19 +33,17 @@
         database,
         urls,
         ai,
-        queries,
         tables,
         limits,
-        sql = $bindable(''),
+        starter,
         onchanged
     }: {
         database: { name: string; type: string }
         urls: DataUrls
         ai: AiButton
-        queries: SavedQuery[]
         tables: ListedTable[]
         limits: DataLimits
-        sql?: string
+        starter: string
         onchanged: () => void
     } = $props()
 
@@ -60,19 +59,18 @@
     let refused = $state('')
     let shown = $state(0)
     let opened = $state<number | null>(null)
-    let saved = $state(untrack(() => queries))
+    let saved = $state<SavedQuery[]>([])
     let saving = $state(false)
-    let query = $state<string | null>(null)
+    let said = $state<{ text: string; sql: string } | null>(null)
     let written = $state<AiSqlAnswer | null>(null)
-    let placed = $state<string | null>(null)
-    let replaced = $state<{ sql: string; query: string | null } | null>(null)
+    const draft = new SqlDraft(untrack(() => starter))
     let card = $state<HTMLElement | null>(null)
     let timer: ReturnType<typeof setInterval> | undefined
 
     const keys = $derived(
         typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter'
     )
-    const wanted = $derived(selected || sql.trim())
+    const wanted = $derived(selected || draft.sql.trim())
     const result = $derived(run?.results[shown] ?? null)
     const lines = $derived(result?.columns?.length === 1 && /plan|explain/i.test(result.columns[0] ?? ''))
     const stoppedAt = $derived.by(() => {
@@ -92,34 +90,37 @@
 
     onDestroy(() => clearInterval(timer))
 
-    export function put(next: string, answer: AiSqlAnswer | null = null, picked: string | null = null) {
-        const same = saved.some((each) => each.sql === sql.trim())
+    export function open(next: string) {
+        show(next, null)
+    }
 
-        if (sql.trim() === '' || (picked && same)) {
-            replaced = null
-        } else if (sql !== placed) {
-            replaced = { sql, query }
-        }
+    function show(next: string, query: string | null, answer: AiSqlAnswer | null = null) {
+        const asSaved =
+            answer !== null && saved.some((each) => each.id === draft.query && each.sql === draft.sql.trim())
 
-        placed = answer ? next : null
-        sql = next
-        query = answer ? query : picked
+        draft.put(next, query, asSaved)
         written = answer
         trouble = null
     }
 
-    async function putBack(byKeyboard: boolean) {
-        sql = replaced?.sql ?? sql
-        query = replaced?.query ?? null
-        placed = null
-        replaced = null
+    async function goBack(byKeyboard: boolean) {
+        draft.back()
         written = null
 
         if (byKeyboard) {
-            await tick()
-            card?.querySelector<HTMLElement>('[contenteditable], textarea')?.focus()
+            await focusEditor()
         }
     }
+
+    async function focusEditor() {
+        await tick()
+        card?.querySelector<HTMLElement>('[contenteditable], textarea')?.focus()
+    }
+
+    $effect(() => {
+        void draft.sql
+        untrack(() => draft.typed())
+    })
 
     async function execute(sure = false, what = wanted) {
         if (running || what === '') {
@@ -173,9 +174,9 @@
         engine={database.type}
         {limits}
         allowed={changes}
-        {sql}
+        sql={draft.sql}
         answer={written}
-        onwrite={(answer) => (answer.sql === null ? (written = answer) : put(answer.sql, answer))}
+        onwrite={(answer) => (answer.sql === null ? (written = answer) : show(answer.sql, draft.query, answer))}
     />
 {/if}
 
@@ -186,12 +187,13 @@
     <SavedQueries
         database={database.name}
         url={urls.queries}
-        {sql}
+        {draft}
         bind:saved
-        bind:open={query}
         bind:saving
-        onpick={(each) => put(each.sql, null, each.id)}
-        onback={replaced === null ? null : putBack}
+        onpick={(query) => show(query.sql, query.id)}
+        onback={goBack}
+        onsaid={(text) => (said = { text, sql: draft.sql })}
+        onlost={focusEditor}
     />
     {#await import('@/components/databases/data/SqlEditor.svelte')}
         <div class="flex flex-col gap-2.5 p-4" aria-hidden="true">
@@ -199,7 +201,7 @@
         </div>
     {:then { default: SqlEditor }}
         <SqlEditor
-            bind:value={sql}
+            bind:value={draft.sql}
             onselect={(text) => (selected = text)}
             type={database.type}
             {tables}
@@ -210,7 +212,7 @@
         />
     {:catch}
         <Textarea
-            bind:value={sql}
+            bind:value={draft.sql}
             rows={7}
             class="rounded-none border-0 font-mono text-[13px]"
             aria-label="SQL"
@@ -248,15 +250,22 @@
                 </p>
             </div>
         </div>
+        <p
+            class="m-0 text-[12.5px] text-muted-foreground empty:hidden max-sm:basis-full"
+            role="status"
+            data-testid="sql-said"
+        >
+            {said && said.sql === draft.sql ? said.text : ''}
+        </p>
         <Button
             variant="outline"
             class="max-sm:h-11 max-sm:flex-1"
-            disabled={sql.trim() === ''}
-            onclick={() => (saving = true)}>{query === null ? 'Save query' : 'Save as new'}</Button
+            disabled={draft.sql.trim() === ''}
+            onclick={() => (saving = true)}>{draft.query === null ? 'Save query' : 'Save as new'}</Button
         >
         <Button
             class="max-sm:h-11 max-sm:flex-1"
-            disabled={running || sql.trim() === ''}
+            disabled={running || draft.sql.trim() === ''}
             aria-keyshortcuts="Meta+Enter Control+Enter"
             onclick={() => void execute()}
             >{running ? 'Running…' : selected ? 'Run the selection' : 'Run'}

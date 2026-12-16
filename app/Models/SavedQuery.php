@@ -35,6 +35,16 @@ class SavedQuery extends Model
     }
 
     /**
+     * @param  array<array-key, mixed>  $names
+     */
+    public static function namedApart(array $names): bool
+    {
+        $same = array_map(mb_strtolower(...), array_filter($names, is_string(...)));
+
+        return count($same) === count(array_unique($same));
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array

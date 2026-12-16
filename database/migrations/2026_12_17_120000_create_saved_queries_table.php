@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -18,7 +19,8 @@ return new class extends Migration
             $table->ulid('id')->primary();
             $table->foreignUlid('database_id')->constrained('databases')->cascadeOnDelete();
             $table->foreignUlid('created_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->string('name', 80);
+            $name = $table->string('name', 80);
+            in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) && $name->collation('utf8mb4_bin');
             $table->mediumText('sql');
             $table->timestamps();
             $table->unique(['database_id', 'name']);

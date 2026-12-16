@@ -21,6 +21,7 @@ final class SaveQueryRequest extends FormRequest
         return [
             'name' => [$this->route('savedQuery') === null ? 'required' : 'prohibited', 'string', 'max:' . SavedQuery::LONGEST_NAME],
             'sql' => ['required', 'string', 'max:' . SavedQuery::LONGEST],
+            'before' => [$this->route('savedQuery') === null ? 'prohibited' : 'required', 'string', 'max:' . SavedQuery::LONGEST],
         ];
     }
 
@@ -37,8 +38,8 @@ final class SaveQueryRequest extends FormRequest
         ];
     }
 
-    public function sql(): string
+    public function sql(string $field = 'sql'): string
     {
-        return str_replace(["\0", "\r\n"], ['', "\n"], $this->string('sql')->trim()->value());
+        return str_replace(["\0", "\r\n"], ['', "\n"], $this->string($field)->trim()->value());
     }
 }

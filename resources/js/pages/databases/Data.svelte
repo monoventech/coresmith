@@ -16,7 +16,7 @@
     import { Button } from '@/components/ui/button'
     import { Skeleton } from '@/components/ui/skeleton'
     import type { AiButton } from '@/lib/ai'
-    import type { DataLimits, DataUrls, DataView, SavedQuery, TableList, TableName, Trouble } from '@/lib/databaseData'
+    import type { DataLimits, DataUrls, DataView, TableList, TableName, Trouble } from '@/lib/databaseData'
     import { ask, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
     import { onMount, untrack } from 'svelte'
@@ -26,7 +26,6 @@
         database,
         urls,
         ai,
-        queries,
         view,
         blocked,
         limits
@@ -35,7 +34,6 @@
         database: { name: string; type: string; href: string }
         urls: DataUrls
         ai: AiButton
-        queries: SavedQuery[]
         view: DataView
         blocked: Trouble | null
         limits: DataLimits
@@ -167,7 +165,7 @@
                                 {limits}
                                 {stale}
                                 {hrefOf}
-                                onsql={(starter) => (sqlTab ? sqlTab.put(starter) : (sql = starter))}
+                                onsql={(starter) => (sqlTab ? sqlTab.open(starter) : (sql = starter))}
                             />
                         {/key}
                     {:else if view.table}
@@ -197,10 +195,9 @@
                 {database}
                 {urls}
                 {ai}
-                {queries}
                 tables={list?.tables ?? []}
                 {limits}
-                bind:sql
+                starter={sql}
                 onchanged={() => (changed = true)}
             />
         </div>

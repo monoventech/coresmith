@@ -110,6 +110,7 @@ test("a database's saved queries have to fit", function (array $queries, bool $f
     'one' => [[['name' => 'Orders', 'sql' => 'SELECT 1']], true],
     'two with one name' => [[['name' => 'Orders', 'sql' => 'SELECT 1'], ['name' => 'orders', 'sql' => 'SELECT 2']], false],
     'one without SQL' => [[['name' => 'Orders']], false],
+    'a list for a name' => [[['name' => [], 'sql' => 'SELECT 1'], ['name' => 'Orders', 'sql' => 'SELECT 2']], false],
     'too many' => [array_map(fn(int $n): array => ['name' => "Query {$n}", 'sql' => 'SELECT 1'], range(1, 51)), false],
 ]);
 

@@ -118,6 +118,10 @@ function refusal(status: number, message: string | undefined): Trouble {
         return { kind: 'signed out', text: 'You were signed out. Reload the page and sign in again.', words: null }
     }
 
+    if (status === 404) {
+        return { kind: 'gone', text: "It isn't there any more. Reload the page.", words: null }
+    }
+
     return message && status < 500 ? { kind: 'turned away', text: message, words: null } : UNANSWERED
 }
 
@@ -133,7 +137,7 @@ export async function ask<T>(
             (T & { trouble?: Trouble | null; message?: string }) | null
 
         if (!response.ok || data === null) {
-            return { trouble: refusal(response.status, data?.message), answer: null }
+            return { trouble: refusal(response.status, data?.message), answer: response.status === 409 ? data : null }
         }
 
         return { trouble: data.trouble ?? null, answer: data }

@@ -446,6 +446,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/data/export', [DatabaseDataController::class, 'export'])
         ->middleware('throttle:10,1,database-data-export')
         ->name('servers.databases.data.export');
+    Route::get('servers/{server}/databases/{database}/data/queries', [SavedQueriesController::class, 'index'])
+        ->name('servers.databases.data.queries.index');
     Route::post('servers/{server}/databases/{database}/data/queries', [SavedQueriesController::class, 'store'])
         ->middleware('throttle:60,1,saved-queries')
         ->name('servers.databases.data.queries.store');
