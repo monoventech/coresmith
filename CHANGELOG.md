@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.8.64 (2026-12-16)
+
+### Added
+- feat: the SQLite files of an app are backed up every night like any other database (#323)
+- feat: download a backup, or restore it as a new database (#321)
+- feat: a database's page shows how it's doing and how to reach it from your computer (#320)
+- feat: choose how long backups stay in S3, and Coresmith deletes older ones (#318)
+- feat: an email when a database's backups fail or stop, and one when they work again (#317)
+- feat: a detached server comes back with its apps, databases and services when it's added again (#316)
+- feat: an owner can pass on a password reset link while Coresmith can't send email (#315)
+
+### Fixed
+- fix: Coresmith installs on Rocky Linux, AlmaLinux, Fedora and Amazon Linux, a crashed web server starts again, and SELinux stays on for everything but Coresmith's own services (#325)
+- fix: servers on Debian, Amazon Linux and Rocky 10 can be set up, apps run with SELinux on, and small servers can compile PHP (#324)
+- fix: someone with no team picked always lands on the first one they joined (#322)
+- fix: a server behind a forwarded SSH port is no longer locked out when it's set up (#319)
+
 ## v0.8.63 (2026-12-15)
 
 ### Added
