@@ -40,6 +40,8 @@ on_exit() {
         printf 'not ok %s (exit %s)\n' "$SCENARIO" "$status" >&2
         tail -n 60 /var/log/coresmith-install.log 2>/dev/null >&2 || true
         systemctl list-units --failed --no-legend >&2 2>/dev/null || true
+        tail -n 20 /var/log/caddy/access.log 2>/dev/null | cut -c1-600 >&2 || true
+        ss -tulnp 2>/dev/null | grep -E ':(80|443|6379|8484) ' >&2 || true
     fi
 }
 

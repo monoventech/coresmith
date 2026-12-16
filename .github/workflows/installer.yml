@@ -113,8 +113,8 @@ jobs:
           sudo git clone --bare "$GITHUB_WORKSPACE" /srv/coresmith-under-test.git
           sudo chmod -R a+rX /srv/coresmith-under-test.git
 
-      - name: Stop this runner's AppArmor profiles from reaching into the container
-        run: sudo aa-teardown
+      - name: Keep this runner's AppArmor profile for password checks out of the container
+        run: sudo apparmor_parser --remove /etc/apparmor.d/unix-chkpwd
 
       - name: Install Coresmith, check it works, and install it again over itself
         run: bash tests/Machine/container.sh '${{ matrix.image }}' /srv/coresmith-under-test.git ${{ matrix.database }}
