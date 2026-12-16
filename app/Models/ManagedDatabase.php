@@ -157,6 +157,11 @@ class ManagedDatabase extends Model
         return $this->pool?->state === DatabasePool::ON ? DatabasePool::PORT : (int) $this->port;
     }
 
+    public function savedQueries(): HasMany
+    {
+        return $this->hasMany(SavedQuery::class, 'database_id');
+    }
+
     public function extraUsers(): HasMany
     {
         return $this->hasMany(DatabaseUser::class, 'database_id')->orderBy('name');

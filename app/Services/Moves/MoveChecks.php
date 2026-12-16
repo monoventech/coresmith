@@ -21,6 +21,7 @@ use App\Enums\SourceProviderType;
 use App\Http\Requests\Service\ServiceRequest;
 use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
+use App\Models\SavedQuery;
 use App\Models\Service;
 use App\Services\Database\S3DestinationInput;
 use App\Services\Network\OwnAddress;
@@ -158,6 +159,9 @@ final class MoveChecks
             'users.*.name' => ['required', 'string', 'regex:' . SafeName::DATABASE_PATTERN, 'max:32'],
             'users.*.access' => ['required', Rule::enum(DatabaseAccess::class)],
             'users.*.password' => ['required', 'string', 'max:255'],
+            'queries' => ['sometimes', 'array', 'max:' . SavedQuery::MOST, fn(string $attribute, mixed $queries, Closure $fail) => SavedQuery::namedApart(array_column(array_filter((array) $queries, is_array(...)), 'name')) || $fail('Two saved queries have one name.')],
+            'queries.*.name' => ['required', 'string', 'max:' . SavedQuery::LONGEST_NAME],
+            'queries.*.sql' => ['required', 'string', 'max:' . SavedQuery::LONGEST],
             'pool' => ['nullable', 'array'],
             'pool.mode' => ['required_with:pool', Rule::enum(PoolMode::class)],
             'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],

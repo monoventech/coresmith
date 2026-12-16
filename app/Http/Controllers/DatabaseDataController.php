@@ -80,7 +80,7 @@ final class DatabaseDataController extends Controller
                 'descending' => $request->query('dir') === 'desc',
                 'starter' => $sql && $table !== null ? $this->data->starter($database, $table, new RowsAsked) : null,
             ],
-            'urls' => collect(['page' => 'index', 'tables' => 'tables', 'rows' => 'rows', 'row' => 'row', 'change' => 'change', 'remove' => 'remove', 'export' => 'export', 'sql' => 'sql'])
+            'urls' => collect(['page' => 'index', 'tables' => 'tables', 'rows' => 'rows', 'row' => 'row', 'change' => 'change', 'remove' => 'remove', 'export' => 'export', 'sql' => 'sql', 'queries' => 'queries.store'])
                 ->map(fn(string $name): string => route("servers.databases.data.{$name}", [$server, $database]))->all(),
             'ai' => AiPresenter::button($database->team, route('servers.databases.data.ai', [$server, $database]), $request->user()),
             'blocked' => $this->presenter->blocked($server, $database),

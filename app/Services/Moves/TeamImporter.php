@@ -24,6 +24,7 @@ use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\PackageCredential;
 use App\Models\Project;
+use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\SourceProvider;
@@ -216,6 +217,10 @@ final class TeamImporter
 
             foreach ((array) ($record['users'] ?? []) as $user) {
                 (new DatabaseUser)->forceFill(['database_id' => $database->getKey(), ...MoveColumns::pick($user, MoveColumns::DATABASE_USERS)])->save();
+            }
+
+            foreach ((array) ($record['queries'] ?? []) as $query) {
+                (new SavedQuery)->forceFill(['database_id' => $database->getKey(), ...MoveColumns::pick($query, MoveColumns::SAVED_QUERIES)])->save();
             }
 
             if (is_array($record['pool'] ?? null)) {

@@ -19,6 +19,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\PackageCredential;
 use App\Models\Project;
+use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Models\Service;
 use App\Models\SourceProvider;
@@ -84,8 +85,8 @@ final class TeamExporter
             ])->values()->all(),
             'webhook_endpoints' => WebhookEndpoint::query()->whereIn('application_id', $applications->pluck('id'))->orderBy('id')->get()
                 ->map(fn(WebhookEndpoint $endpoint): array => ['application' => $endpoint->application_id, ...MoveColumns::read($endpoint, MoveColumns::WEBHOOK_ENDPOINTS)])->values()->all(),
-            'databases' => $team->databases()->with(['extraUsers', 'pool', 'applications'])->orderBy('id')->get()
-                ->map(fn(ManagedDatabase $database): array => ['server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES), 'applications' => $database->applications->modelKeys(), 'users' => $database->extraUsers->map(fn(DatabaseUser $user): array => MoveColumns::read($user, MoveColumns::DATABASE_USERS))->all(), 'pool' => $database->pool === null ? null : MoveColumns::read($database->pool, MoveColumns::DATABASE_POOL)])->values()->all(),
+            'databases' => $team->databases()->with(['extraUsers', 'savedQueries', 'pool', 'applications'])->orderBy('id')->get()
+                ->map(fn(ManagedDatabase $database): array => ['server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES), 'applications' => $database->applications->modelKeys(), 'users' => $database->extraUsers->map(fn(DatabaseUser $user): array => MoveColumns::read($user, MoveColumns::DATABASE_USERS))->all(), 'queries' => $database->savedQueries->map(fn(SavedQuery $query): array => MoveColumns::read($query, MoveColumns::SAVED_QUERIES))->all(), 'pool' => $database->pool === null ? null : MoveColumns::read($database->pool, MoveColumns::DATABASE_POOL)])->values()->all(),
             'services' => Service::query()->where('team_id', $team->id)->where('status', ServiceStatus::Ready->value)->whereIn('server_id', $servers->modelKeys())->orderBy('id')->get()
                 ->map(fn(Service $service): array => ['server' => $service->server_id, ...MoveColumns::read($service, MoveColumns::SERVICES)])->values()->all(),
             'backup_destination' => $team->backupDestination === null ? null : MoveColumns::read($team->backupDestination, MoveColumns::BACKUP_DESTINATION),
