@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
 use App\Exceptions\DatabaseUserTaken;
+use App\Exceptions\ExtensionRefused;
 use App\Jobs\BackupDatabase;
 use App\Jobs\RestoreDatabase;
 use App\Models\DatabaseUser;
@@ -15,6 +16,7 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseIsolation;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsers;
+use App\Services\Database\PostgresExtensions;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
@@ -469,3 +471,45 @@ test('real extra users do what their access says, through later tables, a restor
         $connection->disconnect();
     }
 })->with([DatabaseType::Mysql, DatabaseType::Postgresql]);
+
+test('a real PostgreSQL gets pgvector, keeps it through a restore, and lets go of it only once nothing uses it', function () {
+    $connection = liveDatabaseConnection();
+    $server = $connection->server();
+    $server->forceFill(['os_name' => trim($connection->execute('. /etc/os-release && echo $ID')->output), 'os_version' => trim($connection->execute('. /etc/os-release && echo $VERSION_ID')->output)])->save();
+    $databases = app(DatabaseManager::class);
+    $extensions = app(PostgresExtensions::class);
+    $name = 'live_ext_' . Str::lower(Str::random(8));
+    $database = ManagedDatabase::factory()->postgres()->for($server)->create(['name' => $name, 'db_user' => $name, 'privilege_level' => 'standard', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
+    $as = fn(string $sql) => $connection->execute(liveDatabaseAs($database, $database->db_password, $sql));
+
+    try {
+        $databases->create($connection, $database, $database->db_password);
+        expect($as('CREATE EXTENSION vector')->successful())->toBeFalse();
+
+        foreach (['vector', 'uuid-ossp', 'pg_trgm'] as $extension) {
+            $extensions->turnOn($connection, $database, $extension);
+        }
+
+        $database->forceFill(['extensions' => ['vector', 'uuid-ossp', 'pg_trgm']])->save();
+        expect($as('CREATE TABLE notes (id int, embedding vector(3))')->successful())->toBeTrue()
+            ->and($as("INSERT INTO notes VALUES (1, '[1,2,3]'), (2, '[9,9,9]')")->successful())->toBeTrue()
+            ->and(trim($as("SELECT id FROM notes ORDER BY embedding <-> '[1,2,4]' LIMIT 1")->output))->toBe('1');
+
+        $dump = $databases->backup($connection, $database, now()->format('YmdHis'));
+        $databases->restore($connection, $database->fresh(), $dump);
+        expect(trim($as("SELECT id FROM notes ORDER BY embedding <-> '[8,8,8]' LIMIT 1")->output))->toBe('2')
+            ->and(array_keys(app(DatabaseHealth::class)->refresh($database)['extensions']))->toEqualCanonicalizing(['vector', 'uuid-ossp', 'pg_trgm']);
+
+        expect(fn() => $extensions->turnOff($connection, $database, 'vector'))->toThrow(ExtensionRefused::class, 'pgvector is in use, so it stays on.');
+        expect($as('ALTER TABLE notes DROP COLUMN embedding')->successful())->toBeTrue();
+        $extensions->turnOff($connection, $database, 'vector');
+        expect($as("SELECT '[1]'::vector")->successful())->toBeFalse();
+
+        expect($as("CREATE FUNCTION public.format(name, name) RETURNS text LANGUAGE sql AS 'SELECT 1::text'")->successful())->toBeTrue();
+        expect(fn() => $extensions->turnOn($connection, $database, 'citext'))->toThrow(ExtensionRefused::class, 'has something of its own called format');
+    } finally {
+        $databases->drop($connection, $database);
+        $connection->execute('rm -rf ' . escapeshellarg(DatabaseManager::BACKUP_ROOT . '/' . $name), sudo: true);
+        $connection->disconnect();
+    }
+});

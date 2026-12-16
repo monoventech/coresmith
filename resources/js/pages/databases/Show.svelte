@@ -7,6 +7,7 @@
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
+    import ExtensionsCard from '@/components/databases/ExtensionsCard.svelte'
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
@@ -24,6 +25,7 @@
         BackupList,
         BackupRow,
         BackupSchedule,
+        DatabaseExtensions,
         DatabaseHealth,
         DatabaseTunnel,
         DatabaseUsers,
@@ -61,6 +63,7 @@
         version = null,
         queries = null,
         users = null,
+        extensions = null,
         tunnel = null,
         import_address = null
     }: {
@@ -106,6 +109,7 @@
         version?: EngineVersion | null
         queries?: QuerySummary | null
         users?: DatabaseUsers | null
+        extensions?: DatabaseExtensions | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
     } = $props()
@@ -242,6 +246,16 @@
             () => router.reload({ only: ['version', 'stopped', 'database', 'health', 'engine'] }),
             3000
         )
+
+        return () => clearInterval(timer)
+    })
+
+    $effect(() => {
+        if (extensions?.change?.state !== 'running') {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['extensions', 'health'] }), 3000)
 
         return () => clearInterval(timer)
     })
@@ -572,6 +586,14 @@
         {/if}
         {#if users}
             <UsersCard {users} {server} {database} {tunnel} stopped={stopped !== null} />
+        {/if}
+        {#if extensions}
+            <ExtensionsCard
+                {extensions}
+                {server}
+                {database}
+                busy={stopped !== null || running || version?.state === 'running'}
+            />
         {/if}
         {#if redis_memory}
             {#key redis_memory.memory_mb + redis_memory.role}

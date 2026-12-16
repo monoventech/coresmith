@@ -12,6 +12,7 @@ use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
+use App\Services\Database\PostgresExtensions;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -490,6 +491,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
     $transport = databaseManagerRestoreTransport();
     $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd', 'port' => 5432, 'extensions' => ['pg_trgm'], 'privilege_level' => PrivilegeLevel::Standard->value]);
     $postgres = new PostgresDriver;
+    (new PostgresExtensions)->turnOn(databaseConnection($turnedOn = new FakeSSHTransport), $database, 'pg_trgm');
 
     databaseManager()->restore(databaseConnection($transport), $database, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz');
 
@@ -502,7 +504,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
         $postgres->command($postgres->keepOthersOut('app_db')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
-        $postgres->command($postgres->createExtension('pg_trgm', 'app_db'), 'app_db'),
+        ...$turnedOn->commands(),
         databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])

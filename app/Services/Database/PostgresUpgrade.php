@@ -52,25 +52,13 @@ final class PostgresUpgrade
         need=$(du -sb "$data" | cut -f 1)
         room=$(df -P -B1 "$data" | awk -v share="$share" 'NR == 2 { r = int(($3 + $4) * share / 100) - $3; printf "%.0f\n", (r > 0 ? r : 0) }')
         [ "$room" -gt $((need + spare)) ] || { say "room $((need + spare)) $room"; exit 3; }
-        key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.gpg
-        [ -f "$key" ] || key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
-        if [ ! -f "$key" ]; then
-            key=/usr/share/keyrings/coresmith-postgresql.asc
-            curl -fsSL --retry 3 --max-time 60 https://www.postgresql.org/media/keys/ACCC4CF8.asc -o "$key" || { say "install Coresmith couldn't download the key of PostgreSQL's own package repository."; exit 3; }
-            chmod 644 "$key"
-        fi
-        . /etc/os-release
-        printf 'Types: deb\nURIs: https://apt.postgresql.org/pub/repos/apt\nSuites: %s-pgdg\nComponents: main\nSigned-By: %s\n' "$VERSION_CODENAME" "$key" > /etc/apt/sources.list.d/coresmith-postgresql.sources
-        printf 'Package: *\nPin: release o=apt.postgresql.org\nPin-Priority: 100\n\nPackage: libpq5 libpq-dev libpq-oauth postgresql-common postgresql-common-dev postgresql-client-common\nPin: release o=apt.postgresql.org\nPin-Priority: 500\n' > /etc/apt/preferences.d/coresmith-postgresql
-        printf 'Unattended-Upgrade::Origins-Pattern { "origin=apt.postgresql.org"; };\n' > /etc/apt/apt.conf.d/52coresmith-postgresql
+        repository
         wanted=
         for base in $(ask -d postgres -c "SELECT datname FROM pg_database WHERE datallowconn"); do wanted="$wanted $(ask -d "$base" -c 'SELECT extname FROM pg_extension')"; done
         packages="postgresql-$new"
         case "$wanted" in *vector*) packages="$packages postgresql-$new-pgvector" ;; esac
         case "$wanted" in *postgis*) packages="$packages postgresql-$new-postgis-3" ;; esac
-        log=$(mktemp)
-        trap 'rm -f "$log"' EXIT
-        { apt-get -o DPkg::Lock::Timeout=300 update && apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confold install -y --no-install-recommends $packages; } > "$log" 2>&1 || { tail -n 25 "$log"; say "install $(grep -m 1 '^E:' "$log" || grep -m 1 '^Err:' "$log")"; exit 3; }
+        packages $packages || exit 3
         if has "$new"; then touch "/etc/postgresql/$new/main/coresmith"; systemctl stop "postgresql@$new-main"; fi
         missing=
         for one in $(printf '%s\n' $wanted | sort -u); do [ -f "/usr/share/postgresql/$new/extension/$one.control" ] || missing="$missing $one"; done
@@ -121,7 +109,7 @@ final class PostgresUpgrade
 
     public function prepare(SSHConnection $connection, int $from, int $to): void
     {
-        $this->run($connection, self::PREPARE, self::INSTALL_SECONDS, $to, (string) $from, (string) $to, (string) self::SPARE_BYTES, (string) DatabaseManager::DISK_LIMIT_PERCENT);
+        $this->run($connection, PostgresRepository::FUNCTIONS . self::PREPARE, self::INSTALL_SECONDS, $to, (string) $from, (string) $to, (string) self::SPARE_BYTES, (string) DatabaseManager::DISK_LIMIT_PERCENT);
     }
 
     public function upgrade(SSHConnection $connection, int $from, int $to): string

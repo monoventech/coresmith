@@ -135,14 +135,6 @@ final class PostgresDriver
         return "DROP ROLE IF EXISTS \"{$user}\";";
     }
 
-    public function createExtension(string $extension, string $database): string
-    {
-        $extension = SafeName::assertDatabaseIdentifier(str_replace('-', '_', $extension));
-        $database = SafeName::assertDatabaseIdentifier($database);
-
-        return "CREATE EXTENSION IF NOT EXISTS \"{$extension}\";";
-    }
-
     public function dump(string $database): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);

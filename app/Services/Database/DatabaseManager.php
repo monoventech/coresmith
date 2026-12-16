@@ -71,6 +71,7 @@ final class DatabaseManager
         private readonly CoresmithDatabase $own = new CoresmithDatabase([]),
         private readonly SqliteBackups $sqlite = new SqliteBackups,
         private readonly DatabaseUsers $users = new DatabaseUsers,
+        private readonly PostgresExtensions $extensions = new PostgresExtensions,
     ) {}
 
     public static function generatePassword(): string
@@ -453,7 +454,7 @@ final class DatabaseManager
         }
 
         foreach ((array) $database->extensions as $extension) {
-            $connection->execute($this->postgres->command($this->postgres->createExtension((string) $extension, $name), $name), sudo: true)->throw();
+            $this->extensions->turnOn($connection, $database, (string) $extension);
         }
     }
 
@@ -474,7 +475,7 @@ final class DatabaseManager
         ]);
 
         foreach ((array) $database->extensions as $extension) {
-            $connection->execute($this->postgres->command($this->postgres->createExtension((string) $extension, $name), $name), sudo: true)->throw();
+            $this->extensions->turnOn($connection, $database, (string) $extension);
         }
     }
 

@@ -132,6 +132,13 @@ export type EngineVersion = {
     can_change: boolean
 }
 
+export type DatabaseExtensions = {
+    on: { name: string; label: string; about: string | null; version: string; can_turn_off: boolean }[]
+    offered: { name: string; label: string; about: string }[]
+    change: { state: 'running' | 'failed'; label: string; on: boolean; error: string | null } | null
+    can_change: boolean
+}
+
 export type DatabaseUsers = {
     rows: { id: string; name: string; access: string }[]
     accesses: { value: string; label: string; description: string }[]

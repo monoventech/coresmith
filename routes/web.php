@@ -31,6 +31,7 @@ use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
 use App\Http\Controllers\DatabaseEngineController;
+use App\Http\Controllers\DatabaseExtensionsController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseQueriesController;
@@ -418,6 +419,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/queries/ai', [QueryAiController::class, 'store'])
         ->middleware('throttle:ai')
         ->name('servers.databases.queries.ai.store');
+    Route::post('servers/{server}/databases/{database}/extensions', [DatabaseExtensionsController::class, 'store'])
+        ->middleware('throttle:10,1,database-extensions')
+        ->name('servers.databases.extensions.store');
+    Route::delete('servers/{server}/databases/{database}/extensions/{extension}', [DatabaseExtensionsController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-extensions')
+        ->name('servers.databases.extensions.destroy');
     Route::post('servers/{server}/databases/{database}/users', [DatabaseUsersController::class, 'store'])
         ->middleware('throttle:10,1,database-users')
         ->name('servers.databases.users.store');
