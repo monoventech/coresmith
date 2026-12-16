@@ -313,7 +313,9 @@ test.describe('looking at a database', () => {
 })
 
 test.describe('running SQL', () => {
-    test('it carries on from the table, runs with the keyboard and shows what came back', async ({ page }) => {
+    test('it carries on from the table, runs with the keyboard and shows what came back', async ({
+        page
+    }, testInfo) => {
         await withTables(page)
         await answering(page, 'rows', people)
         const asked = await answering(page, 'sql', ran())
@@ -323,7 +325,7 @@ test.describe('running SQL', () => {
 
         await expect.poll(() => query(page)).toEqual({ tab: 'sql', table: 'people' })
         await expect(editor(page)).toContainText('FROM "people"')
-        await editor(page).press('ControlOrMeta+Enter')
+        await (isMobile(testInfo) ? run(page).click() : editor(page).press('ControlOrMeta+Enter'))
         await expect(page.getByTestId('sql-result')).toContainText('1 row · 3 ms')
         expect(asked).toEqual([{ sql: people.sql, changes: false, sure: false }])
 
@@ -442,7 +444,8 @@ test.describe('running SQL', () => {
             page,
             'sql',
             ran({
-                results: [],
+                results: [result({ columns: null, rows: [], done: 'Begin done' })],
+                open: true,
                 trouble: {
                     kind: 'refused',
                     text: 'PostgreSQL refused it.',
@@ -456,6 +459,10 @@ test.describe('running SQL', () => {
         await expect(page.getByTestId('data-trouble-words')).toHaveText(
             'column "nope" does not exist\nSELECT nope\n       ^'
         )
+        await expect(page.getByTestId('data-trouble')).toContainText(
+            'It stopped at statement 2, inside a transaction that never reached COMMIT, so nothing it changed was kept.'
+        )
+        await expect(page.getByTestId('sql-left-open')).toHaveCount(0)
 
         await editor(page).press('ControlOrMeta+a')
         await page.getByRole('button', { name: 'Run the selection' }).click()
@@ -463,11 +470,7 @@ test.describe('running SQL', () => {
         expect(asked.map((each) => each.sql)).toEqual(['SELECT nope', 'SELECT nope'])
     })
 
-    test('it suggests the tables and columns that are really there', async ({ page }, testInfo) => {
-        test.skip(
-            isMobile(testInfo),
-            'Suggestions are picked with a keyboard, and the phone projects type without one.'
-        )
+    test('it suggests the tables and columns that are really there', async ({ page }) => {
         await withTables(page)
         await page.goto(`${DATA}?tab=sql`)
         await editor(page).click()

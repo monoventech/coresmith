@@ -201,6 +201,14 @@ test('a big table shows about how many rows it has instead of counting them', fu
     expect(dataTail($transport, 1))->not->toContain('COUNT');
 });
 
+test('rows that were read show even when counting the table took too long', function () {
+    $database = dataDatabase();
+    dataTransport(dataListing(), dataPrinted(dataResult(['id', 'email'], array_map(fn(int $n): array => [(string) $n, 'x'], range(1, 51))) . "Time: 15000 ms\n", 124, "Cancel request sent\npsql:<stdin>:2: ERROR:  canceling statement due to user request\n"));
+
+    $this->actingAs(dataMember($database))->postJson(route('servers.databases.data.rows', [$database->server, $database]), ['table' => 'people', 'column' => 'email', 'test' => 'has', 'value' => 'x'])
+        ->assertJsonCount(50, 'rows')->assertJsonPath('more', true)->assertJsonPath('total', null)->assertJsonMissingPath('trouble');
+});
+
 test('a table that changed is looked up again, and one that is gone says so', function () {
     $database = dataDatabase();
     $refused = dataPrinted("Time: 0.1 ms\n", 3, "psql:<stdin>:1: ERROR:  column t.email does not exist\n");

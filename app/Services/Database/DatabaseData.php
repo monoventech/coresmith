@@ -71,7 +71,9 @@ final class DatabaseData
             $sql .= "\n" . $this->queries->count($database->type, $table, $asked);
         }
 
-        return $this->sql->run($connection, $database, $sql, rows: self::PER_PAGE);
+        $answer = $this->sql->run($connection, $database, $sql, rows: self::PER_PAGE);
+
+        return $answer->failed() && $answer->results !== [] ? new SqlAnswer(array_slice($answer->results, 0, 1)) : $answer;
     }
 
     public function starter(ManagedDatabase $database, DataTable $table, RowsAsked $asked): string

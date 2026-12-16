@@ -51,6 +51,19 @@
     )
     const result = $derived(run?.results[shown] ?? null)
     const lines = $derived(result?.columns?.length === 1 && /plan|explain/i.test(result.columns[0] ?? ''))
+    const stoppedAt = $derived.by(() => {
+        const before = run?.results.length ?? 0
+
+        if (before === 0) {
+            return null
+        }
+
+        const kept = run?.open
+            ? ', inside a transaction that never reached COMMIT, so nothing it changed was kept.'
+            : `.${changes ? ' What ran before it stays.' : ''}`
+
+        return `It stopped at statement ${before + 1}${kept}`
+    })
     const columns = $derived((result?.columns ?? []).map((name) => ({ name, type: null, key: false })))
 
     onDestroy(() => clearInterval(timer))
@@ -176,13 +189,7 @@
     </p>
 
     {#if !running && trouble && !(changes && trouble.kind === 'changes')}
-        <DataTrouble
-            {trouble}
-            class="mb-4"
-            hint={run && run.results.length > 0
-                ? `It stopped at statement ${run.results.length + 1}. ${changes ? 'What ran before it stays.' : ''}`
-                : null}
-        >
+        <DataTrouble {trouble} class="mb-4" hint={stoppedAt}>
             {#snippet action()}
                 {#if trouble?.kind === 'changes'}
                     <Button size="sm" class="max-sm:h-11" onclick={allowAndRun}>Allow changes and run it</Button>
@@ -196,7 +203,7 @@
     {/if}
 
     {#if !running && run}
-        {#if run.open}
+        {#if run.open && !trouble}
             <p class="tint-warning m-0 mb-4 rounded-xl border px-4.5 py-3 text-[13.5px]" data-testid="sql-left-open">
                 This began a transaction and never committed it, so {database.name} is as it was. End with COMMIT; to keep
                 the changes.

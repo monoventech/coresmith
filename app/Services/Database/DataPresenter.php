@@ -142,7 +142,7 @@ final class DataPresenter
             ], $answer->results),
             'notices' => $answer->notices,
             'cut' => $answer->cut,
-            'open' => !$answer->failed() && $answer->leftOpen(),
+            'open' => $answer->leftOpen(),
         ];
     }
 
