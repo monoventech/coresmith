@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.70 (2026-12-16)
+
+### Added
+- feat: keep a query and share it with everyone who can open the database's data (#352)
+- feat: describe what you want and AI writes the SQL (#351)
+- feat: edit, add and delete a table's rows in the browser, and download them as CSV (#347)
+- feat: look through a Redis in the browser: find keys, see what they hold, delete one or empty a database (#346)
+
+### Changed
+- chore: Vite 8.3.7, and a daily look for new package advisories (#350)
+
 ## v0.8.69 (2026-12-16)
 
 ### Added
