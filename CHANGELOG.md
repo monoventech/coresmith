@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.8.69 (2026-12-16)
+
+### Added
+- feat: a database's size, connections, load and cache hits over a day or a week (#345)
+
+### Fixed
+- fix: Symfony 8.2.2 closes 36 advisories published on 2026-12-16 (#348)
+
+## Security
+
+- **36 fixes from Symfony.** Coresmith is built on it, and Symfony published them on December 16. They cover crafted uploads, forwarded addresses and email headers, among others. Update soon.
+
+## What's new
+
+- **See how a database has been doing.** The **Over time** card on a PostgreSQL, MySQL or Redis database's page shows the last 24 hours or 7 days: its size and how much it grew, connections, how busy it was, and how many reads came from memory. A Redis shows its memory, keys and hit rate.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- The charts start with the first two readings, about ten minutes after the update.
+
 ## v0.8.68 (2026-12-16)
 
 ### Added
