@@ -31,6 +31,7 @@ use App\Services\Billing\PlanGate;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
 use App\Services\Deployment\ReleasePaths;
+use App\Services\Links\ServerLinks;
 use App\Services\Panel\ApplicationPresenter;
 use App\Services\Panel\CloudPresenter;
 use App\Services\Panel\Formats;
@@ -179,7 +180,7 @@ final class ServerController extends Controller
     {
         $this->authorize('delete', $server);
 
-        $serving = ServerFrontDoor::refusal($server);
+        $serving = ServerFrontDoor::refusal($server) ?? app(ServerLinks::class)->removal($server);
 
         if ($serving !== null) {
             return back()->with('error', $serving);

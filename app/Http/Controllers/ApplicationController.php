@@ -241,7 +241,7 @@ final class ApplicationController extends Controller
         $publicKey = $usesKey ? $keys->ensure($application)->deploy_key_public : null;
         $visit = $application->current_release === null ? null : $application->openableDomain();
 
-        $stopped = DatabaseEngine::stoppedOn([$server->getKey()]);
+        $stopped = DatabaseEngine::stoppedOn([$server->getKey(), ...$application->databases()->pluck('databases.server_id')]);
 
         return Inertia::render('applications/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null],
@@ -288,7 +288,7 @@ final class ApplicationController extends Controller
                 'environment' => $this->environmentPreview((string) $application->env_variables, $canManageEnvironment),
                 'databases' => $application->databases()->orderBy('name')->get()
                     ->filter(fn(ManagedDatabase $database): bool => $request->user()->can('view', $database))
-                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$server, $database]), 'status' => $database->standing($stopped)])
+                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$database->server ?? $server, $database]), 'status' => $database->standing($stopped), 'server' => $database->server_id === $server->id ? null : $database->server?->name])
                     ->values()->all(),
                 'sqlite' => $this->sqlite($user, $server, $application),
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),

@@ -115,6 +115,7 @@ final readonly class AppMoves
             }
 
             $deployed = $state !== ApplicationMove::FINISHED;
+            app(DatabaseConnections::class)->follow($application, $from, link: !$deployed);
 
             activity()->performedOn($application)->causedBy($user)->withProperties(['from' => $from->name, 'to' => $to->name])->log($deployed ? 'application_moving' : 'application_moved');
 
@@ -181,6 +182,7 @@ final readonly class AppMoves
             $notes[MoveSnapshot::TO] = MoveSnapshot::take($application);
             $application->forceFill(MoveSnapshot::switched((array) $move->snapshot))->save();
             $this->relink($application, (array) ($notes['created'] ?? []));
+            app(DatabaseConnections::class)->follow($application);
 
             if (($notes['paused'] ?? false) && $move->was('current_release') !== null && $application->power_state !== PowerState::Stopped) {
                 StartApplication::dispatch($application);

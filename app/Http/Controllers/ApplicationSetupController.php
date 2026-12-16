@@ -143,7 +143,7 @@ final class ApplicationSetupController extends Controller
     }
 
     /**
-     * @return array{choices: list<array{value: string, name: string, type: string}>, can_create: bool, sqlite: list<string>}
+     * @return array{choices: list<array{value: string, name: string, type: string, server: string|null}>, can_create: bool, sqlite: list<string>}
      */
     private function databases(AddAppForm $form, Request $request, Server $server, Application $application): array
     {
@@ -152,7 +152,7 @@ final class ApplicationSetupController extends Controller
 
         foreach ($application->databases()->orderBy('name')->get() as $connected) {
             if (!in_array('existing:' . $connected->getKey(), $offered, true)) {
-                $databases['choices'][] = ['value' => 'existing:' . $connected->getKey(), 'name' => (string) $connected->name, 'type' => (string) $connected->type?->value];
+                $databases['choices'][] = ['value' => 'existing:' . $connected->getKey(), 'name' => (string) $connected->name, 'type' => (string) $connected->type?->value, 'server' => $connected->server_id === $server->id ? null : (string) $connected->server?->name];
             }
         }
 
@@ -183,7 +183,7 @@ final class ApplicationSetupController extends Controller
         $connecting = $chosen !== [] || $database === 'sqlite';
 
         $message = implode(' ', $sentences) . match (true) {
-            $creating => " Its settings are in the variables, so deploy once it's ready.",
+            $creating => ' Its settings are in the variables, so deploy to use it.',
             $connecting => ' Deploy to switch over.',
             $previous !== null || $previousRedis !== null => ' Its variables stay as they are until you change them.',
             default => '',

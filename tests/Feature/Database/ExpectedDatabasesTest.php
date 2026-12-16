@@ -150,7 +150,7 @@ test('creating a database from the banner connects it, fills in the variables an
 
     $this->actingAs($owner)
         ->post(route('servers.applications.databases.store', [$server, $application]), ['database' => 'new:postgresql'])
-        ->assertSessionHas('success', "Creating a PostgreSQL database for valentine. Its settings are in the variables, so deploy once it's ready.");
+        ->assertSessionHas('success', 'Creating a PostgreSQL database for valentine. Its settings are in the variables, so deploy to use it.');
 
     $database = ManagedDatabase::query()->sole();
     $variables = app(EnvironmentFile::class)->parse((string) $application->fresh()->env_variables);
@@ -186,7 +186,7 @@ test('the banner action is refused to deployers, for other servers and for choic
     $this->actingAs($owner)->post($href, ['database' => 'sqlite'])->assertSessionHasErrors('database');
     $this->actingAs($owner)->post($href, [])->assertSessionHasErrors(['database', 'redis']);
     $this->actingAs($owner)->post($href, ['database' => 'existing:' . $elsewhere->getKey()])
-        ->assertSessionHas('error', "That database isn't on beelink. Pick another one.");
+        ->assertSessionHas('error', 'Pick one of the databases in the list.');
 
     expect($application->fresh()->databases)->toHaveCount(0);
 });
@@ -201,5 +201,5 @@ test('a database Coresmith could not create is neither offered nor taken as proo
     expect($banner['lead'])->toBe("Coresmith hasn't set up PostgreSQL on beelink.")
         ->and($banner['existing'])->toBe([])
         ->and(app(AppDatabaseChoice::class)->problems($server, $owner, 'existing:' . $stuck->getKey(), null))
-        ->toBe(['database' => "That database isn't on beelink. Pick another one."]);
+        ->toBe(['database' => 'Pick one of the databases in the list.']);
 });

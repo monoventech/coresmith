@@ -19,7 +19,9 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\StackDefaults;
+use App\Services\Links\ServerLinks;
 use App\Services\Runtime\RepositoryFacts;
+use Illuminate\Database\Eloquent\Builder;
 
 final readonly class AppDatabaseChoice
 {
@@ -31,11 +33,31 @@ final readonly class AppDatabaseChoice
 
     private const SQL = [DatabaseType::Postgresql, DatabaseType::Mysql];
 
-    public function __construct(private DatabaseCreator $creator, private DatabaseConnections $connections, private StackDefaults $defaults) {}
+    public function __construct(private DatabaseCreator $creator, private DatabaseConnections $connections, private StackDefaults $defaults, private ServerLinks $links) {}
 
     public static function horizon(?RepositoryFacts $facts): bool
     {
         return $facts !== null && array_key_exists('laravel/horizon', (array) ($facts->json('composer.json')['require'] ?? []));
+    }
+
+    /**
+     * @return list<array{value: string, name: string, type: string, server: string|null}>
+     */
+    public function offered(Server $server, User $user): array
+    {
+        $partners = $this->links->partners($user, $server, false);
+
+        return $this->reachable($server)->whereIn('server_id', $partners->keys())->orderBy('name')->get()
+            ->filter(fn(ManagedDatabase $database): bool => $user->can('viewCredentials', $database))
+            ->map(fn(ManagedDatabase $database): array => [
+                'value' => 'existing:' . $database->getKey(),
+                'name' => (string) $database->name,
+                'type' => (string) $database->type?->value,
+                'server' => $database->server_id === $server->getKey() ? null : (string) $partners[$database->server_id]->name,
+            ])
+            ->sortBy(fn(array $choice): int => $choice['server'] === null ? 0 : 1)
+            ->values()
+            ->all();
     }
 
     /**
@@ -54,9 +76,10 @@ final readonly class AppDatabaseChoice
 
             if (str_starts_with($choice, 'existing:')) {
                 $existing = $this->existing($server, substr($choice, 9), $types);
+                $refused = $existing === null || !$user->can('viewCredentials', $existing) ? 'Pick one of the databases in the list.' : $this->links->refusal($user, $existing->server, $server);
 
-                if ($existing === null || !$user->can('viewCredentials', $existing)) {
-                    $problems[$field] = "That database isn't on {$server->name}. Pick another one.";
+                if ($refused !== null) {
+                    $problems[$field] = $refused;
                 }
             }
         }
@@ -103,9 +126,9 @@ final readonly class AppDatabaseChoice
         };
     }
 
-    public function create(Application $application, DatabaseType $type, PrivilegeLevel $privileges = PrivilegeLevel::Standard): ManagedDatabase
+    public function create(Application $application, DatabaseType $type, PrivilegeLevel $privileges = PrivilegeLevel::Standard, ?Server $on = null): ManagedDatabase
     {
-        $server = $application->server;
+        $server = $on ?? $application->server;
         $name = $this->creator->freeName($server, $type === DatabaseType::Redis ? $application->slug . '_redis' : (string) $application->slug, $type);
 
         return $this->creator->create($server, $type === DatabaseType::Redis
@@ -151,11 +174,21 @@ final readonly class AppDatabaseChoice
      */
     private function existing(Server $server, string $id, array $types): ?ManagedDatabase
     {
-        return ManagedDatabase::query()
+        return $this->reachable($server)
             ->whereKey($id)
-            ->where('server_id', $server->getKey())
-            ->where('status', '!=', ManagedDatabase::FAILED)
             ->whereIn('type', array_map(fn(DatabaseType $type): string => $type->value, $types))
             ->first();
+    }
+
+    /**
+     * @return Builder<ManagedDatabase>
+     */
+    private function reachable(Server $server): Builder
+    {
+        return ManagedDatabase::query()
+            ->where('status', '!=', ManagedDatabase::FAILED)
+            ->where('team_id', $server->team_id)
+            ->whereHas('server', fn(Builder $query) => $query->where('status', ServerStatus::Active)->orWhere('servers.id', $server->getKey()))
+            ->where(fn(Builder $either) => $either->where('server_id', $server->getKey())->orWhere('type', '!=', DatabaseType::Redis->value)->orWhere('port', '!=', ManagedDatabase::SHARED_REDIS_PORT));
     }
 }

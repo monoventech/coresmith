@@ -110,7 +110,7 @@ test('only apps on this server can be stopped', function () {
     databaseRestoreListing();
 
     databaseRestorePost(databaseRestoreMember($database->team), $database, ['stop' => [$elsewhere->id]])
-        ->assertSessionHasErrors(['stop.0' => 'Only apps on anvil-01 can be stopped.']);
+        ->assertSessionHasErrors(['stop.0' => 'Only apps on anvil-01, or connected to shop, can be stopped.']);
 
     Queue::assertNothingPushed();
 });

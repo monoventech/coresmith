@@ -24,6 +24,7 @@ use App\Services\Cloud\Contracts\CloudApiFactory;
 use App\Services\Cloud\ResizeOptions;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
+use App\Services\Links\ServerLinks;
 use App\Services\Panel\CloudPresenter;
 use App\Services\Panel\Formats;
 use App\Services\Server\ProvisioningLog;
@@ -101,7 +102,7 @@ final class CloudServerController extends Controller
 
     public function destroy(DestroyCloudServerRequest $request, Server $server): RedirectResponse
     {
-        $serving = ServerFrontDoor::refusal($server);
+        $serving = ServerFrontDoor::refusal($server) ?? app(ServerLinks::class)->removal($server);
 
         if ($serving !== null) {
             return back()->with('error', $serving);

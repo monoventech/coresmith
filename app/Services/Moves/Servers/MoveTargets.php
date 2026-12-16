@@ -23,14 +23,16 @@ use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomains;
 use App\Services\Billing\TeamBilling;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Links\ServerLinks;
 use App\Services\Panel\SmartToggles;
 use App\Services\Server\PortAllocator;
 use App\Services\Teams\TeamAccess;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 final readonly class MoveTargets
 {
-    public function __construct(private TeamAccess $access, private DefaultDomains $domains, private TeamBilling $billing) {}
+    public function __construct(private TeamAccess $access, private DefaultDomains $domains, private TeamBilling $billing, private ServerLinks $links) {}
 
     /**
      * @return list<array{id: string, name: string, usable: bool, reason: string|null, note: string|null}>
@@ -43,16 +45,31 @@ final readonly class MoveTargets
             return [];
         }
 
+        $holding = $application->databases()->where('databases.server_id', '!=', $application->server_id)->with('server')->get()->pluck('server')->filter()->unique('id');
+
         return $this->access->servers($user, $team)
             ->where('status', ServerStatus::Active->value)
             ->whereKeyNot($application->server_id)
             ->orderBy('name')
             ->get()
-            ->map(function (Server $server) use ($application): array {
-                $reason = $this->reason($server) ?? $this->clash($application, $server);
+            ->map(function (Server $server) use ($application, $user, $holding): array {
+                $reason = $this->reason($server) ?? $this->clash($application, $server) ?? $holding->map(fn(Server $databases): ?string => $this->links->refusal($user, $databases, $server))->filter()->first();
 
                 return ['id' => (string) $server->getKey(), 'name' => (string) $server->name, 'usable' => $reason === null, 'reason' => $reason, 'note' => $this->note($application, $server)];
             })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function staying(Application $application): array
+    {
+        return $application->databases()->where('databases.server_id', '!=', $application->server_id)->with('server')->orderBy('name')->get()
+            ->groupBy('server_id')
+            ->map(fn(Collection $databases): string => $databases->pluck('name')->join(', ', ' and ') . ($databases->count() === 1 ? ' stays' : ' stay')
+                . " on {$databases->first()?->server?->name}. {$application->name} keeps using " . ($databases->count() === 1 ? 'it.' : 'them.'))
             ->values()
             ->all();
     }

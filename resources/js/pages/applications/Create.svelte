@@ -73,7 +73,11 @@
         go_frameworks: { value: string; label: string }[]
         java_frameworks: { value: string; label: string }[]
         rust_frameworks: { value: string; label: string; files: boolean; binary: boolean }[]
-        databases?: { choices: { value: string; name: string; type: string }[]; can_create: boolean; sqlite: string[] }
+        databases?: {
+            choices: { value: string; name: string; type: string; server: string | null }[]
+            can_create: boolean
+            sqlite: string[]
+        }
         setup?: Setup | null
         ai_suggest?: string | null
         ai_off?: string | null
@@ -268,7 +272,7 @@
             .filter((choice) => choice.type !== 'redis')
             .map((choice) => ({
                 value: choice.value,
-                label: `${choice.name}, ${ENGINES[choice.type] ?? choice.type}`
+                label: `${choice.name}, ${ENGINES[choice.type] ?? choice.type}${choice.server ? ` on ${choice.server}` : ''}`
             })),
         ...(sqliteOffered ? [{ value: 'sqlite', label: 'SQLite, kept across deploys' }] : []),
         { value: 'none', label: "None, I'll set it up myself" }
@@ -278,7 +282,10 @@
         ...(databases.can_create ? [{ value: 'new', label: 'New Redis database' }] : []),
         ...databases.choices
             .filter((choice) => choice.type === 'redis')
-            .map((choice) => ({ value: choice.value, label: `${choice.name}, Redis` }))
+            .map((choice) => ({
+                value: choice.value,
+                label: `${choice.name}, Redis${choice.server ? ` on ${choice.server}` : ''}`
+            }))
     ])
     const suggestedDatabase = $derived.by(() => {
         if (editing) {
@@ -286,7 +293,7 @@
         }
 
         const wanted = read?.environment?.database
-        const existing = databases.choices.find((choice) => choice.type === wanted)
+        const existing = databases.choices.find((choice) => choice.type === wanted && choice.server === null)
 
         if (wanted && databases.can_create) {
             return `new:${wanted}`
@@ -304,7 +311,8 @@
         !editing && (read?.environment?.redis || horizonWantsRedis)
             ? databases.can_create
                 ? 'new'
-                : (databases.choices.find((choice) => choice.type === 'redis')?.value ?? 'none')
+                : (databases.choices.find((choice) => choice.type === 'redis' && choice.server === null)?.value ??
+                  'none')
             : 'none'
     )
     const database = $derived(
@@ -343,6 +351,15 @@
             ? `${databaseSource} expects ${engine}, so pick a ${engine} database here or set one up yourself before deploying.`
             : null
     })
+    const elsewhere = $derived(
+        [
+            ...new Set(
+                [database, redis]
+                    .map((value) => databases.choices.find((choice) => choice.value === value)?.server)
+                    .filter((name): name is string => typeof name === 'string')
+            )
+        ].join(' and ')
+    )
     const databaseFiles = $derived(
         database === 'sqlite' && unkept.length > 0
             ? `Coresmith puts ${databaseNames(unkept)} in storage/ so deploys keep ${unkept.length === 1 ? 'it' : 'them'}.`
@@ -1156,6 +1173,12 @@
                             <FieldError message={errors.redis} />
                         </div>
                     </div>
+                    {#if elsewhere !== ''}
+                        <p class="m-0 text-[12px] text-muted-foreground" data-testid="other-server-note">
+                            Coresmith makes a private, encrypted link from {server.name} to {elsewhere}, so this app can
+                            reach it.
+                        </p>
+                    {/if}
                     {#if !editing}
                         <ProjectSelect {projects} value={project} error={errors.project_id} />
                         <div>

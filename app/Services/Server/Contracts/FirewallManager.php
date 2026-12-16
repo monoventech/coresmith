@@ -18,6 +18,10 @@ interface FirewallManager
 
     public function allowFrom(string $ip, int $port): string;
 
+    public function allowOn(string $interface, int $port): string;
+
+    public function removeOn(string $interface, int $port): string;
+
     public function denyIncomingByDefault(): string;
 
     public function status(): string;

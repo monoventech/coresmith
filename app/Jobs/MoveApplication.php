@@ -11,6 +11,8 @@ namespace App\Jobs;
 use App\Enums\DeploymentStatus;
 use App\Models\ApplicationMove;
 use App\Models\Deployment;
+use App\Services\Links\ServerLinks;
+use App\Services\Moves\Servers\AppMoves;
 use App\Services\Moves\Servers\CaddyCertificates;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -25,7 +27,7 @@ final class MoveApplication implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 300;
+    public int $timeout = 900;
 
     public function __construct(public readonly ApplicationMove $move)
     {
@@ -46,6 +48,14 @@ final class MoveApplication implements ShouldQueue
         }
 
         if ($move === null || $move->state !== ApplicationMove::DEPLOYING || $move->deployment_id !== null || $application === null || $to === null) {
+            return;
+        }
+
+        $unlinked = app(ServerLinks::class)->bring($application);
+
+        if ($unlinked !== null) {
+            app(AppMoves::class)->revert($move, ApplicationMove::FAILED, $unlinked);
+
             return;
         }
 

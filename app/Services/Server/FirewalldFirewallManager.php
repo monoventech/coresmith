@@ -43,6 +43,23 @@ final class FirewalldFirewallManager implements FirewallManager
             . ' && firewall-cmd --reload';
     }
 
+    public function allowOn(string $interface, int $port): string
+    {
+        $zone = FirewallRule::interface($interface);
+        $port = FirewallRule::port($port);
+
+        return "{ firewall-cmd --permanent --get-zones | grep -qw {$zone} || firewall-cmd --permanent --new-zone={$zone}; }"
+            . " && firewall-cmd --permanent --zone={$zone} --change-interface={$zone} && firewall-cmd --permanent --zone={$zone} --add-port={$port}/tcp && firewall-cmd --reload";
+    }
+
+    public function removeOn(string $interface, int $port): string
+    {
+        $zone = FirewallRule::interface($interface);
+        $port = FirewallRule::port($port);
+
+        return "firewall-cmd --permanent --zone={$zone} --remove-port={$port}/tcp && firewall-cmd --reload";
+    }
+
     public function denyIncomingByDefault(): string
     {
         return 'systemctl enable --now firewalld && firewall-cmd --set-default-zone=public';

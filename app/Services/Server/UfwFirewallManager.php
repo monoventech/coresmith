@@ -32,6 +32,16 @@ final class UfwFirewallManager implements FirewallManager
         return 'ufw allow from ' . FirewallRule::ip($ip) . ' to any port ' . FirewallRule::port($port);
     }
 
+    public function allowOn(string $interface, int $port): string
+    {
+        return 'ufw allow in on ' . FirewallRule::interface($interface) . ' to any port ' . FirewallRule::port($port) . ' proto tcp';
+    }
+
+    public function removeOn(string $interface, int $port): string
+    {
+        return 'ufw delete allow in on ' . FirewallRule::interface($interface) . ' to any port ' . FirewallRule::port($port) . ' proto tcp';
+    }
+
     public function denyIncomingByDefault(): string
     {
         return 'ufw default deny incoming && ufw default allow outgoing';
