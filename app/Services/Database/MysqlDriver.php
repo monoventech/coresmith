@@ -133,7 +133,7 @@ final class MysqlDriver
 
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode ' . escapeshellarg($database);
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
     }
 
     public function start(string $unit = self::RED_HAT_UNIT): string

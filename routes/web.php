@@ -30,6 +30,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
+use App\Http\Controllers\DatabaseDataController;
 use App\Http\Controllers\DatabaseEngineController;
 use App\Http\Controllers\DatabaseExtensionsController;
 use App\Http\Controllers\DatabaseImportController;
@@ -408,6 +409,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/databases/{database}/redis', [RedisSettingsController::class, 'update'])
         ->middleware('throttle:10,1,redis-settings')
         ->name('servers.databases.redis.update');
+    Route::get('servers/{server}/databases/{database}/data', [DatabaseDataController::class, 'index'])
+        ->name('servers.databases.data.index');
+    Route::get('servers/{server}/databases/{database}/data/tables', [DatabaseDataController::class, 'tables'])
+        ->middleware('throttle:60,1,database-data-tables')
+        ->name('servers.databases.data.tables');
+    Route::post('servers/{server}/databases/{database}/data/rows', [DatabaseDataController::class, 'rows'])
+        ->middleware('throttle:120,1,database-data-rows')
+        ->name('servers.databases.data.rows');
+    Route::post('servers/{server}/databases/{database}/data/row', [DatabaseDataController::class, 'row'])
+        ->middleware('throttle:120,1,database-data-row')
+        ->name('servers.databases.data.row');
+    Route::post('servers/{server}/databases/{database}/data/sql', [DatabaseDataController::class, 'run'])
+        ->middleware('throttle:60,1,database-data-sql')
+        ->name('servers.databases.data.sql');
     Route::get('servers/{server}/databases/{database}/queries', [DatabaseQueriesController::class, 'index'])
         ->name('servers.databases.queries.index');
     Route::post('servers/{server}/databases/{database}/queries/on', [DatabaseQueriesController::class, 'turnOn'])

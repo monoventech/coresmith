@@ -1,0 +1,157 @@
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+import { sendJson } from '@/lib/http'
+
+export type Cell = string | null
+
+export type GridColumn = { name: string; type: string | null; key: boolean }
+
+export type ListedTable = {
+    schema: string | null
+    name: string
+    view: boolean
+    rows: number | null
+    size: string | null
+    columns: [name: string, type: string, key: number | null][]
+}
+
+export type TableList = { tables: ListedTable[]; more: boolean }
+
+export type TableName = { schema: string | null; name: string }
+
+export type DataView = {
+    tab: 'tables' | 'sql'
+    table: TableName | null
+    page: number
+    sort: string | null
+    descending: boolean
+    starter: string | null
+}
+
+export type DataUrls = { page: string; tables: string; rows: string; row: string; sql: string }
+
+export type DataLimits = { seconds: number; rows: number; characters: number }
+
+export type Trouble = { kind: string; text: string; words: string | null }
+
+export type RowFilter = { column: string; test: string; value: string }
+
+export type TableRows = {
+    rows: Cell[][]
+    cut: [row: number, column: number][]
+    from: number
+    to: number
+    more: boolean
+    total: { count: number; exact: boolean } | null
+    sql: string
+}
+
+export type SqlResult = {
+    columns: string[] | null
+    rows: Cell[][]
+    more: boolean
+    done: string
+    took: string | null
+}
+
+export type SqlRun = { results: SqlResult[]; notices: string | null; cut: boolean; open: boolean }
+
+export type SqlCheck = { dangers: string[]; backup: string | null }
+
+export const TESTS = [
+    { value: 'is', label: 'is' },
+    { value: 'not', label: "isn't" },
+    { value: 'has', label: 'contains' },
+    { value: 'starts', label: 'starts with' },
+    { value: 'more', label: 'is more than' },
+    { value: 'less', label: 'is less than' },
+    { value: 'nothing', label: 'is NULL' },
+    { value: 'something', label: "isn't NULL" }
+]
+
+export const needsValue = (test: string) => test !== 'nothing' && test !== 'something'
+
+const UNANSWERED: Trouble = {
+    kind: 'unanswered',
+    text: "Coresmith didn't answer. Check your connection, then try again.",
+    words: null
+}
+
+function refusal(status: number, message: string | undefined): Trouble {
+    if (status === 429) {
+        return { kind: 'busy', text: 'That was a lot at once. Wait a minute, then try again.', words: null }
+    }
+
+    if (status === 401 || status === 419) {
+        return { kind: 'signed out', text: 'You were signed out. Reload the page and sign in again.', words: null }
+    }
+
+    return message && status < 500 ? { kind: 'turned away', text: message, words: null } : UNANSWERED
+}
+
+export async function ask<T>(
+    url: string,
+    body?: Record<string, unknown>,
+    signal?: AbortSignal
+): Promise<{ trouble: Trouble | null; answer: T | null }> {
+    try {
+        const response = await sendJson(url, body ? 'POST' : 'GET', body, signal)
+        const data = (await response.json().catch(() => null)) as
+            (T & { trouble?: Trouble | null; message?: string }) | null
+
+        if (!response.ok || data === null) {
+            return { trouble: refusal(response.status, data?.message), answer: null }
+        }
+
+        return { trouble: data.trouble ?? null, answer: data }
+    } catch {
+        return { trouble: UNANSWERED, answer: null }
+    }
+}
+
+export function tableLabel(table: TableName): string {
+    return table.schema ? `${table.schema}.${table.name}` : table.name
+}
+
+const exact = new Intl.NumberFormat('en-GB')
+const compact = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 })
+
+export function about(count: number): string {
+    return count < 10_000 ? exact.format(count) : compact.format(count)
+}
+
+export function rowRange(rows: TableRows): string {
+    if (rows.rows.length === 0) {
+        return rows.total?.exact && rows.total.count > 0 ? `0 of ${exact.format(rows.total.count)}` : 'No rows'
+    }
+
+    const range = `${exact.format(rows.from)}–${exact.format(rows.to)}`
+
+    return rows.total === null
+        ? range
+        : `${range} of ${rows.total.exact ? exact.format(rows.total.count) : `about ${about(rows.total.count)}`}`
+}
+
+export function readable(value: string): string {
+    if (!/^\s*[[{]/.test(value)) {
+        return value
+    }
+
+    try {
+        return JSON.stringify(JSON.parse(value), null, 2)
+    } catch {
+        return value
+    }
+}
+
+export function keyOf(columns: ListedTable['columns'], row: Cell[]): string[] | null {
+    const key = columns
+        .map((column, index) => ({ place: column[2], value: row[index] ?? null }))
+        .filter((part): part is { place: number; value: Cell } => part.place !== null)
+        .sort((a, b) => a.place - b.place)
+        .map((part) => part.value)
+
+    return key.length > 0 && key.every((value): value is string => value !== null) ? key : null
+}

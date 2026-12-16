@@ -41,6 +41,7 @@ use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\DatabaseUsers;
+use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\OffsiteBackups;
@@ -200,6 +201,7 @@ final class DatabaseController extends Controller
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
             'restore' => $this->restoreState($database),
             'health' => $this->health($database, $health),
+            'data_href' => $user->can('viewCredentials', $database) && app(DataPresenter::class)->offers($database) ? route('servers.databases.data.index', [$server, $database]) : null,
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
             'engine' => fn(): ?array => $engines->for($user, $server, $database),
             'stopped' => fn(): ?array => $engines->stopped($user, $server, $database),
