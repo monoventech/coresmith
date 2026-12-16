@@ -485,25 +485,29 @@ test('the request to take the key off replaces a link planted in its place rathe
         ->and(uninstallerCalls($base))->not->toContain('request link');
 });
 
-test('the settings that start Caddy and PHP outside SELinux go with Coresmith', function (bool $apps) {
+test("Coresmith's settings for the services it relied on go with it, but Caddy still restarts after a crash while it serves apps", function (bool $apps, array $kept) {
     $base = uninstallerTree();
 
     if ($apps) {
         mkdir("{$base}/var/coresmith/apps/shop");
     }
 
-    $dropIns = array_map(fn(string $service): string => "{$base}/etc/systemd/system/{$service}.service.d/coresmith-selinux.conf", ['caddy', 'php-fpm']);
+    $units = "{$base}/etc/systemd/system";
 
-    foreach ($dropIns as $dropIn) {
-        File::ensureDirectoryExists(dirname($dropIn));
-        file_put_contents($dropIn, "[Service]\n");
+    foreach (['caddy', 'php-fpm', 'valkey'] as $service) {
+        File::ensureDirectoryExists("{$units}/{$service}.service.d");
+        file_put_contents("{$units}/{$service}.service.d/coresmith-selinux.conf", "[Service]\n");
+        file_put_contents("{$units}/{$service}.service.d/coresmith-restart.conf", "[Service]\nRestart=always\n");
     }
 
     $process = runUninstaller($base, ['--yes']);
 
     expect($process->getExitCode())->toBe(0, $process->getErrorOutput() . $process->getOutput())
-        ->and(array_filter($dropIns, 'file_exists'))->toBe([]);
-})->with(['with apps left' => [true], 'with none' => [false]]);
+        ->and(array_map(fn(string $file): string => str($file)->after("{$units}/")->toString(), [...glob("{$units}/*.service.d/coresmith-selinux.conf"), ...glob("{$units}/*.service.d/coresmith-restart.conf")]))->toBe($kept);
+})->with([
+    'apps left' => [true, ['caddy.service.d/coresmith-restart.conf']],
+    'none left' => [false, []],
+]);
 
 function uninstallerManagedCaddy(string $base): string
 {

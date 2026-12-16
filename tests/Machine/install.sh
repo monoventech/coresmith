@@ -40,6 +40,7 @@ on_exit() {
         printf 'not ok %s (exit %s)\n' "$SCENARIO" "$status" >&2
         tail -n 60 /var/log/coresmith-install.log 2>/dev/null >&2 || true
         systemctl list-units --failed --no-legend >&2 2>/dev/null || true
+        journalctl --since -15min --no-pager -o cat 2>/dev/null | grep -E 'loading (initial|new) config' | tail -n 5 | cut -c1-600 >&2 || true
         tail -n 20 /var/log/caddy/access.log 2>/dev/null | cut -c1-600 >&2 || true
         ss -tulnp 2>/dev/null | grep -E ':(80|443|6379|8484) ' >&2 || true
     fi
@@ -72,6 +73,18 @@ keys() {
     grep -E '^(APP_KEY|CORESMITH_VAULT_KEY|REVERB_APP_KEY|REVERB_APP_SECRET|REDIS_PASSWORD|DB_PASSWORD)=' "$SHARED/.env" | sort
 }
 
+wait_until_it_answers() {
+    for _ in $(seq 1 30); do
+        if [ "$(answers /up)" = "200" ]; then
+            break
+        fi
+
+        sleep 2
+    done
+
+    expect_answer /up 200
+}
+
 it_runs() {
     local service
 
@@ -82,15 +95,7 @@ it_runs() {
         systemctl is-active --quiet "$service" || fail "$service isn't running: $(journalctl -u "$service" -n 20 --no-pager)"
     done
 
-    for _ in $(seq 1 15); do
-        if [ "$(answers /up)" = "200" ]; then
-            break
-        fi
-
-        sleep 4
-    done
-
-    expect_answer /up 200
+    wait_until_it_answers
     systemctl start coresmith-scheduler.service || fail "the scheduler fails: $(journalctl -u coresmith-scheduler -n 20 --no-pager)"
     (cd "$APP" && sudo -u coresmith php artisan coresmith:health) || fail "Coresmith says it isn't healthy"
     ok
@@ -138,6 +143,37 @@ only_its_owner_gets_past_the_door() {
     ok
 }
 
+it_survives_a_crash_of() {
+    local service="" name process
+
+    SCENARIO="it survives a crash of $1"
+
+    shift
+
+    for name in "$@"; do
+        if systemctl is-active --quiet "$name"; then
+            service="$name"
+            break
+        fi
+    done
+
+    [ -n "$service" ] || fail "none of $* is running"
+    process="$(systemctl show --property=MainPID --value "$service")"
+    kill -KILL "$process"
+
+    for _ in $(seq 1 30); do
+        if systemctl is-active --quiet "$service" && [ "$(systemctl show --property=MainPID --value "$service")" != "$process" ]; then
+            break
+        fi
+
+        sleep 1
+    done
+
+    systemctl is-active --quiet "$service" || fail "$service stayed down"
+    wait_until_it_answers
+    ok
+}
+
 installing_again_keeps_its_keys() {
     local before
 
@@ -158,6 +194,9 @@ main() {
     its_secrets_are_private
     it_runs_from_a_sealed_release
     only_its_owner_gets_past_the_door
+    it_survives_a_crash_of "the web server" caddy
+    it_survives_a_crash_of "PHP" php8.5-fpm php-fpm
+    it_survives_a_crash_of "Redis" redis-server redis valkey redis6
     installing_again_keeps_its_keys
     it_runs "after the second"
 }

@@ -58,6 +58,7 @@ readonly APPS_SLICE="/etc/systemd/system/coresmith-apps.slice"
 readonly SYSTEM_UNITS="/usr/lib/systemd/system"
 readonly LOCAL_UNITS="/etc/systemd/system"
 readonly UNCONFINED_DROP_IN="coresmith-selinux.conf"
+readonly RESTART_DROP_IN="coresmith-restart.conf"
 readonly REDIS_CONFIGS="/etc/redis/redis.conf /etc/redis.conf /etc/valkey/valkey.conf /etc/redis6/redis6.conf"
 readonly SETUP_TOKEN_FILE="/var/lib/coresmith/setup-token"
 readonly LOG_FILE="/var/log/coresmith-install.log"
@@ -1185,6 +1186,7 @@ create_systemd_services() {
     install_uninstall_helper
     create_apps_slice
     start_unconfined caddy php-fpm
+    restart_after_crash caddy "php${PHP_VERSION}-fpm" php-fpm redis-server redis valkey redis6
 
     cat >/etc/systemd/system/coresmith-horizon.service <<UNIT
 [Unit]
@@ -1403,6 +1405,20 @@ start_unconfined() {
     done
 }
 
+restart_after_crash() {
+    local service folder
+
+    for service in "$@"; do
+        if ! systemctl cat "${service}.service" >/dev/null 2>&1 || [ "$(systemctl show --property=Restart --value "${service}.service")" != "no" ]; then
+            continue
+        fi
+
+        folder="$LOCAL_UNITS/${service}.service.d"
+        mkdir -p "$folder"
+        printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n' >"$folder/$RESTART_DROP_IN"
+    done
+}
+
 remove_legacy_caddy_drop_in() {
     if [ -f "$CADDY_DROP_IN" ] && grep -qF "ExecStartPost=/bin/bash -c 'sleep 2 && grep -qs" "$CADDY_DROP_IN"; then
         rm -f "$CADDY_DROP_IN"
@@ -1443,7 +1459,6 @@ install_uninstall_helper() {
 	UNINSTALL_DIR="/var/lib/coresmith-uninstall"
 	ANSWER_DIR="/run/coresmith-uninstall"
 	APPS_SLICE="/etc/systemd/system/coresmith-apps.slice"
-	UNCONFINED_DROP_INS="/etc/systemd/system/caddy.service.d/coresmith-selinux.conf /etc/systemd/system/php-fpm.service.d/coresmith-selinux.conf"
 	CADDYFILE="/etc/caddy/Caddyfile"
 	PANEL_SITE_DIR="/etc/caddy/coresmith"
 	LEGACY_PANEL_SITE="/etc/caddy/panel.caddy"
@@ -1760,7 +1775,11 @@ install_uninstall_helper() {
 	        rm -f "$SYSTEMD_DIR/$unit"
 	    done
 
-	    for unit in $UNCONFINED_DROP_INS; do
+	    for unit in "$SYSTEMD_DIR"/*.service.d/coresmith-selinux.conf "$SYSTEMD_DIR"/*.service.d/coresmith-restart.conf; do
+	        if [ -n "$APPS" ] && [ "$unit" = "${CADDY_DROPIN%/*}/coresmith-restart.conf" ]; then
+	            continue
+	        fi
+
 	        rm -f "$unit"
 	        rmdir "${unit%/*}" >/dev/null 2>&1 || true
 	    done

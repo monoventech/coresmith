@@ -1872,7 +1872,7 @@ function installScriptSystem(string $system, string $body, string $stubs = ''): 
     $script = "set -euo pipefail\nOS_ID={$id}\nOS_NAME=" . escapeshellarg($name) . "\nOS_VERSION={$version}\nPHP_VERSION=8.5\nPKG_MANAGER=\nUNCONFINED=\n"
         . "warn() { echo \"warning: \$*\"; }\nsuccess() { echo \"ok: \$*\"; }\nfatal() { echo \"fatal: \$*\"; exit 1; }\nrun() { echo \"\$*\"; }\ncurl() { :; }\n"
         . $stubs . "\n"
-        . installScriptFunctions('choose_package_manager', 'look_for_selinux', 'install_dnf_packages', 'start_unconfined', 'accept_postgres_passwords', 'close_mysql_root', 'as_coresmith')
+        . installScriptFunctions('choose_package_manager', 'look_for_selinux', 'install_dnf_packages', 'start_unconfined', 'restart_after_crash', 'accept_postgres_passwords', 'close_mysql_root', 'as_coresmith')
         . "\n{$body}\n";
 
     return installScriptRun($script);
@@ -1934,6 +1934,17 @@ test("where SELinux is on, Coresmith's own services start outside it and nothing
     expect(installScriptBody())->not->toContain('semanage')
         ->and(installScriptUnits())->not->toContain('ExecStart=/usr/bin/php');
 })->with([['Enforcing', true], ['Permissive', true], ['Disabled', false]]);
+
+test('the services Coresmith relies on come back after a crash, unless their own unit already says so', function () {
+    $directory = installScriptScratch();
+    $systemctl = 'systemctl() { case "$*" in "cat caddy.service" | "cat valkey.service" | "cat redis-server.service") return 0 ;; cat*) return 1 ;; *redis-server.service) echo always ;; show*) echo no ;; esac; }';
+
+    $process = installScriptSystem('almalinux|AlmaLinux|10.1', 'restart_after_crash caddy php-fpm redis-server valkey', $systemctl . "\nLOCAL_UNITS=" . escapeshellarg($directory) . "\nRESTART_DROP_IN=coresmith-restart.conf");
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and(array_map('basename', array_map('dirname', glob("{$directory}/*.service.d/coresmith-restart.conf"))))->toBe(['caddy.service.d', 'valkey.service.d'])
+        ->and(file_get_contents("{$directory}/caddy.service.d/coresmith-restart.conf"))->toBe("[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n");
+});
 
 test("PostgreSQL's packaged rule that refuses passwords on this server is replaced, and every other rule stays", function () {
     $directory = installScriptScratch();
