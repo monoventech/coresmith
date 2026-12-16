@@ -13,6 +13,7 @@ use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
+use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
@@ -222,6 +223,9 @@ final readonly class MoveData
             $this->users->add($new, $copy, $user);
             $user->save();
         }
+
+        $known = $copy->savedQueries()->pluck('name');
+        $source->savedQueries->whereNotIn('name', $known)->each(fn(SavedQuery $query) => $query->replicate()->forceFill(['database_id' => $copy->getKey()])->save());
 
         $target = DatabaseManager::BACKUP_ROOT . '/' . $copy->name . '/' . $name;
         $new->execute('install -d -m 700 ' . escapeshellarg(dirname($target)) . ' && mv ' . escapeshellarg($carried) . ' ' . escapeshellarg($target), sudo: true)->throw();

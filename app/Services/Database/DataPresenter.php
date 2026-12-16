@@ -12,6 +12,7 @@ use App\Enums\DatabaseType;
 use App\Exceptions\RedisRefused;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
+use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Services\Panel\Formats;
 
@@ -147,6 +148,17 @@ final class DataPresenter
                 default => null,
             },
         ];
+    }
+
+    /**
+     * @return list<array{id: string, name: string, sql: string|null}>
+     */
+    public function saved(ManagedDatabase $database): array
+    {
+        return $database->savedQueries()->get()
+            ->sortBy(fn(SavedQuery $query): string => mb_strtolower($query->name), SORT_NATURAL)
+            ->map(fn(SavedQuery $query): array => ['id' => $query->id, 'name' => $query->name, 'sql' => $query->sql])
+            ->values()->all();
     }
 
     /**

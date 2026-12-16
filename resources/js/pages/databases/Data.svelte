@@ -165,7 +165,7 @@
                                 {limits}
                                 {stale}
                                 {hrefOf}
-                                onsql={(starter) => (sqlTab ? sqlTab.put(starter) : (sql = starter))}
+                                onsql={(starter) => (sqlTab ? sqlTab.open(starter) : (sql = starter))}
                             />
                         {/key}
                     {:else if view.table}
@@ -193,11 +193,11 @@
             <SqlConsole
                 bind:this={sqlTab}
                 {database}
-                url={urls.sql}
+                {urls}
                 {ai}
                 tables={list?.tables ?? []}
                 {limits}
-                bind:sql
+                starter={sql}
                 onchanged={() => (changed = true)}
             />
         </div>

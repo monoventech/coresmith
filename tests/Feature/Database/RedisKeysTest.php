@@ -113,7 +113,7 @@ test('deleting and emptying ask for what they need and never log a key', functio
     keysAsk('empty', ['number' => 1, 'name' => 'cash'])->assertStatus(422)->assertJsonPath('message', 'Type cache to empty it.');
     keysAsk('empty', ['number' => 1, 'name' => 'cache'])->assertExactJson(['emptied' => true]);
 
-    $logged = Activity::query()->whereIn('description', ['redis_key_deleted', 'redis_emptied'])->get();
+    $logged = Activity::query()->whereIn('description', ['redis_key_deleted', 'redis_emptied'])->orderBy('id')->get();
     expect($logged->pluck('description')->all())->toBe(['redis_key_deleted', 'redis_emptied'])->and($logged->toJson())->not->toContain('laravel_session')->and($logged[1]->properties['number'])->toBe(1);
     $this->get(route('audit-log.index'))->assertOk();
 });

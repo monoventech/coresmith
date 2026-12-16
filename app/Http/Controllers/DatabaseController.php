@@ -422,6 +422,7 @@ final class DatabaseController extends Controller
             }
 
             $elsewhere = $database->applications()->where('applications.server_id', '!=', $server->getKey())->with('server')->get()->pluck('server')->filter()->unique('id');
+            $database->savedQueries()->delete();
             $database->delete();
             $elsewhere->each(fn(Server $apps) => $links->settle($server, $apps));
         } finally {
