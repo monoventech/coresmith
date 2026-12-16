@@ -153,7 +153,7 @@ final class ServerLinks
     private function pairs(): Builder
     {
         $places = DB::table('applications')->whereNull('deleted_at')->select(['id as application_id', 'server_id'])
-            ->union(DB::table('application_moves')->whereNull('finished_at')->select(['application_id', 'from_server_id as server_id']));
+            ->union(DB::table('application_moves')->join('applications', 'applications.id', '=', 'application_moves.application_id')->whereNull(['application_moves.finished_at', 'applications.deleted_at'])->select(['application_moves.application_id', 'application_moves.from_server_id as server_id']));
 
         return DB::table('application_database')
             ->joinSub($places, 'places', 'places.application_id', '=', 'application_database.application_id')

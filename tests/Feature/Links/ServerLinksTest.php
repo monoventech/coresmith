@@ -302,6 +302,10 @@ test("a moving app's link stays on the server it leaves until it has left, and i
     expect($new)->not->toBeNull()->and($links->wanted($new))->toBeTrue()->and($links->wanted($old))->toBeTrue()
         ->and($shop->fresh()->env_variables)->toContain('DB_HOST="10.206.0.1"');
 
+    $shop->delete();
+    expect($links->wanted($old))->toBeFalse()->and($links->wanted($new))->toBeFalse()->and($links->removal($databases))->toBeNull();
+    $shop->restore();
+
     $move->forceFill(['state' => ApplicationMove::FINISHED, 'finished_at' => now()])->save();
     expect($links->wanted($old))->toBeFalse()->and($links->wanted($new))->toBeTrue();
 
