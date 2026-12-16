@@ -6,6 +6,7 @@ use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Enums\DeploymentStatus;
 use App\Exceptions\DeploymentAborted;
+use App\Jobs\CreateDatabase;
 use App\Jobs\DeployApplication;
 use App\Models\Application;
 use App\Models\Deployment;
@@ -58,17 +59,23 @@ function waitingDeploy(Application $application): Deployment
 test('a deploy waits for a database that is still being created', function () {
     $server = waitingServer(Team::factory()->create(), 'web-01', '203.0.113.2');
     $database = waitingDatabase($server, ManagedDatabase::CREATING);
+    $database->forceFill(['db_password' => null])->save();
     $transport = (new FakeSSHTransport)->respondTo('df /', "40\n");
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
     $ran = null;
     Sleep::whenFakingSleep(function () use ($database, $transport, &$ran): void {
-        $ran ??= implode("\n", $transport->commands());
-        $database->forceFill(['status' => ManagedDatabase::READY])->save();
+        if ($ran === null) {
+            $ran = implode("\n", $transport->commands());
+            app()->call([new CreateDatabase($database), 'handle']);
+        }
     });
 
     $deployment = waitingDeploy(waitingApp($server, $database));
+    $password = (string) $database->fresh()->db_password;
 
-    expect($ran)->toContain('git')->not->toContain('artisan migrate')
+    expect($ran)->not->toContain('git')
+        ->and($password)->not->toBe('')
+        ->and(implode("\n", $transport->uploads()))->toContain('DB_PASSWORD="' . $password . '"')->not->toContain('DB_PASSWORD=""')
         ->and(implode("\n", $transport->commands()))->toContain('artisan migrate')
         ->and($deployment->status)->toBe(DeploymentStatus::Succeeded)
         ->and(substr_count((string) $deployment->log, 'database: waiting for shop, which is still being created'))->toBe(1);

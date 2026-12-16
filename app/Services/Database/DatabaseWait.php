@@ -32,6 +32,7 @@ final readonly class DatabaseWait
     public function for(Application $application, Closure $log, Closure $checkpoint): void
     {
         $this->created($application, $log, $checkpoint);
+        $application->refresh();
 
         foreach ($this->links->needed($application)->where('state', '!=', ServerLink::LINKED) as $link) {
             $checkpoint();

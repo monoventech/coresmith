@@ -467,6 +467,7 @@ final class DeployApplication implements ShouldQueue
 
         $this->appendLog($this->stamp() . ' release ' . $this->timestamp . ' · branch ' . $application->repository_branch . ' · triggered by ' . $this->trigger());
 
+        app(DatabaseWait::class)->for($application, $this->appendLog(...), $this->checkpoint(...));
         $this->claimPorts($connection, $application);
 
         $this->reconnecting($connection, DeploymentPhases::CLONE, fn() => $this->prepare($connection, $paths, $release));
@@ -645,8 +646,6 @@ final class DeployApplication implements ShouldQueue
 
     private function finish(SSHConnection $connection, DeploymentCommands $commands, ReleasePaths $paths, string $release, Application $application, Stack $stack): void
     {
-        app(DatabaseWait::class)->for($application, $this->appendLog(...), $this->checkpoint(...));
-
         if ($this->hasCustomBlueprint($application)) {
             $this->checkpoint();
             $this->pastCancelPoint = true;
