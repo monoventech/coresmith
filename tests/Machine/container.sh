@@ -18,7 +18,8 @@ fi
 
 trap 'docker rm --force "$NAME" >/dev/null 2>&1 || true' EXIT
 
-docker build --quiet --tag "$NAME" - <<DOCKERFILE
+build() {
+    docker build --quiet --tag "$NAME" - <<DOCKERFILE
 FROM $IMAGE
 RUN if command -v apt-get; then \
         apt-get update && apt-get install -y systemd systemd-sysv dbus sudo iproute2 procps curl ca-certificates; \
@@ -28,6 +29,9 @@ RUN if command -v apt-get; then \
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
 DOCKERFILE
+}
+
+build || { sleep 20 && build; } || { sleep 20 && build; }
 
 docker rm --force "$NAME" >/dev/null 2>&1 || true
 docker run --detach --name "$NAME" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp:exec \
