@@ -74,9 +74,13 @@ final class CaddyInstaller
                 "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list",
                 "printf 'Package: caddy\\nPin: origin dl.cloudsmith.io\\nPin-Priority: 1001\\n' > /etc/apt/preferences.d/caddy",
             ],
-            'rocky', 'almalinux', 'fedora', 'amzn' => [
+            'rocky', 'almalinux', 'fedora' => [
                 "dnf install -y 'dnf-command(copr)' || true",
                 'dnf copr enable @caddy/caddy -y',
+            ],
+            'amzn' => [
+                "dnf install -y 'dnf-command(copr)' || true",
+                'dnf copr enable @caddy/caddy epel-9-"$(uname -m)" -y',
             ],
             default => throw UnsupportedOperatingSystemException::forOs($osName),
         };

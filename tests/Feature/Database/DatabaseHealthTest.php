@@ -57,6 +57,12 @@ test('a PostgreSQL database shows its size, connections, version, uptime and big
     ])->and(implode("\n", $transport->commands()))->toContain("sudo -u postgres psql -v ON_ERROR_STOP=1 -d 'shop' -At -c");
 });
 
+test('what an older psql says about its folder is not taken for the reading', function () {
+    $transport = (new FakeSSHTransport)->respondTo('psql', "could not change directory to \"/root\": Permission denied\n" . HEALTH_POSTGRES . "\n");
+
+    expect(app(DatabaseHealth::class)->present(healthReading(healthDatabase(), $transport)))->toMatchArray(['state' => 'read', 'version' => 'PostgreSQL 16.4']);
+});
+
 test('MySQL and MariaDB are read the same way, without counting the reading itself', function (string $version, string $named) {
     $output = implode("\n", [
         "version\t{$version}",

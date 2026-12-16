@@ -65,7 +65,7 @@ test('a database on the shared Redis moves to a Redis of its own, whose password
         ->and($fresh->db_password)->not->toBe('UnusedSharedPassword0')->toHaveLength(32)
         ->and($fresh->credentials_shown_at)->not->toBeNull()
         ->and(session('databasePassword'))->toBe($fresh->db_password)
-        ->and($transport->commands())->toContain('systemctl daemon-reload && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service')
+        ->and($transport->commands())->toContain('systemctl daemon-reload && { systemctl reset-failed coresmith-redis-6380.service 2>/dev/null || true; } && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service')
         ->and(Activity::query()->where('description', 'database_moved_off_shared_redis')->sole()->subject_id)->toBe($database->id);
 });
 

@@ -103,6 +103,18 @@ test('a restore backs up first, works from its own copy, stops the ticked apps, 
         ->and(Activity::query()->where('description', 'database_restored')->first()?->properties['from'] ?? null)->toBe('20261110023000');
 });
 
+test('the copy taken first never replaces the backup being restored', function () {
+    Notification::fake();
+    $this->travelTo(CarbonImmutable::parse('2026-11-10 02:30:00', 'UTC'));
+    $database = restoreDatabaseFixture();
+
+    $commands = implode("\n", restoreDatabaseRun($database, restoreDatabaseTransport())->commands());
+
+    expect($commands)->toContain("> '/var/coresmith/backups/shop/shop-20261110023001.sql.gz'")
+        ->not->toContain("> '/var/coresmith/backups/shop/shop-20261110023000.sql.gz'")
+        ->and($database->fresh()->restore)->toMatchArray(['state' => 'done', 'stamp' => '20261110023000', 'safety' => '20261110023001']);
+});
+
 test('a copy in S3 is downloaded to the server first', function () {
     Notification::fake();
     $database = restoreDatabaseFixture();

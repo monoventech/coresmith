@@ -17,7 +17,7 @@ final class BuildMemory
 
     public const SWAP_MB = 2048;
 
-    public const DISK_LEFT_MB = 3072;
+    public const DISK_LEFT_MB = 2048;
 
     public const FILE = '/var/coresmith/.build-swap';
 
