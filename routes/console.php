@@ -12,6 +12,7 @@ use App\Jobs\CheckThisMachineSsh;
 use App\Jobs\CloseUnknownHosts;
 use App\Jobs\CollectServerMetrics;
 use App\Jobs\DetectStaleDeployments;
+use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
 use App\Jobs\MoveCaddyAdminToSocket;
@@ -20,6 +21,7 @@ use App\Jobs\PollRepositories;
 use App\Jobs\PruneRemovedApplications;
 use App\Jobs\ReadServerAddresses;
 use App\Jobs\RefreshRuntimeReleases;
+use App\Jobs\RestartCaddyAfterCrash;
 use App\Jobs\ResumeCloudTasks;
 use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerFrontDoor;
@@ -41,6 +43,7 @@ use App\Services\Address\InstallationAddress;
 use App\Services\Address\PointAddress;
 use App\Services\Address\Reachability;
 use App\Services\Address\WaitingDomains;
+use App\Services\Caddy\CaddyInstaller;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Updates\UpdateChecker;
 use App\Services\Updates\UpdateState;
@@ -135,6 +138,18 @@ Schedule::call(function (): void {
         ->whereNull('unreachable_since')
         ->whereNull('pending_host_key_fingerprint')
         ->each(function (Server $server): void {
+            if ((((array) $server->meta)[CaddyInstaller::RESTARTS] ?? null) !== true) {
+                RestartCaddyAfterCrash::dispatch($server);
+            }
+        });
+})->hourly()->name('coresmith:restart-caddy-after-crash')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    Server::query()
+        ->where('status', ServerStatus::Active->value)
+        ->whereNull('unreachable_since')
+        ->whereNull('pending_host_key_fingerprint')
+        ->each(function (Server $server): void {
             if (!$server->sshSettled() || !$server->sshForwards()) {
                 HardenSsh::dispatch($server);
             } elseif ($server->sshLeftToOwner()) {
@@ -215,6 +230,8 @@ Schedule::job(new RefreshRuntimeReleases)->hourlyAt(50)->name('coresmith:refresh
 
 Schedule::command('coresmith:sweep-terminals')->everyMinute()->name('coresmith:sweep-terminals')->withoutOverlapping();
 
+Schedule::command('coresmith:watch-backups')->cron('10,40 * * * *')->name('coresmith:watch-backups')->withoutOverlapping();
+
 Schedule::command('coresmith:watch-check-ins')->everyMinute()->name('coresmith:watch-check-ins')->withoutOverlapping();
 
 Schedule::command('coresmith:prune-metrics')->weeklyOn(0, '03:15')->name('coresmith:prune-metrics')->withoutOverlapping();
@@ -229,6 +246,15 @@ Schedule::command('model:prune', ['--model' => [AiRequest::class]])->dailyAt('05
 Schedule::command('coresmith:trial-reminders')->dailyAt('09:00')->name('coresmith:trial-reminders')->withoutOverlapping();
 
 Schedule::command('coresmith:backup')->dailyAt('04:00')->name('coresmith:backup')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    Server::query()
+        ->where('status', ServerStatus::Active->value)
+        ->whereNull('unreachable_since')
+        ->whereNull('pending_host_key_fingerprint')
+        ->whereHas('applications', fn($applications) => FindSqliteDatabases::deployed($applications))
+        ->each(fn(Server $server) => FindSqliteDatabases::dispatch($server));
+})->dailyAt('02:10')->name('coresmith:find-sqlite')->withoutOverlapping();
 
 Schedule::command('coresmith:backup-databases')->dailyAt('02:30')->name('coresmith:backup-databases')->withoutOverlapping();
 

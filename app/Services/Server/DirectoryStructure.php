@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Server;
 
+use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 
 final class DirectoryStructure
@@ -43,5 +44,7 @@ final class DirectoryStructure
                 sudo: true,
             )->throw();
         }
+
+        $connection->execute(Selinux::whereOn(Selinux::LET_APPS_LOG), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
     }
 }

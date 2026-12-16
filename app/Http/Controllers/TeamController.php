@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Services\Billing\TeamBilling;
 use App\Services\Panel\Formats;
 use App\Services\Sso\SsoConnections;
+use App\Services\Teams\PasswordLinks;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamDomains;
 use App\Services\Teams\TeamInvitations;
@@ -55,6 +56,9 @@ final class TeamController extends Controller
         $manages = $user->can('manageMembers', $team);
         $shares = $user->can('shareAccess', $team);
         $access = app(TeamAccess::class);
+        $members = $team->members()->orderBy('name')->get();
+        $links = PasswordLinks::offers() && $user->can('createPasswordLinks', $team);
+        $outside = $links ? PasswordLinks::inTeamsOutside($user, $members->modelKeys()) : [];
 
         return Inertia::render('settings/Team', [
             'team' => ['id' => $team->id, 'name' => $team->name, 'slug' => $team->slug],
@@ -67,7 +71,7 @@ final class TeamController extends Controller
             'offsite' => $this->offsite($team),
             'teams' => $user->teams()->get(['teams.id', 'teams.name'])
                 ->map(fn(Team $each): array => ['id' => $each->id, 'name' => $each->name]),
-            'members' => $team->members()->orderBy('name')->get()->map(fn(User $member): array => [
+            'members' => $members->map(fn(User $member): array => [
                 'id' => $member->id,
                 'name' => $member->name,
                 'email' => $member->email,
@@ -76,6 +80,7 @@ final class TeamController extends Controller
                 'two_factor' => $member->two_factor_confirmed_at !== null,
                 'is_you' => $member->id === $user->id,
                 'access' => $shares && $member->pivot->role !== TeamRole::Owner->value ? $access->summary($team, $member) : null,
+                'password_command' => in_array($member->id, $outside, true) ? PasswordLinks::command($member->email) : null,
             ]),
             'shareable' => $shares ? $this->shareable($team, $user, $access) : null,
             'invitations' => $this->invitations($request, $team, $user, $manages),
@@ -90,7 +95,9 @@ final class TeamController extends Controller
                 'manageMembers' => $manages,
                 'grantOwner' => $user->roleIn($team) === TeamRole::Owner,
                 'shareAccess' => $shares,
+                'createPasswordLinks' => $links,
             ],
+            'password_link_minutes' => PasswordLinks::minutes(),
         ]);
     }
 
@@ -142,7 +149,7 @@ final class TeamController extends Controller
     }
 
     /**
-     * @return array{endpoint: ?string, region: string, bucket: string, prefix: ?string, path_style: bool, last_run: ?string, failing: int}|null
+     * @return array{endpoint: ?string, region: string, bucket: string, prefix: ?string, path_style: bool, keep_days: ?int, cleanup_error: ?string, frequency: string, last_run: ?string, failing: int}|null
      */
     private function offsite(Team $team): ?array
     {
@@ -158,9 +165,11 @@ final class TeamController extends Controller
             'bucket' => $destination->bucket,
             'prefix' => $destination->prefix,
             'path_style' => $destination->path_style,
+            'keep_days' => $destination->keep_days,
+            'cleanup_error' => $destination->cleanup_error,
             'frequency' => $destination->runsHourly(app(TeamBilling::class)->status($team)) ? BackupDestination::HOURLY : BackupDestination::DAILY,
             'last_run' => Formats::when($destination->last_run_at),
-            'failing' => ManagedDatabase::query()->where('team_id', $team->getKey())->whereNotNull('last_offsite_error')->count(),
+            'failing' => $team->databases()->whereNotNull('last_offsite_error')->count(),
         ];
     }
 }

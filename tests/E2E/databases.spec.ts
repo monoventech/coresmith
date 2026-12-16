@@ -7,6 +7,7 @@ import {
     databaseRow,
     dialog,
     expect,
+    gotoApplication,
     gotoDatabase,
     gotoServerTab,
     noSidewaysScroll,
@@ -213,6 +214,107 @@ test.describe('databases', () => {
 
         expect(html).toContain('atlas_production')
         expect(html).not.toContain('db_password')
+    })
+
+    test('the page gives an SSH tunnel to copy, and the address to use once it is open', async ({ page }) => {
+        await captureClipboard(page)
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.tunnel = {
+                user: 'deploy',
+                host: '203.0.113.40',
+                port: 2222,
+                local_port: 15432,
+                own_machine: false,
+                signs_in: false,
+                allowed: true
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('tunnel-card')
+        const command = 'ssh -N -p 2222 -L 15432:127.0.0.1:5432 deploy@203.0.113.40'
+
+        await expect(card.getByTestId('tunnel-command')).toHaveText(command)
+        await expect(card.getByTestId('tunnel-url')).toHaveText(
+            /^postgresql:\/\/[\w]+@127\.0\.0\.1:15432\/atlas_production$/
+        )
+        await expect(card.getByTestId('tunnel-no-key')).toContainText("Your SSH key isn't on forge-01.")
+        await card.getByRole('button', { name: 'Copy the command' }).click()
+        await expect(card.getByRole('button', { name: 'Copied' })).toBeVisible()
+        expect(await clipboardText(page)).toBe(command)
+        await expect(card.getByRole('link', { name: 'Open in TablePlus' })).toHaveAttribute(
+            'href',
+            /^postgresql\+ssh:\/\/deploy@203\.0\.113\.40:2222\/[\w]+@127\.0\.0\.1:5432\/atlas_production\?name=atlas_production&usePrivateKey=true$/
+        )
+    })
+
+    test("on Coresmith's own machine, the person puts in their own sign-in", async ({ page }) => {
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.tunnel = {
+                user: 'you',
+                host: 'beelink',
+                port: 22,
+                local_port: 15432,
+                own_machine: true,
+                signs_in: true,
+                allowed: true
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('tunnel-card')
+
+        await expect(card.getByTestId('tunnel-command')).toHaveText('ssh -N -L 15432:127.0.0.1:5432 you@beelink')
+        await expect(card.getByTestId('tunnel-own-machine')).toContainText(
+            'Replace you@beelink with how you sign in to this machine.'
+        )
+        await expect(card.getByRole('link', { name: 'Open in TablePlus' })).toHaveCount(0)
+    })
+
+    test('the page shows how a database is doing, and warns before connections run out', async ({ page }) => {
+        const health = {
+            state: 'read',
+            size: '1.2 GB',
+            version: 'PostgreSQL 16.4',
+            running: '41 days',
+            connections: 91,
+            max_connections: 100,
+            crowded: true,
+            tables: [
+                { name: 'orders', rows: 120431, size: '700 MB', share: 100 },
+                { name: 'audit.events', rows: 1, size: '70 MB', share: 10 }
+            ]
+        }
+
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.health = health
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const card = page.getByTestId('health-card')
+
+        await expect(card.getByTestId('health-size')).toHaveText('1.2 GB')
+        await expect(card.getByTestId('health-connections')).toHaveText('91 of 100')
+        await expect(card.getByTestId('health-version')).toHaveText('PostgreSQL 16.4')
+        await expect(card.getByTestId('health-running-for')).toHaveText('41 days')
+        await expect(card.getByTestId('health-crowded')).toContainText(
+            'PostgreSQL on forge-01 has almost no connections left.'
+        )
+        await expect(card.getByTestId('health-tables').getByRole('listitem').first()).toContainText('120,431 rows')
+        await expect(card.getByTestId('health-tables').getByRole('listitem').last()).toContainText('1 row')
+        await noSidewaysScroll(page)
+        expect(await blockingViolations(page)).toEqual([])
+    })
+
+    test('a database Coresmith could not read says what to check', async ({ page }) => {
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.health = { ...(props.health as object), state: 'unread', tables: [] }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByTestId('health-waiting')).toHaveText(
+            "Coresmith couldn't read atlas_production just now. Check forge-01 is online, then reload the page."
+        )
     })
 
     test('a backup is started from the database', async ({ page }) => {
@@ -562,6 +664,29 @@ test.describe('backups and restore', () => {
         await expect(card.getByTestId('backup-error')).toHaveText(error)
     })
 
+    test('a database that stopped being backed up says so in the list and on its page', async ({ page }) => {
+        const error =
+            'The last backup of atlas_production is from Dec 14, 02:31, and there should be a newer one. Check that forge-01 is online, then back up now.'
+
+        await withProps(page, /\/servers\/forge-01\/databases$/, (props) => {
+            const rows = props.databases as { name: string; backups_failing: boolean }[]
+            rows.find((row) => row.name === 'atlas_production')!.backups_failing = true
+        })
+        await gotoServerTab(page, 'forge-01', 'Databases')
+
+        await expect(databaseRow(page, 'atlas_production')).toContainText('Not backed up')
+        await expect(databaseRow(page, 'ledger_production')).toContainText('Ready')
+
+        await withProps(page, /\/databases\/atlas_production$/, (props) => {
+            props.database = { ...(props.database as object), backups_failing: true }
+            props.schedule = { every: 'night', kept: 7, last: 'Dec 14, 02:31', error }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByRole('main')).toContainText('Not backed up')
+        await expect(page.getByTestId('backup-error')).toHaveText(error)
+    })
+
     test('an unreachable server is named and S3 copies still show', async ({ page }) => {
         await backupsShowing(page, {
             backups: {
@@ -654,8 +779,67 @@ test.describe('backups and restore', () => {
 
         await page.getByRole('button', { name: 'Restore the backup from Nov 11, 02:00' }).click()
         await dialog(page).getByRole('button', { name: 'Continue' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Type atlas_production to restore it.' })).toBeVisible()
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
         await expect(dialog(page)).toHaveCount(0)
+    })
+
+    test('a backup can become a new database, and the one in use stays as it is', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await page.getByRole('button', { name: 'More for the backup from Nov 11, 02:00' }).click()
+        await page.getByRole('menuitem', { name: 'Restore as a new database' }).click()
+
+        await expect(
+            dialog(page).getByRole('heading', { name: 'Restore the backup from Nov 11, 02:00 as a new database?' })
+        ).toBeVisible()
+        await expect(dialog(page)).toContainText('atlas_production and the apps using it stay as they are.')
+
+        const asked = page.waitForRequest((request) => request.method() === 'POST' && /\/copy$/.test(request.url()))
+        await dialog(page).getByRole('button', { name: 'Create the database' }).click()
+
+        expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000' })
+        await expect(toast(page)).toContainText("Coresmith couldn't reach forge-01 to list its backups.", {
+            timeout: 20_000
+        })
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
+    test('a backup is downloaded from its menu, by someone who may see the password', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        const asked = page.waitForRequest((request) => /\/backups\/20261111020000$/.test(request.url()))
+        await page.getByRole('button', { name: 'More for the backup from Nov 11, 02:00' }).click()
+        await page.getByRole('menuitem', { name: 'Download' }).click()
+        await asked
+    })
+
+    test('someone who may neither copy nor download gets no menu', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: false, backup: false, delete: false, restore: false, copy: false, retry: false }
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(page.getByTestId('backup-row').first()).toBeVisible()
+        await expect(page.getByRole('button', { name: /^More for the backup/ })).toHaveCount(0)
+    })
+
+    test('a new database says what it is being filled with', async ({ page }) => {
+        const filling = { when: 'Nov 11, 02:00', step: 'restoring', error: null, copy_of: 'atlas_production' }
+
+        await backupsShowing(page, { restore: { ...filling, state: 'running' } })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(page.getByTestId('restore-status')).toContainText(
+            'Filling ledger_production from the Nov 11, 02:00 backup of atlas_production…'
+        )
+        await expect(page.getByTestId('restore-status')).toContainText('Loading the backup.')
     })
 
     test('a running restore shows its progress and a failed one says why', async ({ page }) => {
@@ -708,6 +892,90 @@ test.describe('backups and restore', () => {
                 dialog(page).getByRole('heading', { name: 'Type atlas_production to restore it.' })
             ).toBeVisible()
             expect(await blockingViolations(page), `restore step 2 in ${theme}`).toEqual([])
+        })
+    }
+})
+
+test.describe('the SQLite files of an app', () => {
+    const row = { stamp: '20261111020000', when: 'Nov 11, 02:00', size: '4 MB', on_server: true, in_s3: false }
+
+    async function filesShowing(page: Page, props: Record<string, unknown> = {}) {
+        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+            current.backups = { rows: [row], server_error: null, s3_error: null }
+            Object.assign(current, props)
+        })
+    }
+
+    test('they are on the Databases tab, with a page that lists the files and the backups', async ({ page }) => {
+        await filesShowing(page)
+        await gotoServerTab(page, 'outpost-01', 'Databases')
+        await expect(databaseRow(page, 'relay-edge.sqlite')).toContainText('Ready')
+        await expect(page.getByTestId('databases-notes')).toHaveText(
+            'SQLite databases are files that only their app can open.'
+        )
+        await noSidewaysScroll(page)
+
+        await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+
+        await expect(page.getByTestId('sqlite-file')).toHaveText([
+            /storage\/relay\.db\s*18\sMB/,
+            /storage\/sessions\.sqlite\s*88\sKB/
+        ])
+        await expect(page.getByTestId('sqlite-card')).toContainText(
+            "relay-edge.sqlite is Coresmith's name for these files. relay-edge keeps them through every deploy, and each backup has a copy of every one."
+        )
+        await expect(page.getByTestId('backup-row')).toHaveCount(1)
+        await expect(page.getByRole('heading', { name: 'Connection' })).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0)
+        await noSidewaysScroll(page)
+
+        await page.getByRole('link', { name: 'relay-edge', exact: true }).first().click()
+        await expect(page.getByRole('heading', { level: 1, name: 'relay-edge', exact: true })).toBeVisible()
+    })
+
+    test('the app says when they were backed up and leads to the backups', async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name.startsWith('mobile'), 'The phone layout has no Environment card')
+
+        await gotoApplication(page, 'outpost-01', 'relay-edge')
+        await expect(page.getByTestId('sqlite-backups')).toContainText('Its SQLite files were last backed up')
+        await page.getByRole('link', { name: 'See the backups' }).click()
+        await expect(page.getByRole('heading', { level: 1, name: 'relay-edge.sqlite' })).toBeVisible()
+    })
+
+    test('restoring says the app stops, and asks nothing about other apps', async ({ page }) => {
+        await filesShowing(page)
+        await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+        await page.getByRole('button', { name: 'Restore the backup from Nov 11, 02:00' }).click()
+
+        await expect(dialog(page).getByTestId('restore-stops')).toHaveText(
+            "relay-edge stops until it's done, and visitors see the maintenance page."
+        )
+        await expect(dialog(page).getByTestId('restore-apps')).toHaveCount(0)
+    })
+
+    test('files that went missing can be restored, or left behind', async ({ page }) => {
+        await filesShowing(page, {
+            sqlite: { app: 'relay-edge', href: '/dashboard', running: true, files: [], more: 0, rails: false },
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: false, retry: false }
+        })
+        await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+
+        await expect(page.getByTestId('sqlite-missing')).toHaveText(
+            "Coresmith found none of relay-edge's SQLite files on outpost-01."
+        )
+        await page.getByRole('button', { name: 'Stop its backups' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Stop backing up relay-edge.sqlite?' })).toBeVisible()
+        await dialog(page).getByRole('button', { name: 'Keep them' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`the page has no serious or critical violations in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await filesShowing(page)
+            await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+            await expect(page.getByTestId('backup-row')).toHaveCount(1)
+            expect(await blockingViolations(page), `SQLite page in ${theme}`).toEqual([])
         })
     }
 })

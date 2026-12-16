@@ -1,9 +1,11 @@
 <script lang="ts">
     import Pager from '@/components/Pager.svelte'
-    import { Button } from '@/components/ui/button'
+    import { Button, buttonVariants } from '@/components/ui/button'
+    import * as DropdownMenu from '@/components/ui/dropdown-menu'
     import type { BackupList, BackupRow, BackupSchedule, RestoreState } from '@/lib/databases'
     import { restoreStep } from '@/lib/databases'
     import { cn } from '@/lib/utils'
+    import { EllipsisVertical } from '@lucide/svelte'
 
     let {
         serverName,
@@ -14,8 +16,11 @@
         s3,
         canRestore,
         canBackup,
+        canCopy = false,
+        downloadHref = null,
         gaveUp,
         onRestore,
+        onCopy,
         onBackup
     }: {
         serverName: string
@@ -26,8 +31,11 @@
         s3: boolean
         canRestore: boolean
         canBackup: boolean
+        canCopy?: boolean
+        downloadHref?: ((row: BackupRow) => string) | null
         gaveUp: boolean
         onRestore: (row: BackupRow) => void
+        onCopy: (row: BackupRow) => void
         onBackup: () => void
     } = $props()
 
@@ -72,10 +80,18 @@
             data-testid="restore-status"
         >
             {#if restore.state === 'running'}
-                <p class="m-0 font-medium">Restoring {databaseName} from {restore.when}…</p>
-                <p class="m-0 mt-0.5">{restoreStep(restore.step, databaseName)}</p>
+                <p class="m-0 font-medium">
+                    {restore.copy_of
+                        ? `Filling ${databaseName} from the ${restore.when} backup of ${restore.copy_of}…`
+                        : `Restoring ${databaseName} from ${restore.when}…`}
+                </p>
+                <p class="m-0 mt-0.5">{restoreStep(restore.step, databaseName, !!restore.copy_of)}</p>
             {:else if restore.state === 'done'}
-                <p class="m-0">Restored {databaseName} from {restore.when}.</p>
+                <p class="m-0">
+                    {restore.copy_of
+                        ? `${databaseName} now holds the ${restore.when} backup of ${restore.copy_of}.`
+                        : `Restored ${databaseName} from ${restore.when}.`}
+                </p>
             {:else}
                 <p class="m-0">{restore.error}</p>
             {/if}
@@ -116,6 +132,30 @@
                                 aria-label="Restore the backup from {row.when}"
                                 onclick={() => onRestore(row)}>Restore</Button
                             >
+                        {/if}
+                        {#if canCopy || downloadHref}
+                            <DropdownMenu.Root>
+                                <DropdownMenu.Trigger
+                                    class={cn(
+                                        buttonVariants({ variant: 'ghost', size: 'icon-sm' }),
+                                        'max-sm:size-11 pointer-coarse:size-11'
+                                    )}
+                                    aria-label="More for the backup from {row.when}"
+                                    ><EllipsisVertical class="size-4" aria-hidden="true" /></DropdownMenu.Trigger
+                                >
+                                <DropdownMenu.Content align="end" class="min-w-60">
+                                    {#if canCopy}
+                                        <DropdownMenu.Item disabled={running} onSelect={() => onCopy(row)}
+                                            >Restore as a new database</DropdownMenu.Item
+                                        >
+                                    {/if}
+                                    {#if downloadHref}
+                                        <DropdownMenu.Item onSelect={() => window.location.assign(downloadHref(row))}
+                                            >Download</DropdownMenu.Item
+                                        >
+                                    {/if}
+                                </DropdownMenu.Content>
+                            </DropdownMenu.Root>
                         {/if}
                     </div>
                 {/each}

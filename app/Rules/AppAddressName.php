@@ -52,6 +52,7 @@ final readonly class AppAddressName implements ValidationRule
     {
         return Application::query()
             ->where('team_id', $this->team?->getKey())
+            ->whereHas('server')
             ->when($this->application !== null, fn($query) => $query->whereKeyNot($this->application?->getKey()))
             ->where('default_domain_off', false)
             ->pluck('name')

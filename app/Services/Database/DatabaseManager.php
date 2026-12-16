@@ -15,9 +15,15 @@ use App\Exceptions\BackupServerBusy;
 use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\NoSqliteFiles;
+use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\SqliteDatabase;
 use App\Services\Server\PackageManagerFactory;
+use App\Services\Server\PackageNames;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Str;
@@ -42,6 +48,10 @@ final class DatabaseManager
 
     private const BUSY = 'coresmith-backup-busy';
 
+    private const UNTIL_SYSTEMD_ANSWERS = 'for try in $(seq 1 40); do systemctl show --property=Version >/dev/null 2>&1 && break; sleep 0.5; done';
+
+    private const REDIS_NAMES = 'for tool in server cli; do for name in valkey redis6; do if [ ! -e /usr/bin/redis-$tool ] && [ -e /usr/bin/$name-$tool ]; then ln -s $name-$tool /usr/bin/redis-$tool; fi; done; done';
+
     private const SERVICES = [
         'mysql' => ['mysql', 'mysqld', 'mariadb'],
         'postgresql' => ['postgresql'],
@@ -52,6 +62,7 @@ final class DatabaseManager
         private readonly PostgresDriver $postgres,
         private readonly RedisInstance $redis = new RedisInstance,
         private readonly CoresmithDatabase $own = new CoresmithDatabase([]),
+        private readonly SqliteBackups $sqlite = new SqliteBackups,
     ) {}
 
     public static function generatePassword(): string
@@ -85,25 +96,25 @@ final class DatabaseManager
         }
 
         $packages = PackageManagerFactory::for($server);
-        $package = $this->packageFor($server->os_name, $type);
+        $package = $this->packageFor($server, $type);
         $debian = $this->debian($server->os_name);
 
         try {
-            $connection->execute($packages->isInstalled($package) . ' || ' . $packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            $connection->execute($packages->isInstalled($package) . ' || { ' . $packages->install([$package]) . ' && ' . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
             if (!in_array($type->value, $installed, true)) {
                 $server->forceFill(['meta' => [...$meta, 'installed_databases' => [...$installed, $type->value]]])->save();
             }
 
             if (!$debian) {
-                $connection->execute($this->startCommand($type), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+                $connection->execute($this->startCommand($type, $server->os_name), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
             }
 
             if ($type === DatabaseType::Mysql) {
                 $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
             }
 
-            $connection->execute($this->bindCommand($type, $debian), sudo: true)->throw();
+            $connection->execute($this->bindCommand($type, $server->os_name), sudo: true)->throw();
         } catch (SSHCommandFailedException $e) {
             throw DatabaseServerSetupFailed::on($type === DatabaseType::Mysql ? 'MySQL' : 'PostgreSQL', $e);
         }
@@ -115,14 +126,16 @@ final class DatabaseManager
     {
         $server = $connection->server();
         $packages = PackageManagerFactory::for($server);
-        $package = $this->packageFor($server->os_name, DatabaseType::Redis);
+        $package = $this->packageFor($server, DatabaseType::Redis);
 
-        if ($connection->execute($packages->isInstalled($package), sudo: true)->successful()) {
-            return;
+        if (!$connection->execute($packages->isInstalled($package), sudo: true)->successful()) {
+            $connection->execute($packages->install([$package]) . ' && ' . self::UNTIL_SYSTEMD_ANSWERS, sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+            $connection->execute('systemctl disable --now ' . $package, sudo: true);
         }
 
-        $connection->execute($packages->install([$package]), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute('systemctl disable --now ' . $package, sudo: true);
+        if (!$this->debian($server->os_name)) {
+            $connection->execute(self::REDIS_NAMES, sudo: true)->throw();
+        }
     }
 
     private function alreadyRunning(SSHConnection $connection, DatabaseType $type): bool
@@ -233,13 +246,15 @@ final class DatabaseManager
 
         $name = (string) $database->name;
         $directory = self::BACKUP_ROOT . '/' . $name;
-        $destination = $directory . '/' . $name . '-' . $timestamp . '.sql.gz';
+        $destination = $directory . '/' . $name . '-' . $timestamp . '.' . $database->backupExtension();
 
         $connection->execute('mkdir -p ' . escapeshellarg($directory), sudo: true)->throw();
 
+        $application = $database instanceof SqliteDatabase ? $database->application : null;
         $dump = match ($database->type) {
             DatabaseType::Mysql => $this->mysql->dump($name),
             DatabaseType::Postgresql => $this->postgres->dump($name),
+            DatabaseType::Sqlite => $application === null ? null : $this->sqlite->dump($application),
             DatabaseType::Redis => null,
         };
 
@@ -247,7 +262,7 @@ final class DatabaseManager
             return $destination;
         }
 
-        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination), sudo: true, timeout: self::DUMP_SECONDS);
+        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination, $application), sudo: true, timeout: self::DUMP_SECONDS);
 
         if (str_contains($result->output, self::DISK_FULL)) {
             throw BackupWouldFillDisk::on($database);
@@ -257,24 +272,35 @@ final class DatabaseManager
             throw BackupServerBusy::on($database);
         }
 
+        if ($database instanceof SqliteDatabase && str_contains($result->output, SqliteBackups::NO_FILES)) {
+            $database->forceFill(['files' => []])->save();
+
+            throw NoSqliteFiles::on($database);
+        }
+
         $result->throw();
         $connection->execute('chmod 600 ' . escapeshellarg($destination), sudo: true)->throw();
+
+        if ($application !== null) {
+            $database->forceFill(['files' => $this->sqlite->files($application, $result->output)])->save();
+        }
 
         return $destination;
     }
 
     public function prune(SSHConnection $connection, ManagedDatabase $database, string $dumpPath): void
     {
-        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.sql\.gz$';
+        $extension = $database->backupExtension();
+        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.' . preg_quote($extension, '/') . '$';
 
         $connection->execute(
-            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.sql.gz 2>/dev/null | grep -E ' . escapeshellarg($pattern)
+            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.' . $extension . ' 2>/dev/null | grep -E ' . escapeshellarg($pattern)
             . ' | sort -r | tail -n +' . (self::KEEP_ON_SERVER + 1) . ' | while read -r dump; do rm -f -- "$dump"; done',
             sudo: true,
         );
     }
 
-    public function restore(SSHConnection $connection, ManagedDatabase $database, string $source): void
+    public function restore(SSHConnection $connection, ManagedDatabase $database, string $source, bool $anotherOwner = false): void
     {
         $this->refuseCoresmithsOwn($database);
 
@@ -283,6 +309,14 @@ final class DatabaseManager
         }
 
         if (!$database->takesBackups()) {
+            return;
+        }
+
+        if ($database instanceof SqliteDatabase) {
+            if ($database->application !== null) {
+                $connection->execute($this->sqlite->putBack($database->application, $source), sudo: true, timeout: self::DUMP_SECONDS)->throw();
+            }
+
             return;
         }
 
@@ -299,11 +333,29 @@ final class DatabaseManager
             $this->recreate($connection, $database);
 
             $connection->execute($database->type === DatabaseType::Mysql
-                ? $this->mysql->restore($name, $source, $credentials)
+                ? $this->mysql->restore($name, $source, $credentials, $anotherOwner)
                 : $this->postgres->restore($name, $user, $port, $source, $credentials), sudo: true)->throw();
         } finally {
             $connection->execute('rm -f ' . escapeshellarg($credentials), sudo: true);
         }
+    }
+
+    public function assertRoomFor(SSHConnection $connection, ManagedDatabase $database, string $dump): void
+    {
+        $output = $connection->execute(implode('; ', [
+            'need=$(gunzip -c ' . escapeshellarg($dump) . ' | wc -c)',
+            'room=$(' . $this->room('/var/lib') . ')',
+            'if [ -n "$room" ] && [ "$((need * 3 / 2))" -ge "$room" ]; then echo ' . self::DISK_FULL . '; fi',
+        ]), sudo: true, timeout: self::DUMP_SECONDS)->throw()->output;
+
+        if (str_contains($output, self::DISK_FULL)) {
+            throw RestoreWouldFillDisk::on($database);
+        }
+    }
+
+    private function room(string $directory): string
+    {
+        return 'df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}'";
     }
 
     private function recreate(SSHConnection $connection, ManagedDatabase $database): void
@@ -364,19 +416,28 @@ final class DatabaseManager
         }
     }
 
-    private function startCommand(DatabaseType $type): string
+    private function startCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->start(),
+            DatabaseType::Mysql => $this->mysql->start($this->mysqlUnit($osName)),
             DatabaseType::Postgresql => $this->postgres->start() . ' && ' . $this->postgres->passwordLogins(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
     }
 
-    private function bindCommand(DatabaseType $type, bool $debian): string
+    private function mysqlUnit(?string $osName): string
+    {
+        return match (true) {
+            $this->debian($osName) => MysqlDriver::DEBIAN_UNIT,
+            $osName === 'amzn' => MysqlDriver::MARIADB_UNIT,
+            default => MysqlDriver::RED_HAT_UNIT,
+        };
+    }
+
+    private function bindCommand(DatabaseType $type, ?string $osName): string
     {
         return match ($type) {
-            DatabaseType::Mysql => $this->mysql->bindToLoopback($debian),
+            DatabaseType::Mysql => $this->mysql->bindToLoopback($this->mysqlUnit($osName)),
             DatabaseType::Postgresql => $this->postgres->bindToLoopback(),
             DatabaseType::Redis => throw new LogicException('Every Redis database gets an instance of its own.'),
         };
@@ -387,32 +448,34 @@ final class DatabaseManager
         return in_array($osName, ['ubuntu', 'debian'], true);
     }
 
-    private function packageFor(?string $osName, DatabaseType $type): string
+    private function packageFor(Server $server, DatabaseType $type): string
     {
-        $debian = $this->debian($osName);
+        $debian = $this->debian($server->os_name);
 
-        return match ($type) {
-            DatabaseType::Mysql => $debian ? 'mysql-server' : 'mysql-server',
+        return (string) PackageNames::on($server, match ($type) {
+            DatabaseType::Mysql => 'mysql-server',
             DatabaseType::Postgresql => $debian ? 'postgresql' : 'postgresql-server',
             DatabaseType::Redis => $debian ? 'redis-server' : 'redis',
-        };
+        });
     }
 
-    private function dumpWithinDisk(string $dump, string $directory, string $destination): string
+    private function dumpWithinDisk(string $dump, string $directory, string $destination, ?Application $sqlite = null): string
     {
         $file = escapeshellarg($destination);
         $full = 'rm -f ' . $file . '; echo ' . self::DISK_FULL . '; exit 75';
 
         return implode('; ', [
             'set -o pipefail',
+            'umask 077',
             'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
             'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
-            'room=$(df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}')",
+            'room=$(' . $this->room($directory) . ')',
             'if [ "$room" = 0 ]; then ' . $full . '; fi',
+            ...($sqlite === null ? [] : $this->sqlite->before($sqlite, $this->room(...), $full)),
             'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
             'status=$?',
             'if [ -n "$room" ] && [ "$(wc -c < ' . $file . ')" -ge "$room" ]; then ' . $full . '; fi',
-            'if [ $status -ne 0 ]; then rm -f ' . $file . '; fi',
+            'if [ $status -ne 0 ]; then rm -f ' . $file . ($sqlite === null ? '' : '; else ' . $this->sqlite->told()) . '; fi',
             'exit $status',
         ]);
     }

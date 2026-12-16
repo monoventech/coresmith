@@ -25,7 +25,7 @@ final class ServerProvisionedNotification extends Notification implements Should
 
     public bool $deleteWhenMissingModels = true;
 
-    public function __construct(public readonly Server $server, public readonly int $durationSeconds) {}
+    public function __construct(public readonly Server $server, public readonly int $durationSeconds, public readonly ?string $back = null) {}
 
     /**
      * @return list<string>
@@ -44,7 +44,7 @@ final class ServerProvisionedNotification extends Notification implements Should
         return (new CoresmithMail)
             ->subject("{$name} is ready")
             ->trail(Tone::Success, $this->server->team?->name, $name)
-            ->line("Provisioned and hardened in {$took}. Add an app to deploy to it.")
+            ->line("Provisioned and hardened in {$took}. " . ($this->back === null ? 'Add an app to deploy to it.' : "Back on it: {$this->back}."))
             ->steps(ProvisioningSteps::of($this->server))
             ->action("Open {$name}", app(TeamLinks::class)->server($this->server))
             ->becauseOf(Preferences::PROVISIONING, $this->server->team);

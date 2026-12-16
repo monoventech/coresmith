@@ -37,11 +37,11 @@ final class IdleAppSleeper implements ShouldQueue
             ->where('power_state', PowerState::Active->value)
             ->where('idle_timeout_minutes', '>', 0)
             ->whereNotNull('last_request_at')
-            ->whereDoesntHave('server', fn(Builder $server): Builder => $server->where('status', ServerStatus::Moving->value))
+            ->whereHas('server', fn(Builder $server): Builder => $server->where('status', '!=', ServerStatus::Moving->value))
             ->get()
             ->filter(fn(Application $application): bool => $application->last_request_at
                 ->addMinutes((int) $application->idle_timeout_minutes)
-                ->isPast() && ($application->server === null || !CloudTask::running($application->server)))
+                ->isPast() && !CloudTask::running($application->server))
             ->each(function (Application $application) use ($connections, $processes): void {
                 $connection = $connections->for($application->server);
 

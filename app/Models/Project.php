@@ -43,12 +43,12 @@ final class Project extends Model
 
     public function applications(): HasMany
     {
-        return $this->hasMany(Application::class);
+        return $this->hasMany(Application::class)->whereHas('server');
     }
 
     public function databases(): HasMany
     {
-        return $this->hasMany(ManagedDatabase::class);
+        return $this->hasMany(ManagedDatabase::class)->whereHas('server');
     }
 
     protected function handleFallback(): string

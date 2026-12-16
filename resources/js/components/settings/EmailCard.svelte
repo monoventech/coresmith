@@ -68,8 +68,7 @@
     </div>
     <p class="mb-3 text-[12.5px] text-muted-foreground">
         {#if settings.state === 'off'}
-            Coresmith can't send email yet. Alerts and password resets go nowhere, and you send invitation links
-            yourself.
+            Coresmith can't send email yet. Alerts go nowhere, and you pass on invitations and password resets yourself.
             {#if !canManage}An owner can set it up.{/if}
         {:else if settings.state === 'file'}
             Alerts, invitations and password resets go out with the settings in Coresmith's
@@ -241,7 +240,7 @@
             <Dialog.Description
                 >{settings.in_file
                     ? 'Coresmith goes back to the email settings in its .env file.'
-                    : "Alerts and password resets stop, and you send invitation links yourself. To turn it back on, you'll need the password again."}</Dialog.Description
+                    : "Alerts stop, and you pass on invitations and password resets yourself. To turn it back on, you'll need the password again."}</Dialog.Description
             >
         </Dialog.Header>
         <Dialog.Footer>

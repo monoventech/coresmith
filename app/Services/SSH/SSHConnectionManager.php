@@ -70,6 +70,6 @@ final class SSHConnectionManager
     {
         return self::$transportFactory !== null
             ? (self::$transportFactory)($server)
-            : new Phpseclib3Transport;
+            : app(SSHTransport::class);
     }
 }

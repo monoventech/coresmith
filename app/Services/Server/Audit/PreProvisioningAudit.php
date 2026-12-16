@@ -12,9 +12,13 @@ use App\Enums\AuditSeverity;
 use App\Enums\Edition;
 use App\Models\Server;
 use App\Services\Network\OwnAddress;
+use App\Services\Server\OsDetector;
 use App\Services\Server\PortAllocator;
 use App\Services\Server\PortScanner;
+use App\Services\Server\ReturningServer;
 use App\Services\SSH\SSHConnection;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 final class PreProvisioningAudit
@@ -28,6 +32,8 @@ final class PreProvisioningAudit
     public const PANEL_CHECK = 'ls -d /opt/coresmith /etc/systemd/system/coresmith-horizon.service /etc/systemd/system/coresmith-reverb.service /etc/systemd/system/coresmith-scheduler.timer /etc/systemd/system/coresmith-update.path 2>/dev/null';
 
     private const PROBE = <<<'BASH'
+    echo '== system'
+    ( . /etc/os-release 2>/dev/null && printf '%s %s\n' "$ID" "$VERSION_ID" )
     echo '== ports'
     ss -tlnpH 2>/dev/null
     echo '== services'
@@ -56,6 +62,7 @@ final class PreProvisioningAudit
     public function __construct(
         private readonly PortScanner $ports,
         private readonly OwnAddress $own,
+        private readonly ReturningServer $returning,
     ) {}
 
     public function run(SSHConnection $connection): AuditReport
@@ -80,18 +87,26 @@ final class PreProvisioningAudit
 
         $listeners = $this->ports->parse(implode("\n", $sections['ports'] ?? []));
         $services = array_map(fn(string $unit): string => Str::before($unit, '.service'), $sections['services'] ?? []);
-        $ports = $this->portFindings($listeners, $services, $ownMachine);
+        $users = $sections['users'] ?? [];
+        $earlier = in_array('coresmith', $users, true) ? $this->returning->earlier($server) : new Collection;
+        $returning = $earlier->isNotEmpty();
+        $ports = $this->portFindings($listeners, $services, $ownMachine, $returning);
         $covered = array_filter(array_map(fn(AuditFinding $finding): ?string => $finding->fix, $ports));
+        $back = $this->returningFindings($earlier);
+
+        [$system, $version] = [...explode(' ', (string) ($sections['system'][0] ?? ''), 2), ''];
 
         return new AuditReport([
+            ...$back,
+            ...$this->systemFindings($system, $version),
             ...(($sections['panel'] ?? []) !== [] ? [new AuditFinding('panel_host', AuditSeverity::Info, 'Coresmith runs on this machine', 'It keeps running beside your apps, which get users, folders and processes of their own.')] : []),
             ...$ports,
-            ...$this->serviceFindings($services, $covered, (int) ($sections['docker'][0] ?? 0), $ownMachine),
-            ...$this->userFindings($sections['users'] ?? [], $server),
+            ...$this->serviceFindings($services, $covered, (int) ($sections['docker'][0] ?? 0), $ownMachine, $returning),
+            ...$this->userFindings($users, $server, $earlier->first(), $back !== []),
             ...$this->capacityFindings((int) ($sections['disk'][0] ?? 0), (int) ($sections['memory'][0] ?? 0)),
-            ...$this->securityFindings((string) ($sections['selinux'][0] ?? ''), (string) ($sections['apparmor'][0] ?? '')),
+            ...$this->securityFindings((string) ($sections['selinux'][0] ?? ''), (string) ($sections['apparmor'][0] ?? ''), $system),
             ...$this->runtimeFindings($sections['runtimes'] ?? [], $sections['managers'] ?? []),
-        ]);
+        ], $earlier->modelKeys());
     }
 
     /**
@@ -121,7 +136,7 @@ final class PreProvisioningAudit
      * @param  list<string>  $services
      * @return list<AuditFinding>
      */
-    private function portFindings(array $listeners, array $services, bool $ownMachine): array
+    private function portFindings(array $listeners, array $services, bool $ownMachine, bool $returning): array
     {
         $findings = [];
         $coresmiths = [];
@@ -137,11 +152,12 @@ final class PreProvisioningAudit
 
             $process = $listeners[$port];
 
-            if ($ownMachine && $process === 'caddy') {
+            if (($ownMachine || $returning) && $process === 'caddy') {
                 $coresmiths[] = $port;
 
                 continue;
             }
+
             $fix = $this->webServerFix($process, $services);
 
             $findings[] = new AuditFinding(
@@ -154,7 +170,9 @@ final class PreProvisioningAudit
         }
 
         if ($coresmiths !== []) {
-            $findings[] = new AuditFinding('ports_coresmith', AuditSeverity::Info, 'Coresmith holds ' . (count($coresmiths) === 2 ? 'ports 80 and 443' : "port {$coresmiths[0]}"), 'Provisioning gives it the config every server uses, so it serves your apps beside Coresmith.');
+            $findings[] = new AuditFinding('ports_coresmith', AuditSeverity::Info, 'Coresmith holds ' . (count($coresmiths) === 2 ? 'ports 80 and 443' : "port {$coresmiths[0]}"), $ownMachine
+                ? 'Provisioning gives it the config every server uses, so it serves your apps beside Coresmith.'
+                : 'It has served the apps here since your team set this server up. Provisioning restarts it once, then it goes on serving them.');
         }
 
         if (!isset($listeners[80]) && !isset($listeners[443])) {
@@ -162,7 +180,7 @@ final class PreProvisioningAudit
         }
 
         foreach ($listeners as $port => $process) {
-            if (!PortAllocator::isInAllocatableRange($port)) {
+            if (($returning && !$ownMachine) || !PortAllocator::isInAllocatableRange($port)) {
                 continue;
             }
 
@@ -189,7 +207,7 @@ final class PreProvisioningAudit
      * @param  array<int, string>  $covered
      * @return list<AuditFinding>
      */
-    private function serviceFindings(array $services, array $covered, int $dockerRssKb, bool $ownMachine): array
+    private function serviceFindings(array $services, array $covered, int $dockerRssKb, bool $ownMachine, bool $returning): array
     {
         $findings = [];
 
@@ -214,7 +232,7 @@ final class PreProvisioningAudit
             $findings[] = new AuditFinding('redis', AuditSeverity::Info, 'Redis is already running', 'Coresmith leaves it alone and gives each Redis database an instance of its own, with its own password.');
         }
 
-        if (array_filter($services, fn(string $service): bool => preg_match('/^php[0-9.]*-fpm$/', $service) === 1) !== []) {
+        if (($ownMachine || !$returning) && array_filter($services, fn(string $service): bool => preg_match('/^php[0-9.]*-fpm$/', $service) === 1) !== []) {
             $findings[] = $ownMachine
                 ? new AuditFinding('php_fpm', AuditSeverity::Info, 'PHP-FPM runs Coresmith here', 'Coresmith adds a separate pool per app beside its own.')
                 : new AuditFinding('php_fpm', AuditSeverity::Warning, 'PHP-FPM is running with its own pools', 'Coresmith adds a separate pool per app and leaves the existing pools alone.');
@@ -228,15 +246,28 @@ final class PreProvisioningAudit
     }
 
     /**
+     * @param  Collection<int, Server>  $earlier
+     * @return list<AuditFinding>
+     */
+    private function returningFindings(Collection $earlier): array
+    {
+        $held = $this->returning->holds($earlier);
+        $back = ReturningServer::describe($held);
+
+        return $back === null ? [] : [
+            new AuditFinding('returning', AuditSeverity::Info, "This is {$earlier->first()?->name}, which your team detached", "Provisioning keeps what's on it. Its {$back} " . (array_sum($held) === 1 ? 'comes' : 'come') . ' back here when it finishes.'),
+        ];
+    }
+
+    /**
      * @param  list<string>  $users
      * @return list<AuditFinding>
      */
-    private function userFindings(array $users, Server $server): array
+    private function userFindings(array $users, Server $server, ?Server $detached, bool $announced): array
     {
         $findings = [];
 
-        if (in_array('coresmith', $users, true)) {
-            $detached = $this->detached($server);
+        if (in_array('coresmith', $users, true) && (!$announced || $server->runs_coresmith)) {
             $findings[] = match (true) {
                 (bool) $server->runs_coresmith => new AuditFinding('user_coresmith', AuditSeverity::Info, "The coresmith user is Coresmith's own here", 'Apps get users of their own, and runtimes belong to coresmith-runtime.'),
                 (int) ($server->provisioning_phase ?? 0) > 0 => new AuditFinding('user_coresmith', AuditSeverity::Info, 'The coresmith user exists from an earlier run', 'Provisioning keeps using it.'),
@@ -247,21 +278,11 @@ final class PreProvisioningAudit
 
         $apps = count(array_filter($users, fn(string $user): bool => str_starts_with($user, 'coresmith-app-')));
 
-        if ($apps > 0) {
+        if ($apps > 0 && !$announced) {
             $findings[] = new AuditFinding('app_users', AuditSeverity::Warning, $apps . ' app ' . ($apps === 1 ? 'account' : 'accounts') . ' from an earlier Coresmith setup', 'Coresmith may have set this server up before. Provisioning reuses ' . ($apps === 1 ? 'it.' : 'them.'));
         }
 
         return $findings;
-    }
-
-    private function detached(Server $server): ?Server
-    {
-        return Server::onlyTrashed()
-            ->where('team_id', $server->team_id)
-            ->where('ssh_port', $server->ssh_port)
-            ->latest('deleted_at')
-            ->get()
-            ->first(fn(Server $earlier): bool => $earlier->hasAddress((string) $server->ip_address));
     }
 
     /**
@@ -291,12 +312,28 @@ final class PreProvisioningAudit
     /**
      * @return list<AuditFinding>
      */
-    private function securityFindings(string $selinux, string $apparmor): array
+    private function systemFindings(string $system, string $version): array
+    {
+        [$name, $tested] = OsDetector::TESTED[$system] ?? [null, []];
+        $release = $system === 'ubuntu' ? $version : Str::before($version, '.');
+
+        return $name === null || $version === '' || in_array($release, $tested, true) ? [] : [new AuditFinding(
+            'system',
+            AuditSeverity::Warning,
+            "{$name} {$version} isn't tested",
+            'Coresmith is tested on ' . $name . ' ' . Arr::join($tested, ', ', ' and ') . ', so setting this one up may stop partway.',
+        )];
+    }
+
+    /**
+     * @return list<AuditFinding>
+     */
+    private function securityFindings(string $selinux, string $apparmor, string $system): array
     {
         $findings = [];
 
         if (strcasecmp($selinux, 'Enforcing') === 0) {
-            $findings[] = new AuditFinding('selinux', AuditSeverity::Warning, 'SELinux is enforcing', 'Coresmith has no SELinux policies yet, so Coresmith or your apps may be blocked. Set it to permissive before provisioning, or be ready to allow them yourself.');
+            $findings[] = $system === 'fedora' ? new AuditFinding('selinux', AuditSeverity::Blocker, 'SELinux stops deploys on Fedora', 'On the server, run setenforce 0 and change SELINUX=enforcing to SELINUX=permissive in /etc/selinux/config, then check again.') : new AuditFinding('selinux', AuditSeverity::Info, 'SELinux is on', 'Coresmith lets its web server past it, so people can reach your apps, and leaves it on for everything else.');
         }
 
         if (in_array(strtoupper($apparmor), ['Y', 'YES'], true)) {

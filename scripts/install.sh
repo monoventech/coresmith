@@ -27,9 +27,11 @@
 
 set -Eeuo pipefail
 
+export PATH="$PATH:/usr/local/bin"
+
 LAST_STEP=""
 
-readonly CORESMITH_VERSION="0.8.63"
+readonly CORESMITH_VERSION="0.8.64"
 readonly CORESMITH_REPO="${CORESMITH_REPO:-https://github.com/monoventech/coresmith.git}"
 readonly CORESMITH_ROOT="/opt/coresmith"
 readonly RELEASES_DIR="$CORESMITH_ROOT/releases"
@@ -53,7 +55,11 @@ readonly UNINSTALL_ANSWERS="/run/coresmith-uninstall"
 readonly NEEDRESTART_CONF="/etc/needrestart/conf.d/coresmith.conf"
 readonly CADDY_PERSIST="/usr/local/libexec/coresmith/persist-caddy-config"
 readonly APPS_SLICE="/etc/systemd/system/coresmith-apps.slice"
-readonly REDIS_CONFIGS="/etc/redis/redis.conf /etc/redis.conf"
+readonly SYSTEM_UNITS="/usr/lib/systemd/system"
+readonly LOCAL_UNITS="/etc/systemd/system"
+readonly UNCONFINED_DROP_IN="coresmith-selinux.conf"
+readonly RESTART_DROP_IN="coresmith-restart.conf"
+readonly REDIS_CONFIGS="/etc/redis/redis.conf /etc/redis.conf /etc/valkey/valkey.conf /etc/redis6/redis6.conf"
 readonly SETUP_TOKEN_FILE="/var/lib/coresmith/setup-token"
 readonly LOG_FILE="/var/log/coresmith-install.log"
 readonly HORIZON_LOG="/var/log/coresmith-horizon.log"
@@ -91,6 +97,7 @@ PKG_MANAGER=""
 SERVER_IP=""
 PUBLIC_IP=""
 ON_CLOUD=false
+UNCONFINED=""
 SSH_PORT="22"
 PANEL_HOST=""
 PANEL_URL=""
@@ -121,6 +128,10 @@ run() {
     local status=$?
     [ "$status" -eq 0 ] && LAST_STEP=""
     return "$status"
+}
+
+as_coresmith() {
+    sudo -u coresmith env "PATH=$PATH" "$@"
 }
 
 on_failure() {
@@ -222,6 +233,28 @@ parse_args() {
 
 # ── Pre-flight ───────────────────────────────────────────────────────────────
 
+choose_package_manager() {
+    case "$OS_ID" in
+    ubuntu | debian) PKG_MANAGER="apt" ;;
+    rocky | almalinux | fedora | amzn) PKG_MANAGER="dnf" ;;
+    *) fatal "Coresmith doesn't install on $OS_NAME. It installs on Ubuntu, Debian, Rocky Linux, AlmaLinux, Fedora and Amazon Linux." ;;
+    esac
+
+    case "$OS_ID-${OS_VERSION}" in
+    ubuntu-22.04 | ubuntu-24.04 | ubuntu-26.04 | debian-12 | debian-13 | fedora-44 | amzn-2023) ;;
+    rocky-9.* | rocky-10.* | almalinux-9.* | almalinux-10.*) ;;
+    amzn-2) fatal "Coresmith doesn't install on Amazon Linux 2. Use Amazon Linux 2023." ;;
+    *) warn "Coresmith hasn't been tested on $OS_NAME $OS_VERSION. Installing anyway." ;;
+    esac
+}
+
+look_for_selinux() {
+    if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != "Disabled" ]; then
+        UNCONFINED="/usr/bin/env "
+        success "SELinux is on, and stays on"
+    fi
+}
+
 preflight() {
     log "Running pre-flight checks..."
 
@@ -236,27 +269,9 @@ preflight() {
     OS_NAME="${NAME:-$OS_ID}"
     OS_VERSION="${VERSION_ID:-unknown}"
 
-    case "$OS_ID" in
-    ubuntu)
-        [[ "$OS_VERSION" =~ ^(22\.04|24\.04)$ ]] || warn "Ubuntu $OS_VERSION isn't a release Coresmith supports (22.04 and 24.04). Installing anyway."
-        PKG_MANAGER="apt"
-        ;;
-    debian)
-        [[ "$OS_VERSION" =~ ^(11|12)$ ]] || warn "Debian $OS_VERSION isn't a release Coresmith supports (11 and 12). Installing anyway."
-        PKG_MANAGER="apt"
-        ;;
-    rocky | almalinux)
-        [[ "$OS_VERSION" =~ ^(8|9) ]] || warn "$OS_NAME $OS_VERSION isn't a release Coresmith supports (8.x and 9.x). Installing anyway."
-        PKG_MANAGER="dnf"
-        ;;
-    fedora) PKG_MANAGER="dnf" ;;
-    amzn)
-        if [ "$OS_VERSION" = "2" ]; then PKG_MANAGER="yum"; else PKG_MANAGER="dnf"; fi
-        ;;
-    *) fatal "Coresmith doesn't install on $OS_ID. It installs on Ubuntu, Debian, Rocky Linux, AlmaLinux, Fedora and Amazon Linux." ;;
-    esac
-
+    choose_package_manager
     success "$OS_NAME $OS_VERSION (package manager: $PKG_MANAGER)"
+    look_for_selinux
 
     SERVER_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
     [ -n "$SERVER_IP" ] || SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
@@ -539,7 +554,7 @@ adopt_existing_install() {
 
 ensure_database_password() {
     if [ "$DB_DRIVER" != "sqlite" ] && [ -z "$DB_PASSWORD" ]; then
-        DB_PASSWORD="$(openssl rand -hex 16)"
+        DB_PASSWORD="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
         log "Database password generated and written to .env."
     fi
 }
@@ -579,6 +594,48 @@ add_php_repository() {
     echo "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ $(lsb_release -sc) main" >"$list"
 }
 
+install_dnf_packages() {
+    local php="php" redis="redis" release="${OS_VERSION%%.*}"
+
+    case "$OS_ID" in
+    rocky | almalinux)
+        run dnf install -y epel-release
+        run dnf install -y "https://rpms.remirepo.net/enterprise/remi-release-${release}.rpm"
+        run dnf module reset php -y
+        run dnf module enable "php:remi-${PHP_VERSION}" -y
+        [ "$release" -lt 10 ] || redis="valkey"
+        ;;
+    amzn)
+        php="php${PHP_VERSION}"
+        redis="redis6"
+        ;;
+    esac
+
+    run dnf install -y \
+        "$php-fpm" "$php-cli" "$php-mbstring" "$php-xml" "$php-zip" "$php-bcmath" \
+        "$php-gd" "$php-pdo" "$php-pecl-redis6" "$php-intl" "$php-pgsql" "$php-mysqlnd" \
+        "$php-process" "$php-sodium"
+    run dnf install -y --allowerasing git curl wget unzip zip jq openssl sqlite "$redis" acl fail2ban
+    curl -fsSL https://rpm.nodesource.com/setup_24.x | run bash -
+    run dnf install -y nodejs
+}
+
+name_redis_tools() {
+    local tool name
+
+    for tool in server cli; do
+        for name in valkey redis6; do
+            if [ ! -e "/usr/bin/redis-$tool" ] && [ -e "/usr/bin/$name-$tool" ]; then
+                ln -s "$name-$tool" "/usr/bin/redis-$tool"
+            fi
+        done
+    done
+}
+
+redis_service() {
+    run systemctl "$@" redis-server || run systemctl "$@" redis || run systemctl "$@" valkey || run systemctl "$@" redis6
+}
+
 install_system_packages() {
     log "Phase 1/8: installing system packages..."
 
@@ -597,26 +654,14 @@ install_system_packages() {
             "php${PHP_VERSION}-redis" "php${PHP_VERSION}-intl" "php${PHP_VERSION}-readline" \
             "php${PHP_VERSION}-pgsql" "php${PHP_VERSION}-mysql"
 
-        run apt-get install -y -qq git curl wget unzip zip jq sqlite3 redis-server acl fail2ban
+        run apt-get install -y -qq git curl wget unzip zip jq openssl sqlite3 redis-server acl fail2ban
         curl -fsSL https://deb.nodesource.com/setup_24.x | run bash -
         run apt-get install -y -qq nodejs
         ;;
-    dnf | yum)
-        run "$PKG_MANAGER" install -y epel-release || true
-        if [ "$PKG_MANAGER" = "dnf" ]; then
-            # shellcheck disable=SC1083  # %{rhel} is an rpm macro, not brace expansion
-            run dnf install -y "https://rpms.remirepo.net/enterprise/remi-release-$(rpm -E %{rhel}).rpm" || true
-            run dnf module reset php -y || true
-            run dnf module enable "php:remi-${PHP_VERSION}" -y || true
-        fi
-        run "$PKG_MANAGER" install -y \
-            php-fpm php-cli php-mbstring php-xml php-curl php-zip php-bcmath \
-            php-gd php-pdo php-redis php-intl php-readline php-pgsql php-mysqlnd
-        run "$PKG_MANAGER" install -y git curl wget unzip zip jq sqlite redis acl fail2ban
-        curl -fsSL https://rpm.nodesource.com/setup_24.x | run bash -
-        run "$PKG_MANAGER" install -y nodejs
-        ;;
+    dnf) install_dnf_packages ;;
     esac
+
+    name_redis_tools
 
     if ! command -v composer >/dev/null 2>&1; then
         curl -fsS https://getcomposer.org/installer -o /tmp/composer-setup.php
@@ -634,36 +679,59 @@ install_system_packages() {
     success "System packages installed"
 }
 
+wait_for_systemd() {
+    for _ in $(seq 1 40); do
+        if systemctl show --property=Version >/dev/null 2>&1; then
+            return 0
+        fi
+
+        sleep 0.5
+    done
+}
+
+accept_postgres_passwords() {
+    local hba ident='^(host[[:space:]]+all[[:space:]]+all[[:space:]]+(127\.0\.0\.1/32|::1/128)[[:space:]]+)ident[[:space:]]*$'
+
+    hba="$(sudo -u postgres psql -Atc 'SHOW hba_file')"
+
+    if grep -Eq "$ident" "$hba"; then
+        sed -E "s#${ident}#\\1scram-sha-256#" "$hba" >"$hba.coresmith"
+        cat "$hba.coresmith" >"$hba"
+        rm -f "$hba.coresmith"
+        run sudo -u postgres psql -c "ALTER SYSTEM SET password_encryption = 'scram-sha-256';" -c 'SELECT pg_reload_conf();'
+    fi
+}
+
+close_mysql_root() {
+    local open="SELECT COUNT(*) FROM mysql.user WHERE user = 'root' AND host = 'localhost' AND authentication_string = '' AND plugin NOT IN ('auth_socket', 'unix_socket')"
+    local loaded="SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'auth_socket' AND PLUGIN_STATUS = 'ACTIVE'"
+
+    [ "$(mysql -u root -NBe "$open")" != "0" ] || return 0
+
+    [ "$(mysql -u root -NBe "$loaded")" = "1" ] || mysql -u root -e "INSTALL PLUGIN auth_socket SONAME 'auth_socket.so'"
+    mysql -u root -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH auth_socket"
+}
+
 install_database_engine() {
     case "$DB_DRIVER" in
-    sqlite)
-        local version major minor
-        version="$(sqlite3 --version 2>/dev/null | awk '{print $1}')"
-        major="${version%%.*}"
-        minor="$(printf '%s' "$version" | cut -d. -f2)"
-
-        if [ -z "$version" ] || [ "${major:-0}" -ne 3 ] || [ "${minor:-0}" -lt 45 ]; then
-            log "Installing SQLite 3.45 or newer..."
-            case "$PKG_MANAGER" in
-            apt) run apt-get install -y -qq sqlite3 libsqlite3-dev ;;
-            dnf | yum) run "$PKG_MANAGER" install -y sqlite sqlite-devel ;;
-            esac
-            version="$(sqlite3 --version | awk '{print $1}')"
-        fi
-        success "SQLite $version"
-        ;;
+    sqlite) success "SQLite $(sqlite3 --version | awk '{print $1}')" ;;
     pgsql)
         if ! command -v psql >/dev/null 2>&1; then
             log "Installing PostgreSQL..."
             case "$PKG_MANAGER" in
             apt) run apt-get install -y -qq postgresql postgresql-client ;;
-            dnf | yum)
-                run "$PKG_MANAGER" install -y postgresql-server postgresql
+            dnf)
+                case "$OS_ID" in
+                amzn) run dnf install -y postgresql17-server ;;
+                *) run dnf install -y postgresql-server postgresql ;;
+                esac
                 run postgresql-setup --initdb || true
                 ;;
             esac
         fi
+        wait_for_systemd
         run systemctl enable --now postgresql
+        accept_postgres_passwords
 
         [ -n "$DB_PASSWORD" ] || fatal "The installer has no password for PostgreSQL, so it stopped. Run it again, or pass one with --db-password."
         sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 ||
@@ -675,12 +743,20 @@ install_database_engine() {
     mysql)
         if ! command -v mysql >/dev/null 2>&1; then
             log "Installing MySQL..."
-            case "$PKG_MANAGER" in
-            apt) run apt-get install -y -qq mysql-server mysql-client ;;
-            dnf | yum) run "$PKG_MANAGER" install -y mysql-server mysql ;;
+            case "$OS_ID-${OS_VERSION%%.*}" in
+            ubuntu-*) run apt-get install -y -qq mysql-server mysql-client ;;
+            debian-*) run apt-get install -y -qq default-mysql-server default-mysql-client ;;
+            rocky-10 | almalinux-10) run dnf install -y mysql8.4-server ;;
+            amzn-*) run dnf install -y mariadb118-server ;;
+            *) run dnf install -y mysql-server ;;
             esac
+            if [ -d /etc/my.cnf.d ]; then
+                printf '[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n' >/etc/my.cnf.d/coresmith-bind.cnf
+            fi
         fi
-        run systemctl enable --now mysqld || run systemctl enable --now mysql || true
+        wait_for_systemd
+        run systemctl enable --now mysqld || run systemctl enable --now mysql || run systemctl enable --now mariadb || true
+        close_mysql_root
 
         [ -n "$DB_PASSWORD" ] || fatal "The installer has no password for MySQL, so it stopped. Run it again, or pass one with --db-password."
         mysql -u root -e "CREATE DATABASE IF NOT EXISTS \`${DB_NAME}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
@@ -721,15 +797,19 @@ install_caddy() {
         run apt-get update -qq --allow-releaseinfo-change-label
         run apt-get install -y -qq caddy
         ;;
-    dnf | yum)
+    dnf)
         run dnf install -y 'dnf-command(copr)' || true
-        run dnf copr enable @caddy/caddy -y || true
-        run "$PKG_MANAGER" install -y caddy
+        if [ "$OS_ID" = "amzn" ]; then
+            run dnf copr enable @caddy/caddy "epel-9-$(uname -m)" -y
+        else
+            run dnf copr enable @caddy/caddy -y
+        fi
+        run dnf install -y caddy
         ;;
     esac
 
     command -v caddy >/dev/null 2>&1 || fatal "Caddy didn't install. The reason is in $LOG_FILE."
-    caddy_new_enough || fatal "Caddy $(caddy version | head -1) is too old: Coresmith needs 2.8 or newer. Check $LOG_FILE for where apt found it."
+    caddy_new_enough || fatal "Caddy $(caddy version | head -1) is too old: Coresmith needs 2.8 or newer. $LOG_FILE says where it came from."
     success "Caddy installed: $(caddy version | head -1)"
 }
 
@@ -792,10 +872,10 @@ install_coresmith_app() {
     chown -R coresmith:coresmith "$SHARED_DIR/storage"
 
     cd "$RELEASE_DIR"
-    run sudo -u coresmith composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
+    run as_coresmith composer install --no-dev --optimize-autoloader --no-interaction --no-scripts
     run sudo -u coresmith php artisan package:discover --ansi
     run sudo -u coresmith php artisan vendor:publish --tag=laravel-assets --ansi --force
-    run sudo -u coresmith bun install --frozen-lockfile
+    run as_coresmith bun install --frozen-lockfile
 
     success "Application installed"
 }
@@ -886,7 +966,7 @@ secure_redis() {
         run systemctl stop coresmith-horizon
     fi
 
-    run systemctl restart redis-server || run systemctl restart redis
+    redis_service restart
 
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         if redis_requires "$password"; then
@@ -896,7 +976,7 @@ secure_redis() {
         sleep 1
     done
 
-    fatal "Redis didn't accept Coresmith's new password. See journalctl -u redis-server or -u redis."
+    fatal "Redis didn't accept Coresmith's new password. Its log is in journalctl -u redis-server, -u redis or -u valkey."
 }
 
 configure_environment() {
@@ -971,7 +1051,7 @@ configure_environment() {
     [ -n "$(env_value APP_KEY)" ] || sudo -u coresmith php artisan key:generate --force --no-interaction >/dev/null
 
     # The frontend bundle carries the Reverb host, so it is built after the env exists.
-    run sudo -u coresmith bun run build
+    run as_coresmith bun run build
 
     sudo -u coresmith php artisan migrate --force --no-interaction >/dev/null
     run sudo -u coresmith php artisan config:cache
@@ -1117,6 +1197,8 @@ create_systemd_services() {
     install_this_machine_helper
     install_uninstall_helper
     create_apps_slice
+    start_unconfined caddy php-fpm
+    restart_after_crash caddy "php${PHP_VERSION}-fpm" php-fpm redis-server redis valkey redis6
 
     cat >/etc/systemd/system/coresmith-horizon.service <<UNIT
 [Unit]
@@ -1128,7 +1210,7 @@ Type=simple
 User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/php artisan horizon
+ExecStart=${UNCONFINED}/usr/bin/php artisan horizon
 Restart=always
 RestartSec=5
 StandardOutput=append:${HORIZON_LOG}
@@ -1156,7 +1238,7 @@ Type=simple
 User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/php artisan reverb:start --host=127.0.0.1 --port=6001
+ExecStart=${UNCONFINED}/usr/bin/php artisan reverb:start --host=127.0.0.1 --port=6001
 Restart=always
 RestartSec=5
 StandardOutput=append:${REVERB_LOG}
@@ -1183,7 +1265,7 @@ Type=oneshot
 User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
-ExecStart=/usr/bin/php artisan schedule:run --no-interaction
+ExecStart=${UNCONFINED}/usr/bin/php artisan schedule:run --no-interaction
 UNIT
 
     cat >/etc/systemd/system/coresmith-scheduler.timer <<'UNIT'
@@ -1210,7 +1292,7 @@ User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
 ExecStartPre=-/bin/mv -f ${UPDATES_DIR}/request.json ${UPDATES_DIR}/request.taken.json
-ExecStart=/usr/bin/php artisan coresmith:update --requested --no-interaction
+ExecStart=${UNCONFINED}/usr/bin/php artisan coresmith:update --requested --no-interaction
 TimeoutStartSec=2h
 NoNewPrivileges=true
 PrivateTmp=true
@@ -1241,7 +1323,7 @@ User=coresmith
 Group=coresmith
 WorkingDirectory=${INSTALL_DIR}
 ExecStartPre=-/bin/mv -f ${ADDRESS_DIR}/request.json ${ADDRESS_DIR}/request.taken.json
-ExecStart=/usr/bin/php artisan coresmith:address --no-interaction
+ExecStart=${UNCONFINED}/usr/bin/php artisan coresmith:address --no-interaction
 ExecStartPost=+${CADDY_PERSIST}
 TimeoutStartSec=10min
 NoNewPrivileges=true
@@ -1316,6 +1398,37 @@ UNIT
     secure_logs
     systemctl daemon-reload
     success "Systemd services created"
+}
+
+start_unconfined() {
+    local service folder
+
+    [ -n "$UNCONFINED" ] || return 0
+
+    for service in "$@"; do
+        [ -f "$SYSTEM_UNITS/${service}.service" ] || continue
+
+        folder="$LOCAL_UNITS/${service}.service.d"
+        mkdir -p "$folder"
+        {
+            printf '[Service]\n'
+            sed -nE "s#^(ExecStart|ExecReload)=(/.*)#\\1=\\n\\1=${UNCONFINED}\\2#p" "$SYSTEM_UNITS/${service}.service"
+        } >"$folder/$UNCONFINED_DROP_IN"
+    done
+}
+
+restart_after_crash() {
+    local service folder
+
+    for service in "$@"; do
+        if [ "$(systemctl show --property=LoadState --value "${service}.service")" != "loaded" ] || [ "$(systemctl show --property=Restart --value "${service}.service")" = "always" ]; then
+            continue
+        fi
+
+        folder="$LOCAL_UNITS/${service}.service.d"
+        mkdir -p "$folder"
+        printf '[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n' >"$folder/$RESTART_DROP_IN"
+    done
 }
 
 remove_legacy_caddy_drop_in() {
@@ -1672,6 +1785,15 @@ install_uninstall_helper() {
 
 	    for unit in $UNITS; do
 	        rm -f "$SYSTEMD_DIR/$unit"
+	    done
+
+	    for unit in "$SYSTEMD_DIR"/*.service.d/coresmith-selinux.conf "$SYSTEMD_DIR"/*.service.d/coresmith-restart.conf; do
+	        if [ -n "$APPS" ] && [ "$unit" = "${CADDY_DROPIN%/*}/coresmith-restart.conf" ]; then
+	            continue
+	        fi
+
+	        rm -f "$unit"
+	        rmdir "${unit%/*}" >/dev/null 2>&1 || true
 	    done
 
 	    if [ -z "$APPS" ]; then
@@ -2457,7 +2579,7 @@ link_loads() {
 finalize() {
     log "Phase 8/8: starting services..."
 
-    run systemctl enable --now redis-server || run systemctl enable --now redis || true
+    redis_service enable --now || true
     run systemctl restart "php${PHP_VERSION}-fpm" || run systemctl restart php-fpm || true
     run systemctl enable caddy
     run systemctl restart caddy

@@ -62,7 +62,7 @@ test('phase 1 persists the detected os and hardware', function () {
 
     expect($fresh->os_name)->toBe('ubuntu')
         ->and($fresh->os_version)->toBe('24.04')
-        ->and($fresh->meta)->toBeInAnyKeyOrder(['cpu_cores' => 4, 'memory_mb' => 8000, 'disk_gb' => 40, 'systemd' => 255, 'facts_at' => now()->toIso8601String(), 'caddy_admin' => 'socket', 'caddy_unknown_hosts' => 'closed', 'ssh_hardening' => 'verified', 'ssh_forwarding' => 'local']);
+        ->and($fresh->meta)->toBeInAnyKeyOrder(['cpu_cores' => 4, 'memory_mb' => 8000, 'disk_gb' => 40, 'systemd' => 255, 'facts_at' => now()->toIso8601String(), 'caddy_admin' => 'socket', 'caddy_restarts' => true, 'caddy_unknown_hosts' => 'closed', 'ssh_hardening' => 'verified', 'ssh_forwarding' => 'local']);
 });
 
 test('phase 2 installs base packages through the abstraction', function () {

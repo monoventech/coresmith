@@ -31,7 +31,7 @@ Self-hosting is for teams who want full control and are happy to run Coresmith t
 
 ### What you need
 
-- A Linux server with systemd and root access (`sudo`). Ubuntu 22.04 and 24.04 are tested; the installer also accepts Debian 11 and 12, Rocky Linux and AlmaLinux 8 and 9, Fedora and Amazon Linux.
+- A server with root access (`sudo`) that runs Ubuntu 22.04, 24.04 or 26.04, Debian 12 or 13, Rocky Linux or AlmaLinux 9 or 10, Fedora 44, or Amazon Linux 2023. On Rocky Linux and AlmaLinux, SELinux can stay on. On Fedora it can too, unless your apps go on the same machine.
 - At least 5GB of free disk (10GB or more recommended) and 2GB of RAM or more (it runs with less, slowly).
 - Ports 80 and 443 open to your users. The installer opens them. If a firewall is already on, it leaves that firewall's SSH rules as they are; if it turns ufw on itself, it keeps your SSH port open.
 - For HTTPS on a name, a domain whose DNS points at the server. Without one Coresmith answers on the server's IP address.
@@ -102,14 +102,16 @@ Coresmith's **Finish setup** list walks you through the rest: connect GitHub (Co
 
 Send your backups to an S3 bucket. A backup kept on the machine it protects is lost with that machine, so the backups Coresmith keeps locally only cover you until S3 is set up.
 
-- **Your apps' databases.** In Settings, Team, **Database backups to S3** takes your bucket, and Coresmith copies every MySQL and PostgreSQL database there every night at 02:30, or every hour if you choose. On a database's page Coresmith restores it from any of its backups, in S3 or on its server. **Back up now** there saves a dump on the database's own server.
+- **Your apps' databases.** In Settings, Team, **Database backups to S3** takes your bucket, and Coresmith copies every MySQL, PostgreSQL and SQLite database there every night at 02:30, or every hour if you choose. On a database's page Coresmith restores it from any of its backups, in S3 or on its server, and lets you download one. **Back up now** there saves one on the database's own server. An app's SQLite files are backed up when the app keeps them in its `database` or `storage` folder.
 - **Coresmith itself.** Every night at 04:00 Coresmith backs up its own database and `.env` to `/opt/coresmith/shared/storage/app/private/backups` on its own machine, keeping the latest 14, and Settings, General, Backups has **Back up now**. **Copy to S3** there sends each one to a bucket as well, without its keys. Keep `APP_KEY` and `CORESMITH_VAULT_KEY` from `/opt/coresmith/shared/.env` in your password manager, because restoring a copy needs both. See [Restore Coresmith on a new machine](https://coresmith.io/docs/self-hosting/backups-and-removal#restore-coresmith-on-a-new-machine).
 
 ### Email
 
 Coresmith emails invitations, password resets and alerts once it has a mail server. In Settings, General, **Email** takes the SMTP details from your email provider, sends you a test and saves them if it goes through. `MAIL_*` settings already in `/opt/coresmith/shared/.env` keep working until you save some there.
 
-Until then nothing reaches anyone: inviting someone without an account gives you a link to copy and send them yourself.
+Until then nothing reaches anyone, so you pass links on yourself. Inviting someone without an account gives you one, and in Settings, Team the key next to a person's name makes one that lets them choose a new password. If you're the only owner and can't sign in, make your own on Coresmith's server:
+
+    cd /opt/coresmith/app && sudo -u coresmith php artisan coresmith:password-link you@example.com
 
 ### Updating
 

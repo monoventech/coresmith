@@ -12,11 +12,21 @@ export type RestoreState = {
     when: string
     step: string | null
     error: string | null
+    copy_of: string | null
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
 
-export function restoreStep(step: string | null, database: string): string {
+export type SqliteFiles = {
+    app: string
+    href: string
+    running: boolean
+    files: { path: string; size: string }[]
+    more: number
+    rails: boolean
+}
+
+export function restoreStep(step: string | null, database: string, copy = false): string {
     switch (step) {
         case 'backing_up':
             return `Backing up ${database} as it is now.`
@@ -25,7 +35,7 @@ export function restoreStep(step: string | null, database: string): string {
         case 'stopping':
             return 'Stopping apps.'
         case 'restoring':
-            return `Replacing what's in ${database}.`
+            return copy ? 'Loading the backup.' : `Replacing what's in ${database}.`
         case 'starting':
             return 'Starting apps again.'
         default:
@@ -42,10 +52,12 @@ export type ExpectedDatabase = {
     existing: { value: string; label: string }[]
 }
 
-export function databaseState(status: string): { key: string; label: string; tone: StateTone } {
+export function databaseState(status: string, backupsFailing = false): { key: string; label: string; tone: StateTone } {
     switch (status) {
         case 'active':
-            return { key: 'ready', label: 'Ready', tone: 'success' }
+            return backupsFailing
+                ? { key: 'not-backed-up', label: 'Not backed up', tone: 'warning' }
+                : { key: 'ready', label: 'Ready', tone: 'success' }
         case 'creating':
             return { key: 'creating', label: 'Creating', tone: 'accent' }
         case 'failed':
@@ -67,4 +79,59 @@ export type RedisSettings = {
     applied: boolean
     error: string | null
     can_change: boolean
+}
+
+export type DatabaseHealth = {
+    state: 'reading' | 'unread' | 'read'
+    size: string | null
+    version: string | null
+    running: string | null
+    connections: number | null
+    max_connections: number | null
+    crowded: boolean
+    tables: { name: string; rows: number; size: string; share: number }[]
+}
+
+export type DatabaseTunnel = {
+    user: string
+    host: string
+    port: number
+    local_port: number
+    own_machine: boolean
+    signs_in: boolean
+    allowed: boolean
+}
+
+export type Connectable = {
+    name: string
+    type: string
+    db_user: string | null
+    host: string
+    port: number
+}
+
+export function databaseUrl(
+    database: Connectable,
+    password: string | null,
+    { host, port }: { host: string; port: number } = database
+): string {
+    const secret = password === null ? '' : `:${encodeURIComponent(password)}`
+
+    return database.type === 'redis'
+        ? `redis://${secret === '' ? '' : `${secret}@`}${host}:${port}`
+        : `${database.type}://${database.db_user}${secret}@${host}:${port}/${database.name}`
+}
+
+export function tunnelCommand(tunnel: DatabaseTunnel, database: Connectable): string {
+    const port = tunnel.port === 22 ? '' : ` -p ${tunnel.port}`
+
+    return `ssh -N${port} -L ${tunnel.local_port}:127.0.0.1:${database.port} ${tunnel.user}@${tunnel.host}`
+}
+
+export function tablePlusUrl(tunnel: DatabaseTunnel, database: Connectable, password: string | null): string {
+    const host = tunnel.host.includes(':') ? `[${tunnel.host}]` : tunnel.host
+    const [scheme, rest] = databaseUrl(database, password, { host: '127.0.0.1', port: database.port }).split('://')
+    const name = encodeURIComponent(database.name)
+
+    return `${scheme}+ssh://${encodeURIComponent(tunnel.user)}@${host}:${tunnel.port}/${rest}?name=${name}&usePrivateKey=true`
 }

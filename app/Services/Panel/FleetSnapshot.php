@@ -16,6 +16,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerMetric;
+use App\Models\SqliteDatabase;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\CheckIns\CheckInPresenter;
@@ -294,21 +295,35 @@ final class FleetSnapshot
         }
 
         $databases = ($this->viewer === null ? $this->team->databases() : app(TeamAccess::class)->databases($this->viewer, $this->team))
-            ->where('status', ManagedDatabase::FAILED)
+            ->where(fn($query) => $query->where('status', ManagedDatabase::FAILED)->orWhereNotNull('backup_trouble_since'))
             ->orderBy('name')
             ->get();
 
-        foreach ($databases as $database) {
+        $sqlite = SqliteDatabase::query()
+            ->where('team_id', $this->team->getKey())
+            ->whereNotNull('backup_trouble_since')
+            ->whereHas('application')
+            ->orderBy('name')
+            ->get()
+            ->filter(fn(SqliteDatabase $database): bool => $this->viewer === null || app(TeamAccess::class)->canSeeDatabase($this->viewer, $database));
+
+        foreach ([...$databases, ...$sqlite] as $database) {
+            $missing = $database->status === ManagedDatabase::FAILED;
+
+            if (!$missing && !$database->backupsInTrouble()) {
+                continue;
+            }
+
             $items[] = [
-                'severity' => 'critical',
+                'severity' => $missing ? 'critical' : 'warning',
                 'subject' => $database->name,
-                'summary' => 'not created',
+                'summary' => $missing ? 'not created' : 'not backed up',
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'about' => 'database:' . $database->getKey(),
             ];
         }
 
-        $services = ($this->viewer === null ? $this->team->services()->whereHas('server') : app(TeamAccess::class)->services($this->viewer, $this->team))
+        $services = ($this->viewer === null ? $this->team->services() : app(TeamAccess::class)->services($this->viewer, $this->team))
             ->where(fn($query) => $query->where('status', ServiceStatus::Failed->value)->orWhere(fn($kept) => $kept->where('wanted', true)->whereNotNull('trouble_since')))
             ->with('server')
             ->orderBy('name')

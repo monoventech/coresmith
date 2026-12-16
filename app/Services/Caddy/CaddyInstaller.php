@@ -13,6 +13,7 @@ use App\Models\InstanceSetting;
 use App\Services\Server\AptPackageManager;
 use App\Services\Server\MetricsCollector;
 use App\Services\Server\PackageManagerFactory;
+use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use stdClass;
@@ -28,6 +29,10 @@ final class CaddyInstaller
     public const UNKNOWN_HOSTS_ROUTE = 'coresmith-unknown';
 
     public const SERVICE_DROP_IN = '/etc/systemd/system/caddy.service.d/coresmith.conf';
+
+    public const RESTART_DROP_IN = '/etc/systemd/system/caddy.service.d/coresmith-restart.conf';
+
+    public const RESTARTS = 'caddy_restarts';
 
     public const ADMIN_TMPFILES = '/etc/tmpfiles.d/coresmith-caddy.conf';
 
@@ -74,9 +79,13 @@ final class CaddyInstaller
                 "curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list",
                 "printf 'Package: caddy\\nPin: origin dl.cloudsmith.io\\nPin-Priority: 1001\\n' > /etc/apt/preferences.d/caddy",
             ],
-            'rocky', 'almalinux', 'fedora', 'amzn' => [
+            'rocky', 'almalinux', 'fedora' => [
                 "dnf install -y 'dnf-command(copr)' || true",
                 'dnf copr enable @caddy/caddy -y',
+            ],
+            'amzn' => [
+                "dnf install -y 'dnf-command(copr)' || true",
+                'dnf copr enable @caddy/caddy epel-9-"$(uname -m)" -y',
             ],
             default => throw UnsupportedOperatingSystemException::forOs($osName),
         };
@@ -99,10 +108,22 @@ final class CaddyInstaller
 
         $connection->execute('chmod 644 ' . self::CONFIG_FILE . ' ' . self::SERVICE_DROP_IN, sudo: true)->throw();
 
+        $this->restartAfterCrash($connection);
+
         $this->prepareAdminSocket($connection);
 
         $server = $connection->server();
         $server->forceFill(['meta' => [...(array) $server->meta, 'caddy_admin' => 'socket', ...($server->runs_coresmith ? [] : ['caddy_unknown_hosts' => 'closed'])]])->save();
+    }
+
+    public function restartAfterCrash(SSHConnection $connection): void
+    {
+        $connection->execute('mkdir -p ' . dirname(self::RESTART_DROP_IN), sudo: true)->throw();
+        $connection->uploadContent("[Unit]\nStartLimitIntervalSec=0\n\n[Service]\nRestart=always\nRestartSec=2\n", self::RESTART_DROP_IN);
+        $connection->execute('chmod 644 ' . self::RESTART_DROP_IN . ' && systemctl daemon-reload', sudo: true)->throw();
+
+        $server = $connection->server();
+        $server->forceFill(['meta' => [...(array) ($server->fresh() ?? $server)->meta, self::RESTARTS => true]])->save();
     }
 
     public function prepareAdminSocket(SSHConnection $connection): void
@@ -260,14 +281,15 @@ final class CaddyInstaller
 
     public function serviceDropIn(): string
     {
+        $caddy = Selinux::START_UNCONFINED . ' /usr/bin/caddy';
         $file = self::CONFIG_FILE;
 
         return <<<UNIT
         [Service]
         ExecStart=
-        ExecStart=/usr/bin/caddy run --environ --config {$file}
+        ExecStart={$caddy} run --environ --config {$file}
         ExecReload=
-        ExecReload=/usr/bin/caddy reload --config {$file} --force
+        ExecReload={$caddy} reload --config {$file} --force
 
         UNIT;
     }

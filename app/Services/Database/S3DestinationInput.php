@@ -12,6 +12,7 @@ use App\Models\BackupDestination;
 use App\Services\Network\OutboundAddress;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 final class S3DestinationInput
 {
@@ -38,6 +39,7 @@ final class S3DestinationInput
             'access_key_id' => [$saved, 'string', 'max:128'],
             'secret_access_key' => [$saved, 'string', 'max:256'],
             'path_style' => ['nullable', 'boolean'],
+            'keep_days' => ['sometimes', 'nullable', 'integer', Rule::in(OffsiteRetention::DAYS)],
         ];
     }
 
@@ -60,6 +62,7 @@ final class S3DestinationInput
             'secret_access_key.string' => 'Enter the secret access key.',
             'secret_access_key.max' => 'A secret access key is at most 256 characters.',
             'path_style.boolean' => 'Turn path-style addressing on or off.',
+            'keep_days.*' => 'Choose how long to keep backups from the list.',
         ];
     }
 
@@ -77,6 +80,7 @@ final class S3DestinationInput
             'access_key_id' => $validated['access_key_id'] ?? null,
             'secret_access_key' => $validated['secret_access_key'] ?? null,
             'path_style' => $request->boolean('path_style'),
+            ...(array_key_exists('keep_days', $validated) ? ['keep_days' => $validated['keep_days'] === null ? null : (int) $validated['keep_days'], 'cleanup_error' => null] : []),
         ], fn(mixed $value, string $key): bool => !in_array($key, ['access_key_id', 'secret_access_key'], true) || $value !== null, ARRAY_FILTER_USE_BOTH);
     }
 

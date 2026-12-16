@@ -15,6 +15,14 @@ final class MysqlDriver
 {
     public const PORT = 3306;
 
+    public const DEBIAN_UNIT = 'mysql';
+
+    public const RED_HAT_UNIT = 'mysqld';
+
+    public const MARIADB_UNIT = 'mariadb';
+
+    public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
+
     public function createDatabase(string $name): string
     {
         $name = SafeName::assertDatabaseIdentifier($name);
@@ -89,21 +97,23 @@ final class MysqlDriver
         return "[client]\nuser=\"{$user}\"\npassword=\"" . addcslashes($password, '\\"') . "\"\nprotocol=socket\n";
     }
 
-    public function restore(string $database, string $source, string $credentials): string
+    public function restore(string $database, string $source, string $credentials, bool $anotherOwner = false): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
+        $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
+
+        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | mysql --defaults-file=' . escapeshellarg($credentials) . ' ' . escapeshellarg($database);
     }
 
-    public function start(): string
+    public function start(string $unit = self::RED_HAT_UNIT): string
     {
-        return 'systemctl enable --now mysqld';
+        return "systemctl enable --now {$unit}";
     }
 
-    public function bindToLoopback(bool $debian = true): string
+    public function bindToLoopback(string $unit = self::DEBIAN_UNIT): string
     {
-        [$directory, $unit] = $debian ? ['/etc/mysql/conf.d', 'mysql'] : ['/etc/my.cnf.d', 'mysqld'];
+        $directory = $unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d';
         $file = "{$directory}/coresmith-bind.cnf";
         $check = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1';
         $overridden = "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in {$file}. Remove that setting, then try again.";

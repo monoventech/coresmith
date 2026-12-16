@@ -27,7 +27,9 @@ use App\Http\Controllers\CloudServerController;
 use App\Http\Controllers\CronAiController;
 use App\Http\Controllers\CurrentTeamController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
+use App\Http\Controllers\DatabaseCopyController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DeploymentAiController;
@@ -69,6 +71,7 @@ use App\Http\Controllers\TeamController;
 use App\Http\Controllers\TeamInvitationController;
 use App\Http\Controllers\TeamMemberAccessController;
 use App\Http\Controllers\TeamMemberController;
+use App\Http\Controllers\TeamMemberPasswordLinkController;
 use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TerminalSessionController;
 use App\Http\Controllers\ThisMachineController;
@@ -379,6 +382,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/restore', [DatabaseRestoreController::class, 'store'])
         ->middleware('throttle:6,1,database-restore')
         ->name('servers.databases.restore');
+    Route::get('servers/{server}/databases/{database}/backups/{stamp}', DatabaseBackupDownloadController::class)
+        ->where('stamp', '[0-9]{14}')
+        ->middleware('throttle:10,1,database-download')
+        ->name('servers.databases.backups.download');
+    Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
+        ->middleware('throttle:6,1,database-copy')
+        ->name('servers.databases.copy');
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')
         ->name('servers.databases.password.show');
@@ -419,6 +429,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('teams/{team}/members/{user}', [TeamMemberController::class, 'update'])->name('teams.members.update');
     Route::delete('teams/{team}/members/{user}', [TeamMemberController::class, 'destroy'])->name('teams.members.destroy');
     Route::put('teams/{team}/members/{user}/access', [TeamMemberAccessController::class, 'update'])->name('teams.members.access.update');
+    Route::post('teams/{team}/members/{user}/password-link', TeamMemberPasswordLinkController::class)
+        ->middleware('throttle:20,1,member-password-link')
+        ->name('teams.members.password-link');
     Route::delete('teams/{team}/invitations/{invitation}', [TeamInvitationController::class, 'destroy'])->name('teams.invitations.destroy');
 });
 

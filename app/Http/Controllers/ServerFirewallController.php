@@ -10,6 +10,7 @@ namespace App\Http\Controllers;
 
 use App\Jobs\ManageFirewallRule;
 use App\Models\Server;
+use App\Services\Server\SshPort;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -26,7 +27,7 @@ final class ServerFirewallController extends Controller
             'from_ip' => ['nullable', 'ip'],
         ]);
 
-        if ($validated['action'] === 'deny' && (int) $validated['port'] === $server->ssh_port) {
+        if ($validated['action'] === 'deny' && in_array((int) $validated['port'], [$server->ssh_port, SshPort::of($server)], true)) {
             return back()->with('error', $server->runs_coresmith
                 ? "That is this machine's SSH port. Denying it would lock you out of the machine."
                 : 'That is the SSH port Coresmith uses to reach this server. Denying it would lock you out.');

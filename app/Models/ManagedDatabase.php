@@ -11,11 +11,14 @@ namespace App\Models;
 use App\Casts\Vaulted;
 use App\Enums\DatabaseType;
 use App\Enums\RedisRole;
+use App\Enums\ServerStatus;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
 use App\Services\Database\RedisMemory;
 use Database\Factories\ManagedDatabaseFactory;
 use Illuminate\Contracts\Cache\Lock;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -39,6 +42,8 @@ class ManagedDatabase extends Model
 
     public const FAILED = 'failed';
 
+    public const ENGINE_SCOPE = 'engine';
+
     protected $table = 'databases';
 
     protected $guarded = ['id'];
@@ -46,6 +51,39 @@ class ManagedDatabase extends Model
     protected $hidden = ['db_password'];
 
     protected $attributes = ['host' => '127.0.0.1'];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope(self::ENGINE_SCOPE, fn(Builder $query) => $query->where($query->qualifyColumn('type'), '!=', DatabaseType::Sqlite->value));
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     */
+    public function scopeBackedUp(Builder $query): void
+    {
+        $query->whereIn('type', [DatabaseType::Mysql, DatabaseType::Postgresql])
+            ->where('status', self::READY)
+            ->whereHas('server', fn(Builder $server) => $server->where('status', ServerStatus::Active));
+    }
+
+    public function backupExtension(): string
+    {
+        return $this->type === DatabaseType::Sqlite ? 'tar.gz' : 'sql.gz';
+    }
+
+    public function subject(): Model
+    {
+        return $this;
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    public function usedBy(): Collection
+    {
+        return $this->applications()->orderBy('name')->get();
+    }
 
     public function server(): BelongsTo
     {
@@ -60,6 +98,11 @@ class ManagedDatabase extends Model
     public function applications(): BelongsToMany
     {
         return $this->belongsToMany(Application::class, 'application_database', 'database_id', 'application_id')->withTimestamps();
+    }
+
+    public function application(): BelongsTo
+    {
+        return $this->belongsTo(Application::class);
     }
 
     public function project(): BelongsTo
@@ -89,12 +132,19 @@ class ManagedDatabase extends Model
 
     public function hasPassword(): bool
     {
-        return !$this->onSharedRedis();
+        return $this->type !== DatabaseType::Sqlite && !$this->onSharedRedis();
     }
 
     public function takesBackups(): bool
     {
         return $this->type !== DatabaseType::Redis;
+    }
+
+    public function backupsInTrouble(): bool
+    {
+        $since = $this->backup_trouble_since;
+
+        return $since !== null && ($this->last_backup_error !== null || $this->last_offsite_error !== null || $this->last_backup_at === null || $this->last_backup_at->lt($since));
     }
 
     public function restoring(): bool
@@ -119,10 +169,12 @@ class ManagedDatabase extends Model
             'is_external' => 'boolean',
             'last_offsite_at' => 'datetime',
             'last_backup_at' => 'datetime',
+            'backup_trouble_since' => 'datetime',
             'credentials_shown_at' => 'datetime',
             'restore' => 'array',
             'redis_role' => RedisRole::class,
             'redis_written_at' => 'datetime',
+            'files' => 'array',
         ];
     }
 

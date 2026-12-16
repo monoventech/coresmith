@@ -19,6 +19,9 @@ test.describe("copies of Coresmith's own backups", () => {
 
         await expect(toast(page)).toContainText("Saved. Each backup is copied to S3 without Coresmith's keys.")
         await expect(copy).toContainText('copied to, s3://coresmith-backups/beelink')
+        await expect(copy.getByTestId('backup-copy-kept')).toHaveText(
+            'Copies stay in the bucket for 30 days. The newest three always stay.'
+        )
         await expect(copy.getByTestId('backup-copy-keys')).toContainText(
             "Copies leave out Coresmith's keys. Keep APP_KEY and CORESMITH_VAULT_KEY, from /opt/coresmith/shared/.env, in your password manager."
         )

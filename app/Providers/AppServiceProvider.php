@@ -11,6 +11,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\SqliteDatabase;
 use App\Services\Address\EnvironmentFile;
 use App\Services\Ai\PinnedRequests;
 use App\Services\Cloud\Contracts\CloudApiFactory;
@@ -25,6 +26,8 @@ use App\Services\Panel\AiPresenter;
 use App\Services\Panel\QueueHeartbeat;
 use App\Services\Runtime\StoredReleases;
 use App\Services\Sessions\SessionManager;
+use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
@@ -85,6 +88,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(UpdatePaths::class, fn(): UpdatePaths => UpdatePaths::fromConfig());
 
         $this->app->bind(CloudApiFactory::class, HttpCloudApiFactory::class);
+
+        $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
 
         $this->app->bind(ProcessHandOff::class, NativeProcessHandOff::class);
 
@@ -177,12 +182,13 @@ class AppServiceProvider extends ServiceProvider
             $server = $this->parent($route, 'server', Server::class);
             $project = $this->parent($route, 'project', Project::class);
 
-            return ManagedDatabase::query()
+            $named = fn(Builder $query): Builder => $query
                 ->when($server ?? $project, fn(Builder $query, Server|Project $parent) => $query
                     ->where($parent instanceof Server ? 'server_id' : 'project_id', $parent->getKey())
                     ->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value))))
-                ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)))
-                ->firstOrFail();
+                ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)));
+
+            return $named(ManagedDatabase::query())->first() ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
         });
 
         Route::bind('service', fn(string $value, ?LaravelRoute $route = null): Service => Service::query()

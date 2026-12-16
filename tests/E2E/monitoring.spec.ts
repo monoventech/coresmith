@@ -122,7 +122,7 @@ test.describe('monitoring', () => {
 
         await expect(alerts).toContainText('Server problems')
         await expect(alerts).toContainText(
-            "A server stops answering or passes a monitor's limit, an app stops answering or is killed for memory, a service keeps stopping, a check-in link goes quiet, a cron job fails or doesn't start on time, a certificate is about to expire, or a database restore finishes or fails"
+            "A server stops answering or passes a monitor's limit, an app stops answering or is killed for memory, a service keeps stopping, a check-in link goes quiet, a cron job fails or doesn't start on time, a certificate is about to expire, a database isn't backed up, or a database restore finishes or fails"
         )
         await expect(alerts.getByRole('switch')).toBeChecked()
 

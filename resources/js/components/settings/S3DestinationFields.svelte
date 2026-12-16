@@ -8,14 +8,28 @@
         bucket: string
         prefix: string | null
         path_style: boolean
+        keep_days: number | null
+        cleanup_error: string | null
     }
+
+    export const KEPT: Record<string, string> = {
+        '7': '7 days',
+        '14': '14 days',
+        '30': '30 days',
+        '90': '90 days',
+        '365': '1 year'
+    }
+
+    export const ALWAYS_KEPT = 'The newest three always stay.'
 </script>
 
 <script lang="ts">
     import FieldError from '@/components/FieldError.svelte'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
+    import { NativeSelect } from '@/components/ui/native-select'
     import { Switch } from '@/components/ui/switch'
+    import { untrack } from 'svelte'
 
     let {
         id,
@@ -28,6 +42,8 @@
         errors: Partial<Record<string, string>>
         pathStyle?: boolean
     } = $props()
+
+    let keep = $state(untrack(() => (destination ? String(destination.keep_days ?? '') : '30')))
 </script>
 
 <div>
@@ -115,6 +131,23 @@
         aria-invalid={errors.secret_access_key ? true : undefined}
     />
     <FieldError message={errors.secret_access_key} />
+</div>
+<div>
+    <Label for="{id}-keep" class="mb-1.5">Keep each backup for</Label>
+    <NativeSelect
+        id="{id}-keep"
+        name="keep_days"
+        bind:value={keep}
+        aria-describedby="{id}-keep-hint"
+        aria-invalid={errors.keep_days ? true : undefined}
+        options={[...Object.entries(KEPT).map(([value, label]) => ({ value, label })), { value: '', label: 'Forever' }]}
+    />
+    <FieldError message={errors.keep_days} />
+    <p id="{id}-keep-hint" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
+        {keep === ''
+            ? 'Coresmith deletes nothing from the bucket.'
+            : `Coresmith deletes older ones after a new backup, so its key needs s3:DeleteObject. ${ALWAYS_KEPT}`}
+    </p>
 </div>
 <div class="flex items-start justify-between gap-4">
     <div>

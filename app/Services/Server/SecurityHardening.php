@@ -190,6 +190,11 @@ final class SecurityHardening
             ->all();
     }
 
+    public function signsIn(User $user, Server $server): bool
+    {
+        return $this->keyHolders($server)->contains($user) && $this->installableKeys([$user->getKey()])->isNotEmpty();
+    }
+
     /**
      * @return Collection<int, User>
      */
@@ -282,7 +287,7 @@ final class SecurityHardening
         }
 
         $connection->execute('mkdir -p /etc/ssh/sshd_config.d', sudo: true)->throw();
-        $connection->uploadContent($this->sshdConfig($server->ssh_port), self::SSHD_CONFIG);
+        $connection->uploadContent($this->sshdConfig(SshPort::read($connection)), self::SSHD_CONFIG);
         $connection->execute('chmod 600 ' . self::SSHD_CONFIG . ' && rm -f ' . self::LEGACY_SSHD_CONFIG, sudo: true)->throw();
 
         $atTop = !$connection->execute(self::READS_DROP_INS, sudo: true)->successful();
@@ -415,7 +420,7 @@ final class SecurityHardening
 
         $connection->execute($this->fail2banInstallCommand($server), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute('mkdir -p /etc/fail2ban/jail.d', sudo: true)->throw();
-        $connection->uploadContent($this->fail2banJail($server->ssh_port), self::FAIL2BAN_JAIL);
+        $connection->uploadContent($this->fail2banJail(SshPort::read($connection)), self::FAIL2BAN_JAIL);
         $connection->execute('systemctl enable fail2ban && systemctl restart fail2ban', sudo: true)->throw();
     }
 

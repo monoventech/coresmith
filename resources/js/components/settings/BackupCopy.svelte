@@ -11,7 +11,7 @@
 </script>
 
 <script lang="ts">
-    import S3DestinationFields from '@/components/settings/S3DestinationFields.svelte'
+    import S3DestinationFields, { ALWAYS_KEPT, KEPT } from '@/components/settings/S3DestinationFields.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Form, router } from '@inertiajs/svelte'
@@ -45,6 +45,16 @@
                 <div>{copy.last ? `last copy, ${copy.last}` : 'no copy yet'}</div>
             {/if}
         </div>
+        <p class="m-0 mt-2 text-muted-foreground" data-testid="backup-copy-kept">
+            {copy.keep_days === null
+                ? 'Every copy stays in the bucket.'
+                : `Copies stay in the bucket for ${KEPT[copy.keep_days] ?? `${copy.keep_days} days`}. ${ALWAYS_KEPT}`}
+        </p>
+        {#if copy.keep_days !== null && copy.cleanup_error}
+            <p class="m-0 mt-1.5 wrap-anywhere text-warning-strong" data-testid="backup-copy-cleanup-error">
+                {copy.cleanup_error}
+            </p>
+        {/if}
         {#if copy.error}
             <p class="m-0 mt-1.5 wrap-anywhere text-destructive-strong" role="alert" data-testid="backup-copy-error">
                 The last copy didn't go through. {copy.error}
@@ -86,8 +96,8 @@
                 <Dialog.Header>
                     <Dialog.Title>Copy backups to S3</Dialog.Title>
                     <Dialog.Description
-                        >Each backup goes to the bucket without Coresmith's own keys. Use a bucket and an access key
-                        that can only write to it. The access key is sealed and never shown again.</Dialog.Description
+                        >Each backup goes to the bucket without Coresmith's own keys. Use a bucket of its own, and an
+                        access key that reaches only that bucket. The access key is sealed and never shown again.</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">

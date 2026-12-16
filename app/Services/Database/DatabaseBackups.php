@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Exceptions\BackupNotListed;
 use App\Exceptions\OffsiteListFailed;
 use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
@@ -83,15 +84,17 @@ final class DatabaseBackups
         Cache::forget($this->cacheKey($database));
     }
 
-    public function find(ManagedDatabase $database, string $stamp): ?Backup
+    public function find(ManagedDatabase $database, string $stamp): Backup
     {
-        foreach ($this->list($database)->backups as $backup) {
+        $listing = $this->list($database);
+
+        foreach ($listing->backups as $backup) {
             if ($backup->stamp === $stamp) {
                 return $backup;
             }
         }
 
-        return null;
+        throw BackupNotListed::in($listing);
     }
 
     private function cacheKey(ManagedDatabase $database): string
@@ -106,12 +109,13 @@ final class DatabaseBackups
     {
         $server = $database->server;
         $name = (string) $database->name;
+        $extension = $database->backupExtension();
         $folder = DatabaseManager::BACKUP_ROOT . '/' . $name;
         $connection = $this->connections->brief($server, self::LIST_SECONDS);
 
         try {
             $output = $connection->execute(
-                'find ' . escapeshellarg($folder) . ' -maxdepth 1 -type f -name ' . escapeshellarg($name . '-*.sql.gz') . " -printf '%f\\t%s\\n' 2>/dev/null || true",
+                'find ' . escapeshellarg($folder) . ' -maxdepth 1 -type f -name ' . escapeshellarg($name . '-*.' . $extension) . " -printf '%f\\t%s\\n' 2>/dev/null || true",
                 sudo: true,
                 timeout: self::LIST_SECONDS,
             )->output;
@@ -122,8 +126,8 @@ final class DatabaseBackups
         $dumps = [];
 
         foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
-            if (preg_match('/^' . preg_quote($name, '/') . '-(\d{14})\.sql\.gz\t(\d+)$/', trim($line), $match) === 1) {
-                $dumps[] = ['stamp' => $match[1], 'path' => $folder . '/' . $name . '-' . $match[1] . '.sql.gz', 'size' => (int) $match[2]];
+            if (preg_match('/^' . preg_quote($name, '/') . '-(\d{14})\.' . preg_quote($extension, '/') . '\t(\d+)$/', trim($line), $match) === 1) {
+                $dumps[] = ['stamp' => $match[1], 'path' => $folder . '/' . $name . '-' . $match[1] . '.' . $extension, 'size' => (int) $match[2]];
             }
         }
 

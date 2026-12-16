@@ -7,13 +7,11 @@ use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
 use App\Exceptions\SSHCommandFailedException;
 use App\Exceptions\UnsafeNameException;
-use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
-use App\Services\Database\SqliteDriver;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
@@ -179,20 +177,20 @@ test('PostgreSQL restarts to bind to loopback only while it listens somewhere el
     'on every address' => ['*', true],
 ]);
 
-test('MySQL writes its loopback file and restarts only while it listens somewhere else, on Debian and Red Hat layouts', function (bool $debian, string $listening, bool $restarts) {
-    $run = databaseBindRun((new MysqlDriver)->bindToLoopback($debian), ['LISTENING' => $listening]);
-    $unit = $debian ? 'systemctl restart mysql' . "\n" : 'systemctl restart mysqld' . "\n";
+test('MySQL writes its loopback file and restarts only while it listens somewhere else, on every layout', function (string $unit, string $listening, bool $restarts) {
+    $run = databaseBindRun((new MysqlDriver)->bindToLoopback($unit), ['LISTENING' => $listening]);
 
     expect($run['ok'])->toBeTrue($run['error'])
-        ->and(str_contains($run['log'], $unit))->toBe($restarts)
+        ->and(str_contains($run['log'], "systemctl restart {$unit}\n"))->toBe($restarts)
         ->and($run['file'])->toBe($restarts ? "[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n" : null);
 })->with([
-    'Debian, already on loopback' => [true, '127.0.0.1', false],
-    'Debian, on every address' => [true, '*', true],
-    'Debian, on 0.0.0.0' => [true, '0.0.0.0', true],
-    'Debian, on two addresses' => [true, '127.0.0.1,::1', true],
-    'Red Hat, already on loopback' => [false, '127.0.0.1', false],
-    'Red Hat, on every address' => [false, '*', true],
+    'Debian, already on loopback' => ['mysql', '127.0.0.1', false],
+    'Debian, on every address' => ['mysql', '*', true],
+    'Debian, on 0.0.0.0' => ['mysql', '0.0.0.0', true],
+    'Debian, on two addresses' => ['mysql', '127.0.0.1,::1', true],
+    'Red Hat, already on loopback' => ['mysqld', '127.0.0.1', false],
+    'Red Hat, on every address' => ['mysqld', '*', true],
+    'Amazon, on every address' => ['mariadb', '*', true],
 ]);
 
 test('MySQL refuses to carry on when another setting keeps it off loopback after the restart', function () {
@@ -289,7 +287,43 @@ test('on a Red Hat family server a new database server is started and bound the 
     'PostgreSQL on Rocky Linux' => ['rocky', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql', 'SHOW hba_file', 'scram-sha-256'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
     'PostgreSQL on Fedora' => ['fedora', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
     'MySQL on AlmaLinux' => ['almalinux', DatabaseType::Mysql, ['systemctl enable --now mysqld'], "'/etc/my.cnf.d/coresmith-bind.cnf' && systemctl restart mysqld", '/etc/mysql/conf.d'],
+    'MySQL on Amazon Linux' => ['amzn', DatabaseType::Mysql, ['systemctl enable --now mariadb'], "'/etc/my.cnf.d/coresmith-bind.cnf' && systemctl restart mariadb", '/etc/mysql/conf.d'],
+    'PostgreSQL on Amazon Linux' => ['amzn', DatabaseType::Postgresql, ['postgresql-setup --initdb', 'systemctl enable --now postgresql'], "listen_addresses = '127.0.0.1'", '/etc/postgresql'],
 ]);
+
+test('each system gets the database packages it has', function (string $os, string $version, DatabaseType $type, string $package) {
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+    $connection = databaseConnection($transport, $os);
+    $connection->server()->forceFill(['os_version' => $version])->save();
+
+    databaseManager()->ensureServerInstalled($connection, $type);
+
+    expect(collect($transport->commands())->contains(fn(string $command): bool => preg_match("/ install -y (--\\S+ )*'{$package}'/", $command) === 1))->toBeTrue(implode("\n", $transport->commands()));
+})->with([
+    ['ubuntu', '24.04', DatabaseType::Mysql, 'mysql-server'],
+    ['debian', '13', DatabaseType::Mysql, 'default-mysql-server'],
+    ['debian', '12', DatabaseType::Postgresql, 'postgresql'],
+    ['rocky', '9.8', DatabaseType::Mysql, 'mysql-server'],
+    ['rocky', '10.3', DatabaseType::Mysql, 'mysql8.4-server'],
+    ['almalinux', '10.1', DatabaseType::Postgresql, 'postgresql-server'],
+    ['fedora', '44', DatabaseType::Mysql, 'mysql-server'],
+    ['amzn', '2023', DatabaseType::Mysql, 'mariadb118-server'],
+    ['amzn', '2023', DatabaseType::Postgresql, 'postgresql17-server'],
+]);
+
+test('where Redis comes under another name, it answers to its usual one', function (string $os, string $version, string $package) {
+    $transport = (new FakeSSHTransport)->respondTo("rpm -q '{$package}'", '', 1);
+    $connection = databaseConnection($transport, $os);
+    $connection->server()->forceFill(['os_version' => $version])->save();
+
+    databaseManager()->ensureServerInstalled($connection, DatabaseType::Redis);
+
+    $commands = $transport->commands();
+
+    expect($commands)->toContain("systemctl disable --now {$package}")
+        ->and(implode("\n", $commands))->toContain("dnf install -y '{$package}' && for try in")
+        ->toContain('ln -s $name-$tool /usr/bin/redis-$tool');
+})->with([['amzn', '2023', 'redis6'], ['rocky', '10.3', 'valkey'], ['almalinux', '10.1', 'valkey'], ['rocky', '9.8', 'redis']]);
 
 test('on Debian and Ubuntu the packages start the database server, and MySQL keeps its Debian paths', function (DatabaseType $type) {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
@@ -355,13 +389,14 @@ test('a Red Hat family PostgreSQL takes password logins over loopback once, and 
     }
 });
 
-test('a database server is only installed when missing', function () {
+test('a database server is only installed when missing, and set up once the server takes commands again', function () {
     $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
 
     databaseManager()->ensureServerInstalled(databaseConnection($transport), DatabaseType::Mysql);
 
     expect($transport->commands()[1])->toContain('dpkg-query')
-        ->and($transport->commands()[1])->toContain('||');
+        ->and($transport->commands()[1])->toContain(' || { ')
+        ->and($transport->commands()[1])->toMatch('/apt-get install .+ && for try in \$\(seq 1 40\); do systemctl show --property=Version .+; done; \}$/');
 });
 
 test('a backup is compressed and readable only by root', function () {
@@ -416,36 +451,6 @@ test('a dump waits its turn, stops short of filling the disk past 85%, and one t
     'a dump that failed' => ['1000000 100000 900000', 'false', 0, 1, false],
     'another backup still running on the server' => ['1000000 100000 900000', 'printf hello', 1, 76, false],
 ]);
-
-test('a sqlite database is private to the app user', function () {
-    $application = Application::factory()->create(['slug' => 'my-app', 'system_user' => 'coresmith-app-abcd']);
-    $commands = implode("\n", (new SqliteDriver)->create($application));
-
-    expect($commands)->toContain('/var/coresmith/apps/my-app/shared/database.sqlite')
-        ->and($commands)->toContain('chmod 600')
-        ->and($commands)->toContain('chown coresmith-app-abcd:coresmith-app-abcd');
-});
-
-test('a sqlite database lives in shared so it survives deployments', function () {
-    $application = Application::factory()->create(['slug' => 'my-app']);
-
-    expect((new SqliteDriver)->path($application))
-        ->toBe('/var/coresmith/apps/my-app/shared/database.sqlite')
-        ->and((new SqliteDriver)->path($application))->not->toContain('/releases/');
-});
-
-test('sqlite is created in wal mode', function () {
-    $application = Application::factory()->create(['slug' => 'my-app']);
-
-    expect(implode("\n", (new SqliteDriver)->create($application)))->toContain('journal_mode=WAL');
-});
-
-test('a sqlite backup uses the consistent snapshot command', function () {
-    $application = Application::factory()->create(['slug' => 'my-app']);
-    $command = (new SqliteDriver)->backup($application, '/var/coresmith/backups/my-app/db.sqlite');
-
-    expect($command)->toContain('.backup')->and($command)->toContain('gzip');
-});
 
 function databaseManagerRestoreTransport(): FakeSSHTransport
 {

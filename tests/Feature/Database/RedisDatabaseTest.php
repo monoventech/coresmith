@@ -111,7 +111,7 @@ test('creating a Redis database starts an instance of its own and keeps its pass
 
     $fresh = $database->fresh();
 
-    expect($transport->commands())->toContain('systemctl daemon-reload && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service')
+    expect($transport->commands())->toContain('systemctl daemon-reload && { systemctl reset-failed coresmith-redis-6380.service 2>/dev/null || true; } && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service')
         ->and($fresh->db_password)->toHaveLength(32)
         ->and($fresh->is_external)->toBeFalse()
         ->and($fresh->hasPassword())->toBeTrue()

@@ -19,5 +19,6 @@ final class ServerProvisioned
     public function __construct(
         public readonly Server $server,
         public readonly int $durationSeconds,
+        public readonly ?string $back = null,
     ) {}
 }

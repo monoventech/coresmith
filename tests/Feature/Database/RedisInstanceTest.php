@@ -72,14 +72,22 @@ test('an instance runs sandboxed so it can only write its own data', function ()
     $unit = $transport->uploads()['/etc/systemd/system/coresmith-redis-6380.service'] ?? '';
 
     expect($unit)->toContain("User=coresmith-redis-6380\nGroup=coresmith-redis-6380")
-        ->toContain('ExecStart=/usr/bin/redis-server /etc/coresmith-redis/6380.conf')
+        ->toContain('ExecStart=/usr/bin/env /usr/bin/redis-server /etc/coresmith-redis/6380.conf')
         ->toContain('ProtectSystem=strict')
         ->toContain('ReadWritePaths=/var/lib/coresmith-redis/6380')
         ->toContain('NoNewPrivileges=true')
         ->toContain('PrivateTmp=true')
         ->toContain('ProtectHome=true')
         ->toContain('WantedBy=multi-user.target')
-        ->and($transport->commands())->toContain('systemctl daemon-reload && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service');
+        ->and($transport->commands())->toContain('systemctl daemon-reload && { systemctl reset-failed coresmith-redis-6380.service 2>/dev/null || true; } && systemctl enable coresmith-redis-6380.service && systemctl restart coresmith-redis-6380.service');
+});
+
+test('SELinux keeps watching every other Redis on the server', function () {
+    $transport = redisInstanceAnswering();
+
+    app(RedisInstance::class)->create(redisInstanceConnection($transport), 6380, 'R3disPassw0rdValue', 256, RedisRole::Mixed);
+
+    expect(implode("\n", $transport->commands()))->not->toContain('semanage');
 });
 
 test('an instance is only ready once it answers its own password, checked without putting it on the command line', function () {

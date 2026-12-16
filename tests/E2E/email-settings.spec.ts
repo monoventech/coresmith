@@ -5,6 +5,7 @@ import {
     dialog,
     expect,
     gotoSettings,
+    guestPage,
     noSidewaysScroll,
     test,
     toast,
@@ -51,8 +52,9 @@ test.describe('email settings', () => {
     })
 
     test('an owner sets up email from the notifications page, and a test arrives before anything is saved', async ({
-        page
-    }) => {
+        page,
+        browser
+    }, testInfo) => {
         const server = await mailServer()
 
         await gotoSettings(page, 'Notifications')
@@ -63,7 +65,7 @@ test.describe('email settings', () => {
 
         const card = page.getByTestId('email-card')
         await expect(card).toContainText('Not set up')
-        await expect(card).toContainText('Alerts and password resets go nowhere')
+        await expect(card).toContainText('Alerts go nowhere, and you pass on invitations and password resets yourself.')
         await card.getByRole('button', { name: 'Set up email' }).click()
         await expect(dialog(page).getByRole('heading', { name: 'Set up email' })).toBeVisible()
         await expect(dialog(page).getByLabel('Port')).toHaveValue('587')
@@ -80,6 +82,18 @@ test.describe('email settings', () => {
         await gotoSettings(page, 'Notifications')
         await expect(page.getByTestId('notifications-email-missing')).toHaveCount(0)
         await expect(page.getByTestId('notifications-card')).toContainText('Sent to owner@coresmith.test.')
+
+        await gotoSettings(page, 'Team')
+        await expect(page.getByTestId('member-row').first()).toBeVisible()
+        await expect(page.getByRole('button', { name: /^Reset .+ password$/ })).toHaveCount(0)
+
+        const guest = await guestPage(browser, testInfo)
+
+        await guest.goto('/forgot-password')
+        await expect(guest.getByText('Enter the email you sign in with')).toBeVisible()
+        await expect(guest.getByRole('button', { name: 'Send the reset link' })).toBeVisible()
+        await expect(guest.getByTestId('cannot-email')).toHaveCount(0)
+        await guest.context().close()
     })
 
     test('a mistake shows under its field, and what was typed stays', async ({ page }) => {
@@ -159,7 +173,9 @@ test.describe('email settings', () => {
         await dialog(page).getByRole('button', { name: 'Cancel' }).click()
 
         await card.getByRole('button', { name: 'Turn off' }).click()
-        await expect(dialog(page)).toContainText('Alerts and password resets stop')
+        await expect(dialog(page)).toContainText(
+            'Alerts stop, and you pass on invitations and password resets yourself.'
+        )
         await dialog(page).getByRole('button', { name: 'Turn off' }).click()
         await expect(toast(page)).toContainText('Coresmith no longer sends email.')
         await expect(card).toContainText('Not set up')
