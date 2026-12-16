@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
+use App\Enums\RowTest;
 use App\Exceptions\DatabaseUserTaken;
 use App\Exceptions\ExtensionRefused;
 use App\Jobs\BackupDatabase;
@@ -12,11 +13,16 @@ use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DatabaseData;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseIsolation;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsers;
+use App\Services\Database\DataTable;
 use App\Services\Database\PostgresExtensions;
+use App\Services\Database\RowsAsked;
+use App\Services\Database\SqlAnswer;
+use App\Services\Database\SqlRunner;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
@@ -513,3 +519,183 @@ test('a real PostgreSQL gets pgvector, keeps it through a restore, and lets go o
         $connection->disconnect();
     }
 });
+
+test("SQL runs on a real server as the database's own user, reads only until changes are allowed, and never gets out of the database", function (DatabaseType $type) {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $suffix = Str::lower(Str::random(8));
+    $postgres = $type === DatabaseType::Postgresql;
+    $database = ManagedDatabase::factory()->for($connection->server())->create(['type' => $type, 'name' => "live_sql_{$suffix}", 'db_user' => "live_sql_{$suffix}", 'privilege_level' => 'standard', 'port' => $postgres ? 5432 : 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
+    $run = fn(string $sql, bool $changes = false, int $rows = SqlRunner::ROWS): SqlAnswer => app(SqlRunner::class)->run($connection, $database, $sql, $changes, $rows);
+
+    try {
+        $databases->create($connection, $database, $database->db_password);
+
+        $made = $run('CREATE TABLE people (id INT PRIMARY KEY, name VARCHAR(100), photo ' . ($postgres ? 'BYTEA' : 'BLOB') . ");\nINSERT INTO people VALUES (1, 'Ada', NULL), (2, '', NULL), (3, NULL, NULL), (4, 'two\nlines & <b>\t\"q\"', NULL);\nUPDATE people SET name = 'Grace' WHERE id = 1", changes: true);
+        expect($made->trouble)->toBeNull($made->error ?? '')
+            ->and(array_column($made->results, 'verb'))->toBe($postgres ? ['CREATE TABLE', 'INSERT', 'UPDATE'] : ['CREATE', 'INSERT', 'UPDATE'])
+            ->and($made->results[1]->affected)->toBe(4)
+            ->and($made->results[2]->affected)->toBe(1);
+
+        $read = $run('SELECT id, name, photo FROM people ORDER BY id; SELECT id FROM people WHERE id > 99');
+        expect($read->trouble)->toBeNull($read->error ?? '')
+            ->and($read->results)->toHaveCount(2)
+            ->and($read->results[0]->columns)->toBe(['id', 'name', 'photo'])
+            ->and($read->results[0]->rows)->toBe([['1', 'Grace', null], ['2', '', null], ['3', null, null], ['4', "two\nlines & <b>\t\"q\"", null]])
+            ->and($read->results[0]->more)->toBeFalse()
+            ->and($read->results[1]->rows)->toBe([]);
+
+        $few = $run('SELECT id FROM people ORDER BY id', rows: 3);
+        expect($few->results[0]->rows)->toBe([['1'], ['2'], ['3']])->and($few->results[0]->more)->toBeTrue();
+
+        foreach (["UPDATE people SET name = 'x'", 'DELETE FROM people', 'DROP TABLE people', 'CREATE TABLE mine (id INT)'] as $change) {
+            expect($run("SELECT 1; {$change}; SELECT 2"))->trouble->toBe(SqlAnswer::CHANGES, $change)->results->toHaveCount(1);
+        }
+
+        foreach (['\! touch /tmp/coresmith-live-sql', 'SELECT 1; \! touch /tmp/coresmith-live-sql', $postgres ? '\unrestrict guess' : '\. /etc/passwd', $postgres ? '\i /etc/passwd' : '\P id'] as $escape) {
+            expect($run($escape, changes: true)->trouble)->toBe(SqlAnswer::COMMAND, $escape);
+        }
+
+        foreach ($postgres
+            ? ["COPY (SELECT 1) TO PROGRAM 'touch /tmp/coresmith-live-sql'", "COPY people (name) FROM '/etc/passwd'", "SELECT pg_read_file('/etc/passwd')", "SELECT lo_import('/etc/passwd')"]
+            : ['system touch /tmp/coresmith-live-sql', 'source /etc/passwd', "LOAD DATA LOCAL INFILE '/etc/passwd' INTO TABLE people (name)", "LOAD DATA INFILE '/etc/passwd' INTO TABLE people (name)", "SELECT 1 INTO OUTFILE '/tmp/coresmith-live-sql'"] as $escape) {
+            expect($run($escape, changes: true)->trouble)->toBe(SqlAnswer::REFUSED, $escape);
+        }
+
+        expect($connection->execute('test -e /tmp/coresmith-live-sql', sudo: true)->successful())->toBeFalse()
+            ->and($connection->execute('ls -A /tmp | grep -c "^tmp\." || true', sudo: true)->output)->toStartWith('0');
+
+        $wrong = $run("SELECT id,\n  nope\nFROM people");
+        expect($wrong->trouble)->toBe(SqlAnswer::REFUSED)
+            ->and($wrong->error)->toStartWith($postgres ? "column \"nope\" does not exist\n  nope\n  ^" : "Unknown column 'nope' in");
+
+        $open = $run("BEGIN;\nDELETE FROM people;\nSELECT COUNT(*) FROM people", changes: true);
+        expect($open->leftOpen())->toBeTrue()
+            ->and($run('SELECT COUNT(*) FROM people')->results[0]->rows)->toBe([['4']]);
+
+        $wide = $run($postgres ? "SELECT repeat('x', 100000) FROM generate_series(1, 1000)" : "SELECT REPEAT('x', 100000) FROM information_schema.COLUMNS LIMIT 1000");
+        expect($wide->cut)->toBeTrue()->and($wide->trouble)->toBeNull()->and($wide->results[0]->rows)->not->toBeEmpty();
+
+        if ($postgres) {
+            $huge = $run("WITH wide AS (SELECT repeat('x', 100000) AS x FROM generate_series(1, 50000)) SELECT * FROM wide");
+            expect($huge->cut || $huge->trouble === SqlAnswer::TOO_BIG)->toBeTrue("It ended as {$huge->trouble}: {$huge->error}");
+        }
+
+        $started = microtime(true);
+        expect($run($postgres ? 'SELECT pg_sleep(60)' : 'SELECT SLEEP(60)')->trouble)->toBe(SqlAnswer::LATE)
+            ->and(microtime(true) - $started)->toBeLessThan(SqlRunner::SECONDS + 5)
+            ->and($run($postgres ? "SELECT count(*) FROM pg_stat_activity WHERE query LIKE '%pg_sleep(60%' AND pid <> pg_backend_pid()" : "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE '%SLEEP(60%' AND ID <> CONNECTION_ID()")->results[0]->rows)->toBe([['0']]);
+    } finally {
+        $databases->drop($connection, $database->fresh());
+        $connection->disconnect();
+    }
+})->with([DatabaseType::Mysql, DatabaseType::Postgresql]);
+
+test('the tables of a real database are listed and read a page at a time, whatever they are called and hold', function (DatabaseType $type) {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $data = app(DatabaseData::class);
+    $suffix = Str::lower(Str::random(8));
+    $postgres = $type === DatabaseType::Postgresql;
+    $database = ManagedDatabase::factory()->for($connection->server())->create(['type' => $type, 'name' => "live_data_{$suffix}", 'db_user' => "live_data_{$suffix}", 'privilege_level' => 'standard', 'port' => $postgres ? 5432 : 3306, 'status' => ManagedDatabase::READY, 'is_external' => false, 'db_password' => DatabaseManager::generatePassword()]);
+    $q = fn(string $name): string => $postgres ? '"' . str_replace('"', '""', $name) . '"' : "`{$name}`";
+    $odd = $postgres ? 'Odd "name"; DROP' : "Odd 'name'; DROP";
+    $series = $postgres ? 'generate_series(1, 120) AS n' : '(SELECT a.n + b.n * 12 AS n FROM (' . implode(' UNION ALL ', array_map(fn(int $n): string => "SELECT {$n} AS n", range(1, 12))) . ') a JOIN (' . implode(' UNION ALL ', array_map(fn(int $n): string => "SELECT {$n} AS n", range(0, 9))) . ') b) s';
+    $binary = $postgres ? 'BYTEA' : 'VARBINARY(200)';
+    $hex = fn(string $bytes): string => $postgres ? "'\\x{$bytes}'" : "x'{$bytes}'";
+    $rows = fn(DataTable $table, RowsAsked $asked): SqlAnswer => $data->rows($connection, $database, $table, $asked);
+
+    try {
+        $databases->create($connection, $database, $database->db_password);
+        $made = app(SqlRunner::class)->run($connection, $database, implode(";\n", [
+            'CREATE TABLE people (id INT PRIMARY KEY, email VARCHAR(100), notes TEXT, profile JSON, active BOOLEAN, joined TIMESTAMP NULL)',
+            'INSERT INTO people (id, email, notes, active, joined) SELECT n, ' . ($postgres ? "'user_' || n || '@example.test'" : "CONCAT('user_', n, '@example.test')") . ", NULL, n % 2 = 0, '2026-12-16 10:00:00' FROM {$series}",
+            'UPDATE people SET notes = ' . ($postgres ? "repeat('é', 3000)" : "REPEAT('é', 3000)") . ", profile = '{\"plan\": \"pro\"}' WHERE id = 7",
+            "UPDATE people SET notes = '100% " . ($postgres ? '\\' : '\\\\') . " o''clock' WHERE id = 8",
+            "CREATE TABLE {$q($odd)} ({$q('select')} INT, {$q('a b')} INT, PRIMARY KEY ({$q('a b')}, {$q('select')}))",
+            "INSERT INTO {$q($odd)} VALUES (1, 20), (2, 10)",
+            "CREATE TABLE files (hash {$binary}, body {$binary}, PRIMARY KEY (hash))",
+            "INSERT INTO files VALUES ({$hex('00ff10')}, {$hex(str_repeat('ab', 100))})",
+            'CREATE TABLE empty_one (id INT)',
+            ...($postgres ? ['CREATE SCHEMA billing', 'CREATE TABLE billing.people (id INT PRIMARY KEY)', 'CREATE TABLE visits (day DATE, n INT) PARTITION BY RANGE (day)', "CREATE TABLE visits_2026 PARTITION OF visits FOR VALUES FROM ('2026-01-01') TO ('2027-01-01')", "INSERT INTO visits VALUES ('2026-05-05', 1)", 'ANALYZE'] : ['ANALYZE TABLE people']),
+        ]), changes: true);
+        expect($made->trouble)->toBeNull($made->error ?? '');
+        $view = 'CREATE VIEW active_people AS SELECT id, email FROM people WHERE active';
+        $postgres ? app(SqlRunner::class)->run($connection, $database, $view, changes: true) : $connection->execute('mysql --protocol=socket ' . escapeshellarg($database->name) . ' -e ' . escapeshellarg($view), sudo: true)->throw();
+
+        $tables = $data->tables($connection, $database);
+        expect($tables)->toBeArray()
+            ->and(array_map(fn(DataTable $table): string => ($table->schema === null ? '' : "{$table->schema}.") . $table->name, $tables))->toEqualCanonicalizing([$odd, 'active_people', 'empty_one', 'files', 'people', ...($postgres ? ['billing.people', 'visits'] : [])])
+            ->and($data->cached($database))->toEqual($tables);
+
+        $named = fn(string $name, ?string $schema = null): DataTable => collect($tables)->first(fn(DataTable $table): bool => $table->called($schema, $name));
+        $people = $named('people');
+        expect($people->rows)->toBe(120)
+            ->and($people->view)->toBeFalse()
+            ->and($people->bytes)->toBeGreaterThan(0)
+            ->and($people->column('email')->type)->toBe($postgres ? 'character varying(100)' : 'varchar(100)')
+            ->and(array_column($people->key(), 'name'))->toBe(['id'])
+            ->and($named('active_people')->view)->toBeTrue()
+            ->and($named('active_people')->bytes)->toBeNull()
+            ->and(array_column($named($odd)->key(), 'name'))->toEqualCanonicalizing(['a b', 'select']);
+
+        $first = $rows($people, new RowsAsked);
+        expect($first->trouble)->toBeNull($first->error ?? '')
+            ->and($first->results[0]->columns)->toBe(['id', 'email', 'notes', 'profile', 'active', 'joined'])
+            ->and(array_column($first->results[0]->rows, 0))->toBe(array_map(strval(...), range(1, 50)))
+            ->and($first->results[0]->more)->toBeTrue()
+            ->and(mb_strlen((string) $first->results[0]->rows[6][2]))->toBe(DatabaseData::CHARACTERS + 1)
+            ->and($first->results[0]->rows[6][3])->toBe('{"plan": "pro"}')
+            ->and($first->results[0]->rows[7][2])->toBe("100% \\ o'clock")
+            ->and($first->results[1]->rows)->toBe([['120']])
+            ->and(array_column($rows($people, new RowsAsked(page: 3))->results[0]->rows, 0))->toBe(array_map(strval(...), range(101, 120)))
+            ->and(array_slice(array_column($rows($people, new RowsAsked(sort: 'id', descending: true))->results[0]->rows, 0), 0, 3))->toBe(['120', '119', '118'])
+            ->and(array_slice(array_column($rows($people, new RowsAsked(sort: 'active'))->results[0]->rows, 0), 0, 3))->toBe(['1', '3', '5']);
+
+        foreach ([
+            ['email', RowTest::Is, 'user_9@example.test', ['9']],
+            ['email', RowTest::Is, "'; DROP TABLE people; --", []],
+            ['id', RowTest::More, '118', ['119', '120']],
+            ['id', RowTest::Less, '3', ['1', '2']],
+            ['email', RowTest::Has, '_11@', ['11']],
+            ['email', RowTest::Starts, 'USER_12', ['12', '120']],
+            ['notes', RowTest::Has, '100% \\ o\'c', ['8']],
+            ['notes', RowTest::Has, '%', ['8']],
+            ['notes', RowTest::Something, '', ['7', '8']],
+            ['profile', RowTest::Has, 'PLAN', ['7']],
+        ] as [$column, $test, $value, $found]) {
+            $answer = $rows($people, new RowsAsked(column: $column, test: $test, value: $value));
+            expect($answer->trouble)->toBeNull("{$column} {$test->value} {$value}: {$answer->error}");
+            expect(array_column($answer->results[0]->rows, 0))->toBe($found, "{$column} {$test->value} {$value}")->and($answer->results[1]->rows)->toBe([[(string) count($found)]]);
+        }
+
+        expect($rows($people, new RowsAsked(column: 'email', test: RowTest::Not, value: 'user_1@example.test'))->results[1]->rows)->toBe([['119']])
+            ->and($rows($people, new RowsAsked(column: 'notes', test: RowTest::Nothing))->results[1]->rows)->toBe([['118']])
+            ->and($rows($people, new RowsAsked(column: 'notes', test: RowTest::Not, value: 'x'))->results[1]->rows)->toBe([['120']]);
+
+        $whole = $data->row($connection, $database, $people, ['7']);
+        expect($whole->trouble)->toBeNull($whole->error ?? '')->and($whole->results[0]->rows[0][2])->toBe(str_repeat('é', 3000));
+
+        $strange = $rows($named($odd), new RowsAsked);
+        expect($strange->trouble)->toBeNull($strange->error ?? '')
+            ->and($strange->results[0]->columns)->toBe(['select', 'a b'])
+            ->and($data->row($connection, $database, $named($odd), $named($odd)->key()[0]->name === 'a b' ? ['10', '2'] : ['2', '10'])->results[0]->rows)->toBe([['2', '10']]);
+
+        $files = $rows($named('files'), new RowsAsked(column: 'hash', test: RowTest::Is, value: '0x00FF10'));
+        expect($files->results[0]->rows)->toBe([['0x00ff10', '0x' . str_repeat('ab', 64) . '... (100 bytes)']])
+            ->and($data->row($connection, $database, $named('files'), ['0x00ff10'])->results[0]->rows)->toHaveCount(1)
+            ->and($rows($named('active_people'), new RowsAsked(sort: 'id'))->results[0]->rows[0])->toBe(['2', 'user_2@example.test'])
+            ->and($rows($named('empty_one'), new RowsAsked)->results[0]->rows)->toBe([]);
+
+        if ($postgres) {
+            expect($named('visits')->rows)->toBe(1)
+                ->and($rows($named('visits'), new RowsAsked)->results[0]->rows)->toBe([['2026-05-05', '1']])
+                ->and($rows($named('people', 'billing'), new RowsAsked)->results[0]->rows)->toBe([])
+                ->and($rows($people, new RowsAsked(column: 'id', test: RowTest::Is, value: 'abc'))->error)->toStartWith('invalid input syntax for type integer: "abc"')
+                ->and($rows($people, new RowsAsked(column: 'profile', test: RowTest::Is, value: '{"plan": "pro"}'))->results[0]->rows)->toHaveCount(1);
+        }
+    } finally {
+        $databases->drop($connection, $database->fresh());
+        $connection->disconnect();
+    }
+})->with([DatabaseType::Mysql, DatabaseType::Postgresql]);
