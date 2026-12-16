@@ -481,9 +481,10 @@
                 gaveUp={healthPolls >= HEALTH_POLLS}
                 canRaise={engine?.can_change ?? false}
                 logsHref={logs_href}
+                stopped={stopped?.name ?? null}
             />
         {/if}
-        {#if queries}
+        {#if queries && !stopped}
             <QueriesCard
                 {queries}
                 external={database.is_external}

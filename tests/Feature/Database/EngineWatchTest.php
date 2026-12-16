@@ -14,11 +14,14 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\EngineRunningAgainNotification;
 use App\Notifications\EngineTroubleNotification;
+use App\Services\Database\DatabaseHealth;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\QueryStats;
 use App\Services\Panel\ExplorerPresenter;
 use App\Services\Panel\FleetSnapshot;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -63,7 +66,7 @@ afterEach(fn() => SSHConnectionManager::createTransportUsing(null));
 
 test('an engine that stays stopped for two checks is told about once, and once more when it runs', function () {
     $server = watchedServer();
-    watchedDatabase($server);
+    $database = watchedDatabase($server);
     $owner = watchedOwner($server);
 
     expect(watchedJudge($server, [['down']])->trouble)->toBeNull();
@@ -74,7 +77,11 @@ test('an engine that stays stopped for two checks is told about once, and once m
         ->and(Activity::query()->where('description', 'engine_not_running')->count())->toBe(1);
     Notification::assertSentToTimes($owner, EngineTroubleNotification::class, 1);
 
+    Cache::put("database-health:{$database->getKey()}", ['error' => true]);
+    Cache::put("database-queries:{$database->getKey()}", ['error' => true]);
     expect(watchedJudge($server, [['up', 4, 100]])->only(['trouble', 'trouble_since', 'bad_checks', 'connections']))->toBe(['trouble' => null, 'trouble_since' => null, 'bad_checks' => 0, 'connections' => 4]);
+    expect(app(DatabaseHealth::class)->cached($database))->toBeNull()
+        ->and(app(QueryStats::class)->cached($database))->toBeNull();
     Notification::assertSentToTimes($owner, EngineRunningAgainNotification::class, 1);
 });
 

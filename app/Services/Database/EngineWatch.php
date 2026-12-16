@@ -42,7 +42,7 @@ final class EngineWatch
         'mysql' => "said=\$(mysql --protocol=socket --connect-timeout=5 -NBe \"SHOW GLOBAL STATUS LIKE 'Threads_connected'; SELECT 'most', @@max_connections\" 2>&1 | awk '\$1 == \"Threads_connected\" { open = \$2 } \$1 == \"most\" { print \"engine mysql up \" open \" \" \$2 } /Too many connections/ { print \"engine mysql full\" }'); echo \"\${said:-engine mysql down}\"",
     ];
 
-    public function __construct(private readonly TeamNotifier $notifier) {}
+    public function __construct(private readonly TeamNotifier $notifier, private readonly DatabaseHealth $health, private readonly QueryStats $queries) {}
 
     public function check(SSHConnection $connection): void
     {
@@ -148,6 +148,10 @@ final class EngineWatch
         $engine->forceFill(self::CLEAR)->save();
 
         if ($was === DatabaseEngine::DOWN) {
+            ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $engine->type)->get()->each(function (ManagedDatabase $database): void {
+                $this->health->forget($database);
+                $this->queries->forget($database);
+            });
             activity()->performedOn($server)->withProperties(['engine' => $engine->name()])->log('engine_running_again');
             $this->tell($server, new EngineRunningAgainNotification($engine, $since?->toImmutable()));
         } else {

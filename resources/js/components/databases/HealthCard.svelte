@@ -12,7 +12,8 @@
         serverName,
         gaveUp,
         canRaise = false,
-        logsHref = null
+        logsHref = null,
+        stopped = null
     }: {
         health: DatabaseHealth
         databaseName: string
@@ -20,6 +21,7 @@
         gaveUp: boolean
         canRaise?: boolean
         logsHref?: string | null
+        stopped?: string | null
     } = $props()
 
     const count = new Intl.NumberFormat('en-GB')
@@ -43,7 +45,11 @@
             >
         {/if}
     </div>
-    {#if health.state !== 'read'}
+    {#if stopped}
+        <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="health-stopped">
+            There's nothing to read while {stopped} is stopped.
+        </p>
+    {:else if health.state !== 'read'}
         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="health-waiting">
             {health.state === 'unread' || gaveUp
                 ? `Coresmith couldn't read ${databaseName} just now. Check ${serverName} is online, then reload the page.`
