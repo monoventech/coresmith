@@ -26,8 +26,6 @@ final class RedisInstance
 
     public const DATA_DIR = '/var/lib/coresmith-redis';
 
-    private const LABEL = "{ semanage port -a -t redis_port_t -p tcp {port} 2>/dev/null || semanage port -m -t redis_port_t -p tcp {port}; } && { semanage fcontext -a -t redis_var_lib_t '{data}(/.*)?' 2>/dev/null || true; } && restorecon -RF {data}";
-
     public const ATTEMPTS = 10;
 
     public const LOAD_ATTEMPTS = 120;
@@ -63,7 +61,7 @@ final class RedisInstance
         $connection->execute("install -m 0640 -o root -g {$user} /dev/null " . self::configPath($port), sudo: true)->throw();
         $connection->uploadContent($this->config($port, $password, $memoryMb, $role), self::configPath($port));
         $connection->uploadContent($this->unitFile($port), self::unitPath($port));
-        $connection->execute(Selinux::whereOn(strtr(self::LABEL, ['{port}' => (string) $port, '{data}' => self::DATA_DIR])), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        $connection->execute(Selinux::whereOn(Selinux::LET_REDIS_PAST), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute('systemctl daemon-reload && { systemctl reset-failed ' . self::unit($port) . ' 2>/dev/null || true; } && systemctl enable ' . self::unit($port) . ' && systemctl restart ' . self::unit($port), sudo: true)->throw();
 
         $this->assertAnswers($connection, $port, $password);

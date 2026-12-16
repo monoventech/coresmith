@@ -12,11 +12,13 @@ use App\Enums\AuditSeverity;
 use App\Enums\Edition;
 use App\Models\Server;
 use App\Services\Network\OwnAddress;
+use App\Services\Server\OsDetector;
 use App\Services\Server\PortAllocator;
 use App\Services\Server\PortScanner;
 use App\Services\Server\ReturningServer;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 
 final class PreProvisioningAudit
@@ -30,6 +32,8 @@ final class PreProvisioningAudit
     public const PANEL_CHECK = 'ls -d /opt/coresmith /etc/systemd/system/coresmith-horizon.service /etc/systemd/system/coresmith-reverb.service /etc/systemd/system/coresmith-scheduler.timer /etc/systemd/system/coresmith-update.path 2>/dev/null';
 
     private const PROBE = <<<'BASH'
+    echo '== system'
+    ( . /etc/os-release 2>/dev/null && printf '%s %s\n' "$ID" "$VERSION_ID" )
     echo '== ports'
     ss -tlnpH 2>/dev/null
     echo '== services'
@@ -90,14 +94,17 @@ final class PreProvisioningAudit
         $covered = array_filter(array_map(fn(AuditFinding $finding): ?string => $finding->fix, $ports));
         $back = $this->returningFindings($earlier);
 
+        [$system, $version] = [...explode(' ', (string) ($sections['system'][0] ?? ''), 2), ''];
+
         return new AuditReport([
             ...$back,
+            ...$this->systemFindings($system, $version),
             ...(($sections['panel'] ?? []) !== [] ? [new AuditFinding('panel_host', AuditSeverity::Info, 'Coresmith runs on this machine', 'It keeps running beside your apps, which get users, folders and processes of their own.')] : []),
             ...$ports,
             ...$this->serviceFindings($services, $covered, (int) ($sections['docker'][0] ?? 0), $ownMachine, $returning),
             ...$this->userFindings($users, $server, $earlier->first(), $back !== []),
             ...$this->capacityFindings((int) ($sections['disk'][0] ?? 0), (int) ($sections['memory'][0] ?? 0)),
-            ...$this->securityFindings((string) ($sections['selinux'][0] ?? ''), (string) ($sections['apparmor'][0] ?? '')),
+            ...$this->securityFindings((string) ($sections['selinux'][0] ?? ''), (string) ($sections['apparmor'][0] ?? ''), $system),
             ...$this->runtimeFindings($sections['runtimes'] ?? [], $sections['managers'] ?? []),
         ], $earlier->modelKeys());
     }
@@ -305,12 +312,28 @@ final class PreProvisioningAudit
     /**
      * @return list<AuditFinding>
      */
-    private function securityFindings(string $selinux, string $apparmor): array
+    private function systemFindings(string $system, string $version): array
+    {
+        [$name, $tested] = OsDetector::TESTED[$system] ?? [null, []];
+        $release = $system === 'ubuntu' ? $version : Str::before($version, '.');
+
+        return $name === null || $version === '' || in_array($release, $tested, true) ? [] : [new AuditFinding(
+            'system',
+            AuditSeverity::Warning,
+            "{$name} {$version} isn't tested",
+            'Coresmith is tested on ' . $name . ' ' . Arr::join($tested, ', ', ' and ') . ', so setting this one up may stop partway.',
+        )];
+    }
+
+    /**
+     * @return list<AuditFinding>
+     */
+    private function securityFindings(string $selinux, string $apparmor, string $system): array
     {
         $findings = [];
 
         if (strcasecmp($selinux, 'Enforcing') === 0) {
-            $findings[] = new AuditFinding('selinux', AuditSeverity::Info, 'SELinux is on', 'Coresmith lets its web server past it, so people can reach your apps, and leaves it on for everything else.');
+            $findings[] = $system === 'fedora' ? new AuditFinding('selinux', AuditSeverity::Blocker, 'SELinux stops deploys on Fedora', 'On the server, run setenforce 0 and change SELINUX=enforcing to SELINUX=permissive in /etc/selinux/config, then check again.') : new AuditFinding('selinux', AuditSeverity::Info, 'SELinux is on', 'Coresmith lets its web server past it, so people can reach your apps, and leaves it on for everything else.');
         }
 
         if (in_array(strtoupper($apparmor), ['Y', 'YES'], true)) {

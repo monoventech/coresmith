@@ -61,7 +61,7 @@ final class CaddyInstaller
 
         $connection->execute($packages->update(), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
         $connection->execute($packages->install(['caddy']), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute(Selinux::whereOn('semanage permissive -a httpd_t'), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
+        $connection->execute(Selinux::whereOn(Selinux::LET_WEB_SERVER_PAST), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
     }
 
     /**
