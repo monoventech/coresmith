@@ -90,7 +90,7 @@
         </p>
     {/if}
 
-    {#if !running && version.kept !== null && !version.back}
+    {#if running! && version.kept !== null && !version.back}
         <p class="m-0 mt-3 text-[12.5px] text-muted-foreground" data-testid="version-kept">
             Upgraded from {version.kept}{version.when ? ` ${version.when}` : ''}. {version.name}
             {version.kept} stays on {server.name} until {version.kept_until}, in case you need to go back.
