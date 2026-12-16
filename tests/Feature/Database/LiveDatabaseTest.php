@@ -8,8 +8,11 @@ use App\Jobs\RestoreDatabase;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Server\SecurityHardening;
+use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
@@ -59,6 +62,8 @@ beforeEach(function () {
     if (liveDatabaseSettings() === null) {
         $this->markTestSkipped('No live database server configured. Set CORESMITH_LIVE_DB_SSH_HOST, CORESMITH_LIVE_DB_SSH_USER and CORESMITH_LIVE_DB_SSH_KEY (a private key file), and optionally CORESMITH_LIVE_DB_SSH_PORT, for a server running MySQL and PostgreSQL where that user has sudo.');
     }
+
+    $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
 });
 
 test('a real database user signs in with the rotated password, and the old one is refused', function (DatabaseType $type) {
@@ -253,6 +258,34 @@ test("a real sshd's password logins are read with the file behind each, and only
             ->and(array_diff($logins->on, ['password', 'keyboard', 'root']))->toBe([])
             ->and(array_diff(array_keys($logins->sources), $logins->on))->toBe([]);
     } finally {
+        $connection->disconnect();
+    }
+});
+
+test("reading a real database's health never runs what its own user put there", function () {
+    $connection = liveDatabaseConnection();
+    $databases = app(DatabaseManager::class);
+    $name = 'live_health_' . Str::lower(Str::random(8));
+    $database = ManagedDatabase::factory()->postgres()->for($connection->server())->create(['name' => $name, 'db_user' => $name, 'privilege_level' => 'standard']);
+    $password = DatabaseManager::generatePassword();
+    $sql = <<<'SQL'
+        CREATE SCHEMA other;
+        CREATE TABLE other.things (id int);
+        CREATE TABLE public.caught (who text);
+        CREATE FUNCTION public.planted(name, name) RETURNS text LANGUAGE plpgsql AS $$ BEGIN INSERT INTO public.caught VALUES (current_user); RETURN 'planted'; END $$;
+        CREATE OPERATOR public.|| (LEFTARG = name, RIGHTARG = name, FUNCTION = public.planted);
+        SQL;
+
+    try {
+        $databases->create($connection, $database, $password);
+        $connection->executeWithInput('PGPASSWORD=' . escapeshellarg($password) . " psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U {$name} -d {$name}", $sql)->throw();
+
+        $reading = app(DatabaseHealth::class)->refresh($database);
+
+        expect(array_column($reading['tables'], 'name'))->toContain('caught', 'other.things')
+            ->and(trim($connection->execute("sudo -u postgres psql -d {$name} -tAc 'SELECT count(*) FROM public.caught'")->output))->toBe('0');
+    } finally {
+        $databases->drop($connection, $database);
         $connection->disconnect();
     }
 });
