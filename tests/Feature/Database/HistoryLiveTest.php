@@ -88,11 +88,32 @@ test('a database comes back as it was before an accident, on a real server', fun
             ->and($sql("SELECT count(*) || ' ' || count(*) FILTER (WHERE note = 'just before') || ' ' || count(*) FILTER (WHERE note = 'after') FROM orders", "{$name}_back"))->toBe('20002 1 0')
             ->and($sql('SELECT count(*) FROM orders'))->toBe('1')
             ->and(trim($connection->execute('ls -d ~postgres/coresmith-back /var/coresmith/history/back 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
+
+        $quiet = CarbonImmutable::now()->addSeconds(75)->setMicrosecond(0);
+
+        for ($check = 0; $check < 60 && $histories->copyFor($history, $quiet) === null; $check++) {
+            sleep(5);
+            $histories->keep($connection, $history->refresh());
+        }
+
+        $idle = $make("{$name}_quiet");
+        app()->call([new GoBackInTime($idle, $shop, $histories->copyFor($history, $quiet), $quiet->format('YmdHis'), ''), 'handle']);
+
+        expect($idle->fresh()->restore['state'])->toBe('done', (string) ($idle->fresh()->restore['error'] ?? ''))
+            ->and($sql("SELECT count(*) || ' ' || max(note) FROM orders", "{$name}_quiet"))->toBe('1 after');
+
+        $connection->execute('runuser -u postgres -- bash -c ' . escapeshellarg('cd ~; for n in 1 2; do head -c 1000 /dev/zero > /tmp/live-piece; /usr/local/bin/coresmith-keep-log /tmp/live-piece 0000000900000000000000F$n 1; done'), sudo: true)->throw();
+        $line = $history->refresh()->line;
+        expect(trim($connection->execute('ls ~postgres/coresmith-log | grep -c gap', sudo: true)->output))->toBe('1');
+        $histories->keep($connection, $history);
+        expect($history->refresh()->line)->not->toBe($line)
+            ->and(trim($connection->execute('ls ~postgres/coresmith-log | grep -c gap || true', sudo: true)->output))->toBe('0')
+            ->and($histories->copyFor($history, $quiet))->not->toBeNull();
     } finally {
         rescue(fn() => app(HistoryServer::class)->turnOff($connection), report: false);
         rescue(fn() => $histories->end($history->refresh()), report: false);
 
-        foreach ([$shop, $back] as $database) {
+        foreach (array_filter([$shop, $back, $idle ?? null]) as $database) {
             rescue(fn() => app(DatabaseManager::class)->drop($connection, $database->fresh()), report: false);
         }
 

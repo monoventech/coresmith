@@ -153,15 +153,18 @@ final class HistoryScripts
         CONF
         up() {
             as "$bin/pg_ctl" -D "$work/data" -W -l "$work/said" start > /dev/null 2>&1
+            for try in $(seq 100); do [ ! -s "$work/data/postmaster.pid" ] || break; sleep 0.1; done
             while ! ask -d postgres -c 'SELECT 1' > /dev/null; do
                 as "$bin/pg_ctl" -D "$work/data" status > /dev/null 2>&1 || return 1
                 sleep 1
             done
         }
+        broke() { grep -E 'FATAL|PANIC|ERROR' "$work/said" | tail -n 1 | sed 's/^.*\(FATAL\|PANIC\|ERROR\): */@@said /'; stop log; }
         if ! up; then
-            [ "$(cat "$work/last" 2>/dev/null)" = "$(tail -n 1 "$plans/log" | cut -d ' ' -f 1)" ] || { tail -n 3 "$work/said" | sed 's/^/@@said /'; stop log; }
+            [ "$(cat "$work/last" 2>/dev/null)" = "$(tail -n 1 "$plans/log" | cut -d ' ' -f 1)" ] || broke
             sed -i '/^recovery_target/d' "$work/data/postgresql.conf"
-            up || { tail -n 3 "$work/said" | sed 's/^/@@said /'; stop log; }
+            rm -f "$work/said"
+            up || broke
         fi
         [ "$(ask -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$database'")" = 1 ] || stop missing
         [ "$room" != 0 ] || stop full
