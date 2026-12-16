@@ -48,6 +48,13 @@ class ServerLink extends Model
         return self::query()->where('database_server_id', $databases->getKey())->where('app_server_id', $apps->getKey())->first();
     }
 
+    public static function refusal(Server $server): ?string
+    {
+        $link = self::query()->where('database_server_id', $server->getKey())->whereHas('appServer')->with('appServer')->first();
+
+        return $link === null ? null : "Apps on {$link->appServer->name} use a database on {$server->name}. Connect them to another one first.";
+    }
+
     /**
      * @return array<string, string>
      */

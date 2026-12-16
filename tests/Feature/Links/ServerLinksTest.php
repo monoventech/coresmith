@@ -324,3 +324,22 @@ test('a move waits for the new server to be linked, and goes back when it cannot
         ->and($shop->fresh()->server_id)->toBe($reaches ? $to->id : $from->id);
     $reaches ? Queue::assertPushed(DeployApplication::class) : Queue::assertNotPushed(DeployApplication::class);
 })->with([true, false]);
+
+test("a server whose databases other servers' apps use can't be removed, and deleting the database frees it", function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $database = linkedDatabase($databases);
+    app(DatabaseConnections::class)->connect(linkedApp($apps), $database);
+    linkedTransports($databases, $apps);
+    $this->actingAs(linkedMember($team));
+
+    $this->delete(route('servers.destroy', $databases))->assertSessionHas('error', 'Apps on web-01 use a database on db-01. Connect them to another one first.');
+    expect($databases->fresh()->trashed())->toBeFalse();
+
+    Queue::fake();
+    $this->delete(route('servers.databases.destroy', [$databases, $database]), ['confirm' => 'shop'])->assertSessionHas('success');
+    Queue::assertPushed(LinkServers::class);
+    linkNow();
+    expect(ServerLink::query()->count())->toBe(0)->and(ServerLink::refusal($databases))->toBeNull();
+});

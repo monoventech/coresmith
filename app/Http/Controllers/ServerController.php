@@ -26,6 +26,7 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
+use App\Models\ServerLink;
 use App\Models\Team;
 use App\Services\Billing\PlanGate;
 use App\Services\Cloud\Tasks\CloudTask;
@@ -179,7 +180,7 @@ final class ServerController extends Controller
     {
         $this->authorize('delete', $server);
 
-        $serving = ServerFrontDoor::refusal($server);
+        $serving = ServerFrontDoor::refusal($server) ?? ServerLink::refusal($server);
 
         if ($serving !== null) {
             return back()->with('error', $serving);

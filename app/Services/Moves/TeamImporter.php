@@ -135,11 +135,13 @@ final class TeamImporter
         $servers = [];
         foreach ($this->records($payload, 'servers') as $record) {
             $server = new Server;
+            $known = MoveColumns::pick($record, MoveColumns::SERVERS);
             $server->forceFill([
                 'team_id' => $team->id,
                 'cloud_provider_id' => $accounts[(string) ($record['cloud_provider'] ?? '')] ?? null,
                 'tags' => AppTags::imported(is_array($record['tags'] ?? null) ? $record['tags'] : [$record['environment'] ?? null]),
-                ...MoveColumns::pick($record, MoveColumns::SERVERS),
+                ...$known,
+                'link_address' => isset($known['link_address']) && Server::withTrashed()->where('team_id', $team->id)->where('link_address', $known['link_address'])->exists() ? null : $known['link_address'] ?? null,
                 'status' => ServerStatus::Moving,
                 'takeover' => ['state' => 'waiting', 'cloud_key' => (string) $record['ssh_public_key'], 'attempts' => 0, 'error' => null, 'from' => MoveSide::label($this->sender($payload))],
             ])->save();
@@ -208,6 +210,8 @@ final class TeamImporter
         foreach ($this->records($payload, 'databases') as $record) {
             $database = (new ManagedDatabase)->forceFill(['team_id' => $team->id, 'server_id' => $servers[(string) $record['server']]->id, 'project_id' => $projects[(string) ($record['project'] ?? '')] ?? $environments[(string) ($record['environment'] ?? '')]['project'] ?? null, ...MoveColumns::pick($record, MoveColumns::DATABASES)]);
             $database->save();
+
+            $database->applications()->attach(array_values(array_intersect_key($applications, array_flip(array_filter((array) ($record['applications'] ?? []), is_string(...))))));
 
             foreach ((array) ($record['users'] ?? []) as $user) {
                 (new DatabaseUser)->forceFill(['database_id' => $database->getKey(), ...MoveColumns::pick($user, MoveColumns::DATABASE_USERS)])->save();

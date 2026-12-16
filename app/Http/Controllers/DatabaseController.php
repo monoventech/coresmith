@@ -376,7 +376,7 @@ final class DatabaseController extends Controller
         ];
     }
 
-    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith): RedirectResponse
+    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith, ServerLinks $links): RedirectResponse
     {
         $this->assertBelongsTo($server, $database);
 
@@ -397,7 +397,9 @@ final class DatabaseController extends Controller
                 return back()->with('error', "Coresmith couldn't delete {$database->name} from {$server->name}, so it's still there. Check the server is online and nothing is using the database, then try again.");
             }
 
+            $elsewhere = $database->applications()->where('applications.server_id', '!=', $server->getKey())->with('server')->get()->pluck('server')->filter()->unique('id');
             $database->delete();
+            $elsewhere->each(fn(Server $apps) => $links->settle($server, $apps));
         } finally {
             $lock->release();
         }

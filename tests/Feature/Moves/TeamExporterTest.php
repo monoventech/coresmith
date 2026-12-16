@@ -86,6 +86,19 @@ test("the export carries a Redis's memory limit and what it holds", function () 
     expect($redis)->toMatchArray(['type' => 'redis', 'port' => 6380, 'redis_role' => 'cache', 'max_memory_mb' => 300]);
 });
 
+test('the export carries which apps use a database, and the private address other servers reach it at', function () {
+    $team = teamExporterTeam();
+    $database = $team->databases()->sole();
+    $application = $team->applications()->orderBy('id')->firstOrFail();
+    $database->applications()->attach($application);
+    $database->server->forceFill(['link_address' => '10.206.0.7', 'link_key' => 'LINKKEY='])->save();
+
+    $payload = app(TeamExporter::class)->payload($team, $team->owner);
+
+    expect($payload['databases'][0]['applications'])->toBe([$application->id])
+        ->and(collect($payload['servers'])->firstWhere('ref', $database->server_id))->toMatchArray(['link_address' => '10.206.0.7', 'link_key' => 'LINKKEY=']);
+});
+
 test("the export carries each database's other users", function () {
     $team = teamExporterTeam();
     DatabaseUser::factory()->for($team->databases()->sole(), 'database')->create(['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-moves']);

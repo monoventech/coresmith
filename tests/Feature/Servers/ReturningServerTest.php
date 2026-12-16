@@ -10,6 +10,7 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\ServerLink;
 use App\Models\ServerMetric;
 use App\Models\ServerTunnel;
 use App\Models\Service;
@@ -255,6 +256,22 @@ test('provisioning brings them back before it says the server is ready', functio
 
         return true;
     });
+});
+
+test('a server others reach over a link comes back at the same private address, with its links', function () {
+    $team = Team::factory()->create();
+    $old = returningMachine($team, ['link_address' => '10.206.0.1', 'link_key' => 'LINKKEY=']);
+    $apps = Server::factory()->for($team)->create();
+    $link = ServerLink::query()->create(['database_server_id' => $old->id, 'app_server_id' => $apps->id, 'state' => ServerLink::LINKED]);
+    $old->delete();
+
+    $new = returningAgain($team);
+    returningCheck($new);
+    app(ReturningServer::class)->bringBack($new);
+
+    expect($new->fresh()->only(['link_address', 'link_key']))->toBe(['link_address' => '10.206.0.1', 'link_key' => 'LINKKEY='])
+        ->and($link->fresh()->database_server_id)->toBe($new->id)
+        ->and(Server::withTrashed()->find($old->id)->link_address)->toBeNull();
 });
 
 test('every table that names a server follows it back', function () {
