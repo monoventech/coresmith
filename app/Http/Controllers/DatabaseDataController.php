@@ -16,6 +16,7 @@ use App\Models\Server;
 use App\Services\Database\DatabaseData;
 use App\Services\Database\DataPresenter;
 use App\Services\Database\DataTable;
+use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RowsAsked;
 use App\Services\Database\SqlAnswer;
 use App\Services\Database\SqlDangers;
@@ -113,7 +114,7 @@ final class DatabaseDataController extends Controller
         $dangers = $changes && !$request->boolean('sure') ? SqlDangers::in($request->sql()) : [];
 
         if ($dangers !== []) {
-            return response()->json(['dangers' => $dangers, 'backup' => Formats::when($database->last_backup_at)]);
+            return response()->json(['dangers' => $dangers, 'backup' => Formats::when($database->last_backup_at), 'goes_back' => app(DatabaseHistories::class)->covers($database)]);
         }
 
         $lock = Cache::lock("database-sql:{$request->user()->getKey()}", self::RUNNING_SECONDS);

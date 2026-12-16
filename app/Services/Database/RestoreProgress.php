@@ -14,14 +14,20 @@ use App\Notifications\DatabaseRestoreNotification;
 use App\Notifications\Mail\Rows\RestoreSteps;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
+use Carbon\CarbonImmutable;
 
 final readonly class RestoreProgress
 {
     public function __construct(private ManagedDatabase $database, private string $stamp, private string $by) {}
 
+    public function at(): CarbonImmutable
+    {
+        return Backup::at($this->stamp);
+    }
+
     public function when(): string
     {
-        return Backup::at($this->stamp)->format('M j, H:i');
+        return $this->at()->format('M j, H:i');
     }
 
     public function import(): ?string
@@ -90,13 +96,15 @@ final readonly class RestoreProgress
         app(DatabaseBackups::class)->forget($fresh);
 
         $import = $this->import();
+        $back = ($restore['back'] ?? false) === true ? (string) ($restore['copy_of'] ?? '') : null;
 
         activity()->performedOn($fresh->subject())->causedBy(User::query()->find($this->by))->withProperties(['from' => $import ?? $this->stamp, 'database' => $fresh->name])->log(match (true) {
+            $back !== null => $succeeded ? 'database_went_back' : 'database_back_failed',
             $import === null => $succeeded ? 'database_restored' : 'database_restore_failed',
             default => $succeeded ? 'database_imported' : 'database_import_failed',
         });
 
-        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $this->when(), $error, $steps, $import), about: $fresh->server), report: true);
+        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $this->when(), $error, $steps, $import, $back), about: $fresh->server), report: true);
     }
 
     /**

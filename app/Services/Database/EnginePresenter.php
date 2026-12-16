@@ -85,7 +85,7 @@ final class EnginePresenter
             'id' => (string) $application->getKey(),
             'name' => $application->name . ($application->server_id === $server->getKey() ? '' : " on {$application->server?->name}"),
             'uses' => in_array($application->getKey(), $users, true),
-            'running' => $application->power_state === PowerState::Active,
+            'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
         ])->values()->all();
     }
 

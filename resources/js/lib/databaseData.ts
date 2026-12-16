@@ -58,7 +58,7 @@ export type SqlResult = {
 
 export type SqlRun = { results: SqlResult[]; notices: string | null; cut: boolean; open: boolean }
 
-export type SqlCheck = { dangers: string[]; backup: string | null }
+export type SqlCheck = { dangers: string[]; backup: string | null; goes_back?: boolean }
 
 export const TESTS = [
     { value: 'is', label: 'is' },

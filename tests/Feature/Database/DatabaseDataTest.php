@@ -285,7 +285,7 @@ test('a statement that wipes data asks first, and only when changes are allowed'
     $this->actingAs(dataMember($database));
     $address = route('servers.databases.data.sql', [$database->server, $database]);
 
-    $this->postJson($address, ['sql' => 'DELETE FROM people', 'changes' => true])->assertExactJson(['dangers' => ['It deletes every row in people.'], 'backup' => null]);
+    $this->postJson($address, ['sql' => 'DELETE FROM people', 'changes' => true])->assertExactJson(['dangers' => ['It deletes every row in people.'], 'backup' => null, 'goes_back' => false]);
     expect($transport->commands())->toBe([]);
 
     $this->postJson($address, ['sql' => 'DELETE FROM people', 'changes' => true, 'sure' => true])->assertJsonPath('results.0.done', '9 rows deleted');
