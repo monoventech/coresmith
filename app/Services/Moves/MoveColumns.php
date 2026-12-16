@@ -39,6 +39,8 @@ final class MoveColumns
 
     public const DATABASE_USERS = ['name', 'access', 'password'];
 
+    public const SAVED_QUERIES = ['name', 'sql'];
+
     public const SERVICES = [
         'name', 'slug', 'system_user', 'marker', 'kind', 'command', 'folder', 'variables', 'memory_mb', 'local_network', 'wanted', 'awaits_sign_in', 'created_at',
     ];

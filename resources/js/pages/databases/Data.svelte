@@ -16,7 +16,7 @@
     import { Button } from '@/components/ui/button'
     import { Skeleton } from '@/components/ui/skeleton'
     import type { AiButton } from '@/lib/ai'
-    import type { DataLimits, DataUrls, DataView, TableList, TableName, Trouble } from '@/lib/databaseData'
+    import type { DataLimits, DataUrls, DataView, SavedQuery, TableList, TableName, Trouble } from '@/lib/databaseData'
     import { ask, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
     import { onMount, untrack } from 'svelte'
@@ -26,6 +26,7 @@
         database,
         urls,
         ai,
+        queries,
         view,
         blocked,
         limits
@@ -34,6 +35,7 @@
         database: { name: string; type: string; href: string }
         urls: DataUrls
         ai: AiButton
+        queries: SavedQuery[]
         view: DataView
         blocked: Trouble | null
         limits: DataLimits
@@ -45,6 +47,7 @@
     let stale = $state(0)
     let changed = $state(false)
     let sql = $state(untrack(() => view.starter ?? ''))
+    let query = $state<string | null>(null)
     let wroteSql = $state(untrack(() => view.tab === 'sql'))
 
     const table = $derived(
@@ -164,7 +167,7 @@
                                 {limits}
                                 {stale}
                                 {hrefOf}
-                                onsql={(starter) => (sql = starter)}
+                                onsql={(starter) => ((sql = starter), (query = null))}
                             />
                         {/key}
                     {:else if view.table}
@@ -191,11 +194,13 @@
         <div class={cn(view.tab !== 'sql' && 'hidden')}>
             <SqlConsole
                 {database}
-                url={urls.sql}
+                {urls}
                 {ai}
+                {queries}
                 tables={list?.tables ?? []}
                 {limits}
                 bind:sql
+                bind:query
                 onchanged={() => (changed = true)}
             />
         </div>

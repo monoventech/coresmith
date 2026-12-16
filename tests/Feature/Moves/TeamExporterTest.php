@@ -16,6 +16,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\PackageCredential;
 use App\Models\Project;
+use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Models\SourceProvider;
 use App\Models\Team;
@@ -104,6 +105,13 @@ test("the export carries each database's other users", function () {
     DatabaseUser::factory()->for($team->databases()->sole(), 'database')->create(['name' => 'analytics', 'access' => DatabaseAccess::Read, 'password' => 'analytics-moves']);
 
     expect(app(TeamExporter::class)->payload($team, $team->owner)['databases'][0]['users'])->toBe([['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']]);
+});
+
+test("the export carries each database's saved queries", function () {
+    $team = teamExporterTeam();
+    SavedQuery::factory()->for($team->databases()->sole(), 'database')->create(['name' => 'Orders', 'sql' => 'SELECT * FROM orders;']);
+
+    expect(app(TeamExporter::class)->payload($team, $team->owner)['databases'][0]['queries'])->toBe([['name' => 'Orders', 'sql' => 'SELECT * FROM orders;']]);
 });
 
 test('the export carries the team, its servers, apps and databases with their secrets in the clear', function () {

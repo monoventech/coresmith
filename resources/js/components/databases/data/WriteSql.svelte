@@ -16,18 +16,20 @@
         ai,
         limits,
         allowed,
-        sql = $bindable('')
+        sql,
+        answer = $bindable(null),
+        onwrite
     }: {
         ai: AiButton
         limits: DataLimits
         allowed: boolean
-        sql?: string
+        sql: string
+        answer?: AiSqlAnswer | null
+        onwrite: (sql: string) => void
     } = $props()
 
     let words = $state('')
     let writing = $state(false)
-    let answer = $state<AiSqlAnswer | null>(null)
-    let replaced = $state<string | null>(null)
     let error = $state<string | null>(null)
 
     const tooLong = $derived(sql.trim().length > limits.written)
@@ -41,7 +43,6 @@
 
         writing = true
         answer = null
-        replaced = null
         error = null
 
         const reply = await answerTo(ai.href, { words: words.trim(), sql: tooLong ? '' : sql.trim() })
@@ -56,15 +57,8 @@
         answer = reply.answer as AiSqlAnswer
 
         if (answer.sql !== null) {
-            replaced = sql.trim() === '' ? null : sql
-            sql = answer.sql
+            onwrite(answer.sql)
         }
-    }
-
-    function putBack() {
-        sql = replaced ?? sql
-        replaced = null
-        answer = null
     }
 </script>
 
@@ -118,10 +112,5 @@
             </div>
         {/if}
     </div>
-    {#if replaced !== null}
-        <Button type="button" variant="outline" size="sm" class="mt-2 max-sm:h-11" onclick={putBack}
-            >Put my SQL back</Button
-        >
-    {/if}
     <FieldError message={error} />
 </form>

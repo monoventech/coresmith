@@ -39,7 +39,10 @@ export type DataUrls = {
     remove: string
     export: string
     sql: string
+    queries: string
 }
+
+export type SavedQuery = { id: string; name: string; sql: string }
 
 export type DataLimits = {
     seconds: number
@@ -121,10 +124,11 @@ function refusal(status: number, message: string | undefined): Trouble {
 export async function ask<T>(
     url: string,
     body?: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE' = body ? 'POST' : 'GET'
 ): Promise<{ trouble: Trouble | null; answer: T | null }> {
     try {
-        const response = await sendJson(url, body ? 'POST' : 'GET', body, signal)
+        const response = await sendJson(url, method, body, signal)
         const data = (await response.json().catch(() => null)) as
             (T & { trouble?: Trouble | null; message?: string }) | null
 

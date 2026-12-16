@@ -505,8 +505,9 @@ test.describe('running SQL', () => {
         await page.getByLabel('Allow changes').click()
         await expect(page.getByTestId('sql-says')).not.toContainText('tick Allow changes')
 
-        await words.getByRole('button', { name: 'Put my SQL back' }).click()
+        await page.getByRole('button', { name: 'Put my SQL back' }).click()
         await expect(editor(page)).toHaveText('SELECT 1')
+        await expect(page.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
         await expect(page.getByTestId('sql-says')).toHaveCount(0)
     })
 
@@ -532,13 +533,61 @@ test.describe('running SQL', () => {
         await write.click()
         await expect(page.getByTestId('sql-says')).toHaveText('None of these tables holds invoices.')
         await expect(words.getByRole('alert')).toHaveCount(0)
-        await expect(words.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Put my SQL back' })).toHaveCount(0)
         await expect(editor(page)).toHaveText('SELECT 1')
 
         await editor(page).fill(`SELECT '${'x'.repeat(4000)}'`)
         await expect(words).toContainText('too long for AI to read')
         await write.click()
         await expect.poll(() => asked.map((each) => each.sql)).toEqual(['SELECT 1', 'SELECT 1', ''])
+    })
+
+    test('a query is saved by name, picked again, changed and deleted', async ({ page }, testInfo) => {
+        const name = `Orders, ${testInfo.project.name}`
+        await withTables(page)
+        await page.goto(`${DATA}?tab=sql`)
+        const bar = page.getByTestId('saved-queries')
+        const picker = bar.getByLabel('Saved queries')
+        await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled()
+        await editor(page).fill('SELECT 1')
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(dialog(page)).toContainText('Anyone who can open the data of ledger_production can use it.')
+        await dialog(page).getByLabel('Name').fill(name)
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(bar).toContainText('Saved.')
+        await expect(picker.getByRole('option', { name, exact: true })).toBeAttached()
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+
+        await editor(page).fill('SELECT 2')
+        await bar.getByRole('button', { name: 'Save changes' }).click()
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+
+        await editor(page).fill('SELECT 3')
+        await page.getByRole('button', { name: 'Save as new' }).click()
+        await dialog(page).getByLabel('Name').fill(name.toUpperCase())
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+        await expect(dialog(page).getByRole('alert')).toHaveText(
+            `There's already a query called ${name.toUpperCase()}. Pick another name.`
+        )
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+
+        await page.reload()
+        await expect(editor(page)).not.toContainText('SELECT')
+        await editor(page).fill('SELECT 4')
+        await picker.selectOption({ label: name })
+        await expect(editor(page)).toHaveText('SELECT 2')
+        await bar.getByRole('button', { name: 'Put my SQL back' }).click()
+        await expect(editor(page)).toHaveText('SELECT 4')
+        await expect(bar.getByRole('button', { name: 'Save changes' })).toHaveCount(0)
+
+        await picker.selectOption({ label: name })
+        await bar.getByRole('button', { name: `Delete ${name}` }).click()
+        await dialog(page).getByRole('button', { name: 'Delete it' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(page.getByRole('option', { name, exact: true })).toHaveCount(0)
+        await expect(editor(page)).toHaveText('SELECT 2')
     })
 
     test('it suggests the tables and columns that are really there', async ({ page }) => {

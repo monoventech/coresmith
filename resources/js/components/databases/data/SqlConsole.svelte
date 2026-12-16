@@ -5,6 +5,7 @@
     import DataGrid from '@/components/databases/data/DataGrid.svelte'
     import DataTrouble from '@/components/databases/data/DataTrouble.svelte'
     import RowSheet from '@/components/databases/data/RowSheet.svelte'
+    import SavedQueries from '@/components/databases/data/SavedQueries.svelte'
     import WriteSql from '@/components/databases/data/WriteSql.svelte'
     import { Button } from '@/components/ui/button'
     import { Checkbox } from '@/components/ui/checkbox'
@@ -12,27 +13,40 @@
     import { Label } from '@/components/ui/label'
     import { Skeleton } from '@/components/ui/skeleton'
     import { Textarea } from '@/components/ui/textarea'
-    import type { AiButton } from '@/lib/ai'
-    import type { DataLimits, ListedTable, SqlCheck, SqlResult, SqlRun, Trouble } from '@/lib/databaseData'
+    import type { AiButton, AiSqlAnswer } from '@/lib/ai'
+    import type {
+        DataLimits,
+        DataUrls,
+        ListedTable,
+        SavedQuery,
+        SqlCheck,
+        SqlResult,
+        SqlRun,
+        Trouble
+    } from '@/lib/databaseData'
     import { ask, csv, saveFile } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
-    import { onDestroy } from 'svelte'
+    import { onDestroy, untrack } from 'svelte'
 
     let {
         database,
-        url,
+        urls,
         ai,
+        queries,
         tables,
         limits,
         sql = $bindable(''),
+        query = $bindable(null),
         onchanged
     }: {
         database: { name: string; type: string }
-        url: string
+        urls: DataUrls
         ai: AiButton
+        queries: SavedQuery[]
         tables: ListedTable[]
         limits: DataLimits
         sql?: string
+        query?: string | null
         onchanged: () => void
     } = $props()
 
@@ -48,6 +62,10 @@
     let refused = $state('')
     let shown = $state(0)
     let opened = $state<number | null>(null)
+    let saved = $state(untrack(() => queries))
+    let saving = $state(false)
+    let replaced = $state<{ sql: string; query: string | null } | null>(null)
+    let written = $state<AiSqlAnswer | null>(null)
     let timer: ReturnType<typeof setInterval> | undefined
 
     const keys = $derived(
@@ -72,6 +90,21 @@
 
     onDestroy(() => clearInterval(timer))
 
+    function put(next: string, picked: string | null = query) {
+        const kept = sql.trim() === '' || saved.some((each) => each.sql === sql.trim())
+
+        replaced = kept ? null : { sql, query }
+        sql = next
+        query = picked
+    }
+
+    function putBack() {
+        sql = replaced?.sql ?? sql
+        query = replaced?.query ?? null
+        replaced = null
+        written = null
+    }
+
     async function execute(sure = false, what = selected || sql.trim()) {
         if (running || what === '') {
             return
@@ -81,7 +114,7 @@
         seconds = 0
         timer = setInterval(() => (seconds += 1), 1000)
 
-        const reply = await ask<SqlRun | SqlCheck>(url, {
+        const reply = await ask<SqlRun | SqlCheck>(urls.sql, {
             sql: what,
             changes,
             sure
@@ -119,12 +152,25 @@
 </script>
 
 {#if ai.href || ai.off}
-    <WriteSql {ai} {limits} allowed={changes} bind:sql />
+    <WriteSql {ai} {limits} allowed={changes} {sql} bind:answer={written} onwrite={put} />
 {/if}
 
 <div
     class="overflow-hidden rounded-xl border border-border bg-card has-[.cm-focused]:border-ring has-[.cm-focused]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]"
 >
+    <SavedQueries
+        database={database.name}
+        url={urls.queries}
+        {sql}
+        bind:saved
+        bind:open={query}
+        bind:saving
+        onpick={(each) => {
+            put(each.sql, each.id)
+            written = null
+        }}
+        onback={replaced === null ? null : putBack}
+    />
     {#await import('@/components/databases/data/SqlEditor.svelte')}
         <div class="flex flex-col gap-2.5 p-4" aria-hidden="true">
             <Skeleton class="h-5 w-2/3" /><Skeleton class="h-5 w-1/2" />
@@ -181,7 +227,13 @@
             </div>
         </div>
         <Button
-            class="max-sm:h-11 max-sm:w-full"
+            variant="outline"
+            class="max-sm:h-11 max-sm:flex-1"
+            disabled={sql.trim() === '' || saved.some((each) => each.sql === sql.trim())}
+            onclick={() => (saving = true)}>{query === null ? 'Save' : 'Save as new'}</Button
+        >
+        <Button
+            class="max-sm:h-11 max-sm:flex-1"
             disabled={running || sql.trim() === ''}
             aria-keyshortcuts="Meta+Enter Control+Enter"
             onclick={() => void execute()}

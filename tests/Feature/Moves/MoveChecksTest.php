@@ -101,6 +101,18 @@ test('a database whose settings are broken is refused', function () {
         ->toBe(["The drop table; database's settings in the file aren't valid. Download the move file again."]);
 });
 
+test("a database's saved queries have to fit", function (array $queries, bool $fine) {
+    CloudBilling::enable();
+
+    expect(app(MoveChecks::class)->problems(moveChecksWith('databases', ['queries' => $queries])) === [])->toBe($fine);
+})->with([
+    'none' => [[], true],
+    'one' => [[['name' => 'Orders', 'sql' => 'SELECT 1']], true],
+    'two with one name' => [[['name' => 'Orders', 'sql' => 'SELECT 1'], ['name' => 'orders', 'sql' => 'SELECT 2']], false],
+    'one without SQL' => [[['name' => 'Orders']], false],
+    'too many' => [array_map(fn(int $n): array => ['name' => "Query {$n}", 'sql' => 'SELECT 1'], range(1, 51)), false],
+]);
+
 test("a database's other users have to be ones Coresmith could have made", function (array $users, bool $fine) {
     CloudBilling::enable();
 

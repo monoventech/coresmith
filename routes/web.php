@@ -57,6 +57,7 @@ use App\Http\Controllers\RedisKeysController;
 use App\Http\Controllers\RedisSettingsController;
 use App\Http\Controllers\ReleasesController;
 use App\Http\Controllers\RepositoryCheckController;
+use App\Http\Controllers\SavedQueriesController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\ServerFirewallController;
 use App\Http\Controllers\ServerFrontDoorController;
@@ -445,6 +446,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/data/export', [DatabaseDataController::class, 'export'])
         ->middleware('throttle:10,1,database-data-export')
         ->name('servers.databases.data.export');
+    Route::post('servers/{server}/databases/{database}/data/queries', [SavedQueriesController::class, 'store'])
+        ->middleware('throttle:60,1,saved-queries')
+        ->name('servers.databases.data.queries.store');
+    Route::put('servers/{server}/databases/{database}/data/queries/{savedQuery}', [SavedQueriesController::class, 'update'])
+        ->middleware('throttle:60,1,saved-queries')
+        ->name('servers.databases.data.queries.update');
+    Route::delete('servers/{server}/databases/{database}/data/queries/{savedQuery}', [SavedQueriesController::class, 'destroy'])
+        ->middleware('throttle:60,1,saved-queries')
+        ->name('servers.databases.data.queries.destroy');
     Route::post('servers/{server}/databases/{database}/data/ai', [WriteQueryAiController::class, 'store'])
         ->middleware('throttle:ai')
         ->name('servers.databases.data.ai');
