@@ -15,9 +15,11 @@ use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
 use App\Enums\Edition;
 use App\Enums\PackageSource;
+use App\Enums\PoolMode;
 use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
 use App\Http\Requests\Service\ServiceRequest;
+use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\Service;
 use App\Services\Database\S3DestinationInput;
@@ -156,6 +158,11 @@ final class MoveChecks
             'users.*.name' => ['required', 'string', 'regex:' . SafeName::DATABASE_PATTERN, 'max:32'],
             'users.*.access' => ['required', Rule::enum(DatabaseAccess::class)],
             'users.*.password' => ['required', 'string', 'max:255'],
+            'pool' => ['nullable', 'array'],
+            'pool.mode' => ['required_with:pool', Rule::enum(PoolMode::class)],
+            'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],
+            'pool.state' => ['required_with:pool', Rule::in([DatabasePool::STARTING, DatabasePool::ON, DatabasePool::FAILED, DatabasePool::ENDING])],
+            'pool.switched_at' => ['nullable', 'date'],
         ];
     }
 

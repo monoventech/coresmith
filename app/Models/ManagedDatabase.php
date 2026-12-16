@@ -12,6 +12,7 @@ use App\Casts\Vaulted;
 use App\Enums\DatabaseType;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
+use App\Jobs\KeepPool;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
 use App\Services\Database\PostgresVersions;
@@ -59,6 +60,7 @@ class ManagedDatabase extends Model
 
     protected static function booted(): void
     {
+        static::deleted(fn(self $database) => $database->pool()->delete() > 0 && KeepPool::dispatch($database->server));
         static::addGlobalScope(self::ENGINE_SCOPE, fn(Builder $query) => $query->where($query->qualifyColumn('type'), '!=', DatabaseType::Sqlite->value));
     }
 

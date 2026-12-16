@@ -1,0 +1,207 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\ApplicationType;
+use App\Enums\DatabaseType;
+use App\Enums\DeploymentStatus;
+use App\Enums\PoolMode;
+use App\Enums\TeamRole;
+use App\Events\DeploymentSucceeded;
+use App\Jobs\KeepPool;
+use App\Models\Application;
+use App\Models\DatabasePool;
+use App\Models\Deployment;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\Team;
+use App\Models\User;
+use App\Services\Database\DatabaseConnections;
+use App\Services\Database\Pool\DatabasePools;
+use App\Services\Links\ServerLinks;
+use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia;
+use Spatie\Activitylog\Models\Activity;
+use Tests\Support\FakeSSHTransport;
+
+const POOL_SETUP = 'password_of(wanted text)';
+
+const POOL_SIGN_IN = 'SELECT 1';
+
+const POOL_REMOVE = 'DROP ROLE IF EXISTS coresmith_pooler';
+
+afterEach(fn() => SSHConnectionManager::createTransportUsing(null));
+
+function poolDatabase(array $attributes = []): ManagedDatabase
+{
+    $server = Server::factory()->for(Team::factory())->active()->create(['name' => 'forge-01', 'host_key_fingerprint' => null, 'os_name' => 'ubuntu']);
+
+    return ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'shop', 'db_user' => 'shop_app', 'db_password' => 'sekret', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, ...$attributes]);
+}
+
+function poolApplication(ManagedDatabase $database, ApplicationType $type = ApplicationType::Php, array $attributes = []): Application
+{
+    $application = Application::factory()->for($database->server)->for($database->team)->create(['type' => $type, 'framework' => $type === ApplicationType::Php ? 'laravel' : null, 'env_variables' => '', 'current_release' => '20261216-100000', ...$attributes]);
+    $application->databases()->attach($database);
+    app(DatabaseConnections::class)->refresh($database);
+
+    return $application->fresh();
+}
+
+function poolMember(ManagedDatabase $database, TeamRole $role = TeamRole::Owner): User
+{
+    $user = User::factory()->create(['current_team_id' => $database->team_id]);
+    $database->team->members()->attach($user, ['role' => $role->value]);
+
+    return $user->fresh();
+}
+
+function poolTransport(): FakeSSHTransport
+{
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    return $transport;
+}
+
+function poolAsk(ManagedDatabase $database, array $body = ['mode' => 'session', 'size' => 20]): TestResponse
+{
+    return test()->post(route('servers.databases.pool.store', [$database->server, $database]), $body);
+}
+
+test('turning it on sets it up on the server, and hands the apps its port', function () {
+    $database = poolDatabase();
+    $laravel = poolApplication($database);
+    $node = poolApplication($database, ApplicationType::Js);
+    $transport = poolTransport();
+    expect($laravel->env_variables)->toContain('DB_PORT="5432"')->and($node->env_variables)->toContain('@127.0.0.1:5432/shop');
+
+    $this->actingAs(poolMember($database));
+    poolAsk($database)->assertSessionHasNoErrors()->assertSessionHas('success', 'Setting up connection pooling for shop.');
+
+    $setup = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, POOL_SETUP));
+    expect($setup)->toContain("'6432' 'shop 5432 session 20'")->not->toContain('sekret')
+        ->and($transport->inputFor(POOL_SIGN_IN))->toBe("127.0.0.1:6432:shop:shop_app:sekret\n")
+        ->and(DatabasePool::query()->sole()->only(['state', 'mode', 'size', 'error']))->toBe(['state' => 'on', 'mode' => PoolMode::Session, 'size' => 20, 'error' => null])
+        ->and($laravel->fresh()->env_variables)->toContain('DB_PORT="6432"')
+        ->and($node->fresh()->env_variables)->toContain('@127.0.0.1:6432/shop')
+        ->and(Activity::query()->where('description', 'database_pool_on')->sole()->properties['size'])->toBe(20);
+});
+
+test('when it can not be set up, the apps keep connecting as they did', function (Closure $set, string $says) {
+    $database = poolDatabase();
+    $application = poolApplication($database);
+    $set(poolTransport());
+
+    $this->actingAs(poolMember($database));
+    poolAsk($database);
+
+    expect(DatabasePool::query()->sole()->only(['state', 'error']))->toBe(['state' => 'failed', 'error' => $says])
+        ->and($application->fresh()->env_variables)->toContain('DB_PORT="5432"')
+        ->and(Activity::query()->where('description', 'database_pool_on')->exists())->toBeFalse();
+})->with([
+    'the package' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: install E: Unable to locate package pgbouncer\n", 3), "The package couldn't be installed on forge-01. It said: E: Unable to locate package pgbouncer"],
+    'the port' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: port\n", 3), 'Something else on forge-01 already uses port 6432. Stop it, or move it to another port, then try again.'],
+    'the start' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: down FATAL could not bind\n", 3), "The pool didn't start on forge-01. It said: FATAL could not bind"],
+    'the password' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SIGN_IN, '', 1), "The pool on forge-01 didn't let shop_app in, so your apps still connect as before. Rotate the password on this page, then try again."],
+]);
+
+test('turning it off gives the old port back, and the pool stays until every app was deployed', function () {
+    $database = poolDatabase();
+    $application = poolApplication($database);
+    $asleep = poolApplication($database, attributes: ['current_release' => null]);
+    DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()->subDay()]);
+    app(DatabaseConnections::class)->refresh($database->fresh());
+    $transport = poolTransport();
+    $deployed = fn(Application $app) => event(new DeploymentSucceeded(Deployment::factory()->for($app)->create(['status' => DeploymentStatus::Succeeded, 'started_at' => now()->addMinute(), 'finished_at' => now()->addMinutes(2)])));
+    expect($application->fresh()->env_variables)->toContain('DB_PORT="6432"');
+
+    $this->actingAs(poolMember($database))->delete(route('servers.databases.pool.destroy', [$database->server, $database]))
+        ->assertSessionHas('success', "{$application->name} has the new address. Deploy {$application->name} to switch over.");
+
+    expect($application->fresh()->env_variables)->toContain('DB_PORT="5432"')->and($asleep->fresh()->env_variables)->toContain('DB_PORT="5432"')
+        ->and(DatabasePool::query()->sole()->state)->toBe('ending')
+        ->and(collect($transport->commands())->last(fn(string $command): bool => str_contains($command, POOL_SETUP)))->toContain('shop 5432 session 20');
+
+    $deployed($application);
+    expect(DatabasePool::query()->exists())->toBeFalse()->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, POOL_REMOVE)))->toBeTrue();
+});
+
+test('the size leaves PostgreSQL room for everything else', function (int|string $size, bool $fine) {
+    Queue::fake();
+    $database = poolDatabase();
+    $other = poolDatabase();
+    $other->forceFill(['server_id' => $database->server_id, 'name' => 'blog'])->save();
+    DatabasePool::factory()->for($other, 'database')->create(['size' => 30]);
+
+    $this->actingAs(poolMember($database));
+    $answer = poolAsk($database, ['mode' => 'session', 'size' => $size]);
+    $fine ? $answer->assertSessionHasNoErrors() : $answer->assertSessionHasErrors(['size' => 'Pick a number from 5 to 50.']);
+    $fine ? Queue::assertPushed(KeepPool::class, 1) : Queue::assertNothingPushed();
+})->with([[5, true], [50, true], [4, false], [51, false], ['many', false]]);
+
+test('it is offered on PostgreSQL only, to people who may change the database', function () {
+    Queue::fake();
+    $database = poolDatabase();
+
+    $this->actingAs(poolMember($database, TeamRole::Member));
+    poolAsk($database)->assertForbidden();
+
+    $this->actingAs(poolMember($database));
+    $mysql = ManagedDatabase::factory()->for($database->server)->for($database->team)->create(['type' => DatabaseType::Mysql, 'status' => ManagedDatabase::READY]);
+    poolAsk($mysql)->assertNotFound();
+    poolAsk($database, ['mode' => 'statement', 'size' => 20])->assertSessionHasErrors('mode');
+    poolAsk($database)->assertSessionHasNoErrors();
+    poolAsk($database)->assertSessionHas('error', 'Coresmith is still setting up the last change. Try again in a minute.');
+    Queue::assertPushed(KeepPool::class, 1);
+});
+
+test('the page says where it stands and who still has to be deployed', function () {
+    $database = poolDatabase();
+    $application = poolApplication($database, ApplicationType::Js, ['name' => 'storefront']);
+    $page = fn(Closure $check): TestResponse => $this->get(route('servers.databases.show', [$database->server, $database]))->assertInertia(fn(AssertableInertia $page) => $page->where('pool', fn($pool): bool => $check(collect($pool)))->etc());
+    poolTransport();
+
+    $this->actingAs(poolMember($database));
+    $page(fn($pool): bool => $pool->only(['state', 'mode', 'size', 'most', 'can_change'])->all() === ['state' => 'off', 'mode' => 'transaction', 'size' => 20, 'most' => 80, 'can_change' => true]);
+
+    $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()]);
+    $page(fn($pool): bool => $pool['state'] === 'on' && $pool['to_deploy'] === ['storefront']);
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'started_at' => now()->addMinute()]);
+    $page(fn($pool): bool => $pool['to_deploy'] === []);
+
+    $this->actingAs(poolMember($database, TeamRole::Member));
+    $pool->delete();
+    $this->get(route('servers.databases.show', [$database->server, $database]))->assertInertia(fn(AssertableInertia $page) => $page->where('pool', null)->etc());
+});
+
+test('what the pool is doing is read when asked', function () {
+    $database = poolDatabase();
+    DatabasePool::factory()->for($database, 'database')->create();
+    poolTransport()->respondTo('SHOW POOLS', "coresmith-lookup|coresmith_pooler|0|0|0|0|0|0|0|1|0|0|0|0|0|session|\nshop|shop_app|7|2|0|0|5|0|0|1|2|0|0|0|0|session|\nshop|reader|1|0|0|0|1|0|0|0|0|0|0|0|0|session|\n(3 rows)\n");
+
+    $this->actingAs(poolMember($database))->getJson(route('servers.databases.pool.numbers', [$database->server, $database]))->assertOk()
+        ->assertExactJson(['numbers' => ['clients' => 8, 'waiting' => 2, 'busy' => 6, 'open' => 9]]);
+
+    poolTransport()->refuseConnections();
+    $this->getJson(route('servers.databases.pool.numbers', [$database->server, $database]))->assertOk()->assertExactJson(['numbers' => null]);
+});
+
+test('apps on a linked server reach the pool too, and a deleted database leaves it', function () {
+    Queue::fake();
+    $database = poolDatabase();
+    $elsewhere = Server::factory()->for($database->team)->active()->create();
+    $application = Application::factory()->for($elsewhere)->for($database->team)->create();
+    $application->databases()->attach($database);
+    $links = app(ServerLinks::class);
+    expect($links->ports($database->server))->toBe([5432]);
+
+    DatabasePool::factory()->for($database, 'database')->create();
+    expect($links->ports($database->server, $elsewhere))->toBe([5432, 6432])->and(app(DatabasePools::class)->most($database->fresh()))->toBe(80);
+
+    $database->delete();
+    expect(DatabasePool::query()->exists())->toBeFalse();
+    Queue::assertPushed(KeepPool::class, fn(KeepPool $job): bool => $job->server->is($database->server) && $job->starting === null);
+});
