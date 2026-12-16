@@ -26,7 +26,7 @@
     } from '@/lib/databaseData'
     import { ask, csv, saveFile } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
-    import { onDestroy, untrack } from 'svelte'
+    import { onDestroy, tick, untrack } from 'svelte'
 
     let {
         database,
@@ -36,7 +36,6 @@
         tables,
         limits,
         sql = $bindable(''),
-        query = $bindable(null),
         onchanged
     }: {
         database: { name: string; type: string }
@@ -46,7 +45,6 @@
         tables: ListedTable[]
         limits: DataLimits
         sql?: string
-        query?: string | null
         onchanged: () => void
     } = $props()
 
@@ -64,13 +62,17 @@
     let opened = $state<number | null>(null)
     let saved = $state(untrack(() => queries))
     let saving = $state(false)
-    let replaced = $state<{ sql: string; query: string | null } | null>(null)
+    let query = $state<string | null>(null)
     let written = $state<AiSqlAnswer | null>(null)
+    let placed = $state<string | null>(null)
+    let replaced = $state<{ sql: string; query: string | null } | null>(null)
+    let card = $state<HTMLElement | null>(null)
     let timer: ReturnType<typeof setInterval> | undefined
 
     const keys = $derived(
         typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ Enter' : 'Ctrl Enter'
     )
+    const wanted = $derived(selected || sql.trim())
     const result = $derived(run?.results[shown] ?? null)
     const lines = $derived(result?.columns?.length === 1 && /plan|explain/i.test(result.columns[0] ?? ''))
     const stoppedAt = $derived.by(() => {
@@ -90,22 +92,36 @@
 
     onDestroy(() => clearInterval(timer))
 
-    function put(next: string, picked: string | null = query) {
-        const kept = sql.trim() === '' || saved.some((each) => each.sql === sql.trim())
+    export function put(next: string, answer: AiSqlAnswer | null = null, picked: string | null = null) {
+        const same = saved.some((each) => each.sql === sql.trim())
 
-        replaced = kept ? null : { sql, query }
+        if (sql.trim() === '' || (picked && same)) {
+            replaced = null
+        } else if (sql !== placed) {
+            replaced = { sql, query }
+        }
+
+        placed = answer ? next : null
         sql = next
-        query = picked
+        query = answer ? query : picked
+        written = answer
+        trouble = null
     }
 
-    function putBack() {
+    async function putBack(byKeyboard: boolean) {
         sql = replaced?.sql ?? sql
         query = replaced?.query ?? null
+        placed = null
         replaced = null
         written = null
+
+        if (byKeyboard) {
+            await tick()
+            card?.querySelector<HTMLElement>('[contenteditable], textarea')?.focus()
+        }
     }
 
-    async function execute(sure = false, what = selected || sql.trim()) {
+    async function execute(sure = false, what = wanted) {
         if (running || what === '') {
             return
         }
@@ -152,10 +168,19 @@
 </script>
 
 {#if ai.href || ai.off}
-    <WriteSql {ai} {limits} allowed={changes} {sql} bind:answer={written} onwrite={put} />
+    <WriteSql
+        {ai}
+        engine={database.type}
+        {limits}
+        allowed={changes}
+        {sql}
+        answer={written}
+        onwrite={(answer) => (answer.sql === null ? (written = answer) : put(answer.sql, answer))}
+    />
 {/if}
 
 <div
+    bind:this={card}
     class="overflow-hidden rounded-xl border border-border bg-card has-[.cm-focused]:border-ring has-[.cm-focused]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)]"
 >
     <SavedQueries
@@ -165,10 +190,7 @@
         bind:saved
         bind:open={query}
         bind:saving
-        onpick={(each) => {
-            put(each.sql, each.id)
-            written = null
-        }}
+        onpick={(each) => put(each.sql, null, each.id)}
         onback={replaced === null ? null : putBack}
     />
     {#await import('@/components/databases/data/SqlEditor.svelte')}
@@ -255,7 +277,7 @@
     {#if !running && trouble && !(changes && trouble.kind === 'changes')}
         <DataTrouble {trouble} class="mb-4" hint={stoppedAt}>
             {#snippet action()}
-                {#if trouble?.kind === 'changes'}
+                {#if trouble?.kind === 'changes' && refused === wanted}
                     <Button size="sm" class="max-sm:h-11" onclick={allowAndRun}>Allow changes and run it</Button>
                 {:else if trouble?.kind === 'unreachable' || trouble?.kind === 'unanswered'}
                     <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => void execute()}

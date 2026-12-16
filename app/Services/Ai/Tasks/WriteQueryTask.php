@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Ai\Tasks;
 
+use App\Enums\DatabaseType;
 use App\Exceptions\AiBriefMissing;
 use App\Models\AiRequest;
 use App\Models\DatabaseEngine;
@@ -18,6 +19,8 @@ use App\Services\Database\DatabaseData;
 use App\Services\Database\DataColumn;
 use App\Services\Database\DataTable;
 use App\Services\Database\SqlAnswer;
+use App\Services\Database\SqlShape;
+use App\Services\Deployment\LogSanitizer;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use RuntimeException;
@@ -28,21 +31,13 @@ final class WriteQueryTask implements AiTaskHandler
 
     public const MOST_SQL = 4000;
 
+    private const MOST_ANSWER = 8000;
+
     private const TABLE_BYTES = 24_000;
 
+    private const ONE_TABLE_BYTES = 6_000;
+
     private const READ_SECONDS = 30;
-
-    private const ASIDES = '~--[^\n]*|/\*.*?\*/|\$(\w*)\$.*?\$\1\$|\'(?:[^\'\\\\]|\\\\.|\'\')*\'~s';
-
-    private const READS = '/^\(*\s*(?:select|with|values|show|explain|describe|table)\b/i';
-
-    private const CHANGES = '/^(?:insert|update|delete|replace|merge|truncate|create|alter|drop|refresh|comment)\b|\b(?:insert\s+into|update\s+(?:only\s+)?[\w$."`]+\s+(?:as\s+)?(?:[\w$]+\s+)?set|delete\s+from)\b/i';
-
-    private const TABLES = '/\b(?:from|join|update|into)\s+(?:only\s+)?(?:(["`]?)([\w$]++)\1\s*\.\s*)?(["`]?)([\w$]++)\3(?!\s*\()/i';
-
-    private const CTES = '/(?:\bwith\s+(?:recursive\s+)?|,\s*)["`]?([\w$]++)["`]?(?:\s*\([^()]*\))?\s+as\s+(?:(?:not\s+)?materialized\s+)?\(/i';
-
-    private const NOT_TABLES = '/\b(?:extract|substring|trim|overlay)\s*\([^()]*\bfrom\b|\bdistinct\s+from\b|\bfor\s+(?:no\s+key\s+)?update\b|\bdo\s+update\b|\bon\s+update\b/i';
 
     public function __construct(private readonly DatabaseData $data, private readonly SSHConnectionManager $connections) {}
 
@@ -54,7 +49,7 @@ final class WriteQueryTask implements AiTaskHandler
             throw new AiBriefMissing('subject_gone');
         }
 
-        $tables = $this->tables($database);
+        $tables = $this->tables($database) ?? throw new AiBriefMissing('tables_unread');
 
         if ($tables === []) {
             throw new AiBriefMissing('no_tables');
@@ -63,19 +58,19 @@ final class WriteQueryTask implements AiTaskHandler
         $input = (array) $request->input;
         $scrub = new BriefScrubber($database->application);
         $words = $scrub->text(trim((string) ($input['words'] ?? '')), self::MOST_WORDS * 4);
-        $sql = trim((string) ($input['sql'] ?? ''));
+        $sql = SqlShape::withTexts(trim((string) ($input['sql'] ?? '')), $database->type, fn(string $text): string => app(LogSanitizer::class)->sanitize($text, $database->application) === $text ? $text : "'hidden-value'");
         $version = DatabaseEngine::of($database->server, $database->type)->version;
 
         $text = implode("\n", array_filter([
             'Engine: ' . DatabaseEngine::nameOn($database->server, $database->type) . ($version === null ? '' : " {$version}"),
             "What they want: {$words}",
-            $sql === '' ? null : "The SQL in their editor now, to change if they ask for that:\n" . $scrub->text($sql, self::MOST_SQL),
+            $sql === '' ? null : "The SQL in their editor now, to change if they ask for that:\n{$sql}",
             '',
             'The tables of this database:',
             ...$this->listed($tables, "{$words} {$sql}"),
         ], fn(?string $part): bool => $part !== null));
 
-        return new Brief($text, context: ['tables' => array_map(fn(DataTable $table): string => mb_strtolower($table->name), $tables)]);
+        return new Brief($text, context: ['type' => $database->type->value, 'tables' => array_map(fn(DataTable $table): string => mb_strtolower($table->name), $tables)]);
     }
 
     public function instructions(): string
@@ -85,6 +80,7 @@ final class WriteQueryTask implements AiTaskHandler
             'Use only the tables and columns in the message, spelled exactly as they are there. Quote a name only when the engine needs it.',
             'Write a SELECT unless they clearly ask to add, change or delete something. A change names the rows it is for in a WHERE.',
             'When a SELECT could return many rows, end it with LIMIT 100, unless they ask for a total, a number of rows or all of them.',
+            "A value that reads 'hidden-value-1', with any number, stands for one they'd rather not show you. Keep it exactly like that wherever it still belongs.",
             'Lay the statement out over several lines, without comments.',
             'Then say what it does in one or two short sentences for someone who does not read SQL, with anything you assumed, such as what a column means.',
             'If the tables cannot answer what they want, leave the SQL empty and say what is missing.',
@@ -118,31 +114,13 @@ final class WriteQueryTask implements AiTaskHandler
             return ['sql' => null, 'says' => $says, 'changes' => false];
         }
 
-        $plain = trim((string) preg_replace(self::ASIDES, "''", $sql));
-        $changes = preg_match(self::CHANGES, $plain) === 1;
+        $shape = SqlShape::of($sql, DatabaseType::from((string) ($brief->context['type'] ?? DatabaseType::Postgresql->value)));
 
-        if (strlen($sql) > self::MOST_SQL || str_contains((string) preg_replace('/"[^"]*"|`[^`]*`/', '', $plain), ';') || (!$changes && preg_match(self::READS, $plain) !== 1) || $this->unknown($plain, (array) $brief->context['tables']) !== []) {
+        if (mb_strlen($sql) > self::MOST_ANSWER || !$shape->isOneStatement() || array_diff($shape->tables(), (array) $brief->context['tables']) !== []) {
             return null;
         }
 
-        return ['sql' => "{$sql};", 'says' => $says, 'changes' => $changes];
-    }
-
-    /**
-     * @param  list<string>  $known
-     * @return list<string>
-     */
-    private function unknown(string $plain, array $known): array
-    {
-        $plain = (string) preg_replace(self::NOT_TABLES, ' ', $plain);
-        preg_match_all(self::CTES, $plain, $own);
-        preg_match_all(self::TABLES, $plain, $named, PREG_SET_ORDER);
-        $known = array_flip([...$known, ...array_map(mb_strtolower(...), $own[1]), 'lateral', 'select', 'unnest', 'dual']);
-
-        return array_values(array_filter(
-            array_map(fn(array $name): string => mb_strtolower($name[4]), array_filter($named, fn(array $name): bool => !in_array(mb_strtolower($name[2]), ['information_schema', 'pg_catalog', 'performance_schema'], true))),
-            fn(string $name): bool => !isset($known[$name]) && !str_starts_with($name, 'pg_') && preg_match('/^create\s/i', $plain) !== 1,
-        ));
+        return ['sql' => "{$sql};", 'says' => $says, 'changes' => $shape->changes()];
     }
 
     /**
@@ -161,23 +139,49 @@ final class WriteQueryTask implements AiTaskHandler
 
         foreach ($sorted as $table) {
             $name = ($table->schema === null ? '' : "{$table->schema}.") . $table->name;
-            $line = $name . ($table->view ? ' (a view)' : ($table->rows === null ? '' : ", about {$table->rows} rows")) . ': ' . implode(', ', array_map(fn(DataColumn $column): string => "{$column->name} {$column->type}" . ($column->key === null ? '' : ' key'), $table->columns));
+            $line = $name . ($table->view ? ' (a view)' : ($table->rows === null ? '' : ", about {$table->rows} rows")) . ': ' . $this->columns($table);
+
+            if ($bytes + strlen($line) > self::TABLE_BYTES) {
+                $rest[] = $name;
+
+                continue;
+            }
+
             $bytes += strlen($line);
-            $bytes <= self::TABLE_BYTES ? $lines[] = $line : $rest[] = $name;
+            $lines[] = $line;
         }
 
         return $rest === [] ? $lines : [...$lines, 'Other tables, without their columns: ' . mb_strcut(implode(', ', $rest), 0, self::MOST_SQL)];
     }
 
+    private function columns(DataTable $table): string
+    {
+        $shown = [];
+        $bytes = 0;
+
+        foreach ($table->columns as $column) {
+            $one = "{$column->name} {$column->type}" . ($column->key === null ? '' : ' key');
+            $bytes += strlen($one) + 2;
+
+            if ($bytes > self::ONE_TABLE_BYTES) {
+                return implode(', ', $shown) . ' and ' . (count($table->columns) - count($shown)) . ' more columns';
+            }
+
+            $shown[] = $one;
+        }
+
+        return implode(', ', $shown);
+    }
+
     /**
-     * @return list<DataTable>
+     * @return list<DataTable>|null
      */
-    private function tables(ManagedDatabase $database): array
+    private function tables(ManagedDatabase $database): ?array
     {
         $kept = $this->data->cached($database);
 
         if ($kept !== null || $database->server === null) {
-            return $kept ?? [];
+            return $kept;
         }
 
         $connection = $this->connections->brief($database->server, self::READ_SECONDS);
@@ -185,9 +189,9 @@ final class WriteQueryTask implements AiTaskHandler
         try {
             $read = $this->data->tables($connection, $database);
 
-            return $read instanceof SqlAnswer ? [] : $read;
+            return $read instanceof SqlAnswer ? null : $read;
         } catch (RuntimeException) {
-            return [];
+            return null;
         } finally {
             $connection->disconnect();
         }

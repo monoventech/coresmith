@@ -28,7 +28,7 @@
         open?: string | null
         saving?: boolean
         onpick: (query: SavedQuery) => void
-        onback: (() => void) | null
+        onback: ((byKeyboard: boolean) => void) | null
     } = $props()
 
     let name = $state('')
@@ -119,8 +119,11 @@
             {/if}
             <p class="m-0 text-[12.5px] text-muted-foreground" role="status">{edited ? '' : said}</p>
             {#if onback}
-                <Button variant="ghost" size="sm" class="ml-auto max-sm:ml-0 max-sm:h-11" onclick={onback}
-                    >Put my SQL back</Button
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    class="ml-auto max-sm:ml-0 max-sm:h-11"
+                    onclick={(event) => onback(event.detail === 0)}>Put my SQL back</Button
                 >
             {/if}
         </div>

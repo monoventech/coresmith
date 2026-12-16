@@ -47,7 +47,7 @@
     let stale = $state(0)
     let changed = $state(false)
     let sql = $state(untrack(() => view.starter ?? ''))
-    let query = $state<string | null>(null)
+    let sqlTab = $state<ReturnType<typeof SqlConsole> | null>(null)
     let wroteSql = $state(untrack(() => view.tab === 'sql'))
 
     const table = $derived(
@@ -167,7 +167,7 @@
                                 {limits}
                                 {stale}
                                 {hrefOf}
-                                onsql={(starter) => ((sql = starter), (query = null))}
+                                onsql={(starter) => (sqlTab ? sqlTab.put(starter) : (sql = starter))}
                             />
                         {/key}
                     {:else if view.table}
@@ -193,6 +193,7 @@
     {#if wroteSql}
         <div class={cn(view.tab !== 'sql' && 'hidden')}>
             <SqlConsole
+                bind:this={sqlTab}
                 {database}
                 {urls}
                 {ai}
@@ -200,7 +201,6 @@
                 tables={list?.tables ?? []}
                 {limits}
                 bind:sql
-                bind:query
                 onchanged={() => (changed = true)}
             />
         </div>

@@ -18,6 +18,8 @@ final class BriefScrubber
 
     private const SHORTEST_SECRET = 3;
 
+    private const NO_SECRET = ['null', 'true', 'false', 'none', 'yes', 'off'];
+
     /** @var array<string, string> */
     private array $shortSecrets;
 
@@ -27,7 +29,7 @@ final class BriefScrubber
 
         $this->shortSecrets = array_filter(
             $pairs,
-            fn(string $value, string $key): bool => strlen($value) >= self::SHORTEST_SECRET && preg_match(LogSanitizer::SECRET_NAME, $key) === 1,
+            fn(string $value, string $key): bool => strlen($value) >= self::SHORTEST_SECRET && !in_array(strtolower($value), self::NO_SECRET, true) && preg_match(LogSanitizer::SECRET_NAME, $key) === 1,
             ARRAY_FILTER_USE_BOTH,
         );
 

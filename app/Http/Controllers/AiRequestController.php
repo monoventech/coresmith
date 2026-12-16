@@ -52,7 +52,7 @@ final class AiRequestController extends Controller
             $subject instanceof Deployment => $subject->application !== null && $user->can('viewLogs', $subject->application),
             $subject instanceof Application => $user->can($aiRequest->task === AiTask::ExplainErrors ? 'viewLogs' : 'update', $subject),
             $subject instanceof Server => $user->can('view', $subject),
-            $subject instanceof ManagedDatabase => $user->can('view', $subject),
+            $subject instanceof ManagedDatabase => $user->can($aiRequest->task === AiTask::WriteQuery ? 'viewCredentials' : 'view', $subject),
             default => false,
         };
 
