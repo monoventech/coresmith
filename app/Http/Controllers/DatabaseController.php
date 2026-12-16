@@ -166,7 +166,7 @@ final class DatabaseController extends Controller
         $connections->connect($application, $database);
 
         return to_route('servers.databases.index', $server)
-            ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} once it's ready.");
+            ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");
     }
 
     public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response

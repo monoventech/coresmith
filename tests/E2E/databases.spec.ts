@@ -109,7 +109,7 @@ test.describe('databases', () => {
         await page.getByRole('button', { name: 'Create the database' }).click()
 
         await expect(toast(page)).toContainText(
-            `Creating ${name} for ${app}. Its connection is already in ${app}'s variables, so deploy ${app} once it's ready.`
+            `Creating ${name} for ${app}. Its connection is already in ${app}'s variables, so deploy ${app} to use it.`
         )
         await expect(databaseRow(page, name)).toBeVisible()
 

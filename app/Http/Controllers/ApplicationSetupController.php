@@ -183,7 +183,7 @@ final class ApplicationSetupController extends Controller
         $connecting = $chosen !== [] || $database === 'sqlite';
 
         $message = implode(' ', $sentences) . match (true) {
-            $creating => " Its settings are in the variables, so deploy once it's ready.",
+            $creating => " Its settings are in the variables, so deploy to use it.",
             $connecting => ' Deploy to switch over.',
             $previous !== null || $previousRedis !== null => ' Its variables stay as they are until you change them.',
             default => '',

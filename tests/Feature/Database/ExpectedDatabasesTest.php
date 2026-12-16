@@ -150,7 +150,7 @@ test('creating a database from the banner connects it, fills in the variables an
 
     $this->actingAs($owner)
         ->post(route('servers.applications.databases.store', [$server, $application]), ['database' => 'new:postgresql'])
-        ->assertSessionHas('success', "Creating a PostgreSQL database for valentine. Its settings are in the variables, so deploy once it's ready.");
+        ->assertSessionHas('success', "Creating a PostgreSQL database for valentine. Its settings are in the variables, so deploy to use it.");
 
     $database = ManagedDatabase::query()->sole();
     $variables = app(EnvironmentFile::class)->parse((string) $application->fresh()->env_variables);

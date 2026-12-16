@@ -22,7 +22,7 @@ test.describe('a database the variables expect', () => {
         await banner.getByRole('button', { name: `Create a MySQL database for ${name}` }).click()
 
         await expect(toast(page)).toContainText(
-            `Creating a MySQL database for ${name}. Its settings are in the variables, so deploy once it's ready.`
+            `Creating a MySQL database for ${name}. Its settings are in the variables, so deploy to use it.`
         )
         await expect(banner).toHaveCount(0)
     })

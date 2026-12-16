@@ -54,7 +54,7 @@ test("a database created for an app is named after it and its connection is in t
 
     $this->actingAs($owner)->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $shop->id, 'privilege_level' => 'extended'])
         ->assertRedirect(route('servers.databases.index', $server))
-        ->assertSessionHas('success', "Creating shop for Shop. Its connection is already in Shop's variables, so deploy Shop once it's ready.");
+        ->assertSessionHas('success', "Creating shop for Shop. Its connection is already in Shop's variables, so deploy Shop to use it.");
 
     $database = ManagedDatabase::query()->sole();
 
