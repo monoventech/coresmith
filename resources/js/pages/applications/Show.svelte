@@ -171,6 +171,7 @@
             } | null
             environment: { key: string; value: string; secret: boolean; empty: boolean }[]
             databases: { name: string; href: string; status: string }[]
+            sqlite: { href: string; last: string | null; failing: boolean } | null
             expected_databases: ExpectedDatabase[]
             databases_href: string
             env: string | null
@@ -1508,22 +1509,38 @@
             <Button variant="outline" size="sm" onclick={openEnv}>Edit variables</Button>
         {/snippet}
         {#snippet connected()}
-            <p class="m-0" data-testid="connected-databases">
-                Connected to {#each application.databases as database, index (database.href)}{index === 0
-                        ? ''
-                        : index === application.databases.length - 1
-                          ? ' and '
-                          : ', '}<Link
-                        href={database.href}
-                        class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
-                        >{database.name}</Link
-                    >{database.status === 'creating'
-                        ? ' (being created)'
-                        : database.status === 'failed'
-                          ? ' (not created)'
-                          : ''}{/each}. Coresmith updates {application.databases.length === 1 ? 'its' : 'their'} settings
-                here when {application.databases.length === 1 ? 'its' : 'a'} password or port changes.
-            </p>
+            {#if application.sqlite}
+                <p class="m-0" data-testid="sqlite-backups">
+                    {application.sqlite.failing
+                        ? "Its SQLite files aren't being backed up."
+                        : application.sqlite.last
+                          ? `Its SQLite files were last backed up ${application.sqlite.last}.`
+                          : 'Coresmith backs up its SQLite files, and the first backup is on its way.'}
+                    <Link
+                        href={application.sqlite.href}
+                        class="focus-ring rounded-sm text-primary-strong underline-offset-4 hover:underline"
+                        >{application.sqlite.failing ? 'See what went wrong' : 'See the backups'}</Link
+                    >
+                </p>
+            {/if}
+            {#if application.databases.length > 0}
+                <p class="m-0" data-testid="connected-databases">
+                    Connected to {#each application.databases as database, index (database.href)}{index === 0
+                            ? ''
+                            : index === application.databases.length - 1
+                              ? ' and '
+                              : ', '}<Link
+                            href={database.href}
+                            class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
+                            >{database.name}</Link
+                        >{database.status === 'creating'
+                            ? ' (being created)'
+                            : database.status === 'failed'
+                              ? ' (not created)'
+                              : ''}{/each}. Coresmith updates {application.databases.length === 1 ? 'its' : 'their'} settings
+                    here when {application.databases.length === 1 ? 'its' : 'a'} password or port changes.
+                </p>
+            {/if}
         {/snippet}
         <SectionCard
             title="Environment"
@@ -1531,7 +1548,7 @@
             level={2}
             description="Kept out of the app's reach and handed to it at start. The app can't read its own env file."
             actions={can.manageEnvironment ? editVariables : undefined}
-            footer={application.databases.length > 0 ? connected : undefined}
+            footer={application.databases.length > 0 || application.sqlite ? connected : undefined}
             testid="environment-card"
         >
             <div class="border-t border-border px-5.5 py-4">

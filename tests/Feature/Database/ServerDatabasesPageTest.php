@@ -55,5 +55,5 @@ test('the notes on where databases listen describe every database on the server,
     $this->actingAs($owner)->get(route('servers.databases.index', $server))
         ->assertInertia(fn(AssertableInertia $page) => $page
             ->where('databases.49.name', 'db_049')
-            ->where('notes', ['external' => true, 'shared_redis' => true]));
+            ->where('notes', ['external' => true, 'shared_redis' => true, 'sqlite' => false, 'only_sqlite' => false]));
 });

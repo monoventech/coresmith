@@ -11,6 +11,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\SqliteDatabase;
 use App\Services\Address\EnvironmentFile;
 use App\Services\Ai\PinnedRequests;
 use App\Services\Cloud\Contracts\CloudApiFactory;
@@ -181,12 +182,13 @@ class AppServiceProvider extends ServiceProvider
             $server = $this->parent($route, 'server', Server::class);
             $project = $this->parent($route, 'project', Project::class);
 
-            return ManagedDatabase::query()
+            $named = fn(Builder $query): Builder => $query
                 ->when($server ?? $project, fn(Builder $query, Server|Project $parent) => $query
                     ->where($parent instanceof Server ? 'server_id' : 'project_id', $parent->getKey())
                     ->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value))))
-                ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)))
-                ->firstOrFail();
+                ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)));
+
+            return $named(ManagedDatabase::query())->first() ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
         });
 
         Route::bind('service', fn(string $value, ?LaravelRoute $route = null): Service => Service::query()

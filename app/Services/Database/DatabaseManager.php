@@ -15,9 +15,12 @@ use App\Exceptions\BackupServerBusy;
 use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
+use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Models\SqliteDatabase;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
@@ -53,6 +56,7 @@ final class DatabaseManager
         private readonly PostgresDriver $postgres,
         private readonly RedisInstance $redis = new RedisInstance,
         private readonly CoresmithDatabase $own = new CoresmithDatabase([]),
+        private readonly SqliteBackups $sqlite = new SqliteBackups,
     ) {}
 
     public static function generatePassword(): string
@@ -234,13 +238,15 @@ final class DatabaseManager
 
         $name = (string) $database->name;
         $directory = self::BACKUP_ROOT . '/' . $name;
-        $destination = $directory . '/' . $name . '-' . $timestamp . '.sql.gz';
+        $destination = $directory . '/' . $name . '-' . $timestamp . '.' . $database->backupExtension();
 
         $connection->execute('mkdir -p ' . escapeshellarg($directory), sudo: true)->throw();
 
+        $application = $database instanceof SqliteDatabase ? $database->application : null;
         $dump = match ($database->type) {
             DatabaseType::Mysql => $this->mysql->dump($name),
             DatabaseType::Postgresql => $this->postgres->dump($name),
+            DatabaseType::Sqlite => $application === null ? null : $this->sqlite->dump($application),
             DatabaseType::Redis => null,
         };
 
@@ -248,7 +254,7 @@ final class DatabaseManager
             return $destination;
         }
 
-        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination), sudo: true, timeout: self::DUMP_SECONDS);
+        $result = $connection->execute($this->dumpWithinDisk($dump, $directory, $destination, $application), sudo: true, timeout: self::DUMP_SECONDS);
 
         if (str_contains($result->output, self::DISK_FULL)) {
             throw BackupWouldFillDisk::on($database);
@@ -258,18 +264,29 @@ final class DatabaseManager
             throw BackupServerBusy::on($database);
         }
 
+        if ($database instanceof SqliteDatabase && str_contains($result->output, SqliteBackups::NO_FILES)) {
+            $database->forceFill(['files' => []])->save();
+
+            throw NoSqliteFiles::on($database);
+        }
+
         $result->throw();
         $connection->execute('chmod 600 ' . escapeshellarg($destination), sudo: true)->throw();
+
+        if ($application !== null) {
+            $database->forceFill(['files' => $this->sqlite->files($application, $result->output)])->save();
+        }
 
         return $destination;
     }
 
     public function prune(SSHConnection $connection, ManagedDatabase $database, string $dumpPath): void
     {
-        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.sql\.gz$';
+        $extension = $database->backupExtension();
+        $pattern = '/' . preg_quote((string) $database->name, '/') . '-[0-9]{14}\.' . preg_quote($extension, '/') . '$';
 
         $connection->execute(
-            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.sql.gz 2>/dev/null | grep -E ' . escapeshellarg($pattern)
+            'ls -1 ' . escapeshellarg(dirname($dumpPath)) . '/*.' . $extension . ' 2>/dev/null | grep -E ' . escapeshellarg($pattern)
             . ' | sort -r | tail -n +' . (self::KEEP_ON_SERVER + 1) . ' | while read -r dump; do rm -f -- "$dump"; done',
             sudo: true,
         );
@@ -284,6 +301,14 @@ final class DatabaseManager
         }
 
         if (!$database->takesBackups()) {
+            return;
+        }
+
+        if ($database instanceof SqliteDatabase) {
+            if ($database->application !== null) {
+                $connection->execute($this->sqlite->putBack($database->application, $source), sudo: true, timeout: self::DUMP_SECONDS)->throw();
+            }
+
             return;
         }
 
@@ -417,21 +442,23 @@ final class DatabaseManager
         };
     }
 
-    private function dumpWithinDisk(string $dump, string $directory, string $destination): string
+    private function dumpWithinDisk(string $dump, string $directory, string $destination, ?Application $sqlite = null): string
     {
         $file = escapeshellarg($destination);
         $full = 'rm -f ' . $file . '; echo ' . self::DISK_FULL . '; exit 75';
 
         return implode('; ', [
             'set -o pipefail',
+            'umask 077',
             'exec 9>' . escapeshellarg(self::BACKUP_ROOT . '/.backup.lock'),
             'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
             'room=$(' . $this->room($directory) . ')',
             'if [ "$room" = 0 ]; then ' . $full . '; fi',
+            ...($sqlite === null ? [] : $this->sqlite->before($sqlite, $this->room(...), $full)),
             'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
             'status=$?',
             'if [ -n "$room" ] && [ "$(wc -c < ' . $file . ')" -ge "$room" ]; then ' . $full . '; fi',
-            'if [ $status -ne 0 ]; then rm -f ' . $file . '; fi',
+            'if [ $status -ne 0 ]; then rm -f ' . $file . ($sqlite === null ? '' : '; else ' . $this->sqlite->told()) . '; fi',
             'exit $status',
         ]);
     }

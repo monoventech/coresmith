@@ -34,7 +34,7 @@ test('deployment status covers every spec value', function () {
 });
 
 test('database type covers every spec value', function () {
-    expect(array_column(DatabaseType::cases(), 'value'))->toBe(['mysql', 'postgresql', 'redis']);
+    expect(array_column(DatabaseType::cases(), 'value'))->toBe(['mysql', 'postgresql', 'redis', 'sqlite']);
 });
 
 test('team role covers every spec value', function () {

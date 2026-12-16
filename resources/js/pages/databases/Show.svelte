@@ -9,6 +9,7 @@
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
+    import SqliteCard from '@/components/databases/SqliteCard.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
@@ -22,9 +23,11 @@
         DatabaseTunnel,
         RedisSettings,
         RestoreApp,
-        RestoreState
+        RestoreState,
+        SqliteFiles
     } from '@/lib/databases'
     import { databaseState, databaseUrl } from '@/lib/databases'
+    import { ENGINES } from '@/lib/projects'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
 
@@ -32,6 +35,7 @@
         server,
         place = null,
         database,
+        sqlite = null,
         can,
         offsite = null,
         backups = null,
@@ -61,6 +65,7 @@
             backups_failing: boolean
             shared_redis: boolean
         }
+        sqlite?: SqliteFiles | null
         can: {
             viewCredentials: boolean
             backup: boolean
@@ -79,8 +84,6 @@
         health?: DatabaseHealth | null
         tunnel?: DatabaseTunnel | null
     } = $props()
-
-    const ENGINES: Record<string, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL', redis: 'Redis' }
 
     let deleting = $state(false)
     let moving = $state(false)
@@ -234,7 +237,10 @@
 
 <AppHead title={database.name} />
 
-<BackLink href={server.href ?? route('dashboard')} label={server.href ? server.name : 'Fleet'} />
+<BackLink
+    href={server.href ?? sqlite?.href ?? route('dashboard')}
+    label={server.href ? server.name : (sqlite?.app ?? 'Fleet')}
+/>
 
 <div class="mb-6 flex flex-wrap items-end justify-between gap-6">
     <div class="min-w-0">
@@ -243,9 +249,11 @@
             <Badge variant={badge.tone === 'accent' ? 'default' : badge.tone} dot>{badge.label}</Badge>
         </div>
         <p class="type-body-sm mt-1.5 text-muted-foreground">
-            {ENGINES[database.type] ?? database.type} · on {server.name} · {database.is_external
-                ? 'existing server'
-                : 'localhost only'}{#if place}<span data-testid="database-project"
+            {ENGINES[database.type] ?? database.type} · on {server.name} · {#if sqlite}part of <Link
+                    href={sqlite.href}
+                    class="focus-ring rounded-sm font-mono text-muted-foreground">{sqlite.app}</Link
+                >{:else}{database.is_external ? 'existing server' : 'localhost only'}{/if}{#if place}<span
+                    data-testid="database-project"
                     >&nbsp;· {#if place.href}<Link href={place.href} class="focus-ring rounded-sm text-muted-foreground"
                             >{place.label}</Link
                         >{:else}{place.label}{/if}</span
@@ -301,67 +309,71 @@
 
 <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
     <div class="flex min-w-0 flex-col gap-4">
-        <div class="rounded-xl border border-border bg-card px-5.5 py-5">
-            <h3 class="type-h3 m-0 mb-1">Connection</h3>
-            <p
-                class="mb-3 text-[12.5px] text-muted-foreground"
-                data-testid={database.is_external ? 'external-database-note' : undefined}
-            >
-                {database.is_external
-                    ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
-                    : `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`}
-            </p>
-            <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
-                <div>host {database.host}</div>
-                <div>port {database.port}</div>
-                {#if database.db_user && !redis}<div>user {database.db_user}</div>{/if}
-                {#if password !== null}
-                    <div class="break-all text-foreground" data-testid="database-password">password {password}</div>
+        {#if sqlite}
+            <SqliteCard {sqlite} name={database.name} serverName={server.name} />
+        {:else}
+            <div class="rounded-xl border border-border bg-card px-5.5 py-5">
+                <h3 class="type-h3 m-0 mb-1">Connection</h3>
+                <p
+                    class="mb-3 text-[12.5px] text-muted-foreground"
+                    data-testid={database.is_external ? 'external-database-note' : undefined}
+                >
+                    {database.is_external
+                        ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
+                        : `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`}
+                </p>
+                <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
+                    <div>host {database.host}</div>
+                    <div>port {database.port}</div>
+                    {#if database.db_user && !redis}<div>user {database.db_user}</div>{/if}
+                    {#if password !== null}
+                        <div class="break-all text-foreground" data-testid="database-password">password {password}</div>
+                    {/if}
+                </div>
+                <pre
+                    class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
+                    data-testid="database-url">{dsn}</pre>
+                {#if database.has_password}
+                    <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
+                        {password !== null
+                            ? "Copy it now. It isn't shown again; rotate it if you lose it."
+                            : database.password_shown
+                              ? 'It was shown once and is encrypted at rest. Rotate it if you lose it.'
+                              : 'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
+                    </p>
+                    {#if can.viewCredentials}
+                        <div class="mt-3 flex flex-wrap gap-2">
+                            {#if password === null && !database.password_shown}
+                                <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
+                                    >Show password</Button
+                                >
+                            {:else if password !== null}
+                                <Button variant="outline" size="sm" onclick={() => copy('password', password)}
+                                    >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
+                                >
+                                <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
+                                    >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
+                                >
+                            {/if}
+                            <Button variant="ghost" size="sm" disabled={working} onclick={() => (rotating = true)}
+                                >Rotate password</Button
+                            >
+                        </div>
+                    {/if}
+                {:else}
+                    <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
+                        It has no password, so every app on {server.name} can read and change what's in it.
+                    </p>
+                    {#if can.viewCredentials}
+                        <div class="mt-3">
+                            <Button variant="outline" size="sm" disabled={working} onclick={() => (moving = true)}
+                                >Give it its own Redis</Button
+                            >
+                        </div>
+                    {/if}
                 {/if}
             </div>
-            <pre
-                class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
-                data-testid="database-url">{dsn}</pre>
-            {#if database.has_password}
-                <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
-                    {password !== null
-                        ? "Copy it now. It isn't shown again; rotate it if you lose it."
-                        : database.password_shown
-                          ? 'It was shown once and is encrypted at rest. Rotate it if you lose it.'
-                          : 'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
-                </p>
-                {#if can.viewCredentials}
-                    <div class="mt-3 flex flex-wrap gap-2">
-                        {#if password === null && !database.password_shown}
-                            <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
-                                >Show password</Button
-                            >
-                        {:else if password !== null}
-                            <Button variant="outline" size="sm" onclick={() => copy('password', password)}
-                                >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
-                            >
-                            <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
-                                >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
-                            >
-                        {/if}
-                        <Button variant="ghost" size="sm" disabled={working} onclick={() => (rotating = true)}
-                            >Rotate password</Button
-                        >
-                    </div>
-                {/if}
-            {:else}
-                <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
-                    It has no password, so every app on {server.name} can read and change what's in it.
-                </p>
-                {#if can.viewCredentials}
-                    <div class="mt-3">
-                        <Button variant="outline" size="sm" disabled={working} onclick={() => (moving = true)}
-                            >Give it its own Redis</Button
-                        >
-                    </div>
-                {/if}
-            {/if}
-        </div>
+        {/if}
         {#if tunnel}
             <TunnelCard {tunnel} {database} serverName={server.name} {password} />
         {/if}
@@ -376,39 +388,41 @@
     </div>
 
     <div class="flex min-w-0 flex-col gap-4">
-        <div class="rounded-xl border border-border bg-card px-5.5 py-5">
-            <h3 class="type-h3 m-0 mb-1">Access</h3>
-            <p class="mb-3 text-[12.5px] text-muted-foreground">
-                {database.shared_redis
-                    ? `No user of its own. Every app on ${server.name} shares it.`
-                    : redis
-                      ? 'An instance of its own. Only apps with its password get in.'
-                      : 'Its own user, with only the privileges its app needs.'}
-            </p>
-            <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
-                {#if !redis}<div>privileges {database.privilege_level}</div>{/if}
-                <div>{database.is_external ? 'reachable as its server allows' : 'reachable from localhost'}</div>
-            </div>
-            {#if connected.length > 0}
-                <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">
-                    <h4 class="type-caption m-0 mb-1 text-muted-foreground">Connected apps</h4>
-                    <ul class="m-0 flex list-none flex-wrap gap-x-4 p-0">
-                        {#each connected as app (app.href)}
-                            <li>
-                                <Link
-                                    href={app.href}
-                                    class="focus-ring inline-flex min-h-7 items-center rounded-sm font-mono text-[12.5px] text-primary-strong underline-offset-4 hover:underline"
-                                    >{app.name}</Link
-                                >
-                            </li>
-                        {/each}
-                    </ul>
-                    <p class="mt-1.5 text-[12px] text-muted-foreground">
-                        Their variables hold its password, so anyone who can edit their variables can read it.
-                    </p>
+        {#if !sqlite}
+            <div class="rounded-xl border border-border bg-card px-5.5 py-5">
+                <h3 class="type-h3 m-0 mb-1">Access</h3>
+                <p class="mb-3 text-[12.5px] text-muted-foreground">
+                    {database.shared_redis
+                        ? `No user of its own. Every app on ${server.name} shares it.`
+                        : redis
+                          ? 'An instance of its own. Only apps with its password get in.'
+                          : 'Its own user, with only the privileges its app needs.'}
+                </p>
+                <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
+                    {#if !redis}<div>privileges {database.privilege_level}</div>{/if}
+                    <div>{database.is_external ? 'reachable as its server allows' : 'reachable from localhost'}</div>
                 </div>
-            {/if}
-        </div>
+                {#if connected.length > 0}
+                    <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">
+                        <h4 class="type-caption m-0 mb-1 text-muted-foreground">Connected apps</h4>
+                        <ul class="m-0 flex list-none flex-wrap gap-x-4 p-0">
+                            {#each connected as app (app.href)}
+                                <li>
+                                    <Link
+                                        href={app.href}
+                                        class="focus-ring inline-flex min-h-7 items-center rounded-sm font-mono text-[12.5px] text-primary-strong underline-offset-4 hover:underline"
+                                        >{app.name}</Link
+                                    >
+                                </li>
+                            {/each}
+                        </ul>
+                        <p class="mt-1.5 text-[12px] text-muted-foreground">
+                            Their variables hold its password, so anyone who can edit their variables can read it.
+                        </p>
+                    </div>
+                {/if}
+            </div>
+        {/if}
         {#if redis_memory}
             {#key redis_memory.memory_mb + redis_memory.role}
                 <RedisMemoryCard
@@ -446,10 +460,12 @@
                         ? "Removes it from Coresmith. The shared Redis keeps running and keeps what's in it."
                         : redis
                           ? `Stops and removes its Redis instance on ${server.name}, with everything in it.`
-                          : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
+                          : sqlite
+                            ? `If ${sqlite.app} doesn't use SQLite any more, stop looking for its files.`
+                            : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
                 </p>
                 <Button variant="outline" size="sm" class="text-destructive-strong" onclick={() => (deleting = true)}
-                    >Delete this database</Button
+                    >{sqlite ? 'Stop its backups' : 'Delete this database'}</Button
                 >
             </div>
         {/if}
@@ -518,13 +534,17 @@
         >
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
-                    <Dialog.Title>Delete {database.name}?</Dialog.Title>
+                    <Dialog.Title
+                        >{sqlite ? `Stop backing up ${database.name}?` : `Delete ${database.name}?`}</Dialog.Title
+                    >
                     <Dialog.Description
                         >{database.shared_redis
                             ? `It's removed from Coresmith. The shared Redis on ${server.name} keeps running and keeps what's in it.`
                             : redis
                               ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone and apps using it stop working.`
-                              : `Coresmith drops it and its user from ${server.name}. Everything in it is gone and apps using it stop working. Take a backup first if anything still needs the data.`}</Dialog.Description
+                              : sqlite
+                                ? `The backups stay on ${server.name}${offsite ? ' and in S3' : ''}, but this page goes, so you can't restore them from here. If ${sqlite.app} keeps SQLite files again, backups start again.`
+                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone and apps using it stop working. Take a backup first if anything still needs the data.`}</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4">
@@ -538,9 +558,11 @@
                     />
                 </div>
                 <Dialog.Footer>
-                    <Button variant="ghost" type="button" onclick={stopDeleting}>Keep it</Button>
+                    <Button variant="ghost" type="button" onclick={stopDeleting}
+                        >{sqlite ? 'Keep them' : 'Keep it'}</Button
+                    >
                     <Button variant="destructive" type="submit" disabled={processing || typed !== database.name}
-                        >Delete it</Button
+                        >{sqlite ? 'Stop its backups' : 'Delete it'}</Button
                     >
                 </Dialog.Footer>
             {/snippet}
@@ -554,6 +576,7 @@
         serverId={server.id}
         databaseId={database.id}
         databaseName={database.name}
+        stops={sqlite?.running ? sqlite.app : null}
         {apps}
     />
 {/if}

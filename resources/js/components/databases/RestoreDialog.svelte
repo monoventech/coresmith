@@ -13,12 +13,14 @@
         serverId,
         databaseId,
         databaseName,
+        stops = null,
         apps
     }: {
         backup: BackupRow | null
         serverId: string
         databaseId: string
         databaseName: string
+        stops?: string | null
         apps: RestoreApp[]
     } = $props()
 
@@ -79,6 +81,11 @@
             <p class="mt-3 mb-0 text-[13px] text-muted-foreground">
                 Coresmith backs up {databaseName} as it is now first, so you can go back.
             </p>
+            {#if stops}
+                <p class="mt-3 mb-0 text-[13px] text-muted-foreground" data-testid="restore-stops">
+                    {stops} stops until it's done, and visitors see the maintenance page.
+                </p>
+            {/if}
             {#if running.length > 0}
                 <fieldset class="m-0 mt-4 border-0 p-0" data-testid="restore-apps">
                     <legend class="mb-1.5 p-0 text-[13px] font-medium">Stop while it restores:</legend>

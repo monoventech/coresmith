@@ -31,6 +31,7 @@ use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\SqliteDatabase;
 use App\Models\User;
 use App\Services\Address\AppAddressNames;
 use App\Services\Address\DefaultAddress;
@@ -286,6 +287,7 @@ final class ApplicationController extends Controller
                     ->filter(fn(ManagedDatabase $database): bool => $request->user()->can('view', $database))
                     ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$server, $database]), 'status' => (string) $database->status])
                     ->values()->all(),
+                'sqlite' => $this->sqlite($user, $server, $application),
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),
                 'databases_href' => route('servers.applications.databases.store', [$server, $application]),
                 'env' => $canManageEnvironment ? (string) $application->env_variables : null,
@@ -380,6 +382,20 @@ final class ApplicationController extends Controller
                     'href' => route('servers.applications.deployments.show', [$server, $application, $deployment, 'from' => 'app']),
                 ])->values()->all(),
         ]);
+    }
+
+    /**
+     * @return array{href: string, last: string|null, failing: bool}|null
+     */
+    private function sqlite(User $user, Server $server, Application $application): ?array
+    {
+        $database = SqliteDatabase::query()->where('application_id', $application->getKey())->where('server_id', $server->getKey())->first();
+
+        return $database === null || !$user->can('view', $database) ? null : [
+            'href' => route('servers.databases.show', [$server, $database]),
+            'last' => Formats::when($database->last_backup_at),
+            'failing' => $database->backupsInTrouble(),
+        ];
     }
 
     /**

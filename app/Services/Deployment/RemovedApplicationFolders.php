@@ -11,6 +11,8 @@ namespace App\Services\Deployment;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\Server;
+use App\Models\SqliteDatabase;
+use App\Services\Database\SqliteBackups;
 use App\Services\Moves\Servers\CaddyCertificates;
 use App\Services\Php\PhpLimits;
 use App\Services\Process\FpmPoolBuilder;
@@ -25,7 +27,7 @@ final class RemovedApplicationFolders
 {
     public const KEEP_DAYS = 7;
 
-    public function __construct(private readonly CaddyCertificates $certificates) {}
+    public function __construct(private readonly CaddyCertificates $certificates, private readonly SqliteBackups $sqlite) {}
 
     /**
      * @return Collection<int, Application>
@@ -63,6 +65,7 @@ final class RemovedApplicationFolders
         foreach ($this->due($server) as $application) {
             try {
                 $connection->execute(self::command($application), sudo: true)->throw();
+                $this->forgetBackups($connection, $application);
             } catch (InvalidArgumentException | SSHCommandFailedException $failure) {
                 report($failure);
 
@@ -83,6 +86,16 @@ final class RemovedApplicationFolders
         }
 
         return $cleared;
+    }
+
+    private function forgetBackups(SSHConnection $connection, Application $application): void
+    {
+        $database = SqliteDatabase::query()->where('application_id', $application->getKey())->first();
+
+        if ($database !== null) {
+            $this->sqlite->remove($connection, $database);
+            $database->forceDelete();
+        }
     }
 
     public static function command(Application $application): string

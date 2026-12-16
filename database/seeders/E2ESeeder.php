@@ -38,6 +38,7 @@ use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Service;
 use App\Models\SourceProvider;
+use App\Models\SqliteDatabase;
 use App\Models\SshKey;
 use App\Models\Team;
 use App\Models\TeamDomain;
@@ -224,6 +225,10 @@ final class E2ESeeder extends Seeder
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'fresh_db', 'db_user' => 'fresh_db', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'broken_db', 'db_user' => 'broken_db', 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
         ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
+        SqliteDatabase::factory()->for(Application::query()->where('slug', 'relay-edge')->sole())->create([
+            'files' => [['path' => 'storage/relay.db', 'bytes' => 18_874_368], ['path' => 'storage/sessions.sqlite', 'bytes' => 90_112]],
+            'last_backup_at' => now()->subHours(5),
+        ]);
         $this->application('forge-copy', 9970, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=copied-from-forge"]);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {

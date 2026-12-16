@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\PowerState;
+use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\BackupDestination;
@@ -63,7 +64,8 @@ final class RestoreDatabase implements ShouldQueue
 
         $server = $this->database->server;
         $folder = DatabaseManager::BACKUP_ROOT . '/' . $name;
-        $working = "{$folder}/.restore-{$this->stamp}.sql.gz";
+        $extension = $this->database->backupExtension();
+        $working = "{$folder}/.restore-{$this->stamp}.{$extension}";
         $when = $this->progress()->when();
         $stopped = [];
 
@@ -73,16 +75,18 @@ final class RestoreDatabase implements ShouldQueue
 
             try {
                 $safety = $databases->backup($connections->for($server), $this->database, $safetyStamp);
+            } catch (NoSqliteFiles) {
+                $safety = null;
             } catch (Throwable $e) {
                 $this->progress()->finish(false, "Coresmith couldn't back up {$name} as it is now, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
 
                 return;
             }
 
-            $this->progress()->step('copying', ['safety' => $safetyStamp]);
+            $this->progress()->step('copying', ['safety' => $safety === null ? null : $safetyStamp]);
 
             try {
-                $this->copy($connections, $offsite, "{$folder}/{$name}-{$this->stamp}.sql.gz", $working);
+                $this->copy($connections, $offsite, "{$folder}/{$name}-{$this->stamp}.{$extension}", $working);
             } catch (Throwable $e) {
                 $this->progress()->finish(false, "Coresmith couldn't get the backup from {$when} ready, so nothing changed. " . SSHCommandFailedException::reason($this->runtime($e)));
 
@@ -117,8 +121,13 @@ final class RestoreDatabase implements ShouldQueue
                 $reason = SSHCommandFailedException::reason($this->runtime($e));
 
                 try {
-                    $databases->restore($connections->for($server), $this->database, $safety);
-                    $error = "Coresmith couldn't restore the backup from {$when}, so it put back the copy it took first. {$reason}";
+                    if ($safety !== null) {
+                        $databases->restore($connections->for($server), $this->database, $safety);
+                    }
+
+                    $error = $safety === null
+                        ? "Coresmith couldn't restore the backup from {$when}. {$reason}"
+                        : "Coresmith couldn't restore the backup from {$when}, so it put back the copy it took first. {$reason}";
                 } catch (Throwable) {
                     $error = "Coresmith couldn't restore the backup from {$when}, or put back the copy it took first, so {$name} may be empty. Restore {$safety} on {$server->name} by hand. {$reason}";
                 }

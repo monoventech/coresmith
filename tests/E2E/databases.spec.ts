@@ -7,6 +7,7 @@ import {
     databaseRow,
     dialog,
     expect,
+    gotoApplication,
     gotoDatabase,
     gotoServerTab,
     noSidewaysScroll,
@@ -888,6 +889,90 @@ test.describe('backups and restore', () => {
                 dialog(page).getByRole('heading', { name: 'Type atlas_production to restore it.' })
             ).toBeVisible()
             expect(await blockingViolations(page), `restore step 2 in ${theme}`).toEqual([])
+        })
+    }
+})
+
+test.describe('the SQLite files of an app', () => {
+    const row = { stamp: '20261111020000', when: 'Nov 11, 02:00', size: '4 MB', on_server: true, in_s3: false }
+
+    async function filesShowing(page: Page, props: Record<string, unknown> = {}) {
+        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+            current.backups = { rows: [row], server_error: null, s3_error: null }
+            Object.assign(current, props)
+        })
+    }
+
+    test('they are on the Databases tab, with a page that lists the files and the backups', async ({ page }) => {
+        await filesShowing(page)
+        await gotoServerTab(page, 'outpost-01', 'Databases')
+        await expect(databaseRow(page, 'relay-edge.sqlite')).toContainText('Ready')
+        await expect(page.getByTestId('databases-notes')).toHaveText(
+            'SQLite databases are files that only their app can open.'
+        )
+        expect(await noSidewaysScroll(page)).toBe(true)
+
+        await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+
+        await expect(page.getByTestId('sqlite-file')).toHaveText([
+            /storage\/relay\.db\s+18 MB/,
+            /storage\/sessions\.sqlite\s+88 KB/
+        ])
+        await expect(page.getByTestId('sqlite-card')).toContainText(
+            "relay-edge.sqlite is Coresmith's name for these files. relay-edge keeps them through every deploy, and each backup has a copy of every one."
+        )
+        await expect(page.getByTestId('backup-row')).toHaveCount(1)
+        await expect(page.getByRole('heading', { name: 'Connection' })).toHaveCount(0)
+        await expect(page.getByRole('heading', { name: 'Danger zone' })).toHaveCount(0)
+        expect(await noSidewaysScroll(page)).toBe(true)
+
+        await page.getByRole('link', { name: 'relay-edge', exact: true }).first().click()
+        await expect(page.getByRole('heading', { level: 1, name: 'relay-edge', exact: true })).toBeVisible()
+    })
+
+    test('the app says when they were backed up and leads to the backups', async ({ page }, testInfo) => {
+        test.skip(testInfo.project.name.startsWith('mobile'), 'The phone layout has no Environment card')
+
+        await gotoApplication(page, 'outpost-01', 'relay-edge')
+        await expect(page.getByTestId('sqlite-backups')).toContainText('Its SQLite files were last backed up')
+        await page.getByRole('link', { name: 'See the backups' }).click()
+        await expect(page.getByRole('heading', { level: 1, name: 'relay-edge.sqlite' })).toBeVisible()
+    })
+
+    test('restoring says the app stops, and asks nothing about other apps', async ({ page }) => {
+        await filesShowing(page)
+        await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+        await page.getByRole('button', { name: 'Restore the backup from Nov 11, 02:00' }).click()
+
+        await expect(dialog(page).getByTestId('restore-stops')).toHaveText(
+            "relay-edge stops until it's done, and visitors see the maintenance page."
+        )
+        await expect(dialog(page).getByTestId('restore-apps')).toHaveCount(0)
+    })
+
+    test('files that went missing can be restored, or left behind', async ({ page }) => {
+        await filesShowing(page, {
+            sqlite: { app: 'relay-edge', href: '/dashboard', running: true, files: [], more: 0, rails: false },
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: false, retry: false }
+        })
+        await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+
+        await expect(page.getByTestId('sqlite-missing')).toHaveText(
+            "Coresmith found none of relay-edge's SQLite files on outpost-01."
+        )
+        await page.getByRole('button', { name: 'Stop its backups' }).click()
+        await expect(dialog(page).getByRole('heading', { name: 'Stop backing up relay-edge.sqlite?' })).toBeVisible()
+        await dialog(page).getByRole('button', { name: 'Keep them' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`the page has no serious or critical violations in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await filesShowing(page)
+            await gotoDatabase(page, 'outpost-01', 'relay-edge.sqlite')
+            await expect(page.getByTestId('backup-row')).toHaveCount(1)
+            expect(await blockingViolations(page), `SQLite page in ${theme}`).toEqual([])
         })
     }
 })
