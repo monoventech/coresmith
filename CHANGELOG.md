@@ -11,6 +11,23 @@
 ### Changed
 - chore: Vite 8.3.7, and a daily look for new package advisories (#350)
 
+## What's new
+
+- **Change rows in the browser.** On a PostgreSQL or MySQL table, open a row and choose **Edit** or **Delete**, or choose **Add a row** above the table. If something else changed the row after you opened it, nothing is saved and Coresmith says so.
+- **Download a table as CSV**, with the filter and order on screen, up to 100,000 rows. Results in the **SQL** tab download too.
+- **Describe what you want and AI writes the SQL.** It appears in the editor with a line on what it does, and nothing runs until you choose **Run**. AI sees your tables' names and columns, never their rows, and email addresses, passwords and long texts in your SQL stay in your browser. It's on Pro and Business, and on self-hosted Coresmith with an AI provider connected.
+- **Save queries.** Give one a name in the **SQL** tab, and everyone who can open the database's data can use it.
+- **Look through a Redis.** **Browse data** on a Redis lists its keys with their type, size and expiry, and shows what each one holds. You can delete a key, or empty a numbered database.
+
+## Fixed
+
+- **Long numbers inside JSON keep every digit when you open a row.** Past 15 digits they were rounded on screen. The stored value was never touched.
+- **"Allow changes and run it" only runs what's still in the editor.** After you changed the SQL, the button could run the statement that had been refused before.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.69 (2026-12-16)
 
 ### Added
