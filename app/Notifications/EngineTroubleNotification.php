@@ -60,7 +60,7 @@ final class EngineTroubleNotification extends Notification implements ShouldQueu
         $mail->fact($databases->count() === 1 ? 'Database' : 'Databases', Formats::some($databases->all()));
 
         return $mail
-            ->line($down ? "You'll get one more email when it's running." : 'Coresmith tells you once, until it calms down.')
+            ->line($down ? "You'll get one more email when it's running." : "That's the only email about it, unless connections drop and run short again.")
             ->action("Open {$server->name}'s databases", app(TeamLinks::class)->serverDatabases($server));
     }
 }

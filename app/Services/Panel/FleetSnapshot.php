@@ -58,7 +58,7 @@ final class FleetSnapshot
     /** @var Collection<string, Collection<int, ServerMetric>>|null */
     private ?Collection $recent = null;
 
-    /** @var Collection<int, array{engine: DatabaseEngine, database: ManagedDatabase}>|null */
+    /** @var Collection<int, array{engine: DatabaseEngine, databases: Collection<int, ManagedDatabase>}>|null */
     private ?Collection $engines = null;
 
     public function __construct(private readonly Team $team, private readonly ?User $viewer = null) {}
@@ -148,6 +148,7 @@ final class FleetSnapshot
             $server->status === ServerStatus::Pending => ['key' => 'pending', 'label' => 'Not provisioned', 'tone' => 'default'],
             CloudTask::running($server, CloudTask::RESIZE) => ['key' => 'resizing', 'label' => 'Resizing', 'tone' => 'accent'],
             CloudTask::of($server)?->type === CloudTask::RESIZE && CloudTask::of($server)?->state === CloudTask::FAILED => ['key' => 'resize_failed', 'label' => 'Resize failed', 'tone' => 'warning'],
+            $this->stoppedOn($server) !== null => ['key' => 'engine_down', 'label' => "{$this->stoppedOn($server)} stopped", 'tone' => 'destructive'],
             $this->runningOn($server) !== null => ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
             $memory !== null && $memory >= self::MEMORY_WARNING => ['key' => 'memory', 'label' => 'Memory ' . (int) round($memory) . '%', 'tone' => 'warning'],
             $disk !== null && $disk >= self::DISK_WARNING => ['key' => 'warning', 'label' => 'Disk ' . (int) round($disk) . '%', 'tone' => 'warning'],
@@ -261,11 +262,11 @@ final class FleetSnapshot
             $concerns[$item['about']] ??= ['severity' => $item['severity'], 'summary' => $item['summary']];
         }
 
-        foreach ($this->enginesInTrouble()->pluck('engine')->where('trouble', DatabaseEngine::DOWN) as $engine) {
-            $server = "server:{$engine->server_id}";
-
-            if (($concerns[$server]['severity'] ?? null) !== 'critical') {
-                $concerns[$server] = ['severity' => 'critical', 'summary' => "{$engine->name()} stopped"];
+        foreach ($this->stopped() as ['engine' => $engine, 'databases' => $databases]) {
+            foreach (["server:{$engine->server_id}" => "{$engine->name()} stopped", ...$databases->mapWithKeys(fn(ManagedDatabase $database): array => ["database:{$database->getKey()}" => 'not running'])->all()] as $about => $summary) {
+                if (($concerns[$about]['severity'] ?? null) !== 'critical') {
+                    $concerns[$about] = ['severity' => 'critical', 'summary' => $summary];
+                }
             }
         }
 
@@ -277,11 +278,24 @@ final class FleetSnapshot
      */
     public function stoppedEngines(): array
     {
-        return $this->enginesInTrouble()->pluck('engine')->where('trouble', DatabaseEngine::DOWN)->map(fn(DatabaseEngine $engine): string => $engine->key())->values()->all();
+        return $this->stopped()->map(fn(array $one): string => $one['engine']->key())->all();
+    }
+
+    private function stoppedOn(Server $server): ?string
+    {
+        return $this->stopped()->pluck('engine')->firstWhere('server_id', $server->getKey())?->name();
     }
 
     /**
-     * @return Collection<int, array{engine: DatabaseEngine, database: ManagedDatabase}>
+     * @return Collection<int, array{engine: DatabaseEngine, databases: Collection<int, ManagedDatabase>}>
+     */
+    private function stopped(): Collection
+    {
+        return $this->enginesInTrouble()->filter(fn(array $one): bool => $one['engine']->trouble === DatabaseEngine::DOWN)->values();
+    }
+
+    /**
+     * @return Collection<int, array{engine: DatabaseEngine, databases: Collection<int, ManagedDatabase>}>
      */
     private function enginesInTrouble(): Collection
     {
@@ -293,8 +307,8 @@ final class FleetSnapshot
         $databases = $engines->isEmpty() ? new Collection : $this->databasesQuery()->where('status', ManagedDatabase::READY)->whereIn('server_id', $engines->pluck('server_id'))->orderBy('name')->get();
 
         return $this->engines = $engines
-            ->map(fn(DatabaseEngine $engine): array => ['engine' => $engine, 'database' => $databases->first(fn(ManagedDatabase $database): bool => $database->server_id === $engine->server_id && $database->type === $engine->type)])
-            ->whereNotNull('database')
+            ->map(fn(DatabaseEngine $engine): array => ['engine' => $engine, 'databases' => $databases->filter(fn(ManagedDatabase $database): bool => $database->server_id === $engine->server_id && $database->type === $engine->type)->values()])
+            ->filter(fn(array $one): bool => $one['databases']->isNotEmpty())
             ->values();
     }
 
@@ -361,14 +375,14 @@ final class FleetSnapshot
             ];
         }
 
-        foreach ($this->enginesInTrouble() as ['engine' => $engine, 'database' => $database]) {
+        foreach ($this->enginesInTrouble() as ['engine' => $engine, 'databases' => $databases]) {
             $down = $engine->trouble === DatabaseEngine::DOWN;
 
             $items[] = [
                 'severity' => $down ? 'critical' : 'warning',
                 'subject' => "{$engine->name()} on {$engine->server->name}",
                 'summary' => $down ? 'not running' : 'almost out of connections',
-                'href' => route('servers.databases.show', [app(RouteKeys::class)->server($engine->server_id), $database]),
+                'href' => route('servers.databases.show', [app(RouteKeys::class)->server($engine->server_id), $databases->first()]),
                 'about' => 'engine:' . $engine->getKey(),
             ];
         }

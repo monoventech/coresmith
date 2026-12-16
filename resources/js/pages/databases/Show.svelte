@@ -140,6 +140,7 @@
     }
     const takesBackups = $derived(database.type !== 'redis')
     const running = $derived(restore?.state === 'running')
+    const unavailable = $derived(running || stopped !== null)
     const empty = $derived(health?.state === 'read' && health.tables.length === 0)
 
     $effect(() => {
@@ -345,7 +346,7 @@
         {/if}
     </div>
     {#if can.backup}
-        <Button variant="outline" disabled={running} onclick={backup}>Back up now</Button>
+        <Button variant="outline" disabled={unavailable} onclick={backup}>Back up now</Button>
     {/if}
 </div>
 
@@ -575,7 +576,7 @@
                 <p class="m-0 mb-3 text-[12.5px] text-muted-foreground">
                     Bring in a database from another host, using its address or a link to a dump.
                 </p>
-                <Button variant="outline" size="sm" disabled={running} onclick={() => (importing = true)}
+                <Button variant="outline" size="sm" disabled={unavailable} onclick={() => (importing = true)}
                     >Import data</Button
                 >
             </div>

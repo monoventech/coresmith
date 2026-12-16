@@ -257,7 +257,9 @@ test('a stopped engine shows on its databases wherever they are listed', functio
 
     $explorer = app(ExplorerPresenter::class)->present($owner, $server->team);
     expect(array_column($explorer['projects'][0]['databases'], 'state', 'name'))->toBe(['shop' => ['key' => 'down', 'label' => 'Not running', 'tone' => 'destructive'], 'words' => ['key' => 'ready', 'label' => 'Ready', 'tone' => 'success']])
+        ->and(array_column($explorer['projects'][0]['databases'], 'alert', 'name'))->toBe(['shop' => ['severity' => 'critical', 'summary' => 'not running'], 'words' => null])
         ->and($explorer['servers'][0]['alert'])->toBe(['severity' => 'critical', 'summary' => 'PostgreSQL stopped'])
+        ->and($explorer['servers'][0]['state'])->toBe(['key' => 'engine_down', 'label' => 'PostgreSQL stopped', 'tone' => 'destructive'])
         ->and(collect($explorer['attention'])->firstWhere('subject', 'PostgreSQL on forge-01'))->toMatchArray(['severity' => 'critical', 'summary' => 'not running', 'href' => route('servers.databases.show', [$server, $database])]);
 });
 
