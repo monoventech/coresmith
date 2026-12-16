@@ -28,6 +28,7 @@
     let errors = $state<Record<string, string>>({})
 
     const running = $derived(version.state === 'running')
+    const goesBack = $derived(!running && version.kept !== null && !version.back)
     const step = $derived(
         {
             installing: `Installing ${version.name} ${version.to} beside ${version.from}.`,
@@ -90,7 +91,7 @@
         </p>
     {/if}
 
-    {#if running! && version.kept !== null && !version.back}
+    {#if goesBack}
         <p class="m-0 mt-3 text-[12.5px] text-muted-foreground" data-testid="version-kept">
             Upgraded from {version.kept}{version.when ? ` ${version.when}` : ''}. {version.name}
             {version.kept} stays on {server.name} until {version.kept_until}, in case you need to go back.
@@ -102,7 +103,7 @@
             {#if version.newer.length > 0}
                 <Button variant="outline" size="sm" disabled={busy} onclick={() => ask('upgrade')}>Upgrade</Button>
             {/if}
-            {#if version.kept !== null && !version.back}
+            {#if goesBack}
                 <Button variant="outline" size="sm" disabled={busy} onclick={() => ask('back')}
                     >Go back to {version.kept}</Button
                 >
