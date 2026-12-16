@@ -738,6 +738,9 @@ install_database_engine() {
             amzn-*) run dnf install -y mariadb118-server ;;
             *) run dnf install -y mysql-server ;;
             esac
+            if [ -d /etc/my.cnf.d ]; then
+                printf '[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n' >/etc/my.cnf.d/coresmith-bind.cnf
+            fi
         fi
         run systemctl enable --now mysqld || run systemctl enable --now mysql || run systemctl enable --now mariadb || true
         close_mysql_root
@@ -1389,6 +1392,8 @@ start_unconfined() {
     [ -n "$UNCONFINED" ] || return 0
 
     for service in "$@"; do
+        [ -f "$SYSTEM_UNITS/${service}.service" ] || continue
+
         folder="$LOCAL_UNITS/${service}.service.d"
         mkdir -p "$folder"
         {

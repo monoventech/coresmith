@@ -17,6 +17,6 @@ final class ToolPath
      */
     public static function environment(): array
     {
-        return ['PATH' => implode(':', array_unique([...array_filter(explode(':', (string) getenv('PATH'))), self::INSTALLED_IN]))];
+        return ['PATH' => implode(':', array_unique([...explode(':', getenv('PATH') ?: '/usr/bin:/bin'), self::INSTALLED_IN]))];
     }
 }

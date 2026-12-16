@@ -13,5 +13,5 @@ test('an update looks for its tools in /usr/local/bin even where sudo leaves tha
 })->with([
     "Red Hat's sudo" => ['/sbin:/bin:/usr/sbin:/usr/bin', '/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/bin'],
     "Ubuntu's sudo" => ['/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin', '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin'],
-    'nothing at all' => ['', '/usr/local/bin'],
+    'nothing at all' => ['', '/usr/bin:/bin:/usr/local/bin'],
 ]);
