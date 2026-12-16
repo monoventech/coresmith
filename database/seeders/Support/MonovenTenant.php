@@ -17,6 +17,7 @@ use App\Enums\TeamRole;
 use App\Models\AppCheckDay;
 use App\Models\Application;
 use App\Models\CloudProvider;
+use App\Models\DatabaseEngine;
 use App\Models\Deployment;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
@@ -311,6 +312,7 @@ final class MonovenTenant
     {
         $this->applications['atlas']->databases()->attach(ManagedDatabase::factory()->postgres()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'atlas_production', 'db_user' => 'atlas_app']));
         ManagedDatabase::factory()->postgres()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'ledger_production', 'db_user' => 'ledger_app']);
+        DatabaseEngine::factory()->for($this->servers['forge-01'])->create(['memory_mb' => 1024]);
         ManagedDatabase::factory()->for($this->team)->for($this->servers['anvil-01'])->create(['name' => 'warehouse', 'db_user' => 'warehouse_app']);
         ManagedDatabase::factory()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'legacy_reports', 'db_user' => 'reports_app', 'is_external' => true]);
         ManagedDatabase::factory()->redis()->for($this->team)->for($this->servers['forge-01'])->create(['name' => 'cache_production', 'db_user' => null, 'port' => 6380]);

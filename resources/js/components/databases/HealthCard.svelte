@@ -9,8 +9,15 @@
         health,
         databaseName,
         serverName,
-        gaveUp
-    }: { health: DatabaseHealth; databaseName: string; serverName: string; gaveUp: boolean } = $props()
+        gaveUp,
+        canRaise = false
+    }: {
+        health: DatabaseHealth
+        databaseName: string
+        serverName: string
+        gaveUp: boolean
+        canRaise?: boolean
+    } = $props()
 
     const count = new Intl.NumberFormat('en-GB')
     const engine = $derived(health.version?.split(' ')[0])
@@ -46,7 +53,9 @@
         </dl>
         {#if health.crowded}
             <p class="m-0 mt-3 text-[12.5px] text-warning-strong" data-testid="health-crowded">
-                {engine} on {serverName} has almost no connections left. When it runs out, apps can't reach their databases.
+                {engine} on {serverName} has almost no connections left. When it runs out, apps can't reach their databases.{canRaise
+                    ? ' Raise the limit under Memory and connections.'
+                    : ''}
             </p>
         {/if}
         {#if health.tables.length > 0}
