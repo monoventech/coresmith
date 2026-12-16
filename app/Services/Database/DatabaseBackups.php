@@ -67,16 +67,20 @@ final class DatabaseBackups
     {
         $listing = Cache::get($this->cacheKey($database));
 
-        return $listing instanceof BackupListing ? $listing : null;
+        return is_array($listing) ? BackupListing::fromArray($listing) : null;
     }
 
     public function refresh(ManagedDatabase $database): BackupListing
     {
         $listing = $this->list($database);
-
-        Cache::put($this->cacheKey($database), $listing, self::CACHE_SECONDS);
+        $this->keep($database, $listing);
 
         return $listing;
+    }
+
+    public function keep(ManagedDatabase $database, BackupListing $listing, int $seconds = self::CACHE_SECONDS): void
+    {
+        Cache::put($this->cacheKey($database), $listing->toArray(), $seconds);
     }
 
     public function forget(ManagedDatabase $database): void
