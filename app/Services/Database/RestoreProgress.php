@@ -24,12 +24,27 @@ final readonly class RestoreProgress
         return Backup::at($this->stamp)->format('M j, H:i');
     }
 
+    public function import(): ?string
+    {
+        $import = ((array) $this->database->fresh()?->restore)['import'] ?? null;
+
+        return is_string($import) ? $import : null;
+    }
+
+    public function source(): string
+    {
+        $import = $this->import();
+
+        return $import === null ? "the backup from {$this->when()}" : "the data from {$import}";
+    }
+
     /**
      * @param  array<string, mixed>  $extra
      */
     public function step(string $step, array $extra = []): void
     {
-        $current = $step === 'backing_up' ? [] : (array) ($this->database->fresh()?->restore ?? []);
+        $before = (array) ($this->database->fresh()?->restore ?? []);
+        $current = $step === 'backing_up' && !isset($before['import']) ? [] : $before;
 
         $this->database->forceFill(['restore' => [
             'safety' => null,
@@ -74,9 +89,14 @@ final readonly class RestoreProgress
 
         app(DatabaseBackups::class)->forget($fresh);
 
-        activity()->performedOn($fresh->subject())->causedBy(User::query()->find($this->by))->withProperties(['from' => $this->stamp, 'database' => $fresh->name])->log($succeeded ? 'database_restored' : 'database_restore_failed');
+        $import = $this->import();
 
-        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $this->when(), $error, $steps), about: $fresh->server), report: true);
+        activity()->performedOn($fresh->subject())->causedBy(User::query()->find($this->by))->withProperties(['from' => $import ?? $this->stamp, 'database' => $fresh->name])->log(match (true) {
+            $import === null => $succeeded ? 'database_restored' : 'database_restore_failed',
+            default => $succeeded ? 'database_imported' : 'database_import_failed',
+        });
+
+        rescue(fn() => app(TeamNotifier::class)->send($fresh->team, Preferences::SERVER_ALERTS, new DatabaseRestoreNotification($fresh, $succeeded, $this->when(), $error, $steps, $import), about: $fresh->server), report: true);
     }
 
     /**

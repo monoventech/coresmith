@@ -15,7 +15,7 @@ require __DIR__ . '/../../vendor/autoload.php';
 
 [, $os, $version] = $argv;
 $server = (new Server)->setRawAttributes(['os_name' => $os, 'os_version' => $version]);
-$databases = in_array($os, ['ubuntu', 'debian'], true) ? ['mysql-server', 'postgresql', 'redis-server'] : ['mysql-server', 'postgresql-server', 'redis'];
+$databases = in_array($os, ['ubuntu', 'debian'], true) ? ['mysql-server', 'postgresql', 'redis-server'] : ['mysql-server', 'postgresql-server', 'postgresql-contrib', 'redis'];
 
 echo BasePackages::repositories($server) ?? 'true', PHP_EOL;
 echo implode(PHP_EOL, array_unique([

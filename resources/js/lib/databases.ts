@@ -1,7 +1,14 @@
 import type { StateTone } from '@/lib/fleet'
 import type { Pages } from '@/lib/paging'
 
-export type BackupRow = { stamp: string; when: string; size: string; on_server: boolean; in_s3: boolean }
+export type BackupRow = {
+    stamp: string
+    when: string
+    size: string
+    on_server: boolean
+    in_s3: boolean
+    note?: string | null
+}
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
@@ -13,9 +20,15 @@ export type RestoreState = {
     step: string | null
     error: string | null
     copy_of: string | null
+    import: string | null
+    left: string[]
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
+
+export function appsToStop(apps: RestoreApp[]): string[] {
+    return apps.filter((app) => app.running && app.uses).map((app) => app.id)
+}
 
 export type SqliteFiles = {
     app: string
@@ -28,6 +41,8 @@ export type SqliteFiles = {
 
 export function restoreStep(step: string | null, database: string, copy = false): string {
     switch (step) {
+        case 'bringing':
+            return `Copying the data over. ${database} stays as it is until that's done.`
         case 'backing_up':
             return `Backing up ${database} as it is now.`
         case 'copying':

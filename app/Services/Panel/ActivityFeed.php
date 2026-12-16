@@ -450,6 +450,8 @@ final class ActivityFeed
             'database_backup_downloaded' => [$this->text('Backup of '), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' downloaded')],
             'database_restored' => [$this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' restored from the backup of ' . Backup::at((string) ($properties['from'] ?? ''))->format('M j, H:i'))],
             'database_restore_failed' => [$this->text("Couldn't restore "), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' from the backup of ' . Backup::at((string) ($properties['from'] ?? ''))->format('M j, H:i'))],
+            'database_imported' => [$this->text('Data from '), $this->mono((string) ($properties['from'] ?? '')), $this->text(' imported into '), $this->mono($database->name ?? (string) ($properties['database'] ?? ''))],
+            'database_import_failed' => [$this->text("Couldn't import data into "), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' from '), $this->mono((string) ($properties['from'] ?? ''))],
             'sqlite_backups_stopped' => [$this->text('Backups of '), $this->mono((string) ($properties['database'] ?? '')), $this->text(' stopped, its files are gone')],
             'database_copied' => [$this->mono($database?->name), $this->text(' created from a backup of '), $this->mono((string) ($properties['of'] ?? ''))],
             'database_deleted' => [$this->text('Database '), $this->mono($database?->name), $this->text(' deleted')],

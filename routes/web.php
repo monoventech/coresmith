@@ -30,6 +30,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
+use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DeploymentAiController;
@@ -382,6 +383,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/restore', [DatabaseRestoreController::class, 'store'])
         ->middleware('throttle:6,1,database-restore')
         ->name('servers.databases.restore');
+    Route::post('servers/{server}/databases/{database}/import', DatabaseImportController::class)
+        ->middleware('throttle:6,1,database-import')
+        ->name('servers.databases.import');
     Route::get('servers/{server}/databases/{database}/backups/{stamp}', DatabaseBackupDownloadController::class)
         ->where('stamp', '[0-9]{14}')
         ->middleware('throttle:10,1,database-download')

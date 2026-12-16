@@ -19,6 +19,7 @@ final class RestoreSteps
     public const FAILED = 'failed';
 
     private const LABELS = [
+        'bringing' => 'Copy the data',
         'backing_up' => 'Back up first',
         'copying' => 'Get the backup',
         'stopping' => 'Stop apps',
@@ -26,7 +27,7 @@ final class RestoreSteps
         'starting' => 'Start apps',
     ];
 
-    private const ONLY_WHEN_RUN = ['backing_up', 'stopping', 'starting'];
+    private const ONLY_WHEN_RUN = ['bringing', 'backing_up', 'stopping', 'starting'];
 
     /**
      * @param  array<string, string>  $states
@@ -38,7 +39,8 @@ final class RestoreSteps
             return [];
         }
 
-        $shown = array_filter(self::LABELS, fn(string $key): bool => isset($states[$key]) || !in_array($key, self::ONLY_WHEN_RUN, true), ARRAY_FILTER_USE_KEY);
+        $labels = isset($states['bringing']) ? array_diff_key(self::LABELS, ['copying' => true]) : self::LABELS;
+        $shown = array_filter($labels, fn(string $key): bool => isset($states[$key]) || !in_array($key, self::ONLY_WHEN_RUN, true), ARRAY_FILTER_USE_KEY);
 
         return array_values(array_map(fn(string $label, string $key): Step => match ($states[$key] ?? null) {
             self::DONE => Step::done($label),
