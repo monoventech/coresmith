@@ -154,7 +154,7 @@ final class DatabaseController extends Controller
                     'id' => $application->id,
                     'name' => (string) $application->name,
                     'server' => $application->server_id === $server->id ? null : (string) $partners[$application->server_id]->name,
-                    'uses' => AppDatabaseChoice::uses($application),
+                    'uses' => AppDatabaseChoice::uses($request->user(), $application),
                     'names' => $application->server_id !== $server->id ? null : [
                         'postgresql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Postgresql),
                         'mysql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Mysql),

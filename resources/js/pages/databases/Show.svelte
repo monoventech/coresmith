@@ -75,6 +75,7 @@
         restore = null,
         restore_places = [],
         connected = [],
+        connected_hidden = 0,
         connect_href = null,
         link_host = null,
         apps = [],
@@ -130,6 +131,7 @@
         restore?: RestoreState | null
         restore_places?: RestorePlace[]
         connected?: ConnectedApp[]
+        connected_hidden?: number
         connect_href?: string | null
         link_host?: string | null
         apps?: RestoreApp[]
@@ -248,6 +250,11 @@
             ? restarts
             : `${restarts} ${listed(away)} ${away.length === 1 ? "isn't" : "aren't"} answering, so ${some(silent.map((app) => app.name))} can't use ${database.name} until ${away.length === 1 ? 'it does' : 'they do'}.`
     }
+    const losers = $derived(
+        connected.length === 0
+            ? 'apps using it stop working'
+            : `${some(connected.map((app) => app.name))} ${connected.length === 1 ? 'stops' : 'stop'} working`
+    )
     const elsewhere = $derived([...new Set(connected.flatMap((app) => app.server ?? []))])
     const linkedTo = $derived(elsewhere.length > 2 ? `${elsewhere.length} other servers` : listed(elsewhere))
     const password = $derived(database.has_password ? (page.flash?.databasePassword ?? null) : null)
@@ -794,9 +801,10 @@
                                     : `reachable from ${listed(['localhost', ...(elsewhere.length > 2 ? [linkedTo] : elsewhere)])}`}
                             </div>
                         </div>
-                        {#if connected.length > 0 || connect_href}
+                        {#if connected.length > 0 || connected_hidden > 0 || connect_href}
                             <ConnectedApps
                                 {connected}
+                                hidden={connected_hidden}
                                 connectHref={connect_href}
                                 restartHref={restartAppsHref}
                                 database={database.name}
@@ -1062,10 +1070,10 @@
                         >{database.shared_redis
                             ? `It's removed from Coresmith. The shared Redis on ${server.name} keeps running and keeps what's in it.`
                             : redis
-                              ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone and apps using it stop working.`
+                              ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone, and ${losers}.`
                               : sqlite
                                 ? `The backups stay on ${server.name}${offsite ? ' and in S3' : ''}, but this page goes, so you can't restore them from here. If ${sqlite.app} keeps SQLite files again, backups start again.`
-                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone and apps using it stop working. Take a backup first if anything still needs the data.`}</Dialog.Description
+                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4">

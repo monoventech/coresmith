@@ -10,6 +10,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 
@@ -80,6 +81,19 @@ test('an app gets one SQL database and one Redis, so a second of the same kind i
         ->assertSessionHasNoErrors();
 
     expect(ManagedDatabase::query()->pluck('name')->sort()->values()->all())->toBe(['shop', 'shop_redis']);
+});
+
+test('a database someone cannot see is not named to them', function () {
+    Queue::fake();
+    [, $server] = createForAppOwner();
+    $shop = createForAppApp($server, 'Shop', 'shop');
+    $shop->databases()->attach(ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => 'mysql', 'name' => 'payroll']));
+    $admin = User::factory()->create(['current_team_id' => $server->team_id]);
+    $server->team->members()->attach($admin, ['role' => TeamRole::Admin->value, 'sees_everything' => false]);
+    app(TeamAccess::class)->sync($server->team, $admin, false, [$server->id], [], withheldDatabaseIds: [ManagedDatabase::query()->sole()->id]);
+
+    $this->actingAs($admin->fresh())->get(route('servers.databases.create', $server))->assertInertia(fn(AssertableInertia $page) => $page->where('apps.0.uses.sql', 'another database')->etc());
+    $this->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $shop->id, 'privilege_level' => 'standard'])->assertSessionHasErrors(['application_id' => 'Shop already uses another database.']);
 });
 
 test("another team's app, or none at all, is refused", function (Closure $id) {

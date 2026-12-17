@@ -11,6 +11,7 @@
 
     let {
         connected,
+        hidden,
         connectHref,
         restartHref,
         database,
@@ -19,6 +20,7 @@
         unavailable
     }: {
         connected: ConnectedApp[]
+        hidden: number
         connectHref: string | null
         restartHref: string
         database: string
@@ -33,6 +35,7 @@
     let connecting = $state(false)
     let leaving = $state<ConnectedApp | null>(null)
     let working = $state(false)
+    let heading = $state<HTMLElement | null>(null)
 
     const shown = $derived(all ? connected : connected.slice(0, SHOWN))
     const unlinked = $derived(connected.filter((app) => app.link?.state === 'failed'))
@@ -48,7 +51,8 @@
             router.delete(leaving.disconnect_href, {
                 preserveScroll: true,
                 onStart: () => (working = true),
-                onFinish: () => ((working = false), (leaving = null))
+                onFinish: () => ((working = false), (leaving = null)),
+                onSuccess: () => heading?.focus()
             })
         }
     }
@@ -56,7 +60,9 @@
 
 <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h4 class="type-caption m-0 text-muted-foreground">Connected apps</h4>
+        <h4 bind:this={heading} tabindex="-1" class="focus-ring type-caption m-0 rounded-sm text-muted-foreground">
+            Connected apps
+        </h4>
         {#if connectHref}
             <Button
                 variant="outline"
@@ -69,7 +75,11 @@
     </div>
     {#if connected.length === 0}
         <p class="m-0 mt-1.5 text-[12.5px] text-muted-foreground">
-            None yet. Coresmith fills in the variables of the app you connect.
+            {hidden === 0
+                ? 'None yet. Coresmith fills in the variables of the app you connect.'
+                : hidden === 1
+                  ? "An app you can't see uses it."
+                  : `${hidden} apps you can't see use it.`}
         </p>
     {:else}
         <ul class="m-0 mt-1.5 flex list-none flex-col p-0">
@@ -82,6 +92,8 @@
                             >{app.name}</Link
                         >{#if app.server}<span class="text-muted-foreground"
                                 >&nbsp;on {app.server}{app.link?.state === 'linking' ? ', linking…' : ''}</span
+                            >{/if}{#if app.left}<span class="text-muted-foreground"
+                                >&nbsp;runs with it until it restarts or deploys</span
                             >{/if}
                     </span>
                     {#if app.disconnect_href}
@@ -122,6 +134,11 @@
                 {/if}
             </div>
         {/each}
+        {#if hidden > 0}
+            <p class="m-0 mt-1.5 text-[12px] text-muted-foreground">
+                {hidden === 1 ? "An app you can't see uses it too." : `${hidden} apps you can't see use it too.`}
+            </p>
+        {/if}
         {#if password}
             <p class="mt-1.5 text-[12px] text-muted-foreground">
                 Their variables hold its password, so anyone who can edit their variables can read it.
@@ -131,7 +148,7 @@
 </div>
 
 {#if connectHref}
-    <ConnectAppDialog bind:open={connecting} href={connectHref} {database} {empty} />
+    <ConnectAppDialog bind:open={connecting} href={connectHref} {database} {password} {empty} />
 {/if}
 
 <Dialog.Root open={leaving !== null} onOpenChange={(open) => !open && (leaving = null)}>
