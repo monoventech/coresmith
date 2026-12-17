@@ -91,6 +91,16 @@ test('a server stays off where another one took over, and starts everywhere else
     'no settings of ours' => ['9\t0', '', true],
 ]);
 
+test('what stopped a replica is said in words someone can use', function (string $status, string $said) {
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::LOOK_AT_REPLICA, ['systemctl' => 'exit 3', 'mysql' => "case \"\$*\" in *read_only*) echo 1 ;; *STATUS*) cat <<'S'\n{$status}\nS\n;; esac"], 'mysql', "{$this->root}/conf");
+
+    expect(CopyReading::from($run->output())->said)->toBe($said);
+})->with([
+    'out of reach' => ["  Slave_IO_Running: Connecting\n  Last_IO_Errno: 2013\n  Last_IO_Error: error reconnecting to master 'coresmith_replica@10.206.0.1:3306'\n  Last_SQL_Error: ", "it can't reach the server with the live databases"],
+    'its place in the log is gone' => ["  Slave_IO_Running: No\n  Last_IO_Errno: 1236\n  Last_IO_Error: Could not find first log file name\n  Last_SQL_Error: ", 'Could not find first log file name'],
+    'a change that does not fit' => ["  Slave_IO_Running: Yes\n  Last_IO_Errno: 0\n  Last_IO_Error: \n  Last_SQL_Error: Duplicate entry '7' for key 'PRIMARY'", "Duplicate entry '7' for key 'PRIMARY'"],
+]);
+
 test('a replica notes when it last had everything', function (string $status, bool $notes) {
     File::put("{$this->root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
     mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => "cat <<'S'\n{$status}\nS"], "{$this->root}/conf", '10.206.0.2', '1');

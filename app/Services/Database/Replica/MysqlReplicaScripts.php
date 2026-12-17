@@ -282,7 +282,10 @@ final class MysqlReplicaScripts
         [ "$(field IO_Running)" = Yes ] && receives=1 || receives=0
         [ "$receives" = 0 ] || [ "$(field Seconds_Behind_Master)" != 0 ] || last=$(date +%s)
         echo "@@replica $reads ${last:-0} $receives"
-        wrong=$(field Last_SQL_Error); [ -n "$wrong" ] || wrong=$(field Last_IO_Error)
+        wrong=$(field Last_SQL_Error)
+        if [ -z "$wrong" ]; then
+            case "$(field Last_IO_Errno)" in 2002 | 2003 | 2005 | 2006 | 2013) wrong="it can't reach the server with the live databases" ;; *) wrong=$(field Last_IO_Error) ;; esac
+        fi
         [ -z "$wrong" ] || echo "@@said ERROR: $(head -c 400 <<< "$wrong")"
         exit 0
         BASH;
