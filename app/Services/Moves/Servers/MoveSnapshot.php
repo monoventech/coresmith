@@ -10,6 +10,7 @@ namespace App\Services\Moves\Servers;
 
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Services\VaultEncryptor;
 use Carbon\CarbonInterface;
 
 final class MoveSnapshot
@@ -18,7 +19,7 @@ final class MoveSnapshot
 
     public const TO = 'to';
 
-    public const SWITCHED = ['server_id', 'slug', 'system_user', 'base_port', 'ssr_port', 'current_release', 'tailnet_ip', 'address_problem', 'domain_reach', 'answered_at', 'failed_checks', 'former_route_id', 'cron_written_at', 'cron_pending_since', 'cron_error', 'php_written_at', 'folder_removed_at', 'settings_hash', 'settings_error'];
+    public const SWITCHED = ['server_id', 'slug', 'system_user', 'base_port', 'ssr_port', 'current_release', 'tailnet_ip', 'address_problem', 'domain_reach', 'answered_at', 'failed_checks', 'former_route_id', 'cron_written_at', 'cron_pending_since', 'cron_error', 'php_written_at', 'folder_removed_at', 'running_env', 'dead_settings', 'settings_error'];
 
     /**
      * @return array<string, mixed>
@@ -32,6 +33,10 @@ final class MoveSnapshot
             $values[$key] = $value instanceof CarbonInterface ? $value->toIso8601String() : $value;
         }
 
+        if (is_string($values['running_env'])) {
+            $values['running_env'] = app(VaultEncryptor::class)->encrypt($values['running_env']);
+        }
+
         return [...$values, 'tailnet' => (bool) $application->tailnet, 'preview' => (bool) $application->preview, 'domains' => $application->allDomains(), 'processes' => (array) $application->processes];
     }
 
@@ -41,6 +46,10 @@ final class MoveSnapshot
     public static function switched(array $snapshot): array
     {
         $values = array_intersect_key($snapshot, array_flip(self::SWITCHED));
+
+        if (is_string($values['running_env'] ?? null)) {
+            $values['running_env'] = app(VaultEncryptor::class)->decrypt($values['running_env']);
+        }
 
         return array_key_exists('failed_checks', $values) ? [...$values, 'failed_checks' => (int) ($values['failed_checks'] ?? 0)] : $values;
     }

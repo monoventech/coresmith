@@ -21,10 +21,13 @@ use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 final class TeamAccess
 {
+    private const NAMED = 4;
+
     /** @var array<string, array{member: bool, everything: bool}> */
     private array $memberships = [];
 
@@ -201,6 +204,22 @@ final class TeamAccess
         $granted = $this->granted($user, $team);
 
         return $this->reaches($application, $user, $team, $granted['applications'], $granted['withheld_applications']);
+    }
+
+    /**
+     * @param  Collection<array-key, Application>  $applications
+     */
+    public function names(User $user, Collection $applications): string
+    {
+        [$seen, $hidden] = $applications->partition(fn(Application $application): bool => $this->canSeeApplication($user, $application));
+        $names = $seen->pluck('name')->take(self::NAMED)->values();
+        $more = $hidden->count() + $seen->count() - $names->count();
+
+        return match (true) {
+            $names->isEmpty() => $more === 1 ? '1 app' : "{$more} apps",
+            $more > 0 => $names->implode(', ') . " and {$more} more",
+            default => $names->join(', ', ' and '),
+        };
     }
 
     public function canSeeDatabase(User $user, ManagedDatabase $database): bool

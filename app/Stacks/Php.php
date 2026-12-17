@@ -43,6 +43,13 @@ final readonly class Php implements Language
 
     public function __construct(private JsCommands $js) {}
 
+    public static function renewCaches(): string
+    {
+        [$config, $routes, $check, $clear] = [self::LARAVEL_CACHES[0], self::ROUTE_CACHE, self::ROUTE_CACHE_CHECK, self::ROUTE_CACHE_CLEAR];
+
+        return "if [ -f bootstrap/cache/config.php ]; then {$config} || exit 1; fi; if [ -f bootstrap/cache/routes-v7.php ]; then { {$routes} && {$check} > /dev/null; } || {$clear}; fi";
+    }
+
     public function install(Application $application, Stack $stack): array
     {
         $composer = $this->composer($stack);

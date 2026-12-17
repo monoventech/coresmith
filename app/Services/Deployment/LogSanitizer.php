@@ -60,16 +60,12 @@ final class LogSanitizer
             return $output;
         }
 
-        $pairs = array_filter(
-            $this->environmentPairs($application),
-            fn(string $value, string $key): bool => $this->secret($key, $value),
-            ARRAY_FILTER_USE_BOTH,
-        );
+        $secrets = array_filter(self::known($application), fn(string $key, string|int $value): bool => $this->secret($key, (string) $value), ARRAY_FILTER_USE_BOTH);
 
-        uasort($pairs, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+        uksort($secrets, static fn(string|int $a, string|int $b): int => strlen((string) $b) <=> strlen((string) $a));
 
-        foreach ($pairs as $key => $value) {
-            $output = str_replace($value, "[REDACTED:{$key}]", $output);
+        foreach ($secrets as $value => $key) {
+            $output = str_replace((string) $value, "[REDACTED:{$key}]", $output);
         }
 
         return $output;
@@ -128,13 +124,18 @@ final class LogSanitizer
     }
 
     /**
-     * @return array<string, string>
+     * @return array<array-key, string>
      */
-    private function environmentPairs(Application $application): array
+    public static function known(Application $application): array
     {
-        return array_filter(
-            app(EnvironmentFile::class)->parse((string) $application->env_variables),
-            static fn(string $value): bool => $value !== '',
-        );
+        $names = [];
+
+        foreach ([(string) $application->running_env, (string) $application->env_variables] as $variables) {
+            foreach (app(EnvironmentFile::class)->parse($variables) as $name => $value) {
+                $value === '' || $names[$value] = (string) $name;
+            }
+        }
+
+        return $names;
     }
 }

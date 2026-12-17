@@ -16,6 +16,7 @@ use App\Services\Deployment\AppSettings;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Sleep;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
@@ -294,16 +295,33 @@ test('rolling back writes the current environment before the processes restart, 
         ->and($written)->toBeLessThan($restarted);
 });
 
-test('a rollback restarts PHP when the variables changed since it started, because a reload keeps the old ones', function () {
-    $application = rollbackApp(['env_variables' => "API_URL=https://old.test\n"]);
-    app(AppSettings::class)->change($application, "API_URL=https://new.test\n");
+test('a rollback keeps the settings the app works with, and values saved for later keep waiting', function () {
+    $application = rollbackApp(['env_variables' => "API_URL=https://old.test\nDB_PASSWORD=first\n"]);
+    $settings = app(AppSettings::class);
+    $settings->change($application, "API_URL=https://new.test\nDB_PASSWORD=first\n");
+    $settings->give($application, ['DB_PASSWORD' => 'second'], dead: true);
     $transport = rollbackTransport();
 
     rollbackRun($application, $transport, '20260911-100000');
 
     expect(implode("\n", $transport->commands()))->toContain("systemctl restart 'coresmith-app-my-app-fpm'")->not->toContain('reload-or-restart')
-        ->and($transport->uploads()['/etc/coresmith/env/my-app.env'])->toContain('https://new.test')
-        ->and(app(AppSettings::class)->state($application->refresh()))->toBeNull();
+        ->and($transport->uploads()['/etc/coresmith/env/my-app.env'])->toContain('https://old.test')->toContain('second')
+        ->and($settings->state($application->refresh()))->toBe(['state' => 'older', 'error' => null])
+        ->and($application->env_variables)->toContain('https://new.test');
+});
+
+test('a rollback waits for a restart with new settings instead of doing nothing', function () {
+    $application = rollbackApp();
+    $restart = Cache::lock("deploy:{$application->id}", 60);
+    $restart->get();
+    Cache::put("renewing:{$application->id}", ['token' => 'x', 'owner' => 'y'], 60);
+    Sleep::fake();
+    Sleep::whenFakingSleep(fn() => $restart->release());
+
+    rollbackRun($application, rollbackTransport(), '20260911-100000');
+
+    expect($application->fresh()->current_release)->toBe('20260911-100000')
+        ->and(Activity::query()->where('description', 'rollback_blocked')->exists())->toBeFalse();
 });
 
 test('a Laravel release that kept its settings in a cache gets the current ones before the processes restart', function (?string $framework, int $exit, bool $renews) {
@@ -320,7 +338,7 @@ test('a Laravel release that kept its settings in a cache gets the current ones 
         ->and($application->fresh()->settings_at !== null)->toBe($exit === 0);
 
     if ($renews) {
-        expect($commands[$at('config:cache')])->toContain('WorkingDirectory=/var/coresmith/apps/my-app/releases/20260911-100000')->toContain('test ! -f bootstrap/cache/config.php || php artisan config:cache')
+        expect($commands[$at('config:cache')])->toContain('WorkingDirectory=/var/coresmith/apps/my-app/releases/20260911-100000')->toContain('if [ -f bootstrap/cache/config.php ]; then php artisan config:cache || exit 1; fi')->toContain('php artisan route:cache')
             ->and($at('config:cache'))->toBeGreaterThan($at('/shared/.env'))
             ->and($at('config:cache'))->toBeLessThan($at('systemctl reload-or-restart'));
     }

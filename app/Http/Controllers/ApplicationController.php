@@ -297,7 +297,8 @@ final class ApplicationController extends Controller
                 'databases_href' => route('servers.applications.databases.store', [$server, $application]),
                 'env' => $canManageEnvironment ? (string) $application->env_variables : null,
                 'settings' => $settings->state($application),
-                'restarts' => $settings->runs($application) && !AppSettings::idle($application) && $user->can('update', $application),
+                'restarts' => $settings->restarts($application) && $user->can('update', $application),
+                'starts_later' => $settings->runs($application) && AppSettings::idle($application),
                 'settings_href' => $user->can('update', $application) ? route('servers.applications.env.restart', [$server, $application]) : null,
                 'latest_deployment' => $latest === null ? null : [
                     ...DeploymentPresenter::row($latest->setRelation('application', $application->setRelation('server', $server))),

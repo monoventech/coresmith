@@ -15,7 +15,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('applications', function (Blueprint $table): void {
-            $table->string('settings_hash', 64)->nullable();
+            $table->longText('running_env')->nullable();
+            $table->json('dead_settings')->nullable();
             $table->timestamp('renewing_at')->nullable();
             $table->string('settings_error', 500)->nullable();
         });
@@ -24,7 +25,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('applications', function (Blueprint $table): void {
-            $table->dropColumn(['settings_hash', 'renewing_at', 'settings_error']);
+            $table->dropColumn(['running_env', 'dead_settings', 'renewing_at', 'settings_error']);
         });
     }
 };

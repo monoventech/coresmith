@@ -23,6 +23,7 @@ use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use App\Models\User;
+use App\Services\Deployment\AppSettings;
 use App\Services\Git\GitHub\ApplicationRelinker;
 use App\Services\Links\ServerLinks;
 use App\Services\Moves\MoveCodes;
@@ -54,7 +55,7 @@ function teamImporterPayload(array $overrides = []): array
             ['ref' => 'cu', 'type' => 'custom', 'name' => 'Our Gitea', 'custom_host' => null],
         ],
         'applications' => [
-            ['ref' => 'a1', 'server' => 's1', 'source_provider' => 'gh', 'name' => 'site', 'slug' => 'acme-site', 'type' => 'php', 'framework' => 'laravel', 'repository_url' => 'https://github.com/acme/site', 'repository_id' => '123456', 'env_variables' => "APP_KEY=base64:secret-site\nDB_PASSWORD=site-db-password", 'system_user' => 'coresmith-app-site', 'base_port' => 8100, 'php_version' => '8.5.5', 'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']], 'cron_jobs' => [['command' => 'php artisan schedule:run', 'schedule' => '* * * * *']], 'additional_domains' => ['www.acme.test'], 'current_release' => '20261108-1200', 'status' => 'active', 'deploy_key_private' => null, 'deploy_key_public' => null],
+            ['ref' => 'a1', 'server' => 's1', 'source_provider' => 'gh', 'name' => 'site', 'slug' => 'acme-site', 'type' => 'php', 'framework' => 'laravel', 'repository_url' => 'https://github.com/acme/site', 'repository_id' => '123456', 'env_variables' => "APP_KEY=base64:secret-site\nDB_PASSWORD=site-db-password", 'system_user' => 'coresmith-app-site', 'base_port' => 8100, 'php_version' => '8.5.5', 'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']], 'cron_jobs' => [['command' => 'php artisan schedule:run', 'schedule' => '* * * * *']], 'additional_domains' => ['www.acme.test'], 'current_release' => '20261108-1200', 'status' => 'active', 'deploy_key_private' => null, 'deploy_key_public' => null, 'running_env' => "APP_KEY=base64:secret-site\nDB_PASSWORD=site-db-password\n", 'dead_settings' => null, 'settings_at' => '2026-11-08T11:00:00+00:00'],
             ['ref' => 'a2', 'server' => 's1', 'source_provider' => 'gl', 'name' => 'api', 'slug' => 'acme-api', 'type' => 'php', 'framework' => 'laravel', 'repository_url' => 'https://gitlab.com/acme/api', 'repository_id' => '42', 'env_variables' => null, 'system_user' => 'coresmith-app-api', 'base_port' => 8120, 'php_version' => '8.5.5', 'status' => 'active'],
             ['ref' => 'a3', 'server' => 's1', 'source_provider' => 'cu', 'name' => 'docs', 'slug' => 'acme-docs', 'type' => 'php', 'framework' => 'laravel', 'repository_url' => 'git@git.example.org:acme/docs.git', 'system_user' => 'coresmith-app-docs', 'base_port' => 8140, 'php_version' => '8.5.5', 'status' => 'active', 'deploy_key_private' => "-----BEGIN OPENSSH PRIVATE KEY-----\ndocs-deploy-key\n-----END OPENSSH PRIVATE KEY-----", 'deploy_key_public' => 'ssh-ed25519 AAAAdocs'],
         ],
@@ -111,6 +112,8 @@ test('importing recreates the team with its servers waiting to be taken over', f
         ->and($team->servers()->where('name', 'db-01')->first()->ssh_port)->toBe(2222)
         ->and($site->server_id)->toBe($web->id)
         ->and($site->env_variables)->toContain('DB_PASSWORD=site-db-password')
+        ->and($site->getRawOriginal('running_env'))->not->toContain('site-db-password')
+        ->and(app(AppSettings::class)->outdated($site))->toBeFalse()
         ->and($site->processes)->toBe([['name' => 'queue', 'command' => 'php artisan queue:work']])
         ->and($site->current_release)->toBe('20261108-1200')
         ->and($site->system_user)->toBe('coresmith-app-site')

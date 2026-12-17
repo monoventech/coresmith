@@ -110,8 +110,8 @@ test('an app gets a link to the copy first, restarts with it, and leaves the fir
     Queue::assertPushed(SwitchDatabase::class, 1);
 
     expect(handOverRun(Queue::pushed(SwitchDatabase::class)->sole()))->toBeNull()
-        ->and(handOverAt($ssh['forge-01'], 'latest-handshakes'))->toBeLessThan(handOverAt($ssh['forge-01'], 'cp -p'))
-        ->and(handOverAt($ssh['forge-01'], 'cp -p'))->toBeLessThan(handOverAt($ssh['forge-01'], 'systemctl restart', 'storefront'))
+        ->and(handOverAt($ssh['forge-01'], 'latest-handshakes'))->toBeGreaterThan(-1)->toBeLessThan(handOverAt($ssh['forge-01'], '/dev/null', 'storefront.env'))
+        ->and(handOverAt($ssh['forge-01'], '/dev/null', 'storefront.env'))->toBeLessThan(handOverAt($ssh['forge-01'], 'systemctl restart', 'storefront'))
         ->and(implode("\n", $ssh['forge-01']->uploads()))->toContain('shop_copy:An0ther@10.206.0.')
         ->and($app->refresh()->env_variables)->toContain('/shop_copy"')->toContain('DEBUG=0')
         ->and(app(AppSettings::class)->state($app))->toBeNull()
@@ -120,11 +120,11 @@ test('an app gets a link to the copy first, restarts with it, and leaves the fir
         ->and(($this->shown)())->toBe([]);
 });
 
-test('an app that cannot run with the copy keeps the first database, and the page says why', function () {
+test('an app that cannot run with the copy keeps the first database, and the page says why', function (string $then, string $ending) {
     $app = handOverApp($this->other, 'storefront');
     $this->shop->applications()->attach($app);
     $ssh = handOverTransports($this->home, $this->other);
-    $ssh['forge-02']->respondTo('systemctl is-active', "failed\n")->respondTo('journalctl', 'Error: relation "carts" does not exist');
+    $ssh['forge-02']->respondToSequence('systemctl is-active', [["failed\n"], ["{$then}\n"]])->respondTo('journalctl', 'Error: relation "carts" does not exist');
     ($this->take)();
 
     expect(handOverRun(Queue::pushed(SwitchDatabase::class)->sole()))->not->toBeNull()
@@ -132,17 +132,20 @@ test('an app that cannot run with the copy keeps the first database, and the pag
         ->and(app(AppSettings::class)->state($app))->toBeNull()
         ->and($app->databases()->pluck('name')->all())->toBe(['shop'])
         ->and(($this->shown)()[0])->toMatchArray(['name' => 'storefront', 'state' => 'failed'])
-        ->and(($this->shown)()[0]['error'])->toContain("didn't start")->toEndWith('It uses shop again.');
+        ->and(($this->shown)()[0]['error'])->toBe("The web process didn't start. It logged: Error: relation \"carts\" does not exist. {$ending}");
 
     ($this->take)()->assertSessionHas('success', 'Switching storefront to shop_copy.');
     expect(($this->shown)()[0])->toMatchArray(['state' => 'switching', 'error' => null]);
-});
+})->with([
+    'it runs again' => ['active', 'It uses shop again.'],
+    'it does not' => ['failed', "It doesn't start with shop either."],
+]);
 
 test('variables changed during a switch that fails are kept, with the address of the first database', function () {
     $app = handOverApp($this->other, 'storefront');
     $this->shop->applications()->attach($app);
     $ssh = handOverTransports($this->home, $this->other);
-    $ssh['forge-02']->respondTo('systemctl is-active', "failed\n")->onCommand('cp -p', function () use ($app): void {
+    $ssh['forge-02']->respondTo('systemctl is-active', "failed\n")->onCommand('systemctl is-active', function () use ($app): void {
         $fresh = $app->fresh();
         app(AppSettings::class)->change($fresh, str_replace('DEBUG=0', 'DEBUG=1', (string) $fresh->env_variables));
     });

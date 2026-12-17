@@ -6,8 +6,10 @@ import {
     clipboardText,
     dialog,
     expect,
+    gotoServer,
     gotoServerTab,
     gotoSettings,
+    main,
     noSidewaysScroll,
     own,
     test,
@@ -57,6 +59,47 @@ test.describe('services', () => {
         await expect(page.getByText('No services on this server.')).toBeVisible()
         await page.getByRole('link', { name: 'Add a service' }).click()
         await expect(page.getByRole('heading', { name: 'Add a service' })).toBeVisible()
+    })
+
+    test('a server offers Add a service beside Add an app, and opens its form', async ({ page }) => {
+        const button = page.getByTestId('server-add-service')
+
+        await gotoServer(page, 'bench-01')
+        await expect(page.getByTestId('applications-table')).toBeVisible()
+        await expect(button).toHaveText('Add a service')
+
+        const app = await page.getByTestId('server-primary').boundingBox()
+        const service = await button.boundingBox()
+
+        expect(service?.y).toBe(app?.y)
+        expect(service?.x).toBeGreaterThan(app?.x ?? Infinity)
+        await noSidewaysScroll(page)
+
+        await gotoServerTab(page, 'bench-01', 'Activity')
+        await button.click()
+
+        await expect(page).toHaveURL(/\/servers\/bench-01\/services\/create$/)
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a service' })).toBeVisible()
+        await expect(main(page)).toContainText('A program Coresmith keeps running on bench-01.')
+    })
+
+    test('a server without apps still offers Add a service in its header', async ({ page }) => {
+        await gotoServer(page, 'full-01')
+
+        await expect(main(page)).toContainText('Nothing deployed here yet.')
+        await expect(page.getByTestId('server-primary')).toHaveCount(0)
+        await expect(page.getByTestId('server-add-service')).toBeVisible()
+    })
+
+    test('the Services tab offers Add a service once, and the Databases tab leaves it out', async ({ page }) => {
+        await gotoServerTab(page, 'agents-01', 'Services')
+        await expect(page.getByTestId('services-table')).toBeVisible()
+        await expect(main(page).getByRole('link', { name: 'Add a service' })).toHaveCount(1)
+
+        await gotoServerTab(page, 'full-01', 'Databases')
+        await expect(page.getByTestId('databases-table')).toBeVisible()
+        await expect(page.getByTestId('server-primary')).toHaveText('Create a database')
+        await expect(main(page).getByRole('link', { name: 'Add a service' })).toHaveCount(0)
     })
 
     test('adding your own command checks the form, then shows the setup', async ({ page }, testInfo) => {
@@ -263,6 +306,14 @@ test.describe('services', () => {
 })
 
 asDeveloper.describe('a developer', () => {
+    asDeveloper('can add an app or a service on a shared server, but not rename it', async ({ page }) => {
+        await gotoServer(page, 'forge-02')
+
+        await expect(page.getByTestId('server-primary')).toHaveText('Add an app')
+        await expect(page.getByTestId('server-add-service')).toBeVisible()
+        await expect(main(page).getByRole('button', { name: 'Rename', exact: true })).toHaveCount(0)
+    })
+
     asDeveloper('sees only the services they added on a shared server, and can add another', async ({ page }) => {
         await gotoServerTab(page, 'forge-02', 'Services')
 

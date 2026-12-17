@@ -133,16 +133,18 @@ final readonly class DatabaseHandOver
         $this->connections->connect($application, $to);
         $given = (string) $application->env_variables;
 
-        if ($this->settings->runs($application)) {
-            try {
-                (new RenewApplication($application, fallBack: true))->runNow();
-            } catch (SettingsTurnedDown $turnedDown) {
-                $application->refresh();
-                $application->env_variables === $given ? $this->settings->change($application, $before) : $this->connections->write($application, $from);
-                $this->connections->disconnect($application, $to);
-
-                throw new RuntimeException($turnedDown->getMessage() . " It uses {$from->name} again.", previous: $turnedDown);
+        try {
+            (new RenewApplication($application, array_keys($this->connections->variables($application, $to))))->runNow();
+        } catch (SettingsTurnedDown $turnedDown) {
+            if ($turnedDown->lost) {
+                throw $turnedDown;
             }
+
+            $application->refresh();
+            $application->env_variables === $given ? $this->settings->change($application, $before) : $this->connections->write($application, $from);
+            $this->connections->disconnect($application, $to);
+
+            throw new RuntimeException($turnedDown->reason . ($turnedDown->kept ? " It uses {$from->name} again." : " It doesn't start with {$from->name} either."), previous: $turnedDown);
         }
 
         $this->connections->disconnect($application, $from);

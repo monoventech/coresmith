@@ -29,8 +29,9 @@
     const inState = (state: AppSettings['state']) => apps.filter((app) => app.settings?.state === state)
     const restarting = $derived(inState('restarting'))
     const older = $derived(inState('older'))
+    const unsure = $derived(inState('unsure'))
     const failed = $derived(inState('failed'))
-    const waiting = $derived([...older, ...failed])
+    const waiting = $derived([...older, ...unsure, ...failed])
     const busy = $derived(restarting.length > 0)
     const canRestart = $derived(href !== null && waiting.some((app) => app.can_restart !== false))
 
@@ -79,6 +80,12 @@
                     {some(older.map((app) => app.name))} still {older.length === 1 ? 'runs' : 'run'} with the older {what}.
                 </p>
             {/if}
+            {#if unsure.length > 0}
+                <p class="m-0">
+                    {some(unsure.map((app) => app.name))} may run with other {what}, because
+                    {unsure.length === 1 ? 'its' : 'their'} last deploy or restart stopped partway.
+                </p>
+            {/if}
             {#each failed.slice(0, SHOWN) as app (app.name)}
                 <p class="m-0 wrap-anywhere">{app.name} couldn't restart with the new {what}. {app.settings?.error}</p>
             {/each}
@@ -88,7 +95,11 @@
         </div>
         {#if canRestart}
             <Button variant="outline" size="sm" class="text-foreground max-sm:h-11" disabled={working} onclick={restart}
-                >{older.length === 0 ? 'Try again' : waiting.length === 1 ? 'Restart it' : 'Restart them'}</Button
+                >{failed.length === waiting.length
+                    ? 'Try again'
+                    : waiting.length === 1
+                      ? 'Restart it'
+                      : 'Restart them'}</Button
             >
         {/if}
     </div>

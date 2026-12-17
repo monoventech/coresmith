@@ -15,15 +15,15 @@ use App\Services\Database\DatabaseManager;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisPorts;
 use App\Services\Database\SharedRedis;
-use App\Services\Deployment\AppSettings;
-use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use RuntimeException;
 
 final class SharedRedisController extends Controller
 {
-    public function move(Server $server, ManagedDatabase $database, SSHConnectionManager $connections, RedisInstance $instances, RedisPorts $ports): RedirectResponse
+    public function move(Request $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, RedisInstance $instances, RedisPorts $ports): RedirectResponse
     {
         $this->authorize('viewCredentials', $database);
         abort_unless($database->server_id === $server->id && $database->onSharedRedis(), 404);
@@ -45,8 +45,7 @@ final class SharedRedisController extends Controller
 
                 return $port;
             });
-            $connected = app(DatabaseConnections::class)->refresh($database);
-            $restarting = app(AppSettings::class)->renewEach($database->applications()->orderBy('name')->get(), fallBack: true);
+            $restarting = app(DatabaseConnections::class)->restart($database);
         } catch (RuntimeException $e) {
             report($e);
 
@@ -57,12 +56,13 @@ final class SharedRedisController extends Controller
         }
 
         activity()->performedOn($database)->withProperties(['port' => $port])->log('database_moved_off_shared_redis');
+        $connected = $database->applications()->orderBy('name')->get();
 
         return back()->with([
             'success' => "Moved {$database->name} to a Redis of its own on port {$port}. " . match (true) {
-                $connected === [] => 'Give the new port and password to the apps that use it.',
-                $restarting === [] => Formats::some($connected) . (count($connected) === 1 ? ' has' : ' have') . ' the new port and password.',
-                default => 'Restarting ' . Formats::some($restarting) . ' with the new port and password.',
+                $connected->isEmpty() => 'Give the new port and password to the apps that use it.',
+                $restarting->isEmpty() => app(TeamAccess::class)->names($request->user(), $connected) . ($connected->count() === 1 ? ' has' : ' have') . ' the new port and password.',
+                default => 'Restarting ' . app(TeamAccess::class)->names($request->user(), $restarting) . ' with the new port and password.',
             },
             'databasePassword' => $password,
         ]);

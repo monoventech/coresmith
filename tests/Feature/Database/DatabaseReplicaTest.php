@@ -32,6 +32,7 @@ use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
@@ -390,8 +391,8 @@ test('a switch with both servers up stops one, waits for the last change, and mo
 
     $this->get(route('servers.databases.show', [$server, $shop]))->assertRedirect(route('servers.databases.show', [$other, $shop]));
     $this->get(route('servers.databases.show', [$other, $shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('replica.on.name', 'db-01')->where('replica.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['blog', 'shop']));
-    $near->forceFill(['settings_at' => now()->addSecond()])->save();
-    $far->forceFill(['settings_at' => now()->addSecond()])->save();
+    app(AppSettings::class)->started($near, (string) $near->env_variables);
+    app(AppSettings::class)->started($far, (string) $far->env_variables);
     $this->get(route('servers.databases.show', [$other, $shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('replica.apps', []));
 });
 

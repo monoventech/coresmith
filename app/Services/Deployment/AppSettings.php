@@ -12,7 +12,8 @@ use App\Enums\PowerState;
 use App\Jobs\RenewApplication;
 use App\Models\Application;
 use App\Services\Process\ProcessManager;
-use App\Services\VaultEncryptor;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 final readonly class AppSettings
@@ -23,24 +24,35 @@ final readonly class AppSettings
 
     public const FAILED = 'failed';
 
-    private const STALLED_MINUTES = 20;
+    public const UNSURE = 'unsure';
 
-    private const BUILT_IN = ['VITE_', 'NEXT_PUBLIC_', 'REACT_APP_', 'GATSBY_', 'EXPO_PUBLIC_', 'VUE_APP_'];
+    private const STALLED_MINUTES = 15;
 
-    public function __construct(private EnvironmentFile $environment, private ProcessManager $processes, private VaultEncryptor $vault) {}
+    private const BUILT_IN = ['VITE_', 'NEXT_PUBLIC_', 'REACT_APP_', 'GATSBY_', 'EXPO_PUBLIC_', 'VUE_APP_', 'INERTIA_SSR'];
+
+    public function __construct(private EnvironmentFile $environment, private StackDefaults $defaults, private ProcessManager $processes) {}
 
     /**
      * @return list<string>
      */
     public function change(Application $application, ?string $next): array
     {
-        $before = $this->environment->parse((string) $application->env_variables);
-        $after = $this->environment->parse((string) $next);
-        $changed = array_keys([...array_diff_assoc($after, $before), ...array_diff_key($before, $after)]);
-        $runsWith = $application->settings_hash ?? ($application->current_release === null ? null : $this->fingerprint($application));
-        $application->forceFill(['env_variables' => $next, ...($changed === [] ? [] : ['settings_hash' => $runsWith, 'settings_error' => null])])->save();
+        $changed = $this->differences((string) $application->env_variables, (string) $next);
+        $application->forceFill(['env_variables' => $next, ...($changed === [] ? [] : ['settings_error' => null])])->save();
 
         return $changed;
+    }
+
+    /**
+     * @param  array<string, string>  $variables
+     */
+    public function give(Application $application, array $variables, bool $dead = false): void
+    {
+        $changed = $this->change($application, $this->defaults->fill((string) $application->env_variables, $variables));
+
+        if ($dead && $changed !== [] && $application->current_release !== null) {
+            $application->forceFill(['dead_settings' => array_values(array_unique([...(array) $application->dead_settings, ...$changed]))])->save();
+        }
     }
 
     /**
@@ -52,13 +64,84 @@ final readonly class AppSettings
         return array_values(array_filter($names, fn(string $name): bool => Str::startsWith($name, self::BUILT_IN)));
     }
 
-    public function fingerprint(Application $application): string
+    public function running(Application $application): string
     {
-        $variables = $this->environment->parse((string) $application->env_variables);
-        $variables = array_diff_key($variables, array_flip(self::builtIn(array_keys($variables))));
-        ksort($variables, SORT_STRING);
+        return $application->running_env === null
+            ? (string) $application->env_variables
+            : $this->with($application, $application->running_env, (array) $application->dead_settings);
+    }
 
-        return $this->vault->fingerprint((string) json_encode($variables, JSON_INVALID_UTF8_SUBSTITUTE));
+    /**
+     * @param  list<string>|null  $names
+     */
+    public function wanted(Application $application, ?array $names): string
+    {
+        return $names === null ? (string) $application->env_variables : $this->with($application, $this->running($application), $names);
+    }
+
+    public function as(Application $application, string $variables): Application
+    {
+        $copy = clone $application;
+        $copy->env_variables = $variables;
+        $copy->syncOriginal();
+
+        return $copy;
+    }
+
+    public function started(Application $application, string $with): void
+    {
+        DB::transaction(function () use ($application, $with): void {
+            $now = Application::query()->lockForUpdate()->find($application->getKey());
+
+            if ($now === null) {
+                return;
+            }
+
+            $ran = $this->environment->parse($with);
+            $current = $this->environment->parse((string) $now->env_variables);
+            $dead = array_values(array_filter((array) $now->dead_settings, fn(string $name): bool => ($ran[$name] ?? null) !== ($current[$name] ?? null)));
+            $now->forceFill(['running_env' => $with, 'settings_at' => now(), 'dead_settings' => $dead === [] ? null : $dead, 'settings_error' => null])->save();
+        });
+
+        $application->refresh();
+    }
+
+    public function doubt(Application $application, ?string $with = null): void
+    {
+        $now = $application->fresh();
+
+        if ($now?->running_env !== null && ($with === null || !$this->same($with, $this->running($now)))) {
+            $now->forceFill(['settings_at' => null])->save();
+        }
+    }
+
+    public function unsure(Application $application): bool
+    {
+        return $application->running_env !== null && $application->settings_at === null;
+    }
+
+    public function same(string $one, string $other): bool
+    {
+        return $this->differences($one, $other) === [];
+    }
+
+    /**
+     * @param  list<string>  $names
+     */
+    public function lacks(Application $application, array $names): ?bool
+    {
+        return $application->running_env === null ? null : array_intersect($names, $this->differences($application->running_env, (string) $application->env_variables)) !== [];
+    }
+
+    public function outdated(Application $application): bool
+    {
+        if ($application->running_env === null || $this->unsure($application)) {
+            return $application->running_env !== null || (array) $application->dead_settings !== [];
+        }
+
+        $changed = $this->differences($application->running_env, (string) $application->env_variables);
+
+        return count(self::builtIn($changed)) < count($changed);
     }
 
     public function runs(Application $application): bool
@@ -71,43 +154,38 @@ final readonly class AppSettings
         return in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true);
     }
 
-    public function renew(Application $application, bool $fallBack = false): bool
+    public function restarts(Application $application): bool
     {
-        if (!$this->runs($application)) {
+        return $this->runs($application) && !self::idle($application);
+    }
+
+    /**
+     * @param  list<string>|null  $names
+     */
+    public function renew(Application $application, ?array $names = null): bool
+    {
+        if ($application->current_release === null || $application->server_id === null) {
             return false;
         }
 
         $application->forceFill(['renewing_at' => now()])->save();
-        RenewApplication::dispatch($application, $fallBack);
+        RenewApplication::dispatch($application, $names);
 
-        return true;
+        return $this->restarts($application);
     }
 
     /**
      * @param  iterable<Application>  $applications
-     * @return list<string>
+     * @return Collection<int, Application>
      */
-    public function renewEach(iterable $applications, bool $fallBack = false): array
+    public function renewEach(iterable $applications): Collection
     {
-        $names = [];
-
-        foreach ($applications as $application) {
-            if ($this->renew($application, $fallBack)) {
-                $names[] = (string) $application->name;
-            }
-        }
-
-        return $names;
-    }
-
-    public function outdated(Application $application): bool
-    {
-        return $application->settings_hash !== null && $application->settings_hash !== $this->fingerprint($application);
+        return collect($applications)->filter(fn(Application $application): bool => $this->renew($application))->values();
     }
 
     public function waiting(Application $application): bool
     {
-        return $this->runs($application) && !$this->renewing($application) && $this->outdated($application);
+        return $this->restarts($application) && !$this->renewing($application) && $this->outdated($application);
     }
 
     /**
@@ -116,9 +194,10 @@ final readonly class AppSettings
     public function state(Application $application): ?array
     {
         return match (true) {
-            !$this->runs($application), self::idle($application) => null,
+            !$this->restarts($application) => null,
             $this->renewing($application) => ['state' => self::RESTARTING, 'error' => null],
             !$this->outdated($application) => null,
+            $application->settings_error === null && $this->unsure($application) => ['state' => self::UNSURE, 'error' => null],
             default => ['state' => $application->settings_error === null ? self::OLDER : self::FAILED, 'error' => $application->settings_error],
         };
     }
@@ -126,5 +205,23 @@ final readonly class AppSettings
     private function renewing(Application $application): bool
     {
         return $application->renewing_at?->gt(now()->subMinutes(self::STALLED_MINUTES)) === true;
+    }
+
+    /**
+     * @param  list<string>  $names
+     */
+    private function with(Application $application, string $variables, array $names): string
+    {
+        return $this->defaults->fill($variables, array_intersect_key($this->environment->parse((string) $application->env_variables), array_flip($names)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function differences(string $one, string $other): array
+    {
+        [$before, $after] = [$this->environment->parse($one), $this->environment->parse($other)];
+
+        return array_keys([...array_diff_assoc($after, $before), ...array_diff_key($before, $after)]);
     }
 }

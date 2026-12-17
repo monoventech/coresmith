@@ -16,6 +16,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use Throwable;
 
 final class StopApplication implements ShouldQueue
@@ -36,6 +37,7 @@ final class StopApplication implements ShouldQueue
     public function handle(SSHConnectionManager $connections, ProcessManager $processes, CrontabBuilder $crontab): void
     {
         $connection = $connections->for($this->application->server);
+        Cache::put(self::mark($this->application), true, $this->timeout);
 
         try {
             $failure = null;
@@ -52,8 +54,19 @@ final class StopApplication implements ShouldQueue
                 throw $failure;
             }
         } finally {
+            Cache::forget(self::mark($this->application));
             $connections->disconnect($this->application->server);
         }
+    }
+
+    public static function underWay(Application $application): bool
+    {
+        return Cache::has(self::mark($application));
+    }
+
+    private static function mark(Application $application): string
+    {
+        return 'app-stops:' . $application->getKey();
     }
 
     private function writeCron(CrontabBuilder $crontab, SSHConnection $connection, bool $rethrow): void

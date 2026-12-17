@@ -60,5 +60,11 @@ export type ServerHeader = {
     cloud: CloudServer | null
     tabs: { apps: string; databases: string; services: string; network: string; hardening: string; activity: string }
     terminal_href: string | null
-    can: { update: boolean; delete: boolean; manageFirewall: boolean; createApplication: boolean }
+    can: {
+        update: boolean
+        delete: boolean
+        manageFirewall: boolean
+        createApplication: boolean
+        createService: boolean
+    }
 }
