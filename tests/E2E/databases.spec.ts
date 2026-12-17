@@ -624,7 +624,7 @@ test.describe('backups and restore', () => {
         page: Page,
         props: Record<string, unknown> | ((current: Record<string, unknown>) => Record<string, unknown>) = {}
     ) {
-        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+        await withProps(page, /\/databases\/[\w.-]+(\/take-over)?$/, (current) => {
             current.backups = { rows, server_error: null, s3_error: null }
             current.offsite = { sent: 'today 02:30', error: null }
             current.restore = null
