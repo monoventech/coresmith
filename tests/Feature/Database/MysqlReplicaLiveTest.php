@@ -184,7 +184,7 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
 
             $unit = $root($two, 'basename "$(dirname "$(ls /etc/systemd/system/*.service.d/coresmith-replica.conf | head -n 1)")" .d');
             $root($one, 'wg set coresmith-link private-key /dev/null');
-            $alone = $time('started without the link', fn(): string => $root($two, "systemctl start {$unit}; {$up} && echo up || echo off"));
+            $alone = $time('started without the link', fn(): string => $root($two, "systemctl reset-failed {$unit}; systemctl start {$unit}; {$up} && echo up || echo off"));
             $root($one, 'wg set coresmith-link private-key /etc/wireguard/coresmith-link.key');
             $linked = $time('stopped once the link was back', fn(): string => $root($two, "for i in \$(seq 60); do {$up} || break; sleep 1; done; {$up} && echo up || echo off"));
             expect($alone)->toContain('up')->and($linked)->toContain('off');
