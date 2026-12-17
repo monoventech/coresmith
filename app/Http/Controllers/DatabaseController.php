@@ -333,6 +333,7 @@ final class DatabaseController extends Controller
                 'name' => (string) $application->name,
                 'href' => route('servers.applications.show', [$apps ?? $server, $application]),
                 'server' => $apps?->name,
+                'away' => $apps?->unreachable_since !== null,
                 'runs' => $settings->restarts($application),
                 'settings' => $settings->state($application),
                 'can_restart' => $user->can('update', $application),

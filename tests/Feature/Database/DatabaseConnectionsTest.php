@@ -130,8 +130,8 @@ test('the database page lists the apps connected to it, linked, and no others', 
 
     $this->actingAs($owner->fresh())->get(route('servers.databases.show', [$server, $database]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('connected', [
-            ['name' => 'blog', 'href' => route('servers.applications.show', [$server, $blog]), 'server' => null, 'runs' => false, 'settings' => null, 'can_restart' => true, 'link' => null],
-            ['name' => 'shop', 'href' => route('servers.applications.show', [$server, $shop]), 'server' => null, 'runs' => false, 'settings' => null, 'can_restart' => true, 'link' => null],
+            ['name' => 'blog', 'href' => route('servers.applications.show', [$server, $blog]), 'server' => null, 'away' => false, 'runs' => false, 'settings' => null, 'can_restart' => true, 'link' => null],
+            ['name' => 'shop', 'href' => route('servers.applications.show', [$server, $shop]), 'server' => null, 'away' => false, 'runs' => false, 'settings' => null, 'can_restart' => true, 'link' => null],
         ]));
 });
 

@@ -168,10 +168,12 @@ test('an app whose server does not answer is not restarted, and gets a connectio
     $shown(true);
     Queue::assertNothingPushed();
 
-    foreach (range(1, 4) as $answer) {
-        app(ServerReachability::class)->answered($app->server->fresh());
-    }
+    app(ServerReachability::class)->answered($app->server->fresh());
+    Queue::assertPushed(RenewApplication::class, 1);
+    app(ServerReachability::class)->answered($app->server->fresh());
+    app(ServerReachability::class)->answered($app->server->fresh());
 
+    expect($app->server->fresh()->unreachable_since)->toBeNull();
     Queue::assertPushed(RenewApplication::class, 1);
     Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($app) && $job->names === []);
 })->with([PowerState::Active, PowerState::Stopped]);

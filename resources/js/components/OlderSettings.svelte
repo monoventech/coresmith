@@ -31,7 +31,23 @@
     const older = $derived(inState('older'))
     const unsure = $derived(inState('unsure'))
     const failed = $derived(inState('failed'))
-    const away = $derived(inState('away'))
+    const away = $derived.by(() => {
+        const groups: { server: string; follows: boolean; names: string[] }[] = []
+
+        for (const { name, settings } of inState('away')) {
+            const server = settings?.server ?? ''
+            const follows = settings?.follows === true
+            const group = groups.find((each) => each.server === server && each.follows === follows)
+
+            if (group) {
+                group.names.push(name)
+            } else {
+                groups.push({ server, follows, names: [name] })
+            }
+        }
+
+        return groups
+    })
     const waiting = $derived([...older, ...unsure, ...failed])
     const busy = $derived(restarting.length > 0)
     const canRestart = $derived(href !== null && waiting.some((app) => app.can_restart !== false))
@@ -75,13 +91,16 @@
         role="status"
         data-testid="away-settings"
     >
-        {#each away as app (app.name)}
+        {#each away as { server, follows, names } (`${server}:${follows}`)}
             <p class="m-0">
-                {#if app.settings?.follows}
-                    {app.settings.server} isn't answering. {app.name} gets the new {what} once it does, or when you move it
-                    to another server.
+                {#if follows}
+                    {server} isn't answering. {some(names)}
+                    {names.length === 1 ? 'gets' : 'get'} the new {what} once it does, or when you move {names.length ===
+                    1
+                        ? 'it'
+                        : 'them'} to another server.
                 {:else}
-                    {app.settings?.server} isn't answering, so {app.name} can't have the new {what} yet.
+                    {server} isn't answering, so {some(names)} can't have the new {what} yet.
                 {/if}
             </p>
         {/each}
