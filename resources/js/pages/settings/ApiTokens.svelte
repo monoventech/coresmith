@@ -44,6 +44,19 @@
         'database.credentials': 'read database passwords'
     }
 
+    const GROUPS = [
+        { name: 'Servers', kind: 'server.' },
+        { name: 'Apps', kind: 'application.' },
+        { name: 'Databases', kind: 'database.' }
+    ]
+
+    const grouped = $derived(
+        GROUPS.map((group) => ({
+            ...group,
+            abilities: abilities.filter((ability) => ability.value.startsWith(group.kind))
+        }))
+    )
+
     let creating = $state(false)
     let revoking = $state<Token | null>(null)
     let copied = $state(false)
@@ -176,25 +189,34 @@
                     </div>
                     <fieldset class="m-0 border-0 p-0">
                         <legend class="type-label mb-1.5">What it can do</legend>
-                        <div class="flex flex-col">
-                            {#each abilities as ability (ability.value)}
-                                <div class="flex min-h-10 items-center gap-2.5">
-                                    <Checkbox
-                                        id="ability-{ability.value}"
-                                        name="abilities[]"
-                                        value={ability.value}
-                                        disabled={!ability.granted}
-                                        aria-label={ability.value}
-                                    />
-                                    <Label for="ability-{ability.value}" class="font-normal"
-                                        >{LABELS[ability.value] ?? ability.value}</Label
-                                    >
-                                    <span class="font-mono text-[11.5px] text-muted-foreground">{ability.value}</span>
-                                    {#if !ability.granted}
-                                        <span class="ml-auto text-[12px] text-muted-foreground"
-                                            >your role doesn't grant this</span
-                                        >
-                                    {/if}
+                        <div class="flex flex-col gap-3">
+                            {#each grouped as group (group.kind)}
+                                <div role="group" aria-labelledby="abilities-{group.name}">
+                                    <p id="abilities-{group.name}" class="type-caption m-0 text-muted-foreground">
+                                        {group.name}
+                                    </p>
+                                    {#each group.abilities as ability (ability.value)}
+                                        <div class="flex min-h-10 items-center gap-2.5 max-sm:min-h-11">
+                                            <Checkbox
+                                                id="ability-{ability.value}"
+                                                name="abilities[]"
+                                                value={ability.value}
+                                                disabled={!ability.granted}
+                                                aria-label={ability.value}
+                                            />
+                                            <Label for="ability-{ability.value}" class="font-normal"
+                                                >{LABELS[ability.value] ?? ability.value}</Label
+                                            >
+                                            <span class="font-mono text-[11.5px] text-muted-foreground"
+                                                >{ability.value}</span
+                                            >
+                                            {#if !ability.granted}
+                                                <span class="ml-auto text-[12px] text-muted-foreground"
+                                                    >your role doesn't grant this</span
+                                                >
+                                            {/if}
+                                        </div>
+                                    {/each}
                                 </div>
                             {/each}
                         </div>
