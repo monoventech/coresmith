@@ -13,6 +13,7 @@ use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\Pool\DatabasePools;
 use App\Services\Server\ServerMemory;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -39,7 +40,7 @@ final class EngineSettingsRequest extends FormRequest
 
         return [
             'memory_mb' => ['bail', 'required', 'integer', 'min:' . EngineSettings::SMALLEST_MB, 'max:' . $this->largest(), ...$step],
-            'max_connections' => ['bail', 'required', 'integer', 'min:' . EngineSettings::FEWEST, 'max:' . $this->most()],
+            'max_connections' => ['bail', 'required', 'integer', 'min:' . $this->fewest(), 'max:' . $this->most()],
         ];
     }
 
@@ -49,7 +50,7 @@ final class EngineSettingsRequest extends FormRequest
     public function messages(): array
     {
         $memory = 'Enter between ' . EngineSettings::SMALLEST_MB . " and {$this->largest()} MB.";
-        $connections = 'Enter between ' . EngineSettings::FEWEST . " and {$this->most()} connections.";
+        $connections = "Enter between {$this->fewest()} and {$this->most()} connections." . ($this->fewest() > EngineSettings::FEWEST ? ' Connection pooling needs that many.' : '');
 
         return [
             'memory_mb.required' => $memory,
@@ -72,6 +73,11 @@ final class EngineSettingsRequest extends FormRequest
     private function largest(): int
     {
         return EngineSettings::largest(ServerMemory::mb($this->machine()));
+    }
+
+    private function fewest(): int
+    {
+        return DatabasePools::fewestConnections($this->machine(), $this->database()->type);
     }
 
     private function most(): int

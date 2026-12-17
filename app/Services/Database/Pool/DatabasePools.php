@@ -50,6 +50,13 @@ final readonly class DatabasePools
         return max(self::FEWEST, ($engine->connections ?? EngineSettings::usualConnections(DatabaseType::Postgresql)) - self::LEFT_FREE - $taken);
     }
 
+    public static function fewestConnections(Server $server, DatabaseType $type): int
+    {
+        $pooled = $type === DatabaseType::Postgresql ? (int) DatabasePool::onServer($server)->where('state', '!=', DatabasePool::FAILED)->get()->sum('size') : 0;
+
+        return $pooled === 0 ? EngineSettings::FEWEST : max(EngineSettings::FEWEST, $pooled + self::LEFT_FREE);
+    }
+
     public function suits(ManagedDatabase $database): PoolMode
     {
         $apps = $database->applications()->get();

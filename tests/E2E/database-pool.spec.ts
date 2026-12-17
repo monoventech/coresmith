@@ -19,6 +19,8 @@ const dialog = (page: Page) => page.getByRole('dialog')
 
 const OFF = {
     state: 'off',
+    changing: false,
+    stopped: false,
     error: null,
     mode: 'session',
     size: 20,
@@ -97,7 +99,7 @@ test.describe('connection pooling', () => {
             size: 12,
             error: 'Something else on forge-01 already uses port 6432. Stop it, or move it to another port, then try again.'
         })
-        await expect(card(page).getByRole('alert')).toContainText('already uses port 6432')
+        await expect(card(page).getByRole('alert')).toContainText('then try again. Your apps connect as before.')
         await card(page).getByRole('button', { name: 'Try again' }).click()
         await expect(dialog(page).getByRole('radio', { name: 'They keep theirs open' })).toBeChecked()
         await expect(dialog(page).getByLabel('Connections to PostgreSQL')).toHaveValue('12')
@@ -115,6 +117,41 @@ test.describe('connection pooling', () => {
         )
     })
 
+    test('a change under way keeps the pool, and one that fails says why', async ({ page }) => {
+        const current = await showing(page, { ...ON, changing: true })
+        await expect(card(page).getByRole('status')).toHaveText('Saving your change. Apps keep using the pool.')
+        await expect(card(page).getByRole('button', { name: 'Change' })).toBeDisabled()
+        await expect(card(page).getByRole('button', { name: 'Turn off' })).toBeDisabled()
+
+        current.pool = { ...ON, error: 'PostgreSQL on forge-01 refused the setup.' }
+        await expect(card(page).getByRole('alert')).toHaveText('PostgreSQL on forge-01 refused the setup.', {
+            timeout: 15_000
+        })
+        await expect(card(page).getByRole('button', { name: 'Change' })).toBeEnabled()
+    })
+
+    test('a pool that stopped says what that means, and can be started at once', async ({ page }) => {
+        const current = await showing(page, {
+            ...ON,
+            mode: 'transaction',
+            size: 35,
+            stopped: true,
+            error: 'Something else on forge-01 already uses port 6432.'
+        })
+        const alert = card(page).getByRole('alert')
+
+        await expect(alert).toContainText("so apps that use it can't reach this database")
+        await expect(alert).toContainText('Something else on forge-01 already uses port 6432.')
+        await expect(card(page).getByTestId('pool-numbers')).toHaveCount(0)
+
+        current.pool = { ...ON, mode: 'transaction', size: 35 }
+        const body = await sending(page, 'POST', () => alert.getByRole('button', { name: 'Start it now' }).click())
+
+        expect(body).toEqual({ mode: 'transaction', size: 35 })
+        await expect(card(page).getByRole('alert')).toHaveCount(0)
+        await expect(card(page).getByTestId('pool-numbers')).toBeVisible()
+    })
+
     test('someone who may not change it sees where it stands', async ({ page }) => {
         await showing(page, { ...ON, can_change: false })
         await expect(card(page)).toContainText('Up to 20 connections')
@@ -123,6 +160,14 @@ test.describe('connection pooling', () => {
 })
 
 for (const theme of ['light', 'dark'] as const) {
+    test(`a stopped pool has no serious or critical violations in ${theme}`, async ({ page }) => {
+        await useTheme(page, theme)
+        await showing(page, { ...ON, stopped: true, error: 'Something else on forge-01 already uses port 6432.' })
+        await expect(card(page).getByRole('alert')).toBeVisible()
+        await noSidewaysScroll(page)
+        expect(await blockingViolations(page), `the stopped pool in ${theme}`).toEqual([])
+    })
+
     test(`connection pooling has no serious or critical violations in ${theme}`, async ({ page }) => {
         await useTheme(page, theme)
         await showing(page, { ...ON, to_deploy: ['ledger'] })

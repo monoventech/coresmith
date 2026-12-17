@@ -152,6 +152,7 @@ export type EngineSettings = {
     largest_mb: number
     step_mb: number
     fewest: number
+    pooling: boolean
     most: number
     restarts: boolean
     changing: boolean

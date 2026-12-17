@@ -15,6 +15,7 @@ use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Database\Pool\DatabasePools;
 use App\Services\Panel\Formats;
 use App\Services\Server\ServerMemory;
 use App\Services\Teams\TeamAccess;
@@ -90,7 +91,7 @@ final class EnginePresenter
     }
 
     /**
-     * @return array{name: string, memory_mb: int, max_connections: int, suggested_mb: int, smallest_mb: int, largest_mb: int, step_mb: int, fewest: int, most: int, restarts: bool, changing: bool, upgrading: bool, error: string|null, can_change: bool}|null
+     * @return array{name: string, memory_mb: int, max_connections: int, suggested_mb: int, smallest_mb: int, largest_mb: int, step_mb: int, fewest: int, pooling: bool, most: int, restarts: bool, changing: bool, upgrading: bool, error: string|null, can_change: bool}|null
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -117,7 +118,8 @@ final class EnginePresenter
             'smallest_mb' => EngineSettings::SMALLEST_MB,
             'largest_mb' => EngineSettings::largest($memory),
             'step_mb' => $database->type === DatabaseType::Mysql ? EngineSettings::MYSQL_STEP_MB : 1,
-            'fewest' => EngineSettings::FEWEST,
+            'fewest' => $fewest = DatabasePools::fewestConnections($server, $database->type),
+            'pooling' => $fewest > EngineSettings::FEWEST,
             'most' => EngineSettings::most($memory),
             'restarts' => $name !== 'MySQL',
             'changing' => $changing,
