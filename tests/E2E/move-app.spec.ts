@@ -149,10 +149,20 @@ test.describe('moving an app to another server', () => {
         await openHarborApp(page, 'harbor-02', name)
 
         const banner = page.getByTestId('move-banner')
+        const away = { now: false }
 
         await expect(banner).toContainText(
             `Moving to harbor-02. ${name} keeps answering on harbor-01 until the new copy is live.`
         )
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            if (props.move && away.now) {
+                ;(props.move as Record<string, unknown>).away = true
+            }
+        })
+        away.now = true
+        await page.reload()
+        await expect(banner).toContainText(`Moving to harbor-02. ${name} answers there once it's deployed.`)
+        away.now = false
         await expect(banner.getByRole('link', { name: 'View the deploy' })).toBeVisible()
         await expect(main(page).getByRole('button', { name: 'Move to another server' })).toHaveCount(0)
         await banner.getByRole('button', { name: 'Cancel the move' }).click()

@@ -65,7 +65,13 @@
         role="status"
         aria-atomic="true"
     >
-        {#if move.state === 'copying'}
+        {#if move.away && (move.state === 'copying' || move.state === 'deploying')}
+            <span class="font-semibold">Moving to {@render server(move.to)}.</span>
+            {name} answers there once it's deployed.
+            {#if move.cancelling}
+                Cancelling once the current step ends.
+            {/if}
+        {:else if move.state === 'copying'}
             <span class="font-semibold">Copying {name}'s data to {@render server(move.to)}.</span>
             {#if move.release}
                 Visitors see the maintenance page on {@render server(move.from)} until the new copy is live.

@@ -39,6 +39,7 @@ export type AppMove = {
     release: string | null
     cancelling: boolean
     paused: boolean
+    away?: boolean
     deploy_href: string | null
     cancel_href: string | null
     finish_href: string | null

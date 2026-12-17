@@ -56,7 +56,7 @@
     const away = $derived(chosen !== '' && !Number.isNaN(at(chosen).getTime()) && at(chosen).getTimezoneOffset() !== 0)
     const quick = $derived(
         [
-            { label: 'The newest it has', moment: last },
+            { label: 'The newest moment', moment: last },
             { label: '10 minutes ago', moment: minute(Date.now() - 10 * 60_000) },
             { label: 'An hour ago', moment: minute(Date.now() - 60 * 60_000) },
             { label: 'A day ago', moment: minute(Date.now() - 1440 * 60_000) }

@@ -55,6 +55,7 @@ test('the app page carries a move while it deploys, with Cancel for people who m
             ->where('move.from', 'forge-01')
             ->where('move.to', 'forge-02')
             ->where('move.release', '20261130-090000')
+            ->where('move.away', false)
             ->where('move.cancel_href', route('servers.applications.move.destroy', [$to, $application]))
             ->where('move.finish_href', null));
 
@@ -65,6 +66,9 @@ test('the app page carries a move while it deploys, with Cancel for people who m
             ->where('move_href', null)
             ->where('move.state', ApplicationMove::DEPLOYING)
             ->where('move.cancel_href', null));
+
+    Server::query()->where('name', 'forge-01')->sole()->forceFill(['unreachable_since' => now()])->save();
+    $this->get(route('servers.applications.show', [$to, $application]))->assertInertia(fn(AssertableInertia $page) => $page->where('move.away', true)->where('server.away', false));
 });
 
 test('a failed move shows for a day and then goes, and a cancelled one never shows', function (string $state, int $hoursAgo, bool $shown) {

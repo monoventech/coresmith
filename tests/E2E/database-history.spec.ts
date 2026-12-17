@@ -150,7 +150,7 @@ test.describe('going back in time', () => {
         await showing(page, ON)
         const asked = page.waitForRequest((request) => request.url().endsWith('/back') && request.method() === 'POST')
 
-        await card(page).getByRole('button', { name: 'The newest it has' }).click()
+        await card(page).getByRole('button', { name: 'The newest moment' }).click()
         expect(await card(page).getByLabel('Moment, in UTC').inputValue()).toContain(NEWEST)
         await page.route('**/back', (route) => route.abort())
         await card(page).getByRole('button', { name: 'Make a database as it was' }).click()
