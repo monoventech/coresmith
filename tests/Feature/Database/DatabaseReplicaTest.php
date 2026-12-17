@@ -543,7 +543,7 @@ test('a switch interrupted after it happened still gives the apps their address'
 
     expect($app->refresh()->env_variables)->toContain('DB_HOST="127.0.0.1"')
         ->and($replica->refresh()->switch)->toMatchArray(['step' => null, 'error' => null])
-        ->and(replicaSaid($left, 'say follows'))->toBe($step === 'returning');
+        ->and(replicaSaid($left, 'say follows'))->toBe($state === DatabaseReplica::FOLLOWING);
     Queue::assertPushed(RenewApplication::class, 1);
 })->with([['returning', DatabaseReplica::FOLLOWING], ['apps', DatabaseReplica::FOLLOWING], ['apps', DatabaseReplica::RETURNING]]);
 

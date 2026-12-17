@@ -103,16 +103,17 @@ test('what stopped a replica is said in words someone can use', function (string
     'a change that does not fit' => ["  Slave_IO_Running: Yes\n  Last_IO_Errno: 0\n  Last_IO_Error: \n  Last_SQL_Error: Duplicate entry '7' for key 'PRIMARY'", "Duplicate entry '7' for key 'PRIMARY'"],
 ]);
 
-test('a replica notes when it last had everything', function (string $status, bool $notes) {
+test('a replica notes when it last heard from the live server, not the time it is now', function (string $status, string $beat, ?string $notes) {
     File::put("{$this->root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
-    mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => "cat <<'S'\n{$status}\nS"], "{$this->root}/conf", '10.206.0.2', '1');
+    File::put("{$this->root}/work/current", "1765999000\n");
+    mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => "case \"\$*\" in *{$beat}*) echo 1766000000 ;; *STATUS*G*) cat <<'S'\n{$status}\nS\n;; esac"], "{$this->root}/conf", '10.206.0.2', '1');
 
-    expect(File::exists("{$this->root}/work/current"))->toBe($notes);
+    expect(trim(File::get("{$this->root}/work/current")))->toBe($notes ?? '1765999000');
 })->with([
-    'MySQL, up to date' => ["  Replica_IO_Running: Yes\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: 0", true],
-    'MariaDB, up to date' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 0", true],
-    'behind' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 12", false],
-    'cut off' => ["  Replica_IO_Running: Connecting\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: NULL", false],
+    'MySQL, up to date' => ["  Replica_IO_Running: Yes\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: 0", 'LAST_HEARTBEAT_TIMESTAMP', '1766000000'],
+    'MariaDB, up to date' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 0", 'SLAVE_LAST_HEARTBEAT', '1766000000'],
+    'behind' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 12", 'SLAVE_LAST_HEARTBEAT', null],
+    'cut off' => ["  Replica_IO_Running: Connecting\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: NULL", 'LAST_HEARTBEAT_TIMESTAMP', null],
 ]);
 
 test('both ways of saying the same thing are read alike', function (string $status, bool $maria) {

@@ -16,7 +16,19 @@ final class MysqlReplicaScripts
 
     public const STREAM_PORT = 3309;
 
-    public const START = <<<'BASH'
+    private const HEARD = <<<'BASH'
+        heard() {
+            local beat wrote
+            beat=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -NB -e 'SELECT FLOOR(UNIX_TIMESTAMP(GREATEST(LAST_HEARTBEAT_TIMESTAMP, LAST_QUEUED_TRANSACTION_END_QUEUE_TIMESTAMP))) FROM performance_schema.replication_connection_status LIMIT 1' 2> /dev/null)
+            [ -n "$beat" ] || beat=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -NB -e "SELECT FLOOR(UNIX_TIMESTAMP(VARIABLE_VALUE)) FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'SLAVE_LAST_HEARTBEAT'" 2> /dev/null)
+            case "$beat" in '' | *[!0-9]*) beat=0 ;; esac
+            wrote=$(stat -c %Y /var/lib/mysql/coresmith-relay.[0-9]* 2> /dev/null | sort -n | tail -n 1)
+            echo $((beat > ${wrote:-0} ? beat : ${wrote:-0}))
+        }
+
+        BASH;
+
+    public const START = self::HEARD . <<<'BASH'
         set -u
         cd /
         export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
@@ -28,6 +40,7 @@ final class MysqlReplicaScripts
         if maria; then word=SLAVE; else word=REPLICA; fi
         ask() { timeout 60 mysql --protocol=socket --connect-timeout=5 "$@"; }
         value() { ask -NB -e "SELECT @@global.$1" 2> /dev/null; }
+        since() { if [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ] && [ "$(field Seconds_Behind_Master)" = 0 ]; then heard; else cat "$work/current" 2> /dev/null; fi; }
         reads() { ask -NB -e "SELECT IF(@@global.read_only IN ('0', 'OFF'), 0, 1)" 2> /dev/null; }
         there() { timeout 20 mysql --defaults-extra-file="$work/client" --protocol=tcp --host="$1" --port=3306 --connect-timeout=5 "${@:2}" 2> /dev/null; }
         answers() { for try in $(seq "$1"); do ask -e 'SELECT 1' > /dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }
@@ -73,9 +86,9 @@ final class MysqlReplicaScripts
             local password at=$2
             password=$(awk -F '"' '/^password/ { print $2 }' "$work/client")
             if maria; then
-                printf "STOP SLAVE; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_LOG_FILE = '%s', MASTER_LOG_POS = %s, MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 10, MASTER_SSL = 0, MASTER_USE_GTID = no; START SLAVE;\n" "$1" "$password" "${at%:*}" "${at##*:}"
+                printf "STOP SLAVE; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_LOG_FILE = '%s', MASTER_LOG_POS = %s, MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = no; START SLAVE;\n" "$1" "$password" "${at%:*}" "${at##*:}"
             else
-                printf "STOP REPLICA; CHANGE REPLICATION SOURCE TO SOURCE_HOST = '%s', SOURCE_PORT = 3306, SOURCE_USER = 'coresmith_replica', SOURCE_PASSWORD = '%s', SOURCE_LOG_FILE = '%s', SOURCE_LOG_POS = %s, SOURCE_CONNECT_RETRY = 10, SOURCE_RETRY_COUNT = 0, SOURCE_HEARTBEAT_PERIOD = 10, SOURCE_SSL = 1, GET_SOURCE_PUBLIC_KEY = 1; START REPLICA;\n" "$1" "$password" "${at%:*}" "${at##*:}"
+                printf "STOP REPLICA; CHANGE REPLICATION SOURCE TO SOURCE_HOST = '%s', SOURCE_PORT = 3306, SOURCE_USER = 'coresmith_replica', SOURCE_PASSWORD = '%s', SOURCE_LOG_FILE = '%s', SOURCE_LOG_POS = %s, SOURCE_CONNECT_RETRY = 10, SOURCE_RETRY_COUNT = 0, SOURCE_HEARTBEAT_PERIOD = 2, SOURCE_SSL = 1, GET_SOURCE_PUBLIC_KEY = 1; START REPLICA;\n" "$1" "$password" "${at%:*}" "${at##*:}"
             fi | ask > /dev/null 2> "$work/log"
         }
 
@@ -222,13 +235,13 @@ final class MysqlReplicaScripts
         echo "done $(date +%s)" > "$work/said"
         BASH;
 
-    public const GUARD = <<<'BASH'
+    public const GUARD = self::HEARD . <<<'BASH'
         export LC_ALL=C
         conf=$1 other=$2 tries=$3 work=/var/coresmith/replica-mysql
         [ -s "$conf" ] || exit 0
         if grep -qx 'read_only = ON' "$conf"; then
             shown=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW REPLICA STATUS\G' 2> /dev/null || timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW SLAVE STATUS\G' 2> /dev/null)
-            [ "$(grep -cE '^ *(Slave|Replica)_(IO|SQL)_Running: Yes$' <<< "$shown")" != 2 ] || ! grep -qE '^ *Seconds_Behind_(Master|Source): 0$' <<< "$shown" || { date +%s > "$work/current.next" && mv -f "$work/current.next" "$work/current"; }
+            [ "$(grep -cE '^ *(Slave|Replica)_(IO|SQL)_Running: Yes$' <<< "$shown")" != 2 ] || ! grep -qE '^ *Seconds_Behind_(Master|Source): 0$' <<< "$shown" || { heard > "$work/current.next" && mv -f "$work/current.next" "$work/current"; }
             exit 0
         fi
         mine=$(awk -F ' = ' '$1 == "server_id" { print $2; exit }' "$conf")
@@ -290,9 +303,8 @@ final class MysqlReplicaScripts
         reads=$(reads)
         if [ -z "$reads" ]; then echo '@@down'; exit 0; fi
         shows
-        last=$(cat "$work/current" 2> /dev/null)
+        last=$(since)
         [ "$(field IO_Running)" = Yes ] && receives=1 || receives=0
-        [ "$receives" = 0 ] || [ "$(field Seconds_Behind_Master)" != 0 ] || last=$(date +%s)
         echo "@@replica $reads ${last:-0} $receives"
         wrong=$(field Last_SQL_Error)
         if [ -z "$wrong" ]; then
@@ -318,7 +330,8 @@ final class MysqlReplicaScripts
             sleep 1
         done
         reached "$(applied)" "$end" || { back "$events"; say behind; exit 3; }
-        systemctl stop "$unit"
+        systemctl stop --no-block "$unit"
+        for try in $(seq 20); do systemctl is-active --quiet "$unit" || break; sleep 0.1; done
         ! systemctl is-active --quiet "$unit" || { back "$events"; say unclean; exit 3; }
         say "stopped $end"
         BASH;
@@ -336,6 +349,7 @@ final class MysqlReplicaScripts
             exit 3
         fi
         shows || { say "refused it isn't set up as a replica"; exit 3; }
+        last=$(since)
         if [ "$upto" != - ]; then
             for try in $(seq 60); do shows; ! reached "$(applied)" "$upto" || break; sleep 1; done
             reached "$(applied)" "$upto" || { say behind; exit 3; }
@@ -347,7 +361,6 @@ final class MysqlReplicaScripts
             ! reached "$(applied)" "$(field Master_Log_File):$(field Read_Master_Log_Pos)" || break
             sleep 1
         done
-        last=$(cat "$work/current" 2> /dev/null)
         said=$(ask -e "STOP $word; RESET $word ALL" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
         at=$(position)
         writes "$(setting server_id)" live
@@ -369,6 +382,7 @@ final class MysqlReplicaScripts
 
     public const FOLLOW = <<<'BASH'
         host=$1 at=$2 began=$(date +%s)
+        if follows && shows && [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ]; then say follows; exit 0; fi
         case "$at" in *.[0-9]*:[0-9]*) ;; *) say 'refused it needs a fresh copy'; exit 3 ;; esac
         id=$(there "$host" -NB -e 'SELECT @@global.server_id + 1')
         case "$id" in '' | *[!0-9]*) say 'refused the live one did not answer'; exit 3 ;; esac

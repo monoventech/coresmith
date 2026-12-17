@@ -160,10 +160,6 @@ final readonly class ReplicaSwitch
 
     public function resume(DatabaseReplica $replica): void
     {
-        if (((array) $replica->switch)['step'] === self::RETURNING) {
-            $this->letFollow($replica);
-        }
-
         $this->settle($replica);
     }
 
@@ -230,7 +226,6 @@ final readonly class ReplicaSwitch
     private function finish(DatabaseReplica $replica, bool $follows): void
     {
         $this->swap($replica, $follows);
-        $follows && $this->letFollow($replica);
         $this->settle($replica);
     }
 
@@ -277,7 +272,7 @@ final readonly class ReplicaSwitch
                 'told_at' => null,
                 'behind' => null,
                 'switched_at' => now(),
-                'switch' => [...(array) $replica->switch, 'step' => $follows ? self::RETURNING : self::APPS, 'stopped' => false, 'old' => ((array) $was->upgrade)['kept'] ?? null],
+                'switch' => [...(array) $replica->switch, 'step' => self::APPS, 'stopped' => false, 'old' => ((array) $was->upgrade)['kept'] ?? null],
             ])->save();
             $replica->unsetRelations();
         });
@@ -334,8 +329,13 @@ final readonly class ReplicaSwitch
         });
 
         $this->renew($replica);
-        ReplicaTurn::hold($replica);
 
+        if ($replica->state === DatabaseReplica::FOLLOWING) {
+            $this->step($replica, self::RETURNING);
+            $this->letFollow($replica);
+        }
+
+        ReplicaTurn::hold($replica);
         $history = DatabaseHistory::of($now, $replica->type);
         $history === null || rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history));
     }

@@ -162,12 +162,16 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
         if (getenv('CORESMITH_LIVE_REPLICA_CUT') !== false) {
             $writes($two);
             sleep(3);
-            $say('cut off: ' . trim((string) shell_exec(getenv('CORESMITH_LIVE_REPLICA_CUT') . ' 2>&1 | tail -1')));
+            $cutting = now();
+            shell_exec(getenv('CORESMITH_LIVE_REPLICA_CUT') . ' 2>&1');
+            $cut = now();
+            sleep(10);
             $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
             $time('taken over', fn() => app()->call([new SwitchToReplica($replica, true), 'handle']));
             $replica->refresh();
-            $say("has every change up to {$replica->current_until}, state {$replica->state}");
-            expect($replica->switch['error'])->toBeNull()->and($shop->fresh()->server_id)->toBe($one->id)->and($replica->state)->toBe(DatabaseReplica::RETURNING);
+            $say("cut off between {$cutting} and {$cut}, has every change up to {$replica->current_until}, state {$replica->state}");
+            expect($replica->switch['error'])->toBeNull()->and($shop->fresh()->server_id)->toBe($one->id)->and($replica->state)->toBe(DatabaseReplica::RETURNING)
+                ->and($replica->current_until->getTimestamp())->toBeBetween($cutting->getTimestamp() - 20, $cut->getTimestamp() + 2);
             $sql($one, "INSERT INTO kept (note) VALUES ('after the loss')");
 
             $two->forceFill(['ssh_port' => (int) trim((string) shell_exec((string) getenv('CORESMITH_LIVE_REPLICA_BACK')))])->save();
