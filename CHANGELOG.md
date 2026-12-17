@@ -7,11 +7,11 @@
 
 ## Fixed
 
-- **PostgreSQL starts with its server on Debian and Ubuntu.** On a server set up as a replica since 0.8.74, PostgreSQL stayed off after a restart until someone started it, and that stayed true once you had switched to it. Servers that went back to the PostgreSQL version from before an upgrade had the same problem since 0.8.67. Within minutes of this update, Coresmith puts every such server right and starts PostgreSQL where it's off because of this. No data was lost. Rocky Linux, AlmaLinux, Fedora and Amazon Linux aren't affected.
+- **PostgreSQL starts with its server on Debian and Ubuntu.** On a server set up as a replica since 0.8.74, PostgreSQL stayed off after a restart until someone started it, and that stayed true once you had switched to it. Servers where a PostgreSQL upgrade failed, or that went back to the version from before one, had the same problem since 0.8.67. Within minutes of this update, Coresmith puts every such server right and starts PostgreSQL where it's off because of this. No data was lost. Rocky Linux, AlmaLinux, Fedora and Amazon Linux aren't affected.
 
 ## Upgrading
 
-- Update from **Settings**, **General**. If one of your Debian or Ubuntu servers holds a replica, has taken over from another server or went back a version, update before you restart it.
+- Update from **Settings**, **General**. If one of your Debian or Ubuntu servers holds a replica, has taken over from another server, or had an upgrade fail or undone, update before you restart it.
 
 ## v0.8.74 (2026-12-17)
 
