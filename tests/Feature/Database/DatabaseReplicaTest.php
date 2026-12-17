@@ -9,6 +9,7 @@ use App\Jobs\ApplyEngineSettings;
 use App\Jobs\BackupDatabase;
 use App\Jobs\ChangeEngineVersion;
 use App\Jobs\EndReplica;
+use App\Jobs\FinishHistory;
 use App\Jobs\KeepReplica;
 use App\Jobs\LinkServers;
 use App\Jobs\RenewApplication;
@@ -612,6 +613,7 @@ test('what each server kept for going back in time survives a switch', function 
     expect($replica->refresh()->switch['error'])->toBeNull()
         ->and(DatabaseHistory::query()->sole()->only(['id', 'server_id']))->toBe(['id' => $ours->id, 'server_id' => $other->id])
         ->and($ours->copies()->sole()->only(['folder', 'state']))->toBe(['folder' => 'db-02', 'state' => DatabaseHistoryCopy::FAILED]);
+    Queue::assertPushed(FinishHistory::class, fn(FinishHistory $job): bool => $job->server->is($server) && $job->ended === ['line' => 'line', 'bucket' => 'bucket', 'folder' => 'db-01']);
 });
 
 test('apps on a server that was away get the new address once it answers', function () {

@@ -12,6 +12,7 @@ use App\Exceptions\EngineBusy;
 use App\Exceptions\ReplicaRefused;
 use App\Exceptions\ReplicaUnsettled;
 use App\Jobs\BackupDatabase;
+use App\Jobs\FinishHistory;
 use App\Jobs\KeepPool;
 use App\Jobs\RenewApplication;
 use App\Models\Application;
@@ -256,7 +257,7 @@ final readonly class ReplicaSwitch
             $was->delete();
 
             ManagedDatabase::withTrashed()->where('server_id', $from->getKey())->where('type', $type)->where('is_external', false)->update(['server_id' => $to->getKey()]);
-            $this->bringHistory($from, $to, $replica);
+            $this->bringHistory($from, $to, $replica, $follows);
             $this->installed($to, $type->value);
 
             $replica->forceFill([
@@ -274,7 +275,7 @@ final readonly class ReplicaSwitch
         });
     }
 
-    private function bringHistory(Server $from, Server $to, DatabaseReplica $replica): void
+    private function bringHistory(Server $from, Server $to, DatabaseReplica $replica, bool $follows): void
     {
         $history = DatabaseHistory::of($from, $replica->type);
         $leftover = DatabaseHistory::of($to, $replica->type);
@@ -286,6 +287,10 @@ final readonly class ReplicaSwitch
         if ($leftover !== null) {
             $leftover->copies()->update(['database_history_id' => $history->getKey(), 'state' => DatabaseHistoryCopy::FAILED]);
             $leftover->delete();
+        }
+
+        if ($follows && $history->line !== null) {
+            FinishHistory::dispatch($history, $from, $history->only(['line', 'bucket', 'folder']))->afterCommit();
         }
 
         $history->forceFill(['server_id' => $to->getKey()])->save();
