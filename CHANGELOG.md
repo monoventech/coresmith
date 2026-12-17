@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.72 (2026-12-17)
+
+### Added
+- feat: a database's page is in four parts (#365)
+- feat: go back in time for MySQL and MariaDB (#363)
+- feat: a deploy that fails for want of a PostgreSQL extension offers to turn it on (#356)
+- feat: connection pooling for PostgreSQL (#355)
+
+### Fixed
+- fix: backups of a MySQL with transaction IDs can be restored (#364)
+- fix: what is known about a server's database engines moves with the team (#362)
+- fix: extensions are only updated after an upgrade where nobody planted a function (#361)
+- fix: a rollback gives a Laravel release today's settings (#360)
+
 ## v0.8.71 (2026-12-17)
 
 ### Fixed
