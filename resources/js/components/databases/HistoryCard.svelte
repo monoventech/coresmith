@@ -3,13 +3,16 @@
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
     import FieldError from '@/components/FieldError.svelte'
+    import RestorePlaceSelect from '@/components/databases/RestorePlaceSelect.svelte'
     import PlanNote from '@/components/settings/PlanNote.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import type { DatabaseHistory } from '@/lib/databases'
+    import { firstPlace } from '@/lib/databases'
     import { Link, router } from '@inertiajs/svelte'
+    import { untrack } from 'svelte'
 
     let {
         history,
@@ -26,6 +29,7 @@
     let asking = $state<'on' | 'off' | null>(null)
     let working = $state(false)
     let picked = $state('')
+    let on = $state(untrack(() => firstPlace(history.places)))
     let errors = $state<Record<string, string>>({})
 
     const month = new Intl.DateTimeFormat('en-GB', { month: 'short', timeZone: 'UTC' })
@@ -38,6 +42,7 @@
 
     const first = $derived(history.windows[0]?.from ?? '')
     const last = $derived(history.windows.at(-1)?.until ?? '')
+    const where = $derived(history.places.find((place) => place.id === on)?.name ?? server.name)
     const chosen = $derived(picked.slice(0, 16))
     const away = $derived(chosen !== '' && !Number.isNaN(at(chosen).getTime()) && at(chosen).getTimezoneOffset() !== 0)
     const quick = $derived(
@@ -79,7 +84,7 @@
 
         router.post(
             route('servers.databases.back', [server.id, database.id]),
-            { moment: chosen },
+            { moment: chosen, on },
             {
                 preserveScroll: true,
                 onStart: () => ((working = true), (errors = {})),
@@ -182,7 +187,7 @@
                     <FieldError message={errors.moment} />
                     <p id="history-moment-note" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
                         {#if away}That's {weekday.format(at(chosen))}, {clock.format(at(chosen))} where you are.{/if}
-                        {database.name} and its apps stay as they are. While it works, {server.name} needs {history.room}
+                        {database.name} and its apps stay as they are. While it works, {where} needs {history.room}
                         of free disk.
                     </p>
                     {#if quick.length > 0}
@@ -196,6 +201,13 @@
                             {/each}
                         </div>
                     {/if}
+                    <RestorePlaceSelect
+                        id="history-on"
+                        class="mt-4 max-w-80"
+                        places={history.places}
+                        bind:value={on}
+                        error={errors.on}
+                    />
                     <div class="mt-3">
                         <Button type="submit" size="sm" class="max-sm:h-11" disabled={busy || working || chosen === ''}
                             >{working ? 'Starting…' : 'Make a database as it was'}</Button

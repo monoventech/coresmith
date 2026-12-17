@@ -7,6 +7,7 @@
     import SectionIndex from '@/components/applications/SectionIndex.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
+    import CopyNotice from '@/components/databases/CopyNotice.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
     import ExtensionsCard from '@/components/databases/ExtensionsCard.svelte'
     import HealthCard from '@/components/databases/HealthCard.svelte'
@@ -20,6 +21,7 @@
     import ReplicaCard from '@/components/databases/ReplicaCard.svelte'
     import ReplicaNotice from '@/components/databases/ReplicaNotice.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
+    import RestorePlaceSelect from '@/components/databases/RestorePlaceSelect.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import UsersCard from '@/components/databases/UsersCard.svelte'
@@ -46,11 +48,12 @@
         QuerySummary,
         RedisSettings,
         RestoreApp,
+        RestorePlace,
         RestoreState,
         SqliteFiles,
         StoppedEngine
     } from '@/lib/databases'
-    import { databaseState, databaseUrl } from '@/lib/databases'
+    import { databaseState, databaseUrl, firstPlace, listed } from '@/lib/databases'
     import type { DatabaseNumbers } from '@/lib/numbers'
     import { ENGINES } from '@/lib/projects'
     import { cn } from '@/lib/utils'
@@ -68,6 +71,7 @@
         backups = null,
         schedule = null,
         restore = null,
+        restore_places = [],
         connected = [],
         link_host = null,
         apps = [],
@@ -121,6 +125,7 @@
         backups?: BackupList | null
         schedule?: BackupSchedule | null
         restore?: RestoreState | null
+        restore_places?: RestorePlace[]
         connected?: ConnectedApp[]
         link_host?: string | null
         apps?: RestoreApp[]
@@ -151,6 +156,8 @@
     let typed = $state('')
     let restoring = $state<BackupRow | null>(null)
     let copying = $state<BackupRow | null>(null)
+    let copyOn = $state('')
+    let copyError = $state<string | undefined>()
     let importing = $state(false)
     let polls = $state(0)
 
@@ -213,8 +220,6 @@
         return () => clearInterval(timer)
     })
 
-    const listed = (names: string[]) =>
-        new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)
     const connectedNames = $derived(listed(connected.map((app) => app.name)))
     const elsewhere = $derived([...new Set(connected.flatMap((app) => app.server ?? []))])
     const linkedTo = $derived(elsewhere.length > 2 ? `${elsewhere.length} other servers` : listed(elsewhere))
@@ -433,16 +438,35 @@
         router.post(route('servers.databases.backup', [server.id, database.id]), {}, { preserveScroll: true })
     }
 
+    function askCopy(row: BackupRow) {
+        copying = row
+        copyError = undefined
+        copyOn = firstPlace(placesFor(row))
+    }
+
+    function placesFor(row: BackupRow | null): RestorePlace[] {
+        return restore_places.map((place) =>
+            place.reason !== null || place.id === server.id || row?.in_s3
+                ? place
+                : { ...place, reason: "this backup isn't in S3" }
+        )
+    }
+
     function copyBackup() {
         if (!copying) {
             return
         }
 
         working = true
+        copyError = undefined
         router.post(
             route('servers.databases.copy', [server.id, database.id]),
-            { stamp: copying.stamp },
-            { onFinish: () => ((working = false), (copying = null)) }
+            { stamp: copying.stamp, on: copyOn },
+            {
+                onSuccess: () => (copying = null),
+                onError: (errors) => (copyError = errors.on ?? errors.stamp ?? 'Pick a server from the list.'),
+                onFinish: () => (working = false)
+            }
         )
     }
 
@@ -576,6 +600,10 @@
     <ReplicaNotice {replica} {server} {database} stopped={stopped !== null} onSwitch={() => (switching = true)} />
 {/if}
 
+{#if restore?.copy_of}
+    <CopyNotice {restore} {server} {database} />
+{/if}
+
 {#if offsite?.error}
     <p class="tint-warning mb-4 rounded-xl border px-4.5 py-3 text-[13.5px]" data-testid="offsite-status">
         {offsite.error}
@@ -589,7 +617,7 @@
             databaseName={database.name}
             {backups}
             {schedule}
-            {restore}
+            restore={restore?.copy_of ? null : restore}
             s3={offsite !== null}
             canRestore={can.restore}
             canBackup={can.backup}
@@ -597,7 +625,7 @@
             downloadHref={can.viewCredentials
                 ? (row) => route('servers.databases.backups.download', [server.id, database.id, row.stamp])
                 : null}
-            onCopy={(row) => (copying = row)}
+            onCopy={askCopy}
             gaveUp={polls >= LISTING_POLLS}
             onRestore={(row) => (restoring = row)}
             onBackup={backup}
@@ -960,13 +988,22 @@
         <Dialog.Header>
             <Dialog.Title>Restore the backup from {copying?.when} as a new database?</Dialog.Title>
             <Dialog.Description
-                >Coresmith creates a database on {server.name} with a user and password of its own, and fills it with that
-                backup. {database.name} and the apps using it stay as they are.</Dialog.Description
+                >Coresmith creates a database{restore_places.length > 1 ? '' : ` on ${server.name}`} with a user and password
+                of its own, and fills it with that backup. {database.name} and the apps using it stay as they are.</Dialog.Description
             >
         </Dialog.Header>
-        <Dialog.Footer>
+        <RestorePlaceSelect
+            id="copy-on"
+            class="mt-4"
+            places={placesFor(copying)}
+            bind:value={copyOn}
+            error={copyError}
+        />
+        <Dialog.Footer class="mt-6">
             <Button variant="ghost" type="button" onclick={() => (copying = null)}>Cancel</Button>
-            <Button disabled={working} onclick={copyBackup}>{working ? 'Creating…' : 'Create the database'}</Button>
+            <Button disabled={working || (restore_places.length > 1 && copyOn === '')} onclick={copyBackup}
+                >{working ? 'Creating…' : 'Create the database'}</Button
+            >
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

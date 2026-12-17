@@ -17,6 +17,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\RestorePlaces;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -63,12 +64,13 @@ final class DatabaseHistoryController extends Controller
         return back()->with('success', 'Turning it off. Coresmith deletes the copies from your bucket too.');
     }
 
-    public function back(Request $request, Server $server, ManagedDatabase $database, DatabaseHistories $histories, DatabaseCreator $creator): RedirectResponse
+    public function back(Request $request, Server $server, ManagedDatabase $database, DatabaseHistories $histories, DatabaseCreator $creator, RestorePlaces $places): RedirectResponse
     {
         $this->assertKept($server, $database);
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
 
+        $on = $places->pick($request->user(), $database, $request->validate(['on' => ['nullable', 'string']])['on'] ?? null, exact: true);
         $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i']], ['moment.*' => 'Pick a day and a time.'])['moment'];
         $moment = CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $value, 'UTC');
         $history = DatabaseHistory::of($server, $database->type);
@@ -78,12 +80,13 @@ final class DatabaseHistoryController extends Controller
             throw ValidationException::withMessages(['moment' => "Coresmith can't go back to that minute. Pick one it has kept."]);
         }
 
-        $name = $creator->freeName($server, "{$database->name}_back", $database->type);
+        $places->startOn($server, $on, $database->type);
+        $name = $creator->freeName($on, "{$database->name}_back", $database->type);
         $by = (string) $request->user()->getKey();
         $stamp = $moment->setTimezone((string) config('app.timezone', 'UTC'))->format('YmdHis');
 
         $back = ManagedDatabase::create([
-            'server_id' => $server->getKey(),
+            'server_id' => $on->getKey(),
             'team_id' => $server->team_id,
             'project_id' => $database->project_id,
             'type' => $database->type,
@@ -94,13 +97,13 @@ final class DatabaseHistoryController extends Controller
             'privilege_level' => $database->privilege_level,
             'extensions' => $database->extensions,
             'status' => ManagedDatabase::CREATING,
-            'restore' => ['state' => 'running', 'stamp' => $stamp, 'step' => 'queued', 'copy_of' => $database->name, 'back' => true, 'safety' => null, 'error' => null, 'by' => $by, 'started_at' => now()->toIso8601String(), 'finished_at' => null],
+            'restore' => ['state' => 'running', 'stamp' => $stamp, 'step' => 'queued', 'copy_of' => $database->name, 'of' => (string) $database->getKey(), 'back' => true, 'safety' => null, 'error' => null, 'by' => $by, 'started_at' => now()->toIso8601String(), 'finished_at' => null],
         ]);
 
         activity()->performedOn($back)->causedBy($request->user())->withProperties(['of' => $database->name, 'at' => $stamp])->log('database_rebuilt');
         GoBackInTime::dispatch($back, (string) $copy->getKey(), $stamp, $by);
 
-        return to_route('servers.databases.show', [$server, $back])->with('success', "Making {$name} as {$database->name} was at {$moment->format('M j, H:i')} UTC.");
+        return to_route('servers.databases.show', [$on, $back])->with('success', "Making {$name}" . ($on->is($server) ? '' : " on {$on->name}") . " as {$database->name} was at {$moment->format('M j, H:i')} UTC.");
     }
 
     private function assertKept(Server $server, ManagedDatabase $database): void

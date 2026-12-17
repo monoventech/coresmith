@@ -39,6 +39,7 @@ use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
+use App\Services\Database\DatabaseHandOver;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
@@ -59,6 +60,7 @@ use App\Services\Database\Redis\RedisKeys;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\Replica\ReplicaPresenter;
+use App\Services\Database\RestorePlaces;
 use App\Services\Database\SharedRedis;
 use App\Services\Links\ServerLinks;
 use App\Services\Network\ServerAddresses;
@@ -220,7 +222,8 @@ final class DatabaseController extends Controller
                 'error' => $database->last_backup_error ?? ($database->backupsInTrouble() ? $watch->late($database) : null),
             ],
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
-            'restore' => $this->restoreState($database),
+            'restore' => $this->restoreState($user, $database),
+            'restore_places' => fn(): array => $restore && $sqlite === null ? app(RestorePlaces::class)->for($user, $database) : [],
             'health' => $this->health($database, $health),
             'data_href' => $this->dataHref($user, $server, $database),
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
@@ -425,9 +428,9 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null}|null
+     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null, apps: list<string>}|null
      */
-    private function restoreState(ManagedDatabase $database): ?array
+    private function restoreState(User $user, ManagedDatabase $database): ?array
     {
         $restore = (array) $database->restore;
         $finished = is_string($restore['finished_at'] ?? null) ? CarbonImmutable::parse($restore['finished_at']) : null;
@@ -442,6 +445,7 @@ final class DatabaseController extends Controller
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
+            'apps' => app(DatabaseHandOver::class)->apps($user, $database)->map(fn(Application $application): string => (string) $application->name)->all(),
             'back' => (bool) ($restore['back'] ?? false),
             'import' => is_string($restore['import'] ?? null) ? $restore['import'] : null,
             'left' => array_values(array_filter((array) ($restore['left'] ?? []), is_string(...))),

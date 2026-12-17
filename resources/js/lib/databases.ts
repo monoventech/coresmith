@@ -27,9 +27,20 @@ export type RestoreState = {
     step: string | null
     error: string | null
     copy_of: string | null
+    apps: string[]
     back?: boolean
     import: string | null
     left: string[]
+}
+
+export function listed(names: string[]): string {
+    return new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)
+}
+
+export type RestorePlace = { id: string; name: string; reason: string | null }
+
+export function firstPlace(places: RestorePlace[]): string {
+    return places.find((place) => place.reason === null)?.id ?? ''
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
@@ -85,6 +96,7 @@ export type DatabaseHistory = {
     can_change: boolean
     can_turn_off: boolean
     can_go_back: boolean
+    places: RestorePlace[]
 }
 
 export type DatabasePool = {
