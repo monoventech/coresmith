@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database\Replica;
 
+use App\Services\Database\PostgresAtBoot;
 use App\Services\Database\PostgresRedHat;
 
 final class PostgresReplicaScripts
@@ -49,11 +50,10 @@ final class PostgresReplicaScripts
 
         BASH;
 
-    public const DEBIAN = <<<'BASH'
+    public const DEBIAN = PostgresAtBoot::BOOTS . <<<'BASH'
         bins() { echo "/usr/lib/postgresql/$1/bin"; }
         held() { echo "/var/lib/postgresql/$1/main"; }
         unit() { echo "postgresql@$1-main"; }
-        boots() { sed -i "s/^[a-z]*\$/$2/" "/etc/postgresql/$1/main/start.conf"; systemctl daemon-reload; }
         here() { command -v pg_lsclusters > /dev/null || return 0; pg_lsclusters -h | awk '{ print $1, $2, $3, $4 }'; }
         there() { [ -d "/etc/postgresql/$1/main" ]; }
         makes() { there "$1" || { pg_createcluster "$1" main > /dev/null 2>&1 && claims "$1"; }; }
