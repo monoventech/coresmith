@@ -204,6 +204,18 @@ final readonly class DatabaseHistories
         }
     }
 
+    /**
+     * @param  array{line: string, bucket: string, folder: string}  $ended
+     */
+    public function finish(SSHConnection $connection, DatabaseHistory $history, array $ended): void
+    {
+        $destination = $connection->server()->team?->backupDestination;
+
+        if ($destination !== null && $ended['bucket'] === HistoryBucket::mark($destination)) {
+            $this->send($connection, (clone $history)->forceFill($ended), $destination, $this->engineOf($history)->look($connection));
+        }
+    }
+
     public function leave(Server $server): void
     {
         $histories = DatabaseHistory::query()->where('server_id', $server->getKey())->get();
@@ -308,6 +320,17 @@ final readonly class DatabaseHistories
 
     private function ship(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): HistoryReading
     {
+        $reading = $this->send($connection, $history, $destination, $reading);
+
+        if ($reading->waiting === 0 && $reading->queued === 0 && $reading->answers && $reading->keeps && !$reading->stuck && !$reading->gap) {
+            $this->cover($history, $reading->now - $this->engineOf($history)->lag());
+        }
+
+        return $reading;
+    }
+
+    private function send(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): HistoryReading
+    {
         $stop = now()->addSeconds(self::SHIP_SECONDS);
         $engine = $this->engineOf($history);
 
@@ -336,10 +359,6 @@ final readonly class DatabaseHistories
             $until > 0 && $this->cover($history, $until);
             $this->latest($history)?->increment('log_bytes', array_sum(array_column($gone, 'size')));
             $reading = $engine->look($connection);
-        }
-
-        if ($reading->waiting === 0 && $reading->queued === 0 && $reading->answers && $reading->keeps && !$reading->stuck && !$reading->gap) {
-            $this->cover($history, $reading->now - $engine->lag());
         }
 
         return $reading;

@@ -278,8 +278,10 @@
         return () => clearTimeout(timer)
     })
 
+    const engineChanging = $derived(engine?.changing === true)
+
     $effect(() => {
-        if (!engine?.changing) {
+        if (!engineChanging) {
             return
         }
 
@@ -303,8 +305,10 @@
         return () => clearTimeout(timer)
     })
 
+    const versionChanging = $derived(version?.state === 'running')
+
     $effect(() => {
-        if (version?.state !== 'running') {
+        if (!versionChanging) {
             return
         }
 
@@ -316,8 +320,10 @@
         return () => clearInterval(timer)
     })
 
+    const extensionsChanging = $derived(extensions?.change?.state === 'running')
+
     $effect(() => {
-        if (extensions?.change?.state !== 'running') {
+        if (!extensionsChanging) {
             return
         }
 
@@ -343,17 +349,19 @@
         return () => clearInterval(timer)
     })
 
-    $effect(() => {
-        const working =
-            pool?.state === 'starting' ||
-            pool?.changing ||
+    const settingPool = $derived(
+        pool?.state === 'starting' ||
+            pool?.changing === true ||
             (pool?.state === 'ending' && pool.to_restart.length + pool.more_to_restart + pool.to_edit.length === 0)
+    )
+    const poolStopped = $derived(pool?.stopped === true)
 
-        if (!working && !pool?.stopped) {
+    $effect(() => {
+        if (!settingPool && !poolStopped) {
             return
         }
 
-        const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), working ? 4000 : 15000)
+        const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), settingPool ? 4000 : 15000)
 
         return () => clearInterval(timer)
     })
@@ -368,17 +376,18 @@
         }
     })
 
-    $effect(() => {
-        const moving = ['starting', 'copying', 'switching', 'stopping'].includes(replica?.state ?? 'off')
-        const settling = moving || replica?.state === 'returning' || (replica?.apps.length ?? 0) > 0
+    const replicaMoving = $derived(['starting', 'copying', 'switching', 'stopping'].includes(replica?.state ?? 'off'))
+    const appsFollowing = $derived((replica?.apps.length ?? 0) > 0)
+    const replicaSettling = $derived(replicaMoving || appsFollowing || replica?.state === 'returning')
 
-        if (!settling) {
+    $effect(() => {
+        if (!replicaSettling) {
             return
         }
 
         const timer = setInterval(
             () => router.reload({ only: ['replica', 'server', 'database', 'stopped', 'connected', 'link_host'] }),
-            moving ? 3000 : 8000
+            replicaMoving || appsFollowing ? 3000 : 8000
         )
 
         return () => clearInterval(timer)
@@ -386,8 +395,10 @@
 
     const unlinked = $derived(connected.filter((app) => app.link?.state === 'failed'))
 
+    const linking = $derived(connected.some((app) => app.link?.state === 'linking'))
+
     $effect(() => {
-        if (!connected.some((app) => app.link?.state === 'linking')) {
+        if (!linking) {
             return
         }
 

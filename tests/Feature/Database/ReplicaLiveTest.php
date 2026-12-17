@@ -131,13 +131,21 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
             $said = '';
 
             for ($try = 0; $try < 60 && $said === ''; $try++) {
-                $said = rescue(fn(): string => $root($two, 'systemctl is-system-running --wait >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 2; pg_isready -q || break; done; pg_isready; ls /etc/postgresql/*/main/postgresql.conf /var/lib/pgsql 2>/dev/null | head -2'), '', false);
+                $said = rescue(fn(): string => $root($two, 'systemctl is-system-running --wait >/dev/null 2>&1; for i in $(seq 30); do [ "$(wg show coresmith-link latest-handshakes | cut -f 2)" = 0 ] || break; sleep 1; done; [ "$i" -lt 30 ] && echo linked; for i in $(seq 10); do sleep 2; pg_isready -q || break; done; pg_isready'), '', false);
                 $said === '' && sleep(1);
             }
 
             $say("the old one, back: {$said}");
-            expect($said)->toContain('no response')
-                ->and($time('copied again', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING)
+            expect($said)->toContain('linked')->toContain('no response');
+
+            $unit = $root($two, 'basename "$(ls -d /etc/systemd/system/postgresql*.service.d | head -n 1)" .d');
+            $root($one, 'wg set coresmith-link private-key /dev/null');
+            $alone = $time('started without the link', fn(): string => $root($two, "systemctl start {$unit}; pg_isready"));
+            $root($one, 'wg set coresmith-link private-key /etc/wireguard/coresmith-link.key');
+            $linked = $time('stopped once the link was back', fn(): string => $root($two, 'for i in $(seq 60); do pg_isready -q || break; sleep 1; done; pg_isready'));
+            expect($alone)->toContain('accepting connections')->and($linked)->toContain('no response');
+
+            expect($time('copied again', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING)
                 ->and($sql($two, 'SELECT note FROM kept ORDER BY id DESC LIMIT 1'))->toBe('after the loss')
                 ->and($root($two, 'ls -d /var/lib/postgresql/*/main.coresmith-* /var/lib/pgsql/*/data.coresmith-* /var/lib/pgsql/data.coresmith-* 2>/dev/null | wc -l'))->toBe('1');
         }
@@ -169,18 +177,21 @@ test('a replica gets over what goes wrong around it', function () {
     };
 
     $time('started', $start);
-    expect($replica->refresh()->error)->toBeNull();
-    $root($two, 'for i in $(seq 40); do pkill -f pg_basebackup && break; sleep 0.05; done');
-    $say('after the copy was killed: ' . $keep($replica));
+    expect($replica->refresh()->error)->toBeNull()->and($time('copied', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING);
 
-    if ($replica->state === DatabaseReplica::FAILED) {
-        $time('copied again after it broke', function () use ($start, $keep, $replica): void {
-            $start();
-            $keep($replica);
-        });
-    }
-
-    expect($replica->refresh()->state)->toBe(DatabaseReplica::FOLLOWING);
+    $tool = $root($two, 'ls /usr/lib/postgresql/*/bin/pg_basebackup /usr/pgsql-*/bin/pg_basebackup /usr/bin/pg_basebackup 2>/dev/null | while read -r tool; do readlink -f "$tool"; done | grep -v pg_wrapper | sort -u | tr "\\n" " "');
+    $root($two, "for tool in {$tool}; do mv \$tool \$tool.off; printf '#!/bin/bash\nsleep 1; echo \"pg_basebackup: error: broken on purpose\" >&2; exit 1\n' > \$tool; chmod 755 \$tool; done");
+    $start();
+    expect($keep($replica))->toBe(DatabaseReplica::FOLLOWING)
+        ->and($replica->error)->toContain('broken on purpose')
+        ->and($sql($two, 'SELECT count(*) FROM kept'))->toBe('300000');
+    $root($two, "for tool in {$tool}; do mv -f \$tool.off \$tool; done");
+    expect($keep($replica))->toBe(DatabaseReplica::FOLLOWING)->and($replica->error)->toBeNull();
+    $time('copied again', function () use ($start, $keep, $replica): void {
+        $start();
+        $keep($replica);
+    });
+    expect($replica->refresh()->state)->toBe(DatabaseReplica::FOLLOWING)->and($replica->error)->toBeNull();
 
     $root($two, "systemctl stop {$unit}");
     $sql($one, "ALTER SYSTEM SET max_slot_wal_keep_size = '32MB'");

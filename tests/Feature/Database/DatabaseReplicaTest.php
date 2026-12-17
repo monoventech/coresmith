@@ -9,6 +9,7 @@ use App\Jobs\ApplyEngineSettings;
 use App\Jobs\BackupDatabase;
 use App\Jobs\ChangeEngineVersion;
 use App\Jobs\EndReplica;
+use App\Jobs\FinishHistory;
 use App\Jobs\KeepReplica;
 use App\Jobs\LinkServers;
 use App\Jobs\RenewApplication;
@@ -29,6 +30,7 @@ use App\Notifications\EngineTroubleNotification;
 use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
@@ -393,6 +395,18 @@ test('a switch with both servers up stops one, waits for the last change, and mo
     $this->get(route('servers.databases.show', [$other, $shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('replica.apps', []));
 });
 
+test('an app that could not restart with its new address says why', function () {
+    [$server, $other] = replicaServers();
+    $shop = replicaDatabase($server);
+    $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'shop', 'slug' => 'storefront', 'current_release' => '20261216-090000']);
+    $shop->applications()->attach($app);
+    replicaOf($server, $other, ['switched_at' => now()->subMinutes(5)]);
+    (new RenewApplication($app))->failed(new RuntimeException("The web process didn't start."));
+
+    $this->actingAs(replicaOwner($server))->get(route('servers.databases.show', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('replica.apps.0.name', 'shop')->where('replica.apps.0.error', "The web process didn't start."));
+});
+
 test('a replica that lacks the last changes never takes over: the first server starts again', function () {
     Queue::fake();
     [$server, $other] = replicaServers();
@@ -599,6 +613,7 @@ test('what each server kept for going back in time survives a switch', function 
     expect($replica->refresh()->switch['error'])->toBeNull()
         ->and(DatabaseHistory::query()->sole()->only(['id', 'server_id']))->toBe(['id' => $ours->id, 'server_id' => $other->id])
         ->and($ours->copies()->sole()->only(['folder', 'state']))->toBe(['folder' => 'db-02', 'state' => DatabaseHistoryCopy::FAILED]);
+    Queue::assertPushed(FinishHistory::class, fn(FinishHistory $job): bool => $job->server->is($server) && $job->ended === ['line' => 'line', 'bucket' => 'bucket', 'folder' => 'db-01']);
 });
 
 test('apps on a server that was away get the new address once it answers', function () {
@@ -622,6 +637,25 @@ test('apps on a server that was away get the new address once it answers', funct
     app()->call([new KeepReplica($replica), 'handle']);
     Queue::assertPushed(RenewApplication::class, 2);
 });
+
+test('apps on a returning server get the new address as soon as it has been reached, not three checks later', function (string $state, ?string $trouble, int $renews) {
+    Queue::fake();
+    [$server, $other] = replicaServers(['unreachable_since' => now()->subMinutes(4)]);
+    $shop = replicaDatabase($server);
+    $app = Application::factory()->for($other)->for($server->team)->create(['name' => 'shop', 'env_variables' => 'DB_HOST=127.0.0.1', 'current_release' => '20261216-090000']);
+    $shop->applications()->attach($app);
+    $replica = replicaOf($server, $other, ['state' => $state, 'switched_at' => now(), 'trouble_since' => $trouble]);
+    replicaReach(['db-01' => new FakeSSHTransport, 'db-02' => (new FakeSSHTransport)->respondTo('coresmith-replica-copy', "@@copying\n")]);
+
+    app(ReplicaSwitch::class)->renew($replica);
+
+    Queue::assertPushed(RenewApplication::class, $renews);
+})->with([
+    'being copied to' => [DatabaseReplica::COPYING, null, 1],
+    'following again' => [DatabaseReplica::FOLLOWING, null, 1],
+    'away again' => [DatabaseReplica::FOLLOWING, '2026-12-17 10:00:00', 0],
+    'not back yet' => [DatabaseReplica::RETURNING, null, 0],
+]);
 
 test('a copy that has to be made again never costs the one that is there', function () {
     Queue::fake();

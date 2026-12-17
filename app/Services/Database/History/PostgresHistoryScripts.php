@@ -90,7 +90,7 @@ final class PostgresHistoryScripts
         #!/bin/bash
         here=$(dirname "$0") name=$1 to=$2
         if [ ! -s "$here/log/$name.gz" ]; then
-            awk -v name="$name" -v to="$here/log" '$1 == name { on = 1 } on && n < 32 { if (n++) print "next"; printf "url = \"%s\"\noutput = \"%s/%s.part\"\nfail\nsilent\nshow-error\nretry = 5\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 120\n", $2, to, $1 }' "$here/addresses" > "$here/next"
+            awk -v name="$name" -v to="$here/log" '$1 "" == name "" { on = 1 } on && n < 32 { if (n++) print "next"; printf "url = \"%s\"\noutput = \"%s/%s.part\"\nfail\nsilent\nshow-error\nretry = 5\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 120\n", $2, to, $1 }' "$here/addresses" > "$here/next"
             [ -s "$here/next" ] || exit 1
             curl --fail-early --config "$here/next" || exit 200
             for part in "$here"/log/*.part; do mv "$part" "${part%.part}.gz"; done

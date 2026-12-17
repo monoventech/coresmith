@@ -12,6 +12,7 @@ use App\Exceptions\EngineBusy;
 use App\Exceptions\ReplicaRefused;
 use App\Exceptions\ReplicaUnsettled;
 use App\Jobs\BackupDatabase;
+use App\Jobs\FinishHistory;
 use App\Jobs\KeepPool;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
@@ -180,8 +181,9 @@ final readonly class ReplicaSwitch
     public function renew(DatabaseReplica $replica): void
     {
         if ($replica->switched_at?->gt(now()->subDays(self::RENEW_DAYS)) === true) {
+            $reached = in_array($replica->state, [DatabaseReplica::COPYING, DatabaseReplica::FOLLOWING], true) && $replica->trouble_since === null ? $replica->replica_server_id : null;
             $this->behind($replica)
-                ->filter(fn(Application $application): bool => $application->server !== null && $application->server->unreachable_since === null)
+                ->filter(fn(Application $application): bool => $application->server !== null && ($application->server->unreachable_since === null || $application->server_id === $reached))
                 ->filter(fn(Application $application): bool => Cache::add("database-replica-renews:{$application->getKey()}:{$replica->switched_at->getTimestamp()}", true, now()->addMinutes(self::RENEW_MINUTES)))
                 ->each(fn(Application $application) => $this->settings->renew($application));
         }
@@ -255,7 +257,7 @@ final readonly class ReplicaSwitch
             $was->delete();
 
             ManagedDatabase::withTrashed()->where('server_id', $from->getKey())->where('type', $type)->where('is_external', false)->update(['server_id' => $to->getKey()]);
-            $this->bringHistory($from, $to, $replica);
+            $this->bringHistory($from, $to, $replica, $follows);
             $this->installed($to, $type->value);
 
             $replica->forceFill([
@@ -273,7 +275,7 @@ final readonly class ReplicaSwitch
         });
     }
 
-    private function bringHistory(Server $from, Server $to, DatabaseReplica $replica): void
+    private function bringHistory(Server $from, Server $to, DatabaseReplica $replica, bool $follows): void
     {
         $history = DatabaseHistory::of($from, $replica->type);
         $leftover = DatabaseHistory::of($to, $replica->type);
@@ -285,6 +287,10 @@ final readonly class ReplicaSwitch
         if ($leftover !== null) {
             $leftover->copies()->update(['database_history_id' => $history->getKey(), 'state' => DatabaseHistoryCopy::FAILED]);
             $leftover->delete();
+        }
+
+        if ($follows && $history->line !== null) {
+            FinishHistory::dispatch($history, $from, $history->only(['line', 'bucket', 'folder']))->afterCommit();
         }
 
         $history->forceFill(['server_id' => $to->getKey()])->save();
