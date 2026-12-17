@@ -14,9 +14,9 @@ use App\Models\Application;
 use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
-use App\Services\Database\DatabaseConnections;
 use App\Services\Database\Pool\DatabasePools;
 use App\Services\Database\Pool\PoolServer;
+use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Http\JsonResponse;
@@ -71,12 +71,12 @@ final class DatabasePoolController extends Controller
         }
 
         $used = $pool->state === DatabasePool::ON;
-        $this->pools->end($pool);
+        $restarting = $this->pools->end($pool);
         KeepPool::dispatch($server);
         activity()->performedOn($database)->causedBy($request->user())->log('database_pool_off');
-        $names = $used ? $this->pools->toDeploy($pool)->filter(fn(Application $application): bool => $access->canSeeApplication($request->user(), $application))->pluck('name')->values()->all() : [];
+        $names = $used ? $restarting->filter(fn(Application $application): bool => $access->canSeeApplication($request->user(), $application))->pluck('name')->values()->all() : [];
 
-        return back()->with('success', $names === [] ? 'Connection pooling is off.' : DatabaseConnections::handedTo($names, 'address'));
+        return back()->with('success', $names === [] ? 'Connection pooling is off.' : 'Connection pooling is off. Restarting ' . Formats::some($names) . ' to connect straight to PostgreSQL.');
     }
 
     public function numbers(Server $server, ManagedDatabase $database, PoolServer $pool, SSHConnectionManager $connections): JsonResponse

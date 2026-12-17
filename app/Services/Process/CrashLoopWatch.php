@@ -22,12 +22,39 @@ final class CrashLoopWatch
 
     public const FAILURES = 3;
 
+    public const BRIEF_CHECKS = 3;
+
+    public const BRIEF_SECONDS = 4;
+
     public function __construct(private readonly ProcessManager $processes) {}
 
     public function watch(SSHConnection $connection, Application $application): ?CrashLoop
     {
-        $units = $this->processes->unitNames($application);
+        return $this->over($connection, $application, $this->processes->unitNames($application), self::CHECKS, self::INTERVAL_SECONDS, self::FAILURES);
+    }
 
+    /**
+     * @param  list<string>  $units
+     */
+    public function briefly(SSHConnection $connection, Application $application, array $units): ?CrashLoop
+    {
+        return $this->over($connection, $application, $units, self::BRIEF_CHECKS, self::BRIEF_SECONDS, 1);
+    }
+
+    /**
+     * @param  list<string>  $units
+     * @return list<string>
+     */
+    public function steady(SSHConnection $connection, array $units): array
+    {
+        return array_values(array_filter($units, fn(string $unit): bool => $this->restarts($connection, $unit) < self::FAILURES));
+    }
+
+    /**
+     * @param  list<string>  $units
+     */
+    private function over(SSHConnection $connection, Application $application, array $units, int $checks, int $seconds, int $failures): ?CrashLoop
+    {
         if ($units === []) {
             return null;
         }
@@ -40,14 +67,14 @@ final class CrashLoopWatch
             $down[$unit] = 0;
         }
 
-        for ($check = 1; $check <= self::CHECKS; $check++) {
-            Sleep::for(self::INTERVAL_SECONDS)->seconds();
+        for ($check = 1; $check <= $checks; $check++) {
+            Sleep::for($seconds)->seconds();
 
             foreach ($units as $unit) {
                 $active = trim($connection->execute('systemctl is-active ' . escapeshellarg($unit))->output) === 'active';
                 $down[$unit] = $active ? 0 : $down[$unit] + 1;
 
-                if ($down[$unit] >= self::FAILURES || $this->restarts($connection, $unit) - $baseline[$unit] >= self::FAILURES) {
+                if ($down[$unit] >= $failures || $this->restarts($connection, $unit) - $baseline[$unit] >= $failures) {
                     return new CrashLoop($unit, $this->output($connection, $application, $unit), $this->outOfMemory($connection, $unit));
                 }
             }

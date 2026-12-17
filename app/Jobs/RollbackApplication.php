@@ -16,6 +16,7 @@ use App\Exceptions\NoPreviousReleaseException;
 use App\Exceptions\ProcessDidNotStart;
 use App\Models\Application;
 use App\Services\AutoDeploy\AutoDeploy;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\EnvironmentFile;
@@ -44,11 +45,13 @@ final class RollbackApplication implements ShouldQueue
 
     public const RELEASE_PATTERN = '/^\d{8}-?\d{6}$/D';
 
-    public const LOCK_SECONDS = 300;
+    public const LOCK_SECONDS = 480;
+
+    public const RESTART_WAIT_SECONDS = 180;
 
     public int $tries = 1;
 
-    public int $timeout = 120;
+    public int $timeout = 420;
 
     public function __construct(
         private readonly Application $application,
@@ -65,7 +68,7 @@ final class RollbackApplication implements ShouldQueue
     {
         $lock = Cache::lock('deploy:' . $this->application->getKey(), self::LOCK_SECONDS);
 
-        if (!$lock->get()) {
+        if (!$lock->get() && !(RenewApplication::underWay($this->application) && rescue(fn(): bool => $lock->block(self::RESTART_WAIT_SECONDS), false, false))) {
             activity()
                 ->performedOn($this->application)
                 ->withProperties(['to' => $this->release])
@@ -116,13 +119,19 @@ final class RollbackApplication implements ShouldQueue
             $listed = $this->application->processes;
             $processes = app(ProcessManager::class);
 
-            $processes->removeUnits($connection, $this->application, app(SmartToggles::class)->syncDeployTimeProcesses($this->application));
+            $settings = app(AppSettings::class);
+            $with = $settings->running($this->application);
+            $outdated = $settings->outdated($this->application);
+            $as = $settings->as($this->application, $with);
+
+            $processes->removeUnits($connection, $this->application, app(SmartToggles::class)->syncDeployTimeProcesses($as));
+            $this->application->refresh();
 
             if ($stack !== null || $this->application->processes !== $listed) {
                 $processes->install($connection, $this->application);
             }
 
-            app(EnvironmentFile::class)->write($connection, $this->application);
+            app(EnvironmentFile::class)->write($connection, $settings->as($this->application, $with));
             $renewed = $this->renewSettings($connection, $paths->appDirectory($target), $stack);
             app(CrontabBuilder::class)->write($connection, $this->application);
 
@@ -131,7 +140,7 @@ final class RollbackApplication implements ShouldQueue
             }
 
             if (!in_array($this->application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
-                $processes->refresh($connection, $this->application, restart: $before !== $this->application->runtimeVersions());
+                $processes->refresh($connection, $this->application, restart: $outdated || $before !== $this->application->runtimeVersions());
 
                 $ssrServer = app(SsrServer::class);
                 $ssr = $ssrServer->unit($this->application);
@@ -158,7 +167,8 @@ final class RollbackApplication implements ShouldQueue
             }
 
             $this->settle(ApplicationStatus::Active);
-            $renewed && $this->application->forceFill(['settings_at' => now()])->save();
+
+            $renewed && $settings->started($this->application, $with);
 
             activity()
                 ->performedOn($this->application)
@@ -179,7 +189,7 @@ final class RollbackApplication implements ShouldQueue
     private function renewSettings(SSHConnection $connection, string $directory, ?Stack $stack): bool
     {
         return $this->application->framework !== 'laravel'
-            || rescue(fn(): bool => $connection->execute(app(AppShell::class)->run($this->application, 'test ! -f bootstrap/cache/config.php || ' . Php::LARAVEL_CACHES[0], $directory, $stack?->versions() ?? $this->application->runtimeVersions()), sudo: true)->throw()->successful(), false);
+            || rescue(fn(): bool => $connection->execute(app(AppShell::class)->run($this->application, Php::renewCaches(), $directory, $stack?->versions() ?? $this->application->runtimeVersions()), sudo: true)->throw()->successful(), false);
     }
 
     /**

@@ -3,12 +3,14 @@
 declare(strict_types=1);
 
 use App\Enums\TeamRole;
+use App\Jobs\RenewApplication;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -56,7 +58,7 @@ test('a database on the shared Redis moves to a Redis of its own, whose password
 
     $this->actingAs($admin)
         ->post(route('servers.databases.own-redis', [$server, $database]))
-        ->assertSessionHas('success', 'Moved cache to a Redis of its own on port 6380. Give the apps that use it the new port and password, then deploy.');
+        ->assertSessionHas('success', 'Moved cache to a Redis of its own on port 6380. Give the new port and password to the apps that use it.');
 
     $fresh = $database->fresh();
 
@@ -69,19 +71,21 @@ test('a database on the shared Redis moves to a Redis of its own, whose password
         ->and(Activity::query()->where('description', 'database_moved_off_shared_redis')->sole()->subject_id)->toBe($database->id);
 });
 
-test('a move gives the new port and password to the app connected to the database', function () {
+test('a move gives the new port and password to the app connected to the database and restarts it', function () {
+    Queue::fake([RenewApplication::class]);
     sharedRedisTransport((new FakeSSHTransport)->respondTo('redis-cli -p 6380 ping', "PONG\n"));
     $server = sharedRedisServer();
     $database = sharedRedisDatabase($server);
-    $shop = Application::factory()->for($server->team)->for($server)->create(['name' => 'shop', 'framework' => 'laravel', 'env_variables' => "REDIS_PORT=6379\nREDIS_PASSWORD=null\n"]);
+    $shop = Application::factory()->for($server->team)->for($server)->create(['name' => 'shop', 'framework' => 'laravel', 'env_variables' => "REDIS_PORT=6379\nREDIS_PASSWORD=null\n", 'current_release' => '20261216-090000']);
     $shop->databases()->attach($database);
 
     $this->actingAs(sharedRedisUser($server->team))
         ->post(route('servers.databases.own-redis', [$server, $database]))
-        ->assertSessionHas('success', 'Moved cache to a Redis of its own on port 6380, and shop has the new port and password. Deploy shop to switch over.');
+        ->assertSessionHas('success', 'Moved cache to a Redis of its own on port 6380. Restarting shop with the new port and password.');
 
     expect($shop->fresh()->env_variables)->toContain('REDIS_PORT="6380"')
         ->and($shop->fresh()->env_variables)->toContain('REDIS_PASSWORD="' . $database->fresh()->db_password . '"');
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($shop) && $job->names === ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD']);
 });
 
 test('a move skips a port another program listens on', function () {
@@ -164,7 +168,7 @@ test('the shared Redis stays on while apps still connect to it, and the page say
 
     $this->actingAs(sharedRedisUser($server->team))
         ->post(route('servers.shared-redis.off', $server))
-        ->assertSessionHas('error', '2 connections are still open to the shared Redis. Point the apps that use it at a Redis of their own and deploy, then try again.');
+        ->assertSessionHas('error', '2 connections are still open to the shared Redis. Point the apps that use it at a Redis of their own, then try again.');
 
     expect(implode("\n", $transport->commands()))->not->toContain('systemctl disable')
         ->and($server->fresh()->meta['shared_redis'] ?? null)->toBeNull();

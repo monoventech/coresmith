@@ -12,14 +12,15 @@ use App\Models\Application;
 use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\User;
+use App\Services\Deployment\AppSettings;
 use App\Services\Teams\TeamAccess;
 
 final readonly class PoolPresenter
 {
-    public function __construct(private DatabasePools $pools, private TeamAccess $access) {}
+    public function __construct(private DatabasePools $pools, private TeamAccess $access, private AppSettings $settings) {}
 
     /**
-     * @return array{state: string, changing: bool, stopped: bool, error: string|null, mode: string, size: int, usual: int, fewest: int, most: int, port: int, to_deploy: list<string>, more_to_deploy: int, to_edit: list<string>, can_change: bool}|null
+     * @return array{state: string, changing: bool, stopped: bool, error: string|null, mode: string, size: int, usual: int, fewest: int, most: int, port: int, to_restart: list<string>, more_to_restart: int, restarting: bool, can_restart: bool, to_edit: list<string>, can_change: bool}|null
      */
     public function for(User $user, ManagedDatabase $database): ?array
     {
@@ -31,7 +32,7 @@ final readonly class PoolPresenter
         }
 
         $most = $this->pools->most($database);
-        $waiting = $pool?->running() ? $this->pools->toDeploy($pool) : collect();
+        $waiting = $pool?->running() ? $this->pools->toRestart($pool) : collect();
         $visible = fn(Application $application): bool => $this->access->canSeeApplication($user, $application);
         $seen = $waiting->filter($visible);
         $stuck = $pool?->stuck() === true;
@@ -47,8 +48,10 @@ final readonly class PoolPresenter
             'fewest' => DatabasePools::FEWEST,
             'most' => $most,
             'port' => DatabasePool::PORT,
-            'to_deploy' => $seen->pluck('name')->values()->all(),
-            'more_to_deploy' => $waiting->count() - $seen->count(),
+            'to_restart' => $seen->pluck('name')->values()->all(),
+            'more_to_restart' => $waiting->count() - $seen->count(),
+            'restarting' => $waiting->contains(fn(Application $application): bool => ($this->settings->state($application)['state'] ?? null) === AppSettings::RESTARTING),
+            'can_restart' => $seen->contains(fn(Application $application): bool => $user->can('update', $application)),
             'to_edit' => $pool === null ? [] : $this->pools->toEdit($pool)->filter($visible)->pluck('name')->values()->all(),
             'can_change' => $mayChange,
         ];

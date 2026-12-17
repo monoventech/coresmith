@@ -416,8 +416,8 @@ final class ActivityFeed
                 : [$this->text('The old copy of '), $this->mono($application?->name), $this->text(' was removed from '), $this->mono((string) ($properties['from'] ?? ''))],
             'default_domain_dropped' => [$this->mono($application?->name), $this->text(' no longer answers at '), $this->mono((string) ($properties['domain'] ?? '')), $this->text(", since the default domain doesn't reach "), $this->mono((string) ($properties['server'] ?? ''))],
             'deployment_cancelled' => [$this->text('Deploy cancelled, '), $this->mono($application?->name), $this->text($this->cancelledBy($properties['by'] ?? null) . ', nothing changed')],
-            'application_renewed' => [$this->mono($application?->name), $this->text(' restarted with its new settings')],
-            'application_not_renewed' => [$this->mono($application?->name), $this->text(" couldn't restart with its new settings")],
+            'application_renewed' => [$this->mono($application?->name), $this->text(($properties['started'] ?? true) === true ? ' restarted with its new settings' : ' has its new settings for when it starts')],
+            'application_not_renewed' => [$this->mono($application?->name), $this->text(($properties['kept'] ?? false) === true ? " couldn't restart with its new settings, so it keeps the older ones" : " couldn't restart with its new settings")],
             'application_rolled_back' => [$this->mono($application?->name), $this->text(' rolled back to ' . Formats::release($properties['to'] ?? null) . ', no rebuild')],
             'application_relinked' => [
                 $this->mono($application?->name),

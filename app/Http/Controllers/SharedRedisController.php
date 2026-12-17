@@ -16,12 +16,14 @@ use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisPorts;
 use App\Services\Database\SharedRedis;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use RuntimeException;
 
 final class SharedRedisController extends Controller
 {
-    public function move(Server $server, ManagedDatabase $database, SSHConnectionManager $connections, RedisInstance $instances, RedisPorts $ports): RedirectResponse
+    public function move(Request $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, RedisInstance $instances, RedisPorts $ports): RedirectResponse
     {
         $this->authorize('viewCredentials', $database);
         abort_unless($database->server_id === $server->id && $database->onSharedRedis(), 404);
@@ -43,7 +45,7 @@ final class SharedRedisController extends Controller
 
                 return $port;
             });
-            $connected = app(DatabaseConnections::class)->refresh($database);
+            $restarting = app(DatabaseConnections::class)->restart($database);
         } catch (RuntimeException $e) {
             report($e);
 
@@ -54,9 +56,14 @@ final class SharedRedisController extends Controller
         }
 
         activity()->performedOn($database)->withProperties(['port' => $port])->log('database_moved_off_shared_redis');
+        $connected = $database->applications()->orderBy('name')->get();
 
         return back()->with([
-            'success' => $connected === [] ? "Moved {$database->name} to a Redis of its own on port {$port}. Give the apps that use it the new port and password, then deploy." : "Moved {$database->name} to a Redis of its own on port {$port}, and " . DatabaseConnections::handedTo($connected, 'port and password'),
+            'success' => "Moved {$database->name} to a Redis of its own on port {$port}. " . match (true) {
+                $connected->isEmpty() => 'Give the new port and password to the apps that use it.',
+                $restarting->isEmpty() => app(TeamAccess::class)->names($request->user(), $connected) . ($connected->count() === 1 ? ' has' : ' have') . ' the new port and password.',
+                default => 'Restarting ' . app(TeamAccess::class)->names($request->user(), $restarting) . ' with the new port and password.',
+            },
             'databasePassword' => $password,
         ]);
     }
@@ -71,7 +78,7 @@ final class SharedRedisController extends Controller
             $open = $shared->connections($connection);
 
             if ($open > 0) {
-                return back()->with('error', ($open === 1 ? '1 connection is' : "{$open} connections are") . ' still open to the shared Redis. Point the apps that use it at a Redis of their own and deploy, then try again.');
+                return back()->with('error', ($open === 1 ? '1 connection is' : "{$open} connections are") . ' still open to the shared Redis. Point the apps that use it at a Redis of their own, then try again.');
             }
 
             $shared->turnOff($connection);

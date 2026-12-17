@@ -129,16 +129,20 @@ final readonly class DatabasePools
         }
     }
 
-    public function end(DatabasePool $pool): void
+    /**
+     * @return Collection<int, Application>
+     */
+    public function end(DatabasePool $pool): Collection
     {
         $pool->forceFill(['state' => DatabasePool::ENDING, 'changing' => false, 'error' => null, 'switched_at' => now()])->save();
-        $this->handOver($pool->database);
+
+        return $this->handOver($pool->database);
     }
 
     public function settle(SSHConnection $connection, Server $server, bool $upkeep = true): void
     {
         $this->on($server)
-            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toDeploy($pool)->isEmpty() && $this->toEdit($pool)->isEmpty())
+            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toRestart($pool)->isEmpty() && $this->toEdit($pool)->isEmpty())
             ->each(fn(DatabasePool $pool) => DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ENDING)->delete());
 
         $pools = $this->on($server);
@@ -152,14 +156,21 @@ final readonly class DatabasePools
     /**
      * @return Collection<int, Application>
      */
-    public function toDeploy(DatabasePool $pool): Collection
+    public function toRestart(DatabasePool $pool): Collection
     {
-        return $pool->switched_at === null ? new Collection : $pool->database->applications()
+        if ($pool->switched_at === null) {
+            return new Collection;
+        }
+
+        $database = $pool->database;
+        $moving = $pool->state === DatabasePool::ENDING ? $database->applications()->whereHas('moves', fn(Builder $moves) => $moves->whereIn('state', ApplicationMove::ACTIVE))->pluck('applications.id')->all() : [];
+        $older = $database->applications()->where(fn(Builder $apps) => $apps->onSettingsFromBefore($pool->switched_at))->pluck('applications.id')->all();
+
+        return $database->applications()
             ->where(fn(Builder $apps) => $apps->whereNotNull('current_release')->orWhereHas('deployments', fn(Builder $deployments) => $deployments->whereIn('status', [DeploymentStatus::Pending, DeploymentStatus::Running])))
-            ->where(fn(Builder $apps) => $apps
-                ->where(fn(Builder $apps) => $apps->onSettingsFromBefore($pool->switched_at))
-                ->when($pool->state === DatabasePool::ENDING, fn(Builder $apps) => $apps->orWhereHas('moves', fn(Builder $moves) => $moves->whereIn('state', ApplicationMove::ACTIVE))))
-            ->orderBy('name')->get();
+            ->orderBy('name')->get()
+            ->filter(fn(Application $application): bool => in_array($application->getKey(), $moving, true) || ($this->connections->behind($application, $database) ?? in_array($application->getKey(), $older, true)))
+            ->values();
     }
 
     /**
@@ -185,13 +196,14 @@ final readonly class DatabasePools
         return DatabasePool::onServer($server)->where('state', '!=', DatabasePool::FAILED)->get();
     }
 
-    private function handOver(ManagedDatabase $database): void
+    /**
+     * @return Collection<int, Application>
+     */
+    private function handOver(ManagedDatabase $database): Collection
     {
         $database->unsetRelation('pool');
-        $this->connections->refresh($database);
+        $database->applications()->with('server')->get()->each(fn(Application $application) => $this->links->open($application, $database));
 
-        foreach ($database->applications()->with('server')->get() as $application) {
-            $this->links->open($application, $database);
-        }
+        return $this->connections->restart($database);
     }
 }
