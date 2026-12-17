@@ -28,7 +28,9 @@ use App\Services\Panel\SmartToggles;
 use App\Services\Panel\SsrServer;
 use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Stack;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\Php;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\Cache;
@@ -121,6 +123,7 @@ final class RollbackApplication implements ShouldQueue
             }
 
             app(EnvironmentFile::class)->write($connection, $this->application);
+            $this->renewSettings($connection, $paths->appDirectory($target), $stack);
             app(CrontabBuilder::class)->write($connection, $this->application);
 
             if ($reverb->live($this->application) !== $routed) {
@@ -169,6 +172,13 @@ final class RollbackApplication implements ShouldQueue
 
             FleetChanged::forApplication($this->application);
             rescue(fn() => app(AutoDeploy::class)->reconcile($this->application->fresh() ?? $this->application), report: true);
+        }
+    }
+
+    private function renewSettings(SSHConnection $connection, string $directory, ?Stack $stack): void
+    {
+        if ($this->application->framework === 'laravel') {
+            rescue(fn() => $connection->execute(app(AppShell::class)->run($this->application, 'test ! -f bootstrap/cache/config.php || ' . Php::LARAVEL_CACHES[0], $directory, $stack?->versions() ?? $this->application->runtimeVersions()), sudo: true)->throw());
         }
     }
 
