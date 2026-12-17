@@ -852,7 +852,7 @@
                 >
             {/if}
             {#if can.update}
-                <Button variant="ghost" class="max-sm:w-full max-sm:border-border" onclick={openRename}>Rename</Button>
+                <Button variant="outline" class="max-sm:w-full" onclick={openRename}>Rename</Button>
             {/if}
         </div>
     {/if}
