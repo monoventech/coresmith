@@ -206,8 +206,7 @@ final readonly class DatabaseHistories
         $destination = $connection->server()->team?->backupDestination;
 
         if ($history?->state === DatabaseHistory::ON && $destination !== null) {
-            $this->engines->postgres->empty($connection);
-            $history->forceFill(['segment_bytes' => $this->engines->postgres->turnOn($connection), 'major' => null]);
+            $history->forceFill(['segment_bytes' => $this->engineOf($history)->turnOnElsewhere($connection), 'major' => null]);
             $this->startLine($history, $destination);
         }
     }

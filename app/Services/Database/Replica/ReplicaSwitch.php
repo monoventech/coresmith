@@ -66,13 +66,13 @@ final readonly class ReplicaSwitch
 
     public const RENEW_DAYS = 7;
 
-    public function __construct(private PostgresReplica $engine, private ReplicaReach $reach, private DatabaseConnections $databases, private ServerLinks $links, private SSHConnectionManager $connections, private AppSettings $settings) {}
+    public function __construct(private ReplicaEngines $engines, private ReplicaReach $reach, private DatabaseConnections $databases, private ServerLinks $links, private SSHConnectionManager $connections, private AppSettings $settings) {}
 
     public function over(DatabaseReplica $replica): void
     {
         [$server, $other, $major] = [$replica->server, $replica->replicaServer, (int) $replica->major];
         $this->step($replica, self::CHECKING);
-        $reading = $this->engine->look($this->connections->for($server));
+        $reading = $this->engines->for($replica->type)->look($this->connections->for($server));
 
         if (!$reading->live || !$reading->follows) {
             throw new ReplicaRefused("The replica on {$other->name} isn't following, so nothing changed. Switch once it's up to date.");
@@ -82,17 +82,19 @@ final readonly class ReplicaSwitch
             throw new ReplicaRefused("The replica on {$other->name} is " . Formats::bytes($reading->behind) . " behind, and your databases would be down until it caught up. Nothing changed. Switch once it's closer.");
         }
 
-        $disk = $this->engine->facts($this->connections->for($other))->diskMb();
+        $disk = $this->engines->for($replica->type)->facts($this->connections->for($other))->diskMb();
         $end = $this->stop($replica, $major);
 
         try {
             $this->step($replica, self::SWITCHING);
-            $this->engine->promote($this->connections->for($other), $major, $end, $disk);
+            ReplicaTurn::hold($replica, ReplicaEngine::TAKEOVER_SECONDS + ReplicaTurn::SECONDS);
+            $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, $end, $disk, $replica->enabled_events);
+            $this->note($replica, ['at' => $took->at]);
         } catch (Throwable $e) {
-            if ($this->tookOver($other) !== true) {
+            if ($this->tookOver($replica) !== true) {
                 $this->startAgain($replica);
 
-                throw $e instanceof ReplicaRefused ? $e : new ReplicaRefused("Coresmith lost touch with {$other->name} during the switch, so PostgreSQL on {$server->name} runs again and nothing changed.");
+                throw $e instanceof ReplicaRefused ? $e : new ReplicaRefused("Coresmith lost touch with {$other->name} during the switch, so {$replica->engine()} on {$server->name} runs again and nothing changed.");
             }
         }
 
@@ -103,7 +105,7 @@ final readonly class ReplicaSwitch
     {
         [$server, $other, $major] = [$replica->server, $replica->replicaServer, (int) $replica->major];
         $this->step($replica, self::CHECKING);
-        $reading = $this->reach->live($server);
+        $reading = $this->reach->live($replica);
 
         if ($reading?->live === true) {
             if (!$reading->follows) {
@@ -116,16 +118,18 @@ final readonly class ReplicaSwitch
         }
 
         $this->step($replica, self::SWITCHING);
-        $reading === null || $this->engine->fence($this->connections->for($server), $major);
-        $last = $this->engine->promote($this->connections->for($other), $major, null, $this->engine->facts($this->connections->for($other))->diskMb());
-        $last === null || $replica->forceFill(['current_until' => $last])->save();
+        $reading === null || $this->engines->for($replica->type)->fence($this->connections->for($server), $major);
+        $disk = $this->engines->for($replica->type)->facts($this->connections->for($other))->diskMb();
+        ReplicaTurn::hold($replica, ReplicaEngine::TAKEOVER_SECONDS + ReplicaTurn::SECONDS);
+        $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, null, $disk, $replica->enabled_events);
+        $took->lastChange === null || $replica->forceFill(['current_until' => $took->lastChange])->save();
         $this->finish($replica, follows: false);
     }
 
     public function recover(DatabaseReplica $replica): void
     {
         $without = ((array) $replica->switch)['without'] ?? false;
-        $took = $this->tookOver($replica->replicaServer);
+        $took = $this->tookOver($replica);
 
         if ($took === true) {
             $this->finish($replica, follows: $without !== true);
@@ -159,10 +163,6 @@ final readonly class ReplicaSwitch
 
     public function resume(DatabaseReplica $replica): void
     {
-        if (((array) $replica->switch)['step'] === self::RETURNING) {
-            $this->letFollow($replica);
-        }
-
         $this->settle($replica);
     }
 
@@ -197,7 +197,7 @@ final readonly class ReplicaSwitch
 
     public function startAgain(DatabaseReplica $replica): void
     {
-        $this->engine->startAgain($this->connections->fresh($replica->server), (int) $replica->major);
+        $this->engines->for($replica->type)->startAgain($this->connections->fresh($replica->server), (int) $replica->major);
         $this->note($replica, ['stopped' => false]);
     }
 
@@ -207,20 +207,21 @@ final readonly class ReplicaSwitch
         $this->step($replica, self::STOPPING);
 
         try {
-            return $this->engine->stop($this->connections->for($replica->server), $major);
+            return $this->engines->for($replica->type)->stop($this->connections->for($replica->server), $major);
         } catch (EngineBusy | ReplicaRefused $refused) {
             throw $refused;
         } catch (Throwable $e) {
             report($e);
             $this->startAgain($replica);
 
-            throw new ReplicaRefused("Coresmith lost touch with {$replica->server->name} while it stopped PostgreSQL, so PostgreSQL runs there again and nothing changed.");
+            throw new ReplicaRefused("Coresmith lost touch with {$replica->server->name} while it stopped {$replica->engine()}, so {$replica->engine()} runs there again and nothing changed.");
         }
     }
 
-    private function tookOver(?Server $server): ?bool
+    private function tookOver(DatabaseReplica $replica): ?bool
     {
-        $facts = $server === null ? null : rescue(fn(): EngineFacts => $this->engine->facts($this->connections->fresh($server)), report: false);
+        $server = $replica->replicaServer;
+        $facts = $server === null ? null : rescue(fn(): EngineFacts => $this->engines->for($replica->type)->facts($this->connections->fresh($server)), report: false);
 
         return $facts?->major === null ? null : !$facts->follows;
     }
@@ -228,7 +229,6 @@ final readonly class ReplicaSwitch
     private function finish(DatabaseReplica $replica, bool $follows): void
     {
         $this->swap($replica, $follows);
-        $follows && $this->letFollow($replica);
         $this->settle($replica);
     }
 
@@ -237,7 +237,7 @@ final readonly class ReplicaSwitch
         ReplicaTurn::hold($replica);
 
         try {
-            $this->engine->follow($this->connections->for($replica->replicaServer), (int) $replica->major, LinkAddresses::of($replica->server));
+            $this->engines->for($replica->type)->follow($this->connections->for($replica->replicaServer), (int) $replica->major, LinkAddresses::of($replica->server), ((array) $replica->switch)['at'] ?? null);
             $replica->forceFill(['copied_at' => now()])->save();
         } catch (Throwable $e) {
             $replica->forceFill(['state' => DatabaseReplica::RETURNING, 'error' => $e instanceof ReplicaRefused ? mb_substr($e->getMessage(), 0, 500) : null])->save();
@@ -275,7 +275,7 @@ final readonly class ReplicaSwitch
                 'told_at' => null,
                 'behind' => null,
                 'switched_at' => now(),
-                'switch' => [...(array) $replica->switch, 'step' => $follows ? self::RETURNING : self::APPS, 'stopped' => false, 'old' => ((array) $was->upgrade)['kept'] ?? null],
+                'switch' => [...(array) $replica->switch, 'step' => self::APPS, 'stopped' => false, 'old' => ((array) $was->upgrade)['kept'] ?? null],
             ])->save();
             $replica->unsetRelations();
         });
@@ -332,8 +332,13 @@ final readonly class ReplicaSwitch
         });
 
         $this->renew($replica);
-        ReplicaTurn::hold($replica);
 
+        if ($replica->state === DatabaseReplica::FOLLOWING) {
+            $this->step($replica, self::RETURNING);
+            $this->letFollow($replica);
+        }
+
+        ReplicaTurn::hold($replica);
         $history = DatabaseHistory::of($now, $replica->type);
         $history === null || rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history));
     }
