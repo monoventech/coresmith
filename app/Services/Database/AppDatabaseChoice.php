@@ -22,6 +22,7 @@ use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Links\ServerLinks;
 use App\Services\Runtime\RepositoryFacts;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Builder;
 
 final readonly class AppDatabaseChoice
@@ -142,10 +143,13 @@ final readonly class AppDatabaseChoice
     /**
      * @return array{sql: ?string, redis: ?string}
      */
-    public static function uses(Application $application): array
+    public static function uses(User $user, Application $application): array
     {
-        $connected = $application->databases;
-        $named = fn(bool $redis): ?string => $connected->first(fn(ManagedDatabase $database): bool => ($database->type === DatabaseType::Redis) === $redis)?->name;
+        $named = function (bool $redis) use ($user, $application): ?string {
+            $database = $application->databases->first(fn(ManagedDatabase $database): bool => ($database->type === DatabaseType::Redis) === $redis);
+
+            return $database === null || app(TeamAccess::class)->canSeeDatabase($user, $database) ? $database?->name : 'another database';
+        };
 
         return ['sql' => $named(false), 'redis' => $named(true)];
     }

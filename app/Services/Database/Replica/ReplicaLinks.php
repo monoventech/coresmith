@@ -64,7 +64,7 @@ final class ReplicaLinks
             ->join('databases', 'databases.id', '=', 'application_database.database_id')
             ->where('databases.server_id', $replica->server_id)
             ->where('databases.type', $replica->type->value)
-            ->whereNull(['databases.deleted_at', 'applications.deleted_at'])
+            ->whereNull(['application_database.left_at', 'databases.deleted_at', 'applications.deleted_at'])
             ->whereNotIn('applications.server_id', $except)
             ->distinct()
             ->pluck('applications.server_id')

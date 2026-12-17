@@ -171,7 +171,7 @@ final class ApplicationSetupController extends Controller
         $previousRedis = $redis === null ? null : $state->connected($application, true);
 
         foreach (array_filter([$previous, $previousRedis]) as $old) {
-            $connections->disconnect($application, $old);
+            ($old === $previous ? $database : $redis) === 'none' ? $connections->disconnect($application, $old) : $connections->leave($application, $old);
         }
 
         $chosen = app(AppDatabaseChoice::class)->apply($application, $database, $redis, $state->horizon($application));

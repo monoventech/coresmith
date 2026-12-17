@@ -77,6 +77,16 @@ final class ServerLinks
             ->map(fn(ManagedDatabase $database): ServerLink => $this->row((string) $database->server_id, (string) $application->server_id));
     }
 
+    /**
+     * @return Collection<int, ServerLink>
+     */
+    public function unready(Application $application): Collection
+    {
+        $ports = $application->databases()->get()->groupBy('server_id')->map(fn(Collection $databases): array => $databases->map(fn(ManagedDatabase $database): int => (int) $database->portForApps())->all());
+
+        return $this->needed($application)->reject(fn(ServerLink $link): bool => $link->state === ServerLink::LINKED && ($link->ports === null || array_diff($ports[$link->database_server_id] ?? [], $link->ports) === []))->values();
+    }
+
     public function bring(Application $application): ?string
     {
         return $this->needed($application)->reduce(fn(?string $refused, ServerLink $link): ?string => $refused ?? $this->join($link));
@@ -224,7 +234,7 @@ final class ServerLinks
             ->join('databases', 'databases.id', '=', 'application_database.database_id')
             ->join('servers as database_servers', 'database_servers.id', '=', 'databases.server_id')
             ->join('servers as app_servers', 'app_servers.id', '=', 'places.server_id')
-            ->whereNull(['databases.deleted_at', 'database_servers.deleted_at', 'app_servers.deleted_at'])
+            ->whereNull(['application_database.left_at', 'databases.deleted_at', 'database_servers.deleted_at', 'app_servers.deleted_at'])
             ->whereColumn('places.server_id', '!=', 'databases.server_id');
     }
 }

@@ -105,7 +105,7 @@ final class LinkServers implements ShouldQueue
     private function join(ServerLink $link, SSHConnectionManager $connections, LinkSync $sync, ServerLinks $links): void
     {
         [$databases, $apps] = [$link->databaseServer, $link->appServer];
-        $error = null;
+        [$error, $ports] = [null, []];
 
         try {
             foreach ([$databases, $apps] as $server) {
@@ -119,7 +119,7 @@ final class LinkServers implements ShouldQueue
 
             $sync->met($connections->for($apps), $databases) || throw LinkFailed::unmet($databases, $apps);
 
-            foreach ($links->ports($databases, $apps) as $port) {
+            foreach ($ports = $links->ports($databases, $apps) as $port) {
                 $sync->opens($connections->for($apps), $databases, $port) || throw LinkFailed::shut($databases, $apps, $port);
             }
         } catch (LinkFailed $failed) {
@@ -140,6 +140,7 @@ final class LinkServers implements ShouldQueue
 
         $link->forceFill([
             'state' => $error === null ? ServerLink::LINKED : ServerLink::FAILED,
+            'ports' => $error === null ? $ports : $link->ports,
             'error' => $error,
             'linked_at' => $error === null ? $link->linked_at ?? now() : $link->linked_at,
             'checked_at' => now(),

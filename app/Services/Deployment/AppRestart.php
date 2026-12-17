@@ -14,7 +14,8 @@ use App\Exceptions\SSHCommandFailedException;
 use App\Jobs\KeepPool;
 use App\Jobs\StopApplication;
 use App\Models\Application;
-use App\Models\ServerLink;
+use App\Models\ManagedDatabase;
+use App\Services\Database\DatabaseConnections;
 use App\Services\Links\ServerLinks;
 use App\Services\Panel\SmartToggles;
 use App\Services\Panel\SsrServer;
@@ -41,6 +42,8 @@ final readonly class AppRestart
 
     public function __construct(
         private SSHConnectionManager $connections,
+        private DatabaseConnections $databases,
+        private StackDefaults $defaults,
         private ServerLinks $links,
         private EnvironmentFile $environment,
         private ProcessManager $processes,
@@ -56,7 +59,7 @@ final readonly class AppRestart
     /**
      * @param  list<string>|null  $names
      */
-    public function with(Application $application, ?array $names): void
+    public function with(Application $application, ?array $names, ?ManagedDatabase $left = null): void
     {
         $application->refresh();
 
@@ -67,6 +70,7 @@ final readonly class AppRestart
         }
 
         $next = $this->settings->wanted($application, $names);
+        $next = $left === null ? $next : $this->defaults->fill($next, $this->databases->variables($application, $left));
 
         if ($application->running_env !== null && !$this->settings->unsure($application) && $this->settings->same($next, $application->running_env)) {
             $application->forceFill(['renewing_at' => null])->save();
@@ -87,12 +91,13 @@ final readonly class AppRestart
         $application->forceFill(['renewing_at' => null])->save();
         activity()->performedOn($application)->withProperties(['started' => !AppSettings::idle($application)])->log('application_renewed');
         KeepPool::after($application);
+        $this->databases->tidy($application);
         $this->links->tidy($application);
     }
 
     private function link(Application $application): void
     {
-        foreach ($this->links->needed($application)->where('state', '!=', ServerLink::LINKED) as $link) {
+        foreach ($this->links->unready($application) as $link) {
             $unlinked = $this->links->join($link);
             $unlinked === null || throw new RuntimeException($unlinked);
         }
