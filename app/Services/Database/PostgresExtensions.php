@@ -44,10 +44,11 @@ final class PostgresExtensions
 
     private const SAYS = 'coresmith-extension:';
 
-    private const SHADOWED = <<<'SQL'
+    public const SHADOWED = <<<'SQL'
+        WITH places AS (SELECT to_regnamespace('public')::oid AS place UNION SELECT extnamespace FROM pg_extension WHERE extnamespace <> 'pg_catalog'::regnamespace)
         SELECT name FROM (
-            SELECT p.proname::text AS name FROM pg_proc p JOIN pg_proc own ON own.proname = p.proname AND own.pronamespace = 'pg_catalog'::regnamespace WHERE p.pronamespace = to_regnamespace('public') AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
-            UNION SELECT o.oprname::text FROM pg_operator o JOIN pg_operator own ON own.oprname = o.oprname AND own.oprnamespace = 'pg_catalog'::regnamespace WHERE o.oprnamespace = to_regnamespace('public') AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_operator'::regclass AND d.objid = o.oid AND d.deptype = 'e')
+            SELECT p.proname::text AS name FROM pg_proc p JOIN places ON places.place = p.pronamespace JOIN pg_proc own ON own.proname = p.proname AND own.pronamespace = 'pg_catalog'::regnamespace WHERE NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
+            UNION SELECT o.oprname::text FROM pg_operator o JOIN places ON places.place = o.oprnamespace JOIN pg_operator own ON own.oprname = o.oprname AND own.oprnamespace = 'pg_catalog'::regnamespace WHERE NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_operator'::regclass AND d.objid = o.oid AND d.deptype = 'e')
         ) planted ORDER BY name LIMIT 1
         SQL;
 
