@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseAccess;
 use App\Enums\DeploymentStatus;
+use App\Enums\PoolMode;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
@@ -11,6 +12,7 @@ use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -106,6 +108,20 @@ test("the export carries each database's other users", function () {
 
     expect(app(TeamExporter::class)->payload($team, $team->owner)['databases'][0]['users'])->toBe([['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']]);
 });
+
+test('the export carries connection pooling that apps use, and nothing half set up', function (string $state, ?array $expected) {
+    $team = teamExporterTeam();
+    DatabasePool::factory()->for($team->databases()->sole(), 'database')->create(['state' => $state, 'mode' => PoolMode::Transaction, 'size' => 12, 'switched_at' => '2026-12-16 10:00:00']);
+
+    $pool = app(TeamExporter::class)->payload($team, $team->owner)['databases'][0]['pool'];
+
+    expect($pool === null ? null : array_diff_key($pool, ['switched_at' => null]))->toBe($expected);
+})->with([
+    'on' => ['on', ['mode' => 'transaction', 'size' => 12, 'state' => 'on']],
+    'turned off, with apps still on it' => ['ending', ['mode' => 'transaction', 'size' => 12, 'state' => 'ending']],
+    'starting' => ['starting', null],
+    'failed' => ['failed', null],
+]);
 
 test("the export carries each database's saved queries", function () {
     $team = teamExporterTeam();

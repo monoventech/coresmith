@@ -11,6 +11,7 @@ namespace App\Services\Links;
 use App\Enums\ServerStatus;
 use App\Jobs\LinkServers;
 use App\Models\Application;
+use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
@@ -121,13 +122,19 @@ final class ServerLinks
      */
     public function ports(Server $databases, ?Server $apps = null): array
     {
-        return $this->pairs()
+        $used = fn(): Builder => $this->pairs()
             ->where('databases.server_id', $databases->getKey())
-            ->when($apps !== null, fn(Builder $query) => $query->where('places.server_id', $apps?->getKey()))
+            ->when($apps !== null, fn(Builder $query) => $query->where('places.server_id', $apps?->getKey()));
+        $pooled = $used()->join('database_pools', 'database_pools.database_id', '=', 'databases.id')->whereIn('database_pools.state', [DatabasePool::ON, DatabasePool::ENDING])->exists();
+
+        return $used()
             ->distinct()
             ->orderBy('databases.port')
             ->pluck('databases.port')
+            ->push(...($pooled ? [DatabasePool::PORT] : []))
             ->map(fn(mixed $port): int => (int) $port)
+            ->sort()
+            ->values()
             ->all();
     }
 

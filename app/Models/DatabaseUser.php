@@ -24,7 +24,7 @@ class DatabaseUser extends Model
 
     public const MOST = 10;
 
-    public const RESERVED = ['postgres', 'root', 'mysql', 'mariadb', 'public', 'none', 'admin', 'coresmith', 'current_user', 'session_user', 'current_role'];
+    public const RESERVED = ['postgres', 'root', 'mysql', 'mariadb', 'public', 'none', 'admin', 'coresmith', 'coresmith_pooler', 'current_user', 'session_user', 'current_role'];
 
     protected $guarded = ['id'];
 

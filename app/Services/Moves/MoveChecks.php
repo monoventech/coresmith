@@ -15,9 +15,11 @@ use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
 use App\Enums\Edition;
 use App\Enums\PackageSource;
+use App\Enums\PoolMode;
 use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
 use App\Http\Requests\Service\ServiceRequest;
+use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\SavedQuery;
 use App\Models\Service;
@@ -160,6 +162,11 @@ final class MoveChecks
             'queries' => ['sometimes', 'array', 'max:' . SavedQuery::MOST, fn(string $attribute, mixed $queries, Closure $fail) => SavedQuery::namedApart(array_column(array_filter((array) $queries, is_array(...)), 'name')) || $fail('Two saved queries have one name.')],
             'queries.*.name' => ['required', 'string', 'max:' . SavedQuery::LONGEST_NAME],
             'queries.*.sql' => ['required', 'string', 'max:' . SavedQuery::LONGEST],
+            'pool' => ['nullable', 'array'],
+            'pool.mode' => ['required_with:pool', Rule::enum(PoolMode::class)],
+            'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],
+            'pool.state' => ['required_with:pool', Rule::in(DatabasePool::RUNNING)],
+            'pool.switched_at' => ['nullable', 'date'],
         ];
     }
 
