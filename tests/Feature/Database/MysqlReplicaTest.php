@@ -25,7 +25,7 @@ use Tests\Support\FakeSSHTransport;
 
 require_once __DIR__ . '/ReplicaHelpers.php';
 
-const MYSQL_REPLICA_FACTS = "@@facts x86_64 2.39\n@@disk 107374182400 10737418240\n@@engine 800 0 1073741824 0 ROW\n@@least max_connections 180\n@@least lower_case_table_names 0\n@@least innodb_page_size 16384\n@@least server_id 1\n@@note release 8.0.44\n@@note events ON\n";
+const MYSQL_REPLICA_FACTS = "@@facts x86_64 2.39\n@@disk 107374182400 10737418240\n@@engine 800 0 1073741824 0 ROW\n@@least max_connections 180\n@@least server_id 1\n@@note release 8.0.44\n@@note events ON\n@@note settings c3FsX21vZGUgPSAiTk9fRU5HSU5FX1NVQlNUSVRVVElPTiIK\n";
 
 const MYSQL_REPLICA_THERE = "@@facts x86_64 2.39\n@@disk 107374182400 10737418240\n";
 
@@ -68,13 +68,13 @@ test('making one copies MySQL or MariaDB with a password that never shows in a c
         ->and(replicaSaid($live, $replica->password))->toBeFalse()
         ->and(replicaSaid($there, $replica->password))->toBeFalse()
         ->and($live->inputFor('say "allowed'))->toContain("CREATE USER IF NOT EXISTS 'coresmith_replica'@'127.0.0.1'")
-        ->and(implode("\n", $there->uploads()))->toContain("user=coresmith_replica\npassword=\"{$replica->password}\"")
+        ->and(implode("\n", $there->uploads()))->toContain("user=coresmith_replica\npassword=\"{$replica->password}\"", 'sql_mode = "NO_ENGINE_SUBSTITUTION"')
         ->and(implode("\n", preg_grep('/--unit=coresmith-replica-mysql/', $there->commands()) ?: []))->toContain(implode(' ', array_map(escapeshellarg(...), $copies)))
         ->and(replicaSaid($live, "'10.206.0.2'"))->toBeTrue()
         ->and(replicaSaid($live, 'SELECT @@log_bin'))->toBe($restarts);
 })->with([
-    'MySQL' => ['ubuntu', MYSQL_REPLICA_FACTS, ['mysql', '/etc/mysql/mysql.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '16384', '0', '1073741824'], false],
-    'MariaDB, whose log is off' => ['debian', str_replace(['800 0', ' ROW', '8.0.44'], ['1108 0', ' off', '11.8.3-MariaDB'], MYSQL_REPLICA_FACTS), ['mysql', '/etc/mysql/mariadb.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '16384', '0', '1073741824'], true],
+    'MySQL' => ['ubuntu', MYSQL_REPLICA_FACTS, ['mysql', '/etc/mysql/mysql.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '1073741824', '/etc/mysql/conf.d/coresmith-carried.cnf'], false],
+    'MariaDB, whose log is off' => ['debian', str_replace(['800 0', ' ROW', '8.0.44'], ['1108 0', ' off', '11.8.3-MariaDB'], MYSQL_REPLICA_FACTS), ['mysql', '/etc/mysql/mariadb.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '1073741824', '/etc/mysql/mariadb.conf.d/coresmith-carried.cnf'], true],
 ]);
 
 test('the second port is open only while MariaDB is copied', function () {

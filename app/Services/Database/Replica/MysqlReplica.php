@@ -114,6 +114,7 @@ final class MysqlReplica extends ReplicaEngine
         $this->keep($connection, 'client', $this->client($server, $password));
         $this->keep($connection, 'word', $word . "\n");
         $this->keep($connection, 'carry', (string) base64_decode($facts->notes['carry'] ?? '', true));
+        $this->keep($connection, 'settings', (string) base64_decode($facts->notes['settings'] ?? '', true));
         $this->keep($connection, 'copy', MysqlReplicaScripts::START . MysqlReplicaScripts::COPY);
 
         $connection->execute(implode(' ', array_map(escapeshellarg(...), [
@@ -121,7 +122,7 @@ final class MysqlReplica extends ReplicaEngine
             '--property=Nice=10', '--property=RuntimeMaxSec=' . self::COPY_SECONDS, '--property=KillMode=process',
             'bash', "{$work}/copy", ...$this->places($server), $from, $aside ? '1' : '0', $tight ? '1' : '0',
             (string) (($facts->least['server_id'] ?? 1) + 1), $facts->notes['events'] ?? 'ON',
-            (string) ($facts->least['innodb_page_size'] ?? 16384), (string) ($facts->least['lower_case_table_names'] ?? 0), (string) $facts->bytes,
+            (string) $facts->bytes, $this->mysql->carriedFile($server->os_name),
         ])), sudo: true)->throw();
     }
 

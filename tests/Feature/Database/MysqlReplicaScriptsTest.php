@@ -44,7 +44,7 @@ function mysqlReplicaHelper(string $call, bool $maria = false, string $shown = '
 /**
  * @param  array{int, int}  $runs
  */
-function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = false, bool $tight = false, int $databases = 0, bool $moves = true, array $runs = [2, 1]): string
+function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = false, bool $tight = false, int $databases = 0, bool $moves = true, array $runs = [2, 1], ?string $starts = null): string
 {
     $root = test()->root;
     $fill = fn(string $to): string => "mkdir -p {$to}/mysql; echo new > {$to}/holds; " . ($maria ? "printf 'binlog.000012\\t4711\\t0-1-5\\n' > {$to}/mariadb_backup_binlog_info" : "mkdir -p '{$to}/#clone'; printf '1\\n2\\n./binlog.000012\\n4711\\n\\n' > '{$to}/#clone/#status_recovery'");
@@ -52,18 +52,20 @@ function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = fal
     $stubs = [
         'mysql' => "case \"\$*\" in *SCHEMATA*) echo {$databases} ;; *global.server_id*) echo {$runs[0]} ;; *global.read_only*) echo {$runs[1]} ;; *'SELECT 1'*) ;; *) said=\$(cat); case \"\$said\" in CLONE*) echo \"\$said\" >> {$root}/said; {$copies} ;; *) echo \"\$said\" >> {$root}/said ;; esac ;; esac",
         'systemctl' => "echo \"\$*\" >> {$root}/said; [ \"\$1\" != is-failed ]",
-        'systemd-run' => 'exit 0',
+        'systemd-run' => "echo \"\$*\" >> {$root}/started; echo 'ready for connections' >> {$root}/lib-files/coresmith-puller/log.err",
+        'runuser' => 'shift 3; exec "$@"',
         'chown' => 'exit 0',
         'install' => 'shift; while [ $# -gt 0 ]; do case "$1" in -o | -g | -m) shift 2 ;; *) mkdir -p "$1"; shift ;; esac; done',
-        ...($maria ? ['mariadbd' => 'exit 0', 'mbstream' => "cat > {$root}/heard; {$copies}", 'mariadb-backup' => 'exit 0'] : ['mysqld' => 'exit 0']),
+        ...($maria ? ['mariadbd' => 'exit 0', 'mbstream' => "cat > {$root}/heard; {$copies}", 'mariadb-backup' => 'exit 0'] : ['mysqld' => $starts === null ? 'exit 0' : "for each; do case \"\$each\" in --log-error=*) printf '%b' '{$starts}' > \"\${each#*=}\" ;; esac; done; exit 1"]),
         ...($moves ? [] : ['mv' => 'case "$1" in *.next) exec /bin/mv "$@" ;; esac; exit 1']),
     ];
     File::put("{$root}/said", '');
     File::put("{$root}/stream", '');
     File::put("{$root}/work/word", "a-word\n");
+    File::put("{$root}/work/settings", "innodb_page_size = \"8192\"\nlower_case_table_names = \"1\"\ninnodb_data_file_path = \"ibdata1:12M:autoextend\"\nsql_mode = \"ANSI,TRADITIONAL\"\n");
     File::put("{$root}/work/client", "[client]\nuser=coresmith_replica\npassword=\"secret\"\n");
     $moves && File::delete("{$root}/bin/mv");
-    mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::COPY, $stubs, 'mysql', "{$root}/conf", '10.206.0.1', $aside ? '1' : '0', $tight ? '1' : '0', '2', 'ON', '16384', '0', '1000');
+    mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::COPY, $stubs, 'mysql', "{$root}/conf", '10.206.0.1', $aside ? '1' : '0', $tight ? '1' : '0', '2', 'ON', '1000', "{$root}/carried");
 
     return trim(File::get("{$root}/work/said"));
 }
@@ -139,7 +141,8 @@ test('a copy takes its place and follows from where it ends', function (bool $ma
         ->and(trim(File::get("{$this->root}/lib/holds")))->toBe('new')
         ->and(File::get("{$this->root}/conf"))->toContain("server_id = 2\n", "read_only = ON\n")
         ->and(File::get("{$this->root}/said"))->toContain(...($maria ? ["CHANGE MASTER TO MASTER_HOST = '10.206.0.1'", "MASTER_LOG_FILE = 'binlog.000012', MASTER_LOG_POS = 4711"] : ["CLONE INSTANCE FROM 'coresmith_replica'@'10.206.0.1':3306 IDENTIFIED BY 'secret'", "SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711"]))
-        ->and(File::exists("{$this->root}/lib-files/coresmith-replica"))->toBeFalse();
+        ->and(File::exists("{$this->root}/lib-files/coresmith-replica"))->toBeFalse()
+        ->and(File::get("{$this->root}/carried"))->toBe("[mysqld]\ninnodb_page_size = \"8192\"\nlower_case_table_names = \"1\"\ninnodb_data_file_path = \"ibdata1:12M:autoextend\"\nsql_mode = \"ANSI,TRADITIONAL\"\n");
 })->with(['MySQL' => false, 'MariaDB' => true]);
 
 test('a copy that breaks off leaves the replica before it running', function (bool $maria) {
@@ -149,6 +152,12 @@ test('a copy that breaks off leaves the replica before it running', function (bo
         ->and(File::get("{$this->root}/lib/holds"))->toBe('old')
         ->and(File::get("{$this->root}/said"))->toEndWith("start mysql\n");
 })->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('MySQL that cannot start its copy says the first thing that went wrong', function () {
+    $log = '2026-12-17T19:37:47Z 0 [System] [MY-013169] [Server] initializing\\n2026-12-17T19:37:47Z 0 [ERROR] [MY-010174] [Server] No space left on device\\n2026-12-17T19:37:47Z 0 [ERROR] [MY-010119] [Server] Aborting\\n';
+
+    expect(mysqlReplicaCopy(false, starts: $log))->toBe('failed No space left on device');
+});
 
 test('where both do not fit, the old copy goes first', function (bool $maria) {
     mysqlReplicaHolds('old', replica: true);
@@ -225,6 +234,13 @@ test('a setting that would win over ours is found before anything changes', func
     'events' => ['--place=1\n--loose-event_scheduler=ON\n', 'event_scheduler'],
     'our folder is not read' => ['--server-id=5\n', 'unread'],
 ]);
+
+test('MySQL reads the copy with the settings the data was written with', function () {
+    mysqlReplicaCopy(false);
+    $arguments = File::get("{$this->root}/started");
+
+    expect($arguments)->toContain('--innodb-page-size=8192 --lower-case-table-names=1', "--datadir={$this->root}/lib-files/coresmith-replica --innodb-data-file-path=ibdata1:12M:autoextend");
+});
 
 test('the scripts parse', function (string $script) {
     expect(Process::input($script)->run(['bash', '-n'])->errorOutput())->toBe('');

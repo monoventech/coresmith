@@ -43,6 +43,7 @@ final class MysqlReplicaScripts
         reached() { case "$1" in *.[0-9]*:[0-9]*) awk '{ exit !($1 > $3 || ($1 == $3 && $2 >= $4)) }' <<< "$(spot "$1") $(spot "$2")" ;; *) return 1 ;; esac; }
         setting() { awk -F ' = ' -v name="$1" '$1 == name { print $2; exit }' "$conf" 2> /dev/null; }
         follows() { grep -qsx 'read_only = ON' "$conf"; }
+        carried() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$work/settings" 2> /dev/null; }
         bare() { [ "$(ask -NB -e "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema', 'test')" 2> /dev/null)" = 0 ]; }
         writes() {
             {
@@ -91,7 +92,7 @@ final class MysqlReplicaScripts
             linked=$(find "$here" -mindepth 1 -maxdepth 2 \( -name '*.isl' -o -type l \) | wc -l)
             records=off; [ "$(value log_bin)" != 1 ] || records=$(value binlog_format)
             echo "@@engine $(awk -F . '{ print $1 * 100 + $2 }' <<< "$version") $(reads) $(du -sxB1 --exclude='*log.[0-9]*' --exclude='#innodb_*' --exclude='ibtmp*' --exclude='ib_logfile*' "$here" | cut -f 1) $((${outside:-0} + linked)) $records"
-            for name in max_connections lower_case_table_names innodb_page_size server_id; do echo "@@least $name $(value "$name")"; done
+            for name in max_connections server_id; do echo "@@least $name $(value "$name")"; done
             [ "$here" = "$(readlink -f "$data")" ] || echo '@@elsewhere'
             ! mountpoint -q "$data" || echo '@@mounted'
             echo "@@note release $version"
@@ -102,6 +103,10 @@ final class MysqlReplicaScripts
             ask -NB -e "SELECT CONCAT('@@note table ', TABLE_SCHEMA, '.', TABLE_NAME, ' ', ENGINE) FROM information_schema.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema') AND ENGINE <> 'InnoDB' LIMIT 1" 2> /dev/null
             late=$(overruled)
             [ -z "$late" ] || echo "@@note late $late"
+            echo "@@note settings $(ask -NB -e "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('lower_case_table_names', 'innodb_page_size', 'innodb_data_file_path', 'innodb_default_row_format', 'innodb_strict_mode', 'innodb_lock_wait_timeout', 'innodb_ft_min_token_size', 'innodb_ft_max_token_size', 'ngram_token_size', 'sql_mode', 'time_zone', 'transaction_isolation', 'tx_isolation', 'character_set_server', 'collation_server', 'explicit_defaults_for_timestamp', 'max_allowed_packet', 'group_concat_max_len', 'wait_timeout', 'interactive_timeout', 'local_infile', 'log_bin_trust_function_creators')" | awk -F '\t' '
+                $1 == "time_zone" { if ($2 == "SYSTEM") next; $1 = "default_time_zone" }
+                $1 == "tx_isolation" { $1 = "transaction_isolation" }
+                !seen[$1]++ { gsub(/"/, "", $2); printf "%s = \"%s\"\n", $1, $2 }' | base64 -w 0)"
             [ ! -s /etc/mysql/debian.cnf ] || echo "@@note carry $(base64 -w 0 /etc/mysql/debian.cnf)"
         fi
         ! follows || echo "@@copy $(du -sxB1 "$data" | cut -f 1)"
@@ -140,7 +145,7 @@ final class MysqlReplicaScripts
         BASH;
 
     public const COPY = <<<'BASH'
-        host=$1 aside=$2 tight=$3 id=$4 events=$5 page=$6 lower=$7 total=$8
+        host=$1 aside=$2 tight=$3 id=$4 events=$5 total=$6 settings=$7
         next=$home/coresmith-replica pull=$home/coresmith-puller puller=coresmith-replica-puller kept=
         tidy() { systemctl stop "$puller" 2> /dev/null; rm -rf /var/lib/mysql-files/coresmith-replica /var/lib/mysql-files/coresmith-puller; }
         failed() {
@@ -148,7 +153,7 @@ final class MysqlReplicaScripts
             if [ -n "$kept" ]; then systemctl start "$unit"; echo "failed kept $*" > "$work/said"; else echo "failed $*" > "$work/said"; fi
             exit 1
         }
-        wrong() { grep -hE 'ERROR|error|[Ff]ailed|denied' "$work/log" "$pull/log" 2> /dev/null | sed -E 's/^.*\[ERROR\] *(\[[A-Za-z0-9-]+\] *)*//; s/^ERROR [0-9]+ \([A-Z0-9]+\)( at line [0-9]+)?: *//' | tail -n 1; }
+        wrong() { { grep -hE 'ERROR|error|[Ff]ailed|denied' "$work/log" | tail -n 1; grep -hF '[ERROR]' "$pull/log.err" | head -n 1; } 2> /dev/null | head -n 1 | sed -E 's/^.*\[ERROR\] *(\[[A-Za-z0-9-]+\] *)*//; s/^ERROR [0-9]+ \([A-Z0-9]+\)( at line [0-9]+)?: *//'; }
         echo copying > "$work/said"
         echo "$total" > "$work/total"
         : > "$work/log"
@@ -171,15 +176,21 @@ final class MysqlReplicaScripts
             rm -f "${next:?}/mariadb_backup_binlog_info" "${next:?}/xtrabackup_binlog_info"
         else
             server=$(command -v mysqld || echo /usr/libexec/mysqld)
-            same=(--no-defaults "--datadir=$pull/data" "--innodb-page-size=$page" "--lower-case-table-names=$lower" "--log-error=$pull/log.err")
+            same=(--no-defaults "--innodb-page-size=$(carried innodb_page_size)" "--lower-case-table-names=$(carried lower_case_table_names)" "--log-error=$pull/log.err")
+            opens() {
+                : > "$pull/log.err"
+                chown mysql:mysql "$pull/log.err"
+                systemd-run --quiet --collect --unit="$puller" --property=User=mysql --property=Nice=10 --property=LimitNOFILE=65535 --property=TimeoutStopSec=1800 "$server" "${same[@]}" "--socket=$pull/s" "--pid-file=$pull/pid" --skip-networking --skip-log-bin --skip-replica-start --event-scheduler=OFF --mysqlx=OFF --innodb-buffer-pool-size=128M "$@" 2> "$work/log" || return 1
+                until grep -qF 'ready for connections' "$pull/log.err"; do systemctl is-active --quiet "$puller" || return 1; sleep 0.5; done
+            }
             install -d -o mysql -g mysql -m 700 "$pull"
-            "$server" "${same[@]}" --initialize-insecure --user=mysql > "$work/log" 2>&1 || failed "$(wrong)"
-            systemd-run --quiet --collect --unit="$puller" --property=User=mysql --property=Nice=10 --property=LimitNOFILE=65535 "$server" "${same[@]}" "--socket=$pull/s" "--pid-file=$pull/pid" --skip-networking --skip-log-bin --mysqlx=OFF --plugin-load-add=mysql_clone.so "--clone-valid-donor-list=$host:3306" --innodb-buffer-pool-size=128M 2> "$work/log" || failed "$(wrong)"
-            alone() { mysql --no-defaults --socket="$pull/s" --user=root "$@"; }
-            for try in $(seq 120); do alone -e 'SELECT 1' > /dev/null 2>&1 && break; sleep 0.5; done
-            printf "CLONE INSTANCE FROM 'coresmith_replica'@'%s':3306 IDENTIFIED BY '%s' DATA DIRECTORY = '%s';\n" "$host" "$(awk -F '"' '/^password/ { print $2 }' "$work/client")" "$next" | alone 2> "$work/log" || failed "$(wrong)"
+            runuser -u mysql -- "$server" "${same[@]}" "--datadir=$pull/data" --initialize-insecure > "$work/log" 2>&1 || failed "$(wrong)"
+            opens "--datadir=$pull/data" --plugin-load-add=mysql_clone.so "--clone-valid-donor-list=$host:3306" || failed "$(wrong)"
+            printf "CLONE INSTANCE FROM 'coresmith_replica'@'%s':3306 IDENTIFIED BY '%s' DATA DIRECTORY = '%s';\n" "$host" "$(awk -F '"' '/^password/ { print $2 }' "$work/client")" "$next" | mysql --no-defaults --socket="$pull/s" --user=root 2> "$work/log" || failed "$(wrong)"
+            systemctl stop "$puller"
+            opens "--datadir=$next" "--innodb-data-file-path=$(carried innodb_data_file_path)" || failed "$(wrong)"
+            systemctl stop "$puller"
             { read -r file; read -r place; } < <(awk 'on { print; exit } /\.[0-9]+$/ { print; on = 1 }' "$next/#clone/#status_recovery")
-            systemctl stop "$puller" 2> /dev/null
         fi
         file=${file##*/}
         case "$place" in '' | *[!0-9]*) failed 'it did not say where the copy ends' ;; esac
@@ -196,6 +207,7 @@ final class MysqlReplicaScripts
         ! command -v restorecon > /dev/null || restorecon -R "$data"
         [ ! -s "$work/carry" ] || install -m 600 "$work/carry" /etc/mysql/debian.cnf
         kept=
+        { echo '[mysqld]'; cat "$work/settings"; } > "$settings.next" && chmod 644 "$settings.next" && lasting "$settings.next" "$settings"
         writes "$id" replica
         echo "$events" > "$work/events"
         began=$(date +%s)

@@ -14,6 +14,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\Team;
+use App\Services\Database\MysqlDriver;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
@@ -79,6 +80,8 @@ function mysqlReplicaPair(): array
     $time('created', fn() => app()->call([new CreateDatabase($shop), 'handle']));
     $sql($one, 'CREATE TABLE kept (id BIGINT AUTO_INCREMENT PRIMARY KEY, note VARCHAR(300)) ENGINE=InnoDB; INSERT INTO kept (note) VALUES (REPEAT(MD5(1), 8)); ' . str_repeat('INSERT INTO kept (note) SELECT REPEAT(MD5(RAND()), 8) FROM kept; ', 18));
     $sql($one, 'CREATE EVENT ticks ON SCHEDULE EVERY 1 DAY DO INSERT INTO kept (note) VALUES (\'tick\')');
+    $folder = ['debian' => '/etc/mysql/mariadb.conf.d', 'ubuntu' => '/etc/mysql/mysql.conf.d'][$os] ?? '/etc/my.cnf.d';
+    $root($one, "printf '[mysqld]\\nsql_mode = NO_ENGINE_SUBSTITUTION\\nmax_allowed_packet = 48M\\ndefault_time_zone = \"+03:00\"\\n' > {$folder}/zy-own.cnf; systemctl restart " . MysqlDriver::unit($os));
     $say('runs ' . $admin($one, 'SELECT VERSION()') . ', ' . $sql($one, 'SELECT COUNT(*) FROM kept') . ' rows');
     $replica = DatabaseReplica::factory()->create(['type' => DatabaseType::Mysql, 'server_id' => $one->id, 'replica_server_id' => $two->id, 'state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null, 'current_until' => null]);
 
@@ -92,6 +95,7 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
     $written = fn(Server $server): int => (int) $root($server, 'touch /tmp/stop-writing; sleep 1; cat /tmp/wrote-* | wc -l');
     $rows = fn(Server $server): int => (int) $sql($server, "SELECT COUNT(*) FROM kept WHERE note REGEXP '^[1-4]-'");
     $events = fn(Server $server): string => $admin($server, "SELECT CONCAT(STATUS, ' ', IF(@@global.event_scheduler IN ('ON', '1'), 'on', 'off')) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '{$name}'");
+    $settings = fn(Server $server): string => $admin($server, 'SELECT @@global.sql_mode, @@global.max_allowed_packet, @@global.time_zone');
     $total = (int) $sql($one, 'SELECT COUNT(*) FROM kept');
 
     try {
@@ -101,7 +105,8 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
         expect($time('copied', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING)
             ->and((int) $sql($two, 'SELECT COUNT(*) FROM kept'))->toBe($total)
             ->and($root($two, 'MYSQL_PWD=' . escapeshellarg($password) . " mysql --protocol=tcp -h 127.0.0.1 -u {$name} -D {$name} -e \"INSERT INTO kept (note) VALUES ('no')\" 2>&1"))->toContain('read-only')
-            ->and($events($two))->toEndWith('off');
+            ->and($events($two))->toEndWith('off')
+            ->and($settings($two))->toBe($settings($one))->toContain('NO_ENGINE_SUBSTITUTION', '50331648', '+03:00');
 
         $restarted = function (Server $server) use ($root): string {
             $boot = $root($server, 'cat /proc/sys/kernel/random/boot_id');
