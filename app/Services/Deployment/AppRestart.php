@@ -33,6 +33,8 @@ final readonly class AppRestart
 
     private const ASK_AGAIN_SECONDS = 5;
 
+    private const HANGS = 2;
+
     private const STARTING = [502, 503, 504];
 
     private const SAID_LENGTH = 300;
@@ -72,12 +74,11 @@ final readonly class AppRestart
             return;
         }
 
-        $running = $application->running_env === null ? $next : $this->settings->running($application);
-        $back = $this->settings->same($next, $running) ? null : $running;
+        $goesBack = $application->running_env !== null && !$this->settings->same($next, $this->settings->running($application));
 
         try {
             $this->link($application);
-            $this->renew($application, $next, $back);
+            $this->renew($application, $next, $goesBack);
         } finally {
             $this->connections->disconnect($application->server);
         }
@@ -96,14 +97,13 @@ final readonly class AppRestart
         }
     }
 
-    private function renew(Application $application, string $next, ?string $back): void
+    private function renew(Application $application, string $next, bool $goesBack): void
     {
         $connection = $this->connections->for($application->server);
         $on = !$this->off($application);
         $steady = $on ? $this->watch->steady($connection, $this->units($application)) : [];
-        $before = $on ? $this->live->ask($connection, $application) : null;
-        $answered = $before !== null && $before->status < 500;
-        $expects = $answered || ($on && $back === null && $application->answered_at !== null && $application->failed_checks === 0);
+        $before = $on && $goesBack ? $this->live->ask($connection, $application) : null;
+        $expects = $goesBack ? $before !== null && $before->status < 500 : $on && $application->answered_at !== null && $application->failed_checks === 0;
 
         try {
             $this->write($connection, $application, $next);
@@ -116,7 +116,7 @@ final readonly class AppRestart
             if (!$this->off($application)) {
                 $reason = $this->reason($application, $e);
 
-                throw $back === null ? new RuntimeException($reason, previous: $e) : $this->turnedDown($application, $back, $reason);
+                throw $goesBack ? $this->turnedDown($application, $reason) : new RuntimeException($reason, previous: $e);
             }
         }
 
@@ -147,6 +147,7 @@ final readonly class AppRestart
     private function confirm(SSHConnection $connection, Application $application, array $steady, bool $expects): void
     {
         $this->processes->verifyStarted($connection, $application, $this->units($application));
+        $expects && $this->expectAnswer($connection, $application);
         $loop = $this->watch->briefly($connection, $application, $steady);
 
         if ($loop !== null) {
@@ -155,35 +156,37 @@ final readonly class AppRestart
             throw new RuntimeException($loop->outOfMemory ? "The {$process} process ran out of memory right after the restart." : "The {$process} process stopped again right after the restart." . $this->logged($application, $loop->output));
         }
 
-        $expects && $this->expectAnswer($connection, $application);
         $ssr = $this->ssr->unit($application);
         $ssr === null || $this->ssr->confirm($connection, $application, $ssr);
     }
 
     private function expectAnswer(SSHConnection $connection, Application $application): void
     {
-        for ($waited = 0; !$this->off($application); $waited += self::ASK_AGAIN_SECONDS) {
+        for ($waited = $hangs = 0; !$this->off($application); $waited += self::ASK_AGAIN_SECONDS) {
             $answer = $this->live->ask($connection, $application);
-            $waited += $answer === null ? LiveCheck::SECONDS : 0;
 
             if ($answer !== null && $answer->status < 500) {
                 return;
             }
 
-            if ($waited >= self::ANSWERS_WITHIN_SECONDS || ($answer !== null && !in_array($answer->status, self::STARTING, true))) {
-                throw new RuntimeException($answer === null ? "It didn't answer within a minute of the restart." : "It answered with error {$answer->status} after the restart." . ($answer->detail === null ? '' : " It logged: {$answer->detail}"));
+            if ($answer === null && ++$hangs === self::HANGS) {
+                throw new RuntimeException('It stopped answering after the restart.');
+            }
+
+            if ($answer !== null && ($waited >= self::ANSWERS_WITHIN_SECONDS || !in_array($answer->status, self::STARTING, true))) {
+                throw new RuntimeException("It answered with error {$answer->status} after the restart." . ($answer->detail === null ? '' : " It logged: {$answer->detail}"));
             }
 
             Sleep::for(self::ASK_AGAIN_SECONDS)->seconds();
         }
     }
 
-    private function turnedDown(Application $application, string $back, string $reason): SettingsTurnedDown
+    private function turnedDown(Application $application, string $reason): SettingsTurnedDown
     {
         $connection = $this->connections->fresh($application->server);
 
         try {
-            $this->write($connection, $application, $back);
+            $this->write($connection, $application, $this->settings->running($application->refresh()));
 
             if (!$this->off($application)) {
                 $this->processes->refresh($connection, $application, restart: true);

@@ -133,7 +133,7 @@ test('an app that answered and now fails, or stops answering, goes back', functi
 })->with([
     'it fails' => [['200', '500'], 'It answered with error 500 after the restart. It logged: SQLSTATE[08006] could not connect to server.'],
     'it keeps starting' => [['200', '503'], 'It answered with error 503 after the restart. It logged: SQLSTATE[08006] could not connect to server.'],
-    'it hangs' => [['200', '000'], "It didn't answer within a minute of the restart."],
+    'it hangs' => [['200', '000'], 'It stopped answering after the restart.'],
 ]);
 
 test('an app that takes a while to start is given a minute', function () {
@@ -197,6 +197,28 @@ test('an app that answered before its password was rotated has to answer after i
 
     expect(renewRun($app, renewTransport(['500']), [])->getMessage())->toBe('It answered with error 500 after the restart.')
         ->and(app(AppSettings::class)->state($app->refresh())['state'])->toBe('failed');
+});
+
+test('a password rotated during another restart is in the settings the app goes back to', function () {
+    $app = renewApp(['running_env' => "DB_PASSWORD=first\nAPI_URL=https://old.test\n", 'env_variables' => "DB_PASSWORD=first\nAPI_URL=https://new.test\n"]);
+    $transport = renewTransport(['200', '500']);
+    $transport->onCommand('systemctl restart', fn() => app(AppSettings::class)->give($app->fresh(), ['DB_PASSWORD' => 'second'], dead: true));
+
+    expect(renewRun($app, $transport))->toBeInstanceOf(SettingsTurnedDown::class)
+        ->and(collect($transport->uploads())->first(fn(string $content): bool => str_contains($content, 'DB_PASSWORD=')))->toContain('DB_PASSWORD="second"')->toContain('https://old.test');
+});
+
+test('an app whose password was just rotated is restarted before anything asks it a question', function () {
+    $app = renewApp(['running_env' => null, 'env_variables' => "DB_PASSWORD=first\nAPI_URL=x\n", 'answered_at' => now(), 'failed_checks' => 0]);
+    app(AppSettings::class)->give($app, ['DB_PASSWORD' => 'second'], dead: true);
+    $transport = renewTransport();
+    $asked = null;
+    $transport->onCommand('systemctl restart', function () use ($transport, &$asked): void {
+        $asked = renewRan($transport, '%{http_code}');
+    });
+    renewRun($app, $transport, []);
+
+    expect($asked)->toBe(0)->and(renewRan($transport, '%{http_code}'))->toBe(1);
 });
 
 test('a second change during a restart is not taken for done', function () {
