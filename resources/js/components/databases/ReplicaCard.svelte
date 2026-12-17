@@ -339,6 +339,8 @@
     </Dialog.Content>
 </Dialog.Root>
 
+{#snippet whole(name: string)}<span class="whitespace-nowrap">{name}</span>{/snippet}
+
 <Dialog.Root bind:open={switching}>
     <Dialog.Content data-testid="switch-dialog">
         <Dialog.Header>
@@ -346,18 +348,21 @@
             >
             <Dialog.Description>
                 {#if without}
-                    {other} has every change up to {replica.current_until ?? 'the last one it got'}. Anything saved on {server.name}
+                    {@render whole(other)} has every change up to {replica.current_until ?? 'the last one it got'}.
+                    Anything saved on {@render whole(server.name)}
                     after that isn't there.
                 {:else}
-                    {replica.engine} stops on {server.name}, and {other} takes over with every change. Apps can't reach their
-                    databases for a few seconds, then restart with the new address. {server.name} becomes the replica.
+                    {replica.engine} stops on {@render whole(server.name)}, and {@render whole(other)} takes over with every
+                    change. Apps can't reach their databases for a few seconds, then restart with the new address. {@render whole(
+                        server.name
+                    )} becomes the replica.
                 {/if}
             </Dialog.Description>
         </Dialog.Header>
         {#if without}
             <p class="m-0 mt-3 text-[13px]">
-                Apps on other servers restart with the new address now. When {server.name} is back, its own apps do too and
-                it becomes the replica. Coresmith keeps the data it had for 7 days.
+                Apps on other servers restart with the new address now. When {@render whole(server.name)} is back, its own
+                apps do too and it becomes the replica. Coresmith keeps the data it had for 7 days.
             </p>
         {/if}
         <Dialog.Footer class="mt-6">
@@ -377,9 +382,9 @@
         <Dialog.Header>
             <Dialog.Title>{copying ? 'Stop copying?' : 'Remove the replica?'}</Dialog.Title>
             <Dialog.Description>
-                Coresmith deletes the copy and {replica.engine} from {other}, along with any older data kept from a
-                switch.
-                {server.name} and your apps stay as they are.
+                Coresmith deletes the copy and {replica.engine} from {@render whole(other)}, along with any older data
+                kept from a switch.
+                {@render whole(server.name)} and your apps stay as they are.
             </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer class="mt-6">
