@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database\Replica;
 
+use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
@@ -53,6 +54,7 @@ final readonly class ReplicaPresenter
             'state' => $replica->state ?? 'off',
             'stuck' => $replica !== null && in_array($replica->state, [DatabaseReplica::STARTING, DatabaseReplica::STOPPING], true) && !$replica->busy(),
             'plan_note' => $replica === null ? $planNote : null,
+            'left' => $this->left($user, $server, $database->type),
             'places' => $replica === null && $planNote === null ? $this->places->for($user, $server, $database->type) : [],
             'can_change' => $mayChange && ($replica?->replicaServer === null || $user->can('update', $replica->replicaServer)),
             ...($replica === null ? $this->nothing() : $this->about($user, $server, $replica)),
@@ -83,11 +85,11 @@ final readonly class ReplicaPresenter
             'behind' => $following && $replica->behind >= self::CLOSE_BYTES ? Formats::bytes($replica->behind) : null,
             'catching_up' => $following && $replica->error === null && ($replica->trouble_since !== null || $replica->current_until === null),
             'current_until' => $replica->current_until === null ? null : $replica->current_until->format('M j, H:i:s T'),
-            'down' => $following && ($server->unreachable_since !== null || DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', $replica->type)->where('trouble', DatabaseEngine::DOWN)->exists()),
+            'down' => $following && $replica->down(),
             'address' => $following && $other !== null ? ['here' => '127.0.0.1:' . PostgresDriver::PORT, 'elsewhere' => $other->link_address === null ? null : "{$other->link_address}:" . PostgresDriver::PORT] : null,
             'switch' => $this->switched($replica),
-            'apps' => $this->switch->behind($replica)->filter(fn(Application $application): bool => $this->access->canSeeApplication($user, $application))->map(fn(Application $application): array => $this->left($application, $replica))->values()->all(),
-            'unlinked' => $this->unlinked($replica),
+            'apps' => $this->switch->behind($replica)->filter(fn(Application $application): bool => $this->access->canSeeApplication($user, $application))->map(fn(Application $application): array => $this->waiting($application, $replica))->values()->all(),
+            'unlinked' => $this->unlinked($user, $replica),
         ];
     }
 
@@ -109,7 +111,7 @@ final readonly class ReplicaPresenter
     /**
      * @return array{name: string, href: string, error: string|null}
      */
-    private function left(Application $application, DatabaseReplica $replica): array
+    private function waiting(Application $application, DatabaseReplica $replica): array
     {
         $tried = Activity::query()->forSubject($application)->where('description', 'application_not_renewed')->where('created_at', '>=', $replica->switched_at)->latest('id')->first();
 
@@ -119,9 +121,20 @@ final readonly class ReplicaPresenter
     /**
      * @return list<string>
      */
-    private function unlinked(DatabaseReplica $replica): array
+    private function left(User $user, Server $server, DatabaseType $type): array
+    {
+        return DatabaseReplica::query()->where('server_id', $server->getKey())->where('type', $type)->where('state', DatabaseReplica::LEFT)->with('replicaServer')->get()
+            ->filter(fn(DatabaseReplica $left): bool => !ReplicaReach::gone($left->replicaServer) && $this->access->canSeeServer($user, $left->replicaServer))
+            ->map(fn(DatabaseReplica $left): string => (string) $left->replicaServer->name)->sort()->values()->all();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function unlinked(User $user, DatabaseReplica $replica): array
     {
         return ServerLink::query()->where('database_server_id', $replica->replica_server_id)->where('app_server_id', '!=', $replica->server_id)->where('state', ServerLink::FAILED)->with('appServer')->get()
-            ->map(fn(ServerLink $link): string => (string) $link->appServer?->name)->filter()->sort()->values()->all();
+            ->filter(fn(ServerLink $link): bool => $link->appServer !== null && $this->access->canSeeServer($user, $link->appServer))
+            ->map(fn(ServerLink $link): string => (string) $link->appServer->name)->sort()->values()->all();
     }
 }

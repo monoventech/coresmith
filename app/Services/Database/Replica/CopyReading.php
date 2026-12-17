@@ -16,6 +16,7 @@ final readonly class CopyReading
         public bool $copying,
         public bool $done,
         public ?string $failed,
+        public bool $kept,
         public bool $runs,
         public bool $replica,
         public bool $receives,
@@ -30,7 +31,8 @@ final readonly class CopyReading
         return new self(
             copying: preg_match('/^@@copying$/m', $output) === 1,
             done: preg_match('/^@@copy done \d+$/m', $output) === 1,
-            failed: preg_match('/^@@copy failed ?(.*)$/m', $output, $failed) === 1 ? trim($failed[1]) : null,
+            failed: preg_match('/^@@copy failed ?(?:kept\b)?(.*)$/m', $output, $failed) === 1 ? trim($failed[1]) : null,
+            kept: preg_match('/^@@copy failed kept\b/m', $output) === 1,
             runs: $engine !== null,
             replica: ($engine[1] ?? '0') === '1',
             receives: ($engine[3] ?? '0') !== '0',

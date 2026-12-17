@@ -9,12 +9,16 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Exceptions\ReplicaRefused;
+use App\Exceptions\ReplicaUnsettled;
 use App\Models\DatabaseReplica;
 use App\Services\Database\Replica\DatabaseReplicas;
+use App\Services\Database\Replica\ReplicaReach;
+use App\Services\Database\Replica\ReplicaRemoval;
 use App\Services\Database\Replica\ReplicaSwitch;
+use App\Services\Database\Replica\ReplicaTurn;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Throwable;
 
 final class KeepReplica implements ShouldQueue
 {
@@ -33,20 +37,16 @@ final class KeepReplica implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public static function turn(DatabaseReplica $replica, int $seconds): WithoutOverlapping
+    public function handle(DatabaseReplicas $replicas, ReplicaSwitch $switch, ReplicaRemoval $removal): void
     {
-        return (new WithoutOverlapping("database-replica:{$replica->getKey()}"))->shared()->expireAfter($seconds + 60);
+        ReplicaTurn::take($this->replica, fn() => $this->look($replicas, $switch, $removal));
+
+        if ($this->replica->fresh()?->state === DatabaseReplica::COPYING) {
+            self::dispatch($this->replica)->delay(self::SOON_SECONDS);
+        }
     }
 
-    /**
-     * @return list<object>
-     */
-    public function middleware(): array
-    {
-        return [self::turn($this->replica, $this->timeout)->dontRelease()];
-    }
-
-    public function handle(DatabaseReplicas $replicas, ReplicaSwitch $switch): void
+    private function look(DatabaseReplicas $replicas, ReplicaSwitch $switch, ReplicaRemoval $removal): void
     {
         $replica = $this->replica->fresh(['server', 'replicaServer']);
 
@@ -57,23 +57,46 @@ final class KeepReplica implements ShouldQueue
         $servers = [$replica->server, $replica->replicaServer];
 
         try {
-            $replica->state === DatabaseReplica::SWITCHING ? $this->recover($replica, $switch, $replicas) : $replicas->keep($replica);
+            if ($replica->state === DatabaseReplica::LEFT || ReplicaReach::gone($replica->replicaServer)) {
+                $removal->clear($replica);
+
+                return;
+            }
+
+            match (true) {
+                $replica->state === DatabaseReplica::SWITCHING => $this->recover($replica, $replicas, $switch),
+                $switch->unfinished($replica) => $this->resume($replica, $replicas, $switch),
+                default => $replicas->keep($replica),
+            };
+
+            $switch->renew($replica);
         } finally {
             $replicas->letGo(...$servers);
         }
-
-        if ($replica->refresh()->state === DatabaseReplica::COPYING) {
-            self::dispatch($replica)->delay(self::SOON_SECONDS);
-        }
     }
 
-    private function recover(DatabaseReplica $replica, ReplicaSwitch $switch, DatabaseReplicas $replicas): void
+    private function resume(DatabaseReplica $replica, DatabaseReplicas $replicas, ReplicaSwitch $switch): void
     {
+        $switch->resume($replica);
+        $replicas->switched($replica);
+    }
+
+    private function recover(DatabaseReplica $replica, DatabaseReplicas $replicas, ReplicaSwitch $switch): void
+    {
+        if ($switch->waiting($replica)) {
+            return;
+        }
+
         try {
             $switch->recover($replica);
             $replicas->switched($replica);
+        } catch (ReplicaUnsettled) {
+            return;
         } catch (ReplicaRefused $refused) {
             $replicas->notSwitched($replica, $refused->getMessage());
+        } catch (Throwable $e) {
+            report($e);
+            $switch->lost($replica) && $replicas->notSwitched($replica, "Coresmith lost touch with {$replica->server?->name} during the switch. If PostgreSQL is stopped there, Coresmith starts it once the server answers. You can also switch without it.");
         }
     }
 }

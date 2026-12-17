@@ -126,7 +126,7 @@ final readonly class MoveTargets
         $held = $databases->contains(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Postgresql && !$database->is_external) ? DatabaseReplica::heldBy($server, DatabaseType::Postgresql) : null;
 
         if ($held !== null) {
-            return "{$server->name} holds the replica of {$held->engine()} on {$held->server?->name}, so it can't take {$application->name}'s database.";
+            return "{$server->name} {$held->holding()}, so it can't take {$application->name}'s database.";
         }
 
         $names = $databases->pluck('name')->all();

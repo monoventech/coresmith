@@ -38,6 +38,7 @@
     const usable = $derived(replica.places.filter((place) => place.reason === null))
     const target = $derived(usable.find((place) => place.id === picked) ?? null)
     const without = $derived(replica.down)
+    const copying = $derived(replica.state === 'copying')
     const badge = $derived.by(() => {
         if (replica.state !== 'following') {
             return null
@@ -120,6 +121,12 @@
             A second server that keeps a live copy of every {replica.engine} database on {server.name}. If {server.name}
             goes down, you switch to it and your apps go on there.
         </p>
+        {#if replica.left.length > 0}
+            <p class="m-0 mt-2 text-[12.5px] text-muted-foreground" data-testid="replica-left">
+                {replica.left.join(' and ')} still {replica.left.length === 1 ? 'has' : 'have'} an old copy. Coresmith clears
+                it once {replica.left.length === 1 ? 'that server answers' : 'they answer'}.
+            </p>
+        {/if}
         {#if replica.plan_note}
             <div class="mt-3"><PlanNote note={replica.plan_note} /></div>
         {:else if replica.can_change}
@@ -138,6 +145,13 @@
             <div class="mt-3 flex items-center gap-3">
                 <Progress.Root value={replica.progress} aria-label="Copied so far" class="flex-1" />
                 <span class="text-[12.5px] tabular-nums">{replica.progress}%</span>
+            </div>
+        {/if}
+        {#if replica.can_change && replica.state === 'copying'}
+            <div class="mt-3">
+                <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (removing = true)}
+                    >Stop copying</Button
+                >
             </div>
         {/if}
     {:else if replica.state === 'stopping' && !replica.stuck}
@@ -361,7 +375,7 @@
 <Dialog.Root bind:open={removing}>
     <Dialog.Content data-testid="remove-replica-dialog">
         <Dialog.Header>
-            <Dialog.Title>Remove the replica?</Dialog.Title>
+            <Dialog.Title>{copying ? 'Stop copying?' : 'Remove the replica?'}</Dialog.Title>
             <Dialog.Description>
                 Coresmith deletes the copy and {replica.engine} from {other}, along with any older data kept from a
                 switch.
@@ -370,7 +384,9 @@
         </Dialog.Header>
         <Dialog.Footer class="mt-6">
             <Button variant="ghost" onclick={() => (removing = false)}>Cancel</Button>
-            <Button variant="destructive" disabled={working} onclick={remove}>Remove the replica</Button>
+            <Button variant="destructive" disabled={working} onclick={remove}
+                >{copying ? 'Stop and remove it' : 'Remove the replica'}</Button
+            >
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

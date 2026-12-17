@@ -22,6 +22,7 @@ const none = {
     stuck: false,
     plan_note: null,
     places: [],
+    left: [],
     can_change: true,
     on: null,
     error: null,
@@ -104,12 +105,23 @@ test.describe('A replica on another server', () => {
         await expect(dialog(page).getByRole('link', { name: 'Add a server' })).toBeVisible()
     })
 
+    test('an old copy on a server that is away is said to go once it answers', async ({ page }) => {
+        await showing(page, { ...none, places, left: ['forge-02'] })
+        await expect(page.getByTestId('replica-left')).toHaveText(
+            'forge-02 still has an old copy. Coresmith clears it once that server answers.'
+        )
+        await expect(card(page).getByRole('button', { name: 'Add a replica' })).toBeEnabled()
+    })
+
     test('a copy on its way says how far it is', async ({ page }) => {
         await showing(page, { ...following, state: 'copying', progress: 42, address: null })
         await expect(card(page)).toContainText('Copying 1.2 GB to forge-02. forge-01 keeps working meanwhile.')
         await expect(card(page).getByRole('progressbar', { name: 'Copied so far' })).toBeVisible()
         await expect(card(page)).toContainText('42%')
-        await expect(card(page).getByRole('button')).toHaveCount(0)
+
+        await card(page).getByRole('button', { name: 'Stop copying' }).click()
+        await expect(dialog(page).getByRole('heading')).toHaveText('Stop copying?')
+        await sent(page, /\/replica$/, () => dialog(page).getByRole('button', { name: 'Stop and remove it' }).click())
     })
 
     test('one that follows can be read from, switched to and removed', async ({ page }) => {

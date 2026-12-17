@@ -13,10 +13,10 @@ use App\Exceptions\ReplicaRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseReplica;
 use App\Services\Database\Replica\DatabaseReplicas;
+use App\Services\Database\Replica\ReplicaTurn;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -24,23 +24,17 @@ final class StartReplica implements ShouldQueue
 {
     use Queueable;
 
+    public const TURN_SECONDS = 10;
+
     public bool $deleteWhenMissingModels = true;
 
     public int $maxExceptions = 1;
 
     public int $timeout = 2700;
 
-    public function __construct(public readonly DatabaseReplica $replica, public readonly bool $aside = false)
+    public function __construct(public readonly DatabaseReplica $replica, public readonly bool $aside = false, public readonly ?string $from = null)
     {
         $this->onQueue('provisioning');
-    }
-
-    /**
-     * @return list<object>
-     */
-    public function middleware(): array
-    {
-        return [KeepReplica::turn($this->replica, $this->timeout)->releaseAfter(10)];
     }
 
     public function retryUntil(): DateTimeInterface
@@ -50,34 +44,36 @@ final class StartReplica implements ShouldQueue
 
     public function handle(DatabaseReplicas $replicas): void
     {
+        ReplicaTurn::take($this->replica, fn() => $this->start($replicas)) || $this->release(self::TURN_SECONDS);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        app(DatabaseReplicas::class)->refused($this->replica, 'Making the replica stopped before it finished. Try again.', $this->from);
+    }
+
+    private function start(DatabaseReplicas $replicas): void
+    {
         $replica = $this->replica->fresh(['server', 'replicaServer']);
 
         if ($replica?->state !== DatabaseReplica::STARTING) {
             return;
         }
 
+        $servers = [$replica->server, $replica->replicaServer];
+
         try {
             $replicas->start($replica, $this->aside);
             KeepReplica::dispatch($replica)->delay(KeepReplica::SOON_SECONDS);
         } catch (EngineBusy) {
-            $this->refuse("A backup or a restore is running on {$replica->server?->name}. Try again once it's done.");
+            $replicas->refused($replica, "A backup or a restore is running on {$replica->server?->name}. Try again once it's done.", $this->from);
         } catch (ReplicaRefused $refused) {
-            $this->refuse($refused->getMessage());
+            $replicas->refused($replica, $refused->getMessage(), $this->from);
         } catch (Throwable $e) {
             report($e);
-            $this->refuse("Coresmith couldn't make the replica. " . SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e)));
+            $replicas->refused($replica, "Coresmith couldn't make the replica. " . SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e)), $this->from);
         } finally {
-            $replicas->letGo($replica->server, $replica->replicaServer);
+            $replicas->letGo(...$servers);
         }
-    }
-
-    public function failed(?Throwable $exception): void
-    {
-        $this->refuse('Making the replica stopped before it finished. Try again.');
-    }
-
-    private function refuse(string $why): void
-    {
-        DatabaseReplica::query()->whereKey($this->replica->getKey())->where('state', DatabaseReplica::STARTING)->update(['state' => DatabaseReplica::FAILED, 'error' => Str::limit($why, 497)]);
     }
 }

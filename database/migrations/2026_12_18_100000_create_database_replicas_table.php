@@ -34,7 +34,6 @@ return new class extends Migration
             $table->json('switch')->nullable();
             $table->timestamp('switched_at')->nullable();
             $table->timestamps();
-            $table->unique(['type', 'server_id']);
             $table->unique(['type', 'replica_server_id']);
         });
 

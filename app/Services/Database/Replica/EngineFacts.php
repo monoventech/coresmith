@@ -26,6 +26,9 @@ final readonly class EngineFacts
         public string $records,
         public array $least,
         public array $extensions,
+        public bool $elsewhere,
+        public bool $mounted,
+        public int $copy,
     ) {}
 
     public static function from(string $output): self
@@ -48,6 +51,9 @@ final readonly class EngineFacts
             records: $engine[5] ?? '',
             least: array_map(intval(...), array_combine($least[1], $least[2])),
             extensions: $extensions[1],
+            elsewhere: preg_match('/^@@elsewhere$/m', $output) === 1,
+            mounted: preg_match('/^@@mounted$/m', $output) === 1,
+            copy: preg_match('/^@@copy (\d+)$/m', $output, $said) === 1 ? (int) $said[1] : 0,
         );
     }
 

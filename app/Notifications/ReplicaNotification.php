@@ -24,6 +24,8 @@ final class ReplicaNotification extends Notification implements ShouldQueue
 
     public const STOPPED = 'stopped';
 
+    public const FAILED = 'failed';
+
     public const FOLLOWS = 'follows';
 
     public const SWITCHED = 'switched';
@@ -56,6 +58,7 @@ final class ReplicaNotification extends Notification implements ShouldQueue
             self::FOLLOWS => $mail->subject("The replica of {$engine} on {$live} is up to date again")->line("{$other} has every change again, so you can switch to it."),
             self::SWITCHED => $mail->subject("{$engine} moved from {$other} to {$live}")->line("{$live} holds the live databases now." . ($this->replica->state === DatabaseReplica::RETURNING ? " {$other} becomes the replica once it answers again." : " {$other} is the replica.")),
             self::NOT_SWITCHED => $mail->subject("Switching {$engine} from {$live} to {$other} failed")->line((string) $this->error),
+            self::FAILED => $mail->subject("Coresmith couldn't make the replica of {$engine} on {$live}")->line((string) $this->error)->line("Your databases on {$live} aren't affected."),
             default => $mail->subject("The replica of {$engine} on {$live} stopped following")->line((string) $this->error)->line("Your databases on {$live} aren't affected. Coresmith keeps trying, and you'll get one more email when the replica is up to date."),
         };
 

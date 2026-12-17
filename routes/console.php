@@ -18,6 +18,7 @@ use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
 use App\Jobs\KeepHistory;
+use App\Jobs\KeepPhpSockets;
 use App\Jobs\KeepReplica;
 use App\Jobs\MoveCaddyAdminToSocket;
 use App\Jobs\OpenCaddyTimeouts;
@@ -81,6 +82,8 @@ Schedule::call(function (): void {
 })->everyFiveMinutes()->name('coresmith:check-apps')->withoutOverlapping();
 
 Schedule::call(fn() => ApplyPhpLimits::catchUp())->everyFiveMinutes()->name('coresmith:write-php-limits')->withoutOverlapping();
+
+Schedule::call(fn() => KeepPhpSockets::catchUp())->everyFiveMinutes()->name('coresmith:keep-php-sockets')->withoutOverlapping();
 
 Schedule::call(fn() => ApplyRedisSettings::catchUp())->everyFiveMinutes()->name('coresmith:write-redis-settings')->withoutOverlapping();
 
@@ -202,7 +205,7 @@ Schedule::call(function (): void {
 })->everyMinute()->name('coresmith:keep-database-histories')->withoutOverlapping();
 
 Schedule::call(function (): void {
-    DatabaseReplica::query()->whereIn('state', [...DatabaseReplica::KEPT, DatabaseReplica::SWITCHING])->each(fn(DatabaseReplica $replica) => KeepReplica::dispatch($replica));
+    DatabaseReplica::query()->each(fn(DatabaseReplica $replica) => KeepReplica::dispatch($replica));
 })->everyMinute()->name('coresmith:keep-database-replicas')->withoutOverlapping();
 
 Schedule::call(fn() => DatabaseHistory::query()->each(fn(DatabaseHistory $history) => $history->state === DatabaseHistory::STOPPING ? EndHistory::dispatch($history) : ClearHistory::dispatch($history)))

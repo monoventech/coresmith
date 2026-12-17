@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\User;
 use App\Services\Database\Replica\ReplicaLinks;
+use App\Services\Database\Replica\ReplicaReach;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
@@ -168,12 +169,20 @@ final class ServerLinks
 
     private function replicaOn(Server $server): ?string
     {
-        $replica = DatabaseReplica::query()->touching($server)->with(['server', 'replicaServer'])->first();
+        $replica = DatabaseReplica::query()->touching($server)->where('state', '!=', DatabaseReplica::LEFT)->with(['server', 'replicaServer'])->first();
+
+        if ($replica === null || ReplicaReach::gone($replica->replicaServer)) {
+            return null;
+        }
+
+        $live = $replica->server_id === $server->getKey();
+        $bothAway = $replica->server?->unreachable_since !== null && $replica->replicaServer->unreachable_since !== null;
 
         return match (true) {
-            $replica === null => null,
-            $replica->server_id === $server->getKey() => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer?->name}. Remove the replica first.",
-            default => "{$server->name} holds the replica of {$replica->engine()} on {$replica->server?->name}. Remove the replica first.",
+            $live && $bothAway => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer->name}, which may have the only copy left. If that server is gone too, remove it first.",
+            $live => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer->name}. Switch to it, or remove the replica first.",
+            $bothAway => null,
+            default => "{$server->name} {$replica->holding()}. Remove the replica first.",
         };
     }
 

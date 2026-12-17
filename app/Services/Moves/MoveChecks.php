@@ -200,7 +200,7 @@ final class MoveChecks
             'server' => ['required', Rule::in($refs['servers'])],
             'replica_server' => ['required', Rule::in($refs['servers']), Rule::notIn([$replica['server'] ?? null])],
             'type' => ['required', Rule::in([DatabaseType::Postgresql->value])],
-            'state' => ['required', Rule::in([DatabaseReplica::FOLLOWING, DatabaseReplica::RETURNING, DatabaseReplica::FAILED])],
+            'state' => ['required', Rule::in([DatabaseReplica::FOLLOWING, DatabaseReplica::RETURNING, DatabaseReplica::FAILED, DatabaseReplica::LEFT])],
             'password' => ['nullable', 'string', 'regex:' . DatabaseReplica::PASSWORD],
             'major' => ['nullable', 'integer', 'between:1,999'],
             'bytes' => ['nullable', 'integer', 'min:0'],

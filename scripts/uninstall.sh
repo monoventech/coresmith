@@ -24,6 +24,7 @@ PANEL_SITE_DIR="/etc/caddy/coresmith"
 LEGACY_PANEL_SITE="/etc/caddy/panel.caddy"
 CADDY_CONFIG="/etc/caddy/caddy-config.json"
 CADDY_ADMIN_TMPFILES="/etc/tmpfiles.d/coresmith-caddy.conf"
+PHP_TMPFILES="/etc/tmpfiles.d/coresmith-php.conf"
 CADDY_ADMIN_DIR="/run/caddy-admin"
 FPM_POOLS="/etc/php/*/fpm/pool.d /etc/php-fpm.d /etc/php/fpm/pool.d"
 FPM_POOL="coresmith-panel.conf"
@@ -405,7 +406,7 @@ remove_caddy_site() {
         systemctl restart caddy >/dev/null 2>&1 || warn "Caddy didn't restart. Run systemctl restart caddy so the apps' sites load."
     else
         systemctl reload caddy >/dev/null 2>&1 || systemctl restart caddy >/dev/null 2>&1 || true
-        rm -f "$CADDY_ADMIN_TMPFILES"
+        rm -f "$CADDY_ADMIN_TMPFILES" "$PHP_TMPFILES"
         rm -rf "$CADDY_ADMIN_DIR"
     fi
 

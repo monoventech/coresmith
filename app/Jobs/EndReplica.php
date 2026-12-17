@@ -8,8 +8,11 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Exceptions\ReplicaRefused;
 use App\Models\DatabaseReplica;
 use App\Services\Database\Replica\DatabaseReplicas;
+use App\Services\Database\Replica\ReplicaRemoval;
+use App\Services\Database\Replica\ReplicaTurn;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -19,26 +22,20 @@ final class EndReplica implements ShouldQueue
 {
     use Queueable;
 
+    public const TURN_SECONDS = 10;
+
     public bool $deleteWhenMissingModels = true;
 
     public int $maxExceptions = 3;
 
-    public int $timeout = 900;
+    public int $timeout = 1200;
 
     /** @var list<int> */
     public array $backoff = [30, 120];
 
-    public function __construct(public readonly DatabaseReplica $replica)
+    public function __construct(public readonly DatabaseReplica $replica, public readonly string $before = DatabaseReplica::FAILED)
     {
         $this->onQueue('server-tasks');
-    }
-
-    /**
-     * @return list<object>
-     */
-    public function middleware(): array
-    {
-        return [KeepReplica::turn($this->replica, $this->timeout)->releaseAfter(10)];
     }
 
     public function retryUntil(): DateTimeInterface
@@ -46,7 +43,17 @@ final class EndReplica implements ShouldQueue
         return now()->addHour();
     }
 
-    public function handle(DatabaseReplicas $replicas): void
+    public function handle(ReplicaRemoval $removal, DatabaseReplicas $replicas): void
+    {
+        ReplicaTurn::take($this->replica, fn() => $this->end($removal, $replicas)) || $this->release(self::TURN_SECONDS);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        DatabaseReplica::query()->whereKey($this->replica->getKey())->where('state', DatabaseReplica::STOPPING)->update(['state' => $this->before, 'error' => "Coresmith couldn't remove the replica. Check that the server with the live databases is online, then remove it again."]);
+    }
+
+    private function end(ReplicaRemoval $removal, DatabaseReplicas $replicas): void
     {
         $replica = $this->replica->fresh(['server', 'replicaServer']);
 
@@ -58,16 +65,12 @@ final class EndReplica implements ShouldQueue
         $details = ['engine' => $replica->engine(), 'on' => $replica->replicaServer?->name];
 
         try {
-            $replicas->end($replica);
+            $removal->end($replica);
+            $server === null || activity()->performedOn($server)->withProperties($details)->log('replica_removed');
+        } catch (ReplicaRefused $refused) {
+            $replicas->notRemoved($replica, $this->before, $refused->getMessage());
         } finally {
             $replicas->letGo($replica->server, $replica->replicaServer);
         }
-
-        $server === null || activity()->performedOn($server)->withProperties($details)->log('replica_removed');
-    }
-
-    public function failed(?Throwable $exception): void
-    {
-        DatabaseReplica::query()->whereKey($this->replica->getKey())->update(['state' => DatabaseReplica::FAILED, 'error' => "Coresmith couldn't remove the replica everywhere. Check that both servers are online, then remove it again."]);
     }
 }
