@@ -10,6 +10,7 @@ namespace App\Services\Moves\Servers;
 
 use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Models\SqliteDatabase;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\SharedStorage;
@@ -36,7 +37,7 @@ final readonly class MoveCheck
         $server = $application->server;
 
         if ($server?->unreachable_since !== null) {
-            return new MoveCheckResult(false, "{$server->name} isn't answering, so any files {$application->name} kept there stay behind.", services: $services, databases: $databases, away: true);
+            return new MoveCheckResult(false, "{$server->name} isn't answering, so " . $this->leftBehind($application), services: $services, databases: $databases, away: true);
         }
 
         if ($application->current_release === null || $server === null) {
@@ -52,6 +53,17 @@ final readonly class MoveCheck
         }
 
         return self::parse($output, $services, $databases);
+    }
+
+    private function leftBehind(Application $application): string
+    {
+        $sqlite = SqliteDatabase::query()->where('application_id', $application->getKey())->first();
+
+        return match (true) {
+            $sqlite?->last_offsite_at !== null => "{$application->name}'s SQLite data and any other files stay behind. After the move, restore the newest backup in S3 on {$sqlite->name}'s page.",
+            (array) $sqlite?->files !== [] => "{$application->name}'s SQLite data and any other files stay behind. None of it is in S3, so it starts with an empty database.",
+            default => "any files {$application->name} kept there stay behind.",
+        };
     }
 
     public static function script(Application $application): string

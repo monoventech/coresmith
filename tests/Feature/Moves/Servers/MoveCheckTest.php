@@ -10,6 +10,7 @@ use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\SqliteDatabase;
 use App\Services\Moves\Servers\MoveCheck;
 use App\Services\Moves\Servers\MoveData;
 use App\Services\SSH\SSHConnectionManager;
@@ -109,6 +110,18 @@ test('a server that is away is not asked, and its SQL databases have to be resto
     expect(MoveData::refusal($application, $application->server, app(MoveCheck::class)->read($application)))->toBe("forge-01 isn't answering, so Coresmith can't copy atlas_production from it. Restore it on another server and switch atlas over, then move it.");
     SSHConnectionManager::createTransportUsing(null);
 });
+
+test('an app that keeps its data in SQLite is told what happens to it when its server is away', function (array $attributes, string $said) {
+    $application = moveCheckApp();
+    $application->server->forceFill(['unreachable_since' => now()])->save();
+    SqliteDatabase::factory()->for($application->team)->for($application->server)->create(['application_id' => $application->id, 'name' => 'atlas.sqlite', ...$attributes]);
+
+    expect(app(MoveCheck::class)->read($application)->error)->toBe("forge-01 isn't answering, so {$said}");
+})->with([
+    'with a backup in S3' => [['last_offsite_at' => now()], "atlas's SQLite data and any other files stay behind. After the move, restore the newest backup in S3 on atlas.sqlite's page."],
+    'without one' => [['last_offsite_at' => null], "atlas's SQLite data and any other files stay behind. None of it is in S3, so it starts with an empty database."],
+    'with its files gone' => [['last_offsite_at' => null, 'files' => []], 'any files atlas kept there stay behind.'],
+]);
 
 test('an app that was never deployed has nothing on its server to check', function () {
     $transport = new FakeSSHTransport;
