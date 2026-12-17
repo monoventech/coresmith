@@ -177,7 +177,8 @@ test('the connection comes with the password and a ready address, and the read i
     $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}/connection")->assertOk()->assertExactJson(['data' => [
         'host' => '127.0.0.1', 'port' => 5432, 'database' => 'shop', 'user' => 'shop', 'password' => 'p@ss/word', 'url' => 'postgresql://shop:p%40ss%2Fword@127.0.0.1:5432/shop',
     ]]);
-    expect(Activity::query()->where('description', 'database_password_shown')->sole()->causer)->not->toBeNull();
+    $read = Activity::query()->where('description', 'database_password_read')->sole();
+    expect($read->causer)->not->toBeNull()->and($read->getProperty('token'))->toBe('ci');
 
     $redis = ManagedDatabase::factory()->redis()->for($server)->for($team)->create(['name' => 'shop_redis', 'db_user' => null, 'db_password' => 'secret', 'port' => 6380, 'status' => ManagedDatabase::READY]);
     $this->withHeaders($headers)->getJson("/api/v1/databases/{$redis->id}/connection")->assertJsonPath('data.url', 'redis://:secret@127.0.0.1:6380')->assertJsonPath('data.user', null)->assertJsonPath('data.database', null);

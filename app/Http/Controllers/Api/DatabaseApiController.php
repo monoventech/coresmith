@@ -82,7 +82,7 @@ final class DatabaseApiController extends ApiController
             return response()->json(['message' => "{$database->name} isn't ready yet. Try again in a minute."], 409);
         }
 
-        activity()->performedOn($database)->causedBy($request->user())->log('database_password_shown');
+        activity()->performedOn($database)->causedBy($request->user())->withProperties(['token' => $request->user()->currentAccessToken()->name])->log('database_password_read');
         $redis = $database->type === DatabaseType::Redis;
 
         return response()->json(['data' => [
