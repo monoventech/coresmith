@@ -57,7 +57,7 @@ final readonly class ExpectedDatabases
                 continue;
             }
 
-            $problem = $this->problem($server, $expected, ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $expected['type']->value)->where('status', '!=', ManagedDatabase::FAILED)->get());
+            $problem = $this->problem($server, $expected, ManagedDatabase::query()->with('pool')->where('server_id', $server->getKey())->where('type', $expected['type']->value)->where('status', '!=', ManagedDatabase::FAILED)->get());
 
             if ($problem !== null) {
                 $missing[] = [...$expected, 'problem' => $problem];
@@ -131,7 +131,7 @@ final readonly class ExpectedDatabases
      */
     private function problem(Server $server, array $expected, Collection $managed): ?string
     {
-        $onPort = $managed->filter(fn(ManagedDatabase $database): bool => (int) $database->port === $expected['port']);
+        $onPort = $managed->filter(fn(ManagedDatabase $database): bool => in_array($expected['port'], [(int) $database->port, $database->portForApps()], true));
 
         if ($expected['type'] === DatabaseType::Redis) {
             return $onPort->isNotEmpty() || ($expected['port'] === ManagedDatabase::SHARED_REDIS_PORT && $this->shared->state($server) !== null) ? null : 'port';

@@ -18,6 +18,8 @@ use RuntimeException;
 
 final readonly class DatabaseCreator
 {
+    private const ENGINES_OWN = ['postgres', 'root', 'mysql', 'mariadb', 'sys', 'public', 'none', 'template0', 'template1', 'information_schema', 'performance_schema', 'coresmith_pooler'];
+
     public function __construct(private RedisPorts $redisPorts, private CoresmithDatabase $own) {}
 
     /**
@@ -50,7 +52,7 @@ final readonly class DatabaseCreator
         $base = ctype_digit($base[0]) ? 'app_' . $base : $base;
         $name = $base;
 
-        for ($suffix = 2; $this->own->claims($server, $type, $name) || ManagedDatabase::withTrashed()->where('team_id', $server->team_id)->where('name', $name)->exists() || DatabaseUser::takenOn($server, $name); $suffix++) {
+        for ($suffix = 2; in_array($name, self::ENGINES_OWN, true) || $this->own->claims($server, $type, $name) || ManagedDatabase::withTrashed()->where('team_id', $server->team_id)->where('name', $name)->exists() || DatabaseUser::takenOn($server, $name); $suffix++) {
             $name = $base . '_' . $suffix;
         }
 

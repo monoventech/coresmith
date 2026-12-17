@@ -33,7 +33,7 @@ final readonly class DatabaseConnections
     {
         $password = $database->hasPassword() ? (string) $database->db_password : '';
         $host = ServerLinks::across($application, $database) ? LinkAddresses::of($database->server) : (string) $database->host;
-        $port = (string) $database->port;
+        $port = (string) $database->portForApps();
         $style = $this->style($application);
 
         if ($database->type === DatabaseType::Redis) {

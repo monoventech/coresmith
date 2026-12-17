@@ -9,6 +9,7 @@ use App\Jobs\ChangeEngineVersion;
 use App\Jobs\RemoveOldEngine;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
+use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
@@ -196,6 +197,26 @@ test('going back asks for the server by name, skips the install, and puts the ol
         ->and(implode("\n", $transport->commands()))->not->toContain('pg_dump')->not->toContain('apt-get -o')
         ->and(Activity::query()->where('description', 'engine_went_back')->exists())->toBeTrue();
     Notification::assertSentTo($owner, EngineUpgradeNotification::class, fn(EngineUpgradeNotification $notification): bool => $notification->toMail($owner)->subject === 'PostgreSQL on forge-01 is back on 16');
+});
+
+test('connection pooling is put back on the version that took over, before the apps start', function () {
+    Notification::fake();
+    $server = versionedServer();
+    $database = versionedDatabase($server);
+    DatabasePool::factory()->for($database, 'database')->create();
+    $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'shop', 'slug' => 'storefront', 'power_state' => PowerState::Active, 'current_release' => '20261216-090000']);
+    versionedOwner($server);
+    $engine = versionedEngine($server, ['state' => 'done', 'back' => false, 'from' => 16, 'to' => 19, 'kept' => 16, 'kept_until' => now()->addDays(3)->toIso8601String()], '19.0');
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('pg_conftool', "coresmith-upgrade: done 16.11\n"));
+
+    ChangeEngineVersion::dispatchSync($engine, 19, 16, true, [$app->id]);
+
+    $commands = collect($transport->commands());
+    $last = fn(Closure $is): int => (int) $commands->keys()->last(fn(int $key): bool => $is($commands[$key]));
+    $pool = $last(fn(string $command): bool => str_contains($command, 'password_of(wanted text)'));
+
+    expect($pool)->toBeGreaterThan($last(fn(string $command): bool => str_contains($command, 'pg_conftool')))
+        ->and($pool)->toBeLessThan($last(fn(string $command): bool => str_contains($command, 'storefront')));
 });
 
 test('the old version goes after a week, and only then', function () {

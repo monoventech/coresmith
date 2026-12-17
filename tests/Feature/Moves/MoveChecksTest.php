@@ -101,6 +101,16 @@ test('a database whose settings are broken is refused', function () {
         ->toBe(["The drop table; database's settings in the file aren't valid. Download the move file again."]);
 });
 
+test('connection pooling has to make sense', function (?array $pool, bool $fine) {
+    expect(app(MoveChecks::class)->problems(moveChecksWith('databases', ['pool' => $pool])) === [])->toBe($fine);
+})->with([
+    'none' => [null, true],
+    'on' => [['mode' => 'session', 'size' => 20, 'state' => 'on', 'switched_at' => '2026-12-16T10:00:00Z'], true],
+    'an unknown way to pool' => [['mode' => 'statement', 'size' => 20, 'state' => 'on', 'switched_at' => null], false],
+    'no size' => [['mode' => 'session', 'state' => 'on', 'switched_at' => null], false],
+    'half set up' => [['mode' => 'session', 'size' => 20, 'state' => 'starting', 'switched_at' => null], false],
+]);
+
 test("a database's saved queries have to fit", function (array $queries, bool $fine) {
     CloudBilling::enable();
 

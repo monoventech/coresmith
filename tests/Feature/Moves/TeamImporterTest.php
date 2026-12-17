@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DatabaseAccess;
+use App\Enums\PoolMode;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
@@ -158,6 +159,18 @@ test('apps stay connected to their databases, across servers too, and an older f
     $team->servers()->update(['status' => ServerStatus::Active]);
     app(ServerLinks::class)->sweep();
     expect(ServerLink::query()->sole()->databaseServer->name)->toBe('db-01');
+});
+
+test('connection pooling comes with its database, so apps keep the port they use', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $database = ['server' => 's2', 'type' => 'postgresql', 'name' => 'shop', 'db_user' => 'shop', 'db_password' => 'database-password-moves', 'credentials_shown_at' => null, 'host' => '127.0.0.1', 'port' => 5432, 'status' => 'active', 'privilege_level' => 'standard', 'extensions' => [], 'is_external' => false, 'last_offsite_at' => null, 'last_offsite_key' => null, 'last_offsite_error' => null];
+
+    $team = app(TeamImporter::class)->import(teamImporterPayload(['databases' => [[...$database, 'pool' => ['mode' => 'transaction', 'size' => 12, 'state' => 'on', 'switched_at' => '2026-12-16T10:00:00Z']]]]), teamImporterCode($owner), $owner);
+
+    $moved = $team->databases()->sole();
+    expect($moved->pool->only(['mode', 'size', 'state', 'changing', 'error']))->toBe(['mode' => PoolMode::Transaction, 'size' => 12, 'state' => 'on', 'changing' => false, 'error' => null])
+        ->and($moved->pool->switched_at)->toBeNull()
+        ->and($moved->portForApps())->toBe(6432);
 });
 
 test("a database's other users and saved queries come with it, and an older file has none", function () {
