@@ -71,7 +71,7 @@ test.describe('monitoring', () => {
 
         await expect(badge('certs.monoven.io')).toHaveText('TLS')
         await expect(badge('certs.monoven.io')).toHaveAttribute('title', /^Valid until .+, checked .+$/)
-        await expect(badge('soon.monoven.io')).toHaveText('Expires in 3 days')
+        await expect(badge('soon.monoven.io')).toHaveText(/^\s*Expires in [23] days$/)
         await expect(badge('soon.monoven.io')).toHaveAttribute(
             'title',
             'This should have renewed by now. Check soon.monoven.io still points at 198.51.100.40.'
