@@ -83,7 +83,7 @@ test('server cards carry trends and app states', function () {
     expect($card['cpu_trend'])->toBe([40])
         ->and($card['memory_trend'])->toBe([60])
         ->and($card['applications'][0])->toMatchArray(['name' => 'shop', 'href' => route('servers.applications.show', [$server, $app])])
-        ->and($card['applications'][0]['state'])->toBe(ApplicationPresenter::state($app));
+        ->and($card['applications'][0]['state'])->toBe(ApplicationPresenter::state($app, $server));
 });
 
 test('the fleet page draws deploys per day and uptime by day, and never shows an em dash', function () {

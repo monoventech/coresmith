@@ -10,6 +10,7 @@ namespace App\Services\Moves\Servers;
 
 use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Models\SqliteDatabase;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\SharedStorage;
@@ -35,6 +36,10 @@ final readonly class MoveCheck
         ])->values()->all();
         $server = $application->server;
 
+        if ($server?->unreachable_since !== null) {
+            return new MoveCheckResult(false, "{$server->name} isn't answering, so " . $this->leftBehind($application), services: $services, databases: $databases, away: true);
+        }
+
         if ($application->current_release === null || $server === null) {
             return new MoveCheckResult(true, services: $services, databases: $databases);
         }
@@ -42,12 +47,23 @@ final readonly class MoveCheck
         try {
             $output = $this->connections->for($server)->execute(self::script($application), sudo: true, timeout: self::SECONDS)->throw()->output;
         } catch (Throwable) {
-            return new MoveCheckResult(false, "{$server->name} didn't answer, so Coresmith couldn't check what {$application->name} keeps there.", services: $services, databases: $databases);
+            return new MoveCheckResult(false, "Coresmith couldn't count the files {$application->name} keeps on {$server->name}, so it copies all of them.", services: $services, databases: $databases);
         } finally {
             $this->connections->disconnect($server);
         }
 
         return self::parse($output, $services, $databases);
+    }
+
+    private function leftBehind(Application $application): string
+    {
+        $sqlite = SqliteDatabase::query()->where('application_id', $application->getKey())->first();
+
+        return match (true) {
+            $sqlite?->last_offsite_at !== null => "{$application->name}'s SQLite data and any other files stay behind. After the move, restore the newest backup in S3 on {$sqlite->name}'s page.",
+            (array) $sqlite?->files !== [] => "{$application->name}'s SQLite data and any other files stay behind. None of it is in S3, so it starts with an empty database.",
+            default => "any files {$application->name} kept there stay behind.",
+        };
     }
 
     public static function script(Application $application): string

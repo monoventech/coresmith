@@ -23,11 +23,17 @@ final readonly class MoveCheckResult
         public array $sqlite = [],
         public array $services = [],
         public array $databases = [],
+        public bool $away = false,
     ) {}
+
+    public function keepsFiles(): bool
+    {
+        return $this->files > 0 || (!$this->read && !$this->away);
+    }
 
     public function holdsData(): bool
     {
-        return $this->files > 0 || $this->databases !== [];
+        return $this->keepsFiles() || $this->databases !== [];
     }
 
     /**
@@ -41,12 +47,13 @@ final readonly class MoveCheckResult
     }
 
     /**
-     * @return array{read: bool, error: string|null, files: int, bytes: int, sqlite: list<string>, services: list<string>, databases: list<array{id: string, name: string, type: string, shared: bool}>, unmanaged: list<string>, holds_data: bool}
+     * @return array{read: bool, away: bool, error: string|null, files: int, bytes: int, sqlite: list<string>, services: list<string>, databases: list<array{id: string, name: string, type: string, shared: bool}>, unmanaged: list<string>, holds_data: bool}
      */
     public function toArray(): array
     {
         return [
             'read' => $this->read,
+            'away' => $this->away,
             'error' => $this->error,
             'files' => $this->files,
             'bytes' => $this->bytes,

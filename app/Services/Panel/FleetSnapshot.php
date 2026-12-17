@@ -234,7 +234,7 @@ final class FleetSnapshot
                 'id' => $application->getKey(),
                 'name' => $application->name,
                 'kind' => ApplicationPresenter::kind($application),
-                'state' => ApplicationPresenter::state($application),
+                'state' => ApplicationPresenter::state($application, $server),
                 'href' => route('servers.applications.show', [$server, $application]),
                 'deploy_href' => route('servers.applications.deploy', [$server, $application]),
             ])->values()->all(),

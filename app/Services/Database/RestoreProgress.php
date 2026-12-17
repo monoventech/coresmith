@@ -27,7 +27,7 @@ final readonly class RestoreProgress
 
     public function when(): string
     {
-        return $this->at()->format('M j, H:i');
+        return (((array) $this->database->restore)['back'] ?? false) === true ? Backup::moment($this->stamp) : $this->at()->format('M j, H:i');
     }
 
     public function import(): ?string

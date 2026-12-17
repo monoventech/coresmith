@@ -178,11 +178,12 @@ abstract readonly class HistoryEngine
         $said = preg_match_all('/^@@said (.+)$/m', $result->output, $lines) > 0 ? ' It said: ' . Str::limit((string) end($lines[1]), 200) : '';
 
         throw new HistoryRefused(match (preg_match('/^@@stopped (\w+)$/m', $result->output, $why) === 1 ? $why[1] : null) {
-            'gone' => "{$engine} {$this->version($major)} is no longer on {$server}, and this moment was kept by that version.",
+            'gone' => "{$engine} {$this->version($major)} isn't on {$server}, and this moment was kept by that version.",
             'copy' => "{$server} couldn't bring the full copy from the bucket. Try again.",
             'fetch' => "{$server} couldn't bring {$engine}'s changes from the bucket. Try again.",
             'start' => "{$engine} didn't start on the full copy from the bucket.{$said}",
             'log' => "{$engine} couldn't replay its changes up to that moment.{$said}",
+            'locale' => "{$database} was made with the locale " . end($lines[1]) . ", and Coresmith couldn't install that on {$server}. Install it there, then try again.",
             'missing' => "{$database} didn't exist yet at that moment. Pick a later one.",
             'elsewhere' => $this->elsewhere($connection->server()),
             'full' => "There isn't room for it on {$server}. Free some space, then try again.",

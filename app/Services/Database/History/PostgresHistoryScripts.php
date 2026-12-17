@@ -101,7 +101,27 @@ final class PostgresHistoryScripts
 
         BASH;
 
-    public const REBUILD = <<<'BASH'
+    public const LOCALES = <<<'BASH'
+        lacks() { sed -nE 's/.*initialized with LC_[A-Z]+ "([^"]+)", +which is not recognized.*/\1/p' "$1" | tail -n 1; }
+        speaks() {
+            local name=$1 land=${1%%.*}
+            case "$name" in *[!A-Za-z0-9_.-]*) return 1 ;; *.[Uu][Tt][Ff]-8 | *.[Uu][Tt][Ff]8) ;; *) return 1 ;; esac
+            known() { locale -a 2> /dev/null | tr -d - | grep -qix "$(tr -d - <<< "$name")"; }
+            ! known || return 0
+            if command -v apt-get > /dev/null; then
+                export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+                get() { apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends locales; }
+                [ -e "/usr/share/i18n/locales/$land" ] || get || { apt-get -o DPkg::Lock::Timeout=300 update && get; }
+                localedef -i "$land" -f UTF-8 "$name"
+            else
+                dnf install -y "glibc-langpack-${land%%_*}"
+            fi
+            known
+        }
+
+        BASH;
+
+    public const REBUILD = self::LOCALES . <<<'BASH'
         set -o pipefail
         umask 077
         cd /
@@ -151,8 +171,18 @@ final class PostgresHistoryScripts
             while ! ask -d postgres -c 'SELECT 1' > /dev/null; do
                 [ "$(room "$work")" != 0 ] || stop full
                 as "$bin/pg_ctl" -D "$work/data" status > /dev/null 2>&1 || return 1
-                sleep 1
+                learns || sleep 1
             done
+        }
+        learned=0
+        learns() {
+            local name; name=$(lacks "$work/said")
+            [ -n "$name" ] || return 1
+            learned=$((learned + 1))
+            [ $learned -le 3 ] && speaks "$name" > /dev/null 2>&1 || { echo "@@said $name"; stop locale; }
+            as "$bin/pg_ctl" -D "$work/data" -m fast -w stop > /dev/null 2>&1
+            : > "$work/said"
+            as "$bin/pg_ctl" -D "$work/data" -W -l "$work/said" start > /dev/null 2>&1
         }
         broke() { grep -E 'FATAL|PANIC|ERROR' "$work/said" | tail -n 1 | sed 's/^.*\(FATAL\|PANIC\|ERROR\): */@@said /'; stop log; }
         if ! up; then
@@ -162,6 +192,7 @@ final class PostgresHistoryScripts
             up || broke
         fi
         [ "$(ask -d postgres -c "SELECT count(*) FROM pg_database WHERE datname = '$database'")" = 1 ] || stop missing
+        until ask -d "$database" -c 'SELECT 1' > /dev/null || ! learns; do sleep 1; up; done
         free=$(room "$(dirname "$out")") && free=${free:-9000000000000000}
         [ "$free" != 0 ] || stop full
         as "$bin/pg_dump" -h "$work" -p "$port" --no-owner --no-acl "$database" | gzip | head -c "$free" > "$out"

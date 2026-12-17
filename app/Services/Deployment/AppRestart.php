@@ -194,17 +194,17 @@ final readonly class AppRestart
                 $this->processes->verifyStarted($connection, $application, $this->units($application));
             }
         } catch (ProcessDidNotStart) {
-            return new SettingsTurnedDown("{$reason} It doesn't start with the older ones either.", kept: false);
+            return new SettingsTurnedDown($reason, "It doesn't start with the older ones either.");
         } catch (RuntimeException $e) {
             report($e);
             $this->settings->doubt($application);
 
-            return new SettingsTurnedDown("{$reason} Coresmith couldn't give it the older ones back either. Check {$application->server->name} is online, then try again.", kept: false);
+            return new SettingsTurnedDown($reason, "Coresmith couldn't give it the older ones back either. Check {$application->server->name} is online, then try again.", lost: true);
         } finally {
             $connection->disconnect();
         }
 
-        return new SettingsTurnedDown("{$reason} It runs with its older settings again.", kept: true);
+        return new SettingsTurnedDown($reason, 'It runs with its older settings again.', kept: true);
     }
 
     private function halt(SSHConnection $connection, Application $application): void

@@ -156,6 +156,7 @@
 
     function appRow(app: ExplorerApp, prefix: string, indent: boolean): Row {
         const live = app.state.key === 'live'
+        const alert = app.state.key === 'unknown' ? null : app.alert
 
         return {
             key: `${prefix}:${app.id}`,
@@ -164,8 +165,8 @@
             detail: [`${app.state.label}${app.server ? ` on ${app.server}` : ''}`, app.alert?.summary]
                 .filter(Boolean)
                 .join(', '),
-            note: app.alert?.summary ?? (live ? null : app.state.label.toLowerCase()),
-            noteTone: noteTone(app.alert, app.state),
+            note: alert?.summary ?? (live ? null : app.state.label.toLowerCase()),
+            noteTone: noteTone(alert, app.state),
             tags: app.tags,
             tone: app.state.tone,
             database: false,

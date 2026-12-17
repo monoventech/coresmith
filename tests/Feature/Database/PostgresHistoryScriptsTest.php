@@ -58,3 +58,51 @@ test('a piece that does not arrive whole stops the rebuild instead of ending it 
     Process::run(['rm', '-f', "{$this->root}/000000010000000000000019.sent", "{$this->root}/log/000000010000000000000019.gz"]);
     expect(fetched('000000010000000000000019')->exitCode())->toBe(200);
 });
+
+/**
+ * @param  array<string, string>  $tools
+ */
+function speaksLocale(string $name, string $known, array $tools): ProcessResult
+{
+    $root = test()->root;
+    file_put_contents("{$root}/known", $known);
+    $tools += ['locale' => "cat {$root}/known", 'apt-get' => "echo apt-get \"\$@\" >> {$root}/ran", 'dnf' => "echo dnf \"\$@\" >> {$root}/ran", 'localedef' => "echo localedef \"\$@\" >> {$root}/ran"];
+    mkdir("{$root}/bin");
+
+    foreach (array_filter($tools) as $tool => $does) {
+        file_put_contents("{$root}/bin/{$tool}", "#!/bin/bash\n{$does}\n");
+        chmod("{$root}/bin/{$tool}", 0o755);
+    }
+
+    foreach (['tr', 'grep', 'cat', 'sed', 'tail', 'bash'] as $tool) {
+        symlink(trim((string) shell_exec("command -v {$tool}")), "{$root}/bin/{$tool}");
+    }
+
+    return Process::env(['PATH' => "{$root}/bin"])->run(["{$root}/bin/bash", '-c', PostgresHistoryScripts::LOCALES . 'speaks "$1"; code=$?; cat "$2" 2> /dev/null; exit $code', 'locales', $name, "{$root}/ran"]);
+}
+
+test("a server learns the locale another server's data was made with", function (string $name, array $tools, string $ran) {
+    $result = speaksLocale($name, "C\nC.utf8\nPOSIX\n", $tools);
+
+    expect($result->exitCode())->toBe(0)->and(trim($result->output()))->toBe($ran);
+})->with([
+    'Debian and Ubuntu' => ['en_US.UTF-8', ['localedef' => 'echo localedef "$@" >> "${0%/bin/*}/ran"; echo en_US.utf8 >> "${0%/bin/*}/known"', 'apt-get' => ':'], 'localedef -i en_US -f UTF-8 en_US.UTF-8'],
+    'Red Hat systems' => ['de_AT.utf8', ['apt-get' => '', 'dnf' => 'echo dnf "$@" >> "${0%/bin/*}/ran"; echo de_AT.utf8 >> "${0%/bin/*}/known"'], 'dnf install -y glibc-langpack-de'],
+    'one it already has' => ['C.UTF-8', [], ''],
+]);
+
+test('a locale that cannot be had is said, and a strange name never reaches a command', function (string $name) {
+    $result = speaksLocale($name, "C\nC.utf8\n", ['apt-get' => '']);
+
+    expect($result->exitCode())->not->toBe(0)->and($result->output())->toBe($name === 'en_US.UTF-8' ? "dnf install -y glibc-langpack-en\n" : '');
+})->with(['en_US.UTF-8', 'en_US.UTF-8; rm -rf /', '$(id).UTF-8', 'de_DE@euro', 'cs_CZ']);
+
+test('the locale that is missing is read from what PostgreSQL logged', function (string $logged, string $name) {
+    file_put_contents("{$this->root}/said", $logged);
+
+    expect(trim(Process::run(['bash', '-c', PostgresHistoryScripts::LOCALES . 'lacks "$1"', 'locales', "{$this->root}/said"])->output()))->toBe($name);
+})->with([
+    'PostgreSQL 14' => ["2026-12-17 12:00:00 UTC [412] FATAL:  database locale is incompatible with operating system\n2026-12-17 12:00:00 UTC [412] DETAIL:  The database was initialized with LC_COLLATE \"en_US.UTF-8\",  which is not recognized by setlocale().\n2026-12-17 12:00:00 UTC [412] HINT:  Recreate the database with another locale or install the missing locale.\n", 'en_US.UTF-8'],
+    'a newer one' => ["FATAL:  database locale is incompatible with operating system\nDETAIL:  The database was initialized with LC_CTYPE \"de_AT.utf8\", which is not recognized by setlocale().\n", 'de_AT.utf8'],
+    'something else' => ["FATAL:  the database system is starting up\n", ''],
+]);

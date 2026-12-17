@@ -21,7 +21,7 @@ final class AppMovePresenter
     public const LEFT_DAYS = 7;
 
     /**
-     * @return array{state: string, from: string|null, to: string|null, failure: string|null, release: string|null, cancelling: bool, paused: bool, deploy_href: string|null, cancel_href: string|null, finish_href: string|null, waiting: list<string>, notes: list<string>}|null
+     * @return array{state: string, from: string|null, to: string|null, failure: string|null, release: string|null, cancelling: bool, paused: bool, away: bool, deploy_href: string|null, cancel_href: string|null, finish_href: string|null, waiting: list<string>, notes: list<string>}|null
      */
     public function present(User $user, Server $server, Application $application): ?array
     {
@@ -47,6 +47,7 @@ final class AppMovePresenter
             'finish_href' => $mayMove && $move->state === ApplicationMove::CUT_OVER ? route('servers.applications.move.finish', [$server, $application]) : null,
             'cancelling' => (bool) ($notes['cancel'] ?? false),
             'paused' => $move->copying() || (bool) ($notes['paused'] ?? false),
+            'away' => $move->fromServer?->unreachable_since !== null,
             'waiting' => $move->state === ApplicationMove::CUT_OVER ? array_values(array_filter($application->allDomains(), fn(string $domain): bool => (((array) ($reach[$domain] ?? []))['ready'] ?? false) !== true)) : [],
             'notes' => array_values(array_filter([
                 $notes['check'] ?? null,

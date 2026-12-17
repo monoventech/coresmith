@@ -36,6 +36,13 @@ final readonly class Backup
         return ['stamp' => $this->stamp, 'size' => $this->size, 'path' => $this->path, 'key' => $this->key];
     }
 
+    public static function moment(string $stamp): string
+    {
+        $at = self::at($stamp)->utc();
+
+        return $at->format($at->second === 0 ? 'M j, H:i' : 'M j, H:i:s');
+    }
+
     public static function at(string $stamp): CarbonImmutable
     {
         return CarbonImmutable::createFromFormat('YmdHis', $stamp, (string) config('app.timezone', 'UTC')) ?: CarbonImmutable::now();

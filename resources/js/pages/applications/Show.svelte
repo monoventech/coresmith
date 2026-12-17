@@ -18,6 +18,7 @@
     import RuntimeCard from '@/components/applications/RuntimeCard.svelte'
     import RuntimeVersionPicker from '@/components/applications/RuntimeVersionPicker.svelte'
     import SectionIndex from '@/components/applications/SectionIndex.svelte'
+    import AwayNotice from '@/components/AwayNotice.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import CardFact from '@/components/CardFact.svelte'
     import CardFacts from '@/components/CardFacts.svelte'
@@ -96,7 +97,7 @@
         move = null,
         move_href = null
     }: {
-        server: { id: string; name: string; href: string | null }
+        server: { id: string; name: string; href: string | null; away?: boolean }
         place: { label: string; href: string | null } | null
         application: {
             id: string
@@ -284,6 +285,8 @@
     let nameError = $state<string | null>(null)
     let working = $state(false)
     let moving = $state(false)
+    const onTheMove = $derived(move != null && ['copying', 'deploying', 'cut_over'].includes(move.state))
+    const canMove = $derived(move_href !== null && !onTheMove)
     let copied = $state(false)
     let log = $state<{ lines: LogLine[]; error: string | null; loading: boolean }>({
         lines: [],
@@ -857,6 +860,21 @@
         </div>
     {/if}
 </div>
+
+{#if server.away && !onTheMove}
+    {#snippet moveIt()}
+        <button
+            type="button"
+            class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
+            onclick={() => (moving = true)}>Move it</button
+        >
+    {/snippet}
+    <AwayNotice
+        server={server.name}
+        advice={canMove ? `If it's gone, move ${application.name} to another server.` : null}
+        action={canMove ? moveIt : undefined}
+    />
+{/if}
 
 {#if move}
     <MoveBanner {move} name={application.name} />
@@ -1545,7 +1563,9 @@
                               ? ' (not created)'
                               : database.status === 'down'
                                 ? ' (not running)'
-                                : ''}{/each}. When {application.databases.length === 1 ? 'its' : 'a'} password or port changes,
+                                : database.status === 'away'
+                                  ? ' (unreachable)'
+                                  : ''}{/each}. When {application.databases.length === 1 ? 'its' : 'a'} password or port changes,
                     Coresmith updates it here and restarts {application.name}.
                 </p>
             {/if}
@@ -1601,7 +1621,7 @@
                 {#if can.update && !application.stopped}
                     <Button variant="outline" size="sm" onclick={power}>Stop the app</Button>
                 {/if}
-                {#if move_href && !(move && ['copying', 'deploying', 'cut_over'].includes(move.state))}
+                {#if canMove}
                     <Button variant="outline" size="sm" onclick={() => (moving = true)}>Move to another server</Button>
                 {/if}
                 {#if can.delete}

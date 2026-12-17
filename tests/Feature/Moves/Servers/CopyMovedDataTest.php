@@ -204,6 +204,31 @@ test("an app's own Redis comes with its data, sent on standard input, and the sh
         ->and(ManagedDatabase::query()->where('server_id', $shared->to_server_id)->sole()->port)->toBe(ManagedDatabase::SHARED_REDIS_PORT);
 });
 
+test('an app leaves a server that is away with a new, empty Redis under the same name and password', function () {
+    $move = copyDataMove([], $redis, ['type' => DatabaseType::Redis, 'name' => 'atlas_redis', 'port' => 6390]);
+    $move->forceFill(['notes' => ['steps' => ['fresh:' . $redis->id]]])->save();
+    $move->fromServer->forceFill(['unreachable_since' => now()])->save();
+    $asked = [];
+    $transport = copyDataTransport()->respondTo('ping', "PONG\n");
+    SSHConnectionManager::createTransportUsing(function (Server $server) use (&$asked, $transport): FakeSSHTransport {
+        $asked[] = $server->name;
+
+        return $transport;
+    });
+
+    copyDataRun($move);
+    $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole();
+    copyDataRun($move->fresh());
+
+    expect(array_unique($asked))->toBe(['forge-02'])
+        ->and($copy)->toMatchArray(['name' => 'atlas_redis', 'port' => 6390, 'status' => ManagedDatabase::READY])
+        ->and($copy->db_password)->toBe('kept-secret')
+        ->and(implode("\n", $transport->commands()))->not->toContain('dump.rdb')
+        ->and($move->application->fresh()->databases()->pluck('databases.id')->all())->toBe([$copy->id])
+        ->and($move->fresh()->notes)->toMatchArray(['created' => [['copy' => $copy->id, 'source' => $redis->id]]])
+        ->and($move->fresh()->state)->toBe(ApplicationMove::DEPLOYING);
+});
+
 test('a step that fails puts the app back on the old server, starts it again and gives it its databases back', function () {
     $move = copyDataMove(['shared', 'database'], $database, ['type' => DatabaseType::Postgresql, 'port' => 5432]);
     $move->forceFill(['notes' => [...$move->notes, 'paused' => true, 'done' => ['shared']]])->save();

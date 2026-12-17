@@ -53,22 +53,27 @@ final readonly class DatabaseConnections
         };
     }
 
-    public function connect(Application $application, ManagedDatabase $database): void
+    public function connect(Application $application, ManagedDatabase $database, bool $dead = false): void
     {
         $application->databases()->syncWithoutDetaching([$database->getKey()]);
-        $this->write($application, $database);
+        $this->write($application, $database, $dead);
         $this->links->open($application, $database);
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_connected');
     }
 
-    public function disconnect(Application $application, ManagedDatabase $database): void
+    public function detach(Application $application, ManagedDatabase $database): void
     {
         $application->databases()->detach($database->getKey());
 
         if (ServerLinks::across($application, $database) && $application->server !== null && $database->server !== null) {
             $this->links->settle($database->server, $application->server);
         }
+    }
+
+    public function disconnect(Application $application, ManagedDatabase $database): void
+    {
+        $this->detach($application, $database);
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_disconnected');
     }
@@ -106,7 +111,7 @@ final readonly class DatabaseConnections
         return $this->settings->lacks($application, array_keys($this->variables($application, $database)));
     }
 
-    private function write(Application $application, ManagedDatabase $database, bool $dead = false): void
+    public function write(Application $application, ManagedDatabase $database, bool $dead = false): void
     {
         $this->settings->give($application, $this->variables($application, $database), $dead);
     }
