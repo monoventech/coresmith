@@ -25,6 +25,7 @@ use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 final readonly class DatabasePools
 {
@@ -56,33 +57,70 @@ final readonly class DatabasePools
         return $apps->isEmpty() || $apps->contains(fn(Application $application): bool => $application->type === ApplicationType::Php) ? PoolMode::Session : PoolMode::Transaction;
     }
 
+    public function ask(ManagedDatabase $database, PoolMode $mode, int $size): DatabasePool
+    {
+        $pool = $database->pool;
+        $asked = ['mode' => $mode, 'size' => $size, 'error' => null, 'changing' => true];
+
+        if ($pool?->state === DatabasePool::ON) {
+            return tap($pool)->update($asked);
+        }
+
+        if ($pool?->state !== DatabasePool::ENDING) {
+            return DatabasePool::query()->updateOrCreate(['database_id' => $database->getKey()], [...$asked, 'state' => DatabasePool::STARTING, 'switched_at' => null]);
+        }
+
+        $pool->update([...$asked, 'state' => DatabasePool::ON, 'switched_at' => now()]);
+        $this->handOver($database);
+
+        return $pool;
+    }
+
     public function begin(SSHConnection $connection, DatabasePool $pool): void
     {
         $database = $pool->database;
-        $this->settle($connection, $database->server);
+        $first = $pool->state === DatabasePool::STARTING;
+        $this->settle($connection, $database->server, upkeep: false);
 
         if (!$this->server->letsIn($connection, $database)) {
-            throw new PoolRefused("The pool on {$database->server->name} didn't let {$database->db_user} in, so your apps still connect as before. Rotate the password on this page, then try again.");
+            throw new PoolRefused("The pool on {$database->server->name} didn't let {$database->db_user} in. Rotate the password on this page, then try again.");
         }
 
-        $pool->forceFill(['state' => DatabasePool::ON, 'error' => null, 'switched_at' => now()])->save();
-        $this->handOver($database);
+        $pool->forceFill(['state' => DatabasePool::ON, 'changing' => false, 'error' => null, ...($first ? ['switched_at' => now()] : [])])->save();
+
+        if ($first) {
+            $this->handOver($database);
+        }
+    }
+
+    public function refuse(Server $server, ?DatabasePool $pool, string $why): void
+    {
+        $error = Str::limit($why, 497);
+
+        if ($pool === null) {
+            DatabasePool::onServer($server)->whereNotNull('down_since')->update(['error' => $error]);
+
+            return;
+        }
+
+        DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::STARTING)->update(['state' => DatabasePool::FAILED, 'changing' => false, 'error' => $error]);
+        DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ON)->where('changing', true)->update(['changing' => false, 'error' => $error]);
     }
 
     public function end(DatabasePool $pool): void
     {
-        $pool->forceFill(['state' => DatabasePool::ENDING, 'error' => null, 'switched_at' => now()])->save();
+        $pool->forceFill(['state' => DatabasePool::ENDING, 'changing' => false, 'error' => null, 'switched_at' => now()])->save();
         $this->handOver($pool->database);
     }
 
-    public function settle(SSHConnection $connection, Server $server): void
+    public function settle(SSHConnection $connection, Server $server, bool $upkeep = true): void
     {
         $this->on($server)
             ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toDeploy($pool)->isEmpty())
-            ->each(fn(DatabasePool $pool) => $pool->delete());
+            ->each(fn(DatabasePool $pool) => DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ENDING)->delete());
 
         $pools = $this->on($server);
-        $pools->isEmpty() ? $this->server->remove($connection) : $this->server->keep($connection, $pools->all());
+        $pools->isEmpty() ? $this->server->remove($connection) : $this->server->keep($connection, $pools->all(), $upkeep);
     }
 
     /**
@@ -100,9 +138,7 @@ final readonly class DatabasePools
      */
     private function on(Server $server): Collection
     {
-        return DatabasePool::query()->with('database')->where('state', '!=', DatabasePool::FAILED)
-            ->whereHas('database', fn(Builder $databases) => $databases->where('server_id', $server->getKey()))
-            ->orderBy('id')->get();
+        return DatabasePool::onServer($server)->where('state', '!=', DatabasePool::FAILED)->get();
     }
 
     private function handOver(ManagedDatabase $database): void

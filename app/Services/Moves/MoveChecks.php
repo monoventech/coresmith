@@ -165,7 +165,7 @@ final class MoveChecks
             'pool' => ['nullable', 'array'],
             'pool.mode' => ['required_with:pool', Rule::enum(PoolMode::class)],
             'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],
-            'pool.state' => ['required_with:pool', Rule::in([DatabasePool::STARTING, DatabasePool::ON, DatabasePool::FAILED, DatabasePool::ENDING])],
+            'pool.state' => ['required_with:pool', Rule::in(DatabasePool::RUNNING)],
             'pool.switched_at' => ['nullable', 'date'],
         ];
     }

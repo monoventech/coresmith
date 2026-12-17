@@ -19,7 +19,7 @@ final readonly class PoolPresenter
     public function __construct(private DatabasePools $pools, private TeamAccess $access) {}
 
     /**
-     * @return array{state: string, error: string|null, mode: string, size: int, usual: int, fewest: int, most: int, port: int, to_deploy: list<string>, more_to_deploy: int, can_change: bool}|null
+     * @return array{state: string, changing: bool, stopped: bool, error: string|null, mode: string, size: int, usual: int, fewest: int, most: int, port: int, to_deploy: list<string>, more_to_deploy: int, can_change: bool}|null
      */
     public function for(User $user, ManagedDatabase $database): ?array
     {
@@ -31,11 +31,13 @@ final readonly class PoolPresenter
         }
 
         $most = $this->pools->most($database);
-        $waiting = $pool === null || !in_array($pool->state, [DatabasePool::ON, DatabasePool::ENDING], true) ? collect() : $this->pools->toDeploy($pool);
+        $waiting = $pool?->running() ? $this->pools->toDeploy($pool) : collect();
         $seen = $waiting->filter(fn(Application $application): bool => $this->access->canSeeApplication($user, $application));
 
         return [
             'state' => $pool->state ?? 'off',
+            'changing' => (bool) $pool?->changing,
+            'stopped' => $pool?->down_since !== null,
             'error' => $pool?->error,
             'mode' => ($pool->mode ?? $this->pools->suits($database))->value,
             'size' => $pool->size ?? min(DatabasePools::USUAL, $most),

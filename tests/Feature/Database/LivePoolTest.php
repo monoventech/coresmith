@@ -40,7 +40,8 @@ test('a real pool lets the right people in, follows a new password and leaves no
         $pool = DatabasePool::factory()->for($shop, 'database')->create(['mode' => PoolMode::Session, 'size' => 5]);
         $pools->keep($connection, [$pool]);
 
-        expect($ask($shop, (string) $shop->db_password))->toBe($shop->db_user)
+        expect($pools->letsIn($connection, $shop))->toBeTrue()->and($pools->letsIn($connection, $other))->toBeFalse()
+            ->and($ask($shop, (string) $shop->db_password))->toBe($shop->db_user)
             ->and($ask($shop, 'wrong'))->toContain('authentication failed')
             ->and($ask($shop, (string) $shop->db_password, base: 'postgres'))->toContain('FATAL')
             ->and($ask($other, (string) $other->db_password))->toContain('FATAL')
@@ -58,8 +59,22 @@ test('a real pool lets the right people in, follows a new password and leaves no
         expect(trim($many))->toBe('150');
 
         $databases->drop($connection, $other);
-        $pools->keep($connection, [$pool]);
-        expect($ask($shop, 'a new one'))->toBe($shop->db_user);
+        $pools->keep($connection, [$pool], upkeep: true);
+        expect($ask($shop, 'a new one'))->toBe($shop->db_user)->and($pools->runs($connection))->toBeTrue();
+
+        $process = fn(): string => trim($connection->execute('systemctl show -p MainPID --value coresmith-pooler')->output);
+        $before = $process();
+        $connection->execute('kill -9 ' . escapeshellarg($before) . '; for try in 1 2 3 4 5 6 7 8 9 10; do pg_isready -q -h 127.0.0.1 -p ' . DatabasePool::PORT . ' && break; sleep 1; done', sudo: true);
+        expect($process())->not->toBe($before)->and($ask($shop, 'a new one'))->toBe($shop->db_user);
+
+        $before = $process();
+        $connection->execute('cd / && program=$(command -v pgbouncer) && cp -p "$program" "$program.new" && mv -f "$program.new" "$program"', sudo: true)->throw();
+        expect($pools->runs($connection))->toBeTrue()->and($process())->not->toBe($before)->and($ask($shop, 'a new one'))->toBe($shop->db_user);
+
+        $connection->execute('systemctl stop coresmith-pooler', sudo: true)->throw();
+        expect($pools->runs($connection))->toBeFalse();
+        $pools->keep($connection, [$pool], upkeep: true);
+        expect($pools->runs($connection))->toBeTrue()->and($ask($shop, 'a new one'))->toBe($shop->db_user);
 
         $pools->remove($connection);
         expect(trim($connection->execute("cd /; ls -d /etc/coresmith-pooler /etc/systemd/system/coresmith-pooler.service 2>/dev/null; systemctl is-active coresmith-pooler; sudo -u postgres psql -XAtc \"SELECT count(*) FROM pg_roles WHERE rolname = 'coresmith_pooler'\"", sudo: true)->output))->toBe("inactive\n0");

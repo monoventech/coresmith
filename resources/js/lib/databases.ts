@@ -87,6 +87,8 @@ export type DatabaseHistory = {
 
 export type DatabasePool = {
     state: 'off' | 'starting' | 'on' | 'failed' | 'ending'
+    changing: boolean
+    stopped: boolean
     error: string | null
     mode: 'session' | 'transaction'
     size: number

@@ -27,6 +27,8 @@ final class DatabasePoolController extends Controller
 {
     private const SIGN_IN_SECONDS = 10;
 
+    private const BUSY = 'Coresmith is still setting up the last change. Try again in a minute.';
+
     public function __construct(private readonly DatabasePools $pools) {}
 
     public function store(Request $request, Server $server, ManagedDatabase $database): RedirectResponse
@@ -38,14 +40,14 @@ final class DatabasePoolController extends Controller
             'size' => ['required', 'integer', 'between:' . DatabasePools::FEWEST . ",{$most}"],
         ], ['size.*' => 'Pick a number from ' . DatabasePools::FEWEST . " to {$most}."]);
 
-        if ($database->pool?->state === DatabasePool::STARTING) {
-            return back()->with('error', 'Coresmith is still setting up the last change. Try again in a minute.');
+        if ($database->pool?->busy()) {
+            return back()->with('error', self::BUSY);
         }
 
-        $pool = DatabasePool::query()->updateOrCreate(['database_id' => $database->getKey()], [...$asked, 'state' => DatabasePool::STARTING, 'error' => null, 'switched_at' => null]);
+        $pool = $this->pools->ask($database, PoolMode::from((string) $asked['mode']), (int) $asked['size']);
         KeepPool::dispatch($server, $pool);
 
-        return back()->with('success', "Setting up connection pooling for {$database->name}.");
+        return back()->with('success', $pool->running() ? "Saving connection pooling for {$database->name}." : "Setting up connection pooling for {$database->name}.");
     }
 
     public function destroy(Request $request, Server $server, ManagedDatabase $database): RedirectResponse
@@ -55,6 +57,10 @@ final class DatabasePoolController extends Controller
 
         if ($pool === null || $pool->state === DatabasePool::ENDING) {
             return back();
+        }
+
+        if ($pool->busy()) {
+            return back()->with('error', self::BUSY);
         }
 
         $used = $pool->state === DatabasePool::ON;

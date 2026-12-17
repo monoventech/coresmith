@@ -50,6 +50,7 @@
     let numbers = $state<PoolNumbers | null>(null)
 
     const on = $derived(pool.state === 'on')
+    const settled = $derived(on && !pool.changing && !pool.stopped)
     const waiting = $derived(
         names.format([...pool.to_deploy, ...(pool.more_to_deploy > 0 ? [`${pool.more_to_deploy} more`] : [])])
     )
@@ -59,6 +60,12 @@
         size = pool.size
         errors = {}
         asking = 'set'
+    }
+
+    function startAgain() {
+        mode = pool.mode
+        size = pool.size
+        send()
     }
 
     function send() {
@@ -82,7 +89,7 @@
 
         numbers = null
 
-        if (on) {
+        if (settled) {
             void ask<{ numbers: PoolNumbers | null }>(href, undefined, request.signal).then((reply) => {
                 if (!request.signal.aborted) {
                     numbers = reply.answer?.numbers ?? null
@@ -104,7 +111,7 @@
         </p>
         {#if pool.error}
             <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
-                {pool.error}
+                {pool.error} Your apps connect as before.
             </p>
         {/if}
         <div class="mt-3">
@@ -127,7 +134,17 @@
                 >
             {/if}
         </p>
-        {#if waiting !== ''}
+        {#if pool.stopped}
+            {@render stopped()}
+        {:else if pool.changing}
+            <p class="tint-primary m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
+                Saving your change. Apps keep using the pool.
+            </p>
+        {:else if pool.error}
+            <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
+                {pool.error}
+            </p>
+        {:else if waiting !== ''}
             <p class="tint-primary m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
                 Deploy {waiting} to use it.
             </p>
@@ -139,14 +156,18 @@
         {/if}
         {#if pool.can_change}
             <div class="mt-3 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}
-                    >Change</Button
+                <Button
+                    variant="outline"
+                    size="sm"
+                    class="max-sm:h-11"
+                    disabled={busy || working || pool.changing}
+                    onclick={open}>Change</Button
                 >
                 <Button
                     variant="ghost"
                     size="sm"
                     class="max-sm:h-11"
-                    disabled={busy || working}
+                    disabled={busy || working || pool.changing}
                     onclick={() => (asking = 'off')}>Turn off</Button
                 >
             </div>
@@ -155,8 +176,32 @@
         <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
             {waiting === '' ? 'Turning it off.' : `Turned off. Deploy ${waiting}, which still connects through it.`}
         </p>
+        {#if pool.stopped}
+            {@render stopped()}
+        {/if}
     {/if}
 </div>
+
+{#snippet stopped()}
+    <div
+        class="tint-destructive mt-3 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-lg border px-3.5 py-2.5 text-[12.5px]"
+        role="alert"
+    >
+        <p class="m-0 min-w-0 flex-1 basis-64">
+            It stopped running, so apps that use it can't reach this database. Coresmith keeps trying to start it.
+            {pool.error}
+        </p>
+        {#if pool.can_change && on}
+            <Button
+                variant="outline"
+                size="sm"
+                class="text-foreground max-sm:h-11"
+                disabled={busy || working || pool.changing}
+                onclick={startAgain}>{pool.changing ? 'Starting…' : 'Start it now'}</Button
+            >
+        {/if}
+    </div>
+{/snippet}
 
 <Dialog.Root bind:open={() => asking === 'set', (open) => !open && (asking = null)}>
     <Dialog.Content>

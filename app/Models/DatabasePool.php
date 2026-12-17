@@ -10,6 +10,7 @@ namespace App\Models;
 
 use App\Enums\PoolMode;
 use Database\Factories\DatabasePoolFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -30,7 +31,29 @@ class DatabasePool extends Model
 
     public const ENDING = 'ending';
 
+    public const RUNNING = [self::ON, self::ENDING];
+
     protected $guarded = ['id'];
+
+    protected $attributes = ['changing' => false, 'told' => false];
+
+    /**
+     * @return Builder<self>
+     */
+    public static function onServer(Server $server): Builder
+    {
+        return self::query()->with('database')->whereHas('database', fn(Builder $databases) => $databases->where('server_id', $server->getKey()))->orderBy('id');
+    }
+
+    public function running(): bool
+    {
+        return in_array($this->state, self::RUNNING, true);
+    }
+
+    public function busy(): bool
+    {
+        return $this->changing || $this->state === self::STARTING;
+    }
 
     public function database(): BelongsTo
     {
@@ -42,6 +65,6 @@ class DatabasePool extends Model
      */
     protected function casts(): array
     {
-        return ['mode' => PoolMode::class, 'switched_at' => 'datetime'];
+        return ['mode' => PoolMode::class, 'switched_at' => 'datetime', 'down_since' => 'datetime', 'changing' => 'boolean', 'told' => 'boolean'];
     }
 }

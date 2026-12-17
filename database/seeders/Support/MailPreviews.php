@@ -52,6 +52,7 @@ use App\Notifications\PanelUpdateFailedNotification;
 use App\Notifications\PaymentFailedNotification;
 use App\Notifications\PlanEndedNotification;
 use App\Notifications\PlanStartedNotification;
+use App\Notifications\PoolTroubleNotification;
 use App\Notifications\ProvisioningFailedNotification;
 use App\Notifications\ServerProvisionedNotification;
 use App\Notifications\ServerReachableNotification;
@@ -138,6 +139,8 @@ final class MailPreviews
             'engine-running-again' => [new EngineRunningAgainNotification($engine, $now->subMinutes(7)), $owner],
             'engine-upgraded' => [new EngineUpgradeNotification($postgres, ['state' => 'done', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done'], 'kept_until' => $now->addWeek()->toIso8601String()]), $owner],
             'engine-upgrade-failed' => [new EngineUpgradeNotification($postgres, ['state' => 'failed', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'failed'], 'error' => "PostgreSQL 19 doesn't have timescaledb, which databases here use. Nothing changed."]), $owner],
+            'pool-not-running' => [new PoolTroubleNotification($postgres->server, false, $now->subMinutes(2), 'Something else on ' . $postgres->server->name . ' already uses port 6432. Stop it, or move it to another port, then try again.'), $owner],
+            'pool-running-again' => [new PoolTroubleNotification($postgres->server, true, $now->subMinutes(7)), $owner],
             'history-trouble' => [new HistoryTroubleNotification($history, false, "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team."), $owner],
             'history-working' => [new HistoryTroubleNotification($history, true), $owner],
             'database-went-back' => [new DatabaseRestoreNotification($database, true, 'Dec 16, 14:20', null, ['rebuilding' => 'done', 'restoring' => 'done'], null, 'northwind_production'), $owner],

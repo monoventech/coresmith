@@ -30,7 +30,6 @@ use App\Services\Deployment\SharedStorage;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
-use Illuminate\Support\Str;
 use RuntimeException;
 
 final readonly class MoveData
@@ -243,12 +242,12 @@ final readonly class MoveData
             return;
         }
 
-        $pool = $copy->pool()->updateOrCreate([], ['mode' => $source->pool->mode, 'size' => $source->pool->size, 'state' => DatabasePool::STARTING, 'error' => null]);
+        $pool = $this->pools->ask($copy, $source->pool->mode, $source->pool->size);
 
         try {
             $this->pools->begin($new, $pool);
         } catch (RuntimeException $e) {
-            $pool->forceFill(['state' => DatabasePool::FAILED, 'error' => Str::limit($e->getMessage(), 497)])->save();
+            $this->pools->refuse($new->server(), $pool, $e->getMessage());
         }
 
         $copy->unsetRelation('pool');

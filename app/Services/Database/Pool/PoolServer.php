@@ -21,6 +21,8 @@ final class PoolServer
 {
     public const SECONDS = 600;
 
+    private const LOOK_SECONDS = 20;
+
     private const SAYS = 'coresmith-pool:';
 
     private const BEGIN = <<<'BASH'
@@ -29,12 +31,16 @@ final class PoolServer
         export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
         home=/etc/coresmith-pooler; unit=coresmith-pooler; file=/etc/systemd/system/coresmith-pooler.service
         say() { echo "coresmith-pool: $*"; }
+        outdated() { case "$(readlink "/proc/$(systemctl show -p MainPID --value "$unit" 2> /dev/null)/exe" 2> /dev/null)" in *' (deleted)') return 0 ;; esac; return 1; }
 
         BASH;
 
     private const INSTALL = <<<'BASH'
         install() {
-            command -v pgbouncer > /dev/null && return 0
+            if command -v pgbouncer > /dev/null; then
+                [ "$upkeep" = 0 ] || ! command -v dnf > /dev/null || dnf upgrade -y pgbouncer > /dev/null 2>&1
+                return 0
+            fi
             systemctl mask pgbouncer.service pgbouncer.socket > /dev/null 2>&1
             if command -v apt-get > /dev/null; then
                 repository
@@ -58,7 +64,7 @@ final class PoolServer
         BASH;
 
     private const SETUP = <<<'BASH'
-        port=$1; shift
+        port=$1; upkeep=$2; shift 2
         ask() { sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -At -q -v ON_ERROR_STOP=1 "$@"; }
         install
         systemctl is-active --quiet "$unit" || [ -z "$(ss -Hltn "sport = :$port")" ] || { say port; exit 3; }
@@ -90,9 +96,9 @@ final class PoolServer
             printf '%s\n' 'listen_addr = 127.0.0.1' "listen_port = $port" "unix_socket_dir = /run/$unit" 'auth_type = md5' "auth_file = $home/users" 'auth_user = coresmith_pooler' 'auth_dbname = coresmith-lookup' 'auth_query = SELECT usename, passwd FROM coresmith_pooler.password_of($1)' 'max_client_conn = 2000' 'max_prepared_statements = 200' 'server_tls_sslmode = disable' 'server_idle_timeout = 300' 'ignore_startup_parameters = extra_float_digits' 'log_connections = 0' 'log_disconnections = 0'
         } > "$home/pooler.ini.next"; put "$home/pooler.ini" postgres 640
         settings=$changed; changed=0
-        printf '%s\n' '[Unit]' 'Description=Coresmith database pooler' 'After=network.target postgresql.service' '' '[Service]' 'Type=notify' 'User=postgres' "RuntimeDirectory=$unit" "ExecStart=$(command -v pgbouncer) $home/pooler.ini" 'ExecReload=/bin/kill -HUP $MAINPID' 'Restart=always' 'RestartSec=2' 'LimitNOFILE=16384' '' '[Install]' 'WantedBy=multi-user.target' > "$file.next"; put "$file" root 644
+        printf '%s\n' '[Unit]' 'Description=Coresmith database pooler' 'After=network.target postgresql.service' 'StartLimitIntervalSec=0' '' '[Service]' 'Type=notify' 'User=postgres' "RuntimeDirectory=$unit" "ExecStart=$(command -v pgbouncer) $home/pooler.ini" 'ExecReload=/bin/kill -HUP $MAINPID' 'Restart=always' 'RestartSec=2' 'LimitNOFILE=16384' '' '[Install]' 'WantedBy=multi-user.target' > "$file.next"; put "$file" root 644
         began=$(date +%s)
-        if [ "$changed" = 1 ] || ! systemctl is-active --quiet "$unit"; then
+        if [ "$changed" = 1 ] || outdated || ! systemctl is-active --quiet "$unit"; then
             systemctl daemon-reload; systemctl reset-failed "$unit" 2> /dev/null; systemctl enable --quiet "$unit"; systemctl restart "$unit"
         elif [ "$settings" = 1 ]; then
             systemctl reload "$unit"
@@ -113,6 +119,11 @@ final class PoolServer
         [ "$(PGPASSFILE="$pass" PGCONNECT_TIMEOUT=10 psql -XAt -h 127.0.0.1 -p "$1" -U "$2" -d "$3" -c 'SELECT 1' 2>&1)" = 1 ]
         BASH;
 
+    private const LOOK = <<<'BASH'
+        if outdated; then systemctl restart "$unit"; fi
+        if pg_isready -q -h 127.0.0.1 -p "$1" -t 5; then say up; else say stopped; fi
+        BASH;
+
     private const NUMBERS = "runuser -u postgres -- psql -h /run/coresmith-pooler -p %d -U pgbouncer -d pgbouncer -XAt -c 'SHOW POOLS'";
 
     public function __construct(private readonly PostgresDriver $postgres) {}
@@ -120,12 +131,12 @@ final class PoolServer
     /**
      * @param  list<DatabasePool>  $pools
      */
-    public function keep(SSHConnection $connection, array $pools): void
+    public function keep(SSHConnection $connection, array $pools, bool $upkeep = false): void
     {
         $listed = array_map(fn(DatabasePool $pool): string => implode(' ', [
             SafeName::assertDatabaseIdentifier((string) $pool->database->name), (string) (int) $pool->database->port, $pool->mode->value, (string) $pool->size,
         ]), $pools);
-        $result = $this->run($connection, PostgresRepository::FUNCTIONS . self::INSTALL . self::SETUP, (string) DatabasePool::PORT, ...$listed);
+        $result = $this->run($connection, PostgresRepository::FUNCTIONS . self::INSTALL . self::SETUP, self::SECONDS, (string) DatabasePool::PORT, $upkeep ? '1' : '0', ...$listed);
 
         if (!$result->successful()) {
             throw new PoolRefused($this->reason($connection, $result->output));
@@ -140,9 +151,20 @@ final class PoolServer
         )->successful();
     }
 
+    public function runs(SSHConnection $connection): ?bool
+    {
+        $output = $this->run($connection, self::LOOK, self::LOOK_SECONDS, (string) DatabasePool::PORT)->output;
+
+        return match (true) {
+            str_contains($output, self::SAYS . ' up') => true,
+            str_contains($output, self::SAYS . ' stopped') => false,
+            default => null,
+        };
+    }
+
     public function remove(SSHConnection $connection): void
     {
-        $this->run($connection, self::REMOVE)->throw();
+        $this->run($connection, self::REMOVE, self::SECONDS)->throw();
     }
 
     /**
@@ -166,9 +188,9 @@ final class PoolServer
         return $numbers;
     }
 
-    private function run(SSHConnection $connection, string $script, string ...$arguments): SSHResult
+    private function run(SSHConnection $connection, string $script, int $seconds, string ...$arguments): SSHResult
     {
-        return $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN . $script, 'pool', ...$arguments])), sudo: true, timeout: self::SECONDS);
+        return $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN . $script, 'pool', ...$arguments])), sudo: true, timeout: $seconds);
     }
 
     private function reason(SSHConnection $connection, string $output): string

@@ -296,14 +296,16 @@
     })
 
     $effect(() => {
-        if (
-            pool?.state !== 'starting' &&
-            !(pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy === 0)
-        ) {
+        const working =
+            pool?.state === 'starting' ||
+            pool?.changing ||
+            (pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy === 0)
+
+        if (!working && !pool?.stopped) {
             return
         }
 
-        const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), 4000)
+        const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), working ? 4000 : 15000)
 
         return () => clearInterval(timer)
     })

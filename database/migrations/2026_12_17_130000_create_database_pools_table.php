@@ -20,8 +20,11 @@ return new class extends Migration
             $table->string('mode', 12);
             $table->unsignedSmallInteger('size');
             $table->string('state', 12);
+            $table->boolean('changing')->default(false);
             $table->string('error', 500)->nullable();
             $table->timestamp('switched_at')->nullable();
+            $table->timestamp('down_since')->nullable();
+            $table->boolean('told')->default(false);
             $table->timestamps();
         });
     }

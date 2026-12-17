@@ -82,7 +82,7 @@ test('turning it on sets it up on the server, and hands the apps its port', func
     poolAsk($database)->assertSessionHasNoErrors()->assertSessionHas('success', 'Setting up connection pooling for shop.');
 
     $setup = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, POOL_SETUP));
-    expect($setup)->toContain("'6432' 'shop 5432 session 20'")->not->toContain('sekret')
+    expect($setup)->toContain("'6432' '0' 'shop 5432 session 20'")->not->toContain('sekret')
         ->and($transport->inputFor(POOL_SIGN_IN))->toBe("127.0.0.1:6432:shop:shop_app:sekret\n")
         ->and(DatabasePool::query()->sole()->only(['state', 'mode', 'size', 'error']))->toBe(['state' => 'on', 'mode' => PoolMode::Session, 'size' => 20, 'error' => null])
         ->and($laravel->fresh()->env_variables)->toContain('DB_PORT="6432"')
@@ -105,7 +105,7 @@ test('when it can not be set up, the apps keep connecting as they did', function
     'the package' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: install E: Unable to locate package pgbouncer\n", 3), "The package couldn't be installed on forge-01. It said: E: Unable to locate package pgbouncer"],
     'the port' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: port\n", 3), 'Something else on forge-01 already uses port 6432. Stop it, or move it to another port, then try again.'],
     'the start' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: down FATAL could not bind\n", 3), "The pool didn't start on forge-01. It said: FATAL could not bind"],
-    'the password' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SIGN_IN, '', 1), "The pool on forge-01 didn't let shop_app in, so your apps still connect as before. Rotate the password on this page, then try again."],
+    'the password' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SIGN_IN, '', 1), "The pool on forge-01 didn't let shop_app in. Rotate the password on this page, then try again."],
 ]);
 
 test('turning it off gives the old port back, and the pool stays until every app was deployed', function () {
@@ -128,6 +128,62 @@ test('turning it off gives the old port back, and the pool stays until every app
     $deployed($application);
     expect(DatabasePool::query()->exists())->toBeFalse()->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, POOL_REMOVE)))->toBeTrue();
 });
+
+test('changing a pool that apps use keeps them on it, whether the change works or not', function (?string $refusal, ?string $error) {
+    $database = poolDatabase();
+    $application = poolApplication($database);
+    $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()->subDay()]);
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'started_at' => now()->subHour()]);
+    app(DatabaseConnections::class)->refresh($database->fresh());
+    $transport = poolTransport();
+    $refusal === null || $transport->respondTo(POOL_SETUP, $refusal, 3);
+
+    $this->actingAs(poolMember($database));
+    poolAsk($database, ['mode' => 'transaction', 'size' => 30])->assertSessionHas('success', 'Saving connection pooling for shop.');
+
+    expect($pool->fresh()->only(['state', 'changing', 'mode', 'size', 'error']))->toBe(['state' => 'on', 'changing' => false, 'mode' => PoolMode::Transaction, 'size' => 30, 'error' => $error])
+        ->and($pool->fresh()->switched_at->toDateString())->toBe(now()->subDay()->toDateString())
+        ->and(app(DatabasePools::class)->toDeploy($pool->fresh()))->toBeEmpty()
+        ->and($application->fresh()->env_variables)->toContain('DB_PORT="6432"');
+
+    KeepPool::dispatchSync($database->server);
+    expect(collect($transport->commands())->last(fn(string $command): bool => str_contains($command, POOL_SETUP)))->toContain("'shop 5432 transaction 30'");
+})->with([
+    'it works' => [null, null],
+    'it is refused' => ["coresmith-pool: refused ERROR:  the database system is starting up\n", 'PostgreSQL on forge-01 refused the setup. It said: ERROR:  the database system is starting up'],
+]);
+
+test('turning it on again before every app left hands them the pool back at once', function () {
+    $database = poolDatabase();
+    $application = poolApplication($database);
+    $pool = DatabasePool::factory()->for($database, 'database')->create(['state' => DatabasePool::ENDING, 'switched_at' => now()->subHour()]);
+    app(DatabaseConnections::class)->refresh($database->fresh());
+    expect($application->fresh()->env_variables)->toContain('DB_PORT="5432"');
+    poolTransport()->respondTo(POOL_SETUP, "coresmith-pool: refused\n", 3);
+
+    $this->actingAs(poolMember($database));
+    poolAsk($database);
+
+    expect($pool->fresh()->only(['state', 'changing']))->toBe(['state' => 'on', 'changing' => false])
+        ->and($pool->fresh()->error)->toContain('refused the setup')
+        ->and($application->fresh()->env_variables)->toContain('DB_PORT="6432"');
+});
+
+test('a pool that is still being set up can not be turned off or changed', function (array $attributes) {
+    Queue::fake();
+    $database = poolDatabase();
+    $pool = DatabasePool::factory()->for($database, 'database')->create($attributes);
+
+    $this->actingAs(poolMember($database));
+    poolAsk($database)->assertSessionHas('error', 'Coresmith is still setting up the last change. Try again in a minute.');
+    $this->delete(route('servers.databases.pool.destroy', [$database->server, $database]))->assertSessionHas('error', 'Coresmith is still setting up the last change. Try again in a minute.');
+
+    expect($pool->fresh()->state)->toBe($attributes['state']);
+    Queue::assertNothingPushed();
+})->with([
+    'the first time' => [['state' => 'starting', 'changing' => true]],
+    'a change' => [['state' => 'on', 'changing' => true]],
+]);
 
 test('the size leaves PostgreSQL room for everything else', function (int|string $size, bool $fine) {
     Queue::fake();

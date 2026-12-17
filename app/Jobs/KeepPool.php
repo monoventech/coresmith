@@ -18,7 +18,6 @@ use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -54,7 +53,7 @@ final class KeepPool implements ShouldQueue
     {
         $starting = $this->starting?->fresh('database.server');
 
-        if ($this->starting !== null && $starting?->state !== DatabasePool::STARTING) {
+        if ($this->starting !== null && $starting?->busy() !== true) {
             return;
         }
 
@@ -63,10 +62,10 @@ final class KeepPool implements ShouldQueue
             $starting === null ? $pools->settle($connection, $this->server) : $pools->begin($connection, $starting);
             $starting === null || activity()->performedOn($starting->database)->withProperties(['size' => $starting->size])->log('database_pool_on');
         } catch (PoolRefused $refused) {
-            $this->refuse($refused->getMessage());
+            $pools->refuse($this->server, $this->starting, $refused->getMessage());
         } catch (RuntimeException $e) {
             report($e);
-            $this->refuse("Coresmith couldn't set up the pool. " . SSHCommandFailedException::reason($e));
+            $pools->refuse($this->server, $this->starting, "Coresmith couldn't set up the pool. " . SSHCommandFailedException::reason($e));
         } finally {
             $connections->disconnect($this->server);
         }
@@ -74,11 +73,6 @@ final class KeepPool implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->refuse('Setting up the pool stopped before it finished. Try again.');
-    }
-
-    private function refuse(string $why): void
-    {
-        $this->starting?->newQuery()->whereKey($this->starting->getKey())->where('state', DatabasePool::STARTING)->update(['state' => DatabasePool::FAILED, 'error' => Str::limit($why, 497)]);
+        app(DatabasePools::class)->refuse($this->server, $this->starting, 'Setting up the pool stopped before it finished. Try again.');
     }
 }
