@@ -180,6 +180,14 @@ final readonly class DatabaseHistories
         return $windows;
     }
 
+    /**
+     * @return list<int>
+     */
+    public function majors(DatabaseHistory $history): array
+    {
+        return $history->usable()->where('covers_until', '>', now()->subDays(DatabaseHistory::DAYS))->distinct()->pluck('major')->map(fn(mixed $major): int => (int) $major)->sort()->values()->all();
+    }
+
     public function covers(ManagedDatabase $database): bool
     {
         $history = $database->tunable() ? DatabaseHistory::of($database->server, $database->type) : null;

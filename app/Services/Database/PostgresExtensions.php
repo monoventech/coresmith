@@ -114,10 +114,18 @@ final class PostgresExtensions
      */
     public static function installableOn(Server $server): array
     {
+        return self::installableWith($server, PostgresVersions::major(DatabaseEngine::of($server, DatabaseType::Postgresql)->version));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function installableWith(Server $server, ?int $major): array
+    {
         return match (true) {
             !PostgresVersions::canChangeOn($server) => [],
             !PostgresVersions::redHat($server) => array_keys(self::PACKAGES),
-            default => in_array(PostgresVersions::major(DatabaseEngine::of($server, DatabaseType::Postgresql)->version), [null, PostgresVersions::shippedOn($server)], true) ? [] : array_keys(self::RED_HAT_PACKAGES),
+            default => in_array($major, [null, PostgresVersions::shippedOn($server)], true) ? [] : array_keys(self::RED_HAT_PACKAGES),
         };
     }
 

@@ -70,7 +70,6 @@ final class DatabaseHistoryController extends Controller
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
 
-        $on = $places->pick($request->user(), $database, $request->validate(['on' => ['nullable', 'string']])['on'] ?? null, exact: true);
         $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i']], ['moment.*' => 'Pick a day and a time.'])['moment'];
         $moment = CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $value, 'UTC');
         $history = DatabaseHistory::of($server, $database->type);
@@ -80,7 +79,8 @@ final class DatabaseHistoryController extends Controller
             throw ValidationException::withMessages(['moment' => "Coresmith can't go back to that minute. Pick one it has kept."]);
         }
 
-        $places->startOn($server, $on, $database->type);
+        $on = $places->pick($request->user(), $database, $request->validate(['on' => ['nullable', 'string']])['on'] ?? null, [(int) $copy->major]);
+        $places->startOn($server, $on, $database->type, $on->is($server) ? null : (int) $copy->major);
         $name = $creator->freeName($on, "{$database->name}_back", $database->type);
         $by = (string) $request->user()->getKey();
         $stamp = $moment->setTimezone((string) config('app.timezone', 'UTC'))->format('YmdHis');

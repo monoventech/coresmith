@@ -24,6 +24,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia;
 use Tests\Support\FakeSSHTransport;
 
@@ -81,7 +82,7 @@ test('every server of the team says whether the copy can go there', function () 
     DatabaseReplica::factory()->create(['server_id' => $this->home->id, 'replica_server_id' => $holds->id]);
     elsewhereServer($this->team, 'f-old-system', ['os_name' => 'freebsd', 'os_version' => '14']);
     elsewhereServer(Team::factory()->create(), 'someone-elses');
-    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $this->shop->fresh(), $exact), 'reason', 'name');
+    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $this->shop->fresh(), $exact ? [18] : null), 'reason', 'name');
 
     expect($places(false))->toBe([
         'forge-01' => null,
@@ -103,10 +104,68 @@ test('MySQL and MariaDB stay apart, and going back in time needs the same versio
     elsewhereRuns(elsewhereServer($this->team, 'my-03'), '8.4.7', DatabaseType::Mysql);
     elsewhereRuns(elsewhereServer($this->team, 'my-04', ['os_name' => 'debian', 'os_version' => '13']), '11.8.3', DatabaseType::Mysql);
     $database = ManagedDatabase::factory()->for($home)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false]);
-    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $database->fresh(), $exact), 'reason', 'name');
+    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $database->fresh(), $exact ? [800] : null), 'reason', 'name');
 
     expect($places(false))->toMatchArray(['my-02' => null, 'my-03' => null, 'my-04' => 'has MariaDB, and this needs MySQL'])
         ->and($places(true))->toMatchArray(['my-02' => null, 'my-03' => 'has MySQL 8.4, and this needs 8.0']);
+});
+
+test('a server whose engine is being changed, or that cannot have an extension, says so', function () {
+    $busy = elsewhereRuns(elsewhereServer($this->team, 'a-busy'), '18.7');
+    DatabaseEngine::query()->where('server_id', $busy->id)->sole()->forceFill(['wanted' => ['memory_mb' => 512, 'max_connections' => 100]])->save();
+    $rocky = ['os_name' => 'rocky', 'os_version' => '9.6'];
+    elsewhereServer($this->team, 'b-rocky', $rocky);
+    elsewhereRuns(elsewhereServer($this->team, 'c-rocky-own', ['os_name' => 'rocky', 'os_version' => '10.1']), '16.9');
+    elsewhereRuns(elsewhereServer($this->team, 'd-ubuntu'), '18.7');
+    $places = fn(): array => array_column(app(RestorePlaces::class)->for($this->owner, $this->shop->fresh()), 'reason', 'name');
+
+    expect($places())->toMatchArray(['a-busy' => 'is having its PostgreSQL changed', 'b-rocky' => null, 'd-ubuntu' => null]);
+
+    $this->shop->forceFill(['extensions' => ['pg_trgm', 'vector']])->save();
+    expect($places())->toMatchArray(['b-rocky' => null, 'd-ubuntu' => null]);
+
+    DatabaseEngine::query()->where('server_id', $this->home->id)->update(['version' => '16.4']);
+    expect($places()['c-rocky-own'])->toBe("can't have pgvector, which shop uses");
+
+    $this->shop->forceFill(['extensions' => ['postgis']])->save();
+    expect($places())->toMatchArray(['b-rocky' => "can't have PostGIS, which shop uses", 'd-ubuntu' => null]);
+});
+
+test('going back onto another server is only for someone who may see everything that comes along', function () {
+    $other = elsewhereServer($this->team, 'forge-02');
+    $developer = elsewherePerson($this->team, TeamRole::Developer);
+    $this->team->members()->updateExistingPivot($developer->id, ['sees_everything' => false]);
+    $other->forceFill(['created_by' => $developer->id])->save();
+    $this->shop->forceFill(['created_by' => $developer->id])->save();
+    ManagedDatabase::factory()->postgres()->for($this->home)->for($this->team)->create(['name' => 'payroll', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $names = fn(User $user, ?array $majors): array => array_column(app(RestorePlaces::class)->for($user, $this->shop->fresh(), $majors), 'name');
+
+    expect($names($this->owner, [18]))->toBe(['forge-01', 'forge-02'])
+        ->and($names($developer->fresh(), [18]))->toBe(['forge-01'])
+        ->and($names($developer->fresh(), null))->toContain('forge-02')
+        ->and(fn() => app(RestorePlaces::class)->pick($developer->fresh(), $this->shop->fresh(), $other->id, [18]))->toThrow(ValidationException::class, 'Pick a server from the list.');
+});
+
+test('a minute from before an upgrade needs the version that kept it', function () {
+    Queue::fake();
+    elsewhereBucket($this->team);
+    $seventeen = elsewhereRuns(elsewhereServer($this->team, 'forge-17'), '17.9');
+    $empty = elsewhereServer($this->team, 'forge-new');
+    $this->shop->forceFill(['created_at' => '2026-12-01 00:00:00'])->save();
+    $history = DatabaseHistory::query()->create(['server_id' => $this->home->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => '01kc3333333333333333333333', 'bucket' => HistoryBucket::mark($this->team->backupDestination), 'folder' => 'history/forge-01', 'segment_bytes' => 16777216, 'major' => 18]);
+
+    foreach ([['01kc2222222222222222222222', 17, '2026-12-13 02:40:00', '2026-12-14 09:00:00'], ['01kc3333333333333333333333', 18, '2026-12-14 09:10:00', '2026-12-15 11:58:00']] as [$line, $major, $taken, $covers]) {
+        $history->copies()->forceCreate(['line' => $line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => $major, 'starts_at' => '000000010000000000000003', 'sizes' => [1024], 'bytes' => 1024, 'data_bytes' => 1024, 'taken_at' => $taken, 'covers_until' => $covers]);
+    }
+
+    $back = fn(string $moment, Server $on) => $this->actingAs($this->owner)->post(route('servers.databases.back', [$this->home, $this->shop]), ['moment' => $moment, 'on' => $on->id]);
+    $this->actingAs($this->owner)->get(route('servers.databases.show', [$this->home, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('history.places', fn($places): bool => collect($places)->pluck('reason', 'name')->all() === ['forge-01' => null, 'forge-17' => null, 'forge-new' => null]));
+
+    $back('2026-12-15T11:20', $seventeen)->assertSessionHasErrors(['on' => 'forge-17 has PostgreSQL 17, and this needs 18.']);
+    $back('2026-12-14T08:00', $seventeen)->assertSessionHas('success', 'Making shop_back on forge-17 as shop was at Dec 14, 08:00 UTC.');
+    $back('2026-12-14T08:00', $empty)->assertSessionHas('success');
+    expect(DatabaseEngine::query()->where('server_id', $empty->id)->sole()->starts_on)->toBe(17);
 });
 
 test('a backup in S3 becomes a database on another server, on a version that can load it', function () {

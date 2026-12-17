@@ -58,7 +58,7 @@ final readonly class HistoryPresenter
             'can_change' => $mayChange,
             'can_turn_off' => $mayChange && $history?->line !== null,
             'can_go_back' => $canGoBack,
-            'places' => $canGoBack ? $this->places->for($user, $database, exact: true) : [],
+            'places' => $canGoBack ? $this->places->for($user, $database, $this->histories->majors($history)) : [],
         ];
     }
 }
