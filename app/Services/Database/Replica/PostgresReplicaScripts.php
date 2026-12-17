@@ -38,6 +38,13 @@ final class PostgresReplicaScripts
         ours() { grep -qsx "$1" "$work/ours"; }
         claims() { mkdir -p "$work"; ours "$1" || echo "$1" >> "$work/ours"; }
         copied() { local version; for version in $(cat "$work/ours" 2> /dev/null); do [ ! -f "$(held "$version")/standby.signal" ] || echo "$version"; done | head -n 1; }
+        releases() {
+            for try in $(seq 20); do
+                ask -d postgres -c "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica' AND active" -c 'SELECT pg_sleep(0.2)' -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica'" > /dev/null 2>&1 && return 0
+                sleep 0.5
+            done
+            return 1
+        }
         comes_up() { local began=$SECONDS; until answers 4; do ! systemctl is-failed --quiet "$(unit "$1")" && [ $((SECONDS - began)) -lt "$2" ] || return 1; done; }
 
         BASH;
@@ -152,10 +159,11 @@ final class PostgresReplicaScripts
         }
         echo copying > "$work/said"
         makes "$major" || failed "PostgreSQL $major isn't installed"
-        [ "$aside" = 1 ] || ours "$major" || [ ! -s "$data/PG_VERSION" ] || failed "PostgreSQL here holds databases by now, so Coresmith left them alone"
         earlier=$(copied)
         read -r port status <<< "$(here | awk -v version="$major" '$1 == version && $2 == "main" { print $3, $4 }')"
-        [ "$aside" = 1 ] || [ -f "$data/standby.signal" ] || [ "$status" != online ] || bare "$port" || failed "PostgreSQL here holds databases by now, so Coresmith left them alone"
+        if [ "$aside" != 1 ] && [ -s "$data/PG_VERSION" ] && [ ! -f "$data/standby.signal" ]; then
+            if [ "$status" = online ]; then bare "$port"; else ours "$major"; fi || failed "PostgreSQL here holds databases by now, so Coresmith left them alone"
+        fi
         [ "$aside" = 1 ] || [ "$tight" = 1 ] || keeps=$earlier
         for version in $earlier "$major"; do systemctl stop "$(unit "$version")" 2> /dev/null; done
         if [ "$aside" != 1 ]; then
@@ -302,7 +310,7 @@ final class PostgresReplicaScripts
         BASH;
 
     public const RELEASE = <<<'BASH'
-        ask -d postgres -c "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica' AND active" -c 'SELECT pg_sleep(1)' -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica'" > /dev/null
+        releases
         BASH;
 
     public const FORBID = <<<'BASH'
@@ -312,7 +320,7 @@ final class PostgresReplicaScripts
         systemctl daemon-reload
         rm -f /usr/local/bin/coresmith-replica-guard
         hba=$(ask -d postgres -c 'SHOW hba_file') && sed -i --follow-symlinks '/^host replication coresmith_replica /d' "$hba"
-        ask -d postgres -c "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica' AND active" -c 'SELECT pg_sleep(1)' -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica'" -c 'ALTER SYSTEM RESET max_slot_wal_keep_size' -c 'SELECT pg_reload_conf()' -c 'DROP ROLE IF EXISTS coresmith_replica' > /dev/null
+        releases && ask -d postgres -c 'ALTER SYSTEM RESET max_slot_wal_keep_size' -c 'SELECT pg_reload_conf()' -c 'DROP ROLE IF EXISTS coresmith_replica' > /dev/null
         BASH;
 
     public const FORGET = <<<'BASH'

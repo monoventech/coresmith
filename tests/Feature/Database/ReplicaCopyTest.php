@@ -144,6 +144,13 @@ test('a copy on a new version replaces the old version only once it is there', f
     expect(replicaCopy())->toStartWith('done ')->and(File::exists($old))->toBeFalse()->and(File::get("{$this->root}/work/ours"))->toBe("18\n");
 });
 
+test('the empty PostgreSQL a package brings along makes room for the copy', function () {
+    replicaCluster(18, 'empty');
+    replicaCopies(true);
+
+    expect(replicaCopy())->toStartWith('done ')->and(trim(File::get("{$this->root}/lib/18/main/holds")))->toBe('new');
+});
+
 test('databases Coresmith did not put there are never touched', function (int $databases, string $status, bool $clear) {
     $data = replicaCluster(18, 'precious', status: $status);
     $this->databases = $databases;
