@@ -12,6 +12,7 @@ use App\Exceptions\ProcessDidNotStart;
 use App\Jobs\RollbackApplication;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Services\Deployment\AppSettings;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
@@ -291,6 +292,18 @@ test('rolling back writes the current environment before the processes restart, 
         ->and($written)->not->toBeFalse()
         ->and($restarted)->not->toBeFalse()
         ->and($written)->toBeLessThan($restarted);
+});
+
+test('a rollback restarts PHP when the variables changed since it started, because a reload keeps the old ones', function () {
+    $application = rollbackApp(['env_variables' => "API_URL=https://old.test\n"]);
+    app(AppSettings::class)->change($application, "API_URL=https://new.test\n");
+    $transport = rollbackTransport();
+
+    rollbackRun($application, $transport, '20260911-100000');
+
+    expect(implode("\n", $transport->commands()))->toContain("systemctl restart 'coresmith-app-my-app-fpm'")->not->toContain('reload-or-restart')
+        ->and($transport->uploads()['/etc/coresmith/env/my-app.env'])->toContain('https://new.test')
+        ->and(app(AppSettings::class)->state($application->refresh()))->toBeNull();
 });
 
 test('a Laravel release that kept its settings in a cache gets the current ones before the processes restart', function (?string $framework, int $exit, bool $renews) {

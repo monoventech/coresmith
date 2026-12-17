@@ -16,6 +16,7 @@ use App\Exceptions\NoPreviousReleaseException;
 use App\Exceptions\ProcessDidNotStart;
 use App\Models\Application;
 use App\Services\AutoDeploy\AutoDeploy;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\EnvironmentFile;
@@ -122,6 +123,7 @@ final class RollbackApplication implements ShouldQueue
                 $processes->install($connection, $this->application);
             }
 
+            $settings = app(AppSettings::class)->fingerprint($this->application);
             app(EnvironmentFile::class)->write($connection, $this->application);
             $renewed = $this->renewSettings($connection, $paths->appDirectory($target), $stack);
             app(CrontabBuilder::class)->write($connection, $this->application);
@@ -131,7 +133,7 @@ final class RollbackApplication implements ShouldQueue
             }
 
             if (!in_array($this->application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
-                $processes->refresh($connection, $this->application, restart: $before !== $this->application->runtimeVersions());
+                $processes->refresh($connection, $this->application, restart: $before !== $this->application->runtimeVersions() || $settings !== ($this->application->settings_hash ?? $settings));
 
                 $ssrServer = app(SsrServer::class);
                 $ssr = $ssrServer->unit($this->application);
@@ -158,7 +160,7 @@ final class RollbackApplication implements ShouldQueue
             }
 
             $this->settle(ApplicationStatus::Active);
-            $renewed && $this->application->forceFill(['settings_at' => now()])->save();
+            $renewed && $this->application->forceFill(['settings_at' => now(), 'settings_hash' => $settings, 'settings_error' => null])->save();
 
             activity()
                 ->performedOn($this->application)

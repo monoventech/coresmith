@@ -23,6 +23,7 @@ use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\EngineSettings;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,7 +38,7 @@ final readonly class DatabasePools
 
     private const LEFT_FREE = 20;
 
-    public function __construct(private PoolServer $server, private DatabaseConnections $connections, private ServerLinks $links, private CoresmithDatabase $own, private DatabaseUsage $usage) {}
+    public function __construct(private PoolServer $server, private DatabaseConnections $connections, private ServerLinks $links, private CoresmithDatabase $own, private DatabaseUsage $usage, private AppSettings $settings) {}
 
     public function belongsOn(ManagedDatabase $database): bool
     {
@@ -129,16 +130,20 @@ final readonly class DatabasePools
         }
     }
 
-    public function end(DatabasePool $pool): void
+    /**
+     * @return Collection<int, Application>
+     */
+    public function end(DatabasePool $pool): Collection
     {
         $pool->forceFill(['state' => DatabasePool::ENDING, 'changing' => false, 'error' => null, 'switched_at' => now()])->save();
-        $this->handOver($pool->database);
+
+        return $this->handOver($pool->database);
     }
 
     public function settle(SSHConnection $connection, Server $server, bool $upkeep = true): void
     {
         $this->on($server)
-            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toDeploy($pool)->isEmpty() && $this->toEdit($pool)->isEmpty())
+            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toRestart($pool)->isEmpty() && $this->toEdit($pool)->isEmpty())
             ->each(fn(DatabasePool $pool) => DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ENDING)->delete());
 
         $pools = $this->on($server);
@@ -152,7 +157,7 @@ final readonly class DatabasePools
     /**
      * @return Collection<int, Application>
      */
-    public function toDeploy(DatabasePool $pool): Collection
+    public function toRestart(DatabasePool $pool): Collection
     {
         return $pool->switched_at === null ? new Collection : $pool->database->applications()
             ->where(fn(Builder $apps) => $apps->whereNotNull('current_release')->orWhereHas('deployments', fn(Builder $deployments) => $deployments->whereIn('status', [DeploymentStatus::Pending, DeploymentStatus::Running])))
@@ -185,13 +190,18 @@ final readonly class DatabasePools
         return DatabasePool::onServer($server)->where('state', '!=', DatabasePool::FAILED)->get();
     }
 
-    private function handOver(ManagedDatabase $database): void
+    /**
+     * @return Collection<int, Application>
+     */
+    private function handOver(ManagedDatabase $database): Collection
     {
         $database->unsetRelation('pool');
         $this->connections->refresh($database);
 
-        foreach ($database->applications()->with('server')->get() as $application) {
+        return $database->applications()->with('server')->orderBy('name')->get()->filter(function (Application $application) use ($database): bool {
             $this->links->open($application, $database);
-        }
+
+            return $this->settings->renew($application, fallBack: true);
+        })->values();
     }
 }

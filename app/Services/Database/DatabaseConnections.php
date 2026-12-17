@@ -12,11 +12,11 @@ use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Links\LinkAddresses;
 use App\Services\Links\ServerLinks;
-use Illuminate\Support\Arr;
 
 final readonly class DatabaseConnections
 {
@@ -24,7 +24,7 @@ final readonly class DatabaseConnections
 
     private const SPRING_STYLE = ['SPRING_DATASOURCE_URL', 'SPRING_DATASOURCE_USERNAME'];
 
-    public function __construct(private EnvironmentFile $environment, private StackDefaults $defaults, private ServerLinks $links) {}
+    public function __construct(private EnvironmentFile $environment, private StackDefaults $defaults, private ServerLinks $links, private AppSettings $settings) {}
 
     /**
      * @return array<string, string>
@@ -99,19 +99,9 @@ final readonly class DatabaseConnections
         return $names;
     }
 
-    /**
-     * @param  list<string>  $names
-     */
-    public static function handedTo(array $names, string $what): string
-    {
-        return count($names) === 1
-            ? "{$names[0]} has the new {$what}. Deploy {$names[0]} to switch over."
-            : Arr::join($names, ', ', ' and ') . " have the new {$what}. Deploy them to switch over.";
-    }
-
     private function write(Application $application, ManagedDatabase $database): void
     {
-        $application->forceFill(['env_variables' => $this->defaults->fill((string) $application->env_variables, $this->variables($application, $database))])->save();
+        $this->settings->change($application, $this->defaults->fill((string) $application->env_variables, $this->variables($application, $database)));
     }
 
     private function style(Application $application): string

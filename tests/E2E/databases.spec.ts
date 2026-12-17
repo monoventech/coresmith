@@ -463,7 +463,7 @@ test.describe('database passwords', () => {
 
         await page.getByRole('button', { name: 'Rotate password' }).click()
         await expect(dialog(page)).toContainText(
-            "Coresmith gives the new password to atlas, which can't reach the database until you deploy it."
+            'Coresmith gives the new password to atlas and restarts it, which takes a few seconds.'
         )
         await dialog(page).getByRole('button', { name: 'Keep it' }).click()
 
@@ -478,7 +478,7 @@ test.describe('database passwords', () => {
         await page.getByRole('button', { name: 'Give it its own Redis' }).click()
 
         await expect(dialog(page)).toContainText(
-            'Coresmith gives the new port and password to atlas, which keeps using the shared Redis until you deploy it.'
+            'Coresmith gives the new port and password to atlas and restarts it, which takes a few seconds.'
         )
     })
 
