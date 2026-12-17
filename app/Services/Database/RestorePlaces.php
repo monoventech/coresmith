@@ -41,13 +41,14 @@ final readonly class RestorePlaces
             : collect([$home]);
         $ids = $servers->map(fn(Server $server): string => (string) $server->getKey());
         $engines = DatabaseEngine::query()->whereIn('server_id', $ids)->where('type', $database->type)->get()->keyBy('server_id');
+        $stopped = DatabaseEngine::stoppedOn($ids);
         $replicas = DatabaseReplica::query()->with('server')->whereIn('replica_server_id', $ids)->where('type', $database->type)->get()->keyBy('replica_server_id');
 
         return $servers
             ->map(fn(Server $server): array => [
                 'id' => (string) $server->getKey(),
                 'name' => (string) $server->name,
-                'reason' => $this->away($server, $engines[$server->getKey()] ?? null) ?? ($server->is($home) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
+                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
             ])
             ->sortBy(fn(array $place): int => match (true) {
                 $place['id'] === $home->getKey() => 0,
@@ -93,7 +94,10 @@ final readonly class RestorePlaces
         return $home->databases()->where('type', $type)->count() === $this->access->databasesOn($user, $home)->where('type', $type)->count();
     }
 
-    private function away(Server $server, ?DatabaseEngine $engine): ?string
+    /**
+     * @param  list<string>  $stopped
+     */
+    private function away(Server $server, ?DatabaseEngine $engine, array $stopped): ?string
     {
         return match (true) {
             $server->status !== ServerStatus::Active => "isn't ready yet",
@@ -101,6 +105,7 @@ final readonly class RestorePlaces
             $server->pending_host_key_fingerprint !== null => 'has a new host key to check on its page',
             CloudTask::refusal($server, '') !== null => 'is being changed at its provider',
             $engine?->changing() === true => "is having its {$engine->name()} changed",
+            in_array($engine?->key(), $stopped, true) => "has {$engine->name()} turned off",
             default => null,
         };
     }

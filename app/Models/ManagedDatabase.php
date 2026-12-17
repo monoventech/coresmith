@@ -171,10 +171,16 @@ class ManagedDatabase extends Model
 
     /**
      * @param  list<string>  $stopped
+     * @param  list<string>  $away
      */
-    public function standing(array $stopped): string
+    public function standing(array $stopped, array $away = []): string
     {
-        return $this->status === self::READY && in_array(DatabaseEngine::keyOf((string) $this->server_id, $this->type), $stopped, true) ? self::DOWN : (string) $this->status;
+        return match (true) {
+            $this->status !== self::READY => (string) $this->status,
+            in_array($this->server_id, $away, true) => self::AWAY,
+            in_array(DatabaseEngine::keyOf((string) $this->server_id, $this->type), $stopped, true) => self::DOWN,
+            default => self::READY,
+        };
     }
 
     public function importsData(): bool

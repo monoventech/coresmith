@@ -206,7 +206,7 @@
             return 'minute'
         }
 
-        return can.copy && offsite !== null && firstPlace(restore_places) !== '' ? 'backup' : null
+        return can.copy && offsite?.sent && firstPlace(restore_places) !== '' ? 'backup' : null
     })
     const unavailable = $derived(running || stopped !== null)
     const empty = $derived(health?.state === 'read' && health.tables.length === 0)
@@ -904,7 +904,8 @@
                                 {history}
                                 {server}
                                 {database}
-                                busy={unavailable || version?.state === 'running'}
+                                busy={running || version?.state === 'running'}
+                                stopped={stopped !== null}
                             />
                         {/if}
                         {#if can.import}
@@ -1043,7 +1044,7 @@
         />
         <Dialog.Footer class="mt-6">
             <Button variant="ghost" type="button" onclick={() => (copying = null)}>Cancel</Button>
-            <Button disabled={working || (restore_places.length > 1 && copyOn === '')} onclick={copyBackup}
+            <Button disabled={working || (restore_places.length > 0 && copyOn === '')} onclick={copyBackup}
                 >{working ? 'Creating…' : 'Create the database'}</Button
             >
         </Dialog.Footer>

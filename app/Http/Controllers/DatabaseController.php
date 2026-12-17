@@ -61,6 +61,7 @@ use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\Replica\ReplicaPresenter;
 use App\Services\Database\RestorePlaces;
+use App\Services\Database\RestoreSources;
 use App\Services\Database\SharedRedis;
 use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
@@ -466,6 +467,12 @@ final class DatabaseController extends Controller
             return $this->forget($server, $database);
         }
 
+        $needed = RestoreSources::database($database);
+
+        if ($needed !== null) {
+            return back()->with('error', $needed);
+        }
+
         $own = $coresmith->holds($database);
 
         $lock = $database->credentialsLock();
@@ -607,7 +614,7 @@ final class DatabaseController extends Controller
             'db_user' => $database->db_user,
             'host' => $database->host,
             'port' => $database->port,
-            'status' => $away && $database->status === ManagedDatabase::READY ? ManagedDatabase::AWAY : $database->standing($stopped),
+            'status' => $database->standing($stopped, $away ? [$database->server_id] : []),
             'creation_error' => $database->creation_error,
             'privilege_level' => $database->privilege_level,
             'is_external' => (bool) $database->is_external,

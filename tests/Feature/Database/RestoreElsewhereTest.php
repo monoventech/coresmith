@@ -219,6 +219,32 @@ test('a minute is made again on another server from the bucket, with the same ve
     Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy === (string) $kept->id && $job->database->is($made));
 });
 
+test('nothing deletes what a database is still being made from', function (bool $back, array $refused) {
+    Queue::fake();
+    $other = elsewhereServer($this->team, 'forge-02');
+    $history = DatabaseHistory::query()->create(['server_id' => $this->home->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => '01kc2222222222222222222222']);
+    $copy = ManagedDatabase::factory()->postgres()->for($other)->for($this->team)->create(['name' => 'shop_back', 'restore' => ['state' => 'running', 'stamp' => ELSEWHERE_STAMP, 'copy_of' => 'shop', 'of' => $this->shop->id, 'back' => $back]]);
+    $this->actingAs($this->owner);
+    $detach = fn() => $this->delete(route('servers.destroy', $this->home));
+    $delete = fn() => $this->delete(route('servers.databases.destroy', [$this->home, $this->shop]), ['confirm' => 'shop']);
+    $turnOff = fn() => $this->delete(route('servers.databases.history.destroy', [$this->home, $this->shop]));
+
+    foreach (['detach' => $detach, 'delete' => $delete, 'turn off' => $turnOff] as $what => $ask) {
+        $response = $ask();
+        isset($refused[$what]) ? $response->assertSessionHas('error', $refused[$what]) : $response->assertSessionMissing('error');
+    }
+
+    expect($this->home->fresh()->trashed())->toBeFalse()->and($this->shop->fresh()->trashed())->toBeFalse();
+
+    $copy->forceFill(['restore' => [...$copy->restore, 'state' => 'done']])->save();
+    $history->refresh()->forceFill(['state' => DatabaseHistory::ON])->save();
+    $turnOff()->assertSessionHas('success');
+    $detach()->assertSessionMissing('error');
+})->with([
+    'a minute' => [true, ['detach' => "Coresmith is still making shop_back on forge-02 from what forge-01 kept. Try again once that's done.", 'delete' => "Coresmith is still making shop_back from shop. Delete shop once that's done.", 'turn off' => "Coresmith is still making shop_back from the changes it kept. Turn this off once that's done."]],
+    'a backup' => [false, ['detach' => "Coresmith is still making shop_back on forge-02 from what forge-01 kept. Try again once that's done.", 'delete' => "Coresmith is still making shop_back from shop. Delete shop once that's done."]],
+]);
+
 test('an app on a server that is gone moves once its database is somewhere else', function () {
     Queue::fake();
     $other = elsewhereServer($this->team, 'forge-02');

@@ -46,4 +46,12 @@
         {/if}
         <FieldError message={error} />
     </div>
+{:else if error || home?.reason}
+    <div class={className} role={error ? undefined : 'status'}>
+        {#if error}
+            <FieldError message={error} />
+        {:else}
+            <p class="m-0 text-[12.5px] text-muted-foreground">{home.name} {home.reason}.</p>
+        {/if}
+    </div>
 {/if}

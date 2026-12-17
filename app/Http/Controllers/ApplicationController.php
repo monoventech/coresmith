@@ -290,7 +290,7 @@ final class ApplicationController extends Controller
                 'environment' => $this->environmentPreview((string) $application->env_variables, $canManageEnvironment),
                 'databases' => $application->databases()->orderBy('name')->get()
                     ->filter(fn(ManagedDatabase $database): bool => $request->user()->can('view', $database))
-                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$database->server ?? $server, $database]), 'status' => $database->standing($stopped), 'server' => $database->server_id === $server->id ? null : $database->server?->name])
+                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$database->server ?? $server, $database]), 'status' => $database->standing($stopped, $database->server?->unreachable_since === null ? [] : [$database->server_id]), 'server' => $database->server_id === $server->id ? null : $database->server?->name])
                     ->values()->all(),
                 'sqlite' => $this->sqlite($user, $server, $application),
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),

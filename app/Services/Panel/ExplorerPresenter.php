@@ -33,6 +33,9 @@ final class ExplorerPresenter
     /** @var list<string> */
     private array $stopped = [];
 
+    /** @var list<string> */
+    private array $away = [];
+
     public function __construct(
         private readonly TeamAccess $access,
         private readonly DeploymentPhases $phases,
@@ -47,6 +50,7 @@ final class ExplorerPresenter
         $fleet ??= new FleetSnapshot($team, $user);
         $this->concerns = $fleet->concerns();
         $this->stopped = $fleet->stoppedEngines();
+        $this->away = $fleet->servers()->whereNotNull('unreachable_since')->modelKeys();
         $applications = $this->access->applications($user, $team)->with('server')->orderBy('name')->get();
         $databases = $this->access->databases($user, $team)->orderBy('name')->get();
         $running = $fleet->running();
@@ -103,7 +107,7 @@ final class ExplorerPresenter
                 'name' => $database->name,
                 'href' => route('servers.databases.show', [app(RouteKeys::class)->server($database->server_id), $database]),
                 'engine' => $database->type->value,
-                'state' => self::databaseState($database, $this->stopped),
+                'state' => self::databaseState($database, $this->stopped, $this->away),
                 'alert' => $this->concerns['database:' . $database->getKey()] ?? null,
             ])->values()->all(),
         ];
@@ -111,11 +115,13 @@ final class ExplorerPresenter
 
     /**
      * @param  list<string>  $stopped
+     * @param  list<string>  $away
      * @return array{key: string, label: string, tone: string}
      */
-    public static function databaseState(ManagedDatabase $database, array $stopped = []): array
+    public static function databaseState(ManagedDatabase $database, array $stopped = [], array $away = []): array
     {
-        return match ($database->standing($stopped)) {
+        return match ($database->standing($stopped, $away)) {
+            ManagedDatabase::AWAY => ['key' => 'away', 'label' => 'Unreachable', 'tone' => 'destructive'],
             ManagedDatabase::CREATING => ['key' => 'creating', 'label' => 'Creating', 'tone' => 'accent'],
             ManagedDatabase::FAILED => ['key' => 'failed', 'label' => 'Not created', 'tone' => 'destructive'],
             ManagedDatabase::DOWN => ['key' => 'down', 'label' => 'Not running', 'tone' => 'destructive'],

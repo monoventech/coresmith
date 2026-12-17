@@ -18,12 +18,14 @@
         history,
         server,
         database,
-        busy = false
+        busy = false,
+        stopped = false
     }: {
         history: DatabaseHistory
         server: { id: string; name: string }
         database: { id: string; name: string }
         busy?: boolean
+        stopped?: boolean
     } = $props()
 
     let asking = $state<'on' | 'off' | null>(null)
@@ -54,6 +56,16 @@
             .map((each) => ({ ...each, moment: minute(Date.now() - each.back * 60_000) }))
             .filter((each) => holds(each.moment))
     )
+
+    $effect(() => {
+        const next = firstPlace(history.places)
+
+        untrack(() => {
+            if (!history.places.some((place) => place.id === on && place.reason === null)) {
+                on = next
+            }
+        })
+    })
 
     function change() {
         const options = {
@@ -126,8 +138,11 @@
             <div class="mt-3"><PlanNote note={history.plan_note} /></div>
         {:else if history.can_change}
             <div class="mt-3">
-                <Button variant="outline" size="sm" disabled={busy || working} onclick={() => (asking = 'on')}
-                    >Turn on</Button
+                <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || stopped || working}
+                    onclick={() => (asking = 'on')}>Turn on</Button
                 >
             </div>
         {/if}
@@ -193,7 +208,9 @@
                     <p id="history-moment-note" class="m-0 mt-1.5 text-[12px] text-muted-foreground">
                         {#if away}That's {weekday.format(at(chosen))}, {clock.format(at(chosen))} where you are.{/if}
                         {database.name} and its apps stay as they are. While it works, {where} needs {history.room}
-                        of free disk.
+                        of free disk{on === '' || on === server.id
+                            ? ''
+                            : ` and holds a copy of every ${history.engine} database on ${server.name}`}.
                     </p>
                     {#if quick.length > 0}
                         <div class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
@@ -214,7 +231,11 @@
                         error={errors.on}
                     />
                     <div class="mt-3">
-                        <Button type="submit" size="sm" class="max-sm:h-11" disabled={busy || working || chosen === ''}
+                        <Button
+                            type="submit"
+                            size="sm"
+                            class="max-sm:h-11"
+                            disabled={busy || working || chosen === '' || (history.places.length > 0 && on === '')}
                             >{working ? 'Starting…' : 'Make a database as it was'}</Button
                         >
                     </div>

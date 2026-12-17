@@ -1544,7 +1544,9 @@
                               ? ' (not created)'
                               : database.status === 'down'
                                 ? ' (not running)'
-                                : ''}{/each}. When {application.databases.length === 1 ? 'its' : 'a'} password or port changes,
+                                : database.status === 'away'
+                                  ? ' (unreachable)'
+                                  : ''}{/each}. When {application.databases.length === 1 ? 'its' : 'a'} password or port changes,
                     Coresmith updates it here and restarts {application.name}.
                 </p>
             {/if}

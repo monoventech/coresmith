@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RestorePlaces;
+use App\Services\Database\RestoreSources;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,6 +57,12 @@ final class DatabaseHistoryController extends Controller
 
         if ($history === null || $history->state === DatabaseHistory::STOPPING) {
             return back();
+        }
+
+        $needed = RestoreSources::history($history);
+
+        if ($needed !== null) {
+            return back()->with('error', $needed);
         }
 
         $history->forceFill(['state' => DatabaseHistory::STOPPING, 'error' => null])->save();
