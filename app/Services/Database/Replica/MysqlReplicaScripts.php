@@ -63,7 +63,7 @@ final class MysqlReplicaScripts
                 printf '[mysqld]\nserver_id = %s\n' "$1"
                 ! maria || printf 'log_bin = coresmith-log\nbinlog_format = ROW\nsync_binlog = 1\nmax_binlog_size = 100M\nexpire_logs_days = 2\nloose_slave_connections_needed_for_purge = 0\nlog_bin_trust_function_creators = 1\nlog_slave_updates = ON\n'
                 if [ "$2" = replica ]; then
-                    printf 'read_only = ON\nevent_scheduler = OFF\nrelay_log = coresmith-relay\nrelay_log_recovery = ON\n'
+                    printf 'read_only = ON\nevent_scheduler = OFF\nrelay_log = coresmith-relay\nrelay_log_recovery = ON\nloose_slave_net_timeout = 10\nloose_replica_net_timeout = 10\n'
                     if maria; then printf 'sync_master_info = 1\nsync_relay_log = 1\nsync_relay_log_info = 1\n'; else printf 'super_read_only = ON\n'; fi
                 fi
                 printf '[coresmith-replica]\nplace = 1\n'
