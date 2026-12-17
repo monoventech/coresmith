@@ -139,7 +139,7 @@
                                     {#if holds?.create_href}
                                         <Link
                                             href={holds.create_href}
-                                            class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
+                                            class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5 sm:whitespace-nowrap"
                                             >Create it on {holds.server}</Link
                                         >
                                     {:else}

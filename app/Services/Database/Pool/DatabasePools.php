@@ -157,7 +157,7 @@ final readonly class DatabasePools
         return $pool->switched_at === null ? new Collection : $pool->database->applications()
             ->where(fn(Builder $apps) => $apps->whereNotNull('current_release')->orWhereHas('deployments', fn(Builder $deployments) => $deployments->whereIn('status', [DeploymentStatus::Pending, DeploymentStatus::Running])))
             ->where(fn(Builder $apps) => $apps
-                ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->whereColumn('deployments.release', 'applications.current_release')->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $pool->switched_at))
+                ->where(fn(Builder $apps) => $apps->onSettingsFromBefore($pool->switched_at))
                 ->when($pool->state === DatabasePool::ENDING, fn(Builder $apps) => $apps->orWhereHas('moves', fn(Builder $moves) => $moves->whereIn('state', ApplicationMove::ACTIVE))))
             ->orderBy('name')->get();
     }

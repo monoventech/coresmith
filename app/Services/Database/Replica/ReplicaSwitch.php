@@ -90,8 +90,7 @@ final readonly class ReplicaSwitch
         return $replica->switched_at === null ? new Collection : Application::query()
             ->whereNotNull('current_release')
             ->whereHas('databases', fn($databases) => $databases->where('databases.server_id', $replica->server_id)->where('databases.type', $replica->type))
-            ->where(fn($apps) => $apps->whereNull('settings_at')->orWhere('settings_at', '<', $replica->switched_at))
-            ->whereDoesntHave('deployments', fn($deployments) => $deployments->whereColumn('deployments.release', 'applications.current_release')->where('started_at', '>=', $replica->switched_at))
+            ->onSettingsFromBefore($replica->switched_at)
             ->with('server')->orderBy('name')->get();
     }
 

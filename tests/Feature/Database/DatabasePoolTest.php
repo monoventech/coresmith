@@ -279,6 +279,9 @@ test('the page says where it stands and who still has to be deployed', function 
 
     $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()]);
     $page(fn($pool): bool => $pool['state'] === 'on' && $pool['to_deploy'] === ['storefront']);
+    $application->forceFill(['settings_at' => now()->addMinute()])->save();
+    $page(fn($pool): bool => $pool['to_deploy'] === []);
+    $application->forceFill(['settings_at' => null])->save();
     Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'release' => $application->current_release, 'started_at' => now()->addMinute()]);
     $page(fn($pool): bool => $pool['to_deploy'] === []);
 
