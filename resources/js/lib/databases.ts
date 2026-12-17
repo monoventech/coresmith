@@ -27,6 +27,7 @@ export type ConnectedApp = {
     runs?: boolean
     settings?: AppSettings | null
     can_restart?: boolean
+    disconnect_href?: string | null
     link?: { state: 'linking' | 'linked' | 'failed'; error: string | null; retry: string | null } | null
 }
 
