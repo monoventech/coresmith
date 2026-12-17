@@ -619,7 +619,10 @@ test.describe('backups and restore', () => {
         )
     }
 
-    async function backupsShowing(page: Page, props: Record<string, unknown> = {}) {
+    async function backupsShowing(
+        page: Page,
+        props: Record<string, unknown> | ((current: Record<string, unknown>) => Record<string, unknown>) = {}
+    ) {
         await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
             current.backups = { rows, server_error: null, s3_error: null }
             current.offsite = { sent: 'today 02:30', error: null }
@@ -630,7 +633,7 @@ test.describe('backups and restore', () => {
                 { id: 'app-ledger', name: 'ledger', uses: true, running: false }
             ]
             current.can = { ...(current.can as Record<string, unknown>), restore: true, backup: true }
-            Object.assign(current, props)
+            Object.assign(current, typeof props === 'function' ? props(current) : props)
         })
     }
 
@@ -859,12 +862,14 @@ test.describe('backups and restore', () => {
     })
 
     test('a backup in S3 can go to another server, and one that is not says so', async ({ page }) => {
-        await backupsShowing(page, {
-            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false }
-        })
-        await withProps(page, /\/databases\/[\w.-]+$/, (props) => {
-            props.restore_places = [
-                { id: (props.server as { id: string }).id, name: 'forge-01', reason: "isn't answering" },
+        await backupsShowing(page, (current) => ({
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false },
+            restore_places: [
+                {
+                    id: (current.server as { id: string } | undefined)?.id ?? '',
+                    name: 'forge-01',
+                    reason: "isn't answering"
+                },
                 { id: '01k0000000000000000000000a', name: 'forge-02', reason: null },
                 {
                     id: '01k0000000000000000000000b',
@@ -872,7 +877,7 @@ test.describe('backups and restore', () => {
                     reason: 'has PostgreSQL 16, and this needs 18 or newer'
                 }
             ]
-        })
+        }))
         await gotoDatabase(page, 'forge-01', 'atlas_production')
         const ask = async (when: string) => {
             await page.getByRole('button', { name: `More for the backup from ${when}` }).click()
@@ -887,6 +892,7 @@ test.describe('backups and restore', () => {
 
         await ask('Nov 11, 02:00')
         await expect(server).toHaveValue('01k0000000000000000000000a')
+        await expect(dialog(page)).toContainText("forge-01 isn't answering.")
         await expect(server.getByRole('option', { name: "forge-01 (isn't answering)" })).toBeDisabled()
         await expect(
             server.getByRole('option', { name: 'web-01 (has PostgreSQL 16, and this needs 18 or newer)' })

@@ -131,7 +131,7 @@ test.describe('going back in time', () => {
         const asked = page.waitForRequest((request) => request.url().endsWith('/back') && request.method() === 'POST')
         const loaded = page.waitForEvent('load')
         await make.click()
-        expect((await asked).postDataJSON()).toEqual({ moment: value })
+        expect((await asked).postDataJSON()).toEqual({ moment: value, on: ON.places[0].id })
         await loaded
     })
 

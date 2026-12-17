@@ -28,12 +28,22 @@
             disabled: place.reason !== null
         }))
     )
+    const home = $derived(places[0])
 </script>
 
 {#if places.length > 1}
     <div class={className}>
         <Label for={id} class="mb-1.5">Make it on</Label>
-        <NativeSelect {id} bind:value {options} aria-invalid={error ? true : undefined} />
+        <NativeSelect
+            {id}
+            bind:value
+            {options}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={home.reason ? `${id}-home` : undefined}
+        />
+        {#if home.reason}
+            <p id="{id}-home" class="m-0 mt-1.5 text-[12.5px] text-muted-foreground">{home.name} {home.reason}.</p>
+        {/if}
         <FieldError message={error} />
     </div>
 {/if}
