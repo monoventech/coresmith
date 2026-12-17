@@ -82,22 +82,46 @@ final class DatabaseImport
         BASH;
 
     private const POSTGRES = <<<'AWK'
+        function plain(name) { gsub(/"/, "", name); return name }
+        function relation(name) { sub(/ \(.*$/, "", name); sub(/ +FROM stdin;.*$/, "", name); return plain(name) }
+        function orphan(name, made, home) {
+            if (left == "" || !tables || (name in made) || index(name, ".") == 0) return 0
+            home = name; sub(/\..*$/, "", home)
+            return home != "public" && !(home in kept)
+        }
+        function anyone(line, at, from, size) {
+            at = line ~ /^CREATE POLICY "/ ? index(line, "\" ON ") + 5 : index(line, " ON ") + 4
+            if (!match(substr(line, at), / TO [^()]+( USING \(| WITH CHECK \(|;$)/)) return line
+            from = at + RSTART - 1; size = RLENGTH
+            match(substr(line, from, size), /( USING \(| WITH CHECK \(|;)$/)
+            return substr(line, 1, from - 1) substr(line, from + RSTART - 1)
+        }
         BEGIN { left = "" }
-        copying { print; if ($0 == "\\.") copying = 0; next }
+        copying { if (copying == 1) print; if ($0 == "\\.") copying = 0; next }
+        skipping { if (/;[ \t\r]*$/) skipping = 0; next }
         quoted { print; if (index($0, tag)) quoted = 0; next }
-        /^COPY .* FROM stdin;/ { copying = 1; print; next }
+        /^COPY .* FROM stdin;/ { copying = orphan(relation(substr($0, 6)), tabled) ? 2 : 1; if (copying == 1) print; next }
         /^\\(un)?restrict / { next }
         /^\\/ { next }
         /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES|SECURITY LABEL|CREATE ROLE|ALTER ROLE|CREATE DATABASE|ALTER DATABASE|DROP DATABASE|CREATE PUBLICATION|ALTER PUBLICATION|CREATE SUBSCRIPTION|ALTER SUBSCRIPTION|COMMENT ON EXTENSION|COMMENT ON SCHEMA public|CREATE SCHEMA public|CREATE SCHEMA IF NOT EXISTS public|DROP SCHEMA IF EXISTS public|DROP SCHEMA public)( .*)?;$/ { next }
+        /^(CREATE|ALTER|DROP|COMMENT ON) EVENT TRIGGER / { if (!/;[ \t\r]*$/) skipping = 1; next }
         /^ALTER .* OWNER TO .*;$/ { next }
         /^SET (transaction_timeout|default_table_access_method) .*;$/ { next }
         /^CREATE EXTENSION / {
             name = $0; sub(/^CREATE EXTENSION (IF NOT EXISTS )?"?/, "", name); sub(/[" ;].*$/, "", name)
             if (index(keep, " " name " ") == 0) { left = left " " name; next }
             wanted = wanted " " name
+            home = $0; if (sub(/^.* SCHEMA /, "", home)) { sub(/[ ;].*$/, "", home); kept[plain(home)] = 1 }
         }
         /^DROP EXTENSION / { next }
-        /^CREATE (UNLOGGED )?TABLE / { tables++ }
+        /^CREATE (UNLOGGED |FOREIGN )?TABLE / {
+            name = $0; sub(/^CREATE (UNLOGGED |FOREIGN )?TABLE (IF NOT EXISTS )?/, "", name); tabled[relation(name)] = 1
+            if ($2 != "FOREIGN") tables++
+        }
+        /^CREATE SEQUENCE / { name = $0; sub(/^CREATE SEQUENCE (IF NOT EXISTS )?/, "", name); sub(/;.*$/, "", name); counted[plain(name)] = 1 }
+        /^ +SEQUENCE NAME / { name = $0; sub(/^ +SEQUENCE NAME /, "", name); counted[plain(name)] = 1 }
+        /^SELECT pg_catalog\.setval\('/ { name = $0; sub(/^SELECT pg_catalog\.setval\('/, "", name); sub(/', .*$/, "", name); if (orphan(plain(name), counted)) next }
+        /^CREATE POLICY / { $0 = anyone($0) }
         /(^|[ \t])(AS|DO|IS) \$[A-Za-z_0-9]*\$/ {
             match($0, /\$[A-Za-z_0-9]*\$/); tag = substr($0, RSTART, RLENGTH)
             if (!index(substr($0, RSTART + RLENGTH), tag)) quoted = 1

@@ -18,9 +18,13 @@ final class PostgresDriver
 
     public const SAFE_EXTENSIONS = ['vector', 'postgis', 'postgis_topology', 'pg_stat_statements', 'earthdistance', 'pg_buffercache', 'amcheck', 'intagg'];
 
-    public const EXTENSION_COMMENTS = <<<'AWK'
-        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } !copy && /^SET transaction_timeout = / { next } !copy && /^\\(un)?restrict / { next } { print }
+    public const LOADABLE = <<<'AWK'
+        /^COPY .* FROM stdin;$/ { copy = 1 } copy && /^\\\.$/ { copy = 0; print; next } !copy && /^COMMENT ON EXTENSION / { next } !copy && /^SET transaction_timeout = / { next } !copy && /^\\(un)?restrict / { next } !copy && /^CREATE SCHEMA [^ ]+;$/ { sub(/SCHEMA/, "SCHEMA IF NOT EXISTS") } { print }
         AWK;
+
+    private const ASKS_FOR = <<<'BASH'
+        gunzip -c "$1" 2> /dev/null | awk '/^(CREATE TABLE|COPY) / { exit } /^CREATE EXTENSION /' | head -n 200
+        BASH;
 
     private const LOAD = <<<'BASH'
         set -o pipefail
@@ -160,7 +164,37 @@ final class PostgresDriver
         $database = SafeName::assertDatabaseIdentifier($database);
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', self::LOAD, 'load', $source, self::EXTENSION_COMMENTS, $passfile, (string) $port, $user, $database]));
+        return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', self::LOAD, 'load', $source, self::LOADABLE, $passfile, (string) $port, $user, $database]));
+    }
+
+    public function asksFor(string $source): string
+    {
+        return implode(' ', array_map(escapeshellarg(...), ['bash', '-c', self::ASKS_FOR, 'asks', $source]));
+    }
+
+    /**
+     * @return array<string, string|null>
+     */
+    public static function asked(string $output): array
+    {
+        preg_match_all('/^CREATE EXTENSION (?:IF NOT EXISTS )?"?([a-z][a-z0-9_-]{0,62})"?(?:(?: WITH)? SCHEMA "?([a-z_][a-z0-9_]{0,62})"?)?\b.*;$/m', $output, $lines, PREG_SET_ORDER);
+
+        return array_column(array_map(fn(array $line): array => [$line[1], in_array($line[2] ?? '', ['', 'public', 'topology'], true) || str_starts_with($line[2], 'pg_') ? null : $line[2]], $lines), 1, 0);
+    }
+
+    /**
+     * @param  list<string>  $schemas
+     */
+    public function handOver(string $database, string $user, array $schemas): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+        $user = SafeName::assertDatabaseIdentifier($user);
+        $schemas = array_map(SafeName::assertDatabaseIdentifier(...), $schemas);
+
+        return implode(' ', [
+            ...array_map(fn(string $schema): string => "CREATE SCHEMA IF NOT EXISTS \"{$schema}\"; ALTER SCHEMA \"{$schema}\" OWNER TO \"{$user}\"; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA \"{$schema}\" TO \"{$user}\";", $schemas),
+            "ALTER DATABASE \"{$database}\" SET search_path TO \"\$user\", public, " . implode(', ', array_map(fn(string $schema): string => "\"{$schema}\"", $schemas)) . ';',
+        ]);
     }
 
     public function explain(string $database, string $user, int $port, string $passfile, string $sql): string

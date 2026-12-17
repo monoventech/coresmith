@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Exceptions\BackupNotFoundException;
+use App\Exceptions\ExtensionRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Exceptions\UnsafeNameException;
 use App\Models\ManagedDatabase;
@@ -14,6 +15,7 @@ use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
 use App\Services\Database\PostgresExtensions;
 use App\Services\SSH\SSHConnection;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Symfony\Component\Process\Process;
@@ -504,6 +506,7 @@ test('restoring postgres recreates it owned by its user with its grants and exte
         $postgres->command($postgres->createDatabase('app_db', 'app_user')),
         $postgres->command($postgres->keepOthersOut('app_db')),
         $postgres->command($postgres->grant('app_db', 'app_user', PrivilegeLevel::Standard), 'app_db'),
+        $postgres->asksFor('/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz'),
         ...$turnedOn->commands(),
         databaseManagerLoads($postgres->restore('app_db', 'app_user', 5432, '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
         "rm -f '/tmp/tmp.ReStOrE123'",
@@ -532,6 +535,52 @@ test('where MySQL keeps a binary log, triggers are let in only while the data lo
     expect($steps)->toBe(['let in', 'load', 'shut out', 'take back']);
 })->with([false, true]);
 
+test('extensions go back where the dump had them, and its user finds them there', function () {
+    $transport = databaseManagerRestoreTransport()->respondTo('CREATE TABLE|COPY', "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;\nCREATE EXTENSION IF NOT EXISTS \"uuid-ossp\" WITH SCHEMA extensions;\nCREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA geo;\nCREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n");
+    $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd', 'port' => 5432, 'extensions' => ['vector', 'pg_trgm']]);
+    $postgres = new PostgresDriver;
+
+    databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz');
+
+    $commands = collect($transport->commands());
+    $turnedOn = $commands->filter(fn(string $command): bool => str_contains($command, 'coresmith-extension'))->values();
+    $handed = $commands->search($postgres->command($postgres->handOver('app_db', 'app_user', ['extensions', 'geo']), 'app_db'));
+
+    expect($turnedOn)->toHaveCount(2)
+        ->and($turnedOn[0])->toEndWith("'SCHEMA \"extensions\"' 'extensions'")
+        ->and($turnedOn[1])->toEndWith("'SCHEMA \"public\"' ''")
+        ->and($handed)->toBeGreaterThan($commands->search($turnedOn[1]))
+        ->and($handed)->toBeLessThan($commands->search(fn(string $command): bool => str_contains($command, "'load'")))
+        ->and($postgres->handOver('app_db', 'app_user', ['extensions']))->toContain('SET search_path TO "$user", public, "extensions";');
+});
+
+test('an extension that can not be turned on stops a restore only when the dump needs it', function (string $asked, bool $stops) {
+    Exceptions::fake();
+    $transport = (new FakeSSHTransport)->respondTo('coresmith-extension', "coresmith-extension: absent\n", 3)->respondTo('CREATE TABLE|COPY', $asked)->respondTo('mktemp', "/tmp/tmp.ReStOrE123\n");
+    $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'app_db', 'db_user' => 'app_user', 'db_password' => 'S3cretPassw0rd', 'port' => 5432, 'extensions' => ['vector']]);
+    $restore = fn() => databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz');
+
+    $stops ? expect($restore)->toThrow(ExtensionRefused::class) : $restore();
+
+    expect(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, "'load'")))->toBe(!$stops);
+})->with([
+    'it needs it' => ["CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\n", true],
+    'it does not' => ["CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;\n", false],
+]);
+
+test('what a dump asks for is read with its place, however it was written', function () {
+    expect(PostgresDriver::asked(implode("\n", [
+        'CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA heroku_ext;',
+        'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA "extensions";',
+        'CREATE EXTENSION hstore;',
+        'CREATE EXTENSION citext SCHEMA types;',
+        'CREATE EXTENSION IF NOT EXISTS plpgsql WITH SCHEMA pg_catalog;',
+        'CREATE EXTENSION IF NOT EXISTS postgis_topology WITH SCHEMA topology;',
+        'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;',
+        'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA "Robert\'); DROP TABLE x";',
+    ])))->toBe(['pg_stat_statements' => 'heroku_ext', 'uuid-ossp' => 'extensions', 'hstore' => null, 'citext' => 'types', 'plpgsql' => null, 'postgis_topology' => null, 'pg_trgm' => null, 'vector' => null]);
+});
+
 test('on a server reached as a sudo user, the credentials file belongs to root, so root can write it in /tmp', function () {
     $transport = (new FakeSSHTransport)->respondTo('coresmith-upload', "/tmp/coresmith-upload.AbCdEfGhIj\n")->respondTo('mktemp', "/tmp/tmp.ReStOrE123\n");
     $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => 'ubuntu', 'ssh_user' => 'deploy']);
@@ -549,7 +598,7 @@ test('a dump never runs through the superuser, or as root', function (DatabaseTy
 
     databaseManager()->restore(databaseConnection($transport), $database, '/tmp/app_db.sql.gz');
 
-    $dump = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'gunzip -c'));
+    $dump = collect($transport->commands())->last(fn(string $command): bool => str_contains($command, 'gunzip -c'));
 
     expect($dump)->not->toContain('sudo -u postgres')
         ->and($dump)->not->toContain('mysql --protocol=socket')
@@ -592,9 +641,9 @@ test('the dump filter keeps data rows and drops only what an older version or an
         . "\\.\n"
         . "COMMENT ON TABLE public.notes IS 'kept';\n";
 
-    $filtered = (new Process(['awk', PostgresDriver::EXTENSION_COMMENTS]))->setInput($dump)->mustRun()->getOutput();
+    $filtered = (new Process(['awk', PostgresDriver::LOADABLE]))->setInput("CREATE SCHEMA extensions;\nCREATE SCHEMA \"Odd one\";\n" . $dump)->mustRun()->getOutput();
 
-    expect($filtered)->toBe("SET client_encoding = 'UTF8';\n"
+    expect($filtered)->toBe("CREATE SCHEMA IF NOT EXISTS extensions;\nCREATE SCHEMA \"Odd one\";\nSET client_encoding = 'UTF8';\n"
         . "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\n"
         . "COPY public.notes (id, body) FROM stdin;\n"
         . "1\tCOMMENT ON EXTENSION is my note\n"
