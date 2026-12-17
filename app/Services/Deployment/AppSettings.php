@@ -100,6 +100,11 @@ final readonly class AppSettings
         return $names;
     }
 
+    public function outdated(Application $application): bool
+    {
+        return $application->settings_hash !== null && $application->settings_hash !== $this->fingerprint($application);
+    }
+
     public function waiting(Application $application): bool
     {
         return $this->runs($application) && !$this->renewing($application) && $this->outdated($application);
@@ -121,10 +126,5 @@ final readonly class AppSettings
     private function renewing(Application $application): bool
     {
         return $application->renewing_at?->gt(now()->subMinutes(self::STALLED_MINUTES)) === true;
-    }
-
-    private function outdated(Application $application): bool
-    {
-        return $application->settings_hash !== null && $application->settings_hash !== $this->fingerprint($application);
     }
 }

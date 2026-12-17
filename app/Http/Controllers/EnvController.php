@@ -42,7 +42,7 @@ final class EnvController extends Controller
         activity()->performedOn($application)->log('environment_updated');
         $built = AppSettings::builtIn($changed);
         $idle = AppSettings::idle($application);
-        $renewing = ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->waiting($application) && $this->settings->renew($application, fallBack: true);
+        $renewing = ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->outdated($application) && $this->settings->renew($application, fallBack: true);
 
         return back()->with('success', implode(' ', array_filter([
             'Saved.',

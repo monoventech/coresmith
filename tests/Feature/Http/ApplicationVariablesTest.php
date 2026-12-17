@@ -44,6 +44,16 @@ test('saving and restarting sends the new variables to the app at once', functio
         ->assertInertia(fn(AssertableInertia $page) => $page->where('application.settings', ['state' => 'restarting', 'error' => null])->where('application.restarts', true));
 });
 
+test('values saved while the app restarts with earlier ones are not forgotten', function () {
+    Queue::fake([RenewApplication::class]);
+    $app = variablesApp(['renewing_at' => now()]);
+
+    $this->actingAs(variablesUser($app))
+        ->put(route('servers.applications.env.update', [$app->server, $app]), ['env' => "LOG_LEVEL=debug\n", 'restart' => true])
+        ->assertSessionHas('success', 'Saved. Restarting shop with the new values.');
+    Queue::assertPushed(RenewApplication::class, 1);
+});
+
 test('saving alone leaves the app as it runs and says so until it restarts', function () {
     Queue::fake([RenewApplication::class]);
     $app = variablesApp();
