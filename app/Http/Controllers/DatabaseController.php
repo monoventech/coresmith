@@ -258,14 +258,19 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{server: string, href: string|null, create_href: string|null}|null
+     * @return list<array{type: string, engine: string, server: string, href: string|null, create_href: string|null}>
      */
-    private function holds(User $user, Server $server): ?array
+    private function holds(User $user, Server $server): array
     {
-        $live = DatabaseReplica::heldBy($server, DatabaseType::Postgresql)?->server;
-        $sees = $live !== null && $user->can('view', $live);
-
-        return $live === null ? null : ['server' => (string) $live->name, 'href' => $sees ? route('servers.databases.index', $live) : null, 'create_href' => $sees ? route('servers.databases.create', $live) : null];
+        return DatabaseReplica::query()->where('replica_server_id', $server->getKey())->with('server')->orderBy('type')->get()
+            ->filter(fn(DatabaseReplica $held): bool => $held->server !== null)
+            ->map(fn(DatabaseReplica $held): array => [
+                'type' => $held->type->value,
+                'engine' => $held->engine(),
+                'server' => (string) $held->server->name,
+                'href' => $user->can('view', $held->server) ? route('servers.databases.index', $held->server) : null,
+                'create_href' => $user->can('view', $held->server) ? route('servers.databases.create', $held->server) : null,
+            ])->values()->all();
     }
 
     /**

@@ -11,11 +11,13 @@ namespace App\Services\Database\Replica;
 use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\User;
+use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamAccess;
@@ -54,6 +56,7 @@ final readonly class ReplicaPresenter
             'state' => $replica->state ?? 'off',
             'stuck' => $replica !== null && in_array($replica->state, [DatabaseReplica::STARTING, DatabaseReplica::STOPPING], true) && !$replica->busy(),
             'plan_note' => $replica === null ? $planNote : null,
+            'restarts' => $replica === null && $database->type === DatabaseType::Mysql && MysqlDriver::isMariaDb($server->os_name) && DatabaseHistory::of($server, $database->type) === null,
             'left' => $this->left($user, $server, $database->type),
             'places' => $replica === null && $planNote === null ? $this->places->for($user, $server, $database->type) : [],
             'can_change' => $mayChange && ($replica?->replicaServer === null || $user->can('update', $replica->replicaServer)),
@@ -76,6 +79,7 @@ final readonly class ReplicaPresenter
     {
         $other = $replica->replicaServer;
         $following = $replica->state === DatabaseReplica::FOLLOWING;
+        $port = $replica->type === DatabaseType::Postgresql ? PostgresDriver::PORT : MysqlDriver::PORT;
 
         return [
             'on' => $other === null ? null : ['name' => (string) $other->name, 'href' => $this->access->canSeeServer($user, $other) ? route('servers.show', $other) : null],
@@ -86,7 +90,7 @@ final readonly class ReplicaPresenter
             'catching_up' => $following && $replica->error === null && ($replica->trouble_since !== null || $replica->current_until === null),
             'current_until' => $replica->current_until === null ? null : $replica->current_until->format('M j, H:i:s T'),
             'down' => $following && $replica->down(),
-            'address' => $following && $other !== null ? ['here' => '127.0.0.1:' . PostgresDriver::PORT, 'elsewhere' => $other->link_address === null ? null : "{$other->link_address}:" . PostgresDriver::PORT] : null,
+            'address' => $following && $other !== null ? ['here' => "127.0.0.1:{$port}", 'elsewhere' => $other->link_address === null ? null : "{$other->link_address}:{$port}"] : null,
             'switch' => $this->switched($replica),
             'apps' => $this->switch->behind($replica)->filter(fn(Application $application): bool => $this->access->canSeeApplication($user, $application))->map(fn(Application $application): array => $this->waiting($application, $replica))->values()->all(),
             'unlinked' => $this->unlinked($user, $replica),

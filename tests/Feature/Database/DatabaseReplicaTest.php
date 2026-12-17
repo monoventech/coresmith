@@ -164,9 +164,9 @@ test('the server that keeps a replica takes no database of that kind, and neithe
     $this->post(route('servers.databases.store', $other), ['type' => 'postgresql', 'application_id' => $app->id, 'privilege_level' => 'standard'])
         ->assertSessionHasErrors(['type' => 'db-02 holds the replica of PostgreSQL on db-01. Create the database on db-01 instead.']);
     $this->post(route('servers.databases.store', $other), ['type' => 'mysql', 'application_id' => $app->id, 'privilege_level' => 'standard'])->assertSessionHasNoErrors();
-    $this->get(route('servers.databases.create', $other))->assertInertia(fn(AssertableInertia $page) => $page->where('holds', ['server' => 'db-01', 'href' => route('servers.databases.index', $server), 'create_href' => route('servers.databases.create', $server)]));
-    $this->get(route('servers.databases.index', $other))->assertInertia(fn(AssertableInertia $page) => $page->where('holds.server', 'db-01'));
-    $this->get(route('servers.databases.index', $server))->assertInertia(fn(AssertableInertia $page) => $page->where('holds', null));
+    $this->get(route('servers.databases.create', $other))->assertInertia(fn(AssertableInertia $page) => $page->where('holds', [['type' => 'postgresql', 'engine' => 'PostgreSQL', 'server' => 'db-01', 'href' => route('servers.databases.index', $server), 'create_href' => route('servers.databases.create', $server)]]));
+    $this->get(route('servers.databases.index', $other))->assertInertia(fn(AssertableInertia $page) => $page->where('holds.0.server', 'db-01'));
+    $this->get(route('servers.databases.index', $server))->assertInertia(fn(AssertableInertia $page) => $page->where('holds', []));
 
     expect(app(ServerLinks::class)->removal($other))->toBe('db-02 holds the replica of PostgreSQL on db-01. Remove the replica first.')
         ->and(app(ServerLinks::class)->removal($server))->toBe('PostgreSQL on db-01 has a replica on db-02. Switch to it, or remove the replica first.')
