@@ -361,7 +361,7 @@ test.describe('an application', () => {
         const line = page.getByTestId('connected-databases')
 
         await expect(line).toHaveText(
-            'Connected to atlas_production. Coresmith updates its settings here when its password or port changes.'
+            'Connected to atlas_production. When its password or port changes, Coresmith updates it here and restarts atlas.'
         )
         await line.getByRole('link', { name: 'atlas_production', exact: true }).click()
         await expect(page.getByRole('heading', { level: 1, name: 'atlas_production', exact: true })).toBeVisible()

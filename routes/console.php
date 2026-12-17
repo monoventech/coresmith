@@ -29,6 +29,7 @@ use App\Jobs\RefreshRuntimeReleases;
 use App\Jobs\RemoveOldEngine;
 use App\Jobs\RestartCaddyAfterCrash;
 use App\Jobs\ResumeCloudTasks;
+use App\Jobs\StartPostgresAtBoot;
 use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerFrontDoor;
 use App\Jobs\SyncServerTunnel;
@@ -84,6 +85,8 @@ Schedule::call(function (): void {
 Schedule::call(fn() => ApplyPhpLimits::catchUp())->everyFiveMinutes()->name('coresmith:write-php-limits')->withoutOverlapping();
 
 Schedule::call(fn() => KeepPhpSockets::catchUp())->everyFiveMinutes()->name('coresmith:keep-php-sockets')->withoutOverlapping();
+
+Schedule::call(fn() => StartPostgresAtBoot::catchUp())->everyFiveMinutes()->name('coresmith:start-postgres-at-boot')->withoutOverlapping();
 
 Schedule::call(fn() => ApplyRedisSettings::catchUp())->everyFiveMinutes()->name('coresmith:write-redis-settings')->withoutOverlapping();
 
