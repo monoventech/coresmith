@@ -91,6 +91,12 @@ final class ChangeEngineVersion implements ShouldQueue
             $error = "Coresmith lost touch with {$server->name} while it changed {$this->engine->name()}. Its page says which version it runs. " . SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
         }
 
+        $earlier = ((array) $this->engine->upgrade)['kept'] ?? null;
+
+        if ($error === null && is_int($earlier) && !in_array($earlier, [$this->from, $this->to], true)) {
+            rescue(fn() => $upgrade->forget($connections->for($server), $earlier));
+        }
+
         $held === null || rescue(fn() => app(DatabaseHistories::class)->restart($connections->for($server), $held));
 
         if ($server !== null && DatabasePool::onServer($server)->whereIn('state', DatabasePool::RUNNING)->exists()) {

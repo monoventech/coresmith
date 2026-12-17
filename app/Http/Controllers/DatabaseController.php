@@ -64,6 +64,7 @@ use App\Services\Panel\Formats;
 use App\Services\Panel\Paging;
 use App\Services\Panel\ProjectPresenter;
 use App\Services\Panel\ServerPresenter;
+use App\Services\Server\OsDetector;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
@@ -153,7 +154,7 @@ final class DatabaseController extends Controller
                 ])
                 ->values()->all(),
             'add_app_href' => $request->user()->hasTeamAbility($server->team, Ability::CreateApplication) ? route('servers.applications.create', $server) : null,
-            'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'system' => ucfirst((string) $server->os_name)],
+            'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'shipped' => PostgresVersions::shippedOn($server), 'system' => OsDetector::TESTED[$server->os_name][0] ?? ucfirst((string) $server->os_name)],
         ]);
     }
 

@@ -45,7 +45,8 @@ final class DatabaseImport
           link)
             outsider curl --config "$secret" --fail --silent --show-error --location --proto '=http,https' --proto-redir '=http,https' --connect-timeout 20 --speed-limit 1 --speed-time 120 --retry 2 < /dev/null | limited > "$raw" ;;
           postgres)
-            outsider PGPASSFILE="$secret" PGCONNECT_TIMEOUT=20 PGSSLMODE="$ssl" pg_dump --no-owner --no-acl --no-publications --no-subscriptions "$@" < /dev/null | limited > "$raw" ;;
+            dumper=$(command -v /etc/coresmith-postgresql/pg_dump || echo pg_dump)
+            outsider PGPASSFILE="$secret" PGCONNECT_TIMEOUT=20 PGSSLMODE="$ssl" "$dumper" --no-owner --no-acl --no-publications --no-subscriptions "$@" < /dev/null | limited > "$raw" ;;
           mysql)
             extra=()
             help=$(mysqldump --help 2>/dev/null)
@@ -65,7 +66,8 @@ final class DatabaseImport
           '') stop empty ;;
           5047444d50)
             case "$keep" in mysql*) stop other ;; esac
-            plain() { outsider pg_restore --no-owner --no-acl --file=-; } ;;
+            restorer=$(command -v /etc/coresmith-postgresql/pg_restore || echo pg_restore)
+            plain() { outsider "$restorer" --no-owner --no-acl --file=-; } ;;
           504b*|28b52ffd*|425a68*|fd377a*|1f8b*|fffe*|feff*) stop format ;;
           *)
             if head -c 2000 "$sample" | grep -qi '<html\|<!doctype'; then stop page; fi

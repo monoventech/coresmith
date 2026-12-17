@@ -18,6 +18,7 @@ use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
 use App\Jobs\KeepHistory;
+use App\Jobs\KeepPhpSockets;
 use App\Jobs\MoveCaddyAdminToSocket;
 use App\Jobs\OpenCaddyTimeouts;
 use App\Jobs\PollRepositories;
@@ -79,6 +80,8 @@ Schedule::call(function (): void {
 })->everyFiveMinutes()->name('coresmith:check-apps')->withoutOverlapping();
 
 Schedule::call(fn() => ApplyPhpLimits::catchUp())->everyFiveMinutes()->name('coresmith:write-php-limits')->withoutOverlapping();
+
+Schedule::call(fn() => KeepPhpSockets::catchUp())->everyFiveMinutes()->name('coresmith:keep-php-sockets')->withoutOverlapping();
 
 Schedule::call(fn() => ApplyRedisSettings::catchUp())->everyFiveMinutes()->name('coresmith:write-redis-settings')->withoutOverlapping();
 

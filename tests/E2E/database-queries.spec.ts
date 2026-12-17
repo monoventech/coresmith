@@ -129,8 +129,10 @@ test.describe('slow queries', () => {
         await page.route('**/queries/on', (route) =>
             route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
         )
+        const loaded = page.waitForEvent('load')
         await dialog(page).getByRole('button', { name: 'Restart PostgreSQL' }).click()
         await sent
+        await loaded
     })
 
     test("somebody else's engine is left alone, and says what to turn on", async ({ page }) => {

@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.8.73 (2026-12-17)
+
+### Added
+- feat: PostgreSQL versions on Rocky, AlmaLinux and Amazon Linux (#366)
+
+### Fixed
+- fix: PHP apps and Coresmith itself come back after a restart (#370)
+
+### Changed
+- test: tests that run side by side share no database file (#368)
+
+## Fixed
+
+- **PHP apps come back after their server restarts.** Until now they answered 502 until their next deploy, because a folder they need is emptied at every boot. Once you update, Coresmith fixes every connected server within a few minutes, without a deploy. An app that's down because of this starts again by itself.
+- **Coresmith itself starts with its server on Rocky Linux, AlmaLinux, Fedora and Amazon Linux.** Run the installer once more there (see Upgrading). Ubuntu and Debian weren't affected.
+- **The installer works on Rocky Linux and AlmaLinux servers where EPEL is switched off.**
+
+## What's new
+
+- **PostgreSQL versions on Rocky Linux, AlmaLinux and Amazon Linux.** A server's first PostgreSQL database can start on any version up to 19, as on Ubuntu and Debian. A database's page upgrades PostgreSQL to a newer version, with a week to go back, and pgvector is there too.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- If you run Coresmith yourself on Rocky Linux, AlmaLinux, Fedora or Amazon Linux, also run the installer once more on that server. Otherwise Coresmith stays off the next time it restarts. It keeps your settings:
+
+  ```bash
+  curl -fsSL https://get.coresmith.io/install | sudo bash
+  ```
+
 ## v0.8.72 (2026-12-17)
 
 ### Added

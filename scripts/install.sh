@@ -31,7 +31,7 @@ export PATH="$PATH:/usr/local/bin"
 
 LAST_STEP=""
 
-readonly CORESMITH_VERSION="0.8.72"
+readonly CORESMITH_VERSION="0.8.73"
 readonly CORESMITH_REPO="${CORESMITH_REPO:-https://github.com/monoventech/coresmith.git}"
 readonly CORESMITH_ROOT="/opt/coresmith"
 readonly RELEASES_DIR="$CORESMITH_ROOT/releases"
@@ -46,6 +46,7 @@ readonly LEGACY_CADDY_SITE="/etc/caddy/panel.caddy"
 readonly CADDY_ADMIN_DIR="/run/caddy-admin"
 readonly CADDY_ADMIN_SOCKET="$CADDY_ADMIN_DIR/admin.sock"
 readonly CADDY_ADMIN_TMPFILES="/etc/tmpfiles.d/coresmith-caddy.conf"
+readonly PHP_TMPFILES="/etc/tmpfiles.d/coresmith-php.conf"
 readonly CADDY_DROP_IN="/etc/systemd/system/caddy.service.d/coresmith.conf"
 readonly THIS_MACHINE_HELPER="/usr/local/libexec/coresmith/this-machine"
 readonly THIS_MACHINE_DIR="/var/lib/coresmith-this-machine"
@@ -627,7 +628,7 @@ add_php_repository() {
 }
 
 install_dnf_packages() {
-    local php="php" redis="redis" release="${OS_VERSION%%.*}"
+    local php="php" redis="redis" release="${OS_VERSION%%.*}" epel=""
 
     case "$OS_ID" in
     rocky | almalinux)
@@ -636,6 +637,7 @@ install_dnf_packages() {
         run dnf module reset php -y
         run dnf module enable "php:remi-${PHP_VERSION}" -y
         [ "$release" -lt 10 ] || redis="valkey"
+        epel="--enablerepo=epel"
         ;;
     amzn)
         php="php${PHP_VERSION}"
@@ -643,7 +645,7 @@ install_dnf_packages() {
         ;;
     esac
 
-    run dnf install -y \
+    run dnf install -y ${epel:+"$epel"} \
         "$php-fpm" "$php-cli" "$php-mbstring" "$php-xml" "$php-zip" "$php-bcmath" \
         "$php-gd" "$php-pdo" "$php-pecl-redis6" "$php-intl" "$php-pgsql" "$php-mysqlnd" \
         "$php-process" "$php-sodium"
@@ -1147,7 +1149,9 @@ configure_caddy() {
     log "Phase 6/8: configuring Caddy for Coresmith..."
 
     local fpm_sock="/run/php/coresmith-panel-fpm.sock"
-    mkdir -p /run/php
+    printf 'd /run/php 0755 root root -\n' >"$PHP_TMPFILES"
+    chmod 0644 "$PHP_TMPFILES"
+    run systemd-tmpfiles --create "$PHP_TMPFILES"
 
     printf 'd %s 0750 caddy coresmith -\n' "$CADDY_ADMIN_DIR" >"$CADDY_ADMIN_TMPFILES"
     chmod 0644 "$CADDY_ADMIN_TMPFILES"
@@ -1520,6 +1524,7 @@ install_uninstall_helper() {
 	LEGACY_PANEL_SITE="/etc/caddy/panel.caddy"
 	CADDY_CONFIG="/etc/caddy/caddy-config.json"
 	CADDY_ADMIN_TMPFILES="/etc/tmpfiles.d/coresmith-caddy.conf"
+	PHP_TMPFILES="/etc/tmpfiles.d/coresmith-php.conf"
 	CADDY_ADMIN_DIR="/run/caddy-admin"
 	FPM_POOLS="/etc/php/*/fpm/pool.d /etc/php-fpm.d /etc/php/fpm/pool.d"
 	FPM_POOL="coresmith-panel.conf"
@@ -1901,7 +1906,7 @@ install_uninstall_helper() {
 	        systemctl restart caddy >/dev/null 2>&1 || warn "Caddy didn't restart. Run systemctl restart caddy so the apps' sites load."
 	    else
 	        systemctl reload caddy >/dev/null 2>&1 || systemctl restart caddy >/dev/null 2>&1 || true
-	        rm -f "$CADDY_ADMIN_TMPFILES"
+	        rm -f "$CADDY_ADMIN_TMPFILES" "$PHP_TMPFILES"
 	        rm -rf "$CADDY_ADMIN_DIR"
 	    fi
 
@@ -2624,7 +2629,15 @@ finalize() {
     log "Phase 8/8: starting services..."
 
     redis_service enable --now || true
-    run systemctl restart "php${PHP_VERSION}-fpm" || run systemctl restart php-fpm || true
+    local fpm_service
+
+    for fpm_service in "php${PHP_VERSION}-fpm" php-fpm; do
+        if run systemctl restart "$fpm_service"; then
+            run systemctl enable "$fpm_service" || true
+            break
+        fi
+    done
+
     run systemctl enable caddy
     run systemctl restart caddy
 
