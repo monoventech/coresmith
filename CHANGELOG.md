@@ -8,6 +8,16 @@
 ### Fixed
 - fix: going back in time works whatever the log's pieces are called (#372)
 
+## What's new
+
+- **A PostgreSQL replica on another server.** On a database's page, under **Backups**, choose **Add a replica** and pick a second server. Coresmith keeps a live copy of every PostgreSQL database there. If the first server dies, the page offers to switch, and your apps go on with the second one without a deploy. You can also switch while both are up, before maintenance or to move to a bigger server. It's on Business and in self-hosted Coresmith. [How replicas work](https://coresmith.io/docs/databases/replica)
+
+## Fixed
+
+- **Going back in time works on every PostgreSQL server.** Since 0.8.68, making a database as it was at an earlier minute could stop with "could not restore file … from archive", most often on servers that haven't written much yet. Your live database and what's kept in your bucket weren't touched. If it happened to you, update, delete the database that failed and pick the same minute again.
+- **A minute that isn't covered is named as such.** When the **Go back in time** card lists more than one stretch, it no longer suggests a range with the gap inside it.
+- **A database's page shows changes sooner** while other parts of Coresmith are busy, for example when pooling or an upgrade has finished.
+
 ## v0.8.73 (2026-12-17)
 
 ### Added
