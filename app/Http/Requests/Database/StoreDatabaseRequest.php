@@ -12,6 +12,7 @@ use App\Enums\Ability;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Models\Application;
+use App\Models\DatabaseReplica;
 use App\Models\Server;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\PostgresVersions;
@@ -58,6 +59,14 @@ final class StoreDatabaseRequest extends FormRequest
 
             if ($application === null || !$this->user()->can('manageEnvironment', $application)) {
                 $validator->errors()->add('application_id', 'Pick an app you can change.');
+
+                return;
+            }
+
+            $held = DatabaseReplica::refusesNew($this->route('server'), $this->type());
+
+            if ($held !== null) {
+                $validator->errors()->add('type', $held);
 
                 return;
             }

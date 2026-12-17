@@ -65,6 +65,7 @@ final class PostgresReplicaScripts
             if own "$1"; then
                 dnf remove -y --noautoremove "postgresql$1*" "pgvector_$1*" > /dev/null 2>&1
                 rm -rf "/var/lib/pgsql/${1:?}" "/etc/yum.repos.d/coresmith-postgresql-${1:?}.repo"
+                for tool in /usr/bin/psql /usr/bin/pg_isready; do [ -e "$tool" ] || rm -f "$tool"; done
                 apart
             else
                 package=$(rpm -qf --qf '%{NAME}' /usr/lib/systemd/system/postgresql.service 2> /dev/null) && dnf remove -y --noautoremove "$package" > /dev/null 2>&1
@@ -107,6 +108,7 @@ final class PostgresReplicaScripts
             ask -d postgres -c 'SELECT pg_reload_conf()' > /dev/null; sleep 1
             said=$(signs 2>&1) || { say "refused $(printf '%s\n' "$said" | tail -n 1)"; exit 3; }
         fi
+        sync
         say allowed
         BASH;
 
@@ -114,7 +116,10 @@ final class PostgresReplicaScripts
         major=$1
         while read -r version name port status; do
             [ -n "$version" ] || continue
-            [ ! -f "$(held "$version")/standby.signal" ] || [ ! -f "$work/ours" ] || continue
+            if [ -f "$(held "$version")/standby.signal" ] && [ -f "$work/ours" ]; then
+                [ "$version" = "$major" ] || drops "$version" "$name"
+                continue
+            fi
             [ "$status" = online ] && bare "$port" || { say "taken $version"; exit 3; }
             [ "$version $name" = "$major main" ] || drops "$version" "$name"
         done <<< "$(here)"
@@ -151,6 +156,7 @@ final class PostgresReplicaScripts
         systemctl reset-failed "$(unit "$major")" 2> /dev/null
         systemctl start "$(unit "$major")"
         answers 240 || failed "$(logged "$major" "$began")"
+        sync
         echo "done $(date +%s)" > "$work/said"
         BASH;
 
@@ -181,7 +187,7 @@ final class PostgresReplicaScripts
         printf '[Unit]\nDescription=Ask the other server every 15 seconds whether it took over\n\n[Timer]\nOnActiveSec=15\nOnUnitActiveSec=15\nAccuracySec=1\n\n[Install]\nWantedBy=timers.target\n' > "$units/coresmith-replica-guard.timer"
         systemctl daemon-reload
         systemctl enable --quiet --now coresmith-replica-guard.timer
-        sync "$units/coresmith-replica-guard.service" "$units/coresmith-replica-guard.timer"
+        sync
         BASH;
 
     public const LOOK = <<<'BASH'
@@ -223,6 +229,7 @@ final class PostgresReplicaScripts
         last=$(ask -d postgres -c 'SELECT coalesce(extract(epoch FROM pg_last_xact_replay_timestamp()), 0)::bigint')
         ask -d postgres -c 'ALTER SYSTEM RESET primary_conninfo' -c 'ALTER SYSTEM RESET primary_slot_name' -c 'ALTER SYSTEM RESET hot_standby_feedback' -c "ALTER SYSTEM SET max_slot_wal_keep_size = '${keep}MB'" -c 'SELECT pg_reload_conf()' -c "SELECT pg_create_physical_replication_slot('coresmith_replica', true) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'coresmith_replica')" > /dev/null
         rm -f "$work/ours" "$work/said"
+        sync
         say "live $last"
         BASH;
 
@@ -241,6 +248,7 @@ final class PostgresReplicaScripts
         systemctl start "$(unit "$major")"
         answers 240 || { say "refused $(logged "$major" "$began")"; exit 3; }
         ask -d postgres -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica' AND NOT active" > /dev/null
+        sync
         say follows
         BASH;
 
@@ -253,12 +261,12 @@ final class PostgresReplicaScripts
         BASH;
 
     public const FORGET = <<<'BASH'
-        major=$1
+        major=$1 left=$2
+        [ "$left" = 1 ] || [ -f "$work/ours" ] || { say elsewhere; exit 3; }
         systemctl stop coresmith-replica-copy 2> /dev/null
         systemctl disable --now coresmith-replica-guard.timer 2> /dev/null
         rm -f /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica-guard.service /etc/systemd/system/coresmith-replica-guard.timer "/etc/systemd/system/$(unit "$major").service.d/coresmith-replica.conf"
         systemctl daemon-reload
-        [ -f "$work/ours" ] || { say elsewhere; exit 3; }
         uninstalls "$major"
         rm -f "$(echo ~postgres)/coresmith-replica.pass" /var/coresmith/replica/ours /var/coresmith/replica/said /var/coresmith/replica/log /var/coresmith/replica/least /var/coresmith/replica/copy
         rmdir /var/coresmith/replica 2> /dev/null

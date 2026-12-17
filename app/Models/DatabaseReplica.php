@@ -55,6 +55,13 @@ class DatabaseReplica extends Model
         return $server === null ? null : self::query()->where('replica_server_id', $server->getKey())->where('type', $type)->first();
     }
 
+    public static function refusesNew(?Server $server, DatabaseType $type): ?string
+    {
+        $held = self::heldBy($server, $type);
+
+        return $held === null ? null : "{$server?->name} holds the replica of {$held->engine()} on {$held->server?->name}. Create the database on {$held->server?->name} instead.";
+    }
+
     public function scopeTouching(Builder $query, Server $server): void
     {
         $query->where(fn(Builder $either) => $either->where('server_id', $server->getKey())->orWhere('replica_server_id', $server->getKey()));

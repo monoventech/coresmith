@@ -18,6 +18,7 @@ use App\Jobs\FindSqliteDatabases;
 use App\Jobs\HardenSsh;
 use App\Jobs\IdleAppSleeper;
 use App\Jobs\KeepHistory;
+use App\Jobs\KeepReplica;
 use App\Jobs\MoveCaddyAdminToSocket;
 use App\Jobs\OpenCaddyTimeouts;
 use App\Jobs\PollRepositories;
@@ -34,6 +35,7 @@ use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
+use App\Models\DatabaseReplica;
 use App\Models\InstanceSetting;
 use App\Models\MoveCode;
 use App\Models\Server;
@@ -198,6 +200,10 @@ Schedule::call(function (): void {
 Schedule::call(function (): void {
     DatabaseHistory::query()->where('state', DatabaseHistory::ON)->whereHas('server', fn($server) => $server->where('status', ServerStatus::Active)->withoutTrashed())->each(fn(DatabaseHistory $history) => KeepHistory::dispatch($history));
 })->everyMinute()->name('coresmith:keep-database-histories')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    DatabaseReplica::query()->whereIn('state', [...DatabaseReplica::KEPT, DatabaseReplica::SWITCHING])->each(fn(DatabaseReplica $replica) => KeepReplica::dispatch($replica));
+})->everyMinute()->name('coresmith:keep-database-replicas')->withoutOverlapping();
 
 Schedule::call(fn() => DatabaseHistory::query()->each(fn(DatabaseHistory $history) => $history->state === DatabaseHistory::STOPPING ? EndHistory::dispatch($history) : ClearHistory::dispatch($history)))
     ->dailyAt('05:20')->name('coresmith:clear-database-histories')->withoutOverlapping();

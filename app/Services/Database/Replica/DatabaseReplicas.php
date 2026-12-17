@@ -8,8 +8,12 @@ declare(strict_types=1);
 
 namespace App\Services\Database\Replica;
 
+use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
+use App\Exceptions\EngineBusy;
+use App\Exceptions\EngineSettingsRefused;
 use App\Exceptions\ReplicaRefused;
+use App\Jobs\StartReplica;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
 use App\Models\Server;
@@ -19,6 +23,8 @@ use App\Notifications\ReplicaNotification;
 use App\Notifications\TeamNotifier;
 use App\Services\Billing\TeamBilling;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\EngineSettings;
+use App\Services\Database\EngineTuner;
 use App\Services\Links\LinkAddresses;
 use App\Services\Links\ServerLinks;
 use App\Services\Panel\Formats;
@@ -40,7 +46,7 @@ final readonly class DatabaseReplicas
 
     public const PASSWORD_LENGTH = 40;
 
-    public function __construct(private PostgresReplica $engine, private ServerLinks $links, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections) {}
+    public function __construct(private PostgresReplica $engine, private ServerLinks $links, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections, private EngineTuner $tuner) {}
 
     public function planNote(?Server $server): ?string
     {
@@ -74,6 +80,10 @@ final readonly class DatabaseReplicas
 
     public function keep(DatabaseReplica $replica): void
     {
+        if ($replica->server === null || DatabaseEngine::changingOn($replica->server, $replica->type) !== null) {
+            return;
+        }
+
         match ($replica->state) {
             DatabaseReplica::COPYING => $this->followCopy($replica, $this->read($replica->server)),
             DatabaseReplica::FOLLOWING => $this->judge($replica, $this->read($replica->server)),
@@ -82,12 +92,66 @@ final readonly class DatabaseReplicas
         };
     }
 
+    /**
+     * @param  callable(): void  $change
+     */
+    public function fit(Server $server, DatabaseEngine $engine, EngineSettings $settings, callable $change): void
+    {
+        $replica = DatabaseReplica::of($server, $engine->type);
+
+        if ($replica?->state !== DatabaseReplica::FOLLOWING || $replica->replicaServer === null) {
+            $change();
+
+            return;
+        }
+
+        $other = $replica->replicaServer;
+        $memory = ServerMemory::mb($other);
+        $follow = fn() => $this->tuner->apply($this->connections->for($other), $engine->type, new EngineSettings(EngineSettings::suggested($engine->type, $memory)->memoryMb, $settings->connections), $memory);
+
+        if ($settings->connections <= (int) $engine->max_connections) {
+            $change();
+            rescue($follow);
+
+            return;
+        }
+
+        try {
+            $follow();
+        } catch (EngineSettingsRefused | EngineBusy $refused) {
+            throw $refused;
+        } catch (RuntimeException) {
+            throw new EngineSettingsRefused("The replica on {$other->name} has to take the new number of connections first, and Coresmith can't reach it. Nothing changed.");
+        }
+
+        $change();
+    }
+
+    public function bringExtensions(?Server $server, DatabaseType $type): void
+    {
+        $replica = DatabaseReplica::of($server, $type);
+
+        if ($replica?->state === DatabaseReplica::FOLLOWING) {
+            $this->engine->prepare($this->connections->for($replica->replicaServer), $this->engine->facts($this->connections->for($replica->server)), clear: false);
+        }
+    }
+
+    public function makeAgain(?Server $server, DatabaseType $type): void
+    {
+        $replica = DatabaseReplica::of($server, $type);
+
+        if ($replica !== null && in_array($replica->state, [DatabaseReplica::COPYING, DatabaseReplica::FOLLOWING, DatabaseReplica::FAILED], true)) {
+            $replica->forceFill(['state' => DatabaseReplica::STARTING, 'error' => null, 'trouble_since' => null])->touch();
+            StartReplica::dispatch($replica);
+        }
+    }
+
     public function end(DatabaseReplica $replica): void
     {
         $major = (int) $replica->major;
 
         if ($major !== 0) {
-            $this->engine->forget($this->connections->for($replica->replicaServer), $major);
+            $this->engine->forget($this->connections->for($replica->replicaServer), $major, left: $this->leftBehind($replica));
             $this->engine->forbid($this->connections->for($replica->server), $major);
         }
 
@@ -137,6 +201,11 @@ final readonly class DatabaseReplicas
     public function tell(DatabaseReplica $replica, string $what, ?string $error = null): void
     {
         rescue(fn() => $this->notifier->send($replica->server?->team, Preferences::SERVER_ALERTS, new ReplicaNotification($replica, $what, $error), about: $replica->server));
+    }
+
+    public function leftBehind(DatabaseReplica $replica): bool
+    {
+        return $replica->switched_at !== null && ($replica->copied_at === null || $replica->copied_at->lt($replica->switched_at));
     }
 
     private function compare(Server $server, EngineFacts $facts, Server $other, EngineFacts $there): void

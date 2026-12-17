@@ -17,6 +17,8 @@
     import PoolCard from '@/components/databases/PoolCard.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
+    import ReplicaCard from '@/components/databases/ReplicaCard.svelte'
+    import ReplicaNotice from '@/components/databases/ReplicaNotice.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
@@ -36,6 +38,7 @@
         DatabaseHealth,
         DatabaseHistory,
         DatabasePool,
+        DatabaseReplica,
         DatabaseTunnel,
         DatabaseUsers,
         EngineSettings,
@@ -53,6 +56,7 @@
     import { cn } from '@/lib/utils'
     import { Form, Link, page, router } from '@inertiajs/svelte'
     import { OctagonAlert } from '@lucide/svelte'
+    import { untrack } from 'svelte'
 
     let {
         server,
@@ -79,6 +83,7 @@
         extensions = null,
         needed_extension = null,
         history = null,
+        replica = null,
         pool = null,
         numbers = null,
         tunnel = null,
@@ -131,6 +136,7 @@
         extensions?: DatabaseExtensions | null
         needed_extension?: { name: string; label: string; deploy_href: string | null } | null
         history?: DatabaseHistory | null
+        replica?: DatabaseReplica | null
         pool?: DatabasePool | null
         numbers?: DatabaseNumbers | null
         tunnel?: DatabaseTunnel | null
@@ -179,7 +185,9 @@
             : [
                   { id: 'connect', label: 'Connect' },
                   ...(health || numbers || (queries && !stopped) ? [{ id: 'health', label: 'Health' }] : []),
-                  ...((takesBackups && schedule) || history || can.import ? [{ id: 'backups', label: 'Backups' }] : []),
+                  ...((takesBackups && schedule) || history || replica || can.import
+                      ? [{ id: 'backups', label: 'Backups' }]
+                      : []),
                   ...(tuned ? [{ id: 'settings', label: 'Settings' }] : [])
               ]
     )
@@ -322,6 +330,32 @@
         }
 
         const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), working ? 4000 : 15000)
+
+        return () => clearInterval(timer)
+    })
+
+    let switching = $state(false)
+    let shownOn = untrack(() => server.id)
+
+    $effect(() => {
+        if (server.id !== shownOn) {
+            shownOn = server.id
+            router.reload()
+        }
+    })
+
+    $effect(() => {
+        const moving = ['starting', 'copying', 'switching', 'stopping'].includes(replica?.state ?? 'off')
+        const settling = moving || replica?.state === 'returning' || (replica?.apps.length ?? 0) > 0
+
+        if (!settling) {
+            return
+        }
+
+        const timer = setInterval(
+            () => router.reload({ only: ['replica', 'server', 'database', 'stopped', 'connected', 'link_host'] }),
+            moving ? 3000 : 8000
+        )
 
         return () => clearInterval(timer)
     })
@@ -536,6 +570,10 @@
             >
         {/if}
     </div>
+{/if}
+
+{#if replica}
+    <ReplicaNotice {replica} {server} {database} stopped={stopped !== null} onSwitch={() => (switching = true)} />
 {/if}
 
 {#if offsite?.error}
@@ -776,7 +814,7 @@
                 </div>
             </section>
         {/if}
-        {#if (takesBackups && schedule) || history || can.import}
+        {#if (takesBackups && schedule) || history || replica || can.import}
             <section id="backups" aria-labelledby="backups-title" class="scroll-mt-16">
                 <h2 id="backups-title" class="type-h2 m-0 mb-4 max-sm:mb-3">Backups</h2>
                 <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
@@ -790,6 +828,15 @@
                                 {server}
                                 {database}
                                 busy={unavailable || version?.state === 'running'}
+                            />
+                        {/if}
+                        {#if replica}
+                            <ReplicaCard
+                                {replica}
+                                {server}
+                                {database}
+                                busy={running || version?.state === 'running'}
+                                bind:switching
                             />
                         {/if}
                         {#if can.import}

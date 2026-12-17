@@ -110,6 +110,7 @@ final readonly class ReplicaSwitch
 
             try {
                 $this->engine->follow($this->connections->for($server), (int) $replica->major, LinkAddresses::of($other));
+                $replica->forceFill(['copied_at' => now()])->save();
             } catch (Throwable $e) {
                 $replica->forceFill(['state' => DatabaseReplica::RETURNING, 'error' => $e instanceof ReplicaRefused ? mb_substr($e->getMessage(), 0, 500) : null])->save();
             }

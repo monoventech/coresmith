@@ -14,6 +14,7 @@ use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Enums\ServerStatus;
 use App\Models\Application;
+use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
@@ -72,6 +73,8 @@ final readonly class AppDatabaseChoice
                 $problems[$field] = $server->status === ServerStatus::Active
                     ? "Your role can't create databases. Pick one that's already on {$server->name}."
                     : "Coresmith can create a database once {$server->name} is ready. Pick another option for now.";
+            } elseif (str_starts_with($choice, 'new:') && ($held = DatabaseReplica::refusesNew($server, DatabaseType::from(substr($choice, 4)))) !== null) {
+                $problems[$field] = $held;
             }
 
             if (str_starts_with($choice, 'existing:')) {

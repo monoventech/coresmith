@@ -57,6 +57,7 @@ use App\Services\Database\QueryStats;
 use App\Services\Database\Redis\RedisKeys;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
+use App\Services\Database\Replica\ReplicaPresenter;
 use App\Services\Database\SharedRedis;
 use App\Services\Links\ServerLinks;
 use App\Services\Network\ServerAddresses;
@@ -175,9 +176,14 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response
+    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
     {
         $this->authorize('view', $database);
+
+        if ($database->server_id !== $server->id && $database->server !== null && $database->team_id === $server->team_id) {
+            return to_route('servers.databases.show', [$database->server, $database]);
+        }
+
         $this->assertBelongsTo($server, $database);
 
         $user = $request->user();
@@ -222,6 +228,7 @@ final class DatabaseController extends Controller
             'users' => fn(): ?array => $users->present($user, $database),
             'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
             'numbers' => fn(): ?array => app(NumbersPresenter::class)->for($database),
+            'replica' => fn(): ?array => app(ReplicaPresenter::class)->for($user, $server, $database),
             'pool' => fn(): ?array => app(PoolPresenter::class)->for($user, $database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'needed_extension' => $this->neededExtension($request, $user, $database),

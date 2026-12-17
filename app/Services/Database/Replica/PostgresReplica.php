@@ -163,10 +163,10 @@ final class PostgresReplica
         $this->run($connection, PostgresReplicaScripts::FORBID, self::SWITCH_SECONDS, (string) $major)->throw();
     }
 
-    public function forget(SSHConnection $connection, int $major): void
+    public function forget(SSHConnection $connection, int $major, bool $left): void
     {
         $packages = PostgresVersions::redHat($connection->server()) ? PostgresRepository::RED_HAT : '';
-        $result = $this->run($connection, $packages . PostgresReplicaScripts::FORGET, self::INSTALL_SECONDS, (string) $major);
+        $result = $this->run($connection, $packages . PostgresReplicaScripts::FORGET, self::INSTALL_SECONDS, (string) $major, $left ? '1' : '0');
 
         if (!$result->successful() && !$this->says($result->output, 'elsewhere')) {
             $result->throw();
