@@ -19,8 +19,15 @@
     import { OctagonAlert, TriangleAlert } from '@lucide/svelte'
     import { onMount } from 'svelte'
 
-    let { server, primary = null }: { server: ServerHeader; primary?: { label: string; href: string } | null } =
-        $props()
+    let {
+        server,
+        primary = null,
+        offersService = true
+    }: {
+        server: ServerHeader
+        primary?: { label: string; href: string } | null
+        offersService?: boolean
+    } = $props()
 
     let renaming = $state(false)
     let detaching = $state(false)
@@ -34,6 +41,8 @@
     onMount(() => follow({ only: ['server', 'panel'], paused: () => working }))
 
     const beingDestroyed = $derived(server.cloud?.task?.type === 'destroy' && server.cloud.task.state === 'running')
+    const main = $derived(beingDestroyed ? null : primary)
+    const addsServices = $derived(offersService && server.active && server.can.createService && !beingDestroyed)
 
     const tabs = $derived([
         { label: 'Apps', href: server.tabs.apps },
@@ -123,13 +132,26 @@
             </div>
         {/if}
     </div>
-    {#if primary || server.can.update || server.can.delete}
+    {#if main || addsServices || server.can.update || server.can.delete}
         <div class="flex flex-wrap gap-2 max-sm:w-full">
-            {#if primary && !beingDestroyed}
-                <Button href={primary.href} class="max-sm:w-full" data-testid="server-primary">{primary.label}</Button>
+            {#if main || addsServices}
+                <div class="flex flex-wrap gap-2 max-sm:w-full">
+                    {#if main}
+                        <Button href={main.href} class="max-sm:flex-1" data-testid="server-primary">{main.label}</Button
+                        >
+                    {/if}
+                    {#if addsServices}
+                        <Button
+                            variant="outline"
+                            href={route('servers.services.create', server.key)}
+                            class="max-sm:flex-1"
+                            data-testid="server-add-service">Add a service</Button
+                        >
+                    {/if}
+                </div>
             {/if}
             {#if server.can.update}
-                <Button variant="ghost" onclick={openRename}>Rename</Button>
+                <Button variant="outline" onclick={openRename}>Rename</Button>
                 {#if !server.provisioning}
                     <Button variant="outline" href={route('servers.logs', server.key)} data-testid="server-logs"
                         >Logs</Button

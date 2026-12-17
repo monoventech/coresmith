@@ -148,7 +148,7 @@
             {/if}
             {#if can.manage}
                 <div class="flex gap-2">
-                    <Button variant="ghost" onclick={() => (renaming = true)}>Rename</Button>
+                    <Button variant="outline" onclick={() => (renaming = true)}>Rename</Button>
                     <Button variant="ghost" class="text-destructive-strong" onclick={() => (deleting = true)}
                         >Delete</Button
                     >
