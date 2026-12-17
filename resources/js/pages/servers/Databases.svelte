@@ -76,6 +76,7 @@
     primary={databases.length > 0 && can.create && server.active
         ? { label: 'Create a database', href: route('servers.databases.create', server.key) }
         : null}
+    offersService={false}
 />
 
 {#if shared_redis}

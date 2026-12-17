@@ -19,8 +19,15 @@
     import { OctagonAlert, TriangleAlert } from '@lucide/svelte'
     import { onMount } from 'svelte'
 
-    let { server, primary = null }: { server: ServerHeader; primary?: { label: string; href: string } | null } =
-        $props()
+    let {
+        server,
+        primary = null,
+        offersService = true
+    }: {
+        server: ServerHeader
+        primary?: { label: string; href: string } | null
+        offersService?: boolean
+    } = $props()
 
     let renaming = $state(false)
     let detaching = $state(false)
@@ -34,6 +41,8 @@
     onMount(() => follow({ only: ['server', 'panel'], paused: () => working }))
 
     const beingDestroyed = $derived(server.cloud?.task?.type === 'destroy' && server.cloud.task.state === 'running')
+    const main = $derived(beingDestroyed ? null : primary)
+    const addsServices = $derived(offersService && server.active && server.can.createService && !beingDestroyed)
 
     const tabs = $derived([
         { label: 'Apps', href: server.tabs.apps },
@@ -123,43 +132,62 @@
             </div>
         {/if}
     </div>
-    {#if primary || server.can.update || server.can.delete}
+    {#if main || addsServices || server.can.update || server.can.delete}
         <div class="flex flex-wrap gap-2 max-sm:w-full">
-            {#if primary && !beingDestroyed}
-                <Button href={primary.href} class="max-sm:w-full" data-testid="server-primary">{primary.label}</Button>
+            {#if main || addsServices}
+                <div class="flex flex-wrap gap-2 max-sm:w-full">
+                    {#if main}
+                        <Button href={main.href} class="max-sm:flex-1" data-testid="server-primary">{main.label}</Button
+                        >
+                    {/if}
+                    {#if addsServices}
+                        <Button
+                            variant="outline"
+                            href={route('servers.services.create', server.key)}
+                            class="max-sm:flex-1"
+                            data-testid="server-add-service">Add a service</Button
+                        >
+                    {/if}
+                </div>
             {/if}
-            {#if server.can.update}
-                <Button variant="ghost" onclick={openRename}>Rename</Button>
-                {#if !server.provisioning}
-                    <Button variant="outline" href={route('servers.logs', server.key)} data-testid="server-logs"
-                        >Logs</Button
-                    >
-                {/if}
-                {#if server.terminal_href}
-                    <Button variant="outline" href={server.terminal_href} data-testid="server-terminal">Terminal</Button
-                    >
-                {/if}
-                {#if server.active && server.cloud?.task?.state !== 'running'}
-                    <Button
-                        variant="outline"
-                        onclick={() => (server.this_machine ? (rebooting = true) : reboot())}
-                        disabled={server.unreachable?.can_reboot === false}
-                        aria-describedby={server.unreachable?.can_reboot === false ? 'reboot-needs-ssh' : undefined}
-                        >Reboot server</Button
-                    >
-                {/if}
-                {#if server.cloud?.can.resize}
-                    <Button variant="outline" onclick={() => (resizing = true)}>Resize</Button>
-                {/if}
-            {/if}
-            {#if server.cloud?.can.destroy}
-                <Button variant="ghost" class="text-destructive-strong" onclick={() => (destroying = true)}
-                    >Destroy</Button
-                >
-            {:else if server.cloud ? server.cloud.can.detach : server.can.delete}
-                <Button variant="ghost" class="text-destructive-strong" onclick={() => (detaching = true)}
-                    >Detach</Button
-                >
+            {#if server.can.update || server.can.delete}
+                <div class="flex flex-wrap gap-2">
+                    {#if server.can.update}
+                        <Button variant="outline" onclick={openRename}>Rename</Button>
+                        {#if !server.provisioning}
+                            <Button variant="outline" href={route('servers.logs', server.key)} data-testid="server-logs"
+                                >Logs</Button
+                            >
+                        {/if}
+                        {#if server.terminal_href}
+                            <Button variant="outline" href={server.terminal_href} data-testid="server-terminal"
+                                >Terminal</Button
+                            >
+                        {/if}
+                        {#if server.active && server.cloud?.task?.state !== 'running'}
+                            <Button
+                                variant="outline"
+                                onclick={() => (server.this_machine ? (rebooting = true) : reboot())}
+                                disabled={server.unreachable?.can_reboot === false}
+                                aria-describedby={server.unreachable?.can_reboot === false
+                                    ? 'reboot-needs-ssh'
+                                    : undefined}>Reboot server</Button
+                            >
+                        {/if}
+                        {#if server.cloud?.can.resize}
+                            <Button variant="outline" onclick={() => (resizing = true)}>Resize</Button>
+                        {/if}
+                    {/if}
+                    {#if server.cloud?.can.destroy}
+                        <Button variant="ghost" class="text-destructive-strong" onclick={() => (destroying = true)}
+                            >Destroy</Button
+                        >
+                    {:else if server.cloud ? server.cloud.can.detach : server.can.delete}
+                        <Button variant="ghost" class="text-destructive-strong" onclick={() => (detaching = true)}
+                            >Detach</Button
+                        >
+                    {/if}
+                </div>
             {/if}
         </div>
     {/if}
