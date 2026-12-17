@@ -10,6 +10,7 @@ import {
     gotoApplication,
     gotoDatabase,
     gotoServerTab,
+    main,
     noSidewaysScroll,
     own,
     pageData,
