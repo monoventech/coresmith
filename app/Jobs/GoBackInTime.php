@@ -87,7 +87,7 @@ final class GoBackInTime implements ShouldQueue
             app()->call([new CreateDatabase($this->database), 'handle']);
         } catch (Throwable $e) {
             (new CreateDatabase($this->database))->failed($e);
-            $this->progress()->finish(false, "Coresmith couldn't create {$this->database->name} on {$on->name}. Check the server is online, then delete this one and try again.");
+            $this->progress()->finish(false, $this->database->creation_error ?? "Coresmith couldn't create {$this->database->name} on {$on->name}. Check the server is online, then delete this one and try again.");
 
             return;
         }

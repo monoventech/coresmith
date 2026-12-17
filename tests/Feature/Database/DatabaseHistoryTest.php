@@ -466,6 +466,7 @@ test('what a rebuild runs into is said in plain words', function (string $output
     'it did not exist yet' => ["@@stopped missing\n", "shop didn't exist yet at that moment. Pick a later one."],
     'it filled the disk' => ["@@stopped full\n", "There isn't room for it on db-01. Free some space, then try again."],
     'the log would not replay' => ["@@said FATAL:  could not access file\n@@stopped log\n", "PostgreSQL couldn't replay its changes up to that moment. It said: FATAL:  could not access file"],
+    'a locale nobody can install' => ["@@said en_US.UTF-8\n@@stopped locale\n", "shop was made with the locale en_US.UTF-8, and Coresmith couldn't install that on db-01. Install it there, then try again."],
     'no room' => ['full', "There isn't room on db-01 to rebuild that moment. Coresmith needs 3.1 GB free for a while, for a copy of every PostgreSQL database there. Free some space, then delete this one and try again."],
 ]);
 

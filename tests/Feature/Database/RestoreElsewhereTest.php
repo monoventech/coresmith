@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
+use App\Jobs\CreateDatabase;
 use App\Jobs\FillNewDatabase;
 use App\Jobs\GoBackInTime;
 use App\Models\Application;
@@ -218,6 +219,26 @@ test('a minute is made again on another server from the bucket, with the same ve
     expect($made->server_id)->toBe($other->id)->and(DatabaseEngine::query()->where('server_id', $other->id)->sole()->starts_on)->toBe(18);
     Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy === (string) $kept->id && $job->database->is($made));
 });
+
+test('a new database waits while the engine on its server is being changed', function (string $class) {
+    $other = elsewhereRuns(elsewhereServer($this->team, 'forge-02'), '18.7');
+    $copy = ManagedDatabase::factory()->postgres()->for($other)->for($this->team)->create(['name' => 'shop_copy', 'status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'stamp' => ELSEWHERE_STAMP, 'step' => 'queued', 'copy_of' => 'shop', 'of' => $this->shop->id]]);
+    DatabaseEngine::query()->where('server_id', $other->id)->sole()->forceFill(['wanted' => ['memory_mb' => 512, 'max_connections' => 100]])->save();
+    $job = fn(): FillNewDatabase|GoBackInTime => $class === FillNewDatabase::class ? new FillNewDatabase($copy, $this->shop, ELSEWHERE_STAMP, ELSEWHERE_KEY, 2048, (string) $this->owner->id) : new GoBackInTime($copy, '01kc9999999999999999999999', ELSEWHERE_STAMP, (string) $this->owner->id);
+    $waiting = $job()->withFakeQueueInteractions();
+
+    app()->call([$waiting, 'handle']);
+
+    $waiting->assertReleased(CreateDatabase::ENGINE_WAIT_SECONDS);
+    expect($this->ssh)->toBe([])
+        ->and($copy->refresh()->status)->toBe(ManagedDatabase::CREATING)
+        ->and($copy->restore)->toMatchArray(['state' => 'running', 'step' => 'queued'])->not->toHaveKey('began_at');
+
+    $copy->forceFill(['restore' => [...$copy->restore, 'began_at' => now()->toIso8601String()]])->save();
+    DatabaseEngine::query()->update(['wanted' => null]);
+    app()->call([$job(), 'handle']);
+    expect($copy->refresh()->restore['state'])->toBe('failed')->and($copy->restore['error'])->toContain('stopped before it finished');
+})->with([FillNewDatabase::class, GoBackInTime::class]);
 
 test('nothing deletes what a database is still being made from', function (bool $back, array $refused) {
     Queue::fake();
