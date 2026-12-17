@@ -18,7 +18,7 @@ final class MoveSnapshot
 
     public const TO = 'to';
 
-    public const SWITCHED = ['server_id', 'slug', 'system_user', 'base_port', 'ssr_port', 'current_release', 'tailnet_ip', 'address_problem', 'domain_reach', 'answered_at', 'failed_checks', 'former_route_id', 'cron_written_at', 'cron_pending_since', 'cron_error', 'php_written_at', 'folder_removed_at'];
+    public const SWITCHED = ['server_id', 'slug', 'system_user', 'base_port', 'ssr_port', 'current_release', 'tailnet_ip', 'address_problem', 'domain_reach', 'answered_at', 'failed_checks', 'former_route_id', 'cron_written_at', 'cron_pending_since', 'cron_error', 'php_written_at', 'folder_removed_at', 'settings_hash', 'settings_error'];
 
     /**
      * @return array<string, mixed>

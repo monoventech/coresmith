@@ -13,7 +13,6 @@ use App\Exceptions\ReplicaRefused;
 use App\Exceptions\ReplicaUnsettled;
 use App\Jobs\BackupDatabase;
 use App\Jobs\KeepPool;
-use App\Jobs\RenewApplication;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
@@ -29,6 +28,7 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\QueryStats;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\LinkAddresses;
 use App\Services\Links\ServerLinks;
 use App\Services\Panel\Formats;
@@ -65,7 +65,7 @@ final readonly class ReplicaSwitch
 
     public const RENEW_DAYS = 7;
 
-    public function __construct(private PostgresReplica $engine, private ReplicaReach $reach, private DatabaseConnections $databases, private ServerLinks $links, private SSHConnectionManager $connections) {}
+    public function __construct(private PostgresReplica $engine, private ReplicaReach $reach, private DatabaseConnections $databases, private ServerLinks $links, private SSHConnectionManager $connections, private AppSettings $settings) {}
 
     public function over(DatabaseReplica $replica): void
     {
@@ -183,7 +183,7 @@ final readonly class ReplicaSwitch
             $this->behind($replica)
                 ->filter(fn(Application $application): bool => $application->server !== null && $application->server->unreachable_since === null)
                 ->filter(fn(Application $application): bool => Cache::add("database-replica-renews:{$application->getKey()}:{$replica->switched_at->getTimestamp()}", true, now()->addMinutes(self::RENEW_MINUTES)))
-                ->each(fn(Application $application) => RenewApplication::dispatch($application));
+                ->each(fn(Application $application) => $this->settings->renew($application));
         }
     }
 

@@ -10,13 +10,16 @@ namespace App\Jobs;
 
 use App\Exceptions\PoolRefused;
 use App\Exceptions\SSHCommandFailedException;
+use App\Models\Application;
 use App\Models\DatabasePool;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Database\Pool\DatabasePools;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Cache;
@@ -41,6 +44,15 @@ final class KeepPool implements ShouldQueue
     public function __construct(public readonly Server $server, public readonly ?DatabasePool $starting = null, public readonly array $before = [], public readonly ?User $by = null)
     {
         $this->onQueue('server-tasks');
+    }
+
+    public static function after(Application $application): void
+    {
+        ManagedDatabase::query()->with('server')
+            ->where(fn(Builder $databases) => $databases->where('server_id', $application->server_id)->orWhereHas('applications', fn(Builder $apps) => $apps->whereKey($application->getKey())))
+            ->whereHas('pool', fn(Builder $pool) => $pool->where('state', DatabasePool::ENDING))
+            ->get()->pluck('server')->filter()->unique('id')
+            ->each(fn(Server $server) => self::dispatch($server));
     }
 
     /**

@@ -12,6 +12,8 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
+use App\Services\Deployment\AppSettings;
+use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Http\RedirectResponse;
 use RuntimeException;
@@ -62,13 +64,17 @@ final class DatabasePasswordController extends Controller
         }
 
         return back()->with([
-            'success' => $rotated === [] ? 'Password rotated. Give the apps that use it the new one, then deploy.' : 'Password rotated, and ' . DatabaseConnections::handedTo($rotated, 'one'),
+            'success' => match (true) {
+                $rotated['connected'] === [] => 'Password rotated. Give the new one to the apps that use it.',
+                $rotated['restarting'] === [] => 'Password rotated, and ' . Formats::some($rotated['connected']) . (count($rotated['connected']) === 1 ? ' has' : ' have') . ' the new one.',
+                default => 'Password rotated. Restarting ' . Formats::some($rotated['restarting']) . ' with the new one.',
+            },
             'databasePassword' => $password,
         ]);
     }
 
     /**
-     * @return list<string>|null
+     * @return array{connected: list<string>, restarting: list<string>}|null
      */
     private function rotate(SSHConnectionManager $connections, DatabaseManager $databases, Server $server, ManagedDatabase $database, #[\SensitiveParameter] string $password): ?array
     {
@@ -87,7 +93,7 @@ final class DatabasePasswordController extends Controller
 
         activity()->performedOn($database)->log('database_password_rotated');
 
-        return $connected;
+        return ['connected' => $connected, 'restarting' => app(AppSettings::class)->renewEach($database->applications()->orderBy('name')->get())];
     }
 
     private function assertHasPassword(Server $server, ManagedDatabase $database): void

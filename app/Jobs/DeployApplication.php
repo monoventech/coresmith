@@ -34,6 +34,7 @@ use App\Services\Database\DatabaseWait;
 use App\Services\Database\MissingExtension;
 use App\Services\Database\Pool\PoolBypass;
 use App\Services\Deployment\AppAccount;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\DatabaseFailure;
@@ -153,6 +154,8 @@ final class DeployApplication implements ShouldQueue
     private bool $lockLost = false;
 
     private bool $pastCancelPoint = false;
+
+    private ?string $settingsHash = null;
 
     private ?string $failureReason = null;
 
@@ -476,7 +479,7 @@ final class DeployApplication implements ShouldQueue
         $this->checkpoint();
 
         $stack = $this->resolveStack($connection, $paths, $release, $application);
-        $this->reconnecting($connection, DeploymentPhases::CLONE, fn() => app(EnvironmentFile::class)->write($connection, $application, $stack->toArray()));
+        $this->reconnecting($connection, DeploymentPhases::CLONE, fn() => $this->writeSettings($connection, $application, $stack->toArray()));
         $this->checkpoint();
 
         return $stack;
@@ -706,10 +709,21 @@ final class DeployApplication implements ShouldQueue
         $application->forceFill([
             'status' => ApplicationStatus::Active,
             'current_release' => $this->timestamp,
+            'settings_hash' => $this->settingsHash,
+            'settings_error' => null,
         ])->save();
 
         DeploymentUpdated::dispatch($this->deployment);
         DeploymentSucceeded::dispatch($this->deployment);
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $stack
+     */
+    private function writeSettings(SSHConnection $connection, Application $application, ?array $stack = null): void
+    {
+        app(EnvironmentFile::class)->write($connection, $application, $stack);
+        $this->settingsHash = app(AppSettings::class)->fingerprint($application);
     }
 
     private function reconnecting(SSHConnection $connection, string $phase, Closure $work, ?Closure $beforeRetry = null): mixed
@@ -834,7 +848,7 @@ final class DeployApplication implements ShouldQueue
             });
 
             $account->ensure($connection, $application);
-            app(EnvironmentFile::class)->write($connection, $application);
+            $this->writeSettings($connection, $application);
 
             if ($token !== null) {
                 $this->installCloneToken($connection, $keys, $tokens, $application, $token);

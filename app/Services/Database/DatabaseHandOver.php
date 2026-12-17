@@ -8,16 +8,16 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
-use App\Jobs\RenewApplication;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\User;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use Illuminate\Support\Collection;
 
 final readonly class DatabaseHandOver
 {
-    public function __construct(private DatabaseConnections $connections, private ServerLinks $links) {}
+    public function __construct(private DatabaseConnections $connections, private ServerLinks $links, private AppSettings $settings) {}
 
     public function source(ManagedDatabase $database): ?ManagedDatabase
     {
@@ -54,7 +54,7 @@ final readonly class DatabaseHandOver
         return $source === null ? collect() : $this->apps($user, $database)->each(function (Application $application) use ($source, $database): void {
             $this->connections->disconnect($application, $source);
             $this->connections->connect($application, $database);
-            $application->current_release === null || RenewApplication::dispatch($application);
+            $this->settings->renew($application);
         });
     }
 }

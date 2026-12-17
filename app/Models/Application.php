@@ -49,7 +49,7 @@ class Application extends Model
 
     protected $guarded = ['id'];
 
-    protected $hidden = ['env_variables', 'deploy_key_private'];
+    protected $hidden = ['env_variables', 'deploy_key_private', 'settings_hash'];
 
     protected static function booted(): void
     {
@@ -368,6 +368,8 @@ class Application extends Model
             'runtime_pins' => 'array',
             'stack' => 'array',
             'answered_at' => 'datetime',
+            'settings_at' => 'datetime',
+            'renewing_at' => 'datetime',
             'failed_checks' => 'integer',
         ];
     }

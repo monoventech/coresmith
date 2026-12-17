@@ -12,6 +12,7 @@ use App\Jobs\PointDefaultAddress;
 use App\Jobs\ReleaseDefaultAddress;
 use App\Models\Application;
 use App\Models\Team;
+use App\Services\Deployment\AppSettings;
 use App\Services\Network\AddressResolver;
 use App\Services\Network\ServerAddresses;
 use Illuminate\Database\QueryException;
@@ -161,7 +162,7 @@ final readonly class DefaultAddress
         $next = preg_replace('/^(APP_URL=)(["\']?)https:\/\/' . preg_quote($from, '/') . '\/?\2$/m', '${1}${2}https://' . $to . '${2}', $raw);
 
         if (is_string($next) && $next !== $raw) {
-            $application->forceFill(['env_variables' => $next])->save();
+            app(AppSettings::class)->change($application, $next);
         }
     }
 

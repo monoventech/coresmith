@@ -27,6 +27,7 @@ use App\Http\Controllers\CloudServerController;
 use App\Http\Controllers\CronAiController;
 use App\Http\Controllers\CurrentTeamController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DatabaseAppsController;
 use App\Http\Controllers\DatabaseBackupDownloadController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\DatabaseCopyController;
@@ -325,6 +326,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.applications.rollback');
     Route::put('servers/{server}/applications/{application}/env', [EnvController::class, 'update'])
         ->name('servers.applications.env.update');
+    Route::post('servers/{server}/applications/{application}/env/restart', [EnvController::class, 'restart'])
+        ->middleware('throttle:20,1,process-restart')
+        ->name('servers.applications.env.restart');
     Route::post('servers/{server}/applications/{application}/databases', [ApplicationDatabaseController::class, 'store'])
         ->name('servers.applications.databases.store');
     Route::put('servers/{server}/applications/{application}/addresses', [ApplicationAddressController::class, 'update'])
@@ -441,6 +445,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')
         ->name('servers.databases.password.show');
+    Route::post('servers/{server}/databases/{database}/apps/restart', DatabaseAppsController::class)
+        ->middleware('throttle:20,1,process-restart')
+        ->name('servers.databases.apps.restart');
     Route::put('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'update'])
         ->middleware('throttle:10,1,database-password-rotation')
         ->name('servers.databases.password.update');

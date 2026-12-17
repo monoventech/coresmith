@@ -28,8 +28,8 @@ const OFF = {
     fewest: 5,
     most: 80,
     port: 6432,
-    to_deploy: [] as string[],
-    more_to_deploy: 0,
+    to_restart: [] as string[],
+    more_to_restart: 0,
     to_edit: [] as string[],
     can_change: true
 }
@@ -83,7 +83,7 @@ test.describe('connection pooling', () => {
         expect(body).toEqual({ mode: 'transaction', size: 30 })
         await expect(card(page).getByRole('status')).toContainText('Setting it up on forge-01.')
 
-        current.pool = { ...ON, mode: 'transaction', size: 30, to_deploy: ['ledger', 'storefront'], more_to_deploy: 1 }
+        current.pool = { ...ON, mode: 'transaction', size: 30, to_restart: ['ledger', 'storefront'], more_to_restart: 1 }
         await expect(card(page)).toContainText('Up to 30 connections, for apps that keep theirs open.', {
             timeout: 15_000
         })
@@ -111,7 +111,7 @@ test.describe('connection pooling', () => {
         await card(page).getByRole('button', { name: 'Turn off' }).click()
         await expect(dialog(page)).toContainText('Until then they keep using the pool.')
 
-        current.pool = { ...OFF, state: 'ending', to_deploy: ['ledger'] }
+        current.pool = { ...OFF, state: 'ending', to_restart: ['ledger'] }
         await sending(page, 'DELETE', () => dialog(page).getByRole('button', { name: 'Turn off' }).click())
         await expect(card(page).getByRole('status')).toHaveText(
             "Turned off, and it keeps running until you're done: deploy ledger."
@@ -127,7 +127,7 @@ test.describe('connection pooling', () => {
     })
 
     test('an app that kept the port in its own variables is named, with what to change', async ({ page }) => {
-        await showing(page, { ...OFF, state: 'ending', to_deploy: ['ledger'], to_edit: ['atlas', 'storefront'] })
+        await showing(page, { ...OFF, state: 'ending', to_restart: ['ledger'], to_edit: ['atlas', 'storefront'] })
         await expect(card(page).getByRole('status')).toHaveText(
             "Turned off, and it keeps running until you're done: deploy ledger. Change port 6432 to 5432 in the variables of atlas and storefront, then deploy."
         )
@@ -192,7 +192,7 @@ for (const theme of ['light', 'dark'] as const) {
 
     test(`connection pooling has no serious or critical violations in ${theme}`, async ({ page }) => {
         await useTheme(page, theme)
-        await showing(page, { ...ON, to_deploy: ['ledger'] })
+        await showing(page, { ...ON, to_restart: ['ledger'] })
         await expect(card(page).getByTestId('pool-numbers')).toBeVisible()
         await noSidewaysScroll(page)
         expect(await blockingViolations(page), `the card in ${theme}`).toEqual([])

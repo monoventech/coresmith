@@ -15,6 +15,8 @@ use App\Services\Database\DatabaseManager;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisPorts;
 use App\Services\Database\SharedRedis;
+use App\Services\Deployment\AppSettings;
+use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Http\RedirectResponse;
 use RuntimeException;
@@ -44,6 +46,7 @@ final class SharedRedisController extends Controller
                 return $port;
             });
             $connected = app(DatabaseConnections::class)->refresh($database);
+            $restarting = app(AppSettings::class)->renewEach($database->applications()->orderBy('name')->get(), fallBack: true);
         } catch (RuntimeException $e) {
             report($e);
 
@@ -56,7 +59,11 @@ final class SharedRedisController extends Controller
         activity()->performedOn($database)->withProperties(['port' => $port])->log('database_moved_off_shared_redis');
 
         return back()->with([
-            'success' => $connected === [] ? "Moved {$database->name} to a Redis of its own on port {$port}. Give the apps that use it the new port and password, then deploy." : "Moved {$database->name} to a Redis of its own on port {$port}, and " . DatabaseConnections::handedTo($connected, 'port and password'),
+            'success' => "Moved {$database->name} to a Redis of its own on port {$port}. " . match (true) {
+                $connected === [] => 'Give the new port and password to the apps that use it.',
+                $restarting === [] => Formats::some($connected) . (count($connected) === 1 ? ' has' : ' have') . ' the new port and password.',
+                default => 'Restarting ' . Formats::some($restarting) . ' with the new port and password.',
+            },
             'databasePassword' => $password,
         ]);
     }
@@ -71,7 +78,7 @@ final class SharedRedisController extends Controller
             $open = $shared->connections($connection);
 
             if ($open > 0) {
-                return back()->with('error', ($open === 1 ? '1 connection is' : "{$open} connections are") . ' still open to the shared Redis. Point the apps that use it at a Redis of their own and deploy, then try again.');
+                return back()->with('error', ($open === 1 ? '1 connection is' : "{$open} connections are") . ' still open to the shared Redis. Point the apps that use it at a Redis of their own, then try again.');
             }
 
             $shared->turnOff($connection);

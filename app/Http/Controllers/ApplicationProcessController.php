@@ -12,6 +12,7 @@ use App\Enums\PowerState;
 use App\Jobs\RestartAppProcess;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\Deployment\AppSettings;
 use App\Services\Process\ProcessManager;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -33,7 +34,7 @@ final class ApplicationProcessController extends Controller
         return back()->with('success', 'Restarting ' . RestartAppProcess::describe($process) . '.');
     }
 
-    public function restartAll(Request $request, Server $server, Application $application, ProcessManager $processes): RedirectResponse
+    public function restartAll(Request $request, Server $server, Application $application, ProcessManager $processes, AppSettings $settings): RedirectResponse
     {
         abort_unless($application->server_id === $server->id, 404);
         $this->authorize('update', $application);
@@ -41,6 +42,12 @@ final class ApplicationProcessController extends Controller
 
         if (($refusal = $this->refusal($application)) !== null) {
             return back()->with('error', $refusal);
+        }
+
+        if ($settings->waiting($application)) {
+            $settings->renew($application, fallBack: true);
+
+            return back()->with('success', "Restarting {$application->name} with its new settings.");
         }
 
         RestartAppProcess::dispatch($application, null, $request->user());

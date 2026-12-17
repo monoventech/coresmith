@@ -45,6 +45,7 @@ use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\DjangoSqlite;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Database\RailsDatabases;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeployScript;
@@ -229,6 +230,7 @@ final class ApplicationController extends Controller
         }
 
         $user = $request->user();
+        $settings = app(AppSettings::class);
         $canManageEnvironment = $user->can('manageEnvironment', $application);
         $latest = $application->deployments()->newestFirst()->first();
         $running = $latest?->status === DeploymentStatus::Running ? $latest : null;
@@ -294,6 +296,9 @@ final class ApplicationController extends Controller
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),
                 'databases_href' => route('servers.applications.databases.store', [$server, $application]),
                 'env' => $canManageEnvironment ? (string) $application->env_variables : null,
+                'settings' => $settings->state($application),
+                'restarts' => $settings->runs($application) && $user->can('update', $application),
+                'settings_href' => $user->can('update', $application) ? route('servers.applications.env.restart', [$server, $application]) : null,
                 'latest_deployment' => $latest === null ? null : [
                     ...DeploymentPresenter::row($latest->setRelation('application', $application->setRelation('server', $server))),
                     'href' => route('servers.applications.deployments.show', [$server, $application, $latest, 'from' => 'app']),

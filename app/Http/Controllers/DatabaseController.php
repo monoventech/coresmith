@@ -62,6 +62,7 @@ use App\Services\Database\RedisUsage;
 use App\Services\Database\Replica\ReplicaPresenter;
 use App\Services\Database\RestorePlaces;
 use App\Services\Database\SharedRedis;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\Network\ServerAddresses;
 use App\Services\Panel\Formats;
@@ -323,7 +324,9 @@ final class DatabaseController extends Controller
         $elsewhere = Server::query()->whereKey($applications->pluck('server_id')->unique())->whereKeyNot($server->getKey())->get()->keyBy('id');
         $links = $elsewhere->isEmpty() ? collect() : ServerLink::query()->where('database_server_id', $server->getKey())->get()->keyBy('app_server_id');
 
-        return $applications->map(function (Application $application) use ($user, $server, $elsewhere, $links): array {
+        $settings = app(AppSettings::class);
+
+        return $applications->map(function (Application $application) use ($user, $server, $elsewhere, $links, $settings): array {
             $apps = $elsewhere[$application->server_id] ?? null;
             $link = $links[$application->server_id] ?? null;
 
@@ -331,6 +334,9 @@ final class DatabaseController extends Controller
                 'name' => (string) $application->name,
                 'href' => route('servers.applications.show', [$apps ?? $server, $application]),
                 'server' => $apps?->name,
+                'runs' => $settings->runs($application),
+                'settings' => $settings->state($application),
+                'can_restart' => $user->can('update', $application),
                 'link' => $apps === null || $link === null ? null : [
                     'state' => $link->state,
                     'error' => $link->error,
