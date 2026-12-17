@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.76 (2026-12-17)
+
+### Added
+- feat: restore a database on another server (#374)
+- feat: new settings reach an app with a restart, not a deploy (#377)
+- feat: a server offers Add a service beside Add an app, and Rename has an outline (#378)
+
+### Fixed
+- fix: what you can add on a server follows your role in that team (#379)
+
 ## v0.8.75 (2026-12-17)
 
 ### Fixed
