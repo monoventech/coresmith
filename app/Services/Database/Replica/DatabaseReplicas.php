@@ -87,7 +87,7 @@ final readonly class DatabaseReplicas
         match ($replica->state) {
             DatabaseReplica::COPYING => $this->followCopy($replica, $this->read($replica->server)),
             DatabaseReplica::FOLLOWING => $this->judge($replica, $this->read($replica->server)),
-            DatabaseReplica::RETURNING => $this->bringBack($replica),
+            DatabaseReplica::RETURNING => $this->readReplica($replica) !== null && $this->copyAgain($replica, aside: true),
             default => null,
         };
     }
@@ -141,8 +141,7 @@ final readonly class DatabaseReplicas
         $replica = DatabaseReplica::of($server, $type);
 
         if ($replica !== null && in_array($replica->state, [DatabaseReplica::COPYING, DatabaseReplica::FOLLOWING, DatabaseReplica::FAILED], true)) {
-            $replica->forceFill(['state' => DatabaseReplica::STARTING, 'error' => null, 'trouble_since' => null])->touch();
-            StartReplica::dispatch($replica);
+            $this->copyAgain($replica);
         }
     }
 
@@ -315,22 +314,10 @@ final readonly class DatabaseReplicas
         }
     }
 
-    private function bringBack(DatabaseReplica $replica): void
-    {
-        if ($this->readReplica($replica) === null) {
-            return;
-        }
-
-        $this->copyAgain($replica, aside: true);
-    }
-
     private function copyAgain(DatabaseReplica $replica, bool $aside = false): void
     {
-        try {
-            $this->start($replica, $aside);
-        } catch (ReplicaRefused $refused) {
-            $replica->forceFill(['state' => DatabaseReplica::FAILED, 'error' => Str::limit($refused->getMessage(), 497)])->save();
-        }
+        $replica->forceFill(['state' => DatabaseReplica::STARTING, 'error' => null, 'trouble_since' => null])->touch();
+        StartReplica::dispatch($replica, $aside);
     }
 
     private function read(?Server $server): ?ReplicaReading

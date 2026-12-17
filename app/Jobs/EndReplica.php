@@ -38,7 +38,7 @@ final class EndReplica implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [KeepReplica::turn($this->replica)->releaseAfter(10)];
+        return [KeepReplica::turn($this->replica, $this->timeout)->releaseAfter(10)];
     }
 
     public function retryUntil(): DateTimeInterface

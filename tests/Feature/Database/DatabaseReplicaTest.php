@@ -296,7 +296,8 @@ test('a replica the first server let go of is copied again, and one whose engine
 
     $engine->forceFill(['upgrade' => null])->save();
     app()->call([new KeepReplica($replica), 'handle']);
-    expect($replica->refresh()->state)->toBe(DatabaseReplica::COPYING);
+    expect($replica->refresh()->state)->toBe(DatabaseReplica::STARTING);
+    Queue::assertPushed(StartReplica::class, fn(StartReplica $job): bool => !$job->aside);
 });
 
 test('a switch with both servers up stops one, waits for the last change, and moves everything across', function () {
@@ -381,6 +382,8 @@ test('without its server the replica takes over with what it has, and the old se
     $back = (new FakeSSHTransport)->respondTo('@@facts', REPLICA_THERE)->respondTo('@@copying', "@@down\n")->respondTo('echo ~postgres', "/var/lib/postgresql\n");
     replicaReach(['db-01' => $back, 'db-02' => (new FakeSSHTransport)->respondTo('@@facts', REPLICA_FACTS)]);
     app()->call([new KeepReplica($replica), 'handle']);
+    Queue::assertPushed(StartReplica::class, fn(StartReplica $job): bool => $job->aside);
+    app()->call([new StartReplica($replica, true), 'handle']);
     expect($replica->refresh()->state)->toBe(DatabaseReplica::COPYING)
         ->and(replicaSaid($back, "'/var/coresmith/replica/least' '1'"))->toBeTrue()
         ->and(replicaSaid($back, 'say "taken'))->toBeFalse();

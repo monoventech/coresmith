@@ -94,6 +94,7 @@ test('every feature says which plans have it', function () {
         'Database backups to S3 are part of Pro and Business.',
         'Hourly backups to S3 are part of Business.',
         'Going back in time is part of Business.',
+        'A replica on another server is part of Business.',
         'Changing monitor limits is part of Pro and Business.',
         'AI help is part of Pro and Business.',
         'Ready-made agents are part of Pro and Business. Your own commands run on every plan.',

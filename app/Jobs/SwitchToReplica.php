@@ -17,6 +17,7 @@ use App\Services\Database\Replica\ReplicaSwitch;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 use Throwable;
 
@@ -28,7 +29,7 @@ final class SwitchToReplica implements ShouldQueue
 
     public int $maxExceptions = 1;
 
-    public int $timeout = 1200;
+    public int $timeout = 600;
 
     public function __construct(public readonly DatabaseReplica $replica, public readonly bool $without)
     {
@@ -40,7 +41,7 @@ final class SwitchToReplica implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [KeepReplica::turn($this->replica)->releaseAfter(3)];
+        return [KeepReplica::turn($this->replica, $this->timeout)->releaseAfter(3)];
     }
 
     public function retryUntil(): DateTimeInterface
@@ -71,5 +72,11 @@ final class SwitchToReplica implements ShouldQueue
         } finally {
             $replicas->letGo(...$servers);
         }
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        Cache::lock(KeepReplica::turn($this->replica, $this->timeout)->getLockKey($this))->forceRelease();
+        KeepReplica::dispatch($this->replica);
     }
 }

@@ -22,22 +22,20 @@ final class KeepReplica implements ShouldQueue
 
     public const SOON_SECONDS = 5;
 
-    public const LOCK_SECONDS = 2760;
-
     public bool $deleteWhenMissingModels = true;
 
     public int $tries = 1;
 
-    public int $timeout = 2700;
+    public int $timeout = 900;
 
     public function __construct(public readonly DatabaseReplica $replica)
     {
         $this->onQueue('server-tasks');
     }
 
-    public static function turn(DatabaseReplica $replica): WithoutOverlapping
+    public static function turn(DatabaseReplica $replica, int $seconds): WithoutOverlapping
     {
-        return (new WithoutOverlapping("database-replica:{$replica->getKey()}"))->shared()->expireAfter(self::LOCK_SECONDS);
+        return (new WithoutOverlapping("database-replica:{$replica->getKey()}"))->shared()->expireAfter($seconds + 60);
     }
 
     /**
@@ -45,7 +43,7 @@ final class KeepReplica implements ShouldQueue
      */
     public function middleware(): array
     {
-        return [self::turn($this->replica)->dontRelease()];
+        return [self::turn($this->replica, $this->timeout)->dontRelease()];
     }
 
     public function handle(DatabaseReplicas $replicas, ReplicaSwitch $switch): void
