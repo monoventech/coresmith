@@ -56,7 +56,7 @@ final class StartHistory implements ShouldQueue
 
         try {
             $histories->begin($connections->for($server), $this->history);
-            activity()->performedOn($server)->log('history_turned_on');
+            activity()->performedOn($server)->withProperties(['engine' => $this->history->engine()])->log('history_turned_on');
         } catch (EngineBusy) {
             $this->refuse("A backup or a restore is running on {$server->name}, so nothing changed. Try again once it's done.");
         } catch (HistoryRefused | EngineSettingsRefused $refused) {

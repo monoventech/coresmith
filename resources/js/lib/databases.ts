@@ -73,6 +73,8 @@ export function restoreStep(step: string | null, database: string, copy = false,
 }
 
 export type DatabaseHistory = {
+    engine: string
+    restarts: boolean
     state: 'off' | 'starting' | 'on' | 'failed' | 'stopping'
     error: string | null
     plan_note: string | null

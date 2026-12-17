@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\Ability;
-use App\Enums\DatabaseType;
 use App\Jobs\EndHistory;
 use App\Jobs\GoBackInTime;
 use App\Jobs\StartHistory;
@@ -36,23 +35,23 @@ final class DatabaseHistoryController extends Controller
             return back()->with('error', $refusal);
         }
 
-        $history = DatabaseHistory::of($server);
+        $history = DatabaseHistory::of($server, $database->type);
 
         if ($history !== null && $history->state !== DatabaseHistory::FAILED) {
             return back();
         }
 
-        $history = DatabaseHistory::query()->updateOrCreate(['server_id' => $server->getKey()], ['state' => DatabaseHistory::STARTING, 'error' => null]);
+        $history = DatabaseHistory::query()->updateOrCreate(['server_id' => $server->getKey(), 'type' => $database->type], ['state' => DatabaseHistory::STARTING, 'error' => null]);
         StartHistory::dispatch($history);
 
-        return back()->with('success', "Turning it on for {$server->name}'s PostgreSQL databases.");
+        return back()->with('success', "Turning it on for {$server->name}'s {$history->engine()} databases.");
     }
 
     public function destroy(Server $server, ManagedDatabase $database): RedirectResponse
     {
         $this->assertKept($server, $database);
         $this->authorize('update', $server);
-        $history = DatabaseHistory::of($server);
+        $history = DatabaseHistory::of($server, $database->type);
 
         if ($history === null || $history->state === DatabaseHistory::STOPPING) {
             return back();
@@ -72,7 +71,7 @@ final class DatabaseHistoryController extends Controller
 
         $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i']], ['moment.*' => 'Pick a day and a time.'])['moment'];
         $moment = CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $value, 'UTC');
-        $history = DatabaseHistory::of($server);
+        $history = DatabaseHistory::of($server, $database->type);
         $copy = $history === null || $histories->refusal($server) !== null || $moment->lt($database->created_at) ? null : $histories->copyFor($history, $moment);
 
         if ($copy === null) {
@@ -106,6 +105,6 @@ final class DatabaseHistoryController extends Controller
 
     private function assertKept(Server $server, ManagedDatabase $database): void
     {
-        abort_unless($database->server_id === $server->getKey() && $database->type === DatabaseType::Postgresql && $database->tunable(), 404);
+        abort_unless($database->server_id === $server->getKey() && $database->tunable(), 404);
     }
 }

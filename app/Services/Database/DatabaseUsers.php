@@ -48,7 +48,7 @@ final class DatabaseUsers
         $postgres = $database->type === DatabaseType::Postgresql;
         $password = (string) $user->password;
 
-        $created = $connection->executeWithInput($postgres ? $this->postgres->client() : $this->mysql->client(), $postgres ? $this->postgres->createUser($user->name, $password) : $this->mysql->createUser($user->name, $password, true), sudo: true);
+        $created = $connection->executeWithInput($postgres ? $this->postgres->client() : $this->mysql->client(), $postgres ? $this->postgres->createUser($user->name, $password) : $this->mysql->createUser($user->name, $password, true, $this->mysql->logsPasswords($connection)), sudo: true);
 
         if ($created->failed() && preg_match('/already exists|ERROR 1396/', $created->output) === 1) {
             throw new DatabaseUserTaken($user->name);
@@ -78,7 +78,7 @@ final class DatabaseUsers
     {
         $database->type === DatabaseType::Postgresql
             ? $this->type($connection, $this->postgres->client(), $this->postgres->changePassword($user->name, $password))
-            : $this->type($connection, $this->mysql->client(), $this->mysql->changePassword($user->name, $password));
+            : $this->type($connection, $this->mysql->client(), $this->mysql->changePassword($user->name, $password, $this->mysql->logsPasswords($connection)));
     }
 
     public function remove(SSHConnection $connection, ManagedDatabase $database, DatabaseUser $user): void

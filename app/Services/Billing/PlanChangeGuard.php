@@ -47,7 +47,7 @@ final class PlanChangeGuard
         return array_values(array_filter([
             $destination !== null && $loses(PlanFeature::OffsiteBackups) ? 'Database backups to S3 stop.' : null,
             $destination?->frequency === BackupDestination::HOURLY && !$loses(PlanFeature::OffsiteBackups) && $loses(PlanFeature::HourlyBackups) ? 'Database backups to S3 go from every hour to every night.' : null,
-            $loses(PlanFeature::History) && DatabaseHistory::query()->whereIn('server_id', $team->servers()->select('id'))->exists() ? 'Going back in time stops for your PostgreSQL databases.' : null,
+            $loses(PlanFeature::History) && DatabaseHistory::query()->whereIn('server_id', $team->servers()->select('id'))->exists() ? 'Going back in time stops for your databases.' : null,
             $loses(PlanFeature::AiHelp) && $this->ai->status($team)->off !== AiOffReason::Unavailable ? 'AI help stops.' : null,
             $loses(PlanFeature::Agents) && $team->services()->whereNot('kind', ServiceKind::Command->value)->exists() ? "The AI agents you've added keep running, and you can't add another." : null,
         ]));

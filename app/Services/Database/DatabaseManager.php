@@ -266,7 +266,7 @@ final class DatabaseManager
         $user = (string) $database->db_user;
 
         match ($database->type) {
-            DatabaseType::Mysql => $this->send($connection, $this->mysql->client(), $this->mysql->changePassword($user, $password)),
+            DatabaseType::Mysql => $this->send($connection, $this->mysql->client(), $this->mysql->changePassword($user, $password, $this->mysql->logsPasswords($connection))),
             DatabaseType::Postgresql => $this->send($connection, $this->postgres->client(), $this->postgres->changePassword($user, $password)),
             DatabaseType::Redis => $database->onSharedRedis()
                 ? throw new LogicException('A Redis database on the shared instance has no password of its own to change.')
@@ -485,7 +485,7 @@ final class DatabaseManager
     private function createMysql(SSHConnection $connection, string $name, string $user, string $password, PrivilegeLevel $level): void
     {
         $this->run($connection, [$this->mysql->command($this->mysql->createDatabase($name))]);
-        $this->send($connection, $this->mysql->client(), $this->mysql->createUser($user, $password));
+        $this->send($connection, $this->mysql->client(), $this->mysql->createUser($user, $password, hashed: $this->mysql->logsPasswords($connection)));
         $this->run($connection, [$this->mysql->command($this->mysql->grant($name, $user, $level))]);
     }
 

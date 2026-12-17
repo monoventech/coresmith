@@ -15,13 +15,14 @@ use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\History\HistoryBucket;
-use App\Services\Database\History\HistoryServer;
+use App\Services\Database\History\HistoryEngines;
 use App\Services\Database\RestoreProgress;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -61,7 +62,7 @@ final class GoBackInTime implements ShouldQueue
         return now()->addHours(6);
     }
 
-    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, HistoryServer $server, HistoryBucket $bucket): void
+    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, HistoryEngines $engines, HistoryBucket $bucket): void
     {
         $on = $this->database->server;
         $asked = (array) $this->database->restore;
@@ -97,16 +98,18 @@ final class GoBackInTime implements ShouldQueue
             $room = trim($connection->execute($databases->room('/var/lib'), sudo: true)->output);
 
             if ($room !== '' && (int) $room < $copy->roomToRebuild()) {
-                throw new HistoryRefused("There isn't room on {$on->name} to rebuild that moment. Coresmith needs " . Formats::bytes($copy->roomToRebuild()) . ' free for a while, for a copy of every PostgreSQL database there. Free some space, then delete this one and try again.');
+                throw new HistoryRefused("There isn't room on {$on->name} to rebuild that moment. Coresmith needs " . Formats::bytes($copy->roomToRebuild()) . " free for a while, for a copy of every {$copy->history->engine()} database there. Free some space, then delete this one and try again.");
             }
 
-            $server->rebuild($connection, Str::lower((string) $this->database->getKey()), $bucket->copyPieces($destination, $copy), $bucket->logUpTo($destination, $copy, $moment), $moment, (int) $copy->major, $this->of(), $working);
+            $engines->for($this->database->type)->rebuild($connection, Str::lower((string) $this->database->getKey()), $bucket->copyPieces($destination, $copy), $bucket->logUpTo($destination, $copy, $moment), $moment, (int) $copy->major, $this->of(), $working);
             $databases->assertRoomFor($connections->for($on), $this->database, $working);
             $progress->step('restoring');
             $databases->restore($connections->for($on), $this->database, $working, anotherOwner: true);
             $progress->finish(true, null);
         } catch (RestoreWouldFillDisk | HistoryRefused $refused) {
             $progress->finish(false, $refused->getMessage());
+        } catch (ConnectionException) {
+            $progress->finish(false, "Coresmith couldn't reach the bucket. Check it's online, then delete {$name} and try again.");
         } catch (Throwable $e) {
             $reason = SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
             $progress->finish(false, "Coresmith couldn't make {$name} as it was at {$progress->when()}, so delete it and try again. {$reason}");

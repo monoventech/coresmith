@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Services\Database\History;
 
-use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\SSHCommandFailedException;
@@ -33,8 +32,6 @@ use RuntimeException;
 
 final readonly class DatabaseHistories
 {
-    public const LAG_SECONDS = 65;
-
     public const ROUNDS = 50;
 
     public const SHIP_SECONDS = 600;
@@ -47,9 +44,11 @@ final readonly class DatabaseHistories
 
     public const RETRY_MINUTES = 30;
 
+    public const EARLIEST_HOURS = 6;
+
     public const QUIET_HOURS = [1, 2, 3, 4];
 
-    public function __construct(private HistoryServer $server, private HistoryBucket $bucket, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections) {}
+    public function __construct(private HistoryEngines $engines, private HistoryBucket $bucket, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections) {}
 
     public function refusal(Server $server): ?string
     {
@@ -77,7 +76,7 @@ final readonly class DatabaseHistories
             throw new HistoryRefused((string) $this->refusal($server));
         }
 
-        $history->forceFill(['segment_bytes' => $this->server->turnOn($connection)]);
+        $history->forceFill(['segment_bytes' => $this->engineOf($history)->turnOn($connection)]);
         $this->startLine($history, $destination);
 
         try {
@@ -92,9 +91,9 @@ final readonly class DatabaseHistories
         try {
             $this->keep($connection, $history);
         } catch (SSHCommandFailedException $e) {
-            $this->judge($history, "Coresmith couldn't check PostgreSQL's changes on {$connection->server()->name}. It said: " . SSHCommandFailedException::reason($e));
+            $this->judge($history, "Coresmith couldn't check {$history->engine()}'s changes on {$connection->server()->name}. It said: " . SSHCommandFailedException::reason($e));
         } catch (SSHCommandTimedOut) {
-            $this->judge($history, "{$connection->server()->name} took too long to answer, so PostgreSQL's changes wait there. Coresmith keeps trying.");
+            $this->judge($history, "{$connection->server()->name} took too long to answer, so {$history->engine()}'s changes wait there. Coresmith keeps trying.");
         }
     }
 
@@ -103,9 +102,11 @@ final readonly class DatabaseHistories
         $server = $connection->server();
         $destination = $server->team?->backupDestination;
         $refused = $this->refusal($server);
+        $engine = $this->engineOf($history);
+        $name = $history->engine();
 
         if ($refused !== null || $destination === null) {
-            $this->server->turnOff($connection);
+            $engine->turnOff($connection);
             $history->forceFill(['state' => DatabaseHistory::FAILED, 'error' => $refused, 'trouble_since' => null, 'checked_at' => now()])->save();
 
             return;
@@ -113,11 +114,11 @@ final readonly class DatabaseHistories
 
         if ($history->bucket !== HistoryBucket::mark($destination)) {
             $this->startLine($history, $destination);
-            $this->server->startOver($connection);
+            $engine->startOver($connection);
         }
 
         $problem = null;
-        $reading = $this->server->look($connection);
+        $reading = $engine->look($connection);
         $uncopied = $this->followCopy($history, $reading);
 
         try {
@@ -136,7 +137,7 @@ final readonly class DatabaseHistories
 
         if ($reading->gap && !$held) {
             $this->startLine($history, $destination);
-            $this->server->startOver($connection);
+            $engine->startOver($connection);
         }
 
         if ($problem === null && !$held && $reading->answers && !$reading->copying && $this->copyIsDue($history)) {
@@ -144,10 +145,10 @@ final readonly class DatabaseHistories
         }
 
         $problem ??= match (true) {
-            $crowded => "{$server->name}'s disk is {$reading->disk}% full, so Coresmith stopped keeping PostgreSQL's changes. Free some space: it starts again once the disk is under " . HistoryScripts::DISK_AGAIN . '% full.',
+            $crowded => "{$server->name}'s disk is {$reading->disk}% full, so Coresmith stopped keeping {$name}'s changes. Free some space: it starts again once the disk is under " . HistoryScripts::DISK_AGAIN . '% full.',
             $uncopied !== null => $uncopied,
-            $reading->answers && !$reading->keeps => "PostgreSQL on {$server->name} stopped recording its changes for Coresmith. Turn this off and on again.",
-            $reading->stuck => "PostgreSQL on {$server->name} can't save its changes for the bucket. Check that the server's disk isn't full.",
+            $reading->answers && !$reading->keeps => "{$name} on {$server->name} stopped recording its changes for Coresmith. Turn this off and on again.",
+            $reading->stuck => "{$name} on {$server->name} can't save its changes for the bucket. Check that the server's disk isn't full.",
             $reading->answers && $this->behind($history) => "{$server->name}'s newest changes haven't reached your bucket for more than " . self::TROUBLE_MINUTES . ' minutes. Coresmith keeps trying.',
             default => null,
         };
@@ -181,7 +182,7 @@ final readonly class DatabaseHistories
 
     public function covers(ManagedDatabase $database): bool
     {
-        $history = $database->type === DatabaseType::Postgresql && $database->tunable() ? DatabaseHistory::of($database->server) : null;
+        $history = $database->tunable() ? DatabaseHistory::of($database->server, $database->type) : null;
 
         return $history?->state === DatabaseHistory::ON && $history->error === null && $this->windows($history, $database->created_at) !== [];
     }
@@ -197,25 +198,29 @@ final readonly class DatabaseHistories
         $destination = $connection->server()->team?->backupDestination;
 
         if ($history?->state === DatabaseHistory::ON && $destination !== null) {
-            $this->server->empty($connection);
-            $history->forceFill(['segment_bytes' => $this->server->turnOn($connection), 'major' => null]);
+            $this->engines->postgres->empty($connection);
+            $history->forceFill(['segment_bytes' => $this->engines->postgres->turnOn($connection), 'major' => null]);
             $this->startLine($history, $destination);
         }
     }
 
     public function leave(Server $server): void
     {
-        $history = DatabaseHistory::of($server);
+        $histories = DatabaseHistory::query()->where('server_id', $server->getKey())->get();
 
-        if ($history === null) {
+        if ($histories->isEmpty()) {
             return;
         }
 
         $connection = $this->connections->brief($server, KeepHistory::CONNECT_SECONDS);
-        rescue(fn() => $this->server->turnOff($connection), report: false);
+
+        foreach ($histories as $history) {
+            rescue(fn() => $this->engineOf($history)->turnOff($connection), report: false);
+            $history->forceFill(['state' => DatabaseHistory::STOPPING])->save();
+            EndHistory::dispatch($history);
+        }
+
         $connection->disconnect();
-        $history->forceFill(['state' => DatabaseHistory::STOPPING])->save();
-        EndHistory::dispatch($history);
     }
 
     public function clear(DatabaseHistory $history): void
@@ -272,6 +277,11 @@ final readonly class DatabaseHistories
         return true;
     }
 
+    private function engineOf(DatabaseHistory $history): HistoryEngine
+    {
+        return $this->engines->for($history->type);
+    }
+
     /**
      * @return list<string>
      */
@@ -298,9 +308,10 @@ final readonly class DatabaseHistories
 
     private function ship(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): HistoryReading
     {
-        $until = now()->addSeconds(self::SHIP_SECONDS);
+        $stop = now()->addSeconds(self::SHIP_SECONDS);
+        $engine = $this->engineOf($history);
 
-        for ($round = 0; $reading->pieces !== [] && $round < self::ROUNDS && now()->lt($until); $round++) {
+        for ($round = 0; $reading->pieces !== [] && $round < self::ROUNDS && now()->lt($stop); $round++) {
             $addresses = [];
             $bytes = 0;
 
@@ -314,14 +325,21 @@ final readonly class DatabaseHistories
                 $addresses[$piece['name']] = $this->bucket->pieceAddress($destination, $history, $piece['name'], $piece['at']);
             }
 
-            $sent = $this->server->ship($connection, $addresses);
+            $sent = $engine->ship($connection, $addresses);
+
+            if ($sent === []) {
+                break;
+            }
+
             $gone = array_filter($reading->pieces, fn(array $piece): bool => in_array($piece['name'], $sent, true));
-            $this->cover($history, max(array_column($gone, 'at')));
-            $reading = $this->server->look($connection);
+            $until = max(array_column($gone, 'at'));
+            $until > 0 && $this->cover($history, $until);
+            $this->latest($history)?->increment('log_bytes', array_sum(array_column($gone, 'size')));
+            $reading = $engine->look($connection);
         }
 
         if ($reading->waiting === 0 && $reading->queued === 0 && $reading->answers && $reading->keeps && !$reading->stuck && !$reading->gap) {
-            $this->cover($history, $reading->now - self::LAG_SECONDS);
+            $this->cover($history, $reading->now - $engine->lag());
         }
 
         return $reading;
@@ -338,9 +356,14 @@ final readonly class DatabaseHistories
 
     private function behind(DatabaseHistory $history): bool
     {
-        $last = $history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
+        $last = $this->latest($history);
 
         return $last !== null && ($last->covers_until ?? $last->taken_at)->lt(now()->subMinutes(self::TROUBLE_MINUTES));
+    }
+
+    private function latest(DatabaseHistory $history): ?DatabaseHistoryCopy
+    {
+        return $history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
     }
 
     private function followCopy(DatabaseHistory $history, HistoryReading $reading): ?string
@@ -353,13 +376,14 @@ final readonly class DatabaseHistories
             return $last?->state === DatabaseHistoryCopy::FAILED ? $history->error : null;
         }
 
-        $copied = $reading->copied;
+        $copied = ($reading->copied['id'] ?? null) === (string) $copy->getKey() ? $reading->copied : null;
 
         if ($copied === null || isset($copied['failed'])) {
             $copy->forceFill(['state' => DatabaseHistoryCopy::FAILED])->save();
             $said = $copied['failed'] ?? '';
+            $why = $said === 'elsewhere' && $history->server !== null ? $this->engineOf($history)->elsewhere($history->server) : MysqlHistory::strangeTable($history->engine(), $said);
 
-            return "Coresmith couldn't make a full copy of PostgreSQL on {$history->server?->name}. It tries again in half an hour." . ($said === '' ? '' : ' It said: ' . Str::limit($said, 200));
+            return "Coresmith couldn't make a full copy of {$history->engine()} on {$history->server?->name}. " . ($why === null ? 'It tries again in half an hour.' . ($said === '' ? '' : ' It said: ' . Str::limit($said, 200)) : "{$why} Coresmith tries again in half an hour.");
         }
 
         $copy->forceFill([
@@ -375,13 +399,11 @@ final readonly class DatabaseHistories
 
     private function copyIsDue(DatabaseHistory $history): bool
     {
-        $copies = $history->copies()->where('line', $history->line);
-
-        if ($copies->clone()->where('state', DatabaseHistoryCopy::FAILED)->where('updated_at', '>', now()->subMinutes(self::RETRY_MINUTES))->exists()) {
+        if ($history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::FAILED)->where('updated_at', '>', now()->subMinutes(self::RETRY_MINUTES))->exists()) {
             return false;
         }
 
-        $last = $copies->clone()->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
+        $last = $this->latest($history);
 
         if ($last === null) {
             return true;
@@ -390,7 +412,9 @@ final readonly class DatabaseHistories
         $days = $last->bytes > self::BIG_BYTES ? DatabaseHistory::DAYS : 1;
         $age = $last->taken_at->diffInHours(now());
 
-        return $age >= $days * 24 + 12 || ($age >= $days * 24 - 5 && in_array(now()->hour, self::QUIET_HOURS, true));
+        return $age >= $days * 24 + 12
+            || ($age >= $days * 24 - 5 && in_array(now()->hour, self::QUIET_HOURS, true))
+            || ($age >= self::EARLIEST_HOURS && $last->log_bytes > $this->engineOf($history)->replays());
     }
 
     private function startCopy(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): void
@@ -400,7 +424,7 @@ final readonly class DatabaseHistories
         $pieceBytes = HistoryScripts::pieceBytes($reading->bytes);
         $pieces = max(3, (int) ceil($reading->bytes / $pieceBytes * 1.1) + 2);
 
-        $this->server->copy($connection, "coresmith {$copy->getKey()}", $this->bucket->copyAddresses($destination, $copy, $pieces), $pieceBytes, $first);
+        $this->engineOf($history)->copy($connection, (string) $copy->getKey(), $this->bucket->copyAddresses($destination, $copy, $pieces), $pieceBytes, $first);
     }
 
     private function judge(DatabaseHistory $history, ?string $problem): void

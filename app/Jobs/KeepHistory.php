@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\DatabaseType;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
@@ -38,7 +37,7 @@ final class KeepHistory implements ShouldQueue
 
     public static function turn(DatabaseHistory $history): WithoutOverlapping
     {
-        return (new WithoutOverlapping("database-history:{$history->server_id}"))->shared()->expireAfter(1260);
+        return (new WithoutOverlapping("database-history:{$history->getKey()}"))->shared()->expireAfter(1260);
     }
 
     /**
@@ -53,11 +52,11 @@ final class KeepHistory implements ShouldQueue
     {
         $history = $this->history->fresh('server');
 
-        if ($history === null || $history->state !== DatabaseHistory::ON || $history->server === null || DatabaseEngine::of($history->server, DatabaseType::Postgresql)->upgrading()) {
+        if ($history === null || $history->state !== DatabaseHistory::ON || $history->server === null || DatabaseEngine::of($history->server, $history->type)->upgrading()) {
             return;
         }
 
-        if (ManagedDatabase::query()->where('server_id', $history->server_id)->where('type', DatabaseType::Postgresql)->where('is_external', false)->doesntExist()) {
+        if (ManagedDatabase::query()->where('server_id', $history->server_id)->where('type', $history->type)->where('is_external', false)->doesntExist()) {
             $history->forceFill(['state' => DatabaseHistory::STOPPING])->save();
             EndHistory::dispatch($history);
 

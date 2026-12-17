@@ -8,13 +8,12 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\DatabaseType;
 use App\Exceptions\OffsiteCleanupFailed;
 use App\Exceptions\OffsiteListFailed;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Services\Database\History\DatabaseHistories;
-use App\Services\Database\History\HistoryServer;
+use App\Services\Database\History\HistoryEngines;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -52,18 +51,18 @@ final class EndHistory implements ShouldQueue
         return now()->addHours(6);
     }
 
-    public function handle(SSHConnectionManager $connections, HistoryServer $server, DatabaseHistories $histories): void
+    public function handle(SSHConnectionManager $connections, HistoryEngines $engines, DatabaseHistories $histories): void
     {
         $on = $this->history->server;
 
         if ($on !== null && !$on->trashed()) {
-            if (DatabaseEngine::of($on, DatabaseType::Postgresql)->upgrading()) {
+            if (DatabaseEngine::of($on, $this->history->type)->upgrading()) {
                 $this->release(30);
 
                 return;
             }
 
-            $server->turnOff($connections->for($on));
+            $engines->for($this->history->type)->turnOff($connections->for($on));
             $connections->disconnect($on);
         }
 
@@ -73,7 +72,7 @@ final class EndHistory implements ShouldQueue
             return;
         }
 
-        $on !== null && activity()->performedOn($on)->log('history_turned_off');
+        $on !== null && activity()->performedOn($on)->withProperties(['engine' => $this->history->engine()])->log('history_turned_off');
     }
 
     public function failed(?Throwable $exception): void
