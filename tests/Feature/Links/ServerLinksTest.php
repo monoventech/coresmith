@@ -171,6 +171,26 @@ test('both servers get keys, each other as peers, and the database server lets t
         ->and($said($web))->not->toContain('to any port 5432')->toContain('/dev/tcp/10.206.0.1/5432');
 });
 
+test('a second database on servers that are linked already waits for its own port', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $shop = linkedApp($apps);
+    $links = app(ServerLinks::class);
+    app(DatabaseConnections::class)->connect($shop, linkedDatabase($databases));
+    linkedTransports($databases, $apps);
+    expect($links->unready($shop))->toHaveCount(1);
+
+    linkNow();
+    expect($links->unready($shop))->toBeEmpty()->and(ServerLink::query()->sole()->ports)->toBe([5432]);
+
+    app(DatabaseConnections::class)->connect($shop, linkedDatabase($databases, ['type' => DatabaseType::Redis, 'name' => 'cache', 'port' => 6390]));
+    expect($links->unready($shop))->toHaveCount(1)->and($links->bring($shop))->toBeNull()->and($links->unready($shop))->toBeEmpty()->and(ServerLink::query()->sole()->ports)->toBe([5432, 6390]);
+
+    ServerLink::query()->update(['ports' => null]);
+    expect($links->unready($shop))->toBeEmpty();
+});
+
 test('a link that fails says what to do, and trying again needs someone who can change both servers', function (Closure $break, string $error) {
     Queue::fake();
     $team = Team::factory()->create();
