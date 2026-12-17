@@ -941,6 +941,11 @@ test.describe('backups and restore', () => {
 
     test('a finished copy takes the apps of the first database over, one by one', async ({ page }) => {
         let apps = [switching('atlas'), switching('relay')]
+        page.on('request', (request) => {
+            if (request.url().endsWith('/take-over')) {
+                apps = apps.map(({ name }) => switching(name, { state: 'switching' }))
+            }
+        })
         await backupsShowing(page, () => ({
             restore: {
                 state: 'done',
@@ -969,7 +974,6 @@ test.describe('backups and restore', () => {
         await dialogSettled(page)
         expect(await blockingViolations(page)).toEqual([])
 
-        apps = apps.map((app) => ({ ...app, state: 'switching' }))
         const asked = page.waitForRequest((request) => /\/take-over$/.test(request.url()))
         await dialog(page).getByRole('button', { name: 'Switch to ledger_production' }).click()
         expect((await asked).method()).toBe('POST')
@@ -988,7 +992,6 @@ test.describe('backups and restore', () => {
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
 
-        apps = [switching('relay', { state: 'switching' })]
         await status.getByRole('button', { name: 'Try again' }).click()
         await expect(status).toContainText('Switching relay to ledger_production. It restarts with the new address.')
         await expect(status).toBeFocused()
