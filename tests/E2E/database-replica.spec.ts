@@ -228,39 +228,60 @@ test.describe('A replica on another server', () => {
         await sent(page, /\/replica$/, () => dialog(page).getByRole('button', { name: 'Remove the replica' }).click())
     })
 
-    test('the server that holds one says whose it is, and sends a new PostgreSQL database there', async ({ page }) => {
-        const holds = {
-            server: 'db-01',
-            href: '/servers/db-01/databases',
-            create_href: '/servers/db-01/databases/create'
-        }
+    test('MariaDB restarts once before the copy, and the dialog says so', async ({ page }) => {
+        await showing(page, { ...none, engine: 'MariaDB', restarts: true, places })
+        await expect(card(page)).toContainText('a live copy of every MariaDB database')
+        await card(page).getByRole('button', { name: 'Add a replica' }).click()
+        await expect(dialog(page)).toContainText(
+            "MariaDB on forge-01 restarts once first, so apps can't reach it for a few seconds."
+        )
+        await expect(dialog(page)).not.toContainText('keeps working meanwhile')
+    })
+
+    test('a server that holds replicas says whose they are, and sends a new database of that kind there', async ({
+        page
+    }) => {
+        const holding = (type: string, engine: string, server: string) => ({
+            type,
+            engine,
+            server,
+            href: `/servers/${server}/databases`,
+            create_href: `/servers/${server}/databases/create`
+        })
         await withProps(page, /\/databases(\/create)?$/, (props) => {
-            props.holds = holds
+            props.holds = [holding('mysql', 'MySQL', 'db-02'), holding('postgresql', 'PostgreSQL', 'db-01')]
         })
         await gotoServerTab(page, 'forge-01', 'Databases')
-        await expect(page.getByTestId('holds-replica')).toHaveText(
+        await expect(page.getByTestId('holds-replica')).toHaveText([
+            'This server holds the replica of MySQL on db-02. Its databases are listed there.',
             'This server holds the replica of PostgreSQL on db-01. Its databases are listed there.'
-        )
-        await expect(page.getByTestId('holds-replica').getByRole('link', { name: 'db-01' })).toHaveAttribute(
+        ])
+        await expect(page.getByTestId('holds-replica').last().getByRole('link', { name: 'db-01' })).toHaveAttribute(
             'href',
-            new RegExp(`${holds.href}$`)
+            /\/servers\/db-01\/databases$/
         )
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
 
         await page.getByRole('link', { name: 'Create a database' }).click()
-        await expect(page.getByTestId('replica-here')).toContainText(
-            'forge-01 holds the replica of PostgreSQL on db-01.'
-        )
-        await expect(page.getByRole('link', { name: 'Create it on db-01' })).toHaveAttribute(
-            'href',
-            new RegExp(`${holds.create_href}$`)
-        )
-        await expect(page.getByRole('button', { name: 'Create the database' })).toBeDisabled()
+        for (const [engine, name, server] of [
+            ['postgresql', 'PostgreSQL', 'db-01'],
+            ['mysql', 'MySQL', 'db-02']
+        ]) {
+            await page.getByLabel('Engine').selectOption(engine)
+            await expect(page.getByTestId('replica-here')).toContainText(
+                `forge-01 holds the replica of ${name} on ${server}.`
+            )
+            await expect(page.getByRole('link', { name: `Create it on ${server}` })).toHaveAttribute(
+                'href',
+                new RegExp(`/servers/${server}/databases/create$`)
+            )
+            await expect(page.getByRole('button', { name: 'Create the database' })).toBeDisabled()
+        }
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
 
-        await page.getByLabel('Engine').selectOption('mysql')
+        await page.getByLabel('Engine').selectOption('redis')
         await expect(page.getByTestId('replica-here')).toHaveCount(0)
         await expect(page.getByRole('button', { name: 'Create the database' })).toBeEnabled()
     })
