@@ -134,24 +134,22 @@ test('what stopped a replica is said in words someone can use', function (string
     'a change that does not fit' => ["  Slave_IO_Running: Yes\n  Last_IO_Errno: 0\n  Last_IO_Error: \n  Last_SQL_Error: Duplicate entry '7' for key 'PRIMARY'", "Duplicate entry '7' for key 'PRIMARY'"],
 ]);
 
-test('a replica notes the last moment it heard from the live server with nothing left to send, never more', function (bool $maria, string $state, array $beats, array $committed, array $notes) {
+test('a replica notes the moment it had all the live server had written, never more', function (bool $maria, ?string $wanted, string $file, int $at, string $applying, int $before, int $notes) {
     File::put("{$this->root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
-    File::put("{$this->root}/work/current", "900\n");
-    $seen = [];
+    File::put("{$this->root}/work/current", "{$before}\n");
+    [$word, $source] = $maria ? ['Slave', 'Master'] : ['Replica', 'Source'];
+    $state = "  {$word}_IO_Running: Yes\n  {$word}_SQL_Running: {$applying}\n  Relay_{$source}_Log_File: {$file}\n  {$source}_Log_File: {$file}\n  Read_{$source}_Log_Pos: {$at}\n";
+    $live = $wanted === null ? 'exit 1' : "printf '{$wanted}\\t0\\n'";
+    mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['date' => 'echo 1000', 'mysql' => "case \"\$*\" in *--host=*) {$live} ;; *STATUS*G*) cat <<'S'\n{$state}S\n;; esac"], "{$this->root}/conf", '10.206.0.1', '1');
 
-    foreach ([1000, 1015, 1030] as $round => $now) {
-        File::put("{$this->root}/now", "{$now}\n");
-        $heartbeats = $maria ? "*'ALL SLAVES'*) echo '  Slave_received_heartbeats: {$beats[$round]}' ;;" : "*COUNT_RECEIVED_HEARTBEATS*) printf '{$beats[$round]}\\t{$committed[$round]}\\n' ;;";
-        mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['date' => "cat {$this->root}/now", 'mysql' => "case \"\$*\" in {$heartbeats} *STATUS*G*) cat <<'S'\n{$state}\nS\n;; esac"], "{$this->root}/conf", '10.206.0.2', '1');
-        $seen[] = (int) trim(File::get("{$this->root}/work/current"));
-    }
-
-    expect($seen)->toBe($notes);
+    expect((int) trim(File::get("{$this->root}/work/current")))->toBe($notes);
 })->with([
-    'MySQL, heartbeats, then a commit' => [false, "  Replica_IO_Running: Yes\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: 0", [5, 8, 8], [0, 0, 1020], [900, 1000, 1020]],
-    'MariaDB, heartbeats, then none' => [true, "  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 0", [5, 8, 8], [0, 0, 0], [900, 1000, 1000]],
-    'behind' => [true, "  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 12", [5, 8, 9], [0, 0, 0], [900, 900, 900]],
-    'cut off' => [false, "  Replica_IO_Running: Connecting\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: NULL", [5, 8, 9], [0, 1010, 1020], [900, 900, 900]],
+    'MySQL, it has all of it' => [false, 'binlog.000012\\t500', 'binlog.000012', 500, 'Yes', 900, 1000],
+    'MariaDB, it has all of it and more' => [true, 'coresmith-log.000012\\t500', 'coresmith-log.000013', 4, 'Yes', 900, 1000],
+    'it is behind' => [false, 'binlog.000012\\t500', 'binlog.000012', 499, 'Yes', 900, 900],
+    'the live server does not answer' => [true, null, 'coresmith-log.000012', 500, 'Yes', 900, 900],
+    'it stopped applying' => [false, 'binlog.000012\\t500', 'binlog.000012', 500, 'No', 900, 900],
+    'nothing newer than what it noted' => [false, 'binlog.000012\\t500', 'binlog.000012', 500, 'Yes', 1000, 1000],
 ]);
 
 test('both ways of saying the same thing are read alike', function (string $status, bool $maria) {

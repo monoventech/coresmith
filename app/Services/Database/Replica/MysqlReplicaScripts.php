@@ -16,24 +16,7 @@ final class MysqlReplicaScripts
 
     public const STREAM_PORT = 3309;
 
-    private const HEARD = <<<'BASH'
-        heard() {
-            local now beats committed before was
-            now=$(date +%s)
-            read -r beats committed <<< "$(timeout 10 mysql --protocol=socket --connect-timeout=3 -NB -e 'SELECT COUNT_RECEIVED_HEARTBEATS, FLOOR(UNIX_TIMESTAMP(LAST_QUEUED_TRANSACTION_ORIGINAL_COMMIT_TIMESTAMP)) FROM performance_schema.replication_connection_status LIMIT 1' 2> /dev/null)"
-            [ -n "$beats" ] || beats=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW ALL SLAVES STATUS\G' 2> /dev/null | awk -F ': ' '$1 ~ /Slave_received_heartbeats$/ { print $2; exit }')
-            read -r before was < "$work/beats" 2> /dev/null
-            printf '%s %s\n' "$now" "${beats:-0}" > "$work/beats"
-            case "$was" in '' | *[!0-9]*) was=-1 ;; esac
-            case "$beats" in '' | *[!0-9]*) beats=0 ;; esac
-            case "$committed" in '' | *[!0-9]*) committed=0 ;; esac
-            [ "$was" -ge 0 ] && [ "$beats" -gt "$was" ] || before=0
-            echo $((before > committed ? before : committed))
-        }
-
-        BASH;
-
-    public const START = self::HEARD . <<<'BASH'
+    public const START = <<<'BASH'
         set -u
         cd /
         export LC_ALL=C DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
@@ -271,21 +254,30 @@ final class MysqlReplicaScripts
         echo "done $(date +%s)" > "$work/said"
         BASH;
 
-    public const GUARD = self::HEARD . <<<'BASH'
+    public const GUARD = <<<'BASH'
         export LC_ALL=C
         conf=$1 other=$2 tries=$3 work=/var/coresmith/replica-mysql
         [ -s "$conf" ] || exit 0
+        remote() { timeout 8 mysql --defaults-file="$work/client" --protocol=tcp --host="$other" --port=3306 --connect-timeout=2 "$@" 2> /dev/null; }
+        status() { timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW REPLICA STATUS\G' 2> /dev/null || timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW SLAVE STATUS\G' 2> /dev/null; }
         if grep -qx 'read_only = ON' "$conf"; then
-            shown=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW REPLICA STATUS\G' 2> /dev/null || timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW SLAVE STATUS\G' 2> /dev/null)
-            [ "$(grep -cE '^ *(Slave|Replica)_(IO|SQL)_Running: Yes$' <<< "$shown")" = 2 ] && grep -qE '^ *Seconds_Behind_(Master|Source): 0$' <<< "$shown" || exit 0
-            new=$(heard) old=$(cat "$work/current" 2> /dev/null)
-            [ "${new:-0}" -gt "${old:-0}" ] 2> /dev/null || exit 0
-            echo "$new" > "$work/current.next" && mv -f "$work/current.next" "$work/current"
+            [ "$(status | grep -cE '^ *(Slave|Replica)_(IO|SQL)_Running: Yes$')" = 2 ] || exit 0
+            asked=$(date +%s)
+            wanted=$({ remote -NB -e 'SHOW MASTER STATUS' || remote -NB -e 'SHOW BINARY LOG STATUS'; } | awk 'NR == 1 { print $1 ":" $2 }')
+            case "$wanted" in *.[0-9]*:[0-9]*) ;; *) exit 0 ;; esac
+            for try in $(seq 10); do
+                got=$(status | awk -F ': ' '$1 !~ /Relay/ && $1 ~ /(Master|Source)_Log_File$/ { file = $2 } $1 ~ /Read_(Master|Source)_Log_Pos$/ { at = $2 } END { print file ":" at }')
+                if awk -v got="$got" -v wanted="$wanted" 'BEGIN { split(got, a, ":"); split(wanted, b, ":"); n = a[1]; m = b[1]; sub(/.*\./, "", n); sub(/.*\./, "", m); exit !(a[1] ~ /\.[0-9]+$/ && (n + 0 > m + 0 || (n + 0 == m + 0 && a[2] + 0 >= b[2] + 0))) }'; then
+                    [ "$asked" -gt "$(cat "$work/current" 2> /dev/null || echo 0)" ] 2> /dev/null || exit 0
+                    echo "$asked" > "$work/current.next" && mv -f "$work/current.next" "$work/current"
+                    exit 0
+                fi
+                sleep 0.5
+            done
             exit 0
         fi
         mine=$(awk -F ' = ' '$1 == "server_id" { print $2; exit }' "$conf")
         for try in $(seq "$tries"); do
-            remote() { timeout 8 mysql --defaults-file="$work/client" --protocol=tcp --host="$other" --port=3306 --connect-timeout=2 "$@" 2> /dev/null; }
             read -r theirs reads <<< "$(remote -NBe "SELECT @@global.server_id, IF(@@global.read_only IN ('0', 'OFF'), 0, 1)")"
             case "${theirs:-}" in
                 '' | *[!0-9]*) [ "$try" = "$tries" ] || sleep 2 ;;

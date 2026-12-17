@@ -228,7 +228,7 @@ test.describe('A replica on another server', () => {
         await sent(page, /\/replica$/, () => dialog(page).getByRole('button', { name: 'Remove the replica' }).click())
     })
 
-    test('MariaDB restarts once before the copy, and the dialog says so', async ({ page }) => {
+    test('MariaDB restarts once before the copy, and the dialog and the card say so', async ({ page }) => {
         await showing(page, { ...none, engine: 'MariaDB', restarts: true, places })
         await expect(card(page)).toContainText('a live copy of every MariaDB database')
         await card(page).getByRole('button', { name: 'Add a replica' }).click()
@@ -236,6 +236,20 @@ test.describe('A replica on another server', () => {
             "MariaDB on forge-01 restarts once first, so apps can't reach it for a few seconds."
         )
         await expect(dialog(page)).not.toContainText('keeps working meanwhile')
+
+        await showing(page, { ...following, engine: 'MariaDB', state: 'starting', restarts: true, address: null })
+        await expect(card(page)).toContainText(
+            "Getting forge-02 ready. MariaDB on forge-01 restarts once, so apps can't reach it for a few seconds."
+        )
+        await showing(page, {
+            ...following,
+            engine: 'MariaDB',
+            state: 'copying',
+            restarts: true,
+            progress: 10,
+            address: null
+        })
+        await expect(card(page)).toContainText('Copying 1.2 GB to forge-02. forge-01 keeps working meanwhile.')
     })
 
     test('a server that holds replicas says whose they are, and sends a new database of that kind there', async ({
