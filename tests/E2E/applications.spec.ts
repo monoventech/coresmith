@@ -795,7 +795,7 @@ test.describe('what the full app page adds on a wider screen', () => {
 
         await expect(editor).toHaveValue(/APP_ENV=staging/)
         await editor.fill(`APP_ENV=staging\n${run}=yes`)
-        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
 
         await expect(toast(page)).toContainText('Saved.')
         await expect(dialog(page)).toHaveCount(0)
@@ -807,7 +807,7 @@ test.describe('what the full app page adds on a wider screen', () => {
 
         await page.getByRole('button', { name: 'Edit variables' }).click()
         await dialog(page).getByRole('textbox', { name: 'Environment variables' }).fill('APP_ENV=staging\nAPI_TOKEN=')
-        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
 
         await expect(toast(page)).toContainText('Saved.')
         await expect(page.getByTestId('env-preview')).toContainText(/API_TOKEN=\s*· not set/)
@@ -822,7 +822,7 @@ test.describe('what the full app page adds on a wider screen', () => {
         const editor = dialog(page).getByRole('textbox', { name: 'Environment variables' })
 
         await editor.fill('APP_ENV=staging\nAPP_NAME="Shop')
-        await dialog(page).getByRole('button', { name: 'Save' }).click()
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
 
         await expect(dialog(page)).toContainText('Line 2 opens a quote that never closes. Close it or remove it.')
         await expect(editor).toHaveAttribute('aria-invalid', 'true')
