@@ -90,7 +90,7 @@ test('every server of the team says whether the copy can go there', function () 
         'f-old-system' => null,
         'c-older' => 'has PostgreSQL 16, and this needs 18 or newer',
         'd-down' => "isn't answering",
-        'e-replica' => 'holds the replica of forge-01',
+        'e-replica' => 'holds the replica of PostgreSQL on forge-01',
     ])->and($places(true))->toMatchArray(['a-empty' => null, 'b-newer' => 'has PostgreSQL 19, and this needs 18', 'c-older' => 'has PostgreSQL 16, and this needs 18']);
 
     $this->home->forceFill(['unreachable_since' => now()])->save();

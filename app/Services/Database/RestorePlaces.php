@@ -82,7 +82,7 @@ final readonly class RestorePlaces
         [$wanted, $there, $offered] = [$this->major($home), $this->major($server), PostgresVersions::toStartOn($server)];
 
         return match (true) {
-            $held !== null => "holds the replica of {$held->server?->name}",
+            $held !== null => $held->holding(),
             $wanted === null => null,
             $offered !== [] => ($exact ? in_array($wanted, $offered, true) : max($offered) >= $wanted) ? null : "can't have PostgreSQL {$wanted}, which this needs",
             $there === null => null,
