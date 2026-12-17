@@ -11,6 +11,7 @@ namespace App\Policies;
 use App\Enums\Ability;
 use App\Enums\TeamRole;
 use App\Models\ManagedDatabase;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Auth\Access\Response;
@@ -27,9 +28,9 @@ final class ManagedDatabasePolicy
         return $this->within($user, $managedDatabase, Ability::ViewDatabase);
     }
 
-    public function create(User $user): bool
+    public function create(User $user, ?Team $team): bool
     {
-        return $user->hasAbilityInAnyTeam(Ability::CreateDatabase);
+        return $user->hasTeamAbility($team, Ability::CreateDatabase);
     }
 
     public function update(User $user, ManagedDatabase $managedDatabase): Response|bool
