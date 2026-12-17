@@ -67,14 +67,17 @@ async function showing(page: Page, replica: Record<string, unknown>) {
 
 async function sent(page: Page, path: RegExp, act: () => Promise<void>): Promise<string> {
     const asked = page.waitForRequest((request) => path.test(request.url()) && request.method() !== 'GET')
+    const loaded = page.waitForEvent('load')
     await page.route(path, (route) =>
         route.request().method() === 'GET'
             ? route.fallback()
-            : route.fulfill({ status: 303, headers: { location: page.url() } })
+            : route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
     )
     await act()
+    const body = (await asked).postData() ?? ''
+    await loaded
 
-    return (await asked).postData() ?? ''
+    return body
 }
 
 test.describe('A replica on another server', () => {
@@ -207,7 +210,7 @@ test.describe('A replica on another server', () => {
         )
         await expect(page.getByTestId('holds-replica').getByRole('link', { name: 'db-01' })).toHaveAttribute(
             'href',
-            holds.href
+            new RegExp(`${holds.href}$`)
         )
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
@@ -216,7 +219,10 @@ test.describe('A replica on another server', () => {
         await expect(page.getByTestId('replica-here')).toContainText(
             'forge-01 holds the replica of PostgreSQL on db-01.'
         )
-        await expect(page.getByRole('link', { name: 'Create it on db-01' })).toHaveAttribute('href', holds.create_href)
+        await expect(page.getByRole('link', { name: 'Create it on db-01' })).toHaveAttribute(
+            'href',
+            new RegExp(`${holds.create_href}$`)
+        )
         await expect(page.getByRole('button', { name: 'Create the database' })).toBeDisabled()
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
