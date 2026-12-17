@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\PowerState;
 use App\Jobs\RenewApplication;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Process\ProcessManager;
 use Illuminate\Support\Collection;
@@ -170,14 +171,14 @@ final readonly class AppSettings
     /**
      * @param  list<string>|null  $names
      */
-    public function renew(Application $application, ?array $names = null): bool
+    public function renew(Application $application, ?array $names = null, ?ManagedDatabase $left = null): bool
     {
         if ($application->current_release === null || $application->server_id === null) {
             return false;
         }
 
         $application->forceFill(['renewing_at' => now()])->save();
-        RenewApplication::dispatch($application, $names);
+        RenewApplication::dispatch($application, $names, $left);
 
         return $this->restarts($application);
     }

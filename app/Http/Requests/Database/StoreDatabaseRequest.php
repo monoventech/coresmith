@@ -79,7 +79,7 @@ final class StoreDatabaseRequest extends FormRequest
                 return;
             }
 
-            $uses = AppDatabaseChoice::uses($application)[$this->type() === DatabaseType::Redis ? 'redis' : 'sql'];
+            $uses = AppDatabaseChoice::uses($this->user(), $application)[$this->type() === DatabaseType::Redis ? 'redis' : 'sql'];
 
             if ($uses !== null) {
                 $validator->errors()->add('application_id', "{$application->name} already uses {$uses}.");

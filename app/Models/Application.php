@@ -223,7 +223,12 @@ class Application extends Model
 
     public function databases(): BelongsToMany
     {
-        return $this->belongsToMany(ManagedDatabase::class, 'application_database', 'application_id', 'database_id')->withTimestamps();
+        return $this->belongsToMany(ManagedDatabase::class, 'application_database', 'application_id', 'database_id')->withTimestamps()->wherePivotNull('left_at');
+    }
+
+    public function leftDatabases(): BelongsToMany
+    {
+        return $this->belongsToMany(ManagedDatabase::class, 'application_database', 'application_id', 'database_id')->withTimestamps()->wherePivotNotNull('left_at');
     }
 
     public function project(): BelongsTo
