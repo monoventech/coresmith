@@ -27,6 +27,8 @@ final class MysqlDriver
 
     public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
 
+    public const WITHOUT_GTIDS = 'skips { if (/;[ \t\r]*$/) skips = 0; next } /^SET @@(GLOBAL|SESSION)\.(GTID_PURGED|SQL_LOG_BIN)/ { if (!/;[ \t\r]*$/) skips = 1; next } { print }';
+
     public function createDatabase(string $name): string
     {
         $name = SafeName::assertDatabaseIdentifier($name);
@@ -97,7 +99,7 @@ final class MysqlDriver
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'mysqldump --single-transaction --quick --routines --triggers ' . escapeshellarg($database);
+        return 'mysqldump --loose-set-gtid-purged=OFF --single-transaction --quick --routines --triggers ' . escapeshellarg($database);
     }
 
     public function recreateDatabase(string $name): string
@@ -140,9 +142,11 @@ final class MysqlDriver
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
+        $dump = 'gunzip -c ' . escapeshellarg($source);
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
+        return "if {$dump} 2>/dev/null | head -n 40 | grep -q '^SET @@SESSION.SQL_LOG_BIN'; then clean() { LC_ALL=C awk " . escapeshellarg(self::WITHOUT_GTIDS) . '; }; else clean() { cat; }; fi; '
+            . "set -o pipefail; {$dump} | clean{$definers} | runuser -u nobody -- mysql --defaults-file=" . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
     }
 
     public function start(string $unit = self::RED_HAT_UNIT): string

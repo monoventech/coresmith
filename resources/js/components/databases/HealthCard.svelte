@@ -42,9 +42,9 @@
     ])
 </script>
 
-<div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="health-card">
+<div class="min-w-0 rounded-xl border border-border bg-card px-5.5 py-5" data-testid="health-card">
     <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 class="type-h3 m-0">Health</h3>
+        <h3 class="type-h3 m-0">Right now</h3>
         {#if logsHref}
             <Link
                 href={logsHref}
@@ -79,9 +79,14 @@
         </dl>
         {#if health.crowded}
             <p class="m-0 mt-3 text-[12.5px] text-warning-strong" data-testid="health-crowded">
-                {engine} on {serverName} has almost no connections left. When it runs out, apps can't reach their databases.{canRaise
-                    ? ' Raise the limit under Memory and connections.'
-                    : ''}
+                {engine} on {serverName} has almost no connections left. When it runs out, apps can't reach their databases.
+                {#if canRaise}
+                    Raise the limit under <a
+                        href="#settings"
+                        class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
+                        >Memory and connections</a
+                    >.
+                {/if}
             </p>
         {/if}
         {#if health.tables.length > 0}

@@ -407,7 +407,7 @@ test.describe('database passwords', () => {
 
         await expect(page.getByTestId('database-password')).toHaveCount(0)
         await expect(page.getByTestId('database-password-note')).toHaveText(
-            'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'
+            'The password can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'
         )
 
         const password = await showPassword(page)
@@ -425,7 +425,7 @@ test.describe('database passwords', () => {
         await expect(page.getByTestId('database-url')).not.toContainText(password)
         await expect(page.getByRole('button', { name: 'Show password' })).toHaveCount(0)
         await expect(page.getByTestId('database-password-note')).toHaveText(
-            'It was shown once and is encrypted at rest. Rotate it if you lose it.'
+            'The password was shown once and is encrypted at rest. Rotate it if you lose it.'
         )
         await expect(page.getByRole('button', { name: 'Rotate password' })).toBeVisible()
     })
@@ -446,7 +446,7 @@ test.describe('database passwords', () => {
         await expect(dialog(page)).toHaveCount(0)
         await expect(page.getByTestId('database-password')).toHaveCount(0)
         await expect(page.getByTestId('database-password-note')).toHaveText(
-            'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'
+            'The password can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'
         )
     })
 
