@@ -16,7 +16,7 @@
         restartHref,
         database,
         password,
-        empty,
+        tablesHref,
         unavailable
     }: {
         connected: ConnectedApp[]
@@ -25,7 +25,7 @@
         restartHref: string
         database: string
         password: boolean
-        empty: boolean
+        tablesHref: string | null
         unavailable: boolean
     } = $props()
 
@@ -148,7 +148,7 @@
 </div>
 
 {#if connectHref}
-    <ConnectAppDialog bind:open={connecting} href={connectHref} {database} {password} {empty} />
+    <ConnectAppDialog bind:open={connecting} href={connectHref} {database} {password} {tablesHref} />
 {/if}
 
 <Dialog.Root open={leaving !== null} onOpenChange={(open) => !open && (leaving = null)}>
