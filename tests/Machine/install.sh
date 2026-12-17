@@ -19,8 +19,9 @@ usage() {
 Install Coresmith on this machine from a local repository, check it works, then install it again over itself.
 
 Usage: sudo bash tests/Machine/install.sh <bare repository> [sqlite|pgsql|mysql]
+       sudo bash tests/Machine/install.sh --restarted
 
-The repository needs a branch called ${BRANCH}.
+The repository needs a branch called ${BRANCH}. With --restarted, check that Coresmith came back by itself after the machine restarted.
 USAGE
 
     exit 1
@@ -197,6 +198,11 @@ main() {
     [ -n "$REPOSITORY" ] || usage
     [ "$(id -u)" -eq 0 ] || fail "run this as root: sudo bash tests/Machine/install.sh $REPOSITORY $DATABASE"
     trap on_exit EXIT
+
+    if [ "$REPOSITORY" = "--restarted" ]; then
+        it_runs "after the machine restarts"
+        exit 0
+    fi
 
     the_installer_finishes
     it_runs "after the first install"
