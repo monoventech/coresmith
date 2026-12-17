@@ -29,6 +29,7 @@ use App\Notifications\EngineTroubleNotification;
 use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
@@ -634,6 +635,25 @@ test('apps on a server that was away get the new address once it answers', funct
     app()->call([new KeepReplica($replica), 'handle']);
     Queue::assertPushed(RenewApplication::class, 2);
 });
+
+test('apps on a returning server get the new address as soon as it has been reached, not three checks later', function (string $state, ?string $trouble, int $renews) {
+    Queue::fake();
+    [$server, $other] = replicaServers(['unreachable_since' => now()->subMinutes(4)]);
+    $shop = replicaDatabase($server);
+    $app = Application::factory()->for($other)->for($server->team)->create(['name' => 'shop', 'env_variables' => 'DB_HOST=127.0.0.1', 'current_release' => '20261216-090000']);
+    $shop->applications()->attach($app);
+    $replica = replicaOf($server, $other, ['state' => $state, 'switched_at' => now(), 'trouble_since' => $trouble]);
+    replicaReach(['db-01' => new FakeSSHTransport, 'db-02' => (new FakeSSHTransport)->respondTo('coresmith-replica-copy', "@@copying\n")]);
+
+    app(ReplicaSwitch::class)->renew($replica);
+
+    Queue::assertPushed(RenewApplication::class, $renews);
+})->with([
+    'being copied to' => [DatabaseReplica::COPYING, null, 1],
+    'following again' => [DatabaseReplica::FOLLOWING, null, 1],
+    'away again' => [DatabaseReplica::FOLLOWING, '2026-12-17 10:00:00', 0],
+    'not back yet' => [DatabaseReplica::RETURNING, null, 0],
+]);
 
 test('a copy that has to be made again never costs the one that is there', function () {
     Queue::fake();

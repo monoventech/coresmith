@@ -180,8 +180,9 @@ final readonly class ReplicaSwitch
     public function renew(DatabaseReplica $replica): void
     {
         if ($replica->switched_at?->gt(now()->subDays(self::RENEW_DAYS)) === true) {
+            $reached = in_array($replica->state, [DatabaseReplica::COPYING, DatabaseReplica::FOLLOWING], true) && $replica->trouble_since === null ? $replica->replica_server_id : null;
             $this->behind($replica)
-                ->filter(fn(Application $application): bool => $application->server !== null && $application->server->unreachable_since === null)
+                ->filter(fn(Application $application): bool => $application->server !== null && ($application->server->unreachable_since === null || $application->server_id === $reached))
                 ->filter(fn(Application $application): bool => Cache::add("database-replica-renews:{$application->getKey()}:{$replica->switched_at->getTimestamp()}", true, now()->addMinutes(self::RENEW_MINUTES)))
                 ->each(fn(Application $application) => RenewApplication::dispatch($application));
         }
