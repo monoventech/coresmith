@@ -189,7 +189,7 @@ test('a finished copy becomes the start of what can be gone back to', function (
     $history = historyOn($this->server);
     $copy = $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
     $done = now()->subMinutes(3)->getTimestamp();
-    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$done} 00000001000000000000001F 536870912,4096,\n")], [historyLook()]]);
+    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$copy->id} {$done} 00000001000000000000001F 536870912,4096,\n")], [historyLook()]]);
 
     expect(historyKeep($history)->copies()->sole()->state)->toBe(DatabaseHistoryCopy::RUNNING);
     historyKeep($history);
@@ -203,8 +203,8 @@ test('a finished copy becomes the start of what can be gone back to', function (
 
 test('a copy that fails is tried again later, and the card says why', function () {
     $history = historyOn($this->server);
-    $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
-    $this->ssh->respondTo('@@engine', historyLook(more: "@@copy failed curl: (22) The requested URL returned error: 403\n"));
+    $copy = $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
+    $this->ssh->respondTo('@@engine', historyLook(more: "@@copy failed {$copy->id} curl: (22) The requested URL returned error: 403\n"));
 
     expect(historyKeep($history)->error)->toBe("Coresmith couldn't make a full copy of PostgreSQL on db-01. It tries again in half an hour. It said: curl: (22) The requested URL returned error: 403")
         ->and(historyKeep($history)->copies()->count())->toBe(1);
@@ -214,7 +214,8 @@ test('a copy that fails is tried again later, and the card says why', function (
         ->and($history->error)->toContain('couldn\'t make a full copy');
 
     $done = now()->getTimestamp();
-    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$done} 00000001000000000000001F 4096,\n")]]);
+    $again = $history->copies()->where('state', DatabaseHistoryCopy::RUNNING)->sole();
+    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$again->id} {$done} 00000001000000000000001F 4096,\n")]]);
     expect(historyKeep($history)->error)->not->toBeNull()->and(historyKeep($history)->error)->toBeNull();
 });
 

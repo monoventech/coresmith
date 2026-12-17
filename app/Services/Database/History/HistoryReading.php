@@ -12,7 +12,7 @@ final readonly class HistoryReading
 {
     /**
      * @param  list<array{name: string, size: int, at: int}>  $pieces
-     * @param  array{failed: string}|array{at: int, from: string, sizes: list<int>}|null  $copied
+     * @param  array{id: string, failed: string}|array{id: string, at: int, from: string, sizes: list<int>}|null  $copied
      */
     private function __construct(
         public int $now,
@@ -53,14 +53,14 @@ final readonly class HistoryReading
     }
 
     /**
-     * @return array{failed: string}|array{at: int, from: string, sizes: list<int>}|null
+     * @return array{id: string, failed: string}|array{id: string, at: int, from: string, sizes: list<int>}|null
      */
     private static function copied(string $output): ?array
     {
-        if (preg_match('/^@@copy done (\d+) ([0-9A-F]{24}|\d{10}) ([\d,]+)$/m', $output, $done) === 1) {
-            return ['at' => (int) $done[1], 'from' => $done[2], 'sizes' => array_map(intval(...), array_values(array_filter(explode(',', $done[3]), fn(string $size): bool => $size !== '')))];
+        if (preg_match('/^@@copy done (\w{26}) (\d+) ([0-9A-F]{24}|\d{10}) ([\d,]+)$/m', $output, $done) === 1) {
+            return ['id' => $done[1], 'at' => (int) $done[2], 'from' => $done[3], 'sizes' => array_map(intval(...), array_values(array_filter(explode(',', $done[4]), fn(string $size): bool => $size !== '')))];
         }
 
-        return preg_match('/^@@copy failed ?(.*)$/m', $output, $failed) === 1 ? ['failed' => trim($failed[1])] : null;
+        return preg_match('/^@@copy failed (\w{26}) ?(.*)$/m', $output, $failed) === 1 ? ['id' => $failed[1], 'failed' => trim($failed[2])] : null;
     }
 }

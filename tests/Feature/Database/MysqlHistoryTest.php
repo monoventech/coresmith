@@ -17,12 +17,12 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\HistoryTroubleNotification;
+use App\Services\Database\DatabaseManager;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\LogStep;
 use App\Services\Database\History\MysqlHistory;
 use App\Services\Database\History\MysqlHistoryScripts;
-use App\Services\Database\MysqlDriver;
 use App\Services\Panel\ActivityFeed;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
@@ -36,6 +36,8 @@ use Inertia\Testing\AssertableInertia;
 use Tests\Support\FakeSSHTransport;
 
 const MYSQL_HISTORY_LINE = '01kc0000000000000000000000';
+
+const MYSQL_HISTORY_STATE = 'echo "@@log $(value log_bin)';
 
 const MYSQL_HISTORY_FOLDER = 'coresmith/northwind/db-01/mysql-history/01kbzzzzzzzzzzzzzzzzzzzzzz';
 
@@ -113,7 +115,7 @@ test('on MySQL it starts without a restart, and PostgreSQL on the same server is
     Queue::fake();
     $this->post(route('servers.databases.history.store', [$this->server, $this->blog]))->assertSessionHas('success', "Turning it on for db-01's MySQL databases.");
     $history = DatabaseHistory::of($this->server, DatabaseType::Mysql);
-    $this->ssh->respondTo('SHOW MASTER STATUS', "@@log ON ROW\n")->respondTo('@@engine', mysqlHistoryLook());
+    $this->ssh->respondTo(MYSQL_HISTORY_STATE, "@@log ON ROW\n")->respondTo('@@engine', mysqlHistoryLook());
 
     app()->call([new StartHistory($history), 'handle']);
 
@@ -121,7 +123,7 @@ test('on MySQL it starts without a restart, and PostgreSQL on the same server is
     expect($history->refresh()->only(['state', 'error', 'segment_bytes', 'major']))->toBe(['state' => DatabaseHistory::ON, 'error' => null, 'segment_bytes' => null, 'major' => 800])
         ->and($history->folder)->toBe("coresmith/northwind/db-01/mysql-history/{$history->id}")
         ->and($said)->not->toContain('systemctl restart')->not->toContain('coresmith-history.cnf')
-        ->and($said)->toContain("'--unit=coresmith-history-mysql'")->toContain("'--property=OOMScoreAdjust=1000'")->toContain("'bash' '/var/coresmith/history-mysql/copy' '/var/coresmith/history-mysql' '67108864'")
+        ->and($said)->toContain("'--unit=coresmith-history-mysql'")->toContain("'--property=OOMScoreAdjust=1000'")->toContain("'bash' '/var/coresmith/history-mysql/copy' '/var/coresmith/history-mysql' '{$history->copies()->sole()->id}' '67108864'")->toContain("'--setenv=HOME=/root'")
         ->and(strpos($said, 'FLUSH BINARY LOGS'))->toBeLessThan(strpos($said, 'systemd-run'))
         ->and(implode("\n", $this->ssh->uploads()))->not->toContain('SECRET')
         ->and($history->copies()->sole()->only(['state', 'major']))->toBe(['state' => DatabaseHistoryCopy::RUNNING, 'major' => 800])
@@ -134,7 +136,7 @@ test('on MySQL it starts without a restart, and PostgreSQL on the same server is
 test('MariaDB gets its log, the tool that copies it and one restart', function () {
     $this->server->forceFill(['os_name' => 'debian'])->save();
     $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
-    $this->ssh->respondTo('SHOW MASTER STATUS', "@@log OFF MIXED\n@@install\n")->respondTo('@@engine', mysqlHistoryLook(engine: '1 0 0 1108 2000000000'));
+    $this->ssh->respondTo(MYSQL_HISTORY_STATE, "@@log OFF MIXED\n@@install\n")->respondTo('@@engine', mysqlHistoryLook(engine: '1 0 0 1108 2000000000'));
 
     app()->call([new StartHistory($history), 'handle']);
 
@@ -151,12 +153,12 @@ test('MariaDB gets its log, the tool that copies it and one restart', function (
 test('MariaDB that keeps a log of its own is not restarted, and a tool that will not install is named', function () {
     $this->server->forceFill(['os_name' => 'amzn'])->save();
     $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
-    $this->ssh->respondTo('SHOW MASTER STATUS', "@@log ON ROW\n@@install\n")->respondTo('dpkg-query', "@@said E: Unable to locate package mariadb-backup\n", 1);
+    $this->ssh->respondTo(MYSQL_HISTORY_STATE, "@@log ON ROW\n@@install\n")->respondTo('dpkg-query', "@@said E: Unable to locate package mariadb-backup\n", 1);
 
     app()->call([new StartHistory($history), 'handle']);
     expect($history->refresh()->only(['state', 'error']))->toBe(['state' => DatabaseHistory::FAILED, 'error' => "db-01 couldn't install mariadb-backup, which copies MariaDB while it runs. It said: E: Unable to locate package mariadb-backup"]);
 
-    $this->ssh->respondTo('SHOW MASTER STATUS', "@@log ON ROW\n")->respondTo('@@engine', mysqlHistoryLook(engine: '1 0 0 1108 2000000000'));
+    $this->ssh->respondTo(MYSQL_HISTORY_STATE, "@@log ON ROW\n")->respondTo('@@engine', mysqlHistoryLook(engine: '1 0 0 1108 2000000000'));
     app()->call([new StartHistory($history), 'handle']);
     expect($history->refresh()->state)->toBe(DatabaseHistory::ON)->and(mysqlHistorySaid())->not->toContain("'SELECT @@log_bin'");
 });
@@ -164,7 +166,7 @@ test('MariaDB that keeps a log of its own is not restarted, and a tool that will
 test('MariaDB that still writes the log Coresmith started gets its settings back without a restart', function () {
     $this->server->forceFill(['os_name' => 'debian'])->save();
     $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
-    $this->ssh->respondTo('SHOW MASTER STATUS', "@@log ON ROW\n@@ours\n")->respondTo('@@engine', mysqlHistoryLook(engine: '1 0 0 1108 2000000000'));
+    $this->ssh->respondTo(MYSQL_HISTORY_STATE, "@@log ON ROW\n@@ours\n")->respondTo('@@engine', mysqlHistoryLook(engine: '1 0 0 1108 2000000000'));
 
     app()->call([new StartHistory($history), 'handle']);
 
@@ -174,7 +176,7 @@ test('MariaDB that still writes the log Coresmith started gets its settings back
 test('it refuses what it cannot keep, and says what to do', function (string $os, string $state, string $error) {
     $this->server->forceFill(['os_name' => $os])->save();
     $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
-    $this->ssh->respondTo('SHOW MASTER STATUS', $state);
+    $this->ssh->respondTo(MYSQL_HISTORY_STATE, $state);
 
     app()->call([new StartHistory($history), 'handle']);
 
@@ -212,9 +214,29 @@ test('part of a big change alone never counts as reaching the bucket', function 
     $history = mysqlHistoryOn($this->server);
     $copy = mysqlHistoryCopy($history, '2026-12-16 11:58:00', null);
     $cut = mysqlHistoryPiece(12, 1, 0, 67_108_864);
-    $this->ssh->respondTo('curl --fail-early', "@@sent {$cut}\n")->respondToSequence('@@engine', [[mysqlHistoryLook([$cut => [67_108_864, 0]])], [mysqlHistoryLook([], '', '1 0 4 800 2000000000')]]);
+    $end = mysqlHistoryPiece(12, 2, 67_108_864, 70_000_000);
+    $rest = [$end => [2_891_136, now()->getTimestamp()]];
+    $this->ssh->respondToSequence('curl --fail-early', [["@@sent {$cut}\n"], ["@@refused 503\n"]])->respondToSequence('@@engine', [[mysqlHistoryLook([$cut => [67_108_864, 0], ...$rest])], [mysqlHistoryLook($rest)]]);
 
-    expect(mysqlHistoryKeep($history)->error)->toBeNull()->and($copy->refresh()->covers_until)->toBeNull()->and($copy->log_bytes)->toBe(67_108_864);
+    expect(mysqlHistoryKeep($history)->error)->toBe("The bucket answered 503, so MySQL's changes wait on db-01. Coresmith tries again every minute.")
+        ->and($copy->refresh()->covers_until)->toBeNull()->and($copy->log_bytes)->toBe(67_108_864);
+});
+
+test('a log that cannot be read is never taken for one that was sent', function () {
+    $history = mysqlHistoryOn($this->server);
+    $copy = mysqlHistoryCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:59:00');
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook(engine: '0 0 0 800 2000000000'));
+
+    expect(mysqlHistoryKeep($history)->error)->toBe('MySQL on db-01 stopped recording its changes for Coresmith. Turn this off and on again.')
+        ->and($copy->refresh()->covers_until->format('H:i:s'))->toBe('11:59:00');
+});
+
+test('an earlier upload that still runs is left to finish, and the next minute carries on', function () {
+    $history = mysqlHistoryOn($this->server);
+    $copy = mysqlHistoryCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:00');
+    $this->ssh->respondTo('curl --fail-early', "@@busy\n")->respondTo('@@engine', mysqlHistoryLook([mysqlHistoryPiece(12, 5, 0, 900) => [900, now()->getTimestamp()]]));
+
+    expect(mysqlHistoryKeep($history)->error)->toBeNull()->and($copy->refresh()->covers_until->format('H:i:s'))->toBe('11:58:00')->and($copy->log_bytes)->toBe(0);
 });
 
 test('an idle MySQL is covered up to this moment', function () {
@@ -243,8 +265,8 @@ test('a busy MySQL is copied again before its changes take too long to replay', 
 
 test('a table the copy cannot hold is named with the way out', function () {
     $history = mysqlHistoryOn($this->server);
-    $history->copies()->create(['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 800]);
-    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy failed table blog.sessions MyISAM\n"));
+    $copy = $history->copies()->create(['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 800]);
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy failed {$copy->id} table blog.sessions MyISAM\n"));
 
     expect(mysqlHistoryKeep($history)->error)->toBe("Coresmith couldn't make a full copy of MySQL on db-01. blog.sessions uses MyISAM, and MySQL can't copy that kind of table while it runs. Change it to InnoDB (ALTER TABLE blog.sessions ENGINE=InnoDB). Coresmith tries again in half an hour.");
 });
@@ -252,8 +274,8 @@ test('a table the copy cannot hold is named with the way out', function () {
 test('a table put in another folder later stops the next copy, not the live server', function () {
     $this->server->forceFill(['os_name' => 'debian'])->save();
     $history = mysqlHistoryOn($this->server);
-    $history->copies()->create(['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 1108]);
-    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy failed elsewhere\n"));
+    $copy = $history->copies()->create(['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 1108]);
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy failed {$copy->id} elsewhere\n"));
 
     expect(mysqlHistoryKeep($history)->error)->toBe("Coresmith couldn't make a full copy of MariaDB on db-01. MariaDB on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet. Coresmith tries again in half an hour.");
 });
@@ -262,12 +284,21 @@ test('a finished copy starts at the log it opened', function () {
     $history = mysqlHistoryOn($this->server);
     $copy = $history->copies()->create(['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 800]);
     $done = now()->subMinutes(2)->getTimestamp();
-    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy done {$done} 0000000013 4096,\n"));
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy done {$copy->id} {$done} 0000000013 4096,\n"));
 
     mysqlHistoryKeep($history);
 
     expect($copy->refresh()->only(['state', 'starts_at', 'sizes']))->toBe(['state' => DatabaseHistoryCopy::DONE, 'starts_at' => '0000000013', 'sizes' => [4096]])
         ->and($copy->covers_until->format('H:i:s'))->toBe('12:00:00');
+});
+
+test('what an earlier copy said is never taken for the new one', function () {
+    $history = mysqlHistoryOn($this->server);
+    $earlier = mysqlHistoryCopy($history, '2026-12-15 02:40:00', '2026-12-16 11:58:00');
+    $copy = $history->copies()->create(['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 800]);
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@copy done {$earlier->id} 1797410000 0000000013 4096,\n"));
+
+    expect(mysqlHistoryKeep($history)->error)->toBe("Coresmith couldn't make a full copy of MySQL on db-01. It tries again in half an hour.")->and($copy->refresh()->state)->toBe(DatabaseHistoryCopy::FAILED);
 });
 
 test('the log in the bucket has to join up, piece by piece', function (?array $last, array $next, LogStep $step) {
@@ -388,12 +419,24 @@ test('the email names the engine', function () {
     expect((new HistoryTroubleNotification($history, true))->toMail($this->team)->introLines)->toBe(["MySQL's changes on db-01 reach your bucket again, so you can make a database as it was at any minute."]);
 });
 
-test('on MariaDB a password only ever leaves as a hash, because its log keeps the statement', function () {
-    $hash = '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19';
+test('where the log would keep a password as typed, it is sent as a hash', function (string $answer, Closure $secret) {
+    $this->server->forceFill(['os_name' => 'debian'])->save();
+    $this->ssh->respondTo("PLUGIN_TYPE = '\\''PASSWORD VALIDATION'\\''", $answer);
 
-    expect((new MysqlDriver)->createUser('blog', 'password', true, 'debian'))->toBe("CREATE USER 'blog'@'localhost' IDENTIFIED BY PASSWORD '{$hash}';")
-        ->and((new MysqlDriver)->changePassword('blog', 'password', 'amzn'))->toBe("ALTER USER 'blog'@'localhost' IDENTIFIED BY PASSWORD '{$hash}';")
-        ->and((new MysqlDriver)->createUser('blog', 'password', osName: 'ubuntu'))->toBe("CREATE USER IF NOT EXISTS 'blog'@'localhost' IDENTIFIED BY 'password';");
+    app(DatabaseManager::class)->changePassword(app(SSHConnectionManager::class)->for($this->server), $this->blog, 'password');
+
+    expect($this->ssh->sent())->toBe([['mysql --protocol=socket', "ALTER USER 'blog'@'localhost' IDENTIFIED BY {$secret()};"]]);
+})->with([
+    'MariaDB with its log on' => ["1\n", fn(): string => "PASSWORD '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'"],
+    'the same on Amazon Linux, which warns first' => ["mysql: Deprecated program name. It will be removed in a future release, use '/usr/bin/mariadb' instead\n1\n", fn(): string => "PASSWORD '*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19'"],
+    'MySQL that someone put on Debian' => ["0\n", fn(): string => "'password'"],
+    'no answer' => ['', fn(): string => "'password'"],
+]);
+
+test('the room a rebuild needs counts the changes it has to bring back', function () {
+    $copy = mysqlHistoryCopy(mysqlHistoryOn($this->server), '2026-12-16 02:40:00', '2026-12-16 11:50:00', ['log_bytes' => 1_500_000_000]);
+
+    expect($copy->roomToRebuild())->toBe(2_300_000_000 + 1024 ** 3 + 1_500_000_000);
 });
 
 test('its scripts parse, and never remove a folder they could not name', function (string $script) {
@@ -404,6 +447,6 @@ test('its scripts parse, and never remove a folder they could not name', functio
 
     expect($code)->toBe(0, implode("\n", $said))->and(preg_match('/rm -r?f "?\$(?!\{\w+:\?\})/', $script))->toBe(0);
 })->with([
-    'state' => MysqlHistoryScripts::STATE, 'install' => MysqlHistoryScripts::INSTALL, 'start' => MysqlHistoryScripts::START, 'look' => MysqlHistoryScripts::LOOK, 'ship' => MysqlHistoryScripts::SHIP,
+    'state' => MysqlHistoryScripts::STATE, 'turn' => MysqlHistoryScripts::TURN, 'install' => MysqlHistoryScripts::INSTALL, 'start' => MysqlHistoryScripts::START, 'look' => MysqlHistoryScripts::LOOK, 'ship' => MysqlHistoryScripts::SHIP,
     'copy' => MysqlHistoryScripts::COPY, 'rebuild' => MysqlHistoryScripts::REBUILD, 'off' => MysqlHistoryScripts::OFF, 'sweep' => MysqlHistoryScripts::SWEEP,
 ]);

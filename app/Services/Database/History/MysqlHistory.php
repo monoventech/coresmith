@@ -144,9 +144,9 @@ final readonly class MysqlHistory extends HistoryEngine
         $this->run($connection, MysqlHistoryScripts::SWEEP, [], self::LOOK_SECONDS);
     }
 
-    public function copy(SSHConnection $connection, string $label, array $addresses, int $pieceBytes, bool $fast): void
+    public function copy(SSHConnection $connection, string $id, array $addresses, int $pieceBytes, bool $fast): void
     {
-        $this->launch($connection, MysqlHistoryScripts::WORK, MysqlHistoryScripts::UNIT, MysqlHistoryScripts::COPY, $addresses, [(string) $pieceBytes]);
+        $this->launch($connection, MysqlHistoryScripts::WORK, MysqlHistoryScripts::UNIT, MysqlHistoryScripts::COPY, $addresses, [$id, (string) $pieceBytes]);
     }
 
     public function rebuild(SSHConnection $connection, string $token, array $copy, array $log, int $moment, int $major, string $database, string $destination): void

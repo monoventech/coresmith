@@ -11,6 +11,7 @@ namespace App\Services\Database;
 use App\Enums\DatabaseAccess;
 use App\Enums\PrivilegeLevel;
 use App\Services\SafeName;
+use App\Services\SSH\SSHConnection;
 
 final class MysqlDriver
 {
@@ -33,11 +34,13 @@ final class MysqlDriver
         return "CREATE DATABASE IF NOT EXISTS `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
     }
 
-    public function createUser(string $user, #[\SensitiveParameter] string $password, bool $new = false, ?string $osName = null): string
+    public const LOGS_PASSWORDS = "SELECT VERSION() LIKE '%Maria%' AND @@log_bin AND NOT EXISTS (SELECT 1 FROM information_schema.PLUGINS WHERE PLUGIN_TYPE = 'PASSWORD VALIDATION' AND PLUGIN_STATUS = 'ACTIVE')";
+
+    public function createUser(string $user, #[\SensitiveParameter] string $password, bool $new = false, bool $hashed = false): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $osName)};";
+        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $hashed)};";
     }
 
     public function admit(string $database, string $user, DatabaseAccess $access): string
@@ -47,11 +50,16 @@ final class MysqlDriver
         return "GRANT {$access->tables()}, SHOW VIEW ON {$this->exactly($database)}.* TO '{$user}'@'localhost';";
     }
 
-    public function changePassword(string $user, #[\SensitiveParameter] string $password, ?string $osName = null): string
+    public function changePassword(string $user, #[\SensitiveParameter] string $password, bool $hashed = false): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $osName)};";
+        return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $hashed)};";
+    }
+
+    public function logsPasswords(SSHConnection $connection): bool
+    {
+        return preg_match('/^1$/m', $connection->execute($this->client() . ' -NBe ' . escapeshellarg(self::LOGS_PASSWORDS), sudo: true)->output) === 1;
     }
 
     public function grant(string $database, string $user, PrivilegeLevel $level): string
@@ -224,9 +232,9 @@ final class MysqlDriver
         return '`' . str_replace('_', '\\_', SafeName::assertDatabaseIdentifier($database)) . '`';
     }
 
-    private function secret(#[\SensitiveParameter] string $password, ?string $osName): string
+    private function secret(#[\SensitiveParameter] string $password, bool $hashed): string
     {
-        return self::isMariaDb($osName) ? "PASSWORD '*" . strtoupper(sha1(sha1($password, true))) . "'" : $this->quoteLiteral($password);
+        return $hashed ? "PASSWORD '*" . strtoupper(sha1(sha1($password, true))) . "'" : $this->quoteLiteral($password);
     }
 
     private function quoteLiteral(#[\SensitiveParameter] string $value): string

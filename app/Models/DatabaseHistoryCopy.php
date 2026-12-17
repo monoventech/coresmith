@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\DatabaseType;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -39,7 +40,7 @@ class DatabaseHistoryCopy extends Model
 
     public function roomToRebuild(): int
     {
-        return (int) ($this->data_bytes * 1.15) + 1024 ** 3;
+        return (int) ($this->data_bytes * 1.15) + 1024 ** 3 + ($this->history->type === DatabaseType::Mysql ? $this->log_bytes : 0);
     }
 
     /**

@@ -131,9 +131,9 @@ final readonly class PostgresHistory extends HistoryEngine
         $this->run($connection, PostgresHistoryScripts::SWEEP, [PostgresHistoryScripts::WORK], self::LOOK_SECONDS);
     }
 
-    public function copy(SSHConnection $connection, string $label, array $addresses, int $pieceBytes, bool $fast): void
+    public function copy(SSHConnection $connection, string $id, array $addresses, int $pieceBytes, bool $fast): void
     {
-        $this->launch($connection, PostgresHistoryScripts::WORK, PostgresHistoryScripts::UNIT, PostgresHistoryScripts::COPY, $addresses, [$label, $fast ? 'fast' : 'spread', (string) $pieceBytes]);
+        $this->launch($connection, PostgresHistoryScripts::WORK, PostgresHistoryScripts::UNIT, PostgresHistoryScripts::COPY, $addresses, ["coresmith {$id}", $fast ? 'fast' : 'spread', (string) $pieceBytes]);
     }
 
     public function rebuild(SSHConnection $connection, string $token, array $copy, array $log, int $moment, int $major, string $database, string $destination): void

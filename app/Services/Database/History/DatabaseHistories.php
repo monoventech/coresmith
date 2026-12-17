@@ -326,6 +326,11 @@ final readonly class DatabaseHistories
             }
 
             $sent = $engine->ship($connection, $addresses);
+
+            if ($sent === []) {
+                break;
+            }
+
             $gone = array_filter($reading->pieces, fn(array $piece): bool => in_array($piece['name'], $sent, true));
             $until = max(array_column($gone, 'at'));
             $until > 0 && $this->cover($history, $until);
@@ -371,7 +376,7 @@ final readonly class DatabaseHistories
             return $last?->state === DatabaseHistoryCopy::FAILED ? $history->error : null;
         }
 
-        $copied = $reading->copied;
+        $copied = ($reading->copied['id'] ?? null) === (string) $copy->getKey() ? $reading->copied : null;
 
         if ($copied === null || isset($copied['failed'])) {
             $copy->forceFill(['state' => DatabaseHistoryCopy::FAILED])->save();
@@ -419,7 +424,7 @@ final readonly class DatabaseHistories
         $pieceBytes = HistoryScripts::pieceBytes($reading->bytes);
         $pieces = max(3, (int) ceil($reading->bytes / $pieceBytes * 1.1) + 2);
 
-        $this->engineOf($history)->copy($connection, "coresmith {$copy->getKey()}", $this->bucket->copyAddresses($destination, $copy, $pieces), $pieceBytes, $first);
+        $this->engineOf($history)->copy($connection, (string) $copy->getKey(), $this->bucket->copyAddresses($destination, $copy, $pieces), $pieceBytes, $first);
     }
 
     private function judge(DatabaseHistory $history, ?string $problem): void

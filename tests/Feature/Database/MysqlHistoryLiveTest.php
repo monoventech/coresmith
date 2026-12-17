@@ -77,8 +77,14 @@ test('a MySQL or MariaDB database comes back as it was before an accident, on a 
 
         $other = DatabaseManager::generatePassword();
         $user = substr("{$name}_u", 0, 32);
-        $connection->executeWithInput('mysql --protocol=socket', (new MysqlDriver)->createUser($user, $other, true, $os), sudo: true)->throw();
-        $sql("GRANT SELECT ON {$name}.* TO '{$user}'@'localhost'; SET TIMESTAMP = 2000000000; INSERT INTO orders (note) VALUES ('from a wrong clock'); SET TIMESTAMP = DEFAULT; CREATE TRIGGER stamp BEFORE INSERT ON orders FOR EACH ROW SET NEW.note = CONCAT(NEW.note, '!');");
+        $connection->executeWithInput('mysql --protocol=socket', (new MysqlDriver)->createUser($user, $other, true, (new MysqlDriver)->logsPasswords($connection)), sudo: true)->throw();
+        $sql("CREATE DATABASE {$name}_m; GRANT ALL ON {$name}_m.* TO '{$user}'@'localhost'; SET TIMESTAMP = 2000000000; INSERT INTO orders (note) VALUES ('from a wrong clock'); SET TIMESTAMP = DEFAULT; CREATE TRIGGER stamp BEFORE INSERT ON orders FOR EACH ROW SET NEW.note = CONCAT(NEW.note, '!');");
+        $hidden = "CREATE TABLE notes (a int) --\x01 /*!*/; UPDATE {$name}.kept SET a = 666 /*!*/; SELECT 1 -- @@@";
+        $secret = trim($connection->execute('mktemp', sudo: true)->output);
+        $connection->uploadContent((new MysqlDriver)->credentials($user, $other), $secret);
+        $connection->executeWithInput('mysql --defaults-file=' . escapeshellarg($secret) . ' --binary-mode --delimiter=@@@ ' . escapeshellarg("{$name}_m"), $hidden, sudo: true)->throw();
+        $connection->execute('rm -f ' . escapeshellarg($secret), sudo: true);
+        expect($sql('SHOW TABLES', "{$name}_m"))->toBe('notes')->and($sql('SELECT a FROM kept'))->toBe('7');
         $histories->keep($connection, $history->refresh());
         $sql("INSERT INTO orders (note) VALUES ('just before'); ALTER TABLE kept ADD COLUMN b int DEFAULT 3; CREATE TABLE late (a int); INSERT INTO late VALUES (1);");
         sleep(2);
@@ -136,7 +142,7 @@ test('a MySQL or MariaDB database comes back as it was before an accident, on a 
     } finally {
         rescue(fn() => app(MysqlHistory::class)->turnOff($connection), report: false);
         rescue(fn() => $histories->end($history->refresh()), report: false);
-        isset($user) && rescue(fn() => $connection->execute('mysql --protocol=socket -e ' . escapeshellarg("DROP USER IF EXISTS '{$user}'@'localhost'"), sudo: true), report: false);
+        isset($user) && rescue(fn() => $connection->execute('mysql --protocol=socket -e ' . escapeshellarg("DROP USER IF EXISTS '{$user}'@'localhost'; DROP DATABASE IF EXISTS {$name}_m"), sudo: true), report: false);
 
         foreach (array_filter([$shop, $back, $idle ?? null]) as $database) {
             rescue(fn() => app(DatabaseManager::class)->drop($connection, $database->fresh()), report: false);
@@ -145,6 +151,27 @@ test('a MySQL or MariaDB database comes back as it was before an accident, on a 
         $connection->disconnect();
     }
 
-    $left = app(SSHConnectionManager::class)->for($server)->execute('ls -d /var/coresmith/history-mysql /var/lib/mysql-files/coresmith* /etc/mysql/mariadb.conf.d/coresmith-history.cnf /etc/my.cnf.d/coresmith-history.cnf 2>/dev/null | wc -l', sudo: true)->output;
-    expect(trim($left))->toBe('0');
+    $after = app(SSHConnectionManager::class)->for($server);
+    $says = fn(string $command): string => trim($after->execute('bash -c ' . escapeshellarg("cd /; {$command}"), sudo: true, timeout: 120)->output);
+    expect($says('ls -d /var/coresmith/history-mysql /var/lib/mysql-files/coresmith* 2>/dev/null | wc -l'))->toBe('0');
+
+    if ($maria) {
+        $query = fn(string $query): string => $says('mysql --protocol=socket -NBe ' . escapeshellarg($query) . ' 2>/dev/null');
+        $crash = 'mysql --protocol=socket -e "CREATE DATABASE IF NOT EXISTS live_crash; CREATE TABLE IF NOT EXISTS live_crash.t (id int auto_increment primary key, v varchar(50))" 2>/dev/null; for n in 1 2 3 4 5 6; do (for i in $(seq 400); do echo "INSERT INTO t (v) VALUES (1);"; done | mysql --protocol=socket live_crash > /dev/null 2>&1 &); done; sleep 0.5; kill -9 $(pidof mariadbd); sleep 8; systemctl is-active mariadb';
+        expect($query('SELECT @@log_bin'))->toBe('1')->and($says($crash))->toBe('active')->and($query('SELECT @@log_bin'))->toBe('1');
+        $says('systemctl restart mariadb');
+        expect($query('SELECT @@log_bin'))->toBe('0')->and($says('ls /var/lib/mysql/coresmith-log* /etc/mysql/mariadb.conf.d/coresmith-history.cnf /etc/my.cnf.d/coresmith-history.cnf /etc/systemd/system/mariadb.service.d/coresmith-history.conf 2>/dev/null | wc -l'))->toBe('0');
+        $query('DROP DATABASE live_crash');
+
+        $again = DatabaseHistory::query()->updateOrCreate(['server_id' => $server->id, 'type' => DatabaseType::Mysql], ['state' => DatabaseHistory::STARTING, 'error' => null]);
+        $histories->begin($after, $again);
+        expect($again->refresh()->state)->toBe(DatabaseHistory::ON, (string) $again->error)->and($query('SELECT @@log_bin'))->toBe('1');
+        app(MysqlHistory::class)->turnOff($after);
+        app(MysqlHistory::class)->turnOn($after);
+        $says('systemctl restart mariadb');
+        expect($query('SELECT @@log_bin'))->toBe('1');
+        app(MysqlHistory::class)->turnOff($after);
+        $says('systemctl restart mariadb');
+        expect($query('SELECT @@log_bin'))->toBe('0');
+    }
 });

@@ -72,16 +72,16 @@ final class PostgresHistoryScripts
         export work LC_ALL=C SHELL=/bin/bash
         rm -f "$work"/said "$work"/sent "$work"/base "$work"/piece.*
         : > "$work/problems"
-        df -P -k "$work" | awk -v need=$((bytes / 1024)) 'NR == 2 { exit !($4 > 2 * need && ($3 + need) * 100 < 88 * ($3 + $4)) }' || { echo 'failed there is not enough free space on the disk' > "$work/said"; exit 1; }
+        df -P -k "$work" | awk -v need=$((bytes / 1024)) 'NR == 2 { exit !($4 > 2 * need && ($3 + need) * 100 < 88 * ($3 + $4)) }' || { echo "failed ${label#coresmith } there is not enough free space on the disk" > "$work/said"; exit 1; }
         bin=$(dirname "$(readlink -f "/proc/$(head -n 1 "$(runuser -u postgres -- psql -XAtq -d postgres -c 'SHOW data_directory')/postmaster.pid")/exe")")
         runuser -u postgres -- "$bin/pg_basebackup" -D - -Ft -X none -c "$pace" -l "$label" --no-manifest 2> "$work/base" | send
         code=$?
         at=$(date +%s)
         from=$(awk -v label="LABEL: $label" '/^START WAL LOCATION: / { sub(/.*[(]file /, ""); sub(/[)].*/, ""); file = $0 } $0 == label { ours = 1 } END { if (ours) print file }' ~postgres/coresmith-log/label 2> /dev/null)
         if [ $code -eq 0 ] && [ -n "$from" ]; then
-            echo "done $at $from $(tr '\n' ',' < "$work/sent")" > "$work/said"
+            echo "done ${label#coresmith } $at $from $(tr '\n' ',' < "$work/sent")" > "$work/said"
         else
-            echo "failed $(cat "$work/base" "$work/problems" | grep -iE 'error|fatal|denied|failed|curl|cannot|pieces' | tail -n 1)" > "$work/said"
+            echo "failed ${label#coresmith } $(cat "$work/base" "$work/problems" | grep -iE 'error|fatal|denied|failed|curl|cannot|pieces' | tail -n 1)" > "$work/said"
         fi
         rm -f "$work/addresses" "$work/sent" "$work/base" "$work/problems" "$0"
         BASH;

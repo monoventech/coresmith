@@ -61,7 +61,7 @@ abstract readonly class HistoryEngine
     /**
      * @param  list<string>  $addresses
      */
-    abstract public function copy(SSHConnection $connection, string $label, array $addresses, int $pieceBytes, bool $fast): void;
+    abstract public function copy(SSHConnection $connection, string $id, array $addresses, int $pieceBytes, bool $fast): void;
 
     /**
      * @param  list<array{size: int, url: string}>  $copy
@@ -112,7 +112,7 @@ abstract readonly class HistoryEngine
     {
         preg_match_all('/^@@sent (\S+)$/m', $output, $sent);
 
-        if ($sent[1] === [] && $addresses !== []) {
+        if ($sent[1] === [] && $addresses !== [] && preg_match('/^@@busy$/m', $output) !== 1) {
             $server = (string) $connection->server()->name;
             $engine = $this->nameOn($connection->server());
             $code = preg_match('/^@@refused (\d+)$/m', $output, $refused) === 1 ? (int) $refused[1] : 0;
@@ -141,7 +141,7 @@ abstract readonly class HistoryEngine
         $connection->uploadContent($script, "{$work}/copy");
 
         $connection->execute(implode(' ', array_map(escapeshellarg(...), [
-            'systemd-run', '--quiet', '--collect', "--unit={$unit}",
+            'systemd-run', '--quiet', '--collect', "--unit={$unit}", '--setenv=HOME=/root',
             '--property=Nice=10', '--property=IOSchedulingClass=idle', '--property=RuntimeMaxSec=43200', '--property=OOMScoreAdjust=1000', '--property=LimitNOFILE=1048576',
             'bash', "{$work}/copy", $work, ...$arguments,
         ])), sudo: true)->throw();
