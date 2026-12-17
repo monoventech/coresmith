@@ -104,7 +104,7 @@ test.describe('changing the plan on coresmith cloud', () => {
 
         await expect(period.getByRole('radio', { name: /^Yearly/ })).toBeChecked()
         await expect(dialog(page).locator('#plan-business-summary')).toHaveText(
-            '$390 per year · everything in Pro · single sign-on · hourly backups to S3 · PostgreSQL restored to any minute'
+            '$390 per year · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute'
         )
     })
 
@@ -136,7 +136,7 @@ test.describe('changing the plan on coresmith cloud', () => {
         await page.getByRole('button', { name: 'Change plan' }).click()
 
         await expect(dialog(page).locator('#plan-business-summary')).toHaveText(
-            '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · PostgreSQL restored to any minute'
+            '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute'
         )
 
         const items = dialog(page).getByTestId('plan-summary-item')
