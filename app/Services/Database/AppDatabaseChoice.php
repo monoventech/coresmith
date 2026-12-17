@@ -133,11 +133,10 @@ final readonly class AppDatabaseChoice
     public function create(Application $application, DatabaseType $type, PrivilegeLevel $privileges = PrivilegeLevel::Standard, ?Server $on = null): ManagedDatabase
     {
         $server = $on ?? $application->server;
-        $name = $this->creator->freeName($server, $type === DatabaseType::Redis ? $application->slug . '_redis' : (string) $application->slug, $type);
 
-        return $this->creator->create($server, $type === DatabaseType::Redis
+        return $this->creator->named($server, $type === DatabaseType::Redis ? $application->slug . '_redis' : (string) $application->slug, $type, fn(string $name): ManagedDatabase => $this->creator->create($server, $type === DatabaseType::Redis
             ? ['type' => $type, 'name' => $name, 'project_id' => $application->project_id]
-            : ['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => $privileges->value, 'project_id' => $application->project_id]);
+            : ['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => $privileges->value, 'project_id' => $application->project_id]));
     }
 
     /**

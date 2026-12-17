@@ -28,7 +28,7 @@ final readonly class ErrorPage
         $response = ($this->forms)($response, $exception, $request);
         $status = $response->getStatusCode();
 
-        if (!in_array($status, self::STATUSES, true) || !$request->isMethodSafe() || $request->expectsJson() || ($status >= 500 && config('app.debug'))) {
+        if (!in_array($status, self::STATUSES, true) || !$request->isMethodSafe() || $request->expectsJson() || $request->is('api/*') || ($status >= 500 && config('app.debug'))) {
             return $response;
         }
 
