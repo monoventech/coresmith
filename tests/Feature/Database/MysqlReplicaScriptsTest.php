@@ -256,7 +256,7 @@ test('MySQL reads the copy with the settings the data was written with', functio
 
 test('the settings to bring along are read from the live server, whatever each engine calls them', function () {
     $said = 'lower_case_table_names\\t1\\ntime_zone\\tSYSTEM\\ntx_isolation\\tREAD-COMMITTED\\nevent_scheduler\\tON\\nsql_mode\\t\\n';
-    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FACTS, ['mysql' => "case \"\$*\" in *'GLOBAL VARIABLES'*) printf '{$said}' ;; *global.version*) echo 11.8.3-MariaDB ;; esac", 'base64' => 'exec /usr/bin/base64', 'readlink' => 'echo /tmp', 'getconf' => 'echo glibc 2.41', 'mountpoint' => 'exit 1', 'mariadbd' => 'exit 0', 'df' => 'exit 0', 'du' => 'exit 0'], 'mysql', "{$this->root}/conf");
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FACTS, ['mysql' => "case \"\$*\" in *'GLOBAL VARIABLES'*) printf '{$said}' ;; *global.version*) echo 11.8.3-MariaDB ;; esac", 'base64' => PHP_OS_FAMILY === 'Linux' ? 'exec /usr/bin/base64 "$@"' : 'exec /usr/bin/base64', 'readlink' => 'echo /tmp', 'getconf' => 'echo glibc 2.41', 'mountpoint' => 'exit 1', 'mariadbd' => 'exit 0', 'df' => 'exit 0', 'du' => 'exit 0'], 'mysql', "{$this->root}/conf");
 
     expect(base64_decode(EngineFacts::from($run->output())->notes['settings'] ?? ''))->toBe("lower_case_table_names = \"1\"\ntransaction_isolation = \"READ-COMMITTED\"\nevent_scheduler = \"ON\"\nsql_mode = \"\"\n");
 });
