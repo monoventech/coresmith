@@ -443,7 +443,7 @@ test('what a rebuild runs into is said in plain words', function (string $output
 
     expect($made->fresh()->restore)->toMatchArray(['state' => 'failed', 'error' => $error]);
 })->with([
-    'the version is gone' => ["@@stopped gone\n", 'PostgreSQL 17 is no longer on db-01, and this moment was kept by that version.'],
+    'the version is gone' => ["@@stopped gone\n", 'PostgreSQL 17 isn't on db-01, and this moment was kept by that version.'],
     'it did not exist yet' => ["@@stopped missing\n", "shop didn't exist yet at that moment. Pick a later one."],
     'it filled the disk' => ["@@stopped full\n", "There isn't room for it on db-01. Free some space, then try again."],
     'the log would not replay' => ["@@said FATAL:  could not access file\n@@stopped log\n", "PostgreSQL couldn't replay its changes up to that moment. It said: FATAL:  could not access file"],

@@ -108,7 +108,9 @@
                         {name} hasn't been deployed yet, so it moves at once.
                     {:else}
                         Coresmith deploys {preview.commit ? `commit ${preview.commit}` : 'the live release'} on the server
-                        you pick.{preview.check.read ? ` Visitors keep reaching ${name} on ${from} until it's live there.` : ''}
+                        you pick.{preview.check.read
+                            ? ` Visitors keep reaching ${name} on ${from} until it's live there.`
+                            : ''}
                     {/if}
                 </Dialog.Description>
             </Dialog.Header>
