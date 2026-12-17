@@ -63,6 +63,9 @@ async function offering(page: Page, apps: Found[], total = apps.length, connecte
             }
         }
     })
+    await page.route(/\/databases\/[\w.-]+\/tables$/, (route) =>
+        route.fulfill({ json: { empty: tables.length === 0 } })
+    )
     await page.route(APPS, (route) => {
         if (route.request().method() !== 'GET') {
             return route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
@@ -271,6 +274,24 @@ test.describe("connecting an app from a database's page", () => {
             'ledger_production has no tables yet. Leave this off and deploy blog, so its migrations make them.'
         )
         await expect(dialog(page).getByRole('switch', { name: 'Restart blog now' })).not.toBeChecked()
+    })
+
+    test('it asks the database for its tables when it opens, and waits for the answer', async ({ page }) => {
+        await offering(page, [found('blog')])
+        let answer = () => {}
+        const asked = new Promise<void>((resolve) => (answer = resolve))
+        await page.route(/\/databases\/[\w.-]+\/tables$/, async (route) => {
+            await asked
+            await route.fulfill({ json: { empty: true } })
+        })
+        await openDialog(page)
+        await option(page, 'blog').click()
+        await expect(note(page)).toContainText('Checking whether ledger_production has tables…')
+        await expect(dialog(page).getByRole('button', { name: /^Connect/ })).toBeDisabled()
+        answer()
+        await expect(note(page)).toContainText('ledger_production has no tables yet.')
+        await expect(dialog(page).getByRole('switch', { name: 'Restart blog now' })).not.toBeChecked()
+        await expect(dialog(page).getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
     })
 
     test('an app the server turns down keeps the dialog open with the reason', async ({ page }) => {

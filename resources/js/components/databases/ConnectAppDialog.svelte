@@ -7,6 +7,7 @@
     import * as Command from '@/components/ui/command'
     import * as Dialog from '@/components/ui/dialog'
     import { Switch } from '@/components/ui/switch'
+    import { hasNoTables } from '@/lib/databases'
     import { router } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
 
@@ -24,8 +25,8 @@
         href,
         database,
         password,
-        empty
-    }: { open?: boolean; href: string; database: string; password: boolean; empty: boolean } = $props()
+        tablesHref
+    }: { open?: boolean; href: string; database: string; password: boolean; tablesHref: string | null } = $props()
 
     const uid = $props.id()
     const WAIT = 200
@@ -36,12 +37,15 @@
     let status = $state<'loading' | 'ready' | 'failed'>('loading')
     let picked = $state<Found | null>(null)
     let chosen = $state<boolean | null>(null)
+    let checking = $state(true)
+    let blank = $state(false)
     let working = $state(false)
     let error = $state<string | undefined>(undefined)
     let timer: ReturnType<typeof setTimeout> | undefined
     let asked = 0
 
-    const restart = $derived(chosen ?? !empty)
+    const restart = $derived(chosen ?? !blank)
+    const waits = $derived(checking && chosen === null && picked?.reason === null && picked.when === 'restart')
     const restarts = $derived(picked?.reason === null && picked.when === 'restart' && restart)
     const wanted = $derived(query.trim().toLowerCase())
     const shown = $derived(apps.filter((app) => app.name.toLowerCase().includes(wanted)))
@@ -91,6 +95,12 @@
         }
     }
 
+    async function check() {
+        checking = true
+        blank = tablesHref !== null && (await hasNoTables(tablesHref)) === true
+        checking = false
+    }
+
     $effect(() => {
         if (!open) {
             return
@@ -104,6 +114,7 @@
             error = undefined
             chosen = null
             void load('')
+            void check()
         })
 
         return () => clearTimeout(timer)
@@ -216,7 +227,9 @@
                             <div class="min-w-0">
                                 <span id="{uid}-restart" class="font-medium">Restart {picked.name} now</span>
                                 <p id="{uid}-restart-note" class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">
-                                    {#if empty}
+                                    {#if waits}
+                                        Checking whether {database} has tables…
+                                    {:else if blank}
                                         {database} has no tables yet. Leave this off and deploy {picked.name}, so its
                                         migrations make them.
                                     {:else}
@@ -250,7 +263,7 @@
             <FieldError message={error} />
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (open = false)}>Cancel</Button>
-                <Button type="submit" disabled={working || picked === null || picked.reason !== null}
+                <Button type="submit" disabled={working || waits || picked === null || picked.reason !== null}
                     >{restarts ? 'Connect and restart' : 'Connect'}</Button
                 >
             </Dialog.Footer>
