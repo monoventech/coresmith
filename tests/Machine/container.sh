@@ -27,6 +27,7 @@ RUN if command -v apt-get; then \
         if grep -q '^ID=ubuntu' /etc/os-release; then apt-get install -y ufw; fi; \
     else \
         dnf install -y --allowerasing systemd sudo iproute procps-ng hostname findutils curl; \
+        systemctl mask systemd-networkd-wait-online.service; \
     fi
 STOPSIGNAL SIGRTMIN+3
 CMD ["/sbin/init"]
