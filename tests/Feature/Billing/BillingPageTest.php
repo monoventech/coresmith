@@ -293,7 +293,7 @@ test("the plan dialog names each plan's AI answers when Coresmith Cloud has some
     expect(array_column(billingPagePlan($team)['plans'], 'summary'))->toBe([
         '$9 per month · 3 servers · one person',
         '$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3 · ready-made AI agents',
-        '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · PostgreSQL restored to any minute · 2,000 AI answers a month',
+        '$39 per month · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute · 2,000 AI answers a month',
     ]);
 });
 
@@ -437,7 +437,7 @@ test('the plan dialog offers yearly billing with the months it saves', function 
         ->and(array_column($plans, 'yearly_summary'))->toBe([
             '$90 per year · 3 servers · one person',
             '$190 per year · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents',
-            '$390 per year · everything in Pro · single sign-on · hourly backups to S3 · PostgreSQL restored to any minute',
+            '$390 per year · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute',
         ])
         ->and(billingPagePlan($team))->toMatchArray(['interval' => null, 'yearly_note' => '2 months free', 'switch_note' => null]);
 });
