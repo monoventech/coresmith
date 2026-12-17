@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database\Pool;
 
+use App\Enums\ApplicationType;
 use App\Enums\PoolMode;
 use App\Models\Application;
 use App\Models\DatabasePool;
@@ -27,6 +28,6 @@ final class PoolBypass
 
     public static function database(Application $application): ?ManagedDatabase
     {
-        return $application->databases()->whereHas('pool', fn(Builder $pool) => $pool->where('mode', PoolMode::Transaction)->whereIn('state', DatabasePool::RUNNING))->first();
+        return $application->type === ApplicationType::Php ? null : $application->databases()->whereHas('pool', fn(Builder $pool) => $pool->where('mode', PoolMode::Transaction)->whereIn('state', DatabasePool::RUNNING))->first();
     }
 }

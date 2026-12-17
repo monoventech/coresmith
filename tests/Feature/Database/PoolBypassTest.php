@@ -25,7 +25,7 @@ afterEach(fn() => SSHConnectionManager::createTransportUsing(null));
 
 function bypassApplication(PoolMode $mode = PoolMode::Transaction, string $state = DatabasePool::ON, array $attributes = []): Application
 {
-    $application = Application::factory()->create(['slug' => 'my-app', 'domain' => 'app.example.com', 'type' => ApplicationType::Php, 'framework' => 'laravel', 'php_version' => '8.5.5', 'run_migrations' => true, 'base_port' => 8000, ...$attributes]);
+    $application = Application::factory()->create(['slug' => 'my-app', 'domain' => 'app.example.com', 'type' => ApplicationType::Ruby, 'framework' => 'rails', 'run_migrations' => true, 'base_port' => 8000, ...$attributes]);
     $database = ManagedDatabase::factory()->for($application->server)->for($application->team)->create(['type' => DatabaseType::Postgresql, 'port' => 5432, 'status' => ManagedDatabase::READY]);
     $application->databases()->attach($database);
     DatabasePool::factory()->for($database, 'database')->create(['mode' => $mode, 'state' => $state]);
@@ -66,8 +66,8 @@ test('a deploy runs migrations past the pool, and nothing else', function () {
     $commands = collect(bypassDeploy(bypassApplication())->commands());
     $holding = fn(string $part): string => (string) $commands->first(fn(string $command): bool => str_contains($command, $part));
 
-    expect($holding('artisan migrate'))->toContain('compgen -e')->toContain(':6432/:5432')
-        ->and($holding('artisan config:cache'))->not->toBe('')->not->toContain('compgen')
+    expect($holding('rails db:migrate'))->toContain('compgen -e')->toContain(':6432/:5432')
+        ->and($holding('rails assets:precompile'))->not->toBe('')->not->toContain('compgen')
         ->and(Deployment::query()->sole()->log)->toContain('migrations: straight on PostgreSQL, not through the pool')->not->toContain('compgen');
 });
 
@@ -77,9 +77,10 @@ test('a deploy script of your own goes past the pool too', function () {
     expect(collect($transport->uploads())->flatten()->contains(fn(mixed $text): bool => is_string($text) && str_contains($text, 'compgen -e') && str_contains($text, 'bin/rails db:migrate')))->toBeTrue();
 });
 
-test('apps that get a connection each, or have no pool, are left as they are', function (PoolMode $mode, string $state) {
-    expect(PoolBypass::around(bypassApplication($mode, $state), 'php artisan migrate'))->toBe('php artisan migrate');
+test('apps that get a connection each, keep their settings in the release, or have no pool are left as they are', function (PoolMode $mode, string $state, ApplicationType $type) {
+    expect(PoolBypass::around(bypassApplication($mode, $state, ['type' => $type]), 'migrate it'))->toBe('migrate it');
 })->with([
-    'one for each request' => [PoolMode::Session, DatabasePool::ON],
-    'a pool that never started' => [PoolMode::Transaction, DatabasePool::FAILED],
+    'one for each request' => [PoolMode::Session, DatabasePool::ON, ApplicationType::Ruby],
+    'a pool that never started' => [PoolMode::Transaction, DatabasePool::FAILED, ApplicationType::Ruby],
+    'PHP' => [PoolMode::Transaction, DatabasePool::ON, ApplicationType::Php],
 ]);

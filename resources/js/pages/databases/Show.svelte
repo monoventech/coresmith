@@ -299,7 +299,7 @@
         const working =
             pool?.state === 'starting' ||
             pool?.changing ||
-            (pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy === 0)
+            (pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy + pool.to_edit.length === 0)
 
         if (!working && !pool?.stopped) {
             return

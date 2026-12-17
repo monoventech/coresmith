@@ -224,7 +224,8 @@ final class TeamImporter
             }
 
             if (is_array($record['pool'] ?? null)) {
-                (new DatabasePool)->forceFill(['database_id' => $database->getKey(), ...MoveColumns::pick($record['pool'], MoveColumns::DATABASE_POOL)])->save();
+                $pool = MoveColumns::pick($record['pool'], MoveColumns::DATABASE_POOL);
+                (new DatabasePool)->forceFill(['database_id' => $database->getKey(), ...$pool, ...($pool['state'] === DatabasePool::ON ? ['switched_at' => null] : [])])->save();
             }
         }
 

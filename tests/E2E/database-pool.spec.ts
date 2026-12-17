@@ -30,6 +30,7 @@ const OFF = {
     port: 6432,
     to_deploy: [] as string[],
     more_to_deploy: 0,
+    to_edit: [] as string[],
     can_change: true
 }
 const ON = { ...OFF, state: 'on' }
@@ -113,7 +114,7 @@ test.describe('connection pooling', () => {
         current.pool = { ...OFF, state: 'ending', to_deploy: ['ledger'] }
         await sending(page, 'DELETE', () => dialog(page).getByRole('button', { name: 'Turn off' }).click())
         await expect(card(page).getByRole('status')).toHaveText(
-            'Turned off. Deploy ledger, which still connects through it.'
+            "Turned off, and it keeps running until you're done: deploy ledger."
         )
 
         current.pool = { ...ON, size: 20 }
@@ -123,6 +124,14 @@ test.describe('connection pooling', () => {
         expect(body).toEqual({ mode: 'session', size: 20 })
         await card(page).getByRole('button', { name: 'Change' }).click()
         await expect(dialog(page)).toContainText("so there's nothing to deploy.")
+    })
+
+    test('an app that kept the port in its own variables is named, with what to change', async ({ page }) => {
+        await showing(page, { ...OFF, state: 'ending', to_deploy: ['ledger'], to_edit: ['atlas', 'storefront'] })
+        await expect(card(page).getByRole('status')).toHaveText(
+            "Turned off, and it keeps running until you're done: deploy ledger. Change port 6432 to 5432 in the variables of atlas and storefront, then deploy."
+        )
+        await noSidewaysScroll(page)
     })
 
     test('a change under way keeps the pool, and one that fails says why', async ({ page }) => {
@@ -161,8 +170,13 @@ test.describe('connection pooling', () => {
     })
 
     test('someone who may not change it sees where it stands', async ({ page }) => {
-        await showing(page, { ...ON, can_change: false })
+        const current = await showing(page, { ...ON, can_change: false })
         await expect(card(page)).toContainText('Up to 20 connections')
+        await expect(card(page).getByRole('button')).toHaveCount(0)
+
+        current.pool = { ...OFF, state: 'failed', can_change: false, error: "The pool didn't start on forge-01." }
+        await page.reload()
+        await expect(card(page).getByRole('alert')).toContainText("The pool didn't start on forge-01.")
         await expect(card(page).getByRole('button')).toHaveCount(0)
     })
 })

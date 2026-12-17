@@ -33,6 +33,8 @@ class DatabasePool extends Model
 
     public const RUNNING = [self::ON, self::ENDING];
 
+    public const GIVES_UP_MINUTES = 45;
+
     protected $guarded = ['id'];
 
     protected $attributes = ['changing' => false, 'told' => false];
@@ -52,7 +54,12 @@ class DatabasePool extends Model
 
     public function busy(): bool
     {
-        return $this->changing || $this->state === self::STARTING;
+        return ($this->changing || $this->state === self::STARTING) && $this->updated_at?->gt(now()->subMinutes(self::GIVES_UP_MINUTES)) === true;
+    }
+
+    public function stuck(): bool
+    {
+        return $this->state === self::STARTING && !$this->busy();
     }
 
     public function database(): BelongsTo

@@ -498,6 +498,7 @@ final class ActivityFeed
             'saved_query_deleted' => [$this->text('Query '), $this->mono($properties['query'] ?? null), $this->text(' of '), $this->mono($database?->name), $this->text(' deleted')],
             'query_stats_started_again' => [$this->text('Query numbers of '), $this->mono($database?->name), $this->text(' started again')],
             'database_pool_on' => [$this->text('Connection pooling turned on for '), $this->mono($database?->name), $this->text(', up to ' . (int) ($properties['size'] ?? 0) . ' connections')],
+            'database_pool_changed' => [$this->text('Connection pooling changed for '), $this->mono($database?->name), $this->text(', up to ' . (int) ($properties['size'] ?? 0) . ' connections')],
             'database_pool_off' => [$this->text('Connection pooling turned off for '), $this->mono($database?->name)],
             'redis_key_deleted' => [$this->text('A key deleted from '), $this->mono($database?->name)],
             'redis_emptied' => [$this->text('Database ' . (int) ($properties['number'] ?? 0) . ' of '), $this->mono($database?->name), $this->text(' emptied')],

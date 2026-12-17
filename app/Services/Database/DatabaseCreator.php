@@ -50,7 +50,7 @@ final readonly class DatabaseCreator
         $base = ctype_digit($base[0]) ? 'app_' . $base : $base;
         $name = $base;
 
-        for ($suffix = 2; $this->own->claims($server, $type, $name) || ManagedDatabase::withTrashed()->where('team_id', $server->team_id)->where('name', $name)->exists() || DatabaseUser::takenOn($server, $name); $suffix++) {
+        for ($suffix = 2; in_array($name, DatabaseUser::RESERVED, true) || $this->own->claims($server, $type, $name) || ManagedDatabase::withTrashed()->where('team_id', $server->team_id)->where('name', $name)->exists() || DatabaseUser::takenOn($server, $name); $suffix++) {
             $name = $base . '_' . $suffix;
         }
 

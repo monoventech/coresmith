@@ -14,12 +14,14 @@ use App\Enums\DeploymentStatus;
 use App\Enums\PoolMode;
 use App\Exceptions\PoolRefused;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseConnections;
+use App\Services\Database\DatabaseUsage;
 use App\Services\Database\EngineSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnection;
@@ -35,7 +37,7 @@ final readonly class DatabasePools
 
     private const LEFT_FREE = 20;
 
-    public function __construct(private PoolServer $server, private DatabaseConnections $connections, private ServerLinks $links, private CoresmithDatabase $own) {}
+    public function __construct(private PoolServer $server, private DatabaseConnections $connections, private ServerLinks $links, private CoresmithDatabase $own, private DatabaseUsage $usage) {}
 
     public function belongsOn(ManagedDatabase $database): bool
     {
@@ -69,18 +71,15 @@ final readonly class DatabasePools
         $pool = $database->pool;
         $asked = ['mode' => $mode, 'size' => $size, 'error' => null, 'changing' => true];
 
-        if ($pool?->state === DatabasePool::ON) {
-            return tap($pool)->update($asked);
+        if ($pool?->running()) {
+            $back = $pool->state === DatabasePool::ENDING;
+            $pool->update([...$asked, 'state' => DatabasePool::ON, 'updated_at' => now(), ...($back ? ['switched_at' => now()] : [])]);
+            $back && $this->handOver($database);
+
+            return $pool;
         }
 
-        if ($pool?->state !== DatabasePool::ENDING) {
-            return DatabasePool::query()->updateOrCreate(['database_id' => $database->getKey()], [...$asked, 'state' => DatabasePool::STARTING, 'switched_at' => null]);
-        }
-
-        $pool->update([...$asked, 'state' => DatabasePool::ON, 'switched_at' => now()]);
-        $this->handOver($database);
-
-        return $pool;
+        return DatabasePool::query()->updateOrCreate(['database_id' => $database->getKey()], [...$asked, 'state' => DatabasePool::STARTING, 'switched_at' => null, 'updated_at' => now()]);
     }
 
     public function begin(SSHConnection $connection, DatabasePool $pool): void
@@ -100,7 +99,10 @@ final readonly class DatabasePools
         }
     }
 
-    public function refuse(Server $server, ?DatabasePool $pool, string $why): void
+    /**
+     * @param  array<string, mixed>  $before
+     */
+    public function refuse(Server $server, ?DatabasePool $pool, string $why, array $before = []): void
     {
         $error = Str::limit($why, 497);
 
@@ -111,13 +113,16 @@ final readonly class DatabasePools
         }
 
         DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::STARTING)->update(['state' => DatabasePool::FAILED, 'changing' => false, 'error' => $error]);
-        DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ON)->where('changing', true)->update(['changing' => false, 'error' => $error]);
+        DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ON)->where('changing', true)->update(['changing' => false, 'error' => $error, ...$before]);
     }
 
-    public function giveUp(SSHConnection $connection, DatabasePool $pool, string $why): void
+    /**
+     * @param  array<string, mixed>  $before
+     */
+    public function giveUp(SSHConnection $connection, DatabasePool $pool, string $why, array $before = []): void
     {
         $server = $connection->server();
-        $this->refuse($server, $pool, $why);
+        $this->refuse($server, $pool, $why, $before);
 
         if ($pool->fresh()?->state === DatabasePool::FAILED) {
             rescue(fn() => $this->settle($connection, $server, upkeep: false), report: false);
@@ -133,11 +138,15 @@ final readonly class DatabasePools
     public function settle(SSHConnection $connection, Server $server, bool $upkeep = true): void
     {
         $this->on($server)
-            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toDeploy($pool)->isEmpty())
+            ->filter(fn(DatabasePool $pool): bool => $pool->state === DatabasePool::ENDING && $this->toDeploy($pool)->isEmpty() && $this->toEdit($pool)->isEmpty())
             ->each(fn(DatabasePool $pool) => DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ENDING)->delete());
 
         $pools = $this->on($server);
         $pools->isEmpty() ? $this->server->remove($connection) : $this->server->keep($connection, $pools->all(), $upkeep);
+
+        if ($upkeep) {
+            DatabasePool::query()->whereKey($pools->modelKeys())->whereIn('state', DatabasePool::RUNNING)->where('changing', false)->whereNotNull('error')->update(['error' => null]);
+        }
     }
 
     /**
@@ -145,9 +154,27 @@ final readonly class DatabasePools
      */
     public function toDeploy(DatabasePool $pool): Collection
     {
-        return $pool->database->applications()->whereNotNull('current_release')
-            ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $pool->switched_at))
+        return $pool->switched_at === null ? new Collection : $pool->database->applications()
+            ->where(fn(Builder $apps) => $apps->whereNotNull('current_release')->orWhereHas('deployments', fn(Builder $deployments) => $deployments->whereIn('status', [DeploymentStatus::Pending, DeploymentStatus::Running])))
+            ->where(fn(Builder $apps) => $apps
+                ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->whereColumn('deployments.release', 'applications.current_release')->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $pool->switched_at))
+                ->when($pool->state === DatabasePool::ENDING, fn(Builder $apps) => $apps->orWhereHas('moves', fn(Builder $moves) => $moves->whereIn('state', ApplicationMove::ACTIVE))))
             ->orderBy('name')->get();
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    public function toEdit(DatabasePool $pool): Collection
+    {
+        $database = $pool->database;
+
+        return $pool->state !== DatabasePool::ENDING ? new Collection : Application::query()
+            ->where('server_id', $database->server_id)->whereNotNull('current_release')
+            ->whereDoesntHave('databases', fn(Builder $databases) => $databases->where('databases.id', $database->getKey()))
+            ->orderBy('name')->get()
+            ->filter(fn(Application $application): bool => preg_match('/\b' . DatabasePool::PORT . '\b/', (string) $application->env_variables) === 1 && $this->usage->mentions($application, $database))
+            ->values();
     }
 
     /**

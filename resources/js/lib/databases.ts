@@ -98,6 +98,7 @@ export type DatabasePool = {
     port: number
     to_deploy: string[]
     more_to_deploy: number
+    to_edit: string[]
     can_change: boolean
 }
 

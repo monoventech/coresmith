@@ -55,6 +55,17 @@
         names.format([...pool.to_deploy, ...(pool.more_to_deploy > 0 ? [`${pool.more_to_deploy} more`] : [])])
     )
 
+    const finishing = $derived(
+        [
+            waiting === '' ? '' : `deploy ${waiting}.`,
+            pool.to_edit.length === 0
+                ? ''
+                : `${waiting === '' ? 'change' : 'Change'} port ${pool.port} to 5432 in the variables of ${names.format(pool.to_edit)}, then deploy.`
+        ]
+            .filter((step) => step !== '')
+            .join(' ')
+    )
+
     function open() {
         mode = pool.mode
         size = pool.size
@@ -114,11 +125,13 @@
                 {pool.error} Your apps connect as before.
             </p>
         {/if}
-        <div class="mt-3">
-            <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}
-                >{pool.state === 'failed' ? 'Try again' : 'Turn on'}</Button
-            >
-        </div>
+        {#if pool.can_change}
+            <div class="mt-3">
+                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}
+                    >{pool.state === 'failed' ? 'Try again' : 'Turn on'}</Button
+                >
+            </div>
+        {/if}
     {:else if pool.state === 'starting'}
         <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
             Setting it up on {serverName}. Your apps connect as before until it's ready.
@@ -175,12 +188,12 @@
         {/if}
     {:else}
         <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
-            {waiting === '' ? 'Turning it off.' : `Turned off. Deploy ${waiting}, which still connects through it.`}
+            {finishing === '' ? 'Turning it off.' : `Turned off, and it keeps running until you're done: ${finishing}`}
         </p>
         {#if pool.stopped}
             {@render stopped()}
         {/if}
-        {#if pool.can_change && waiting !== ''}
+        {#if pool.can_change && finishing !== ''}
             <div class="mt-3">
                 <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={startAgain}
                     >Turn it back on</Button

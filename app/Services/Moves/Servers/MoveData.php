@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Moves\Servers;
 
 use App\Enums\DatabaseType;
+use App\Jobs\KeepPool;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
@@ -242,14 +243,8 @@ final readonly class MoveData
             return;
         }
 
-        $pool = $this->pools->ask($copy, $source->pool->mode, $source->pool->size);
-
-        try {
-            $this->pools->begin($new, $pool);
-        } catch (RuntimeException $e) {
-            $this->pools->giveUp($new, $pool, $e->getMessage());
-        }
-
+        $pool = $this->pools->ask($copy, $source->pool->mode, min($source->pool->size, $this->pools->most($copy)));
+        rescue(fn() => (new KeepPool($new->server(), $pool))->runNow());
         $copy->unsetRelation('pool');
     }
 

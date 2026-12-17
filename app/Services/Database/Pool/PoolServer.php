@@ -76,27 +76,35 @@ final class PoolServer
         [ -n "$secret" ] || secret=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
         said=$(ask 2>&1 <<SQL
         SET log_statement = 'none'; SET log_min_duration_statement = -1; SET log_min_error_statement = 'panic';
-        DO \$\$ BEGIN CREATE ROLE coresmith_pooler; EXCEPTION WHEN duplicate_object THEN NULL; END \$\$;
+        DO \$\$ BEGIN
+            IF to_regrole('coresmith_pooler') IS NULL THEN CREATE ROLE coresmith_pooler; COMMENT ON ROLE coresmith_pooler IS 'Coresmith connection pooling';
+            ELSIF shobj_description(to_regrole('coresmith_pooler'), 'pg_authid') IS DISTINCT FROM 'Coresmith connection pooling' THEN RAISE EXCEPTION 'someone else has a role called coresmith_pooler'; END IF;
+        END \$\$;
         ALTER ROLE coresmith_pooler WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOINHERIT CONNECTION LIMIT 5 PASSWORD '$secret';
         CREATE SCHEMA IF NOT EXISTS coresmith_pooler AUTHORIZATION postgres;
-        CREATE OR REPLACE FUNCTION coresmith_pooler.password_of(wanted text) RETURNS TABLE (usename name, passwd text) LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog
-            AS \$\$ SELECT rolname, rolpassword FROM pg_authid WHERE rolname = wanted AND rolcanlogin AND NOT rolsuper AND NOT rolreplication AND (rolvaliduntil IS NULL OR rolvaliduntil > now()) \$\$;
+        CREATE OR REPLACE FUNCTION coresmith_pooler.password_of(wanted text) RETURNS TABLE (usename name, passwd text) LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+            AS \$\$ SELECT rolname, rolpassword FROM pg_catalog.pg_authid WHERE rolname = wanted AND rolcanlogin AND NOT rolsuper AND NOT rolreplication AND (rolvaliduntil IS NULL OR rolvaliduntil > now()) \$\$;
         REVOKE ALL ON SCHEMA coresmith_pooler FROM PUBLIC; REVOKE ALL ON FUNCTION coresmith_pooler.password_of(text) FROM PUBLIC;
         GRANT CONNECT ON DATABASE postgres TO coresmith_pooler; GRANT USAGE ON SCHEMA coresmith_pooler TO coresmith_pooler; GRANT EXECUTE ON FUNCTION coresmith_pooler.password_of(text) TO coresmith_pooler;
         SQL
         ) || { say "refused $(printf '%s\n' "$said" | grep -m 1 'ERROR:')"; exit 3; }
         printf '"coresmith_pooler" "%s"\n' "$secret" > "$home/users.next"; put "$home/users" postgres 640
+        IFS='|' read -r tls cert key data <<< "$(ask -c "SELECT current_setting('ssl'), current_setting('ssl_cert_file'), current_setting('ssl_key_file'), current_setting('data_directory')")"
+        case "$cert" in /*) ;; *) cert=$data/$cert ;; esac
+        case "$key" in /*) ;; *) key=$data/$key ;; esac
+        [ "$tls" = on ] && sudo -u postgres test -r "$cert" && sudo -u postgres test -r "$key" || tls=off
         {
             echo '[databases]'
             for pool in "$@"; do
                 read -r name engine mode size <<< "$pool"
-                printf '%s = host=127.0.0.1 port=%s dbname=%s pool_mode=%s pool_size=%s\n' "$name" "$engine" "$name" "$mode" "$size"
+                printf '%s = host=127.0.0.1 port=%s dbname=%s pool_mode=%s pool_size=%s max_db_connections=%s\n' "$name" "$engine" "$name" "$mode" "$size" "$size"
             done
             printf 'coresmith-lookup = host=127.0.0.1 port=%s dbname=postgres pool_size=2\n\n[pgbouncer]\n' "$engine"
             printf '%s\n' 'listen_addr = 127.0.0.1' "listen_port = $port" "unix_socket_dir = /run/$unit" 'auth_type = md5' "auth_file = $home/users" 'auth_user = coresmith_pooler' 'auth_dbname = coresmith-lookup' 'auth_query = SELECT usename, passwd FROM coresmith_pooler.password_of($1)' 'max_client_conn = 2000' 'max_prepared_statements = 200' 'server_tls_sslmode = disable' 'server_idle_timeout = 300' 'server_login_retry = 1' 'ignore_startup_parameters = extra_float_digits' 'log_connections = 0' 'log_disconnections = 0'
+            [ "$tls" != on ] || printf '%s\n' 'client_tls_sslmode = allow' "client_tls_cert_file = $cert" "client_tls_key_file = $key"
         } > "$home/pooler.ini.next"; put "$home/pooler.ini" postgres 640
         settings=$changed; changed=0
-        printf '%s\n' '[Unit]' 'Description=Coresmith database pooler' 'After=network.target postgresql.service' 'StartLimitIntervalSec=0' '' '[Service]' 'Type=notify' 'User=postgres' "RuntimeDirectory=$unit" "ExecStart=$(command -v pgbouncer) $home/pooler.ini" 'ExecReload=/bin/kill -HUP $MAINPID' 'Restart=always' 'RestartSec=2' 'LimitNOFILE=16384' '' '[Install]' 'WantedBy=multi-user.target' > "$file.next"; put "$file" root 644
+        printf '%s\n' '[Unit]' 'Description=Coresmith database pooler' 'After=network.target postgresql.service' 'StartLimitIntervalSec=0' '' '[Service]' 'Type=notify' 'User=postgres' "RuntimeDirectory=$unit" "ExecStart=$(command -v pgbouncer) $home/pooler.ini" 'ExecReload=/bin/kill -HUP $MAINPID' 'KillSignal=SIGQUIT' 'TimeoutStopSec=10' 'Restart=always' 'RestartSec=2' 'LimitNOFILE=16384' '' '[Install]' 'WantedBy=multi-user.target' > "$file.next"; put "$file" root 644
         began=$(date +%s)
         if [ "$changed" = 1 ] || outdated || ! systemctl is-active --quiet "$unit"; then
             systemctl daemon-reload; systemctl reset-failed "$unit" 2> /dev/null; systemctl enable --quiet "$unit"; systemctl restart "$unit"

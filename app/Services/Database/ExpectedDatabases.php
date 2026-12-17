@@ -57,7 +57,7 @@ final readonly class ExpectedDatabases
                 continue;
             }
 
-            $problem = $this->problem($server, $expected, ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $expected['type']->value)->where('status', '!=', ManagedDatabase::FAILED)->get());
+            $problem = $this->problem($server, $expected, ManagedDatabase::query()->with('pool')->where('server_id', $server->getKey())->where('type', $expected['type']->value)->where('status', '!=', ManagedDatabase::FAILED)->get());
 
             if ($problem !== null) {
                 $missing[] = [...$expected, 'problem' => $problem];

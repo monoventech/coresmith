@@ -19,7 +19,7 @@ final readonly class PoolPresenter
     public function __construct(private DatabasePools $pools, private TeamAccess $access) {}
 
     /**
-     * @return array{state: string, changing: bool, stopped: bool, error: string|null, mode: string, size: int, usual: int, fewest: int, most: int, port: int, to_deploy: list<string>, more_to_deploy: int, can_change: bool}|null
+     * @return array{state: string, changing: bool, stopped: bool, error: string|null, mode: string, size: int, usual: int, fewest: int, most: int, port: int, to_deploy: list<string>, more_to_deploy: int, to_edit: list<string>, can_change: bool}|null
      */
     public function for(User $user, ManagedDatabase $database): ?array
     {
@@ -32,13 +32,15 @@ final readonly class PoolPresenter
 
         $most = $this->pools->most($database);
         $waiting = $pool?->running() ? $this->pools->toDeploy($pool) : collect();
-        $seen = $waiting->filter(fn(Application $application): bool => $this->access->canSeeApplication($user, $application));
+        $visible = fn(Application $application): bool => $this->access->canSeeApplication($user, $application);
+        $seen = $waiting->filter($visible);
+        $stuck = $pool?->stuck() === true;
 
         return [
-            'state' => $pool->state ?? 'off',
-            'changing' => (bool) $pool?->changing,
+            'state' => $stuck ? DatabasePool::FAILED : ($pool->state ?? 'off'),
+            'changing' => $pool?->changing === true && $pool->busy(),
             'stopped' => $pool?->down_since !== null,
-            'error' => $pool?->error,
+            'error' => $stuck ? 'Setting it up stopped before it finished.' : $pool?->error,
             'mode' => ($pool->mode ?? $this->pools->suits($database))->value,
             'size' => $pool->size ?? min(DatabasePools::USUAL, $most),
             'usual' => min(DatabasePools::USUAL, $most),
@@ -47,6 +49,7 @@ final readonly class PoolPresenter
             'port' => DatabasePool::PORT,
             'to_deploy' => $seen->pluck('name')->values()->all(),
             'more_to_deploy' => $waiting->count() - $seen->count(),
+            'to_edit' => $pool === null ? [] : $this->pools->toEdit($pool)->filter($visible)->pluck('name')->values()->all(),
             'can_change' => $mayChange,
         ];
     }

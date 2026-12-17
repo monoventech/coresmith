@@ -30,9 +30,10 @@ final readonly class PoolWatch
     public function check(SSHConnection $connection): void
     {
         $server = $connection->server();
-        $pools = DatabasePool::onServer($server)->where('state', '!=', DatabasePool::FAILED)->get();
+        $all = DatabasePool::onServer($server)->where('state', '!=', DatabasePool::FAILED)->get();
+        $pools = $all->filter(fn(DatabasePool $pool): bool => $pool->running());
 
-        if ($pools->isEmpty() || $pools->contains(fn(DatabasePool $pool): bool => $pool->busy())) {
+        if ($pools->isEmpty() || $all->contains(fn(DatabasePool $pool): bool => $pool->busy())) {
             return;
         }
 

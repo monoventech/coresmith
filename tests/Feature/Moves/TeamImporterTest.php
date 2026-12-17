@@ -169,7 +169,7 @@ test('connection pooling comes with its database, so apps keep the port they use
 
     $moved = $team->databases()->sole();
     expect($moved->pool->only(['mode', 'size', 'state', 'changing', 'error']))->toBe(['mode' => PoolMode::Transaction, 'size' => 12, 'state' => 'on', 'changing' => false, 'error' => null])
-        ->and($moved->pool->switched_at->toDateTimeString())->toBe('2026-12-16 10:00:00')
+        ->and($moved->pool->switched_at)->toBeNull()
         ->and($moved->portForApps())->toBe(6432);
 });
 

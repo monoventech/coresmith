@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseType;
 use App\Enums\PoolMode;
+use App\Exceptions\PoolRefused;
 use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -38,7 +39,14 @@ test('a real pool lets the right people in, follows a new password and leaves no
         $databases->create($connection, $shop, (string) $shop->db_password);
         $databases->create($connection, $other, (string) $other->db_password);
         $pool = DatabasePool::factory()->for($shop, 'database')->create(['mode' => PoolMode::Session, 'size' => 5]);
+
+        $connection->execute("cd /; sudo -u postgres psql -Xq -c \"CREATE ROLE coresmith_pooler LOGIN PASSWORD 'mine'\"", sudo: true)->throw();
+        expect(fn() => $pools->keep($connection, [$pool]))->toThrow(PoolRefused::class, 'someone else has a role called coresmith_pooler');
+        $connection->execute("cd /; sudo -u postgres psql -Xq -c 'DROP ROLE coresmith_pooler'", sudo: true)->throw();
+
         $pools->keep($connection, [$pool]);
+        $encrypted = trim($connection->execute("cd /; sudo -u postgres psql -XAtc 'SHOW ssl'", sudo: true)->output) === 'on';
+        expect(trim($connection->execute('PGSSLMODE=require PGPASSWORD=' . escapeshellarg((string) $shop->db_password) . " psql -XAt -h 127.0.0.1 -p 6432 -U {$shop->db_user} -d {$shop->name} -c 'SELECT 1' 2>&1")->output) === '1')->toBe($encrypted);
 
         expect($pools->letsIn($connection, $shop))->toBeTrue()->and($pools->letsIn($connection, $other))->toBeFalse()
             ->and($ask($shop, (string) $shop->db_password))->toBe($shop->db_user)
@@ -71,8 +79,11 @@ test('a real pool lets the right people in, follows a new password and leaves no
         expect($process())->not->toBe($before)->and($ask($shop, 'a new one'))->toBe($shop->db_user);
 
         $before = $process();
+        $connection->execute('export PGPASSWORD=' . escapeshellarg('a new one') . '; (setsid psql -XAt -h 127.0.0.1 -p ' . DatabasePool::PORT . " -U {$shop->db_user} -d {$shop->name} -c 'SELECT pg_sleep(120)' > /dev/null 2>&1 < /dev/null &); sleep 1");
         $connection->execute('cd / && program=$(command -v pgbouncer) && cp -p "$program" "$program.new" && mv -f "$program.new" "$program"', sudo: true)->throw();
-        expect($pools->runs($connection))->toBeTrue()->and($process())->not->toBe($before)->and($ask($shop, 'a new one'))->toBe($shop->db_user);
+        $at = microtime(true);
+        expect($pools->runs($connection))->toBeTrue()->and($process())->not->toBe($before)->and($ask($shop, 'a new one'))->toBe($shop->db_user)
+            ->and(microtime(true) - $at)->toBeLessThan(5.0);
 
         $connection->execute('systemctl stop coresmith-pooler', sudo: true)->throw();
         expect($pools->runs($connection))->toBeFalse();
