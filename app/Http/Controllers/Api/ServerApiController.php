@@ -17,17 +17,11 @@ final class ServerApiController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
-        $servers = app(TeamAccess::class)->servers($request->user(), $this->team($request))->orderBy('name')->paginate(
-            perPage: min((int) $request->integer('per_page', 25), 100),
-        );
+        $servers = app(TeamAccess::class)->servers($request->user(), $this->team($request))->orderBy('name')->paginate($this->perPage($request));
 
         return response()->json([
             'data' => $servers->getCollection()->map($this->present(...))->values(),
-            'meta' => [
-                'page' => $servers->currentPage(),
-                'per_page' => $servers->perPage(),
-                'total' => $servers->total(),
-            ],
+            'meta' => $this->pages($servers),
         ]);
     }
 

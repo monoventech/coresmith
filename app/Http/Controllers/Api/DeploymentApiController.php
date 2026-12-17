@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\Ability;
 use App\Models\Application;
 use App\Models\Deployment;
 use Illuminate\Http\JsonResponse;
@@ -33,8 +34,10 @@ final class DeploymentApiController extends ApiController
         $this->seenApplication($request, $application);
         abort_unless($deployment->application_id === $application->id, 404);
 
+        $readsLogs = $request->user()->currentAccessToken()->can(Ability::ViewApplicationLogs->value) && $request->user()->can('viewLogs', $application);
+
         return response()->json([
-            'data' => $this->present($deployment) + ['log' => (string) $deployment->log],
+            'data' => $this->present($deployment) + ($readsLogs ? ['log' => (string) $deployment->log] : []),
         ]);
     }
 

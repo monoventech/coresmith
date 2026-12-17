@@ -278,7 +278,7 @@
 </Dialog.Root>
 
 <Dialog.Root open={shown !== null} onOpenChange={(open) => !open && (linkOf = null)}>
-    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-150">
+    <Dialog.Content class="sm:max-w-150">
         {#if shown?.link}
             {@const link = shown.link}
             <Dialog.Header>

@@ -155,7 +155,7 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+    <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>{choosing ? 'Choose a plan' : 'Change plan'}</Dialog.Title>
             <Dialog.Description class="text-pretty">{billed}</Dialog.Description>

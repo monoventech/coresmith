@@ -119,7 +119,7 @@
 </div>
 
 <Dialog.Root bind:open={editing}>
-    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+    <Dialog.Content>
         <Form
             method="put"
             action={route('settings.offsite-backups.update')}

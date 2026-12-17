@@ -49,6 +49,7 @@ use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
+use App\Services\Database\NewDatabase;
 use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\Pool\PoolPresenter;
@@ -75,6 +76,7 @@ use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -168,18 +170,17 @@ final class DatabaseController extends Controller
         ]);
     }
 
-    public function store(StoreDatabaseRequest $request, Server $server, AppDatabaseChoice $choice, DatabaseConnections $connections): RedirectResponse
+    public function store(StoreDatabaseRequest $request, Server $server, NewDatabase $new): RedirectResponse
     {
         $application = $request->application();
-        DatabaseEngine::startOn($server, $request->version());
 
         try {
-            $database = $choice->create($application, $request->type(), $request->privileges(), $server);
+            $database = $new->make($application, $server, $request->type(), $request->privileges(), $request->version());
+        } catch (QueryException $e) {
+            throw $e;
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
-
-        $connections->connect($application, $database);
 
         return to_route('servers.databases.index', $server)
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");

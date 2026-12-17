@@ -576,20 +576,22 @@ final class DatabaseManager
     private function dumpWithinDisk(string $dump, string $directory, string $destination, ?Application $sqlite = null): string
     {
         $file = escapeshellarg($destination);
-        $full = 'rm -f ' . $file . '; echo ' . self::DISK_FULL . '; exit 75';
+        $part = escapeshellarg($destination . '.part');
+        $full = 'rm -f ' . $part . '; echo ' . self::DISK_FULL . '; exit 75';
 
         return implode('; ', [
             'set -o pipefail',
             'umask 077',
             'exec 9>' . escapeshellarg(self::LOCK),
             'flock -w ' . self::LOCK_SECONDS . ' 9 || { echo ' . self::BUSY . '; exit 76; }',
+            'rm -f ' . escapeshellarg($directory) . '/*.part',
             'room=$(' . $this->room($directory) . ')',
             'if [ "$room" = 0 ]; then ' . $full . '; fi',
             ...($sqlite === null ? [] : $this->sqlite->before($sqlite, $this->room(...), $full)),
-            'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $file . '; else ' . $dump . ' | gzip > ' . $file . '; fi',
+            'if [ -n "$room" ]; then ' . $dump . ' | gzip | head -c "$room" > ' . $part . '; else ' . $dump . ' | gzip > ' . $part . '; fi',
             'status=$?',
-            'if [ -n "$room" ] && [ "$(wc -c < ' . $file . ')" -ge "$room" ]; then ' . $full . '; fi',
-            'if [ $status -ne 0 ]; then rm -f ' . $file . ($sqlite === null ? '' : '; else ' . $this->sqlite->told()) . '; fi',
+            'if [ -n "$room" ] && [ "$(wc -c < ' . $part . ')" -ge "$room" ]; then ' . $full . '; fi',
+            'if [ $status -ne 0 ]; then rm -f ' . $part . '; elif mv -f ' . $part . ' ' . $file . '; then ' . ($sqlite === null ? ':' : $this->sqlite->told()) . '; else status=1; fi',
             'exit $status',
         ]);
     }
