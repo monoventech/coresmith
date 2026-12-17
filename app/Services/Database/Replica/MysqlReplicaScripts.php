@@ -142,7 +142,7 @@ final class MysqlReplicaScripts
         exec nice -n 10 mariadb-backup --backup --stream=mbstream --user=root --target-dir="$work/ignored" 2> "$work/stream.log"
         STREAM
             printf '[Unit]\nDescription=Copy MariaDB to its replica\n\n[Socket]\nListenStream=127.0.0.1:%s\nAccept=yes\nMaxConnections=1\n' 3309 > /etc/systemd/system/coresmith-replica-stream.socket
-            printf '[Unit]\nDescription=Copy MariaDB to its replica\n\n[Service]\nExecStart=/bin/bash %s/stream\nStandardInput=socket\nStandardOutput=socket\nStandardError=journal\n' "$work" > /etc/systemd/system/coresmith-replica-stream@.service
+            printf '[Unit]\nDescription=Copy MariaDB to its replica\n\n[Service]\nExecStart=/usr/bin/env bash %s/stream\nStandardInput=socket\nStandardOutput=socket\nStandardError=journal\n' "$work" > /etc/systemd/system/coresmith-replica-stream@.service
             systemctl daemon-reload
             systemctl start coresmith-replica-stream.socket
         elif [ "$(ask -NB -e "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'clone' AND PLUGIN_STATUS = 'ACTIVE'")" != 1 ]; then

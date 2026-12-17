@@ -120,7 +120,7 @@ final class MysqlReplica extends ReplicaEngine
         $connection->execute(implode(' ', array_map(escapeshellarg(...), [
             'systemd-run', '--quiet', '--collect', '--unit=' . MysqlReplicaScripts::UNIT, '--setenv=HOME=/root',
             '--property=Nice=10', '--property=RuntimeMaxSec=' . self::COPY_SECONDS, '--property=KillMode=process',
-            'bash', "{$work}/copy", ...$this->places($server), $from, $aside ? '1' : '0', $tight ? '1' : '0',
+            '/usr/bin/env', 'bash', "{$work}/copy", ...$this->places($server), $from, $aside ? '1' : '0', $tight ? '1' : '0',
             (string) (($facts->least['server_id'] ?? 1) + 1), $facts->notes['events'] ?? 'ON',
             (string) $facts->bytes, $this->mysql->carriedFile($server->os_name),
         ])), sudo: true)->throw();
