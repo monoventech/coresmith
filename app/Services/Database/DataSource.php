@@ -85,6 +85,6 @@ final readonly class DataSource
         $server = $database->server;
         $here = ['localhost', '127.0.0.1', '::1', ...($server instanceof Server ? [$server->ip_address, $server->ipv6_address ?? null] : [])];
 
-        return $this->link === null && $this->name === $database->name && $this->port === (int) $database->port && in_array($this->host, $here, true);
+        return $this->link === null && $this->name === $database->name && in_array($this->port, [(int) $database->port, $database->portForApps()], true) && in_array($this->host, $here, true);
     }
 }

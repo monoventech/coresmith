@@ -15,6 +15,7 @@ use App\Exceptions\EngineUpgradeRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
+use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Notifications\Mail\Rows\EngineSteps;
 use App\Services\Database\AppPause;
@@ -91,6 +92,10 @@ final class ChangeEngineVersion implements ShouldQueue
         }
 
         $held === null || rescue(fn() => app(DatabaseHistories::class)->restart($connections->for($server), $held));
+
+        if ($server !== null && DatabasePool::onServer($server)->whereIn('state', DatabasePool::RUNNING)->exists()) {
+            rescue(fn() => (new KeepPool($server))->runNow());
+        }
 
         if ($pause->holdsAny()) {
             $error === null ? $progress->step('starting') : $progress->end('starting', EngineSteps::RUNNING);

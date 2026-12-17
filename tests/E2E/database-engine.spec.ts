@@ -36,6 +36,7 @@ const engine = {
     largest_mb: 2048,
     step_mb: 1,
     fewest: 20,
+    pooling: false,
     most: 400,
     restarts: true,
     changing: false,
@@ -91,6 +92,14 @@ test.describe('memory and connections', () => {
         await expect(page.getByRole('heading', { level: 1, name: 'Logs' })).toBeVisible()
         await expect(page).toHaveURL(/window=24h/)
         await expect(page).toHaveURL(/sources/)
+    })
+
+    test('connection pooling sets how low the connections can go', async ({ page }) => {
+        await engineShowing(page, { fewest: 40, pooling: true })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(card(page)).toContainText('The most is 400. Connection pooling needs at least 40.')
+        await expect(card(page).getByLabel('Connections')).toHaveAttribute('min', '40')
     })
 
     test('numbers the server refuses say why, and stay as typed', async ({ page }) => {
