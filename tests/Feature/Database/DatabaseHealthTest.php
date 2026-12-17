@@ -3,7 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\TeamRole;
+use App\Events\DeploymentSucceeded;
 use App\Jobs\ReadDatabaseHealth;
+use App\Models\Application;
+use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
@@ -12,6 +15,7 @@ use App\Services\Database\DatabaseHealth;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Testing\TestResponse;
 use Tests\Support\FakeSSHTransport;
 
 const HEALTH_POSTGRES = <<<'JSON'
@@ -135,3 +139,36 @@ test('Redis and a database that is not ready have no health card', function (arr
     'redis' => [['type' => 'redis']],
     'still being created' => [['status' => ManagedDatabase::CREATING]],
 ]);
+
+test('whether a database has tables is asked then and there, whatever an older reading says', function () {
+    Queue::fake();
+    $database = healthDatabase();
+    $owner = User::factory()->create(['current_team_id' => $database->team_id]);
+    $database->team->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+    $ask = function (FakeSSHTransport $transport, ?ManagedDatabase $of = null) use ($database, $owner): TestResponse {
+        SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+        return $this->actingAs($owner->fresh())->getJson(route('servers.databases.tables', [$database->server, $of ?? $database]));
+    };
+    $without = '{"version":"18.0","started":1796860800,"size":7340032,"connections":0,"max_connections":100,"tables":[]}';
+
+    $ask((new FakeSSHTransport)->respondTo('psql', $without))->assertExactJson(['empty' => true]);
+    $ask((new FakeSSHTransport)->respondTo('psql', HEALTH_POSTGRES))->assertExactJson(['empty' => false]);
+    $ask((new FakeSSHTransport)->refuseConnections())->assertExactJson(['empty' => null]);
+    $ask(new FakeSSHTransport, ManagedDatabase::factory()->redis()->for($database->server)->for($database->team)->create(['status' => ManagedDatabase::READY]))->assertNotFound();
+    $this->actingAs(User::factory()->create())->getJson(route('servers.databases.tables', [$database->server, $database]))->assertNotFound();
+    SSHConnectionManager::createTransportUsing(null);
+});
+
+test('a deploy may have made tables, so what was read before it is dropped', function () {
+    Queue::fake();
+    $database = healthDatabase();
+    $application = Application::factory()->for($database->server)->for($database->team)->create();
+    $database->applications()->attach($application);
+    healthReading($database, (new FakeSSHTransport)->respondTo('psql', HEALTH_POSTGRES));
+    expect(app(DatabaseHealth::class)->cached($database))->not->toBeNull();
+
+    event(new DeploymentSucceeded(Deployment::factory()->for($application)->create()));
+
+    expect(app(DatabaseHealth::class)->cached($database))->toBeNull();
+});

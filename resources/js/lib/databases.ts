@@ -351,3 +351,19 @@ export function tablePlusUrl(tunnel: DatabaseTunnel, database: Connectable, pass
 
     return `${scheme}+ssh://${encodeURIComponent(tunnel.user)}@${host}:${tunnel.port}/${rest}?name=${name}&usePrivateKey=true`
 }
+
+const CHECK_TABLES = 5000
+
+export async function hasNoTables(href: string): Promise<boolean | null> {
+    try {
+        const response = await fetch(href, {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+            signal: AbortSignal.timeout(CHECK_TABLES)
+        })
+
+        return response.ok ? ((await response.json()) as { empty: boolean | null }).empty : null
+    } catch {
+        return null
+    }
+}
