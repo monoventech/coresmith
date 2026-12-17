@@ -78,6 +78,27 @@ final readonly class EngineUpgrade
         rescue(fn() => app(TeamNotifier::class)->send($engine->server?->team, Preferences::SERVER_ALERTS, new EngineUpgradeNotification($engine, (array) $engine->upgrade), about: $engine->server), report: true);
     }
 
+    public function caughtUp(string $version): void
+    {
+        $now = (array) $this->engine->upgrade;
+        $began = isset($now['steps']['switching'], $now['started_at']) && now()->subDay()->lt((string) $now['started_at']);
+
+        if (!$began || !in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || PostgresVersions::major($version) !== ($now['to'] ?? 0)) {
+            return;
+        }
+
+        $this->save([
+            ...$now,
+            'kept' => $now['from'] ?? null,
+            'kept_until' => now()->addDays(self::KEEP_DAYS)->toIso8601String(),
+            'state' => self::DONE,
+            'step' => null,
+            'steps' => self::settled($now, EngineSteps::DONE),
+            'error' => null,
+            'finished_at' => now()->toIso8601String(),
+        ]);
+    }
+
     public function forgot(): void
     {
         $this->save([...(array) $this->engine->fresh()?->upgrade, 'kept' => null, 'kept_until' => null]);

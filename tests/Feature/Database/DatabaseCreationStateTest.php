@@ -8,6 +8,7 @@ use App\Enums\TeamRole;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
 use App\Jobs\CreateDatabase;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
@@ -54,6 +55,31 @@ test('a database Coresmith creates is creating until the job gives it a password
 
     expect($database->fresh()->status)->toBe(ManagedDatabase::READY)
         ->and($database->fresh()->db_password)->toHaveLength(32);
+});
+
+test('a database waits while PostgreSQL on its server changes version', function () {
+    $server = creationServer();
+    $database = ManagedDatabase::factory()->postgres()->for($server)->for($server->team)->create(['name' => 'ledger', 'db_user' => 'ledger', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
+    $engine = DatabaseEngine::factory()->for($server)->create(['upgrade' => ['state' => 'running', 'from' => 16, 'to' => 18]]);
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+    $run = function () use ($database): CreateDatabase {
+        $job = (new CreateDatabase($database))->withFakeQueueInteractions();
+        app()->call([$job, 'handle']);
+
+        return $job;
+    };
+
+    try {
+        $run()->assertReleased(CreateDatabase::ENGINE_WAIT_SECONDS);
+        expect($transport->commands())->toBe([])->and($database->fresh()->status)->toBe(ManagedDatabase::CREATING);
+
+        $engine->forceFill(['upgrade' => ['state' => 'done', 'from' => 16, 'to' => 18]])->save();
+        $run()->assertNotReleased();
+        expect($database->fresh()->status)->toBe(ManagedDatabase::READY);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
 });
 
 test('a creation that gives up is marked not created, keeping a refusal that says what to change', function (Throwable $exception, ?string $error) {

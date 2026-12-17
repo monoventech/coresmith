@@ -10,6 +10,7 @@ namespace App\Services\Database;
 
 use App\Enums\DatabaseType;
 use App\Exceptions\ExtensionRefused;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
@@ -38,7 +39,9 @@ final class PostgresExtensions
 
     private const FIXED = ['postgis_topology'];
 
-    private const PACKAGES = ['vector' => 'pgvector', 'postgis' => 'postgis-3', 'postgis_topology' => 'postgis-3'];
+    private const PACKAGES = ['vector' => 'postgresql-%s-pgvector', 'postgis' => 'postgresql-%s-postgis-3', 'postgis_topology' => 'postgresql-%s-postgis-3'];
+
+    private const RED_HAT_PACKAGES = ['vector' => 'pgvector_%s'];
 
     private const NAME = '/^[a-z][a-z0-9_-]{0,62}$/D';
 
@@ -66,8 +69,9 @@ final class PostgresExtensions
         there() { [ "$(ask -d "$base" -c "SELECT count(*) FROM pg_available_extensions WHERE name = '$name'")" = 1 ]; }
         if ! there && [ -n "$package" ]; then
             major=$(ask -d "$base" -c "SELECT current_setting('server_version_num')::int / 10000") || { say unread; exit 3; }
-            repository
-            packages "postgresql-$major-$package" || exit 3
+            if command -v dnf > /dev/null && [ ! -x "/usr/pgsql-$major/bin/postgres" ]; then say absent; exit 3; fi
+            repository "$major"
+            packages "$(printf "$package" "$major")" || exit 3
         fi
         there || { say absent; exit 3; }
         planted=$(ask -d "$base" -c "$shadowed") || { say unread; exit 3; }
@@ -110,7 +114,11 @@ final class PostgresExtensions
      */
     public static function installableOn(Server $server): array
     {
-        return PostgresVersions::canChangeOn($server) ? array_keys(self::PACKAGES) : [];
+        return match (true) {
+            !PostgresVersions::canChangeOn($server) => [],
+            !PostgresVersions::redHat($server) => array_keys(self::PACKAGES),
+            default => in_array(PostgresVersions::major(DatabaseEngine::of($server, DatabaseType::Postgresql)->version), [null, PostgresVersions::shippedOn($server)], true) ? [] : array_keys(self::RED_HAT_PACKAGES),
+        };
     }
 
     /**
@@ -125,7 +133,7 @@ final class PostgresExtensions
     /**
      * @param  array<string, mixed>|null  $reading
      * @param  array{state: string, name: string, on: bool, error: string|null}|null  $change
-     * @return array{on: list<array{name: string, label: string, about: string|null, version: string, can_turn_off: bool}>, offered: list<array{name: string, label: string, about: string}>, change: array{state: string, label: string, on: bool, error: string|null}|null, can_change: bool}|null
+     * @return array{on: list<array{name: string, label: string, about: string|null, version: string, can_turn_off: bool}>, offered: list<array{name: string, label: string, about: string}>, restarts: list<string>, change: array{state: string, label: string, on: bool, error: string|null}|null, can_change: bool}|null
      */
     public function present(User $viewer, ManagedDatabase $database, ?array $reading, ?array $change): ?array
     {
@@ -140,6 +148,7 @@ final class PostgresExtensions
         return !$mayChange && $on === [] ? null : [
             'on' => array_map(fn(string $name, string $version): array => ['name' => $name, 'label' => self::about($name)['label'] ?? $name, 'about' => self::about($name)['about'] ?? null, 'version' => $version, 'can_turn_off' => self::about($name) !== null], array_keys($on), $on),
             'offered' => array_map(fn(string $name): array => ['name' => $name, ...(self::about($name) ?? ['label' => $name, 'about' => ''])], $offered),
+            'restarts' => PostgresVersions::redHat($database->server) ? array_values(array_map(fn(string $name): string => self::about($name)['label'] ?? $name, array_diff(array_intersect(self::installableOn($database->server), $offered), (array) ($reading['available'] ?? [])))) : [],
             'change' => $change === null ? null : ['state' => $change['state'], 'label' => self::about($change['name'])['label'] ?? $change['name'], 'on' => $change['on'], 'error' => $change['error']],
             'can_change' => $mayChange,
         ];
@@ -147,9 +156,10 @@ final class PostgresExtensions
 
     public function turnOn(SSHConnection $connection, ManagedDatabase $database, string $name, ?string $schema = null): void
     {
-        $package = in_array($name, self::installableOn($connection->server()), true) ? self::PACKAGES[$name] : '';
+        $redHat = PostgresVersions::redHat($connection->server());
+        $package = in_array($name, self::installableOn($connection->server()), true) ? ($redHat ? self::RED_HAT_PACKAGES : self::PACKAGES)[$name] : '';
 
-        $this->run($connection, $database, $name, PostgresRepository::FUNCTIONS . self::TURN_ON, $package, self::SHADOWED, in_array($name, self::FIXED, true) ? '' : 'SCHEMA "' . SafeName::assertDatabaseIdentifier($schema ?? 'public') . '"', (string) $schema);
+        $this->run($connection, $database, $name, ($redHat ? PostgresRepository::RED_HAT : PostgresRepository::FUNCTIONS) . self::TURN_ON, $package, self::SHADOWED, in_array($name, self::FIXED, true) ? '' : 'SCHEMA "' . SafeName::assertDatabaseIdentifier($schema ?? 'public') . '"', (string) $schema);
     }
 
     public function turnOff(SSHConnection $connection, ManagedDatabase $database, string $name): void

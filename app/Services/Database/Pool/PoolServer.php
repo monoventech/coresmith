@@ -38,6 +38,7 @@ final class PoolServer
     private const INSTALL = <<<'BASH'
         install() {
             if command -v pgbouncer > /dev/null; then
+                [ ! -f /etc/yum.repos.d/coresmith-pgbouncer.repo ] || grep -q '^skip_if_unavailable' /etc/yum.repos.d/coresmith-pgbouncer.repo || sed -i '/^enabled=1$/a skip_if_unavailable=1' /etc/yum.repos.d/coresmith-pgbouncer.repo
                 [ "$upkeep" = 0 ] || ! command -v dnf > /dev/null || dnf upgrade -y pgbouncer > /dev/null 2>&1
                 return 0
             fi
@@ -55,7 +56,7 @@ final class PoolServer
                 amzn) system=amzn/amzn-$VERSION_ID; key=$key-AMAZONLINUX ;;
                 *) system=redhat/rhel-${VERSION_ID%%.*}; key=$key-RHEL ;;
             esac
-            [ -z "$system" ] || printf '[coresmith-pgbouncer]\nname=PgBouncer from the repository of PostgreSQL\nbaseurl=https://download.postgresql.org/pub/repos/yum/common/%s-%s\nenabled=1\ngpgcheck=1\ngpgkey=https://download.postgresql.org/pub/repos/yum/keys/%s\nincludepkgs=pgbouncer\n' "$system" "$arch" "$key" > /etc/yum.repos.d/coresmith-pgbouncer.repo
+            [ -z "$system" ] || printf '[coresmith-pgbouncer]\nname=PgBouncer from the repository of PostgreSQL\nbaseurl=https://download.postgresql.org/pub/repos/yum/common/%s-%s\nenabled=1\nskip_if_unavailable=1\ngpgcheck=1\ngpgkey=https://download.postgresql.org/pub/repos/yum/keys/%s\nincludepkgs=pgbouncer\n' "$system" "$arch" "$key" > /etc/yum.repos.d/coresmith-pgbouncer.repo
             log=$(mktemp)
             dnf install -y --setopt=install_weak_deps=False pgbouncer > "$log" 2>&1 || { tail -n 25 "$log"; say "install $(grep -m 1 '^Error' "$log")"; rm -f "$log"; exit 3; }
             rm -f "$log"

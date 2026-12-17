@@ -242,7 +242,7 @@ final class PreProvisioningAudit
             $findings[] = new AuditFinding('mysql', AuditSeverity::Info, "{$name} is already running", 'Coresmith creates app databases on it and never reconfigures, restarts or removes it.');
         }
 
-        if (array_filter($services, fn(string $service): bool => $service === 'postgresql' || str_starts_with($service, 'postgresql@')) !== []) {
+        if (array_filter($services, fn(string $service): bool => preg_match('/^postgresql($|@|-\d)/', $service) === 1) !== []) {
             $findings[] = new AuditFinding('postgresql', AuditSeverity::Info, 'PostgreSQL is already running', 'Coresmith creates app databases on it and never reconfigures, restarts or removes it.');
         }
 
