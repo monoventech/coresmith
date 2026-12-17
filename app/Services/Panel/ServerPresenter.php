@@ -104,7 +104,7 @@ final class ServerPresenter
                 'update' => $canUpdate,
                 'delete' => $user->can('delete', $server),
                 'manageFirewall' => $user->can('manageFirewall', $server),
-                'createApplication' => $user->can('create', Application::class),
+                'createApplication' => $user->can('create', [Application::class, $server->team]),
                 'createService' => $user->can('create', [Service::class, $server]),
             ],
         ];
