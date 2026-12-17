@@ -97,6 +97,38 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
             ->and($sql($two, 'SELECT count(*) FROM kept'))->toBe('300000')
             ->and($sql($two, "INSERT INTO kept (note) VALUES ('no')"))->toContain('read-only');
 
+        $restarted = function (Server $server) use ($root): string {
+            $boot = $root($server, 'cat /proc/sys/kernel/random/boot_id');
+            rescue(fn(): string => $root($server, 'systemctl reboot'), report: false);
+
+            for ($try = 0; $try < 120; $try++) {
+                $said = rescue(fn(): string => $root($server, "[ \"\$(cat /proc/sys/kernel/random/boot_id)\" != {$boot} ] && pg_isready -q && sudo -u postgres psql -XAtc 'SELECT pg_is_in_recovery()'"), '', false);
+
+                if ($said !== '') {
+                    return $said;
+                }
+
+                sleep(1);
+            }
+
+            return 'PostgreSQL stayed off';
+        };
+        expect($time('the second server restarted', fn(): string => $restarted($two)))->toBe('t')
+            ->and($time('the first server restarted', fn(): string => $restarted($one)))->toBe('f')
+            ->and($time('following again', function () use ($keep, $replica): string {
+                for ($try = 0; $try < 60; $try++) {
+                    $state = $keep($replica);
+
+                    if ($replica->trouble_since === null) {
+                        return $state;
+                    }
+
+                    sleep(1);
+                }
+
+                return 'not following';
+            }))->toBe(DatabaseReplica::FOLLOWING);
+
         $writes($one);
         sleep(3);
         $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
