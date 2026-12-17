@@ -11,6 +11,7 @@ namespace App\Policies;
 use App\Enums\Ability;
 use App\Enums\TeamRole;
 use App\Models\Application;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Auth\Access\Response;
@@ -27,9 +28,9 @@ final class ApplicationPolicy
         return $this->within($user, $application, Ability::ViewApplication);
     }
 
-    public function create(User $user): bool
+    public function create(User $user, ?Team $team): bool
     {
-        return $user->hasAbilityInAnyTeam(Ability::CreateApplication);
+        return $user->hasTeamAbility($team, Ability::CreateApplication);
     }
 
     public function update(User $user, Application $application): Response|bool

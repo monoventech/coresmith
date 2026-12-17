@@ -355,11 +355,34 @@ test('a moment is rebuilt from the copy and the log, and what goes wrong is said
         ->and($uploads["/var/coresmith/history-mysql/back-{$made->id}/log"])->toStartWith("{$piece} " . ($moment + 10) . ' https://s3.example.test/acme/' . MYSQL_HISTORY_FOLDER);
 })->with([
     'it works' => ["@@size 900\n", ''],
-    'the version is gone' => ["@@stopped gone\n", 'MySQL 8.0 is no longer on db-01, and this moment was kept by that version.'],
+    'the version is gone' => ["@@stopped gone\n", "MySQL 8.0 isn't on db-01, and this moment was kept by that version."],
     'the copy does not start' => ["@@said Tablespace 5 was not found.\n@@stopped start\n", "MySQL didn't start on the full copy from the bucket. It said: Tablespace 5 was not found."],
     'the changes do not arrive' => ["@@stopped fetch\n", "db-01 couldn't bring MySQL's changes from the bucket. Try again."],
     'a table kept elsewhere in the copy' => ["@@stopped elsewhere\n", "MySQL on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet."],
     'the log does not replay' => ["@@said ERROR 1032 (HY000) at line 9: Can't find record in 'posts'\n@@stopped log\n", "MySQL couldn't replay its changes up to that moment. It said: ERROR 1032 (HY000) at line 9: Can't find record in 'posts'"],
+]);
+
+test('a second server gets the tool that unpacks MariaDB before a rebuild, and says so when it cannot', function (int $exit, string $output, ?string $error) {
+    Notification::fake();
+    $copy = mysqlHistoryCopy(mysqlHistoryOn($this->server), '2026-12-16 02:40:00', '2026-12-16 11:58:55');
+    $made = mysqlHistoryBack($this->server);
+    $this->server->forceFill(['os_name' => 'debian', 'os_version' => '13'])->save();
+    $moment = CarbonImmutable::parse('2026-12-16 11:20:00', 'UTC')->getTimestamp();
+    Http::fake(['s3.example.test/*' => Http::response(mysqlHistoryListing([mysqlHistoryPiece(12, 5, 0, 900) => $moment + 10]))]);
+    $this->ssh->respondTo("df -P -B1 '/var/lib'", "50000000000\n")->respondTo('mariadb-backup=$(dpkg-query', $output, $exit);
+
+    app()->call([new GoBackInTime($made, $copy->id, '20261216112000', ''), 'handle']);
+
+    $commands = collect($this->ssh->commands());
+    $installed = $commands->search(fn(string $command): bool => str_contains($command, 'mariadb-backup=$(dpkg-query'));
+    $rebuilt = $commands->search(fn(string $command): bool => str_contains($command, 'innodb_doublewrite = 0'));
+
+    expect($installed)->toBeInt()
+        ->and($made->fresh()->restore)->toMatchArray(['state' => $error === null ? 'done' : 'failed', 'error' => $error]);
+    $error === null ? expect($rebuilt)->toBeGreaterThan($installed) : expect($rebuilt)->toBeFalse();
+})->with([
+    'it installs' => [0, '', null],
+    'it does not' => [1, "@@said E: Unable to locate package mariadb-backup\n", "db-01 couldn't install mariadb-backup, which copies MariaDB while it runs. It said: E: Unable to locate package mariadb-backup"],
 ]);
 
 test('a bucket that cannot be reached is said without its signed address', function () {

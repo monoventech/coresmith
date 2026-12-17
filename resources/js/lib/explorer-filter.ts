@@ -26,7 +26,10 @@ function app(each: ExplorerApp): ExplorerEntry {
         name: each.name,
         href: each.href,
         tone: each.state.tone,
-        note: each.alert?.summary ?? appNote(each) ?? (each.server ? `app · ${each.server}` : 'app')
+        note:
+            (each.state.key === 'unknown' ? null : each.alert?.summary) ??
+            appNote(each) ??
+            (each.server ? `app · ${each.server}` : 'app')
     }
 }
 

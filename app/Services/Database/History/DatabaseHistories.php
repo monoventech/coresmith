@@ -167,7 +167,7 @@ final readonly class DatabaseHistories
 
         foreach ($history->usable()->where('covers_until', '>', $edge)->orderBy('taken_at')->get() as $copy) {
             $from = $copy->taken_at->toImmutable()->max($edge)->addMinute()->startOfMinute();
-            $until = $copy->covers_until->toImmutable()->startOfMinute();
+            $until = $copy->covers_until->toImmutable();
             $last = array_key_last($windows);
 
             if ($last !== null && $from <= $windows[$last]['until']) {
@@ -178,6 +178,14 @@ final readonly class DatabaseHistories
         }
 
         return $windows;
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function majors(DatabaseHistory $history): array
+    {
+        return $history->usable()->where('covers_until', '>', now()->subDays(DatabaseHistory::DAYS))->distinct()->pluck('major')->map(fn(mixed $major): int => (int) $major)->sort()->values()->all();
     }
 
     public function covers(ManagedDatabase $database): bool

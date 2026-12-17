@@ -97,6 +97,9 @@
                         Coresmith checks what {name} keeps on {from} first.
                     {:else if blocked}
                         Coresmith checked what {name} keeps on {from}.
+                    {:else if preview.check.away && preview.deployed}
+                        Coresmith deploys {preview.commit ? `commit ${preview.commit}` : 'the live release'} on the server
+                        you pick.
                     {:else if preview.copies.length > 0 && !preview.deployed}
                         Coresmith copies {name}'s data to the server you pick. {name} hasn't been deployed yet, so nothing
                         goes offline.
@@ -204,7 +207,9 @@
 
                     {#if preview.copies.length > 0}
                         <div>
-                            <p class="m-0 mb-1.5 text-[13px] font-medium">What Coresmith copies</p>
+                            <p class="m-0 mb-1.5 text-[13px] font-medium">
+                                {preview.check.away ? 'Its data' : 'What Coresmith copies'}
+                            </p>
                             <ul class="m-0 flex list-disc flex-col gap-1 pl-5 text-[12.5px]" data-testid="move-copies">
                                 {#each preview.copies as line (line)}
                                     <li>{line}</li>
@@ -219,7 +224,7 @@
 
                     {#if !preview.check.read && preview.check.error}
                         <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="move-unchecked">
-                            {preview.check.error} Anything it keeps there stays on {from}.
+                            {preview.check.error}
                         </p>
                     {/if}
 

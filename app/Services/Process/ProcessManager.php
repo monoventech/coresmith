@@ -33,6 +33,10 @@ final class ProcessManager
 
     private const REQUEST_LINE = '/\b(?:Started (?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) "|Processing by |Completed \d{3} )/';
 
+    private const SYSTEMD_LINE = '/\bsystemd(?:\[\d+\])?: /';
+
+    private const JOURNAL_PREFIX = '/^[A-Z][a-z]{2} +\d+ [\d:]+ \S+ [^\s:]+(?:\[\d+\])?: /';
+
     private const FRAME_LINE = '/^\s+at |^#\d+ |^\s+File "|^\s+from |:\d+:in [`\'][^`\']*\'\s*$/';
 
     private const ERROR_LINES = 15;
@@ -276,6 +280,17 @@ final class ProcessManager
         }
 
         return $names;
+    }
+
+    public function errorLine(string $output): ?string
+    {
+        $lines = preg_split('/\r\n|\n|\r/', $output) ?: [];
+        $lines = preg_grep(self::SYSTEMD_LINE, $lines, PREG_GREP_INVERT) ?: [];
+        $lines = preg_grep(self::REQUEST_LINE, $lines, PREG_GREP_INVERT) ?: [];
+        $lines = preg_grep(self::FRAME_LINE, $lines, PREG_GREP_INVERT) ?: [];
+        $at = array_key_last(preg_grep(self::NAMED_ERROR, $lines) ?: []) ?? array_key_last(preg_grep(self::ERROR_WORD, $lines) ?: []);
+
+        return $at === null ? null : trim((string) preg_replace(self::JOURNAL_PREFIX, '', $lines[$at]));
     }
 
     private function excerpt(string $log): string

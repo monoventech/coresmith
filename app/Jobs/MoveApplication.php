@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Enums\DeploymentStatus;
 use App\Models\ApplicationMove;
 use App\Models\Deployment;
+use App\Models\Server;
 use App\Services\Links\ServerLinks;
 use App\Services\Moves\Servers\AppMoves;
 use App\Services\Moves\Servers\CaddyCertificates;
@@ -62,16 +63,8 @@ final class MoveApplication implements ShouldQueue
         $left = (array) $move->notes;
         $hosts = $application->allDomains();
 
-        if ($hosts !== [] && $from !== null) {
-            try {
-                $certificates->copy($connections->for($from), $connections->for($to), $hosts);
-            } catch (Throwable $e) {
-                report($e);
-                $left['certificates'] = "Coresmith couldn't copy the certificates from {$from->name}, so {$to->name} asks for its own once DNS points at it.";
-            } finally {
-                $connections->disconnect($from);
-                $connections->disconnect($to);
-            }
+        if ($hosts !== [] && $from !== null && !$this->bringCertificates($from, $to, $hosts, $connections, $certificates)) {
+            $left['certificates'] = "Coresmith couldn't copy the certificates from {$from->name}, so {$to->name} asks for its own once DNS points at it.";
         }
 
         $live = $application->deployments()
@@ -94,5 +87,28 @@ final class MoveApplication implements ShouldQueue
         $move->forceFill(['deployment_id' => $deployment->getKey(), 'notes' => $left === [] ? null : $left])->save();
 
         DeployApplication::dispatch($deployment, now()->format('Ymd-His'));
+    }
+
+    /**
+     * @param  list<string>  $hosts
+     */
+    private function bringCertificates(Server $from, Server $to, array $hosts, SSHConnectionManager $connections, CaddyCertificates $certificates): bool
+    {
+        if ($from->unreachable_since !== null) {
+            return false;
+        }
+
+        try {
+            $certificates->copy($connections->for($from), $connections->for($to), $hosts);
+
+            return true;
+        } catch (Throwable $e) {
+            report($e);
+
+            return false;
+        } finally {
+            $connections->disconnect($from);
+            $connections->disconnect($to);
+        }
     }
 }

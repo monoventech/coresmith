@@ -18,11 +18,13 @@
     import RuntimeCard from '@/components/applications/RuntimeCard.svelte'
     import RuntimeVersionPicker from '@/components/applications/RuntimeVersionPicker.svelte'
     import SectionIndex from '@/components/applications/SectionIndex.svelte'
+    import AwayNotice from '@/components/AwayNotice.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import CardFact from '@/components/CardFact.svelte'
     import CardFacts from '@/components/CardFacts.svelte'
     import DnsRecords from '@/components/DnsRecords.svelte'
     import FieldError from '@/components/FieldError.svelte'
+    import OlderSettings from '@/components/OlderSettings.svelte'
     import TagEditor from '@/components/projects/TagEditor.svelte'
     import SectionCard, { bandX } from '@/components/SectionCard.svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
@@ -37,7 +39,7 @@
     import type { AppMove } from '@/lib/app-moves'
     import type { AppSetup, PageSection, ProcessRow, RecentDeploy, RuntimeRow } from '@/lib/app-page'
     import type { CronCard, CronSend } from '@/lib/cron'
-    import type { ExpectedDatabase } from '@/lib/databases'
+    import type { AppSettings, ExpectedDatabase } from '@/lib/databases'
     import type { RepositoryCheck } from '@/lib/detection'
     import type { DnsRecord, DnsTarget } from '@/lib/dns'
     import { addressLabel, domainTwin, namedTargets, pairedTwin } from '@/lib/dns'
@@ -95,7 +97,7 @@
         move = null,
         move_href = null
     }: {
-        server: { id: string; name: string; href: string | null }
+        server: { id: string; name: string; href: string | null; away?: boolean }
         place: { label: string; href: string | null } | null
         application: {
             id: string
@@ -175,6 +177,10 @@
             expected_databases: ExpectedDatabase[]
             databases_href: string
             env: string | null
+            settings: AppSettings | null
+            restarts: boolean
+            starts_later: boolean
+            settings_href: string | null
             latest_deployment: { state: EntityState; href: string | null; when: string | null } | null
             running_href: string | null
             releases_href: string
@@ -279,6 +285,8 @@
     let nameError = $state<string | null>(null)
     let working = $state(false)
     let moving = $state(false)
+    const onTheMove = $derived(move != null && ['copying', 'deploying', 'cut_over'].includes(move.state))
+    const canMove = $derived(move_href !== null && !onTheMove)
     let copied = $state(false)
     let log = $state<{ lines: LogLine[]; error: string | null; loading: boolean }>({
         lines: [],
@@ -512,10 +520,11 @@
 
     function saveEnv(event: SubmitEvent) {
         event.preventDefault()
+        const restart = application.restarts && (event.submitter as HTMLButtonElement | null)?.value !== 'save'
         working = true
         router.put(
             route('servers.applications.env.update', [server.id, application.id]),
-            { env: envText },
+            { env: envText, restart },
             {
                 preserveScroll: true,
                 onSuccess: () => (dialog = null),
@@ -846,11 +855,26 @@
                 >
             {/if}
             {#if can.update}
-                <Button variant="ghost" class="max-sm:w-full max-sm:border-border" onclick={openRename}>Rename</Button>
+                <Button variant="outline" class="max-sm:w-full" onclick={openRename}>Rename</Button>
             {/if}
         </div>
     {/if}
 </div>
+
+{#if server.away && !onTheMove}
+    {#snippet moveIt()}
+        <button
+            type="button"
+            class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
+            onclick={() => (moving = true)}>Move it</button
+        >
+    {/snippet}
+    <AwayNotice
+        server={server.name}
+        advice={canMove ? `If it's gone, move ${application.name} to another server.` : null}
+        action={canMove ? moveIt : undefined}
+    />
+{/if}
 
 {#if move}
     <MoveBanner {move} name={application.name} />
@@ -1539,8 +1563,10 @@
                               ? ' (not created)'
                               : database.status === 'down'
                                 ? ' (not running)'
-                                : ''}{/each}. Coresmith updates {application.databases.length === 1 ? 'its' : 'their'} settings
-                    here when {application.databases.length === 1 ? 'its' : 'a'} password or port changes.
+                                : database.status === 'away'
+                                  ? ' (unreachable)'
+                                  : ''}{/each}. When {application.databases.length === 1 ? 'its' : 'a'} password or port changes,
+                    Coresmith updates it here and restarts {application.name}.
                 </p>
             {/if}
         {/snippet}
@@ -1553,7 +1579,13 @@
             footer={application.databases.length > 0 || application.sqlite ? connected : undefined}
             testid="environment-card"
         >
-            <div class="border-t border-border px-5.5 py-4">
+            <div class="flex flex-col gap-3.5 border-t border-border px-5.5 py-4">
+                <OlderSettings
+                    apps={[{ name: application.name, settings: application.settings }]}
+                    href={application.settings_href}
+                    reload={['application', 'processes']}
+                    what="values"
+                />
                 {#if application.environment.length > 0}
                     <div class="font-mono text-[12.5px] leading-[1.8] text-muted-foreground" data-testid="env-preview">
                         {#each application.environment as line (line.key)}
@@ -1589,7 +1621,7 @@
                 {#if can.update && !application.stopped}
                     <Button variant="outline" size="sm" onclick={power}>Stop the app</Button>
                 {/if}
-                {#if move_href && !(move && ['copying', 'deploying', 'cut_over'].includes(move.state))}
+                {#if canMove}
                     <Button variant="outline" size="sm" onclick={() => (moving = true)}>Move to another server</Button>
                 {/if}
                 {#if can.delete}
@@ -1623,8 +1655,11 @@
             <Dialog.Header>
                 <Dialog.Title>Edit environment</Dialog.Title>
                 <Dialog.Description
-                    >Values are handed to the app when it starts, and the app never reads the file itself. They apply at
-                    the next deploy.</Dialog.Description
+                    >Values are handed to the app when it starts, and the app never reads the file itself. {application.restarts
+                        ? `If ${application.name} doesn't start with the new ones, it goes back to the older ones.`
+                        : application.starts_later
+                          ? `${application.name} uses them when it starts.`
+                          : 'They apply at the next deploy.'}</Dialog.Description
                 >
             </Dialog.Header>
             <div class="mt-4">
@@ -1641,7 +1676,12 @@
             </div>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
-                <Button type="submit" disabled={working}>Save</Button>
+                {#if application.restarts}
+                    <Button type="submit" value="save" variant="outline" disabled={working}>Save</Button>
+                    <Button type="submit" disabled={working}>Save and restart</Button>
+                {:else}
+                    <Button type="submit" disabled={working}>Save</Button>
+                {/if}
             </Dialog.Footer>
         </form>
     </Dialog.Content>

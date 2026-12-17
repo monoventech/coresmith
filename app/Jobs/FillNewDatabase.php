@@ -11,12 +11,14 @@ namespace App\Jobs;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\BackupDestination;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RestoreProgress;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use RuntimeException;
@@ -28,7 +30,9 @@ final class FillNewDatabase implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    public int $tries = 1;
+    public bool $failOnTimeout = true;
+
+    public int $maxExceptions = 1;
 
     public int $timeout = 2700;
 
@@ -43,9 +47,30 @@ final class FillNewDatabase implements ShouldQueue
         $this->onQueue('provisioning');
     }
 
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addHours(6);
+    }
+
     public function handle(SSHConnectionManager $connections, DatabaseManager $databases, OffsiteBackups $offsite): void
     {
         $server = $this->database->server;
+
+        if (DatabaseEngine::changingOn($server, $this->database->type) !== null) {
+            $this->release(CreateDatabase::ENGINE_WAIT_SECONDS);
+
+            return;
+        }
+
+        $asked = (array) $this->database->restore;
+
+        if (isset($asked['began_at'])) {
+            $this->failed(null);
+
+            return;
+        }
+
+        $this->database->forceFill(['restore' => [...$asked, 'began_at' => now()->toIso8601String()]])->save();
 
         try {
             app()->call([new CreateDatabase($this->database), 'handle']);

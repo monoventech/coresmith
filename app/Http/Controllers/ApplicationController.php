@@ -45,6 +45,7 @@ use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\DjangoSqlite;
 use App\Services\Database\ExpectedDatabases;
 use App\Services\Database\RailsDatabases;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\DependencyReuse;
 use App\Services\Deployment\DeployScript;
@@ -99,7 +100,7 @@ final class ApplicationController extends Controller
     public function create(Request $request, Server $server, ProjectPresenter $projects, AddAppForm $form): Response
     {
         $this->authorize('view', $server);
-        $this->authorize('create', Application::class);
+        $this->authorize('create', [Application::class, $server->team]);
 
         $choices = $projects->choices($request->user(), $server->team);
         $wanted = $request->query('project');
@@ -229,6 +230,7 @@ final class ApplicationController extends Controller
         }
 
         $user = $request->user();
+        $settings = app(AppSettings::class);
         $canManageEnvironment = $user->can('manageEnvironment', $application);
         $latest = $application->deployments()->newestFirst()->first();
         $running = $latest?->status === DeploymentStatus::Running ? $latest : null;
@@ -244,14 +246,14 @@ final class ApplicationController extends Controller
         $stopped = DatabaseEngine::stoppedOn([$server->getKey(), ...$application->databases()->pluck('databases.server_id')]);
 
         return Inertia::render('applications/Show', [
-            'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null],
+            'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null, 'away' => $server->unreachable_since !== null],
             'place' => app(ProjectPresenter::class)->place($user, $application),
             'application' => [
                 'id' => $application->id,
                 'name' => $application->name,
                 'tags' => $application->tags,
                 'tags_href' => $user->can('update', $application) ? route('servers.applications.tags.update', [$server, $application]) : null,
-                'state' => $running === null ? ApplicationPresenter::state($application) : ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
+                'state' => $running === null ? ApplicationPresenter::state($application, $server) : ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
                 'kind' => ApplicationPresenter::kind($application),
                 'runtime' => ApplicationPresenter::runtime($application),
                 'domain' => $application->domain,
@@ -288,12 +290,16 @@ final class ApplicationController extends Controller
                 'environment' => $this->environmentPreview((string) $application->env_variables, $canManageEnvironment),
                 'databases' => $application->databases()->orderBy('name')->get()
                     ->filter(fn(ManagedDatabase $database): bool => $request->user()->can('view', $database))
-                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$database->server ?? $server, $database]), 'status' => $database->standing($stopped), 'server' => $database->server_id === $server->id ? null : $database->server?->name])
+                    ->map(fn(ManagedDatabase $database): array => ['name' => (string) $database->name, 'href' => route('servers.databases.show', [$database->server ?? $server, $database]), 'status' => $database->standing($stopped, $database->server?->unreachable_since === null ? [] : [$database->server_id]), 'server' => $database->server_id === $server->id ? null : $database->server?->name])
                     ->values()->all(),
                 'sqlite' => $this->sqlite($user, $server, $application),
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),
                 'databases_href' => route('servers.applications.databases.store', [$server, $application]),
                 'env' => $canManageEnvironment ? (string) $application->env_variables : null,
+                'settings' => $settings->state($application),
+                'restarts' => $settings->restarts($application) && $user->can('update', $application),
+                'starts_later' => $settings->runs($application) && AppSettings::idle($application),
+                'settings_href' => $user->can('update', $application) ? route('servers.applications.env.restart', [$server, $application]) : null,
                 'latest_deployment' => $latest === null ? null : [
                     ...DeploymentPresenter::row($latest->setRelation('application', $application->setRelation('server', $server))),
                     'href' => route('servers.applications.deployments.show', [$server, $application, $latest, 'from' => 'app']),

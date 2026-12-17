@@ -12,14 +12,33 @@ export type BackupRow = {
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
+export type AppSettings = {
+    state: 'older' | 'restarting' | 'failed' | 'unsure' | 'away'
+    error: string | null
+    server?: string
+    follows?: boolean
+}
+
 export type ConnectedApp = {
     name: string
     href: string
     server?: string | null
+    away?: boolean
+    runs?: boolean
+    settings?: AppSettings | null
+    can_restart?: boolean
     link?: { state: 'linking' | 'linked' | 'failed'; error: string | null; retry: string | null } | null
 }
 
 export type BackupSchedule = { every: 'night' | 'hour'; kept: number; last: string | null; error: string | null }
+
+export type SwitchingApp = {
+    name: string
+    href: string
+    state: 'switching' | 'failed' | null
+    error: string | null
+    away: string | null
+}
 
 export type RestoreState = {
     state: 'running' | 'done' | 'failed'
@@ -27,9 +46,24 @@ export type RestoreState = {
     step: string | null
     error: string | null
     copy_of: string | null
+    apps: SwitchingApp[]
     back?: boolean
     import: string | null
     left: string[]
+}
+
+export function listed(names: string[]): string {
+    return new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)
+}
+
+export function some(names: string[], shown = 4): string {
+    return listed(names.length > shown + 1 ? [...names.slice(0, shown), `${names.length - shown} more`] : names)
+}
+
+export type RestorePlace = { id: string; name: string; reason: string | null }
+
+export function firstPlace(places: RestorePlace[]): string {
+    return places.find((place) => place.reason === null)?.id ?? ''
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
@@ -85,6 +119,7 @@ export type DatabaseHistory = {
     can_change: boolean
     can_turn_off: boolean
     can_go_back: boolean
+    places: RestorePlace[]
 }
 
 export type DatabasePool = {
@@ -98,8 +133,10 @@ export type DatabasePool = {
     fewest: number
     most: number
     port: number
-    to_deploy: string[]
-    more_to_deploy: number
+    to_restart: string[]
+    more_to_restart: number
+    restarting: boolean
+    can_restart: boolean
     to_edit: string[]
     can_change: boolean
 }
@@ -127,6 +164,8 @@ export function databaseState(status: string, backupsFailing = false): { key: st
             return { key: 'failed', label: 'Not created', tone: 'destructive' }
         case 'down':
             return { key: 'down', label: 'Not running', tone: 'destructive' }
+        case 'away':
+            return { key: 'away', label: 'Unreachable', tone: 'destructive' }
         default:
             return { key: status, label: status, tone: 'default' }
     }

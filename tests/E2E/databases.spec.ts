@@ -10,6 +10,7 @@ import {
     gotoApplication,
     gotoDatabase,
     gotoServerTab,
+    main,
     noSidewaysScroll,
     own,
     pageData,
@@ -436,7 +437,7 @@ test.describe('database passwords', () => {
         await page.getByRole('button', { name: 'Rotate password' }).click()
         await expect(dialog(page)).toContainText('Rotate the password of vault_production?')
         await expect(dialog(page)).toContainText(
-            'Apps using the current password lose access until you give them the new one and deploy.'
+            'Apps using the current password lose access until you give them the new one.'
         )
         await dialog(page).getByRole('button', { name: 'Rotate it' }).click()
 
@@ -463,7 +464,7 @@ test.describe('database passwords', () => {
 
         await page.getByRole('button', { name: 'Rotate password' }).click()
         await expect(dialog(page)).toContainText(
-            "Coresmith gives the new password to atlas, which can't reach the database until you deploy it."
+            'Coresmith gives the new password to atlas and restarts it, which takes a few seconds.'
         )
         await dialog(page).getByRole('button', { name: 'Keep it' }).click()
 
@@ -471,14 +472,14 @@ test.describe('database passwords', () => {
         await expect(page.getByRole('heading', { level: 1, name: 'atlas', exact: true })).toBeVisible()
     })
 
-    test('moving off the shared Redis names the connected apps that switch over once deployed', async ({ page }) => {
+    test('moving off the shared Redis names the connected apps that restart', async ({ page }) => {
         await databaseShowing(page, { type: 'redis', port: 6379, has_password: false, shared_redis: true })
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         await page.getByRole('button', { name: 'Give it its own Redis' }).click()
 
         await expect(dialog(page)).toContainText(
-            'Coresmith gives the new port and password to atlas, which keeps using the shared Redis until you deploy it.'
+            'Coresmith gives the new port and password to atlas and restarts it, which takes a few seconds.'
         )
     })
 
@@ -619,8 +620,11 @@ test.describe('backups and restore', () => {
         )
     }
 
-    async function backupsShowing(page: Page, props: Record<string, unknown> = {}) {
-        await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+    async function backupsShowing(
+        page: Page,
+        props: Record<string, unknown> | ((current: Record<string, unknown>) => Record<string, unknown>) = {}
+    ) {
+        await withProps(page, /\/databases\/[\w.-]+(\/take-over)?$/, (current) => {
             current.backups = { rows, server_error: null, s3_error: null }
             current.offsite = { sent: 'today 02:30', error: null }
             current.restore = null
@@ -630,7 +634,7 @@ test.describe('backups and restore', () => {
                 { id: 'app-ledger', name: 'ledger', uses: true, running: false }
             ]
             current.can = { ...(current.can as Record<string, unknown>), restore: true, backup: true }
-            Object.assign(current, props)
+            Object.assign(current, typeof props === 'function' ? props(current) : props)
         })
     }
 
@@ -851,11 +855,175 @@ test.describe('backups and restore', () => {
         const asked = page.waitForRequest((request) => request.method() === 'POST' && /\/copy$/.test(request.url()))
         await dialog(page).getByRole('button', { name: 'Create the database' }).click()
 
-        expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000' })
+        expect((await asked).postDataJSON()).toMatchObject({ stamp: '20261111020000' })
         await expect(toast(page)).toContainText("Coresmith couldn't reach forge-01 to list its backups.", {
             timeout: 20_000
         })
         await expect(dialog(page)).toHaveCount(0)
+    })
+
+    test('a backup in S3 can go to another server, and one that is not says so', async ({ page }) => {
+        await backupsShowing(page, (current) => ({
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false },
+            restore_places: [
+                {
+                    id: (current.server as { id: string } | undefined)?.id ?? '',
+                    name: 'forge-01',
+                    reason: "isn't answering"
+                },
+                { id: '01k0000000000000000000000a', name: 'forge-02', reason: null },
+                {
+                    id: '01k0000000000000000000000b',
+                    name: 'web-01',
+                    reason: 'has PostgreSQL 16, and this needs 18 or newer'
+                }
+            ]
+        }))
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+        const ask = async (when: string) => {
+            await page.getByRole('button', { name: `More for the backup from ${when}` }).click()
+            await page.getByRole('menuitem', { name: 'Restore as a new database' }).click()
+        }
+
+        await ask('Nov 10, 02:30')
+        const server = dialog(page).getByLabel('Make it on')
+        await expect(server.getByRole('option', { name: "forge-02 (this backup isn't in S3)" })).toBeDisabled()
+        await expect(dialog(page).getByRole('button', { name: 'Create the database' })).toBeDisabled()
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+
+        await ask('Nov 11, 02:00')
+        await expect(server).toHaveValue('01k0000000000000000000000a')
+        await expect(dialog(page)).toContainText("forge-01 isn't answering.")
+        await expect(server.getByRole('option', { name: "forge-01 (isn't answering)" })).toBeDisabled()
+        await expect(
+            server.getByRole('option', { name: 'web-01 (has PostgreSQL 16, and this needs 18 or newer)' })
+        ).toBeDisabled()
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        const asked = page.waitForRequest((request) => request.method() === 'POST' && /\/copy$/.test(request.url()))
+        await dialog(page).getByRole('button', { name: 'Create the database' }).click()
+        expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000', on: '01k0000000000000000000000a' })
+        await expect(dialog(page)).toContainText('Pick a server from the list.')
+    })
+
+    test('a server that is away says so, and points at the copies', async ({ page }) => {
+        await backupsShowing(page, (current) => ({
+            database: { ...(current.database as Record<string, unknown>), status: 'away' },
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false },
+            restore_places: [
+                { id: 'here', name: 'forge-01', reason: "isn't answering" },
+                { id: '01k0000000000000000000000a', name: 'forge-02', reason: null }
+            ]
+        }))
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(main(page).getByText('Unreachable', { exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Back up now' }).first()).toBeDisabled()
+        const notice = page.getByTestId('server-away')
+        await expect(notice).toContainText(
+            "forge-01 isn't answering. If it's gone, make atlas_production again on another server, from its newest backup."
+        )
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+        await notice.getByRole('link', { name: 'Go to its backups' }).click()
+        await expect(page.getByTestId('backups-card')).toBeInViewport()
+    })
+
+    const switching = (name: string, more: Record<string, unknown> = {}) => ({
+        name,
+        href: `/servers/forge-01/apps/${name}`,
+        state: null,
+        error: null,
+        away: null,
+        ...more
+    })
+
+    test('a finished copy takes the apps of the first database over, one by one', async ({ page }) => {
+        let apps = [switching('atlas'), switching('relay')]
+        page.on('request', (request) => {
+            if (request.url().endsWith('/take-over')) {
+                apps = apps.map(({ name }) => switching(name, { state: 'switching' }))
+            }
+        })
+        await backupsShowing(page, () => ({
+            restore: {
+                state: 'done',
+                when: 'Nov 11, 02:00',
+                step: null,
+                error: null,
+                copy_of: 'atlas_production',
+                apps
+            }
+        }))
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        const status = page.getByTestId('restore-status')
+        await expect(status).toContainText('ledger_production holds the Nov 11, 02:00 backup of atlas_production.')
+        await expect(status).toContainText('atlas and relay still use atlas_production.')
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        await status.getByRole('button', { name: 'Switch to ledger_production' }).click()
+        await expect(
+            dialog(page).getByRole('heading', { name: 'Switch atlas and relay to ledger_production?' })
+        ).toBeVisible()
+        await expect(dialog(page)).toContainText("An app that doesn't start goes back to atlas_production.")
+        await expect(dialog(page)).toContainText(
+            "Anything saved in atlas_production since Nov 11, 02:00 isn't in ledger_production."
+        )
+        await dialogSettled(page)
+        expect(await blockingViolations(page)).toEqual([])
+
+        const asked = page.waitForRequest((request) => /\/take-over$/.test(request.url()))
+        await dialog(page).getByRole('button', { name: 'Switch to ledger_production' }).click()
+        expect((await asked).method()).toBe('POST')
+        await expect(dialog(page)).toHaveCount(0)
+        await expect(status).toContainText('Switching atlas and relay to ledger_production.')
+        await expect(status).toBeFocused()
+        await expect(status.getByRole('button')).toHaveCount(0)
+        await expect(status.locator('svg')).not.toHaveCSS('stroke', 'none')
+        expect(await blockingViolations(page)).toEqual([])
+
+        apps = [switching('relay', { state: 'failed', error: "It didn't start. It uses atlas_production again." })]
+        await expect(status).toContainText('atlas uses ledger_production now.', { timeout: 10_000 })
+        await expect(status.getByTestId('not-switched')).toHaveText(
+            "relay didn't switch. It didn't start. It uses atlas_production again."
+        )
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        await status.getByRole('button', { name: 'Try again' }).click()
+        await expect(status).toContainText('Switching relay to ledger_production. It restarts with the new address.')
+        await expect(status).toBeFocused()
+
+        apps = []
+        await expect(status).toContainText('atlas and relay use ledger_production now.', { timeout: 10_000 })
+        await expect(status.getByRole('button')).toHaveCount(0)
+    })
+
+    test('an app whose server is away gets the copy for when it runs again', async ({ page }) => {
+        await backupsShowing(page, {
+            restore: {
+                state: 'done',
+                when: 'Nov 11, 02:00',
+                step: null,
+                error: null,
+                copy_of: 'atlas_production',
+                apps: [switching('atlas', { away: 'forge-01' }), switching('relay')]
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await page.getByTestId('restore-status').getByRole('button', { name: 'Switch to ledger_production' }).click()
+
+        await expect(dialog(page)).toContainText(
+            "Coresmith gives relay the new address and password, then restarts it. If it doesn't start, it goes back to atlas_production."
+        )
+        await expect(dialog(page)).toContainText(
+            "forge-01 isn't answering, so atlas gets the new address and password for when it runs again. To bring it back sooner, move it to another server after this."
+        )
+        await dialogSettled(page)
+        await noSidewaysScroll(page)
+        expect(await blockingViolations(page)).toEqual([])
     })
 
     test('a backup is downloaded from its menu, by someone who may see the password', async ({ page }) => {
@@ -881,13 +1049,19 @@ test.describe('backups and restore', () => {
     })
 
     test('a new database says what it is being filled with', async ({ page }) => {
-        const filling = { when: 'Nov 11, 02:00', step: 'restoring', error: null, copy_of: 'atlas_production' }
+        const filling = {
+            when: 'Nov 11, 02:00',
+            step: 'restoring',
+            error: null,
+            copy_of: 'atlas_production',
+            apps: []
+        }
 
         await backupsShowing(page, { restore: { ...filling, state: 'running' } })
         await gotoDatabase(page, 'forge-01', 'ledger_production')
 
         await expect(page.getByTestId('restore-status')).toContainText(
-            'Filling ledger_production from the Nov 11, 02:00 backup of atlas_production…'
+            'Filling ledger_production from the Nov 11, 02:00 backup of atlas_production.'
         )
         await expect(page.getByTestId('restore-status')).toContainText('Loading the backup.')
     })

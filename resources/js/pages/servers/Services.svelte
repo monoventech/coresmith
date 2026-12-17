@@ -51,6 +51,7 @@
     primary={services.length > 0 && can.create && server.active
         ? { label: 'Add a service', href: route('servers.services.create', server.key) }
         : null}
+    offersService={false}
 />
 
 {#if services.length === 0}

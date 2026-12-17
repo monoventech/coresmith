@@ -40,7 +40,7 @@ final class ApplicationMoveController extends Controller
             'domains' => $targets->domains($application),
             'check' => $result->toArray(),
             'data' => $server === null ? null : MoveData::refusal($application, $server, $result),
-            'copies' => $server === null || !$result->holdsData() ? [] : MoveData::summary($application, $server, $result),
+            'copies' => $server === null || !$result->holdsData() ? [] : MoveData::summary($server, $result),
             'stays' => $targets->staying($application),
         ]);
     }
@@ -65,9 +65,10 @@ final class ApplicationMoveController extends Controller
             throw ValidationException::withMessages(['server' => "Coresmith is already starting a move for {$application->name}. Try again in a minute."]);
         }
 
-        return to_route('servers.applications.show', [$to, $application->refresh()])->with('success', match ($move->state) {
-            ApplicationMove::FINISHED => "Moved. {$application->name} is on {$to->name} now.",
-            ApplicationMove::COPYING => $move->was('current_release') === null
+        return to_route('servers.applications.show', [$to, $application->refresh()])->with('success', match (true) {
+            $move->state === ApplicationMove::FINISHED => "Moved. {$application->name} is on {$to->name} now.",
+            $server->unreachable_since !== null => "Moving {$application->name} to {$to->name}.",
+            $move->state === ApplicationMove::COPYING => $move->was('current_release') === null
                 ? "Moving {$application->name} to {$to->name}. Coresmith copies its data first."
                 : "Moving {$application->name} to {$to->name}. Visitors see the maintenance page on {$server->name} while Coresmith copies its data.",
             default => "Moving {$application->name} to {$to->name}. It keeps answering on {$server->name} until the new copy is live.",

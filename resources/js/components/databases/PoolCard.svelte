@@ -10,6 +10,7 @@
     import * as RadioGroup from '@/components/ui/radio-group'
     import { ask } from '@/lib/databaseData'
     import type { DatabasePool, PoolNumbers } from '@/lib/databases'
+    import { some } from '@/lib/databases'
     import { cn } from '@/lib/utils'
     import { router } from '@inertiajs/svelte'
 
@@ -18,12 +19,16 @@
         serverName,
         databaseName,
         href,
+        apps,
+        restartHref,
         busy = false
     }: {
         pool: DatabasePool
         serverName: string
         databaseName: string
         href: string
+        apps: string[]
+        restartHref: string
         busy?: boolean
     } = $props()
 
@@ -52,15 +57,16 @@
     const on = $derived(pool.state === 'on')
     const settled = $derived(on && !pool.changing && !pool.stopped)
     const waiting = $derived(
-        names.format([...pool.to_deploy, ...(pool.more_to_deploy > 0 ? [`${pool.more_to_deploy} more`] : [])])
+        names.format([...pool.to_restart, ...(pool.more_to_restart > 0 ? [`${pool.more_to_restart} more`] : [])])
     )
+    const several = $derived(pool.to_restart.length + pool.more_to_restart !== 1)
 
     const finishing = $derived(
         [
-            waiting === '' ? '' : `deploy ${waiting}.`,
+            waiting === '' ? '' : `${waiting} ${several ? 'have' : 'has'} to restart.`,
             pool.to_edit.length === 0
                 ? ''
-                : `${waiting === '' ? 'change' : 'Change'} port ${pool.port} to 5432 in the variables of ${names.format(pool.to_edit)}, then deploy.`
+                : `${waiting === '' ? 'change' : 'Change'} port ${pool.port} to 5432 in the variables of ${names.format(pool.to_edit)}, then restart ${pool.to_edit.length === 1 ? 'it' : 'them'}.`
         ]
             .filter((step) => step !== '')
             .join(' ')
@@ -77,6 +83,14 @@
         mode = pool.mode
         size = pool.size
         send()
+    }
+
+    function restartApps() {
+        router.post(
+            restartHref,
+            {},
+            { preserveScroll: true, onStart: () => (working = true), onFinish: () => (working = false) }
+        )
     }
 
     function send() {
@@ -157,10 +171,12 @@
             <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
                 {pool.error}
             </p>
-        {:else if waiting !== ''}
+        {:else if waiting !== '' && pool.restarting}
             <p class="tint-primary m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
-                Deploy {waiting} to use it.
+                Restarting {waiting} to use it.
             </p>
+        {:else if waiting !== ''}
+            {@render unswitched(`${waiting} still ${several ? 'connect' : 'connects'} straight to PostgreSQL.`)}
         {/if}
         {#if pool.mode === 'transaction'}
             <p class="m-0 mt-2 text-[12.5px] text-muted-foreground">
@@ -187,9 +203,15 @@
             </div>
         {/if}
     {:else}
-        <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
-            {finishing === '' ? 'Turning it off.' : `Turned off, and it keeps running until you're done: ${finishing}`}
-        </p>
+        {#if finishing === '' || pool.restarting}
+            <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
+                {pool.restarting
+                    ? `Turning it off. Restarting ${waiting} to connect straight to PostgreSQL.`
+                    : 'Turning it off.'}
+            </p>
+        {:else}
+            {@render unswitched(`Turned off, and it keeps running until you're done: ${finishing}`)}
+        {/if}
         {#if pool.stopped}
             {@render stopped()}
         {/if}
@@ -202,6 +224,24 @@
         {/if}
     {/if}
 </div>
+
+{#snippet unswitched(said: string)}
+    <div
+        class="tint-warning mt-3 flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-lg border px-3.5 py-2.5 text-[12.5px]"
+        role="status"
+    >
+        <p class="m-0 min-w-0 flex-1 basis-64">{said}</p>
+        {#if pool.can_restart}
+            <Button
+                variant="outline"
+                size="sm"
+                class="text-foreground max-sm:h-11"
+                disabled={busy || working}
+                onclick={restartApps}>Restart {several ? 'them' : 'it'}</Button
+            >
+        {/if}
+    </div>
+{/snippet}
 
 {#snippet stopped()}
     <div
@@ -237,8 +277,10 @@
                 <Dialog.Title>Connection pooling for {databaseName}</Dialog.Title>
                 <Dialog.Description
                     >{on
-                        ? "Your apps keep using the pool, so there's nothing to deploy."
-                        : 'Your apps switch to it when you next deploy them. Until then they connect as they do now.'}</Dialog.Description
+                        ? 'Your apps keep using the pool while it changes.'
+                        : apps.length === 0
+                          ? 'Apps you connect to this database use it from then on.'
+                          : `Once it's ready, Coresmith restarts ${some(apps)} to use it, which takes a few seconds.`}</Dialog.Description
                 >
             </Dialog.Header>
             <div class="flex flex-col gap-1.5">
@@ -301,8 +343,9 @@
         <Dialog.Header>
             <Dialog.Title>Turn off connection pooling?</Dialog.Title>
             <Dialog.Description
-                >Your apps go back to connecting straight to PostgreSQL when you next deploy them. Until then they keep
-                using the pool.</Dialog.Description
+                >{apps.length === 0
+                    ? 'Anything that still uses its port loses its connection.'
+                    : `Coresmith restarts ${some(apps)} to connect straight to PostgreSQL, which takes a few seconds.`}</Dialog.Description
             >
         </Dialog.Header>
         <Dialog.Footer>

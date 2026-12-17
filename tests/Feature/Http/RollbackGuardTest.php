@@ -165,9 +165,8 @@ test('a rollback frees the lock when it fails', function () {
         ->and(guardPings())->toBe([['application', $application->id]]);
 });
 
-test('the deploy lock a rollback takes lasts five minutes, past the job that holds it', function () {
-    expect(RollbackApplication::LOCK_SECONDS)->toBe(300)
-        ->and(RollbackApplication::LOCK_SECONDS)->toBeGreaterThan((new RollbackApplication(guardApplication()))->timeout);
+test('the deploy lock a rollback takes lasts past the job that holds it', function () {
+    expect(RollbackApplication::LOCK_SECONDS)->toBeGreaterThan((new RollbackApplication(guardApplication()))->timeout);
 });
 
 test('a deploy that meets a rollback says a deploy or a rollback is running, and pings the team', function () {

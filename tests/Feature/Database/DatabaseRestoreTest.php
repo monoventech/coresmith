@@ -258,7 +258,7 @@ test('a restore that finished today is shown, and an old one is not', function (
     $this->actingAs(databaseRestoreMember($database->team))
         ->get(route('servers.databases.show', [$database->server, $database]))
         ->assertInertia(fn($page) => $shown
-            ? $page->where('restore', ['state' => 'failed', 'when' => 'Nov 10, 02:30', 'step' => null, 'error' => 'It broke.', 'copy_of' => null, 'back' => false, 'import' => null, 'left' => []])
+            ? $page->where('restore', ['state' => 'failed', 'when' => 'Nov 10, 02:30', 'step' => null, 'error' => 'It broke.', 'copy_of' => null, 'back' => false, 'import' => null, 'apps' => [], 'left' => []])
             : $page->where('restore', null));
 })->with([
     'an hour ago' => ['2026-11-11 13:00:00', true],

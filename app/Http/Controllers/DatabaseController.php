@@ -39,6 +39,7 @@ use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
+use App\Services\Database\DatabaseHandOver;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseTunnel;
@@ -59,7 +60,10 @@ use App\Services\Database\Redis\RedisKeys;
 use App\Services\Database\RedisMemory;
 use App\Services\Database\RedisUsage;
 use App\Services\Database\Replica\ReplicaPresenter;
+use App\Services\Database\RestorePlaces;
+use App\Services\Database\RestoreSources;
 use App\Services\Database\SharedRedis;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\Network\ServerAddresses;
 use App\Services\Panel\Formats;
@@ -113,7 +117,7 @@ final class DatabaseController extends Controller
             'server' => $presenter->header($server, $request->user()),
             'databases' => $databases->getCollection()->map(
                 fn(ManagedDatabase $database): array => [
-                    ...$this->summarise($database, $stopped),
+                    ...$this->summarise($database, $stopped, $server->unreachable_since !== null),
                     'app' => $database->application?->name,
                     'href' => route('servers.databases.show', [$server, $database]),
                 ],
@@ -126,7 +130,7 @@ final class DatabaseController extends Controller
                 'shared_redis' => $visible()->where('type', DatabaseType::Redis->value)->where('port', ManagedDatabase::SHARED_REDIS_PORT)->exists(),
             ],
             'can' => [
-                'create' => $request->user()->can('create', ManagedDatabase::class),
+                'create' => $request->user()->can('create', [ManagedDatabase::class, $server->team]),
                 'update' => $request->user()->can('update', $server),
             ],
             'shared_redis' => $sharedRedis->state($server),
@@ -137,6 +141,8 @@ final class DatabaseController extends Controller
     public function create(Request $request, Server $server, DatabaseCreator $creator, ServerLinks $links): Response
     {
         $this->authorize('view', $server);
+        $this->authorize('create', [ManagedDatabase::class, $server->team]);
+
         $partners = $links->partners($request->user(), $server, true);
 
         return Inertia::render('databases/Create', [
@@ -196,7 +202,7 @@ final class DatabaseController extends Controller
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
-            'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()])),
+            'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()]), $server->unreachable_since !== null),
             'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
             'can' => [
@@ -220,7 +226,8 @@ final class DatabaseController extends Controller
                 'error' => $database->last_backup_error ?? ($database->backupsInTrouble() ? $watch->late($database) : null),
             ],
             'redis_memory' => $database->ownsRedis() ? $this->redis($database, $server, $redisUsage, $user->can('configure', $database)) : null,
-            'restore' => $this->restoreState($database),
+            'restore' => $this->restoreState($user, $database),
+            'restore_places' => fn(): array => $restore && $sqlite === null ? app(RestorePlaces::class)->for($user, $database) : [],
             'health' => $this->health($database, $health),
             'data_href' => $this->dataHref($user, $server, $database),
             'logs_href' => $database->importsData() && $user->can('update', $server) ? route('servers.logs', [$server, 'window' => '24h', 'sources' => ['databases']]) : null,
@@ -320,7 +327,9 @@ final class DatabaseController extends Controller
         $elsewhere = Server::query()->whereKey($applications->pluck('server_id')->unique())->whereKeyNot($server->getKey())->get()->keyBy('id');
         $links = $elsewhere->isEmpty() ? collect() : ServerLink::query()->where('database_server_id', $server->getKey())->get()->keyBy('app_server_id');
 
-        return $applications->map(function (Application $application) use ($user, $server, $elsewhere, $links): array {
+        $settings = app(AppSettings::class);
+
+        return $applications->map(function (Application $application) use ($user, $server, $elsewhere, $links, $settings): array {
             $apps = $elsewhere[$application->server_id] ?? null;
             $link = $links[$application->server_id] ?? null;
 
@@ -328,7 +337,11 @@ final class DatabaseController extends Controller
                 'name' => (string) $application->name,
                 'href' => route('servers.applications.show', [$apps ?? $server, $application]),
                 'server' => $apps?->name,
-                'link' => $apps === null || $link === null ? null : [
+                'away' => $apps?->unreachable_since !== null,
+                'runs' => $settings->restarts($application),
+                'settings' => $settings->state($application),
+                'can_restart' => $user->can('update', $application),
+                'link' => $apps === null || $link === null || $apps->unreachable_since !== null ? null : [
                     'state' => $link->state,
                     'error' => $link->error,
                     'retry' => $user->can('update', $server) && $user->can('update', $apps) ? route('servers.links.retry', [$server, $link]) : null,
@@ -425,9 +438,9 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null}|null
+     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null, apps: list<array{name: string, href: string, state: string|null, error: string|null, away: string|null}>}|null
      */
-    private function restoreState(ManagedDatabase $database): ?array
+    private function restoreState(User $user, ManagedDatabase $database): ?array
     {
         $restore = (array) $database->restore;
         $finished = is_string($restore['finished_at'] ?? null) ? CarbonImmutable::parse($restore['finished_at']) : null;
@@ -438,10 +451,11 @@ final class DatabaseController extends Controller
 
         return [
             'state' => (string) ($restore['state'] ?? 'failed'),
-            'when' => Backup::at($restore['stamp'])->format('M j, H:i'),
+            'when' => ($restore['back'] ?? false) === true ? Backup::moment($restore['stamp']) : Backup::at($restore['stamp'])->format('M j, H:i'),
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
+            'apps' => app(DatabaseHandOver::class)->present($user, $database),
             'back' => (bool) ($restore['back'] ?? false),
             'import' => is_string($restore['import'] ?? null) ? $restore['import'] : null,
             'left' => array_values(array_filter((array) ($restore['left'] ?? []), is_string(...))),
@@ -454,6 +468,12 @@ final class DatabaseController extends Controller
 
         if ($database instanceof SqliteDatabase) {
             return $this->forget($server, $database);
+        }
+
+        $needed = RestoreSources::database($database);
+
+        if ($needed !== null) {
+            return back()->with('error', $needed);
         }
 
         $own = $coresmith->holds($database);
@@ -588,7 +608,7 @@ final class DatabaseController extends Controller
      * @param  list<string>  $stopped
      * @return array<string, mixed>
      */
-    private function summarise(ManagedDatabase $database, array $stopped): array
+    private function summarise(ManagedDatabase $database, array $stopped, bool $away): array
     {
         return [
             'id' => $database->id,
@@ -597,7 +617,7 @@ final class DatabaseController extends Controller
             'db_user' => $database->db_user,
             'host' => $database->host,
             'port' => $database->port,
-            'status' => $database->standing($stopped),
+            'status' => $database->standing($stopped, $away ? [$database->server_id] : []),
             'creation_error' => $database->creation_error,
             'privilege_level' => $database->privilege_level,
             'is_external' => (bool) $database->is_external,

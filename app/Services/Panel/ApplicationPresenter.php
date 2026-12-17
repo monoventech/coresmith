@@ -12,6 +12,7 @@ use App\Enums\ApplicationStatus;
 use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Models\Application;
+use App\Models\Server;
 use App\Services\Runtime\Catalog;
 use App\Services\Runtime\RuntimeLifecycle;
 use App\Stacks\JsServers;
@@ -151,12 +152,13 @@ final class ApplicationPresenter
     /**
      * @return array{key: string, label: string, tone: string}
      */
-    public static function state(Application $application): array
+    public static function state(Application $application, ?Server $server): array
     {
         return match (true) {
             $application->power_state === PowerState::Stopped => ['key' => 'stopped', 'label' => 'Stopped', 'tone' => 'outline'],
             $application->status === ApplicationStatus::Deploying => ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
             $application->status === ApplicationStatus::Failed => ['key' => 'failed', 'label' => 'Failed', 'tone' => 'destructive'],
+            $application->current_release !== null && $server?->unreachable_since !== null => ['key' => 'unknown', 'label' => 'Server not answering', 'tone' => 'warning'],
             $application->power_state === PowerState::Sleeping => ['key' => 'sleeping', 'label' => 'Sleeping', 'tone' => 'default'],
             (bool) (((array) $application->toggles)['maintenance_mode'] ?? false) => ['key' => 'maintenance', 'label' => 'Maintenance', 'tone' => 'warning'],
             $application->status === ApplicationStatus::Active => ['key' => 'live', 'label' => 'Live', 'tone' => 'success'],

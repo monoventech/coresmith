@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.8.76 (2026-12-17)
+
+### Added
+- feat: restore a database on another server (#374)
+- feat: new settings reach an app with a restart, not a deploy (#377)
+- feat: a server offers Add a service beside Add an app, and Rename has an outline (#378)
+
+### Fixed
+- fix: what you can add on a server follows your role in that team (#379)
+
+## What's new
+
+- **Change an app's variables without a deploy.** Choose **Save and restart**, and the app has the new values in a few seconds. If it doesn't start with them, or begins to answer with errors, Coresmith restarts it with the older ones and shows why. **Save** leaves the app running as it is. [Set environment variables](https://coresmith.io/docs/apps/environment-variables)
+- **Restore a database on another server.** A backup in your bucket, or an earlier minute from **Go back in time**, can become a database on any of your servers that can take it, also when the first server is gone. One button then gives your apps the new database and restarts them. An app that doesn't start with it goes back to the old one. Going back can now stop at any second. When the server is gone, the newest moment your bucket has is already filled in. [Bring everything back when a server is gone](https://coresmith.io/docs/databases/backups#bring-everything-back-when-a-server-is-gone)
+- **An app can leave a server that's gone, Redis included.** **Move to another server** gives it a new, empty Redis there and says what stays behind.
+- **Add a service** sits beside **Add an app** on a server's page. You had to open the Services tab to find it.
+
+## Fixed
+
+- **Changing a database's password doesn't break its apps any more.** The old password stopped working at once, and apps only got the new one at their next deploy. Coresmith now restarts them with it straight away. The same goes for giving a database its own Redis and for turning connection pooling on or off.
+- **An app whose server was off during such a change gets the new connection by itself** once the server is back. Before, it kept the old one until you deployed it.
+- **An app on a server that doesn't answer says so.** Its page read "Live" and offered buttons that couldn't work.
+- **Choosing another database in Edit setup doesn't cut the app off from the one it still uses.** When that one was on another server, the app lost it as soon as you saved and failed until the next deploy. It now keeps it until it runs with the new one.
+- **Rolling back an app leaves its variables alone.** Values you saved for the next deploy came along with the older release. They now wait until you restart or deploy.
+- **An app with a lot of files moves with them.** When counting its files took longer than 15 seconds, the move left them on the old server.
+- **The spinner shows again** while a replica takes over, while Coresmith checks what an app's move needs and while you set up two-factor. It was there, but invisible.
+- **What you can add follows your role in that team.** If you could add apps in one team and only deploy in another, the second team's servers offered you the forms too, then refused when you saved. They could also have Coresmith read a repository there.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running, and nothing about them changes until you restart or deploy one.
+
 ## v0.8.75 (2026-12-17)
 
 ### Fixed
