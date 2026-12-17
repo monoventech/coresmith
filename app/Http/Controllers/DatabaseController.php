@@ -130,7 +130,7 @@ final class DatabaseController extends Controller
                 'shared_redis' => $visible()->where('type', DatabaseType::Redis->value)->where('port', ManagedDatabase::SHARED_REDIS_PORT)->exists(),
             ],
             'can' => [
-                'create' => $request->user()->can('create', ManagedDatabase::class),
+                'create' => $request->user()->can('create', [ManagedDatabase::class, $server->team]),
                 'update' => $request->user()->can('update', $server),
             ],
             'shared_redis' => $sharedRedis->state($server),
@@ -141,6 +141,8 @@ final class DatabaseController extends Controller
     public function create(Request $request, Server $server, DatabaseCreator $creator, ServerLinks $links): Response
     {
         $this->authorize('view', $server);
+        $this->authorize('create', [ManagedDatabase::class, $server->team]);
+
         $partners = $links->partners($request->user(), $server, true);
 
         return Inertia::render('databases/Create', [

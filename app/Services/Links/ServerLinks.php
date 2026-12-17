@@ -28,7 +28,7 @@ use Illuminate\Support\Facades\DB;
 
 final class ServerLinks
 {
-    public function __construct(private readonly ReplicaLinks $replicas) {}
+    public function __construct(private readonly ReplicaLinks $replicas, private readonly LinksInUse $use) {}
 
     public static function across(Application $application, ManagedDatabase $database): bool
     {
@@ -104,6 +104,13 @@ final class ServerLinks
         }
     }
 
+    public function tidy(Application $application): void
+    {
+        ServerLink::query()->where('app_server_id', $application->server_id)->get()
+            ->reject(fn(ServerLink $link): bool => $this->wanted($link))
+            ->each(fn(ServerLink $link) => LinkServers::dispatch($link));
+    }
+
     public function sweep(): void
     {
         foreach ($this->pairs()->where('database_servers.status', ServerStatus::Active)->where('app_servers.status', ServerStatus::Active)->distinct()->get(['databases.server_id as database', 'places.server_id as app']) as $pair) {
@@ -124,12 +131,14 @@ final class ServerLinks
     {
         $apps = $this->pairs()->where('databases.server_id', $server->getKey())->orderBy('app_servers.name')->value('app_servers.name');
 
-        return $apps === null ? $this->replicaOn($server) : "Apps on {$apps} use a database on {$server->name}. Connect them to another one first.";
+        return $apps === null ? $this->use->removal($server) ?? $this->replicaOn($server) : "Apps on {$apps} use a database on {$server->name}. Connect them to another one first.";
     }
 
     public function wanted(ServerLink $link): bool
     {
-        return $this->pairs()->where('databases.server_id', $link->database_server_id)->where('places.server_id', $link->app_server_id)->exists() || $this->replicas->wants((string) $link->database_server_id, (string) $link->app_server_id);
+        return $this->pairs()->where('databases.server_id', $link->database_server_id)->where('places.server_id', $link->app_server_id)->exists()
+            || $this->replicas->wants((string) $link->database_server_id, (string) $link->app_server_id)
+            || $this->use->ports((string) $link->database_server_id, (string) $link->app_server_id) !== [];
     }
 
     /**
@@ -146,7 +155,11 @@ final class ServerLinks
             ->distinct()
             ->orderBy('databases.port')
             ->pluck('databases.port')
-            ->push(...($pooled ? [DatabasePool::PORT] : []), ...$this->replicas->ports((string) $databases->getKey(), $apps === null ? null : (string) $apps->getKey()))
+            ->push(
+                ...($pooled ? [DatabasePool::PORT] : []),
+                ...$this->replicas->ports((string) $databases->getKey(), $apps === null ? null : (string) $apps->getKey()),
+                ...$this->use->ports((string) $databases->getKey(), $apps === null ? null : (string) $apps->getKey()),
+            )
             ->map(fn(mixed $port): int => (int) $port)
             ->unique()
             ->sort()

@@ -5,12 +5,14 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Events\DeploymentSucceeded;
 use App\Jobs\CreateDatabase;
 use App\Jobs\DeployApplication;
 use App\Jobs\LinkServers;
 use App\Jobs\MoveApplication;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
@@ -18,6 +20,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\AppPause;
 use App\Services\Database\DatabaseConnections;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\LinkAddresses;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
@@ -218,6 +221,7 @@ test('the last app to go takes the link with it, and one that stays keeps it', f
 
     $transports['db-01']->respondTo("'link' '-'", "closed 5432\n");
     $connections->disconnect($admin, $database);
+    Application::query()->update(['env_variables' => null]);
     linkNow();
     expect(ServerLink::query()->count())->toBe(0);
 
@@ -245,6 +249,74 @@ test('an hourly check makes a missing link, repairs the ones there are, and drop
         ->and(app(ServerLinks::class)->wanted(ServerLink::between($databases, $apps)))->toBeTrue()
         ->and(app(ServerLinks::class)->ports($databases))->toBe([5432]);
     Queue::assertPushed(LinkServers::class, 2);
+});
+
+test('an app that still runs with the database it left keeps the link until it runs with the new one', function (string $framework, string $runs) {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $left = linkedDatabase($databases);
+    $next = linkedDatabase($apps, ['name' => 'shop_new']);
+    $shop = linkedApp($apps, 'shop', ['framework' => $framework, 'current_release' => '20261217-100000', 'env_variables' => 'APP_NAME=shop']);
+    $connections = app(DatabaseConnections::class);
+    $connections->connect($shop, $left);
+    app(AppSettings::class)->started($shop, (string) $shop->env_variables);
+    linkedTransports($databases, $apps);
+    linkNow();
+
+    $connections->disconnect($shop, $left);
+    $connections->connect($shop, $next);
+    linkNow();
+
+    expect((string) $shop->fresh()->running_env)->toContain($runs)
+        ->and(ServerLink::query()->sole()->state)->toBe(ServerLink::LINKED)
+        ->and(app(ServerLinks::class)->ports($databases, $apps))->toBe([5432]);
+
+    $this->actingAs(linkedMember($team))->delete(route('servers.destroy', $databases))->assertSessionHas('error', 'shop still runs with a database on db-01. Restart it with its new variables first.');
+
+    Queue::fake();
+    app(ServerLinks::class)->tidy($shop);
+    Queue::assertNotPushed(LinkServers::class);
+
+    app(AppSettings::class)->started($shop, (string) $shop->env_variables);
+    event(new DeploymentSucceeded(Deployment::factory()->for($shop)->create(['server_id' => $apps->id, 'release' => $shop->current_release])));
+    Queue::assertPushed(LinkServers::class, 1);
+    linkNow();
+
+    expect(ServerLink::query()->count())->toBe(0)->and(app(ServerLinks::class)->removal($databases))->toBeNull();
+})->with([
+    'a host and a port' => ['laravel', 'DB_HOST="10.206.0.1"'],
+    'one address' => ['express', '@10.206.0.1:5432/shop'],
+]);
+
+test('an app whose variables still name the database it left keeps the link', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    [$databases, $apps] = [linkedServer($team, 'db-01'), linkedServer($team, 'web-01')];
+    $database = linkedDatabase($databases);
+    linkedDatabase($databases, ['name' => 'cache', 'type' => DatabaseType::Redis, 'port' => 6380]);
+    $shop = linkedApp($apps, 'shop', ['current_release' => '20261217-100000']);
+    $fresh = linkedApp($apps, 'fresh');
+    $connections = app(DatabaseConnections::class);
+    $connections->connect($shop, $database);
+    $connections->connect($fresh, $database);
+    linkedTransports($databases, $apps);
+    $connections->disconnect($fresh, $database);
+    $connections->disconnect($shop, $database);
+    $fresh->update(['env_variables' => "DB_HOST=127.0.0.1\nDB_PORT=6380"]);
+    linkNow();
+
+    expect(ServerLink::query()->sole()->state)->toBe(ServerLink::LINKED)
+        ->and(app(ServerLinks::class)->ports($databases))->toBe([5432])
+        ->and(app(ServerLinks::class)->removal($databases))->toBe("shop's variables still point at a database on db-01. Change them first.");
+
+    $databases->forceFill(['unreachable_since' => now()])->save();
+    expect(app(ServerLinks::class)->removal($databases->fresh()))->toBeNull();
+    $databases->forceFill(['unreachable_since' => null])->save();
+
+    $database->delete();
+    linkNow();
+    expect(ServerLink::query()->count())->toBe(0);
 });
 
 test('each server in a team gets its own private address, and the way to reach it suits both ends', function () {
@@ -409,6 +481,7 @@ test('a server that can\'t be reached keeps its link on the list until it has be
     $transports['web-01']->refuseConnections();
 
     app(DatabaseConnections::class)->disconnect($shop, $database);
+    $shop->update(['env_variables' => null]);
     linkNow();
 
     $gone = "systemctl disable --now 'wg-quick@coresmith-link'";
