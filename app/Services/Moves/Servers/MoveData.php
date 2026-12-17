@@ -247,7 +247,7 @@ final readonly class MoveData
         try {
             $this->pools->begin($new, $pool);
         } catch (RuntimeException $e) {
-            $this->pools->refuse($new->server(), $pool, $e->getMessage());
+            $this->pools->giveUp($new, $pool, $e->getMessage());
         }
 
         $copy->unsetRelation('pool');

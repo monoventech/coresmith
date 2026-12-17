@@ -88,7 +88,7 @@ test.describe('connection pooling', () => {
         })
         await expect(card(page).getByTestId('pool-numbers')).toHaveText('7 in use now, 2 waiting for one.')
         await expect(card(page).getByRole('status')).toHaveText('Deploy ledger, storefront and 1 more to use it.')
-        await expect(card(page)).toContainText('run it on port 5432')
+        await expect(card(page)).toContainText('Deploys run migrations straight on PostgreSQL.')
     })
 
     test('a refusal says why and can be tried again with the same answers', async ({ page }) => {

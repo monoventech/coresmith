@@ -151,7 +151,8 @@
         {/if}
         {#if pool.mode === 'transaction'}
             <p class="m-0 mt-2 text-[12.5px] text-muted-foreground">
-                If a migration fails on a lock, run it on port 5432, which still goes straight to PostgreSQL.
+                Deploys run migrations straight on PostgreSQL. If you run one yourself and it fails on a lock, use port
+                5432.
             </p>
         {/if}
         {#if pool.can_change}

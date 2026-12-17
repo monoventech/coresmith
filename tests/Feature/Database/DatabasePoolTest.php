@@ -90,16 +90,17 @@ test('turning it on sets it up on the server, and hands the apps its port', func
         ->and(Activity::query()->where('description', 'database_pool_on')->sole()->properties['size'])->toBe(20);
 });
 
-test('when it can not be set up, the apps keep connecting as they did', function (Closure $set, string $says) {
+test('when it can not be set up, the apps keep connecting as they did and nothing is left behind', function (Closure $set, string $says) {
     $database = poolDatabase();
     $application = poolApplication($database);
-    $set(poolTransport());
+    $set($transport = poolTransport());
 
     $this->actingAs(poolMember($database));
     poolAsk($database);
 
     expect(DatabasePool::query()->sole()->only(['state', 'error']))->toBe(['state' => 'failed', 'error' => $says])
         ->and($application->fresh()->env_variables)->toContain('DB_PORT="5432"')
+        ->and(last($transport->commands()))->toContain(POOL_REMOVE)
         ->and(Activity::query()->where('description', 'database_pool_on')->exists())->toBeFalse();
 })->with([
     'the package' => [fn(FakeSSHTransport $transport) => $transport->respondTo(POOL_SETUP, "coresmith-pool: install E: Unable to locate package pgbouncer\n", 3), "The package couldn't be installed on forge-01. It said: E: Unable to locate package pgbouncer"],
@@ -260,4 +261,17 @@ test('apps on a linked server reach the pool too, and a deleted database leaves 
     $database->delete();
     expect(DatabasePool::query()->exists())->toBeFalse();
     Queue::assertPushed(KeepPool::class, fn(KeepPool $job): bool => $job->server->is($database->server) && $job->starting === null);
+});
+
+test('a detached server keeps its pool running, and a database deleted after it went asks nothing of it', function () {
+    Queue::fake();
+    $database = poolDatabase();
+    $pool = DatabasePool::factory()->for($database, 'database')->create();
+
+    $database->server->delete();
+    expect($pool->fresh()->state)->toBe('on');
+
+    $database->fresh()->delete();
+    expect(DatabasePool::query()->exists())->toBeFalse();
+    Queue::assertNotPushed(KeepPool::class);
 });

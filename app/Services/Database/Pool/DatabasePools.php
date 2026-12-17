@@ -114,6 +114,16 @@ final readonly class DatabasePools
         DatabasePool::query()->whereKey($pool->getKey())->where('state', DatabasePool::ON)->where('changing', true)->update(['changing' => false, 'error' => $error]);
     }
 
+    public function giveUp(SSHConnection $connection, DatabasePool $pool, string $why): void
+    {
+        $server = $connection->server();
+        $this->refuse($server, $pool, $why);
+
+        if ($pool->fresh()?->state === DatabasePool::FAILED) {
+            rescue(fn() => $this->settle($connection, $server, upkeep: false), report: false);
+        }
+    }
+
     public function end(DatabasePool $pool): void
     {
         $pool->forceFill(['state' => DatabasePool::ENDING, 'changing' => false, 'error' => null, 'switched_at' => now()])->save();

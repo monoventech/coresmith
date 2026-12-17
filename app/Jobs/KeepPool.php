@@ -62,7 +62,7 @@ final class KeepPool implements ShouldQueue
             $starting === null ? $pools->settle($connection, $this->server) : $pools->begin($connection, $starting);
             $starting === null || activity()->performedOn($starting->database)->withProperties(['size' => $starting->size])->log('database_pool_on');
         } catch (PoolRefused $refused) {
-            $pools->refuse($this->server, $this->starting, $refused->getMessage());
+            $starting === null ? $pools->refuse($this->server, null, $refused->getMessage()) : $pools->giveUp($connection, $starting, $refused->getMessage());
         } catch (RuntimeException $e) {
             report($e);
             $pools->refuse($this->server, $this->starting, "Coresmith couldn't set up the pool. " . SSHCommandFailedException::reason($e));
