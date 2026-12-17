@@ -48,8 +48,8 @@ function mysqlReplicaPair(): array
 
     $name = 'live_replica_' . Str::lower(Str::random(5));
     $shop = ManagedDatabase::factory()->for($one)->for($team)->create(['type' => DatabaseType::Mysql, 'name' => $name, 'db_user' => $name, 'db_password' => Str::random(24), 'port' => 3306, 'privilege_level' => 'standard', 'status' => ManagedDatabase::CREATING, 'is_external' => false]);
-    $admin = fn(Server $server, string $query): string => $root($server, 'mysql --protocol=socket -NB -e ' . escapeshellarg($query) . ' 2>&1 | tail -3');
-    $sql = fn(Server $server, string $query): string => $root($server, 'mysql --protocol=socket -NB -D ' . escapeshellarg($name) . ' -e ' . escapeshellarg($query) . ' 2>&1 | tail -3');
+    $admin = fn(Server $server, string $query): string => $root($server, 'mysql --protocol=socket -NB -e ' . escapeshellarg($query) . ' 2>&1 | grep -v "Deprecated program name" | tail -3');
+    $sql = fn(Server $server, string $query): string => $root($server, 'mysql --protocol=socket -NB -D ' . escapeshellarg($name) . ' -e ' . escapeshellarg($query) . ' 2>&1 | grep -v "Deprecated program name" | tail -3');
     $time = function (string $what, Closure $act) use ($say): mixed {
         $began = microtime(true);
         $result = $act();
