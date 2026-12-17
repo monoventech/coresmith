@@ -24,13 +24,13 @@ final class AddApplicationController extends Controller
 {
     public function __invoke(Request $request, TeamAccess $access): Response|RedirectResponse
     {
-        $this->authorize('create', Application::class);
-
         $team = $this->currentTeam();
 
         if ($team === null) {
             return to_route('dashboard');
         }
+
+        $this->authorize('create', [Application::class, $team]);
 
         $user = $request->user();
         $project = is_string($request->query('project')) ? ['project' => $request->query('project')] : [];

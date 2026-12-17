@@ -99,7 +99,7 @@ final class ApplicationController extends Controller
     public function create(Request $request, Server $server, ProjectPresenter $projects, AddAppForm $form): Response
     {
         $this->authorize('view', $server);
-        $this->authorize('create', Application::class);
+        $this->authorize('create', [Application::class, $server->team]);
 
         $choices = $projects->choices($request->user(), $server->team);
         $wanted = $request->query('project');
