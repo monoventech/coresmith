@@ -90,13 +90,7 @@ final readonly class MysqlHistory extends HistoryEngine
         };
 
         if ($has('install')) {
-            $installed = $this->run($connection, MysqlHistoryScripts::INSTALL, [], self::INSTALL_SECONDS);
-
-            if ($installed->failed()) {
-                $said = preg_match('/^@@said (.+)$/m', $installed->output, $line) === 1 ? ' It said: ' . Str::limit($line[1], 200) : '';
-
-                throw new HistoryRefused("{$server} couldn't install mariadb-backup, which copies MariaDB while it runs.{$said}");
-            }
+            $this->install($connection);
         }
 
         if ($starts || $has('ours')) {
@@ -151,6 +145,7 @@ final readonly class MysqlHistory extends HistoryEngine
 
     public function rebuild(SSHConnection $connection, string $token, array $copy, array $log, int $moment, int $major, string $database, string $destination): void
     {
+        MysqlDriver::isMariaDb($connection->server()->os_name) && $this->install($connection);
         $plans = $this->plan($connection, MysqlHistoryScripts::WORK, $token, [
             'copy' => implode('', array_map(fn(array $piece): string => "{$piece['size']} {$piece['url']}\n", $copy)),
             'log' => implode('', array_map(fn(array $piece): string => "{$piece['name']} {$piece['at']} {$piece['url']}\n", $log)),
@@ -179,6 +174,17 @@ final readonly class MysqlHistory extends HistoryEngine
             $piece === $lastPiece + 1 && ($file === $lastFile ? $from === $lastTo : $file > $lastFile && $from === 0) => LogStep::Next,
             default => LogStep::Hole,
         };
+    }
+
+    private function install(SSHConnection $connection): void
+    {
+        $installed = $this->run($connection, MysqlHistoryScripts::INSTALL, [], self::INSTALL_SECONDS);
+
+        if ($installed->failed()) {
+            $said = preg_match('/^@@said (.+)$/m', $installed->output, $line) === 1 ? ' It said: ' . Str::limit($line[1], 200) : '';
+
+            throw new HistoryRefused("{$connection->server()->name} couldn't install mariadb-backup, which copies MariaDB while it runs.{$said}");
+        }
     }
 
     /**

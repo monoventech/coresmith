@@ -50,7 +50,7 @@ final class ProjectPresenter
                 'id' => $application->getKey(),
                 'name' => $application->name,
                 'tags' => $application->tags,
-                'state' => ApplicationPresenter::state($application),
+                'state' => ApplicationPresenter::state($application, $application->server),
             ])->values()->all(),
             'latest' => $latest?->application === null ? null : [
                 'application' => $latest->application->name,
@@ -66,7 +66,7 @@ final class ProjectPresenter
     public function page(Project $project, User $viewer): array
     {
         $team = $project->team;
-        $applications = $this->applications($project, $viewer)->load('server');
+        $applications = $this->applications($project, $viewer);
         $databases = $this->databases($project, $viewer)->load('server');
         $last = $this->lastDeploys($applications);
         $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->orderBy('name')->get();
@@ -93,7 +93,7 @@ final class ProjectPresenter
                 'name' => $application->name,
                 'tags' => $application->tags,
                 'kind' => ApplicationPresenter::kind($application),
-                'state' => $last->get($application->getKey())?->status === DeploymentStatus::Running ? ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'] : ApplicationPresenter::state($application),
+                'state' => $last->get($application->getKey())?->status === DeploymentStatus::Running ? ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'] : ApplicationPresenter::state($application, $application->server),
                 'href' => route('servers.applications.show', [app(RouteKeys::class)->server($application->server_id), $application]),
                 'server' => $this->where($viewer, $application->server),
                 'domain' => self::domainLink($application),
@@ -184,7 +184,7 @@ final class ProjectPresenter
      */
     private function applications(Project $project, User $viewer): Collection
     {
-        return $this->access->applications($viewer, $project->team)->where('project_id', $project->getKey())->orderBy('name')->get();
+        return $this->access->applications($viewer, $project->team)->where('project_id', $project->getKey())->with('server')->orderBy('name')->get();
     }
 
     /**

@@ -25,6 +25,7 @@ use App\Services\Address\DefaultAddress;
 use App\Services\Address\DefaultDomains;
 use App\Services\Billing\TeamBilling;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Database\DatabaseHandOver;
 use App\Services\Links\ServerLinks;
 use App\Services\Panel\SmartToggles;
 use App\Services\Server\PortAllocator;
@@ -85,6 +86,7 @@ final readonly class MoveTargets
             $team?->moving_at !== null => "This team is moving, so {$application->name} can't move to another server until that finishes.",
             Edition::current()->isCloud() && $team !== null && $this->billing->status($team)->readOnly() => "This team is read-only, so {$application->name} can't move.",
             $moving !== null => "{$application->name} is still moving to {$moving->toServer?->name}. Finish or cancel that move first.",
+            DatabaseHandOver::switching($application) => "{$application->name} is switching to another database. Move it once that's done.",
             $application->deployments()->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])->exists() => "A deploy is running. Move {$application->name} once it finishes.",
             default => null,
         };

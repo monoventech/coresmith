@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseManager;
@@ -65,6 +66,13 @@ final class GoBackInTime implements ShouldQueue
     public function handle(SSHConnectionManager $connections, DatabaseManager $databases, HistoryEngines $engines, HistoryBucket $bucket): void
     {
         $on = $this->database->server;
+
+        if (DatabaseEngine::changingOn($on, $this->database->type) !== null) {
+            $this->release(CreateDatabase::ENGINE_WAIT_SECONDS);
+
+            return;
+        }
+
         $asked = (array) $this->database->restore;
 
         if (isset($asked['began_at'])) {
@@ -79,7 +87,7 @@ final class GoBackInTime implements ShouldQueue
             app()->call([new CreateDatabase($this->database), 'handle']);
         } catch (Throwable $e) {
             (new CreateDatabase($this->database))->failed($e);
-            $this->progress()->finish(false, "Coresmith couldn't create {$this->database->name} on {$on->name}. Check the server is online, then delete this one and try again.");
+            $this->progress()->finish(false, $this->database->creation_error ?? "Coresmith couldn't create {$this->database->name} on {$on->name}. Check the server is online, then delete this one and try again.");
 
             return;
         }

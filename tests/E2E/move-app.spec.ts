@@ -9,7 +9,8 @@ import {
     own,
     test,
     toast,
-    useTheme
+    useTheme,
+    withProps
 } from './support/fixtures'
 
 async function openHarborApp(page: Page, server: string, name: string) {
@@ -107,6 +108,28 @@ test.describe('moving an app to another server', () => {
         await expect(main(page).getByRole('button', { name: 'Move to another server' })).toBeVisible()
     })
 
+    test('an app whose server is gone says so first, and offers the move', async ({ page }) => {
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            const application = props.application as Record<string, unknown> | undefined
+
+            if (application) {
+                application.state = { key: 'unknown', label: 'Server not answering', tone: 'warning' }
+                ;(props.server as Record<string, unknown>).away = true
+                props.move = null
+            }
+        })
+        await openHarborApp(page, 'harbor-01', 'barge')
+
+        const notice = page.getByTestId('server-away')
+
+        await expect(main(page).getByText('Server not answering', { exact: true })).toBeVisible()
+        await expect(notice).toContainText("harbor-01 isn't answering. If it's gone, move barge to another server.")
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+        await notice.getByRole('button', { name: 'Move it' }).click()
+        await expect(dialog(page).getByRole('heading', { name: /^Move barge/ })).toBeVisible()
+    })
+
     test('releases built on the old server say so and offer to deploy their commit', async ({ page }, testInfo) => {
         const name = own(testInfo, 'ferry')
 
@@ -137,6 +160,34 @@ test.describe('moving an app to another server', () => {
         await expect(toast(page)).toContainText(`Cancelled. ${name} stays on harbor-01.`)
         await expect(page.getByTestId('move-banner')).toHaveCount(0)
         await expect(main(page).getByRole('link', { name: 'harbor-01', exact: true }).first()).toBeVisible()
+    })
+
+    test('a move off a server that is gone promises nothing about the old one', async ({ page }) => {
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            props.move = {
+                state: 'deploying',
+                from: 'harbor-01',
+                to: 'harbor-02',
+                failure: null,
+                release: '20261111-100000',
+                cancelling: false,
+                paused: false,
+                away: true,
+                deploy_href: null,
+                cancel_href: null,
+                finish_href: null,
+                waiting: [],
+                notes: ["harbor-01 isn't answering, so any files barge kept there stay behind."]
+            }
+        })
+        await openHarborApp(page, 'harbor-01', 'barge')
+
+        const banner = page.getByTestId('move-banner')
+
+        await expect(banner).toContainText("Moving to harbor-02. barge answers there once it's deployed.")
+        await expect(banner).toContainText("harbor-01 isn't answering, so any files barge kept there stay behind.")
+        await expect(banner).not.toContainText('keeps answering')
+        await noSidewaysScroll(page)
     })
 
     test('after the cut-over the banner names the domains still on the old server, and removing the old copy asks first', async ({

@@ -8,6 +8,7 @@ export type MoveTarget = {
 
 export type MoveCheck = {
     read: boolean
+    away: boolean
     error: string | null
     files: number
     bytes: number
@@ -38,6 +39,7 @@ export type AppMove = {
     release: string | null
     cancelling: boolean
     paused: boolean
+    away?: boolean
     deploy_href: string | null
     cancel_href: string | null
     finish_href: string | null

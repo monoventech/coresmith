@@ -34,6 +34,7 @@ use App\Http\Controllers\DatabaseCopyController;
 use App\Http\Controllers\DatabaseDataController;
 use App\Http\Controllers\DatabaseEngineController;
 use App\Http\Controllers\DatabaseExtensionsController;
+use App\Http\Controllers\DatabaseHandOverController;
 use App\Http\Controllers\DatabaseHistoryController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
@@ -414,6 +415,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
         ->name('servers.databases.copy');
+    Route::post('servers/{server}/databases/{database}/take-over', DatabaseHandOverController::class)
+        ->middleware('throttle:6,1,database-take-over')
+        ->name('servers.databases.take-over');
     Route::post('servers/{server}/databases/{database}/history', [DatabaseHistoryController::class, 'store'])
         ->middleware('throttle:6,1,database-history')
         ->name('servers.databases.history.store');

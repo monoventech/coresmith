@@ -12,8 +12,8 @@ use RuntimeException;
 
 final class SettingsTurnedDown extends RuntimeException
 {
-    public function __construct(string $message, public readonly bool $kept)
+    public function __construct(public readonly string $reason, string $now, public readonly bool $kept = false, public readonly bool $lost = false)
     {
-        parent::__construct($message);
+        parent::__construct("{$reason} {$now}");
     }
 }

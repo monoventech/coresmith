@@ -105,7 +105,7 @@ final class CopyMovedData implements ShouldQueue
         $created = array_values((array) ($notes['created'] ?? []));
 
         if ($copy !== null) {
-            $created[] = ['copy' => $copy, 'source' => substr($next, strlen(MoveData::DATABASE))];
+            $created[] = ['copy' => $copy, 'source' => MoveData::databaseIn($next)];
         }
 
         $move->forceFill(['notes' => [...$notes, 'done' => [...$done, $next], 'created' => $created]])->save();

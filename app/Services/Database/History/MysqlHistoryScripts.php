@@ -52,6 +52,7 @@ final class MysqlHistoryScripts
         BASH;
 
     public const INSTALL = self::BEGIN . <<<'BASH'
+        ! command -v mariadb-backup > /dev/null || exit 0
         said=$(mktemp)
         if command -v apt-get > /dev/null; then
             export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
