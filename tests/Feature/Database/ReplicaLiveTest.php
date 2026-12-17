@@ -169,18 +169,21 @@ test('a replica gets over what goes wrong around it', function () {
     };
 
     $time('started', $start);
-    expect($replica->refresh()->error)->toBeNull();
-    $root($two, 'for i in $(seq 40); do pkill -f pg_basebackup && break; sleep 0.05; done');
-    $say('after the copy was killed: ' . $keep($replica));
+    expect($replica->refresh()->error)->toBeNull()->and($time('copied', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING);
 
-    if ($replica->state === DatabaseReplica::FAILED) {
-        $time('copied again after it broke', function () use ($start, $keep, $replica): void {
-            $start();
-            $keep($replica);
-        });
-    }
-
-    expect($replica->refresh()->state)->toBe(DatabaseReplica::FOLLOWING);
+    $tool = $root($two, 'ls /usr/lib/postgresql/*/bin/pg_basebackup /usr/pgsql-*/bin/pg_basebackup /usr/bin/pg_basebackup 2>/dev/null | while read -r tool; do readlink -f "$tool"; done | sort -u | tr "\\n" " "');
+    $root($two, "for tool in {$tool}; do mv \$tool \$tool.off; printf '#!/bin/bash\nsleep 1; echo \"pg_basebackup: error: broken on purpose\" >&2; exit 1\n' > \$tool; chmod 755 \$tool; done");
+    $start();
+    expect($keep($replica))->toBe(DatabaseReplica::FOLLOWING)
+        ->and($replica->error)->toContain('broken on purpose')
+        ->and($sql($two, 'SELECT count(*) FROM kept'))->toBe('300000');
+    $root($two, "for tool in {$tool}; do mv -f \$tool.off \$tool; done");
+    expect($keep($replica))->toBe(DatabaseReplica::FOLLOWING)->and($replica->error)->toBeNull();
+    $time('copied again', function () use ($start, $keep, $replica): void {
+        $start();
+        $keep($replica);
+    });
+    expect($replica->refresh()->state)->toBe(DatabaseReplica::FOLLOWING)->and($replica->error)->toBeNull();
 
     $root($two, "systemctl stop {$unit}");
     $sql($one, "ALTER SYSTEM SET max_slot_wal_keep_size = '32MB'");
