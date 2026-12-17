@@ -92,6 +92,18 @@ test('something else on port 443 blocks without an automatic fix', function () {
         ->and(auditFinding($findings, 'port_443')['detail'])->toContain('Stop traefik');
 });
 
+test('anything on UDP port 443 blocks too, since apps are served over HTTP/3', function (string $listener, ?string $title, ?string $advice) {
+    $finding = auditFinding(auditFindings(auditProbe(['udp' => [$listener]])), 'port_443_udp');
+
+    expect($finding['title'] ?? null)->toBe($title)
+        ->and($finding['severity'] ?? null)->toBe($title === null ? null : 'blocker')
+        ->and($finding['detail'] ?? null)->toBe($advice);
+})->with([
+    'a WireGuard VPN, which names no process' => ['UNCONN 0 0 0.0.0.0:443 0.0.0.0:*', 'UDP port 443 is in use by an unknown process', 'Coresmith needs it to serve your apps over HTTP/3. A VPN such as WireGuard may be listening there. Move it to another port, then check again.'],
+    'a program on one address' => ['UNCONN 0 0 127.0.0.2:443 0.0.0.0:* users:(("hysteria",pid=9,fd=6))', 'UDP port 443 is in use by hysteria', 'Coresmith needs it to serve your apps over HTTP/3. Stop hysteria or move it to another port, then check again.'],
+    "Coresmith's own web server" => ['UNCONN 0 0 *:443 *:* users:(("caddy",pid=9,fd=6))', null, null],
+]);
+
 test('a port inside the app range is a warning', function () {
     $findings = auditFindings(auditProbe(['ports' => ['LISTEN 0 511 127.0.0.1:8080 0.0.0.0:* users:(("node",pid=1200,fd=21))']]));
 
