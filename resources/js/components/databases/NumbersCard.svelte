@@ -131,7 +131,7 @@
     }
 </script>
 
-<div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="numbers-card">
+<div class="@container rounded-xl border border-border bg-card px-5.5 py-5" data-testid="numbers-card">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h3 class="type-h3 m-0">Over time</h3>
         {#if enough}
@@ -179,7 +179,7 @@
             Coresmith reads {numbers.engine} every 5 minutes. The first charts show here after two readings.
         </p>
     {:else}
-        <div class="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 max-sm:grid-cols-1">
+        <div class="mt-4 grid grid-cols-2 gap-x-6 gap-y-5 max-sm:grid-cols-1 @3xl:grid-cols-4">
             {#each charts as chart (chart.name)}
                 <TrendChart
                     name={chart.name}
