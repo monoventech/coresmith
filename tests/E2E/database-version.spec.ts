@@ -77,8 +77,10 @@ test.describe('PostgreSQL versions', () => {
         const sent = page.waitForRequest(
             (request) => request.url().endsWith('/engine/version') && request.method() === 'PUT'
         )
+        const loaded = page.waitForEvent('load')
         await dialog(page).getByRole('button', { name: 'Upgrade to 18' }).click()
         expect((await sent).postDataJSON()).toEqual({ to: 18, stop: [version.apps[0].id] })
+        await loaded
     })
 
     test('each step shows while it runs, and nothing else can start', async ({ page }) => {
@@ -147,7 +149,7 @@ test.describe('PostgreSQL versions', () => {
 test.describe('the first PostgreSQL database on a server', () => {
     test('picks its version, and other engines have nothing to pick', async ({ page }) => {
         await withProps(page, /\/databases\/create$/, (current) => {
-            current.postgres = { versions: [16, 17, 18, 19], system: 'Ubuntu' }
+            current.postgres = { versions: [16, 17, 18, 19], shipped: 16, system: 'Ubuntu' }
         })
         await gotoServerTab(page, 'anvil-01', 'Databases')
         await page.getByRole('link', { name: 'Create a database' }).click()
@@ -162,5 +164,23 @@ test.describe('the first PostgreSQL database on a server', () => {
 
         await page.getByLabel('Engine').selectOption('mysql')
         await expect(version).toHaveCount(0)
+    })
+
+    test('starts on a newer one where the system ships an old one, which can still be picked', async ({ page }) => {
+        await withProps(page, /\/databases\/create$/, (current) => {
+            current.postgres = { versions: [18, 13, 16, 17, 19], shipped: 13, system: 'Rocky Linux' }
+        })
+        await gotoServerTab(page, 'anvil-01', 'Databases')
+        await page.getByRole('link', { name: 'Create a database' }).click()
+        const version = page.getByLabel('Version', { exact: true })
+
+        await expect(version).toHaveValue('18')
+        await expect(version.locator('option')).toHaveText([
+            '18',
+            '13, the one Rocky Linux ships',
+            '16',
+            '17',
+            '19, the newest'
+        ])
     })
 })

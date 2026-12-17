@@ -6,13 +6,16 @@
 
 declare(strict_types=1);
 
+use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
 use App\Jobs\ChangeExtension;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\ExtensionChange;
+use App\Services\Database\PostgresExtensions;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
@@ -86,12 +89,28 @@ test('turning one on installs its package if it is missing, and it stays on thro
     $this->actingAs($owner)->post(route('servers.databases.extensions.store', [$database->server, $database]), ['name' => 'vector'])->assertSessionHas('success', 'Turning on pgvector.');
 
     $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith-extension'));
-    expect($command)->toContain("'extension' 'shop' 'vector' 'pgvector'")->toContain('apt.postgresql.org')->toContain("'SCHEMA \"public\"'")
+    expect($command)->toContain("'extension' 'shop' 'vector' 'postgresql-%s-pgvector'")->toContain('apt.postgresql.org')->toContain("'SCHEMA \"public\"'")
         ->and($database->refresh()->extensions)->toBe(['pg_trgm', 'vector'])
         ->and(app(ExtensionChange::class)->of($database))->toBeNull()
         ->and(Activity::query()->where('description', 'database_extension_turned_on')->sole()->causer_id)->toBe($owner->id);
     $this->get(route('servers.databases.show', [$database->server, $database]))->assertInertia(fn(AssertableInertia $page) => $page->where('extensions.on.0.label', 'pgvector')->where('extensions.change', null));
 });
+
+test("on Red Hat's systems pgvector comes with PostgreSQL's own packages, not with the system's", function (string $version, array $offered) {
+    $database = extensionDatabase(['os_name' => 'rocky', 'os_version' => '10.3']);
+    DatabaseEngine::factory()->for($database->server)->create(['type' => DatabaseType::Postgresql, 'version' => $version]);
+    extensionRead($database, [], ['citext']);
+    $transport = extensionTransport(new FakeSSHTransport);
+
+    $this->actingAs(extensionUser($database))->get(route('servers.databases.show', [$database->server, $database]))->assertInertia(fn(AssertableInertia $page) => $page->where('extensions.offered', fn($found): bool => collect($found)->pluck('name')->all() === $offered));
+
+    app(PostgresExtensions::class)->turnOn(app(SSHConnectionManager::class)->for($database->server), $database, 'vector');
+    $package = $offered === ['citext'] ? '' : 'pgvector_%s';
+    expect(collect($transport->commands())->last(fn(string $command): bool => str_contains($command, 'coresmith-extension')))->toContain("'extension' 'shop' 'vector' '{$package}'")->toContain('/etc/yum.repos.d/coresmith-postgresql-')->not->toContain('apt-get');
+})->with([
+    "the system's 16" => ['16.16', ['citext']],
+    "PostgreSQL's own 18" => ['18.7', ['vector', 'citext']],
+]);
 
 test('one that cannot be turned on says why and changes nothing', function (string $output, string $error) {
     $database = extensionDatabase();

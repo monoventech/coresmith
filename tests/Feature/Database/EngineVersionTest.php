@@ -18,7 +18,11 @@ use App\Notifications\EngineUpgradeNotification;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\PostgresDriver;
 use App\Services\Database\PostgresExtensions;
+use App\Services\Database\PostgresRedHat;
+use App\Services\Database\PostgresRepository;
+use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\PostgresVersions;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -67,8 +71,27 @@ test('the versions offered are the ones newer than what runs, on the systems the
         ->and(PostgresVersions::newerThan(null))->toBe([])
         ->and(PostgresVersions::canChangeOn(versionedServer()))->toBeTrue()
         ->and(PostgresVersions::canChangeOn(versionedServer(['os_name' => 'debian', 'os_version' => '11'])))->toBeFalse()
-        ->and(PostgresVersions::canChangeOn(versionedServer(['os_name' => 'rocky', 'os_version' => '9.8'])))->toBeFalse();
+        ->and(PostgresVersions::canChangeOn(versionedServer(['os_name' => 'rocky', 'os_version' => '9.8'])))->toBeTrue()
+        ->and(PostgresVersions::canChangeOn(versionedServer(['os_name' => 'amzn', 'os_version' => '2023'])))->toBeTrue()
+        ->and(PostgresVersions::canChangeOn(versionedServer(['os_name' => 'fedora', 'os_version' => '44'])))->toBeFalse();
 });
+
+test('a new server starts on the version its system ships, unless that one is too old', function (string $system, string $version, array $offered, int $shipped) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $version]);
+
+    expect(PostgresVersions::toStartOn($server))->toBe($offered)->and(PostgresVersions::shippedOn($server))->toBe($shipped);
+
+    foreach ($offered as $at => $major) {
+        DatabaseEngine::startOn($server, $major);
+        expect(DatabaseEngine::of($server, DatabaseType::Postgresql)->starts_on)->toBe($at === 0 ? null : $major);
+    }
+})->with([
+    'Ubuntu 22.04' => ['ubuntu', '22.04', [14, 16, 17, 18, 19], 14],
+    'Debian 13' => ['debian', '13', [17, 18, 19], 17],
+    'Rocky 9' => ['rocky', '9.8', [18, 13, 16, 17, 19], 13],
+    'AlmaLinux 10' => ['almalinux', '10.1', [16, 17, 18, 19], 16],
+    'Amazon Linux' => ['amzn', '2023', [17, 18, 19], 17],
+]);
 
 test("a database's page shows the version it runs and what is newer, only where it can be changed", function () {
     Queue::fake();
@@ -259,7 +282,7 @@ test('the first PostgreSQL database on a server picks its version, and later one
     $this->actingAs(versionedOwner($server));
     $create = route('servers.databases.create', $server);
 
-    $this->get($create)->assertInertia(fn(AssertableInertia $page) => $page->where('postgres', ['versions' => [16, 17, 18, 19], 'system' => 'Ubuntu']));
+    $this->get($create)->assertInertia(fn(AssertableInertia $page) => $page->where('postgres', ['versions' => [16, 17, 18, 19], 'shipped' => 16, 'system' => 'Ubuntu']));
     $this->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $app->id, 'privilege_level' => 'standard', 'version' => 12])->assertSessionHasErrors(['version' => 'Pick one of the versions listed.']);
     $this->post(route('servers.databases.store', $server), ['type' => 'postgresql', 'application_id' => $app->id, 'privilege_level' => 'standard', 'version' => 18])->assertSessionHasNoErrors();
 
@@ -270,11 +293,11 @@ test('the first PostgreSQL database on a server picks its version, and later one
 test("a system's own version leaves nothing to remember, and a system that can't change has no choice", function () {
     $server = versionedServer();
     DatabaseEngine::startOn($server, 16);
-    DatabaseEngine::startOn($rocky = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']), 18);
+    DatabaseEngine::startOn($fedora = versionedServer(['os_name' => 'fedora', 'os_version' => '44']), 18);
 
     expect(DatabaseEngine::of($server, DatabaseType::Postgresql)->starts_on)->toBeNull()
-        ->and(DatabaseEngine::query()->where('server_id', $rocky->getKey())->exists())->toBeFalse()
-        ->and(PostgresVersions::toStartOn($rocky))->toBe([]);
+        ->and(DatabaseEngine::query()->where('server_id', $fedora->getKey())->exists())->toBeFalse()
+        ->and(PostgresVersions::toStartOn($fedora))->toBe([]);
 });
 
 test('the chosen version is installed, and any PostgreSQL that is already there is left as it is', function (?int $chosen, string $installs, string $not) {
@@ -290,3 +313,86 @@ test('the chosen version is installed, and any PostgreSQL that is already there 
     'one that was picked' => [18, 'packages postgresql-18', "install -y --no-install-recommends 'postgresql'"],
     "the system's own" => [null, "'postgresql'", 'apt.postgresql.org'],
 ]);
+
+test("on Red Hat's systems a version comes from the system or from PostgreSQL's own repository", function (string $system, string $version, ?int $chosen, string $installs, string $not) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $version]);
+    DatabaseEngine::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $chosen])->save();
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+
+    app(DatabaseManager::class)->ensureServerInstalled((new SSHConnection($server, $transport))->connect(), DatabaseType::Postgresql);
+
+    $commands = collect($transport->commands());
+    $install = $commands->first(fn(string $command): bool => str_contains($command, '/usr/pgsql-*/bin/postgres'));
+    expect($install)->toContain($installs)->not->toContain($not)
+        ->and($commands->first(fn(string $command): bool => str_contains($command, 'postgresql-setup --initdb')))->toStartWith('if [ -L /etc/systemd/system/postgresql.service ]; then systemctl start postgresql; else ')
+        ->and($commands->first(fn(string $command): bool => str_contains($command, '-contrib') && !str_contains($command, '/usr/pgsql-*')))->toStartWith('[ -L /etc/systemd/system/postgresql.service ] || ');
+})->with([
+    'Rocky 9, nothing picked' => ['rocky', '9.8', null, 'packages postgresql18-server postgresql18-contrib || exit 3', "install -y 'postgresql-server'"],
+    'Rocky 9, the old one it ships' => ['rocky', '9.8', 13, "install -y 'postgresql-server'", 'download.postgresql.org'],
+    'Rocky 10, nothing picked' => ['rocky', '10.3', null, "install -y 'postgresql-server'", 'download.postgresql.org'],
+    'Amazon Linux, a newer one' => ['amzn', '2023', 19, '/usr/pgsql-19/bin/postgresql-19-setup initdb', "install -y 'postgresql17-server'"],
+]);
+
+test("on Red Hat's systems an upgrade uses its own steps, and the rest of the page works the same", function () {
+    $server = versionedServer(['os_name' => 'almalinux', 'os_version' => '9.8']);
+    $transport = (new FakeSSHTransport)->respondTo("'upgrade' '13' '18' '/", "coresmith-upgrade: done 18.7\n");
+    $ssh = (new SSHConnection($server, $transport))->connect();
+    $upgrade = app(PostgresUpgrade::class);
+
+    $upgrade->prepare($ssh, 13, 18);
+    expect($upgrade->upgrade($ssh, 13, 18))->toBe('18.7');
+    $upgrade->goBack($ssh, 18, 13);
+    $upgrade->forget($ssh, 13);
+
+    [$prepare, $switch, $back, $forget] = $transport->commands();
+    expect(implode("\n", $transport->commands()))->not->toContain('pg_lsclusters')->not->toContain('apt-get')
+        ->and($prepare)->toContain('packages="postgresql$new-server postgresql$new-contrib"')->toContain('skip_if_unavailable=1')
+        ->and($switch)->toContain('/pg_upgrade" -b "$(bins "$old")" -B "$(bins "$new")"')->toContain('--no-data-checksums')->not->toContain('--link')
+        ->and($back)->toContain('begins "$back"')
+        ->and($forget)->toContain('rm -rf "/var/lib/pgsql/${old:?}"');
+});
+
+test("a database is dumped with the program of the PostgreSQL that runs it on Red Hat's systems", function () {
+    expect((new PostgresDriver)->dump('shop'))->toBe("sudo -u postgres pg_dump --no-owner --no-acl 'shop'")
+        ->and((new PostgresDriver)->dump('shop', true))->toBe("sudo -u postgres \"\$(command -v /etc/coresmith-postgresql/pg_dump || echo pg_dump)\" --no-owner --no-acl 'shop'");
+});
+
+test("the scripts for Red Hat's systems parse", function (string $script) {
+    $file = tempnam(sys_get_temp_dir(), 'postgres');
+    file_put_contents($file, $script);
+    exec('bash -n ' . escapeshellarg($file) . ' 2>&1', $said, $code);
+    unlink($file);
+
+    expect($code)->toBe(0, implode("\n", $said));
+})->with([
+    'repository' => PostgresRepository::RED_HAT, 'start' => PostgresRedHat::START, 'prepare' => PostgresRedHat::PREPARE, 'upgrade' => PostgresRedHat::UPGRADE, 'back' => PostgresRedHat::GO_BACK, 'forget' => PostgresRedHat::FORGET, 'begin' => fn(): string => PostgresRedHat::begin(18),
+]);
+
+test("the system's packages with the same names stay out, and only for versions Coresmith brought", function () {
+    if (PHP_OS_FAMILY !== 'Linux') {
+        $this->markTestSkipped('The script edits files the way GNU sed does, which macOS lacks.');
+    }
+
+    $folder = sys_get_temp_dir() . '/repos-' . bin2hex(random_bytes(4));
+    mkdir($folder);
+    $system = "[amazonlinux]\nname=Amazon Linux 2023\npriority=10\n\n[amazonlinux-source]\nname=Sources\nexcludepkgs=mine*\n";
+    file_put_contents("{$folder}/amazonlinux.repo", $system);
+    $runs = function (string $commands) use ($folder): string {
+        $script = str_replace('/etc/yum.repos.d', $folder, PostgresRepository::RED_HAT) . $commands;
+        exec('bash -c ' . escapeshellarg($script) . ' 2>&1', $said, $code);
+        expect($code)->toBe(0, implode("\n", $said));
+
+        return (string) file_get_contents("{$folder}/amazonlinux.repo");
+    };
+    touch("{$folder}/coresmith-postgresql-18.repo");
+    expect($runs('apart'))->toBe(str_replace("[amazonlinux]\n", "[amazonlinux]\nexcludepkgs=postgresql18*\n", $system));
+
+    touch("{$folder}/coresmith-postgresql-19.repo");
+    $runs('apart');
+    expect($runs('apart'))->toBe(str_replace("[amazonlinux]\n", "[amazonlinux]\nexcludepkgs=postgresql18*,postgresql19*\n", $system));
+
+    array_map(unlink(...), glob("{$folder}/coresmith-*"));
+    expect($runs('apart'))->toBe($system);
+    array_map(unlink(...), glob("{$folder}/*"));
+    rmdir($folder);
+});

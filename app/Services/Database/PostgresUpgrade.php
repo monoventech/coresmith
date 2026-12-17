@@ -35,12 +35,16 @@ final class PostgresUpgrade
         export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
         say() { echo "coresmith-upgrade: $*"; }
         ask() { sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -At -v ON_ERROR_STOP=1 "$@"; }
+        locks() { mkdir -p "$(dirname "$1")"; exec 9>"$1" 8>"$2"; { flock -w "$3" 9 && flock -w "$3" 8; } || { say busy; exit 76; }; }
+
+        BASH;
+
+    private const CLUSTERS = <<<'BASH'
         at() { pg_lsclusters -h | awk -v port="$1" '$3 == port { print $1, $2 }'; }
         has() { pg_lsclusters -h | awk -v one="$1 main" '$1 " " $2 == one' | grep -q .; }
         ours() { [ -f "/etc/postgresql/$1/main/coresmith" ]; }
         drop() { systemctl stop "postgresql@$1-main" 2>/dev/null; pg_dropcluster "$1" main; }
         boots() { sed -i "s/^[a-z]*\$/$2/" "/etc/postgresql/$1/main/start.conf"; }
-        locks() { mkdir -p "$(dirname "$1")"; exec 9>"$1" 8>"$2"; { flock -w "$3" 9 && flock -w "$3" 8; } || { say busy; exit 76; }; }
 
         BASH;
 
@@ -110,27 +114,28 @@ final class PostgresUpgrade
 
     public function prepare(SSHConnection $connection, int $from, int $to): void
     {
-        $this->run($connection, PostgresRepository::FUNCTIONS . self::PREPARE, self::INSTALL_SECONDS, $to, (string) $from, (string) $to, (string) self::SPARE_BYTES, (string) DatabaseManager::DISK_LIMIT_PERCENT);
+        $this->run($connection, PostgresRepository::FUNCTIONS . self::PREPARE, PostgresRepository::RED_HAT . PostgresRedHat::PREPARE, self::INSTALL_SECONDS, $to, (string) $from, (string) $to, (string) self::SPARE_BYTES, (string) DatabaseManager::DISK_LIMIT_PERCENT);
     }
 
     public function upgrade(SSHConnection $connection, int $from, int $to): string
     {
-        return $this->version($this->run($connection, self::UPGRADE, self::UPGRADE_SECONDS, $to, (string) $from, (string) $to, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS, PostgresExtensions::SHADOWED), $to);
+        return $this->version($this->run($connection, self::UPGRADE, PostgresRedHat::UPGRADE, self::UPGRADE_SECONDS, $to, (string) $from, (string) $to, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS, PostgresExtensions::SHADOWED), $to);
     }
 
     public function goBack(SSHConnection $connection, int $now, int $back): string
     {
-        return $this->version($this->run($connection, self::GO_BACK, self::SWITCH_SECONDS, $back, (string) $now, (string) $back, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS), $back);
+        return $this->version($this->run($connection, self::GO_BACK, PostgresRedHat::GO_BACK, self::SWITCH_SECONDS, $back, (string) $now, (string) $back, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS), $back);
     }
 
     public function forget(SSHConnection $connection, int $old): void
     {
-        $this->run($connection, self::FORGET, self::SWITCH_SECONDS, $old, (string) $old);
+        $this->run($connection, self::FORGET, PostgresRepository::RED_HAT . PostgresRedHat::FORGET, self::SWITCH_SECONDS, $old, (string) $old);
     }
 
-    private function run(SSHConnection $connection, string $script, int $seconds, int $to, string ...$arguments): SSHResult
+    private function run(SSHConnection $connection, string $debian, string $redHat, int $seconds, int $to, string ...$arguments): SSHResult
     {
-        $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::START . $script, 'upgrade', ...$arguments])), sudo: true, timeout: $seconds);
+        $script = self::START . (PostgresVersions::redHat($connection->server()) ? PostgresRedHat::START . $redHat : self::CLUSTERS . $debian);
+        $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [$script, 'upgrade', ...$arguments])), sudo: true, timeout: $seconds);
 
         if ($result->successful()) {
             return $result;
