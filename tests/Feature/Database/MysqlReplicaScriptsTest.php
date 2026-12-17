@@ -184,6 +184,17 @@ test('databases Coresmith did not put there are never touched', function (bool $
     expect(mysqlReplicaCopy($maria, databases: 1))->toContain('holds databases by now')->and(File::get("{$this->root}/lib/holds"))->toBe('precious');
 })->with(['MySQL' => false, 'MariaDB' => true]);
 
+test('a replica that took over does not wait for the half of a transaction it never got', function (string $state, string $busy, bool $drained) {
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . 'shown=$1; drained', ['mysql' => $busy === '' ? 'exit 1' : "echo {$busy}"], 'mysql', "{$this->root}/conf", "  Slave_SQL_Running_State: {$state}");
+
+    expect($run->successful())->toBe($drained);
+})->with([
+    'MariaDB, done' => ['Slave has read all relay log; waiting for more updates', '', true],
+    'MySQL, done' => ['Replica has read all relay log; waiting for more updates', '0', true],
+    'MySQL, still writing' => ['Replica has read all relay log; waiting for more updates', '2', false],
+    'still reading' => ['Reading event from the relay log', '0', false],
+]);
+
 test('the settings of a live server and a replica differ only in what makes one follow', function (bool $maria) {
     mysqlReplicaHelper('writes 7 replica', $maria);
     $replica = File::get("{$this->root}/conf");

@@ -54,6 +54,7 @@ final class MysqlReplicaScripts
         applied() { echo "$(field Relay_Master_Log_File):$(field Exec_Master_Log_Pos)"; }
         spot() { local file=${1%:*}; echo "$((10#${file##*.})) ${1##*:}"; }
         reached() { case "$1" in *.[0-9]*:[0-9]*) awk '{ exit !($1 > $3 || ($1 == $3 && $2 >= $4)) }' <<< "$(spot "$1") $(spot "$2")" ;; *) return 1 ;; esac; }
+        drained() { case "$(field SQL_Running_State)" in *'read all relay log'*) [ "$(ask -NB -e "SELECT COUNT(*) FROM performance_schema.replication_applier_status_by_worker WHERE APPLYING_TRANSACTION <> ''" 2> /dev/null || echo 0)" = 0 ] ;; *) return 1 ;; esac; }
         setting() { awk -F ' = ' -v name="$1" '$1 == name { print $2; exit }' "$conf" 2> /dev/null; }
         follows() { grep -qsx 'read_only = ON' "$conf"; }
         carried() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$work/settings" 2> /dev/null; }
@@ -359,6 +360,7 @@ final class MysqlReplicaScripts
             shows
             [ "$(field SQL_Running)" = Yes ] || break
             ! reached "$(applied)" "$(field Master_Log_File):$(field Read_Master_Log_Pos)" || break
+            ! drained || break
             sleep 1
         done
         said=$(ask -e "STOP $word; RESET $word ALL" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
