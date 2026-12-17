@@ -22,12 +22,15 @@ use App\Services\Teams\TeamAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 final class DatabaseApiController extends ApiController
 {
+    private const REDIS_USER = 'default';
+
     public function index(Request $request): JsonResponse
     {
         $found = app(TeamAccess::class)->databases($request->user(), $this->team($request))->orderBy('name')->orderBy('id')->paginate($this->perPage($request));
@@ -84,14 +87,16 @@ final class DatabaseApiController extends ApiController
 
         activity()->performedOn($database)->causedBy($request->user())->withProperties(['token' => $request->user()->currentAccessToken()->name])->log('database_password_read');
         $redis = $database->type === DatabaseType::Redis;
+        $password = $database->hasPassword() ? (string) $database->db_password : null;
+        $url = $connections->url($database, (string) $database->host, (string) $database->port);
 
         return response()->json(['data' => [
             'host' => (string) $database->host,
             'port' => (int) $database->port,
             'database' => $redis ? null : $database->name,
-            'user' => $redis ? null : $database->db_user,
-            'password' => $database->hasPassword() ? $database->db_password : null,
-            'url' => $connections->url($database, (string) $database->host, (string) $database->port),
+            'user' => $redis ? ($password === null ? null : self::REDIS_USER) : $database->db_user,
+            'password' => $password,
+            'url' => $redis ? Str::replaceFirst('redis://:', 'redis://' . self::REDIS_USER . ':', $url) : $url,
         ]]);
     }
 

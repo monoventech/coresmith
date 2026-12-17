@@ -191,7 +191,9 @@ test('the connection comes with the password and a ready address, and the read i
     expect($read->causer)->not->toBeNull()->and($read->getProperty('token'))->toBe('ci');
 
     $redis = ManagedDatabase::factory()->redis()->for($server)->for($team)->create(['name' => 'shop_redis', 'db_user' => null, 'db_password' => 'secret', 'port' => 6380, 'status' => ManagedDatabase::READY]);
-    $this->withHeaders($headers)->getJson("/api/v1/databases/{$redis->id}/connection")->assertJsonPath('data.url', 'redis://:secret@127.0.0.1:6380')->assertJsonPath('data.user', null)->assertJsonPath('data.database', null);
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$redis->id}/connection")->assertJsonPath('data.url', 'redis://default:secret@127.0.0.1:6380')->assertJsonPath('data.user', 'default')->assertJsonPath('data.database', null);
+    $shared = ManagedDatabase::factory()->redis()->for($server)->for($team)->create(['name' => 'cache', 'db_user' => null, 'db_password' => null, 'status' => ManagedDatabase::READY]);
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$shared->id}/connection")->assertJsonPath('data.url', 'redis://127.0.0.1:6379')->assertJsonPath('data.user', null)->assertJsonPath('data.password', null);
 
     $database->forceFill(['status' => ManagedDatabase::CREATING])->save();
     $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}/connection")->assertConflict()->assertJsonPath('message', "shop isn't ready yet. Try again in a minute.");
