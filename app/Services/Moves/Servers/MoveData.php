@@ -31,6 +31,7 @@ use App\Services\Deployment\SharedStorage;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Arr;
 use RuntimeException;
 
 final readonly class MoveData
@@ -89,6 +90,13 @@ final readonly class MoveData
     public static function refusal(Application $application, Server $from, MoveCheckResult $check): ?string
     {
         $unmanaged = $check->unmanaged();
+
+        if (!$check->read && $check->databases !== []) {
+            $sql = array_column(array_filter($check->databases, fn(array $database): bool => $database['type'] !== DatabaseType::Redis->value), 'name');
+            $first = $sql === [] ? "Pick a Redis on another server in {$application->name}'s setup" : 'Restore ' . (count($sql) === 1 ? 'it' : 'them') . " on another server and switch {$application->name} over";
+
+            return "{$from->name} isn't answering, so Coresmith can't copy " . Arr::join($sql === [] ? array_column($check->databases, 'name') : $sql, ', ', ' and ') . " from it. {$first}, then move it.";
+        }
 
         if ($unmanaged === []) {
             return null;

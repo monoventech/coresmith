@@ -70,7 +70,7 @@ final class ApplicationMoveController extends Controller
             ApplicationMove::COPYING => $move->was('current_release') === null
                 ? "Moving {$application->name} to {$to->name}. Coresmith copies its data first."
                 : "Moving {$application->name} to {$to->name}. Visitors see the maintenance page on {$server->name} while Coresmith copies its data.",
-            default => "Moving {$application->name} to {$to->name}. It keeps answering on {$server->name} until the new copy is live.",
+            default => "Moving {$application->name} to {$to->name}." . ($server->unreachable_since === null ? " It keeps answering on {$server->name} until the new copy is live." : ''),
         });
     }
 

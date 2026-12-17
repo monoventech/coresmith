@@ -180,6 +180,27 @@ test('the apps of the first database switch to the copy in one go', function () 
     $this->get(route('servers.databases.show', [$other, $copy]))->assertInertia(fn(AssertableInertia $page) => $page->where('restore.apps', []));
 });
 
+test('an app on a server that is gone moves once its database is somewhere else', function () {
+    Queue::fake();
+    $other = elsewhereServer($this->team, 'forge-02');
+    $app = Application::factory()->for($this->home)->for($this->team)->create(['name' => 'storefront', 'env_variables' => "DB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=shop", 'current_release' => '20261214-090000']);
+    $this->shop->applications()->attach($app);
+    $cache = ManagedDatabase::factory()->for($this->home)->for($this->team)->create(['type' => DatabaseType::Redis, 'name' => 'storefront_redis', 'port' => 6390, 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $cache->applications()->attach($app);
+    $copy = ManagedDatabase::factory()->postgres()->for($other)->for($this->team)->create(['name' => 'shop_copy', 'db_user' => 'shop_copy', 'host' => '127.0.0.1', 'port' => 5432, 'status' => ManagedDatabase::READY, 'restore' => ['state' => 'done', 'stamp' => ELSEWHERE_STAMP, 'copy_of' => 'shop', 'of' => $this->shop->id, 'finished_at' => now()->toIso8601String()]]);
+    $this->ssh['forge-01'] = (new FakeSSHTransport)->refuseConnections();
+    $move = fn() => $this->actingAs($this->owner)->post(route('servers.applications.move.store', [$this->home, $app->refresh()]), ['server' => $other->id]);
+
+    $move()->assertSessionHasErrors(['server' => "forge-01 isn't answering, so Coresmith can't copy shop from it. Restore it on another server and switch storefront over, then move it."]);
+    $this->post(route('servers.databases.take-over', [$other, $copy]));
+    $move()->assertSessionHasErrors(['server' => "forge-01 isn't answering, so Coresmith can't copy storefront_redis from it. Pick a Redis on another server in storefront's setup, then move it."]);
+    $cache->applications()->detach();
+    $this->home->forceFill(['unreachable_since' => now()])->save();
+    $move()->assertSessionHas('success', 'Moving storefront to forge-02.');
+
+    expect($app->refresh()->server_id)->toBe($other->id)->and($app->env_variables)->toContain('DB_HOST="127.0.0.1"');
+});
+
 test('only a finished copy takes the apps over, and only for someone who may change them', function () {
     Queue::fake();
     $copy = ManagedDatabase::factory()->postgres()->for($this->home)->for($this->team)->create(['name' => 'shop_copy', 'status' => ManagedDatabase::READY, 'restore' => ['state' => 'running', 'stamp' => ELSEWHERE_STAMP, 'copy_of' => 'shop', 'of' => $this->shop->id]]);

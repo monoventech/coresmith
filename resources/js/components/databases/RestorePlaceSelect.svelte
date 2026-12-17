@@ -33,12 +33,7 @@
 {#if places.length > 1}
     <div class={className}>
         <Label for={id} class="mb-1.5">Make it on</Label>
-        <NativeSelect
-            {id}
-            bind:value
-            {options}
-            aria-invalid={error ? true : undefined}
-        />
+        <NativeSelect {id} bind:value {options} aria-invalid={error ? true : undefined} />
         <FieldError message={error} />
     </div>
 {/if}

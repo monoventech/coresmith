@@ -866,7 +866,11 @@ test.describe('backups and restore', () => {
             props.restore_places = [
                 { id: (props.server as { id: string }).id, name: 'forge-01', reason: "isn't answering" },
                 { id: '01k0000000000000000000000a', name: 'forge-02', reason: null },
-                { id: '01k0000000000000000000000b', name: 'web-01', reason: 'has PostgreSQL 16, and this needs 18 or newer' }
+                {
+                    id: '01k0000000000000000000000b',
+                    name: 'web-01',
+                    reason: 'has PostgreSQL 16, and this needs 18 or newer'
+                }
             ]
         })
         await gotoDatabase(page, 'forge-01', 'atlas_production')
