@@ -32,6 +32,7 @@
         phases: Phase[]
         failed_phase: string | null
         failure_reason: string | null
+        missing_extension: { name: string; label: string } | null
         live_answer: { status: number; detail: string | null } | null
         start_failed: boolean
         failed_worker: string | null
@@ -68,6 +69,7 @@
             deploy_href: string
             setup_href: string | null
             script_href: string | null
+            extensions_href: string | null
             current_release: string | null
         }
         deployment: Deployment
@@ -129,11 +131,16 @@
         live.failed_worker ? `${live.failed_worker} did not start` : live.start_failed ? FAILURES.watch : FAILURES.swap
     )
     const fix = $derived(
-        (live.failed_step ?? live.failed_phase) === 'script' && application.script_href
-            ? { label: 'Edit script', href: application.script_href }
-            : application.setup_href
-              ? { label: 'Edit setup', href: application.setup_href }
-              : null
+        live.missing_extension && application.extensions_href
+            ? {
+                  label: `Turn on ${live.missing_extension.label}`,
+                  href: `${application.extensions_href}&extension=${live.missing_extension.name}`
+              }
+            : (live.failed_step ?? live.failed_phase) === 'script' && application.script_href
+              ? { label: 'Edit script', href: application.script_href }
+              : application.setup_href
+                ? { label: 'Edit setup', href: application.setup_href }
+                : null
     )
 
     const elapsed = $derived.by(() => {

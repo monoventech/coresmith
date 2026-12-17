@@ -31,6 +31,7 @@ use App\Models\SourceProvider;
 use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Caddy\CaddyApiClient;
 use App\Services\Database\DatabaseWait;
+use App\Services\Database\MissingExtension;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
@@ -1487,6 +1488,7 @@ final class DeployApplication implements ShouldQueue
 
             if ($result->failed()) {
                 $this->failureReason = app(RegistryAuthFailure::class)->reason($result->output, $application)
+                    ?? MissingExtension::reason($result->output, $application)
                     ?? "It stopped with exit code {$result->exitCode}. Its output is in the log. Fix it under Deploy script on the app page, then deploy again.";
 
                 throw new DeploymentAborted("Your deploy script stopped with exit code {$result->exitCode}.");
@@ -1596,7 +1598,7 @@ final class DeployApplication implements ShouldQueue
 
                 if ($attempt > $retries || !$this->looksLikeNetwork($result->output) || DeploymentCancellation::requested($this->deployment)) {
                     if ($phase === DeploymentPhases::MIGRATIONS) {
-                        $this->failureReason = DatabaseFailure::reason($result->output, $this->deployment->application->type) ?? $this->failureReason;
+                        $this->failureReason = MissingExtension::reason($result->output, $application) ?? DatabaseFailure::reason($result->output, $application->type) ?? $this->failureReason;
                     }
 
                     $this->failureReason = app(RegistryAuthFailure::class)->reason($result->output, $application)

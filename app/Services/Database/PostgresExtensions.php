@@ -93,6 +93,11 @@ final class PostgresExtensions
         return array_keys(self::OFFERED);
     }
 
+    public static function packaged(string $name): bool
+    {
+        return isset(self::PACKAGES[$name]);
+    }
+
     /**
      * @return list<string>
      */

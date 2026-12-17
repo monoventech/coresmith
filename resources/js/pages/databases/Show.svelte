@@ -11,6 +11,7 @@
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import HistoryCard from '@/components/databases/HistoryCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
+    import NeededExtension from '@/components/databases/NeededExtension.svelte'
     import NumbersCard from '@/components/databases/NumbersCard.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
@@ -72,6 +73,7 @@
         queries = null,
         users = null,
         extensions = null,
+        needed_extension = null,
         history = null,
         numbers = null,
         tunnel = null,
@@ -122,6 +124,7 @@
         queries?: QuerySummary | null
         users?: DatabaseUsers | null
         extensions?: DatabaseExtensions | null
+        needed_extension?: { name: string; label: string; deploy_href: string | null } | null
         history?: DatabaseHistory | null
         numbers?: DatabaseNumbers | null
         tunnel?: DatabaseTunnel | null
@@ -444,6 +447,16 @@
         {/if}
     </div>
 </div>
+
+{#if needed_extension}
+    <NeededExtension
+        needed={needed_extension}
+        {extensions}
+        {server}
+        {database}
+        busy={stopped !== null || version?.state === 'running'}
+    />
+{/if}
 
 {#if database.status === 'failed'}
     <div

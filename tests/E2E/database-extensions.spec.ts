@@ -7,7 +7,9 @@ import {
     blockingViolations,
     dialog,
     expect,
+    gotoApplication,
     gotoDatabase,
+    main,
     noSidewaysScroll,
     test,
     useTheme,
@@ -62,6 +64,64 @@ test.describe('PostgreSQL extensions', () => {
         expect((await sent).postDataJSON()).toEqual({ name: 'vector' })
     })
 
+    test('a deploy that failed for want of one leads to it and back', async ({ page }) => {
+        let deploy = ''
+        const current = { extensions: { on: [] as typeof on, offered, change: null as unknown, can_change: true } }
+
+        await withProps(page, /\/databases\/[\w.-]+(\?.*)?$/, (props) => {
+            props.extensions = current.extensions
+            props.needed_extension = { name: 'vector', label: 'pgvector', deploy_href: deploy }
+        })
+        await withProps(page, /\/deployments\/[\w-]+/, (props) => {
+            const application = props.application as { href: string; extensions_href: string | null }
+            const deployment = props.deployment as Record<string, unknown>
+
+            application.extensions_href = application.href.replace(
+                /\/servers\/.*/,
+                '/servers/forge-01/databases/ledger_production?deploy=1'
+            )
+            deployment.missing_extension = { name: 'vector', label: 'pgvector' }
+            deployment.failure_reason =
+                "It needs pgvector, a PostgreSQL extension that isn't on in ledger_production. Turn it on under Extensions on that database's page, then deploy again."
+        })
+        await gotoApplication(page, 'bench-01', 'scripted')
+        await page.getByTestId('failed-banner').getByRole('link', { name: 'Read the log' }).click()
+        await expect(page.getByTestId('failure-reason')).toContainText('It needs pgvector')
+        await noSidewaysScroll(page)
+        deploy = page.url()
+        await main(page).getByRole('link', { name: 'Turn on pgvector' }).locator('visible=true').click()
+
+        await expect(page).toHaveURL(/\/databases\/ledger_production\?deploy=1&extension=vector$/)
+        const notice = page.getByTestId('needed-extension')
+        await expect(notice).toContainText(
+            "The deploy that failed needs pgvector, which isn't on in this database yet."
+        )
+        await expect(notice).toBeInViewport()
+        await noSidewaysScroll(page)
+
+        current.extensions.change = { state: 'running', label: 'pgvector', on: true, error: null }
+        await page.route('**/databases/*/extensions', (route) =>
+            route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+        )
+        const sent = page.waitForRequest(
+            (request) => request.url().endsWith('/extensions') && request.method() === 'POST'
+        )
+        await notice.getByRole('button', { name: 'Turn on pgvector' }).click()
+        expect((await sent).postDataJSON()).toEqual({ name: 'vector' })
+        await expect(notice).toContainText('Turning on pgvector.')
+        await expect(notice.getByRole('button')).toHaveCount(0)
+
+        current.extensions = {
+            on: [{ name: 'vector', label: 'pgvector', about: null, version: '0.8.1', can_turn_off: true }],
+            offered: [],
+            change: null,
+            can_change: true
+        }
+        await expect(notice).toContainText('pgvector is on. Now run the deploy again.', { timeout: 15_000 })
+        await notice.getByRole('link', { name: 'Back to the deploy' }).click()
+        await expect(page.getByRole('heading', { level: 1, name: 'Deploying scripted' })).toBeVisible()
+    })
+
     test('a change that is under way, and one that failed, each say so', async ({ page }) => {
         await extensionsShowing(page, { change: { state: 'running', label: 'pgvector', on: true, error: null } })
         await gotoDatabase(page, 'forge-01', 'ledger_production')
@@ -107,7 +167,12 @@ test.describe('PostgreSQL extensions', () => {
         test(`the card and its list have no serious or critical violations in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)
             await extensionsShowing(page)
+            await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
+                current.extensions = { on, offered, change: null, can_change: true }
+                current.needed_extension = { name: 'vector', label: 'pgvector', deploy_href: null }
+            })
             await gotoDatabase(page, 'forge-01', 'ledger_production')
+            await expect(page.getByTestId('needed-extension')).toBeVisible()
             await expect(card(page)).toBeVisible()
             expect(await blockingViolations(page), `the card in ${theme}`).toEqual([])
 
