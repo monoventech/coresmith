@@ -264,6 +264,7 @@ test.describe('A replica on another server', () => {
         await noSidewaysScroll(page)
 
         await page.getByRole('link', { name: 'Create a database' }).click()
+
         for (const [engine, name, server] of [
             ['postgresql', 'PostgreSQL', 'db-01'],
             ['mysql', 'MySQL', 'db-02']
@@ -278,6 +279,7 @@ test.describe('A replica on another server', () => {
             )
             await expect(page.getByRole('button', { name: 'Create the database' })).toBeDisabled()
         }
+
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
 
