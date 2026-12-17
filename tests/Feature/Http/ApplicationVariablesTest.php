@@ -12,7 +12,10 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Database\DatabaseConnections;
 use App\Services\Deployment\AppSettings;
+use App\Services\Server\ServerReachability;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 
@@ -141,3 +144,34 @@ test('a database page names the apps that still run with older settings and rest
     Queue::assertPushed(RenewApplication::class, 1);
     $this->post(route('servers.databases.apps.restart', [$app->server, $database]))->assertSessionMissing('success');
 });
+
+test('an app whose server does not answer is not restarted, and gets a connection that replaced a dead one when the server is back', function (PowerState $power) {
+    Queue::fake([RenewApplication::class]);
+    Notification::fake();
+    $app = variablesApp(['power_state' => $power, 'env_variables' => "LOG_LEVEL=info\nDATABASE_URL=postgresql://shop:old@127.0.0.1:5432/shop\n"]);
+    $database = ManagedDatabase::factory()->for($app->server)->for($app->team)->create(['type' => DatabaseType::Postgresql, 'status' => ManagedDatabase::READY, 'name' => 'shop', 'db_user' => 'shop', 'db_password' => 'new']);
+    $database->applications()->attach($app);
+    $app->server->forceFill(['name' => 'web-01', 'unreachable_since' => now(), 'connection_failures' => 3])->save();
+    $shown = fn(?bool $follows) => $this->get(route('servers.databases.show', [$app->server, $database]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('connected.0.settings', $follows === null || $power !== PowerState::Active ? null : ['state' => 'away', 'error' => null, 'server' => 'web-01', 'follows' => $follows]));
+
+    $this->actingAs(variablesUser($app));
+    $shown(null);
+    $this->put(route('servers.applications.env.update', [$app->server, $app]), ['env' => str_replace('info', 'debug', $app->env_variables), 'restart' => true])
+        ->assertSessionHas('success', "Saved. web-01 isn't answering, so shop can't have the new values yet.");
+    $shown(false);
+    $this->post(route('servers.applications.env.restart', [$app->server, $app]))->assertSessionHas('error', "web-01 isn't answering, so shop can't restart now.");
+    $this->post(route('servers.databases.apps.restart', [$app->server, $database]))->assertSessionMissing('success');
+    app(AppSettings::class)->catchUp($app->server);
+
+    expect(app(DatabaseConnections::class)->restart($database, dead: true))->toBeEmpty();
+    $shown(true);
+    Queue::assertNothingPushed();
+
+    foreach (range(1, 4) as $answer) {
+        app(ServerReachability::class)->answered($app->server->fresh());
+    }
+
+    Queue::assertPushed(RenewApplication::class, 1);
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($app) && $job->names === []);
+})->with([PowerState::Active, PowerState::Stopped]);

@@ -97,7 +97,7 @@ final readonly class DatabaseConnections
         return $database->applications()->with('server')->orderBy('name')->get()->filter(function (Application $application) use ($database, $dead): bool {
             $this->write($application, $database, $dead);
 
-            return $this->settings->renew($application, $dead ? [] : array_keys($this->variables($application, $database)));
+            return !AppSettings::away($application) && $this->settings->renew($application, $dead ? [] : array_keys($this->variables($application, $database)));
         })->values();
     }
 

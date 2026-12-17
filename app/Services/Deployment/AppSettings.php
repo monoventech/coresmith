@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\PowerState;
 use App\Jobs\RenewApplication;
 use App\Models\Application;
+use App\Models\Server;
 use App\Services\Process\ProcessManager;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,8 @@ final readonly class AppSettings
     public const FAILED = 'failed';
 
     public const UNSURE = 'unsure';
+
+    public const AWAY = 'away';
 
     private const STALLED_MINUTES = 15;
 
@@ -154,6 +157,11 @@ final readonly class AppSettings
         return in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true);
     }
 
+    public static function away(Application $application): bool
+    {
+        return $application->server?->unreachable_since !== null;
+    }
+
     public function restarts(Application $application): bool
     {
         return $this->runs($application) && !self::idle($application);
@@ -176,20 +184,29 @@ final readonly class AppSettings
 
     /**
      * @param  iterable<Application>  $applications
+     * @param  list<string>|null  $names
      * @return Collection<int, Application>
      */
-    public function renewEach(iterable $applications): Collection
+    public function renewEach(iterable $applications, ?array $names = null): Collection
     {
-        return collect($applications)->filter(fn(Application $application): bool => $this->renew($application))->values();
+        return collect($applications)->filter(fn(Application $application): bool => $this->renew($application, $names))->values();
+    }
+
+    public function catchUp(Server $server): void
+    {
+        $behind = Application::query()->where('server_id', $server->getKey())->whereNotNull('dead_settings')->get()
+            ->filter(fn(Application $application): bool => $this->runs($application) && !$this->renewing($application) && $this->outdated($application));
+
+        $this->renewEach($behind, []);
     }
 
     public function waiting(Application $application): bool
     {
-        return $this->restarts($application) && !$this->renewing($application) && $this->outdated($application);
+        return $this->restarts($application) && !self::away($application) && !$this->renewing($application) && $this->outdated($application);
     }
 
     /**
-     * @return array{state: string, error: string|null}|null
+     * @return array{state: string, error: string|null, server?: string, follows?: bool}|null
      */
     public function state(Application $application): ?array
     {
@@ -197,6 +214,7 @@ final readonly class AppSettings
             !$this->restarts($application) => null,
             $this->renewing($application) => ['state' => self::RESTARTING, 'error' => null],
             !$this->outdated($application) => null,
+            self::away($application) => ['state' => self::AWAY, 'error' => null, 'server' => (string) $application->server->name, 'follows' => (array) $application->dead_settings !== []],
             $application->settings_error === null && $this->unsure($application) => ['state' => self::UNSURE, 'error' => null],
             default => ['state' => $application->settings_error === null ? self::OLDER : self::FAILED, 'error' => $application->settings_error],
         };

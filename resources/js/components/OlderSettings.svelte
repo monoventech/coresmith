@@ -31,6 +31,7 @@
     const older = $derived(inState('older'))
     const unsure = $derived(inState('unsure'))
     const failed = $derived(inState('failed'))
+    const away = $derived(inState('away'))
     const waiting = $derived([...older, ...unsure, ...failed])
     const busy = $derived(restarting.length > 0)
     const canRestart = $derived(href !== null && waiting.some((app) => app.can_restart !== false))
@@ -64,6 +65,27 @@
     >
         Restarting {some(restarting.map((app) => app.name))} with the new {what}.
     </p>
+{/if}
+{#if away.length > 0}
+    <div
+        class={cn(
+            'tint-warning flex flex-col gap-1 rounded-lg border px-3.5 py-2.5 text-[12.5px] wrap-anywhere',
+            className
+        )}
+        role="status"
+        data-testid="away-settings"
+    >
+        {#each away as app (app.name)}
+            <p class="m-0">
+                {#if app.settings?.follows}
+                    {app.settings.server} isn't answering. {app.name} gets the new {what} once it does, or when you move it
+                    to another server.
+                {:else}
+                    {app.settings?.server} isn't answering, so {app.name} can't have the new {what} yet.
+                {/if}
+            </p>
+        {/each}
+    </div>
 {/if}
 {#if waiting.length > 0}
     <div

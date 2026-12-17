@@ -21,7 +21,7 @@ const card = (page: Page) => page.getByTestId('environment-card')
 const REASON =
     "The web process didn't start. It logged: Error: API_TOKEN is missing. It runs with its older settings again."
 
-type Settings = { state: string; error: string | null } | null
+type Settings = { state: string; error: string | null; server?: string; follows?: boolean } | null
 
 async function showingApp(page: Page, settings: Settings, restarts = true) {
     const current = { settings }
@@ -105,6 +105,14 @@ test.describe("an app's new values", () => {
         await sending(page, '/env/restart', () => card(page).getByRole('button', { name: 'Restart it' }).click())
     })
 
+    test("wait for a server that doesn't answer", async ({ page }) => {
+        await showingApp(page, { state: 'away', error: null, server: 'forge-01', follows: false })
+        await expect(card(page).getByRole('status')).toHaveText(
+            "forge-01 isn't answering, so atlas can't have the new values yet."
+        )
+        await expect(card(page).getByRole('button', { name: 'Restart it' })).toHaveCount(0)
+    })
+
     test('wait for a deploy when nothing runs yet', async ({ page }) => {
         await showingApp(page, null, false)
         await page.getByRole('button', { name: 'Edit variables' }).click()
@@ -143,7 +151,8 @@ test.describe("a database's apps", () => {
                 app('atlas', { state: 'older', error: null }),
                 app('blog', { state: 'older', error: null }),
                 app('shop', null),
-                app('wiki', { state: 'failed', error: REASON })
+                app('wiki', { state: 'failed', error: REASON }),
+                app('notes', { state: 'away', error: null, server: 'forge-09', follows: true })
             ]
         }
 
@@ -160,6 +169,9 @@ test.describe("a database's apps", () => {
             'atlas and blog still run with the older settings.'
         )
         await expect(apps.getByTestId('older-settings')).toContainText("wiki couldn't restart with the new settings.")
+        await expect(apps.getByTestId('away-settings')).toHaveText(
+            "forge-09 isn't answering. notes gets the new settings once it does, or when you move it to another server."
+        )
         await noSidewaysScroll(page)
         expect(await blockingViolations(page)).toEqual([])
 
