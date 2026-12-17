@@ -134,7 +134,7 @@ final class ExplorerPresenter
      */
     private function application(Application $application): array
     {
-        $state = ApplicationPresenter::state($application);
+        $state = ApplicationPresenter::state($application, $application->server);
 
         return [
             'id' => $application->getKey(),

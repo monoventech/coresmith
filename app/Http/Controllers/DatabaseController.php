@@ -340,7 +340,7 @@ final class DatabaseController extends Controller
                 'runs' => $settings->restarts($application),
                 'settings' => $settings->state($application),
                 'can_restart' => $user->can('update', $application),
-                'link' => $apps === null || $link === null ? null : [
+                'link' => $apps === null || $link === null || $apps->unreachable_since !== null ? null : [
                     'state' => $link->state,
                     'error' => $link->error,
                     'retry' => $user->can('update', $server) && $user->can('update', $apps) ? route('servers.links.retry', [$server, $link]) : null,
@@ -450,7 +450,7 @@ final class DatabaseController extends Controller
 
         return [
             'state' => (string) ($restore['state'] ?? 'failed'),
-            'when' => Backup::at($restore['stamp'])->format('M j, H:i'),
+            'when' => ($restore['back'] ?? false) === true ? Backup::moment($restore['stamp']) : Backup::at($restore['stamp'])->format('M j, H:i'),
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,

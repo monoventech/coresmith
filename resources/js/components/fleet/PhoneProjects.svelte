@@ -25,7 +25,9 @@
             apps.find((app) => app.state.key !== 'live')
 
         if (notable) {
-            return { tone: notable.state.tone, text: `${notable.name} ${notable.state.label.toLowerCase()}` }
+            const gap = notable.state.key === 'unknown' ? ', ' : ' '
+
+            return { tone: notable.state.tone, text: `${notable.name}${gap}${notable.state.label.toLowerCase()}` }
         }
 
         return { tone: 'success', text: apps.length === 1 ? '1 app, live' : `${apps.length} apps, all live` }

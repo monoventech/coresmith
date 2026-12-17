@@ -26,6 +26,7 @@ use App\Notifications\HistoryTroubleNotification;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\PostgresHistory;
+use App\Services\Panel\ActivityFeed;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
@@ -345,7 +346,7 @@ test('the page offers the minutes it can go back to, and joins the ones that mee
 
     $this->actingAs(historyMember($this->team))->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page
         ->where('history.state', 'on')
-        ->where('history.windows', [['from' => '2026-12-09T12:01', 'until' => '2026-12-13T10:15'], ['from' => '2026-12-13T11:01', 'until' => '2026-12-16T11:58']])
+        ->where('history.windows', [['from' => '2026-12-09T12:01:00', 'until' => '2026-12-13T10:15:30'], ['from' => '2026-12-13T11:01:00', 'until' => '2026-12-16T11:58:55']])
         ->where('history.room', Formats::bytes(3_373_741_824))
         ->where('history.can_change', true)
         ->where('history.can_go_back', true)->etc());
@@ -358,7 +359,7 @@ test('a database is never made as it was before it existed', function () {
     $histories = app(DatabaseHistories::class);
     $this->actingAs(historyMember($this->team));
 
-    $this->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('history.windows', [['from' => '2026-12-16T11:31', 'until' => '2026-12-16T11:58']])->etc());
+    $this->get(route('servers.databases.show', [$this->server, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('history.windows', [['from' => '2026-12-16T11:31:00', 'until' => '2026-12-16T11:58:55']])->etc());
     $this->post(route('servers.databases.back', [$this->server, $this->shop]), ['moment' => '2026-12-16T11:20'])->assertSessionHasErrors('moment');
     expect($histories->covers($this->shop))->toBeTrue();
 
@@ -395,6 +396,26 @@ test('going back makes a new database and leaves the live one alone', function (
     $made = ManagedDatabase::query()->where('name', 'shop_back')->sole();
     expect($made->status)->toBe(ManagedDatabase::CREATING)->and($made->restore)->toMatchArray(['copy_of' => 'shop', 'back' => true, 'stamp' => '20261216112000']);
     Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy === $copy->id && $job->stamp === '20261216112000' && $job->database->is($made));
+});
+
+test('the last moment kept is offered to the second, and is called that everywhere', function () {
+    Queue::fake();
+    $history = historyOn($this->server);
+    historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
+    $this->actingAs($owner = historyMember($this->team));
+    $back = fn(string $moment) => $this->post(route('servers.databases.back', [$this->server, $this->shop]), ['moment' => $moment]);
+
+    $back('2026-12-16T11:58:56')->assertSessionHasErrors('moment');
+    $back('2026-12-16T11:58:55')->assertSessionHas('success', 'Making shop_back as shop was at Dec 16, 11:58:55 UTC.');
+
+    $made = ManagedDatabase::query()->where('name', 'shop_back')->sole();
+    expect($made->restore['stamp'])->toBe('20261216115855');
+    $this->get(route('servers.databases.show', [$this->server, $made]))->assertInertia(fn(AssertableInertia $page) => $page->where('restore.when', 'Dec 16, 11:58:55')->etc());
+
+    Notification::fake();
+    (new GoBackInTime($made, 'x', '20261216115855', (string) $owner->id))->failed(null);
+    Notification::assertSentTo($owner, DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $mail): bool => str_contains($mail->toMail($owner)->subject . $mail->toMail($owner)->render(), 'Dec 16, 11:58:55'));
+    expect(json_encode(app(ActivityFeed::class)->forServer($this->server)))->toContain('as it was at Dec 16, 11:58:55');
 });
 
 test('a moment is rebuilt from the newest copy before it and only the log up to it', function () {

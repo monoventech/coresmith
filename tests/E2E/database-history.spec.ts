@@ -15,6 +15,7 @@ import {
 
 const PAGE = /\/databases\/[\w.-]+$/
 const minute = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString().slice(0, 16)
+const NEWEST = `${minute(3)}:32`
 const card = (page: Page) => page.getByTestId('history-card')
 const dialog = (page: Page) => page.getByRole('dialog')
 
@@ -25,7 +26,7 @@ const ON = {
     error: null,
     plan_note: null,
     needs_bucket: false,
-    windows: [{ from: minute(4 * 1440), until: minute(3) }],
+    windows: [{ from: `${minute(4 * 1440)}:00`, until: NEWEST }],
     starting_up: false,
     room: '3.1 GB',
     can_change: true,
@@ -138,8 +139,22 @@ test.describe('going back in time', () => {
         const asked = page.waitForRequest((request) => request.url().endsWith('/back') && request.method() === 'POST')
         const loaded = page.waitForEvent('load')
         await make.click()
-        expect((await asked).postDataJSON()).toMatchObject({ moment: value, on: expect.stringMatching(/^\w{26}$/) })
+        expect((await asked).postDataJSON()).toMatchObject({
+            moment: `${value.slice(0, 16)}:00`,
+            on: expect.stringMatching(/^\w{26}$/)
+        })
         await loaded
+    })
+
+    test('the newest moment it has is one click away, to the second', async ({ page }) => {
+        await showing(page, ON)
+        const asked = page.waitForRequest((request) => request.url().endsWith('/back') && request.method() === 'POST')
+
+        await card(page).getByRole('button', { name: 'The newest it has' }).click()
+        expect(await card(page).getByLabel('Moment, in UTC').inputValue()).toContain(NEWEST)
+        await page.route('**/back', (route) => route.abort())
+        await card(page).getByRole('button', { name: 'Make a database as it was' }).click()
+        expect((await asked).postDataJSON()).toMatchObject({ moment: NEWEST })
     })
 
     test('a minute it never kept is refused before anything is sent', async ({ page }) => {
@@ -159,8 +174,8 @@ test.describe('going back in time', () => {
             ...ON,
             error: "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team.",
             windows: [
-                { from: '2026-12-09T02:41', until: '2026-12-12T14:02' },
-                { from: '2026-12-12T14:31', until: '2026-12-16T11:58' }
+                { from: '2026-12-09T02:41:00', until: '2026-12-12T14:02:08' },
+                { from: '2026-12-12T14:31:00', until: '2026-12-16T11:58:55' }
             ]
         })
 
@@ -238,10 +253,9 @@ test.describe('going back in time', () => {
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
 
-        await card(page).getByRole('button', { name: 'An hour ago' }).click()
         const asked = page.waitForRequest((request) => /\/back$/.test(request.url()) && request.method() === 'POST')
         await card(page).getByRole('button', { name: 'Make a database as it was' }).click()
-        expect((await asked).postDataJSON()).toMatchObject({ on: OTHER })
+        expect((await asked).postDataJSON()).toMatchObject({ on: OTHER, moment: NEWEST })
     })
 
     test('the servers to pick from show up once the first copy is there', async ({ page }) => {

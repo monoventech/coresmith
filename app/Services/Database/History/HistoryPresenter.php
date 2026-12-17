@@ -52,7 +52,7 @@ final readonly class HistoryPresenter
             'error' => $history?->error === $refusal ? null : $history?->error,
             'plan_note' => $planNote,
             'needs_bucket' => $planNote === null && $server->team?->backupDestination === null,
-            'windows' => array_map(fn(array $window): array => array_map(fn(CarbonImmutable $at): string => $at->utc()->format('Y-m-d\TH:i'), $window), $windows),
+            'windows' => array_map(fn(array $window): array => array_map(fn(CarbonImmutable $at): string => $at->utc()->format('Y-m-d\TH:i:s'), $window), $windows),
             'starting_up' => $history !== null && $largest === null,
             'room' => $largest === null ? null : Formats::bytes($largest->roomToRebuild()),
             'can_change' => $mayChange,

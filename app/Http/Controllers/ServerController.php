@@ -154,7 +154,7 @@ final class ServerController extends Controller
                 'deployed' => $deployed->has($application->id) ? Formats::when(CarbonImmutable::parse($deployed->get($application->id))) : null,
                 'state' => $running->has($application->id)
                     ? ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent']
-                    : ApplicationPresenter::state($application),
+                    : ApplicationPresenter::state($application, $server),
                 'href' => route('servers.applications.show', [$server, $application]),
                 'processes' => $processes[(string) $application->getKey()] ?? null,
             ])->values(),

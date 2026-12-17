@@ -9,7 +9,8 @@ import {
     own,
     test,
     toast,
-    useTheme
+    useTheme,
+    withProps
 } from './support/fixtures'
 
 async function openHarborApp(page: Page, server: string, name: string) {
@@ -105,6 +106,28 @@ test.describe('moving an app to another server', () => {
         await expect(banner).toContainText('npm run build exited with 1.')
         await expect(banner.getByRole('link', { name: 'Read the log' })).toBeVisible()
         await expect(main(page).getByRole('button', { name: 'Move to another server' })).toBeVisible()
+    })
+
+    test('an app whose server is gone says so first, and offers the move', async ({ page }) => {
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            const application = props.application as Record<string, unknown> | undefined
+
+            if (application) {
+                application.state = { key: 'unknown', label: 'Server not answering', tone: 'warning' }
+                ;(props.server as Record<string, unknown>).away = true
+                props.move = null
+            }
+        })
+        await openHarborApp(page, 'harbor-01', 'barge')
+
+        const notice = page.getByTestId('server-away')
+
+        await expect(main(page).getByText('Server not answering', { exact: true })).toBeVisible()
+        await expect(notice).toContainText("harbor-01 isn't answering. If it's gone, move barge to another server.")
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+        await notice.getByRole('button', { name: 'Move it' }).click()
+        await expect(dialog(page).getByRole('heading', { name: /^Move barge/ })).toBeVisible()
     })
 
     test('releases built on the old server say so and offer to deploy their commit', async ({ page }, testInfo) => {

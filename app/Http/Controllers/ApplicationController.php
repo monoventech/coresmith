@@ -246,14 +246,14 @@ final class ApplicationController extends Controller
         $stopped = DatabaseEngine::stoppedOn([$server->getKey(), ...$application->databases()->pluck('databases.server_id')]);
 
         return Inertia::render('applications/Show', [
-            'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null],
+            'server' => ['id' => $server->id, 'name' => $server->name, 'href' => app(TeamAccess::class)->canSeeServer($user, $server) ? route('servers.show', $server) : null, 'away' => $server->unreachable_since !== null],
             'place' => app(ProjectPresenter::class)->place($user, $application),
             'application' => [
                 'id' => $application->id,
                 'name' => $application->name,
                 'tags' => $application->tags,
                 'tags_href' => $user->can('update', $application) ? route('servers.applications.tags.update', [$server, $application]) : null,
-                'state' => $running === null ? ApplicationPresenter::state($application) : ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
+                'state' => $running === null ? ApplicationPresenter::state($application, $server) : ['key' => 'deploying', 'label' => 'Deploying', 'tone' => 'accent'],
                 'kind' => ApplicationPresenter::kind($application),
                 'runtime' => ApplicationPresenter::runtime($application),
                 'domain' => $application->domain,

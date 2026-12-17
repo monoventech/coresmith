@@ -53,10 +53,10 @@ final readonly class DatabaseConnections
         };
     }
 
-    public function connect(Application $application, ManagedDatabase $database): void
+    public function connect(Application $application, ManagedDatabase $database, bool $dead = false): void
     {
         $application->databases()->syncWithoutDetaching([$database->getKey()]);
-        $this->write($application, $database);
+        $this->write($application, $database, $dead);
         $this->links->open($application, $database);
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_connected');

@@ -6,6 +6,7 @@ use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\LinkServers;
+use App\Jobs\RenewApplication;
 use App\Jobs\SwitchDatabase;
 use App\Models\Application;
 use App\Models\ApplicationMove;
@@ -230,8 +231,8 @@ test('an app whose first server is gone switches without that server', function 
         ->and($app->refresh()->databases()->pluck('name')->all())->toBe(['shop_copy']);
 });
 
-test('an app on a server that does not answer is connected to the copy for when it runs again', function () {
-    $away = handOverApp($this->home, 'storefront');
+test('an app on a server that does not answer is connected to the copy, and gets it alone once the server is back', function () {
+    $away = handOverApp($this->home, 'storefront', ['running_env' => str_replace('DEBUG=0', 'DEBUG=1', HAND_OVER_BEFORE), 'settings_at' => now()]);
     $here = handOverApp($this->other, 'blog');
     $this->shop->applications()->attach([$away->id, $here->id]);
     $this->home->forceFill(['unreachable_since' => now()])->save();
@@ -242,7 +243,23 @@ test('an app on a server that does not answer is connected to the copy for when 
     Queue::assertPushed(SwitchDatabase::class, 1);
     expect($away->refresh()->env_variables)->toContain('shop_copy')
         ->and($away->databases()->pluck('name')->all())->toBe(['shop_copy'])
+        ->and($away->dead_settings)->toBe(['DATABASE_URL'])
         ->and(array_column(($this->shown)(), 'name'))->toBe(['blog']);
+
+    ServerLink::query()->update(['state' => ServerLink::FAILED, 'error' => 'No route to host']);
+    $this->get(route('servers.databases.show', [$this->other, $this->copy]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('connected.0.name', 'storefront')
+        ->where('connected.0.link', null)
+        ->where('connected.0.settings', ['state' => 'away', 'error' => null, 'server' => 'forge-01', 'follows' => true])->etc());
+    $this->get(route('servers.applications.show', [$this->home, $away]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('server.away', true)
+        ->where('application.state.label', 'Server not answering')->etc());
+
+    $this->home->forceFill(['unreachable_since' => null])->save();
+    app(AppSettings::class)->catchUp($this->home);
+
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($away) && $job->names === []);
+    expect(app(AppSettings::class)->wanted($away->refresh(), []))->toContain('shop_copy')->toContain('DEBUG=1');
 });
 
 test('an app that was never deployed, or has nothing to restart, only gets the settings', function (array $attributes) {

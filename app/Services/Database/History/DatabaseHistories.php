@@ -167,7 +167,7 @@ final readonly class DatabaseHistories
 
         foreach ($history->usable()->where('covers_until', '>', $edge)->orderBy('taken_at')->get() as $copy) {
             $from = $copy->taken_at->toImmutable()->max($edge)->addMinute()->startOfMinute();
-            $until = $copy->covers_until->toImmutable()->startOfMinute();
+            $until = $copy->covers_until->toImmutable();
             $last = array_key_last($windows);
 
             if ($last !== null && $from <= $windows[$last]['until']) {

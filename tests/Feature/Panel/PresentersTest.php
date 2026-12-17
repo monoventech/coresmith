@@ -57,8 +57,8 @@ test('the port block spans the ten ports from the base port', function () {
     expect(ApplicationPresenter::portBlock(new Application(['base_port' => 8000])))->toBe('8000–8009');
 });
 
-test('the application state follows a fixed precedence', function (array $attributes, string $key, string $label, string $tone) {
-    expect(ApplicationPresenter::state(new Application($attributes)))->toBe(['key' => $key, 'label' => $label, 'tone' => $tone]);
+test('the application state follows a fixed precedence', function (array $attributes, string $key, string $label, string $tone, bool $away = false) {
+    expect(ApplicationPresenter::state(new Application($attributes), (new Server)->forceFill(['unreachable_since' => $away ? now() : null])))->toBe(['key' => $key, 'label' => $label, 'tone' => $tone]);
 })->with([
     'stopped beats deploying' => [['power_state' => PowerState::Stopped, 'status' => ApplicationStatus::Deploying], 'stopped', 'Stopped', 'outline'],
     'deploying beats sleeping' => [['power_state' => PowerState::Sleeping, 'status' => ApplicationStatus::Deploying], 'deploying', 'Deploying', 'accent'],
@@ -67,6 +67,10 @@ test('the application state follows a fixed precedence', function (array $attrib
     'maintenance beats live' => [['power_state' => PowerState::Active, 'status' => ApplicationStatus::Active, 'toggles' => ['maintenance_mode' => true]], 'maintenance', 'Maintenance', 'warning'],
     'live' => [['power_state' => PowerState::Active, 'status' => ApplicationStatus::Active, 'toggles' => ['maintenance_mode' => false]], 'live', 'Live', 'success'],
     'never deployed' => [['power_state' => PowerState::Active, 'status' => ApplicationStatus::Pending], 'pending', 'Not deployed', 'default'],
+    'a silent server beats live' => [['power_state' => PowerState::Active, 'status' => ApplicationStatus::Active, 'current_release' => '20261217-090000'], 'unknown', 'Server not answering', 'warning', true],
+    'a silent server beats sleeping' => [['power_state' => PowerState::Sleeping, 'status' => ApplicationStatus::Active, 'current_release' => '20261217-090000'], 'unknown', 'Server not answering', 'warning', true],
+    'stopped beats a silent server' => [['power_state' => PowerState::Stopped, 'status' => ApplicationStatus::Active, 'current_release' => '20261217-090000'], 'stopped', 'Stopped', 'outline', true],
+    'never deployed on a silent server' => [['power_state' => PowerState::Active, 'status' => ApplicationStatus::Pending], 'pending', 'Not deployed', 'default', true],
 ]);
 
 test('a deployment state is derived from its status', function (DeploymentStatus $status, array $expected) {

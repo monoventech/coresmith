@@ -30,7 +30,13 @@
 
     let asking = $state<'on' | 'off' | null>(null)
     let working = $state(false)
-    let picked = $state('')
+    let picked = $state(
+        untrack(() =>
+            history.places.some((place) => place.id === server.id && place.reason !== null)
+                ? (history.windows.at(-1)?.until ?? '')
+                : ''
+        )
+    )
     let on = $state(untrack(() => firstPlace(history.places)))
     let errors = $state<Record<string, string>>({})
 
@@ -39,22 +45,22 @@
     const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
     const at = (moment: string) => new Date(`${moment}Z`)
     const shown = (moment: string) => `${month.format(at(moment))} ${at(moment).getUTCDate()}, ${moment.slice(11, 16)}`
-    const minute = (time: number) => new Date(time).toISOString().slice(0, 16)
+    const minute = (time: number) => `${new Date(time).toISOString().slice(0, 16)}:00`
+    const exact = (moment: string) => (moment.length === 16 ? `${moment}:00` : moment.slice(0, 19))
     const holds = (moment: string) => history.windows.some((each) => each.from <= moment && moment <= each.until)
 
     const first = $derived(history.windows[0]?.from ?? '')
     const last = $derived(history.windows.at(-1)?.until ?? '')
     const where = $derived(history.places.find((place) => place.id === on)?.name ?? server.name)
-    const chosen = $derived(picked.slice(0, 16))
+    const chosen = $derived(exact(picked))
     const away = $derived(chosen !== '' && !Number.isNaN(at(chosen).getTime()) && at(chosen).getTimezoneOffset() !== 0)
     const quick = $derived(
         [
-            { label: '10 minutes ago', back: 10 },
-            { label: 'An hour ago', back: 60 },
-            { label: 'A day ago', back: 1440 }
-        ]
-            .map((each) => ({ ...each, moment: minute(Date.now() - each.back * 60_000) }))
-            .filter((each) => holds(each.moment))
+            { label: 'The newest it has', moment: last },
+            { label: '10 minutes ago', moment: minute(Date.now() - 10 * 60_000) },
+            { label: 'An hour ago', moment: minute(Date.now() - 60 * 60_000) },
+            { label: 'A day ago', moment: minute(Date.now() - 1440 * 60_000) }
+        ].filter((each) => holds(each.moment))
     )
 
     $effect(() => {
@@ -197,7 +203,7 @@
                         id="history-moment"
                         type="datetime-local"
                         class="max-w-60 font-mono text-[12.5px]"
-                        min={first}
+                        min={first.slice(0, 16)}
                         max={last}
                         step="60"
                         bind:value={picked}
@@ -214,7 +220,7 @@
                     </p>
                     {#if quick.length > 0}
                         <div class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1">
-                            {#each quick as each (each.back)}
+                            {#each quick as each (each.label)}
                                 <button
                                     type="button"
                                     class="focus-ring min-h-7 cursor-pointer rounded-sm text-[12.5px] font-medium text-primary-strong underline-offset-4 hover:underline max-sm:min-h-11"

@@ -91,7 +91,7 @@ final readonly class DatabaseHandOver
             }
 
             if ($application->server->unreachable_since !== null) {
-                $this->connections->connect($application, $copy);
+                $this->connections->connect($application, $copy, dead: true);
                 $this->connections->disconnect($application, $source);
                 $names['later'][] = (string) $application->name;
                 $names['away'][] = (string) $application->server->name;

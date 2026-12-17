@@ -15,6 +15,7 @@ use App\Jobs\StartHistory;
 use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Services\Database\Backup;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RestorePlaces;
@@ -77,8 +78,8 @@ final class DatabaseHistoryController extends Controller
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
 
-        $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i']], ['moment.*' => 'Pick a day and a time.'])['moment'];
-        $moment = CarbonImmutable::createFromFormat('!Y-m-d\TH:i', $value, 'UTC');
+        $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s']], ['moment.*' => 'Pick a day and a time.'])['moment'];
+        $moment = CarbonImmutable::createFromFormat(strlen($value) === 16 ? '!Y-m-d\TH:i' : '!Y-m-d\TH:i:s', $value, 'UTC');
         $history = DatabaseHistory::of($server, $database->type);
         $copy = $history === null || $histories->refusal($server) !== null || $moment->lt($database->created_at) ? null : $histories->copyFor($history, $moment);
 
@@ -110,7 +111,7 @@ final class DatabaseHistoryController extends Controller
         activity()->performedOn($back)->causedBy($request->user())->withProperties(['of' => $database->name, 'at' => $stamp])->log('database_rebuilt');
         GoBackInTime::dispatch($back, (string) $copy->getKey(), $stamp, $by);
 
-        return to_route('servers.databases.show', [$on, $back])->with('success', "Making {$name}" . ($on->is($server) ? '' : " on {$on->name}") . " as {$database->name} was at {$moment->format('M j, H:i')} UTC.");
+        return to_route('servers.databases.show', [$on, $back])->with('success', "Making {$name}" . ($on->is($server) ? '' : " on {$on->name}") . " as {$database->name} was at " . Backup::moment($stamp) . ' UTC.');
     }
 
     private function assertKept(Server $server, ManagedDatabase $database): void

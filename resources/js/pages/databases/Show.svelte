@@ -5,8 +5,8 @@
 <script lang="ts">
     import AppHead from '@/components/AppHead.svelte'
     import SectionIndex from '@/components/applications/SectionIndex.svelte'
+    import AwayNotice from '@/components/AwayNotice.svelte'
     import BackLink from '@/components/BackLink.svelte'
-    import AwayNotice from '@/components/databases/AwayNotice.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import CopyNotice from '@/components/databases/CopyNotice.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
@@ -634,7 +634,18 @@
 {/if}
 
 {#if database.status === 'away' && !replica?.down}
-    <AwayNotice {server} {database} from={comesFrom} />
+    {#snippet toItsBackups()}
+        <a href="#backups" class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
+            >Go to its backups</a
+        >
+    {/snippet}
+    <AwayNotice
+        server={server.name}
+        advice={comesFrom === null
+            ? null
+            : `If it's gone, make ${database.name} again on another server, from ${comesFrom === 'minute' ? 'the newest moment in your bucket' : 'its newest backup'}.`}
+        action={comesFrom === null ? undefined : toItsBackups}
+    />
 {/if}
 
 {#if restore?.copy_of}
