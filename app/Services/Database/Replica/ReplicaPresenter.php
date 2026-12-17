@@ -115,7 +115,7 @@ final readonly class ReplicaPresenter
     {
         $tried = Activity::query()->forSubject($application)->where('description', 'application_not_renewed')->where('created_at', '>=', $replica->switched_at)->latest('id')->first();
 
-        return ['name' => (string) $application->name, 'href' => route('servers.applications.show', [$application->server, $application]), 'error' => $tried?->getExtraProperty('error')];
+        return ['name' => (string) $application->name, 'href' => route('servers.applications.show', [$application->server, $application]), 'error' => $tried?->getProperty('error')];
     }
 
     /**

@@ -11,6 +11,7 @@ import {
     gotoServerTab,
     main,
     noSidewaysScroll,
+    streamFleet,
     test,
     useTheme,
     withProps
@@ -103,6 +104,26 @@ test.describe('A replica on another server', () => {
         await card(page).getByRole('button', { name: 'Add a replica' }).click()
         await expect(dialog(page)).toContainText("forge-01 is this team's only server. Add another one first.")
         await expect(dialog(page).getByRole('link', { name: 'Add a server' })).toBeVisible()
+    })
+
+    test('it keeps up while the rest of the page refreshes all the time', async ({ page }) => {
+        const current: { replica: Record<string, unknown> } = {
+            replica: { ...following, apps: [{ name: 'atlas', href: '#atlas', error: 'It did not start.' }] }
+        }
+        const fleet = await streamFleet(page, (props) => {
+            if ('replica' in props) {
+                props.replica = current.replica
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await fleet.subscribed()
+        await expect(page.getByTestId('replica-apps')).toContainText('atlas still has the old address.')
+
+        current.replica = following
+        const busy = setInterval(() => fleet.changed(), 900)
+        await expect(page.getByTestId('replica-apps'))
+            .toHaveCount(0, { timeout: 15_000 })
+            .finally(() => clearInterval(busy))
     })
 
     test('an old copy on a server that is away is said to go once it answers', async ({ page }) => {

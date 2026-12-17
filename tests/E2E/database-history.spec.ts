@@ -165,6 +165,12 @@ test.describe('going back in time', () => {
             'Dec 12, 14:31 to Dec 16, 11:58'
         ])
         await noSidewaysScroll(page)
+
+        await card(page).getByLabel('Moment, in UTC').fill('2026-12-12T14:15')
+        await card(page).getByRole('button', { name: 'Make a database as it was' }).click()
+        await expect(
+            card(page).getByText('Coresmith has no changes from that minute. Pick one within the times above.')
+        ).toBeVisible()
     })
 
     test('without a bucket or the plan, the card says what it needs and offers nothing else', async ({ page }) => {

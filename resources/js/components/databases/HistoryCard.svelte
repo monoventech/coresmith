@@ -77,7 +77,12 @@
         event.preventDefault()
 
         if (!holds(chosen)) {
-            errors = { moment: `Pick a minute from ${shown(first)} to ${shown(last)} UTC.` }
+            errors = {
+                moment:
+                    history.windows.length > 1
+                        ? 'Coresmith has no changes from that minute. Pick one within the times above.'
+                        : `Pick a minute from ${shown(first)} to ${shown(last)} UTC.`
+            }
 
             return
         }

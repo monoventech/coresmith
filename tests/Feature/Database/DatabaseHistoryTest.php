@@ -9,6 +9,7 @@ use App\Exceptions\OffsiteCleanupFailed;
 use App\Jobs\ChangeEngineVersion;
 use App\Jobs\ClearHistory;
 use App\Jobs\EndHistory;
+use App\Jobs\FinishHistory;
 use App\Jobs\GoBackInTime;
 use App\Jobs\KeepHistory;
 use App\Jobs\StartHistory;
@@ -169,6 +170,24 @@ test('each minute ships what is waiting and moves the newest moment on', functio
         ->and($config)->toContain('/' . HISTORY_FOLDER . '/' . HISTORY_LINE . '/log/00000001000000000000000B.' . $at . '.gz?')
         ->and($config)->not->toContain('SECRET')
         ->and($history->error)->toBeNull();
+});
+
+test('what the old server still kept when another took over ends the stretch it belongs to', function () {
+    $history = historyOn($this->server);
+    $before = historyCopy($history, '2026-12-16 11:00:00', '2026-12-16 11:57:00');
+    $ended = $history->only(['line', 'bucket', 'folder']);
+    $other = Server::factory()->for($this->team)->active()->create(['name' => 'db-02']);
+    $history->forceFill(['server_id' => $other->id, 'line' => '01kd0000000000000000000000'])->save();
+    $after = historyCopy($history, '2026-12-16 11:59:50', null);
+    $at = CarbonImmutable::parse('2026-12-16 11:58:40', 'UTC');
+    $this->ssh->respondToSequence('@@engine', [[historyLook(['00000001000000000000000A' => $at->getTimestamp()])], [historyLook()]])->respondTo('curl --fail-early', "@@sent 00000001000000000000000A\n");
+
+    app()->call([new FinishHistory($history, $this->server, $ended), 'handle']);
+
+    expect($before->refresh()->covers_until->equalTo($at))->toBeTrue()
+        ->and($after->refresh()->covers_until)->toBeNull()
+        ->and(implode("\n", $this->ssh->uploads()))->toContain(HISTORY_LINE . "/log/00000001000000000000000A.{$at->getTimestamp()}.gz")
+        ->and($history->refresh()->line)->toBe('01kd0000000000000000000000');
 });
 
 test('with nothing waiting, an idle PostgreSQL is covered up to a minute ago, but not when its log is stuck', function (string $engine, string $until) {
