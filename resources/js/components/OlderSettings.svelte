@@ -3,8 +3,8 @@
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
     import { Button } from '@/components/ui/button'
-    import { some } from '@/lib/databases'
     import type { AppSettings } from '@/lib/databases'
+    import { some } from '@/lib/databases'
     import { cn } from '@/lib/utils'
     import { router } from '@inertiajs/svelte'
 
@@ -31,10 +31,11 @@
     const older = $derived(inState('older'))
     const failed = $derived(inState('failed'))
     const waiting = $derived([...older, ...failed])
+    const busy = $derived(restarting.length > 0)
     const canRestart = $derived(href !== null && waiting.some((app) => app.can_restart !== false))
 
     $effect(() => {
-        if (restarting.length === 0) {
+        if (!busy) {
             return
         }
 
@@ -54,7 +55,7 @@
     }
 </script>
 
-{#if restarting.length > 0}
+{#if busy}
     <p
         class={cn('tint-primary m-0 rounded-lg border px-3.5 py-2.5 text-[12.5px]', className)}
         role="status"

@@ -9,8 +9,8 @@
     import { Label } from '@/components/ui/label'
     import * as RadioGroup from '@/components/ui/radio-group'
     import { ask } from '@/lib/databaseData'
-    import { some } from '@/lib/databases'
     import type { DatabasePool, PoolNumbers } from '@/lib/databases'
+    import { some } from '@/lib/databases'
     import { cn } from '@/lib/utils'
     import { router } from '@inertiajs/svelte'
 
