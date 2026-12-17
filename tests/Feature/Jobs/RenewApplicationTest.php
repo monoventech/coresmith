@@ -3,11 +3,16 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Enums\DatabaseType;
 use App\Enums\PowerState;
 use App\Exceptions\SettingsTurnedDown;
+use App\Jobs\LinkServers;
 use App\Jobs\RenewApplication;
 use App\Jobs\StopApplication;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\ServerLink;
 use App\Services\Deployment\AppSettings;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Queue\MaxAttemptsExceededException;
@@ -102,6 +107,18 @@ test('an app that does not start goes back to the settings it ran with, and the 
         ->and(app(AppSettings::class)->state($app))->toBe(['state' => 'failed', 'error' => "The web process didn't start. It logged: Error: API_TOKEN is missing. It runs with its older settings again."])
         ->and(Activity::query()->where('description', 'application_not_renewed')->sole()->getProperty('kept'))->toBeTrue();
 });
+
+test('a link only the older settings used goes once the app runs without them', function (array $answers, int $links) {
+    Queue::fake();
+    $app = renewApp(['running_env' => "API_URL=https://old.test\nDATABASE_URL=postgresql://shop:sekret@10.206.0.9:5432/shop"]);
+    $databases = Server::factory()->for($app->team)->active()->create(['link_address' => '10.206.0.9']);
+    ManagedDatabase::factory()->for($databases)->for($app->team)->create(['type' => DatabaseType::Postgresql, 'port' => 5432]);
+    ServerLink::query()->create(['database_server_id' => $databases->id, 'app_server_id' => $app->server_id, 'state' => ServerLink::LINKED]);
+
+    renewRun($app, renewTransport($answers));
+
+    Queue::assertPushed(LinkServers::class, $links);
+})->with(['it starts' => [['200'], 1], 'it goes back' => [['200', '500', '500'], 0]]);
 
 test('an app that starts with neither says so', function () {
     $app = renewApp();

@@ -87,6 +87,7 @@ final readonly class AppRestart
         $application->forceFill(['renewing_at' => null])->save();
         activity()->performedOn($application)->withProperties(['started' => !AppSettings::idle($application)])->log('application_renewed');
         KeepPool::after($application);
+        $this->links->tidy($application);
     }
 
     private function link(Application $application): void
