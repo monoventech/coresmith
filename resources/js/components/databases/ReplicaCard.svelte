@@ -4,6 +4,7 @@
     // See LICENSE file in the project root.
     import FieldError from '@/components/FieldError.svelte'
     import PlanNote from '@/components/settings/PlanNote.svelte'
+    import { Badge } from '@/components/ui/badge'
     import { Button, buttonVariants } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import * as Progress from '@/components/ui/progress'
@@ -37,6 +38,21 @@
     const usable = $derived(replica.places.filter((place) => place.reason === null))
     const target = $derived(usable.find((place) => place.id === picked) ?? null)
     const without = $derived(replica.down)
+    const badge = $derived.by(() => {
+        if (replica.state !== 'following') {
+            return null
+        }
+
+        if (replica.error || replica.down) {
+            return replica.down
+                ? { tone: 'warning' as const, label: 'Ready to take over' }
+                : { tone: 'destructive' as const, label: 'Not following' }
+        }
+
+        return replica.behind
+            ? { tone: 'warning' as const, label: 'Behind' }
+            : { tone: 'success' as const, label: 'Up to date' }
+    })
     const addresses = $derived(
         replica.address === null
             ? []
@@ -44,7 +60,7 @@
                   { label: `On ${other}`, value: replica.address.here },
                   ...(replica.address.elsewhere === null
                       ? []
-                      : [{ label: 'On servers linked to it', value: replica.address.elsewhere }])
+                      : [{ label: `On ${server.name} and your apps' servers`, value: replica.address.elsewhere }])
               ]
     )
 
@@ -94,7 +110,10 @@
 </script>
 
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="replica-card">
-    <h3 class="type-h3 m-0 mb-1">Replica</h3>
+    <div class="mb-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 class="type-h3 m-0">Replica</h3>
+        {#if badge}<Badge variant={badge.tone} dot>{badge.label}</Badge>{/if}
+    </div>
 
     {#if replica.state === 'off'}
         <p class="m-0 text-[12.5px] text-muted-foreground">
@@ -165,9 +184,12 @@
             {:else}
                 <span class="font-mono">{other}</span>
             {/if}
-            {#if replica.behind}is {replica.behind} behind {server.name}.{:else if !replica.error}has every change.{/if}
-            {#if replica.current_until && (replica.behind || replica.error || replica.down)}
-                It has everything up to {replica.current_until}.
+            {#if replica.behind && !replica.down}
+                is {replica.behind} behind {server.name}.
+            {:else if replica.current_until && (replica.error || replica.down)}
+                has every change up to {replica.current_until}.
+            {:else}
+                has every change.
             {/if}
         </p>
         {#if replica.unlinked.length > 0}
@@ -252,9 +274,7 @@
                             <label
                                 class={cn(
                                     'flex min-h-11 items-start gap-3 rounded-xl border px-3.5 py-3',
-                                    place.reason === null
-                                        ? 'cursor-pointer hover:bg-muted'
-                                        : 'cursor-not-allowed opacity-80',
+                                    place.reason === null ? 'cursor-pointer hover:bg-muted' : 'cursor-not-allowed',
                                     picked === place.id ? 'option-selected' : 'border-border'
                                 )}
                                 data-testid="replica-place"
@@ -269,7 +289,10 @@
                                 <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                                     <span
                                         id={`replica-place-${place.id}`}
-                                        class="font-mono text-[13px] font-medium break-all">{place.name}</span
+                                        class={cn(
+                                            'font-mono text-[13px] font-medium break-all',
+                                            place.reason !== null && 'text-muted-foreground'
+                                        )}>{place.name}</span
                                     >
                                     {#if place.reason}
                                         <span
@@ -317,8 +340,8 @@
         </Dialog.Header>
         {#if without}
             <p class="m-0 mt-3 text-[13px]">
-                Apps on other servers restart with the new address now, and apps on {server.name} once it's back. Coresmith
-                keeps the data {server.name} had for 7 days, then makes it the replica.
+                Apps on other servers restart with the new address now. When {server.name} is back, its own apps do too and
+                it becomes the replica. Coresmith keeps the data it had for 7 days.
             </p>
         {/if}
         <Dialog.Footer class="mt-6">

@@ -820,6 +820,15 @@
                 <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
                     <div class="flex min-w-0 flex-col gap-4">
                         {@render backupsCard()}
+                        {#if replica}
+                            <ReplicaCard
+                                {replica}
+                                {server}
+                                {database}
+                                busy={running || version?.state === 'running'}
+                                bind:switching
+                            />
+                        {/if}
                     </div>
                     <div class="flex min-w-0 flex-col gap-4">
                         {#if history}
@@ -828,15 +837,6 @@
                                 {server}
                                 {database}
                                 busy={unavailable || version?.state === 'running'}
-                            />
-                        {/if}
-                        {#if replica}
-                            <ReplicaCard
-                                {replica}
-                                {server}
-                                {database}
-                                busy={running || version?.state === 'running'}
-                                bind:switching
                             />
                         {/if}
                         {#if can.import}

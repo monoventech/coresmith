@@ -19,6 +19,7 @@ use App\Models\DatabasePool;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\ServerLink;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseHealth;
@@ -26,6 +27,7 @@ use App\Services\Database\EngineSettings;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\QueryStats;
 use App\Services\Links\LinkAddresses;
+use App\Services\Links\ServerLinks;
 use App\Services\Server\ServerMemory;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Collection;
@@ -34,7 +36,7 @@ use Throwable;
 
 final readonly class ReplicaSwitch
 {
-    public function __construct(private PostgresReplica $engine, private DatabaseConnections $databases, private SSHConnectionManager $connections) {}
+    public function __construct(private PostgresReplica $engine, private DatabaseConnections $databases, private ServerLinks $links, private SSHConnectionManager $connections) {}
 
     public function over(DatabaseReplica $replica): void
     {
@@ -160,6 +162,7 @@ final readonly class ReplicaSwitch
         if (DatabasePool::onServer($now)->where('state', '!=', DatabasePool::FAILED)->exists()) {
             rescue(fn() => (new KeepPool($now))->runNow());
             KeepPool::dispatch($left);
+            ServerLink::query()->where('database_server_id', $now->getKey())->where('state', ServerLink::LINKED)->get()->each(fn(ServerLink $link) => rescue(fn() => $this->links->join($link)));
         }
 
         $databases->each(function (ManagedDatabase $database): void {

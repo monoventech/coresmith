@@ -39,6 +39,10 @@ class DatabaseReplica extends Model
 
     public const KEPT = [self::COPYING, self::FOLLOWING, self::RETURNING];
 
+    public const CHANGING = [self::STARTING, self::COPYING, self::SWITCHING, self::STOPPING];
+
+    public const PASSWORD = '/^[A-Za-z0-9]{20,64}$/D';
+
     public const GIVES_UP_MINUTES = 50;
 
     protected $guarded = ['id'];

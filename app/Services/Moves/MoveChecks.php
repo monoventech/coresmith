@@ -20,6 +20,7 @@ use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
 use App\Http\Requests\Service\ServiceRequest;
 use App\Models\DatabasePool;
+use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\SavedQuery;
 use App\Models\Service;
@@ -71,6 +72,7 @@ final class MoveChecks
             ...array_map(fn(array $server): ?string => $this->server($server, $refs, $cloud), $servers),
             ...array_map(fn(array $application): ?string => $this->passes($application, $this->applicationRules($refs)) ? null : $this->named($application['name'] ?? null, 'An app') . "'s settings in the file aren't valid. Download the move file again.", $applications),
             ...array_map(fn(array $database): ?string => $this->passes($database, $this->databaseRules($refs)) ? null : 'The ' . $this->named($database['name'] ?? null, 'moved') . " database's settings in the file aren't valid. Download the move file again.", $this->records($payload, 'databases')),
+            ...array_map(fn(array $replica): ?string => $this->passes($replica, $this->replicaRules($refs, $replica)) ? null : "A replica's settings in the file aren't valid. Download the move file again.", $this->records($payload, 'replicas')),
             ...array_map(fn(array $service): ?string => $this->passes($service, $this->serviceRules($refs, $service)) ? null : $this->named($service['name'] ?? null, 'A service') . "'s settings in the file aren't valid. Download the move file again.", $this->records($payload, 'services')),
             $this->backups($payload['backup_destination'] ?? null),
             ...array_map(fn(array $record): ?string => $this->passes($record, ['ref' => ['required'], 'name' => ['required', 'string', 'max:255']]) ? null : self::PART, $this->records($payload, 'projects')),
@@ -184,6 +186,26 @@ final class MoveChecks
             'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],
             'pool.state' => ['required_with:pool', Rule::in(DatabasePool::RUNNING)],
             'pool.switched_at' => ['nullable', 'date'],
+        ];
+    }
+
+    /**
+     * @param  array<string, list<string>>  $refs
+     * @param  array<string, mixed>  $replica
+     * @return array<string, list<mixed>>
+     */
+    private function replicaRules(array $refs, array $replica): array
+    {
+        return [
+            'server' => ['required', Rule::in($refs['servers'])],
+            'replica_server' => ['required', Rule::in($refs['servers']), Rule::notIn([$replica['server'] ?? null])],
+            'type' => ['required', Rule::in([DatabaseType::Postgresql->value])],
+            'state' => ['required', Rule::in([DatabaseReplica::FOLLOWING, DatabaseReplica::RETURNING, DatabaseReplica::FAILED])],
+            'password' => ['nullable', 'string', 'regex:' . DatabaseReplica::PASSWORD],
+            'major' => ['nullable', 'integer', 'between:1,999'],
+            'bytes' => ['nullable', 'integer', 'min:0'],
+            'copied_at' => ['nullable', 'date'],
+            'switched_at' => ['nullable', 'date'],
         ];
     }
 

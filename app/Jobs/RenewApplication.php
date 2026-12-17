@@ -12,6 +12,7 @@ use App\Enums\PowerState;
 use App\Events\FleetChanged;
 use App\Exceptions\ProcessDidNotStart;
 use App\Models\Application;
+use App\Models\ServerLink;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\LogSanitizer;
@@ -55,8 +56,10 @@ final class RenewApplication implements ShouldQueue
                 return;
             }
 
-            $unlinked = $links->bring($application);
-            $unlinked === null || throw new RuntimeException($unlinked);
+            foreach ($links->needed($application)->where('state', '!=', ServerLink::LINKED) as $link) {
+                $unlinked = $links->join($link);
+                $unlinked === null || throw new RuntimeException($unlinked);
+            }
 
             $connection = $connections->for($application->server);
             $environment->write($connection, $application);

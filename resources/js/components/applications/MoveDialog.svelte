@@ -163,9 +163,7 @@
                                     <label
                                         class={cn(
                                             'flex min-h-11 items-start gap-3 rounded-xl border px-3.5 py-3',
-                                            server.usable
-                                                ? 'cursor-pointer hover:bg-muted'
-                                                : 'cursor-not-allowed opacity-80',
+                                            server.usable ? 'cursor-pointer hover:bg-muted' : 'cursor-not-allowed',
                                             picked === server.id ? 'option-selected' : 'border-border'
                                         )}
                                         data-testid="move-target"
@@ -182,7 +180,10 @@
                                         <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                                             <span
                                                 id={`move-target-${server.id}`}
-                                                class="font-mono text-[13px] font-medium break-all">{server.name}</span
+                                                class={cn(
+                                                    'font-mono text-[13px] font-medium break-all',
+                                                    !server.usable && 'text-muted-foreground'
+                                                )}>{server.name}</span
                                             >
                                             {#if server.reason || server.note}
                                                 <span
