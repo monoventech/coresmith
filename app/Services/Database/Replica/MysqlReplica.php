@@ -33,6 +33,8 @@ final class MysqlReplica extends ReplicaEngine
 
     private const POSITION = '[^\s:]+\.\d+:\d+';
 
+    private const PATIENCE_SECONDS = 1200;
+
     public function __construct(private readonly MysqlDriver $mysql, private readonly EngineTuner $tuner) {}
 
     public function facts(SSHConnection $connection): EngineFacts
@@ -51,6 +53,7 @@ final class MysqlReplica extends ReplicaEngine
             $facts->records === 'off' && $engine !== 'MariaDB' => "{$engine} on {$server} has its binary log turned off (skip-log-bin or disable-log-bin in its settings), and a replica follows that log. Take that out and restart {$engine}, then try again.",
             !in_array($facts->records, ['off', 'ROW'], true) => "{$engine} on {$server} has binlog_format set to {$facts->records}, which a replica can't follow safely. Set it to ROW, then try again.",
             isset($facts->notes['hidden']) => "{$engine} on {$server} encrypts its binary log, so a replica can't be made of it.",
+            isset($facts->notes['upstream']) => "{$engine} on {$server} follows another server itself, so a replica of it would follow both. Stop that, then try again.",
             isset($facts->notes['partial']) => "{$engine} on {$server} leaves some databases out of its binary log (binlog-do-db or binlog-ignore-db), so a replica would miss changes. Take that out, then try again.",
             ($facts->notes['late'] ?? null) === 'unread' => "{$engine} on {$server} doesn't read Coresmith's settings, because its own settings file leaves their folder out. Put {$engine}'s usual settings file back, then try again.",
             isset($facts->notes['late']) => "{$engine} on {$server} gets {$facts->notes['late']} from a settings file that overrules Coresmith's, so a switch to the replica wouldn't be safe. Take that line out, then try again.",
@@ -77,6 +80,10 @@ final class MysqlReplica extends ReplicaEngine
         $this->keep($connection, 'word', $word . "\n");
         $result = $connection->executeWithInput($this->command($server, MysqlReplicaScripts::ALLOW, []), $this->user($server, $password), self::SWITCH_SECONDS, sudo: true);
 
+        if (str_contains($result->output, 'refused port 3309')) {
+            throw new ReplicaRefused('Port ' . MysqlReplicaScripts::STREAM_PORT . " on {$server->name} is taken by another program, and the copy needs it for a few minutes. Stop that program, then try again.");
+        }
+
         if (!$this->says($result->output, 'allowed')) {
             throw new ReplicaRefused("{$this->engine($server)} on {$server->name} refused the replica's user." . $this->detail($result->output, 'refused'));
         }
@@ -87,8 +94,10 @@ final class MysqlReplica extends ReplicaEngine
         $server = $connection->server();
         $engine = $this->engine($server);
 
-        if ($clear && $this->says($this->run($connection, MysqlReplicaScripts::CLEAR, self::LOOK_SECONDS)->output, 'taken')) {
-            throw new ReplicaRefused("{$server->name} already has {$engine} databases that Coresmith didn't make, so it can't hold a replica. Pick another server.");
+        $ours = in_array(DatabaseType::Mysql->value, (array) (((array) $server->meta)['installed_databases'] ?? []), true);
+
+        if ($clear && $this->says($this->run($connection, MysqlReplicaScripts::CLEAR, self::LOOK_SECONDS, $ours ? '1' : '0')->output, 'taken')) {
+            throw new ReplicaRefused("{$engine} on {$server->name} wasn't installed by Coresmith or already holds databases, so {$server->name} can't keep a replica. Pick another server.");
         }
 
         $package = (string) PackageNames::on($server, 'mysql-server');
@@ -99,11 +108,31 @@ final class MysqlReplica extends ReplicaEngine
             throw new ReplicaRefused("Coresmith couldn't install {$engine} on {$server->name}. It said: " . Str::limit(trim((string) Str::afterLast(trim($result->output), "\n")), 200));
         }
 
+        $clear && $connection->execute('install -d -m 700 ' . MysqlReplicaScripts::WORK . ' && touch ' . MysqlReplicaScripts::WORK . '/ours', sudo: true)->throw();
         MysqlDriver::isMariaDb($server->os_name) && $this->bringTool($connection);
+        $there = $this->facts($connection);
+        $mismatch = $this->mismatch($facts, $there, $connection);
+        $mismatch === null || throw new ReplicaRefused("{$server->name} got {$engine} {$mismatch}. A replica needs the same version, so update {$engine} on the server that runs the older one, then try again.");
 
-        if ($clear && !$this->facts($connection)->follows) {
+        if ($clear && !isset($there->notes['replica'])) {
             $this->settle($connection, $facts);
         }
+    }
+
+    private function mismatch(EngineFacts $live, EngineFacts $there, SSHConnection $connection): ?string
+    {
+        $theirs = (string) ($live->notes['release'] ?? '');
+        $ours = trim($connection->execute('{ mariadbd --version || mysqld --version || /usr/libexec/mysqld --version || /usr/libexec/mariadbd --version; } 2> /dev/null | head -n 1', sudo: true)->output);
+        $version = fn(string $said): array => preg_match('/(\d+)\.(\d+)\.(\d+)/', $said, $parts) === 1 ? array_map(intval(...), array_slice($parts, 1)) : [];
+        [$a, $b] = [$version($theirs), $version($ours)];
+
+        if ($a === [] || $b === []) {
+            return null;
+        }
+
+        $exact = !str_contains(strtolower($theirs), 'maria') && version_compare(implode('.', $a), '8.0.37', '<');
+
+        return array_slice($a, 0, $exact ? 3 : 2) === array_slice($b, 0, $exact ? 3 : 2) ? null : implode('.', $b) . ', and the live server runs ' . implode('.', $a);
     }
 
     public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, string $word, bool $aside, bool $tight): void
@@ -114,6 +143,7 @@ final class MysqlReplica extends ReplicaEngine
         $this->keep($connection, 'client', $this->client($server, $password));
         $this->keep($connection, 'word', $word . "\n");
         $this->keep($connection, 'carry', (string) base64_decode($facts->notes['carry'] ?? '', true));
+        $this->keep($connection, 'root', (string) base64_decode($facts->notes['root'] ?? '', true));
         $this->keep($connection, 'settings', (string) base64_decode($facts->notes['settings'] ?? '', true));
         $this->keep($connection, 'copy', MysqlReplicaScripts::START . MysqlReplicaScripts::COPY);
 
@@ -160,9 +190,9 @@ final class MysqlReplica extends ReplicaEngine
         };
     }
 
-    public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): TakeOver
+    public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb, ?string $events = null): TakeOver
     {
-        $result = $this->run($connection, MysqlReplicaScripts::PROMOTE, self::SWITCH_SECONDS, $upTo ?? '-');
+        $result = $this->run($connection, MysqlReplicaScripts::PROMOTE, self::TAKEOVER_SECONDS, $upTo ?? '-', $events ?? '-', (string) self::PATIENCE_SECONDS);
 
         if (preg_match('/^' . PostgresReplicaScripts::SAYS . ' live (\d+) (' . self::POSITION . ')$/m', $result->output, $took) === 1) {
             return new TakeOver($took[1] === '0' ? null : CarbonImmutable::createFromTimestamp((int) $took[1]), $took[2]);
@@ -173,6 +203,9 @@ final class MysqlReplica extends ReplicaEngine
         throw new ReplicaRefused(match (true) {
             $this->says($result->output, 'behind') => "The replica on {$server->name} didn't get the last changes within a minute, so nothing changed.",
             $this->says($result->output, 'elsewhere') => "{$this->engine($server)} on {$server->name} doesn't run as a replica, so nothing changed.",
+            $this->says($result->output, 'down') => "{$this->engine($server)} on {$server->name} doesn't start, so it can't take over. Nothing changed.",
+            $this->says($result->output, 'stalled') => "The replica on {$server->name} still has changes to apply and stopped getting through them, so nothing changed. Try again in a few minutes.",
+            $this->says($result->output, 'stuck') => "The replica on {$server->name} stopped applying changes, so taking over now would lose some. Nothing changed." . $this->detail($result->output, 'stuck'),
             default => "The replica on {$server->name} couldn't take over." . $this->detail($result->output, 'refused'),
         });
     }

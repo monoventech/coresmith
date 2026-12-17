@@ -53,6 +53,7 @@ function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = fal
         'mysql' => "case \"\$*\" in *SCHEMATA*) echo {$databases} ;; *global.server_id*) echo {$runs[0]} ;; *global.read_only*) echo {$runs[1]} ;; *'SELECT 1'*) ;; *) said=\$(cat); case \"\$said\" in CLONE*) echo \"\$said\" >> {$root}/said; {$copies} ;; *) echo \"\$said\" >> {$root}/said ;; esac ;; esac",
         'systemctl' => "echo \"\$*\" >> {$root}/said; [ \"\$1\" != is-failed ]",
         'systemd-run' => "echo \"\$*\" >> {$root}/started; echo 'ready for connections' >> {$root}/lib-files/coresmith-puller/log.err",
+        'mysqladmin' => 'echo mysqld is alive',
         'runuser' => 'shift 3; exec "$@"',
         'chown' => 'exit 0',
         'install' => 'shift; while [ $# -gt 0 ]; do case "$1" in -o | -g | -m) shift 2 ;; *) mkdir -p "$1"; shift ;; esac; done',
@@ -78,19 +79,20 @@ function mysqlReplicaHolds(string $what, bool $replica = false): void
     File::put("{$root}/conf", "[mysqld]\nserver_id = 2\n" . ($replica ? "read_only = ON\n" : ''));
 }
 
-test('a server stays off where another one took over, and starts everywhere else', function (?string $answer, string $settings, bool $starts) {
+test('a server stays off where another one took over, and starts everywhere else', function (?string $answer, string $settings, string $follows, bool $starts) {
     File::put("{$this->root}/conf", $settings);
-    $run = mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => $answer === null ? 'exit 1' : "printf '{$answer}\\n'"], "{$this->root}/conf", '10.206.0.2', '3');
+    $run = mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => $answer === null ? 'exit 1' : "case \"\$*\" in *SHOW*) printf '{$follows}' ;; *) printf '{$answer}\\n' ;; esac"], "{$this->root}/conf", '10.206.0.2', '3');
 
     expect($run->exitCode())->toBe($starts ? 0 : PostgresReplicaScripts::STAY_OFF);
 })->with([
-    'the other one took over' => ['3\t0', "[mysqld]\nserver_id = 2\n", false],
-    'the other one took over, with many switches behind them' => ['11\t0', "[mysqld]\nserver_id = 9\n", false],
-    'the other one follows this one' => ['3\t1', "[mysqld]\nserver_id = 2\n", true],
-    'this one took over last' => ['2\t0', "[mysqld]\nserver_id = 3\n", true],
-    'nobody answers' => [null, "[mysqld]\nserver_id = 2\n", true],
-    'this one is the replica' => ['9\t0', "[mysqld]\nserver_id = 2\nread_only = ON\n", true],
-    'no settings of ours' => ['9\t0', '', true],
+    'the other one took over' => ['3\t0', "[mysqld]\nserver_id = 2\n", '', false],
+    'the other one took over, with many switches behind them' => ['11\t0', "[mysqld]\nserver_id = 9\n", '', false],
+    'someone made the replica take writes by hand' => ['3\t0', "[mysqld]\nserver_id = 2\n", 'Replica_IO_Running: Yes', true],
+    'the other one follows this one' => ['3\t1', "[mysqld]\nserver_id = 2\n", '', true],
+    'this one took over last' => ['2\t0', "[mysqld]\nserver_id = 3\n", '', true],
+    'nobody answers' => [null, "[mysqld]\nserver_id = 2\n", '', true],
+    'this one is the replica' => ['9\t0', "[mysqld]\nserver_id = 2\nread_only = ON\n", '', true],
+    'no settings of ours' => ['9\t0', '', '', true],
 ]);
 
 test('what stopped a replica is said in words someone can use', function (string $status, string $said) {
@@ -103,17 +105,24 @@ test('what stopped a replica is said in words someone can use', function (string
     'a change that does not fit' => ["  Slave_IO_Running: Yes\n  Last_IO_Errno: 0\n  Last_IO_Error: \n  Last_SQL_Error: Duplicate entry '7' for key 'PRIMARY'", "Duplicate entry '7' for key 'PRIMARY'"],
 ]);
 
-test('a replica notes when it last heard from the live server, not the time it is now', function (string $status, string $beat, ?string $notes) {
+test('a replica notes the last moment it heard from the live server with nothing left to send, never more', function (bool $maria, string $state, array $beats, array $committed, array $notes) {
     File::put("{$this->root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
-    File::put("{$this->root}/work/current", "1765999000\n");
-    mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => "case \"\$*\" in *{$beat}*) echo 1766000000 ;; *STATUS*G*) cat <<'S'\n{$status}\nS\n;; esac"], "{$this->root}/conf", '10.206.0.2', '1');
+    File::put("{$this->root}/work/current", "900\n");
+    $seen = [];
 
-    expect(trim(File::get("{$this->root}/work/current")))->toBe($notes ?? '1765999000');
+    foreach ([1000, 1015, 1030] as $round => $now) {
+        File::put("{$this->root}/now", "{$now}\n");
+        $heartbeats = $maria ? "*'ALL SLAVES'*) echo '  Slave_received_heartbeats: {$beats[$round]}' ;;" : "*COUNT_RECEIVED_HEARTBEATS*) printf '{$beats[$round]}\\t{$committed[$round]}\\n' ;;";
+        mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['date' => "cat {$this->root}/now", 'mysql' => "case \"\$*\" in {$heartbeats} *STATUS*G*) cat <<'S'\n{$state}\nS\n;; esac"], "{$this->root}/conf", '10.206.0.2', '1');
+        $seen[] = (int) trim(File::get("{$this->root}/work/current"));
+    }
+
+    expect($seen)->toBe($notes);
 })->with([
-    'MySQL, up to date' => ["  Replica_IO_Running: Yes\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: 0", 'LAST_HEARTBEAT_TIMESTAMP', '1766000000'],
-    'MariaDB, up to date' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 0", 'SLAVE_LAST_HEARTBEAT', '1766000000'],
-    'behind' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 12", 'SLAVE_LAST_HEARTBEAT', null],
-    'cut off' => ["  Replica_IO_Running: Connecting\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: NULL", 'LAST_HEARTBEAT_TIMESTAMP', null],
+    'MySQL, heartbeats, then a commit' => [false, "  Replica_IO_Running: Yes\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: 0", [5, 8, 8], [0, 0, 1020], [900, 1000, 1020]],
+    'MariaDB, heartbeats, then none' => [true, "  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 0", [5, 8, 8], [0, 0, 0], [900, 1000, 1000]],
+    'behind' => [true, "  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 12", [5, 8, 9], [0, 0, 0], [900, 900, 900]],
+    'cut off' => [false, "  Replica_IO_Running: Connecting\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: NULL", [5, 8, 9], [0, 1010, 1020], [900, 900, 900]],
 ]);
 
 test('both ways of saying the same thing are read alike', function (string $status, bool $maria) {
@@ -141,7 +150,7 @@ test('a copy takes its place and follows from where it ends', function (bool $ma
     expect(mysqlReplicaCopy($maria))->toStartWith('done ')
         ->and(trim(File::get("{$this->root}/lib/holds")))->toBe('new')
         ->and(File::get("{$this->root}/conf"))->toContain("server_id = 2\n", "read_only = ON\n")
-        ->and(File::get("{$this->root}/said"))->toContain(...($maria ? ["CHANGE MASTER TO MASTER_HOST = '10.206.0.1'", "MASTER_LOG_FILE = 'binlog.000012', MASTER_LOG_POS = 4711"] : ["CLONE INSTANCE FROM 'coresmith_replica'@'10.206.0.1':3306 IDENTIFIED BY 'secret'", "SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711"]))
+        ->and(File::get("{$this->root}/said"))->toContain(...($maria ? ["SET GLOBAL gtid_slave_pos = '0-1-5'; CHANGE MASTER TO MASTER_HOST = '10.206.0.1'", 'MASTER_USE_GTID = slave_pos'] : ["CLONE INSTANCE FROM 'coresmith_replica'@'10.206.0.1':3306 IDENTIFIED BY 'secret'", "SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711"]))
         ->and(File::exists("{$this->root}/lib-files/coresmith-replica"))->toBeFalse()
         ->and(File::get("{$this->root}/carried"))->toBe("[mysqld]\ninnodb_page_size = \"8192\"\nlower_case_table_names = \"1\"\ninnodb_data_file_path = \"ibdata1:12M:autoextend\"\nsql_mode = \"ANSI,TRADITIONAL\"\n");
 })->with(['MySQL' => false, 'MariaDB' => true]);

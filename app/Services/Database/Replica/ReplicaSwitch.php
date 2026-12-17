@@ -87,7 +87,8 @@ final readonly class ReplicaSwitch
 
         try {
             $this->step($replica, self::SWITCHING);
-            $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, $end, $disk);
+            ReplicaTurn::hold($replica, ReplicaEngine::TAKEOVER_SECONDS + ReplicaTurn::SECONDS);
+            $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, $end, $disk, $replica->enabled_events);
             $this->note($replica, ['at' => $took->at]);
         } catch (Throwable $e) {
             if ($this->tookOver($replica) !== true) {
@@ -118,7 +119,9 @@ final readonly class ReplicaSwitch
 
         $this->step($replica, self::SWITCHING);
         $reading === null || $this->engines->for($replica->type)->fence($this->connections->for($server), $major);
-        $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, null, $this->engines->for($replica->type)->facts($this->connections->for($other))->diskMb());
+        $disk = $this->engines->for($replica->type)->facts($this->connections->for($other))->diskMb();
+        ReplicaTurn::hold($replica, ReplicaEngine::TAKEOVER_SECONDS + ReplicaTurn::SECONDS);
+        $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, null, $disk, $replica->enabled_events);
         $took->lastChange === null || $replica->forceFill(['current_until' => $took->lastChange])->save();
         $this->finish($replica, follows: false);
     }

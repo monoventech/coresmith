@@ -139,7 +139,9 @@
             {replica.state === 'starting'
                 ? `Getting ${other} ready.`
                 : `Copying ${replica.size ?? 'the databases'} to ${other}.`}
-            {server.name} keeps working meanwhile.
+            {replica.state === 'starting' && replica.restarts
+                ? `${replica.engine} on ${server.name} restarts once, so apps can't reach it for a few seconds.`
+                : `${server.name} keeps working meanwhile.`}
         </p>
         {#if replica.progress !== null}
             <div class="mt-3 flex items-center gap-3">

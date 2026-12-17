@@ -425,6 +425,7 @@ final readonly class DatabaseReplicas
             'trouble_since' => null,
             'told_at' => null,
             'checked_at' => now(),
+            ...($reading->events === null ? [] : ['enabled_events' => $reading->events]),
         ])->save();
 
         if ($told) {

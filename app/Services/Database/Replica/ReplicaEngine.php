@@ -22,6 +22,8 @@ abstract class ReplicaEngine
 
     public const COPY_SECONDS = 43200;
 
+    public const TAKEOVER_SECONDS = 1500;
+
     abstract public function facts(SSHConnection $connection): EngineFacts;
 
     abstract public function refusal(EngineFacts $facts, string $server, string $engine): ?string;
@@ -42,7 +44,7 @@ abstract class ReplicaEngine
 
     abstract public function stop(SSHConnection $connection, int $major): string;
 
-    abstract public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): TakeOver;
+    abstract public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb, ?string $events = null): TakeOver;
 
     abstract public function startAgain(SSHConnection $connection, int $major): void;
 

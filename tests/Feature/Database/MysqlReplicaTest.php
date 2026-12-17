@@ -189,7 +189,7 @@ test('databases that Coresmith did not make are never copied over', function () 
 
     app()->call([new StartReplica($replica), 'handle']);
 
-    expect($replica->refresh()->only(['state', 'error']))->toBe(['state' => DatabaseReplica::FAILED, 'error' => "db-02 already has MySQL databases that Coresmith didn't make, so it can't hold a replica. Pick another server."])
+    expect($replica->refresh()->only(['state', 'error']))->toBe(['state' => DatabaseReplica::FAILED, 'error' => "MySQL on db-02 wasn't installed by Coresmith or already holds databases, so db-02 can't keep a replica. Pick another server."])
         ->and(replicaSaid($there, '--unit=coresmith-replica-mysql'))->toBeFalse();
 });
 

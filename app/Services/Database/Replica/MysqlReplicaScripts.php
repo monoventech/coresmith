@@ -18,12 +18,17 @@ final class MysqlReplicaScripts
 
     private const HEARD = <<<'BASH'
         heard() {
-            local beat wrote
-            beat=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -NB -e 'SELECT FLOOR(UNIX_TIMESTAMP(GREATEST(LAST_HEARTBEAT_TIMESTAMP, LAST_QUEUED_TRANSACTION_END_QUEUE_TIMESTAMP))) FROM performance_schema.replication_connection_status LIMIT 1' 2> /dev/null)
-            [ -n "$beat" ] || beat=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -NB -e "SELECT FLOOR(UNIX_TIMESTAMP(VARIABLE_VALUE)) FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'SLAVE_LAST_HEARTBEAT'" 2> /dev/null)
-            case "$beat" in '' | *[!0-9]*) beat=0 ;; esac
-            wrote=$(stat -c %Y /var/lib/mysql/coresmith-relay.[0-9]* 2> /dev/null | sort -n | tail -n 1)
-            echo $((beat > ${wrote:-0} ? beat : ${wrote:-0}))
+            local now beats committed before was
+            now=$(date +%s)
+            read -r beats committed <<< "$(timeout 10 mysql --protocol=socket --connect-timeout=3 -NB -e 'SELECT COUNT_RECEIVED_HEARTBEATS, FLOOR(UNIX_TIMESTAMP(LAST_QUEUED_TRANSACTION_ORIGINAL_COMMIT_TIMESTAMP)) FROM performance_schema.replication_connection_status LIMIT 1' 2> /dev/null)"
+            [ -n "$beats" ] || beats=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW ALL SLAVES STATUS\G' 2> /dev/null | awk -F ': ' '$1 ~ /Slave_received_heartbeats$/ { print $2; exit }')
+            read -r before was < "$work/beats" 2> /dev/null
+            printf '%s %s\n' "$now" "${beats:-0}" > "$work/beats"
+            case "$was" in '' | *[!0-9]*) was=-1 ;; esac
+            case "$beats" in '' | *[!0-9]*) beats=0 ;; esac
+            case "$committed" in '' | *[!0-9]*) committed=0 ;; esac
+            [ "$was" -ge 0 ] && [ "$beats" -gt "$was" ] || before=0
+            echo $((before > committed ? before : committed))
         }
 
         BASH;
@@ -40,11 +45,12 @@ final class MysqlReplicaScripts
         if maria; then word=SLAVE; else word=REPLICA; fi
         ask() { timeout 60 mysql --protocol=socket --connect-timeout=5 "$@"; }
         value() { ask -NB -e "SELECT @@global.$1" 2> /dev/null; }
-        since() { if [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ] && [ "$(field Seconds_Behind_Master)" = 0 ]; then heard; else cat "$work/current" 2> /dev/null; fi; }
+        since() { cat "$work/current" 2> /dev/null; }
         reads() { ask -NB -e "SELECT IF(@@global.read_only IN ('0', 'OFF'), 0, 1)" 2> /dev/null; }
-        there() { timeout 20 mysql --defaults-extra-file="$work/client" --protocol=tcp --host="$1" --port=3306 --connect-timeout=5 "${@:2}" 2> /dev/null; }
+        there() { timeout 20 mysql --defaults-file="$work/client" --protocol=tcp --host="$1" --port=3306 --connect-timeout=5 "${@:2}" 2> /dev/null; }
         answers() { for try in $(seq "$1"); do ask -e 'SELECT 1' > /dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }
-        comes_up() { local began=$SECONDS; until answers 4; do ! systemctl is-failed --quiet "$unit" && [ $((SECONDS - began)) -lt "$1" ] || return 1; done; }
+        alive() { timeout 20 mysqladmin --protocol=socket --connect-timeout=5 ping 2>&1 | grep -qE 'is alive|Access denied'; }
+        comes_up() { local began=$SECONDS; until alive; do ! systemctl is-failed --quiet "$unit" && [ $((SECONDS - began)) -lt "$1" ] || return 1; sleep 2; done; }
         locks() { mkdir -p "$(dirname "$1")"; exec 9>"$1" 8>"$2"; { flock -w "$3" 9 && flock -w "$3" 8; } || { say busy; exit 76; }; }
         logged() { { journalctl -u "$unit" --since "@$1" -o cat; find /var/log/mysql /var/log/mariadb "$data" -maxdepth 1 -name '*.log' -newermt "@$1" -exec tail -q -n 60 {} +; find "$data" -maxdepth 1 -name '*.err' -newermt "@$1" -exec tail -q -n 60 {} +; } 2> /dev/null | grep -E '\[ERROR\]' | sed -E 's/^.*\[ERROR\] *(\[[A-Za-z0-9-]+\] *)*//' | grep -v '^Aborting' | tail -n 1; }
         lasting() { sync "$1" && mv -f "$1" "$2" && sync "$2"; }
@@ -53,16 +59,20 @@ final class MysqlReplicaScripts
         position() { { ask -NB -e 'SHOW MASTER STATUS' 2> /dev/null || ask -NB -e 'SHOW BINARY LOG STATUS' 2> /dev/null; } | awk 'NR == 1 { print $1 ":" $2 }'; }
         applied() { echo "$(field Relay_Master_Log_File):$(field Exec_Master_Log_Pos)"; }
         spot() { local file=${1%:*}; echo "$((10#${file##*.})) ${1##*:}"; }
-        reached() { case "$1" in *.[0-9]*:[0-9]*) awk '{ exit !($1 > $3 || ($1 == $3 && $2 >= $4)) }' <<< "$(spot "$1") $(spot "$2")" ;; *) return 1 ;; esac; }
+        reached() { case "$1|$2" in *.[0-9]*:[0-9]*\|*.[0-9]*:[0-9]*) awk '{ exit !($1 > $3 || ($1 == $3 && $2 >= $4)) }' <<< "$(spot "$1") $(spot "$2")" ;; *) return 1 ;; esac; }
         drained() { case "$(field SQL_Running_State)" in *'read all relay log'*) [ "$(ask -NB -e "SELECT COUNT(*) FROM performance_schema.replication_applier_status_by_worker WHERE APPLYING_TRANSACTION <> ''" 2> /dev/null || echo 0)" = 0 ] ;; *) return 1 ;; esac; }
         setting() { awk -F ' = ' -v name="$1" '$1 == name { print $2; exit }' "$conf" 2> /dev/null; }
         follows() { grep -qsx 'read_only = ON' "$conf"; }
         carried() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" "$work/settings" 2> /dev/null; }
-        bare() { [ "$(ask -NB -e "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema', 'test')" 2> /dev/null)" = 0 ]; }
+        bare() { [ "$(ask -NB -e "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema')" 2> /dev/null)" = 0 ]; }
+        cap() { df -P -B1G "$data" 2> /dev/null | awk 'NR == 2 { c = int($2 / 10); print (c < 1 ? 1 : c) "G" }'; }
         writes() {
             {
                 printf '[mysqld]\nserver_id = %s\n' "$1"
-                ! maria || printf 'log_bin = coresmith-log\nbinlog_format = ROW\nsync_binlog = 1\nmax_binlog_size = 100M\nexpire_logs_days = 2\nloose_slave_connections_needed_for_purge = 0\nlog_bin_trust_function_creators = 1\nlog_slave_updates = ON\n'
+                if maria; then
+                    [ -e "$work/own-log" ] || printf 'log_bin = coresmith-log\nbinlog_format = ROW\nsync_binlog = 1\nmax_binlog_size = 100M\nexpire_logs_days = 2\nloose_max_binlog_total_size = %s\nloose_slave_connections_needed_for_purge = 0\nlog_bin_trust_function_creators = 1\n' "$(cap)"
+                    printf 'log_slave_updates = ON\n'
+                fi
                 if [ "$2" = replica ]; then
                     printf 'read_only = ON\nevent_scheduler = OFF\nrelay_log = coresmith-relay\nrelay_log_recovery = ON\nloose_slave_net_timeout = 10\nloose_replica_net_timeout = 10\n'
                     if maria; then printf 'sync_master_info = 1\nsync_relay_log = 1\nsync_relay_log_info = 1\n'; else printf 'super_read_only = ON\n'; fi
@@ -84,9 +94,13 @@ final class MysqlReplicaScripts
         }
         obeys() { [ "$(value server_id)/$(reads)" = "$1/1" ]; }
         points() {
-            local password at=$2
+            local password at=$2 gtid=${3:-}
             password=$(awk -F '"' '/^password/ { print $2 }' "$work/client")
-            if maria; then
+            if maria && [ "$at" = gtid ]; then
+                printf "STOP SLAVE; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = current_pos; START SLAVE;\n" "$1" "$password"
+            elif maria && [ -n "$gtid" ]; then
+                printf "STOP SLAVE; SET GLOBAL gtid_slave_pos = '%s'; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = slave_pos; START SLAVE;\n" "$gtid" "$1" "$password"
+            elif maria; then
                 printf "STOP SLAVE; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_LOG_FILE = '%s', MASTER_LOG_POS = %s, MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = no; START SLAVE;\n" "$1" "$password" "${at%:*}" "${at##*:}"
             else
                 printf "STOP REPLICA; CHANGE REPLICATION SOURCE TO SOURCE_HOST = '%s', SOURCE_PORT = 3306, SOURCE_USER = 'coresmith_replica', SOURCE_PASSWORD = '%s', SOURCE_LOG_FILE = '%s', SOURCE_LOG_POS = %s, SOURCE_CONNECT_RETRY = 10, SOURCE_RETRY_COUNT = 0, SOURCE_HEARTBEAT_PERIOD = 2, SOURCE_SSL = 1, GET_SOURCE_PUBLIC_KEY = 1; START REPLICA;\n" "$1" "$password" "${at%:*}" "${at##*:}"
@@ -117,19 +131,27 @@ final class MysqlReplicaScripts
             ask -NB -e "SELECT CONCAT('@@note table ', TABLE_SCHEMA, '.', TABLE_NAME, ' ', ENGINE) FROM information_schema.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema') AND ENGINE <> 'InnoDB' LIMIT 1" 2> /dev/null
             late=$(overruled)
             [ -z "$late" ] || echo "@@note late $late"
-            echo "@@note settings $(ask -NB -e "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('lower_case_table_names', 'innodb_page_size', 'innodb_data_file_path', 'innodb_default_row_format', 'innodb_strict_mode', 'innodb_lock_wait_timeout', 'innodb_ft_min_token_size', 'innodb_ft_max_token_size', 'ngram_token_size', 'sql_mode', 'time_zone', 'transaction_isolation', 'tx_isolation', 'character_set_server', 'collation_server', 'explicit_defaults_for_timestamp', 'max_allowed_packet', 'group_concat_max_len', 'wait_timeout', 'interactive_timeout', 'local_infile', 'log_bin_trust_function_creators', 'event_scheduler')" | awk -F '\t' '
+            echo "@@note settings $(ask -NB -e "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('lower_case_table_names', 'innodb_page_size', 'innodb_data_file_path', 'innodb_default_row_format', 'innodb_strict_mode', 'innodb_lock_wait_timeout', 'innodb_ft_min_token_size', 'innodb_ft_max_token_size', 'ngram_token_size', 'sql_mode', 'time_zone', 'transaction_isolation', 'tx_isolation', 'character_set_server', 'collation_server', 'explicit_defaults_for_timestamp', 'max_allowed_packet', 'group_concat_max_len', 'wait_timeout', 'interactive_timeout', 'local_infile', 'log_bin_trust_function_creators', 'event_scheduler', 'gtid_mode', 'enforce_gtid_consistency')" | awk -F '\t' '
                 $1 == "time_zone" { if ($2 == "SYSTEM") next; $1 = "default_time_zone" }
                 $1 == "tx_isolation" { $1 = "transaction_isolation" }
                 !seen[$1]++ { gsub(/"/, "", $2); printf "%s = \"%s\"\n", $1, $2 }' | base64 -w 0)"
             [ ! -s /etc/mysql/debian.cnf ] || echo "@@note carry $(base64 -w 0 /etc/mysql/debian.cnf)"
+            [ ! -s /root/.my.cnf ] || echo "@@note root $(base64 -w 0 /root/.my.cnf)"
+            follows || ! shows || echo '@@note upstream 1'
         fi
-        ! follows || echo "@@copy $(du -sxB1 "$data" | cut -f 1)"
+        ! follows || { echo '@@note replica 1'; echo "@@copy $(du -sxB1 "$data" | cut -f 1)"; }
         exit 0
         BASH;
 
     public const ALLOW = <<<'BASH'
         install -d -m 700 "$work"
         said=$(ask 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
+        if maria && [ "$(value log_bin)" = 1 ] && [ "$(basename "$(value log_bin_basename)")" != coresmith-log ]; then touch "$work/own-log"; fi
+        if ls /etc/systemd/system/*.service.d/coresmith-history.conf > /dev/null 2>&1; then
+            rm -f /etc/systemd/system/*.service.d/coresmith-history.conf
+            systemctl daemon-reload
+            [ -e "$work/own-log" ] || ask -e 'SET GLOBAL binlog_expire_logs_seconds = 172800' 2> /dev/null
+        fi
         id=$(value server_id)
         [ "${id:-0}" -gt 0 ] || id=1
         writes "$id" live
@@ -144,7 +166,7 @@ final class MysqlReplicaScripts
             printf '[Unit]\nDescription=Copy MariaDB to its replica\n\n[Socket]\nListenStream=127.0.0.1:%s\nAccept=yes\nMaxConnections=1\n' 3309 > /etc/systemd/system/coresmith-replica-stream.socket
             printf '[Unit]\nDescription=Copy MariaDB to its replica\n\n[Service]\nExecStart=/usr/bin/env bash %s/stream\nStandardInput=socket\nStandardOutput=socket\nStandardError=journal\n' "$work" > /etc/systemd/system/coresmith-replica-stream@.service
             systemctl daemon-reload
-            systemctl start coresmith-replica-stream.socket
+            systemctl start coresmith-replica-stream.socket || { say "refused port 3309 on it is taken by another program"; exit 3; }
         elif [ "$(ask -NB -e "SELECT COUNT(*) FROM information_schema.PLUGINS WHERE PLUGIN_NAME = 'clone' AND PLUGIN_STATUS = 'ACTIVE'")" != 1 ]; then
             said=$(ask -e "INSTALL PLUGIN clone SONAME 'mysql_clone.so'" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
         fi
@@ -154,8 +176,9 @@ final class MysqlReplicaScripts
         BASH;
 
     public const CLEAR = <<<'BASH'
-        answers 1 || exit 0
-        follows || bare || { say taken; exit 3; }
+        ours=$1
+        [ -n "$(command -v mysqld mariadbd 2> /dev/null; ls /usr/libexec/mysqld /usr/libexec/mariadbd 2> /dev/null)" ] || exit 0
+        follows || [ -e "$work/ours" ] || { [ "$ours" = 1 ] && answers 4 && bare; } || { say taken; exit 3; }
         BASH;
 
     public const COPY = <<<'BASH'
@@ -177,15 +200,24 @@ final class MysqlReplicaScripts
             if [ "$tight" = 1 ]; then systemctl stop "$unit"; rm -rf "${data:?}"; else kept=1; fi
         fi
         [ -d "$home" ] || install -d -o mysql -g mysql -m 700 "$home"
+        gtid=
         if maria; then
             install -d -o mysql -g mysql -m 700 "$next"
             exec 3<> "/dev/tcp/$host/3309" || failed 'the other server did not answer'
             cat "$work/word" >&3
-            mbstream -x -C "$next" <&3 2> "$work/log" || failed "$(wrong)"
+            mbstream -x -C "$next" <&3 2> "$work/log" &
+            stream=$! grown=0 quiet=0
+            while kill -0 "$stream" 2> /dev/null; do
+                sleep 10
+                size=$(du -sxB1 "$next" 2> /dev/null | cut -f 1)
+                if [ "${size:-0}" -gt "$grown" ]; then grown=$size quiet=0; else quiet=$((quiet + 10)); fi
+                [ "$quiet" -lt 600 ] || { kill "$stream"; echo 'the other server stopped sending for 10 minutes' > "$work/log"; }
+            done
+            wait "$stream" || failed "$(wrong)"
             exec 3>&-
             for info in "$next/mariadb_backup_binlog_info" "$next/xtrabackup_binlog_info" ''; do [ ! -s "$info" ] || break; done
             [ -n "$info" ] || failed 'the copy broke off before it was complete'
-            read -r file place _ < "$info"
+            read -r file place gtid _ < "$info"
             mariadb-backup --prepare --use-memory=256M --target-dir="$next" > "$work/log" 2>&1 || failed "$(wrong)"
             rm -f "${next:?}/mariadb_backup_binlog_info" "${next:?}/xtrabackup_binlog_info"
         else
@@ -208,6 +240,7 @@ final class MysqlReplicaScripts
         fi
         file=${file##*/}
         case "$place" in '' | *[!0-9]*) failed 'it did not say where the copy ends' ;; esac
+        [ "$aside" = 1 ] || follows || [ ! -d "$data/mysql" ] || ! answers 4 || bare || failed 'it holds databases by now, so Coresmith left them alone'
         systemctl stop "$unit"
         if [ "$aside" = 1 ] && [ -d "$data/mysql" ]; then
             touch "$data"
@@ -220,6 +253,7 @@ final class MysqlReplicaScripts
         chmod 750 "$data"
         ! command -v restorecon > /dev/null || restorecon -R "$data"
         [ ! -s "$work/carry" ] || install -m 600 "$work/carry" /etc/mysql/debian.cnf
+        [ ! -s "$work/root" ] || [ -s /root/.my.cnf ] || install -m 600 "$work/root" /root/.my.cnf
         kept=
         { echo '[mysqld]'; cat "$work/settings"; } > "$settings.next" && chmod 644 "$settings.next" && lasting "$settings.next" "$settings"
         writes "$id" replica
@@ -229,8 +263,9 @@ final class MysqlReplicaScripts
         systemctl enable --quiet "$unit"
         systemctl start "$unit"
         comes_up 21600 || failed "$(logged "$began")"
+        answers 20 || { systemctl stop "$unit"; failed "Coresmith can't sign in to it as root, as it can on the live server"; }
         obeys "$id" || { systemctl stop "$unit"; failed 'its own settings overrule the ones a replica needs'; }
-        points "$host" "$file:$place" || failed "$(wrong)"
+        points "$host" "$file:$place" "$gtid" || failed "$(wrong)"
         sync
         tidy
         echo "done $(date +%s)" > "$work/said"
@@ -242,15 +277,24 @@ final class MysqlReplicaScripts
         [ -s "$conf" ] || exit 0
         if grep -qx 'read_only = ON' "$conf"; then
             shown=$(timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW REPLICA STATUS\G' 2> /dev/null || timeout 10 mysql --protocol=socket --connect-timeout=3 -e 'SHOW SLAVE STATUS\G' 2> /dev/null)
-            [ "$(grep -cE '^ *(Slave|Replica)_(IO|SQL)_Running: Yes$' <<< "$shown")" != 2 ] || ! grep -qE '^ *Seconds_Behind_(Master|Source): 0$' <<< "$shown" || { heard > "$work/current.next" && mv -f "$work/current.next" "$work/current"; }
+            [ "$(grep -cE '^ *(Slave|Replica)_(IO|SQL)_Running: Yes$' <<< "$shown")" = 2 ] && grep -qE '^ *Seconds_Behind_(Master|Source): 0$' <<< "$shown" || exit 0
+            new=$(heard) old=$(cat "$work/current" 2> /dev/null)
+            [ "${new:-0}" -gt "${old:-0}" ] 2> /dev/null || exit 0
+            echo "$new" > "$work/current.next" && mv -f "$work/current.next" "$work/current"
             exit 0
         fi
         mine=$(awk -F ' = ' '$1 == "server_id" { print $2; exit }' "$conf")
         for try in $(seq "$tries"); do
-            read -r theirs reads <<< "$(timeout 8 mysql --defaults-extra-file="$work/client" --protocol=tcp --host="$other" --port=3306 --connect-timeout=2 -NBe "SELECT @@global.server_id, IF(@@global.read_only IN ('0', 'OFF'), 0, 1)" 2> /dev/null)"
+            remote() { timeout 8 mysql --defaults-file="$work/client" --protocol=tcp --host="$other" --port=3306 --connect-timeout=2 "$@" 2> /dev/null; }
+            read -r theirs reads <<< "$(remote -NBe "SELECT @@global.server_id, IF(@@global.read_only IN ('0', 'OFF'), 0, 1)")"
             case "${theirs:-}" in
                 '' | *[!0-9]*) [ "$try" = "$tries" ] || sleep 2 ;;
-                *) { [ "$reads" = 0 ] && [ "$theirs" -gt "${mine:-0}" ]; } || exit 0; echo 'Another server has taken over these databases, so this one stays off.'; exit 77 ;;
+                *)
+                    { [ "$reads" = 0 ] && [ "$theirs" -gt "${mine:-0}" ]; } || exit 0
+                    [ -z "$(remote -e 'SHOW REPLICA STATUS\G' || remote -e 'SHOW SLAVE STATUS\G')" ] || exit 0
+                    echo 'Another server has taken over these databases, so this one stays off.'
+                    exit 77
+                    ;;
             esac
         done
         exit 0
@@ -264,9 +308,9 @@ final class MysqlReplicaScripts
         echo "$other" > "$work/other"
         one=$(systemctl show --property=Id --value "$unit"); [ -n "$one" ] || one=$unit.service
         install -d -m 755 "$units/$one.d"
-        printf '[Service]\nExecStartPre=+/bin/bash -c "[ ! -s %s ] || /bin/bash %s %s %s 8; [ $$? -ne 77 ]"\n' "$guard" "$guard" "$conf" "$other" > "$units/$one.d/coresmith-replica.next"
-        chmod 644 "$units/$one.d/coresmith-replica.next"
-        lasting "$units/$one.d/coresmith-replica.next" "$units/$one.d/coresmith-replica.conf"
+        printf '[Service]\nExecCondition=+/bin/bash -c "[ ! -s %s ] || exec /bin/bash %s %s %s 8"\n' "$guard" "$guard" "$conf" "$other" > "$units/$one.d/coresmith-replica-mysql.next"
+        chmod 644 "$units/$one.d/coresmith-replica-mysql.next"
+        lasting "$units/$one.d/coresmith-replica-mysql.next" "$units/$one.d/coresmith-replica-mysql.conf"
         printf '[Unit]\nDescription=Keep the database off after another server took over\n\n[Service]\nType=oneshot\nExecStart=/bin/bash -c "[ -s %s ] && systemctl is-active --quiet %s || exit 0; /bin/bash %s %s %s 1; [ $$? -ne 77 ] || systemctl stop %s"\n' "$guard" "$one" "$guard" "$conf" "$other" "$one" > "$units/coresmith-replica-mysql-guard.service"
         printf '[Unit]\nDescription=Ask the other server every 15 seconds whether it took over\n\n[Timer]\nOnActiveSec=15\nOnUnitActiveSec=15\nAccuracySec=1\n\n[Install]\nWantedBy=timers.target\n' > "$units/coresmith-replica-mysql-guard.timer"
         chmod 644 "$units"/coresmith-replica-mysql-guard.*
@@ -281,6 +325,7 @@ final class MysqlReplicaScripts
         reads=$(reads)
         echo "@@live $((1 - reads)) $(awk -F . '{ print $1 * 100 + $2 }' <<< "$version")"
         [ "$reads" = 0 ] && [ -s "$work/other" ] || exit 0
+        echo "@@events $(ask -NB -e "SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' ORDER BY 1, 2" 2> /dev/null | base64 -w 0)"
         shown=$(there "$(cat "$work/other")" -e "SHOW $word STATUS\G")
         [ "$(field Last_IO_Errno)" != 1236 ] || echo '@@slot lost'
         if [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ]; then
@@ -322,7 +367,7 @@ final class MysqlReplicaScripts
         events=$(ask -NB -e "SELECT IF(@@global.event_scheduler IN ('ON', '1'), 'ON', 'OFF')")
         echo "$events" > "$work/events"
         ask -e 'SET GLOBAL event_scheduler = OFF'
-        ask -e 'SET GLOBAL read_only = ON' || { back "$events"; say busy; exit 76; }
+        ask -e 'SET SESSION lock_wait_timeout = 5; SET GLOBAL read_only = ON' || { back "$events"; say busy; exit 76; }
         maria || ask -e 'SET GLOBAL super_read_only = ON'
         end=$(position)
         for try in $(seq 60); do
@@ -343,24 +388,33 @@ final class MysqlReplicaScripts
         BASH;
 
     public const PROMOTE = <<<'BASH'
-        upto=$1
+        upto=$1 enabled=$2 patience=${3:-1200}
         if ! follows; then
             [ "$upto" = - ] && [ "$(reads)" = 0 ] && [ -s "$work/took" ] && say "live $(cat "$work/took")" && exit 0
             say elsewhere
             exit 3
         fi
+        answers 4 || { systemctl reset-failed "$unit" 2> /dev/null; systemctl start "$unit"; answers 240; } || { say down; exit 3; }
         shows || { say "refused it isn't set up as a replica"; exit 3; }
         last=$(since)
         if [ "$upto" != - ]; then
             for try in $(seq 60); do shows; ! reached "$(applied)" "$upto" || break; sleep 1; done
             reached "$(applied)" "$upto" || { say behind; exit 3; }
         fi
-        ask -e "STOP $word IO_THREAD" 2> /dev/null
-        for try in $(seq 100); do
+        timeout 300 mysql --protocol=socket -e "STOP $word IO_THREAD" 2> /dev/null
+        began=$SECONDS moved=$SECONDS was=
+        while :; do
             shows
-            [ "$(field SQL_Running)" = Yes ] || break
-            ! reached "$(applied)" "$(field Master_Log_File):$(field Read_Master_Log_Pos)" || break
+            now=$(applied)
+            if [ "$(field SQL_Running)" != Yes ]; then
+                wrong=$(field Last_SQL_Error)
+                [ -z "$wrong" ] || { say "stuck $(head -c 300 <<< "$wrong")"; exit 3; }
+                ask -e "START $word SQL_THREAD" 2> /dev/null
+            fi
+            ! reached "$now" "$(field Master_Log_File):$(field Read_Master_Log_Pos)" || break
             ! drained || break
+            [ "$now" = "$was" ] || { was=$now moved=$SECONDS; }
+            [ $((SECONDS - moved)) -lt 120 ] && [ $((SECONDS - began)) -lt "$patience" ] || { say stalled; exit 3; }
             sleep 1
         done
         said=$(ask -e "STOP $word; RESET $word ALL" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
@@ -368,7 +422,17 @@ final class MysqlReplicaScripts
         writes "$(setting server_id)" live
         maria || ask -e 'SET GLOBAL super_read_only = OFF'
         ask -e 'SET GLOBAL read_only = OFF' || { say 'refused it stays read-only'; exit 3; }
-        ask -NB -e "SELECT CONCAT('ALTER DEFINER = ', QUOTE(SUBSTRING_INDEX(DEFINER, '@', 1)), '@', QUOTE(SUBSTRING_INDEX(DEFINER, '@', -1)), ' EVENT \`', REPLACE(EVENT_SCHEMA, '\`', '\`\`'), '\`.\`', REPLACE(EVENT_NAME, '\`', '\`\`'), '\` ENABLE;') FROM information_schema.EVENTS WHERE STATUS LIKE '%SIDE_DISABLED'" | ask 2> /dev/null
+        wanted=
+        if [ "$enabled" != - ]; then
+            while IFS=$'\t' read -r schema name; do
+                [ -n "$name" ] || continue
+                schema=${schema//\\/\\\\} name=${name//\\/\\\\}
+                wanted="$wanted${wanted:+, }('${schema//\'/\'\'}', '${name//\'/\'\'}')"
+            done < <(base64 -d <<< "$enabled" 2> /dev/null)
+        fi
+        if [ "$enabled" = - ] || [ -n "$wanted" ]; then
+            ask -NB -e "SELECT CONCAT('ALTER DEFINER = ', QUOTE(SUBSTRING_INDEX(DEFINER, '@', 1)), '@', QUOTE(SUBSTRING_INDEX(DEFINER, '@', -1)), ' EVENT \`', REPLACE(EVENT_SCHEMA, '\`', '\`\`'), '\`.\`', REPLACE(EVENT_NAME, '\`', '\`\`'), '\` ENABLE;') FROM information_schema.EVENTS WHERE STATUS LIKE '%SIDE_DISABLED'${wanted:+ AND (EVENT_SCHEMA, EVENT_NAME) IN ($wanted)}" 2> /dev/null | ask --force 2> /dev/null
+        fi
         ask -e "SET GLOBAL event_scheduler = $(cat "$work/events" 2> /dev/null || echo ON)" 2> /dev/null
         rm -f /var/coresmith/replica-mysql/said /var/coresmith/replica-mysql/current
         echo "${last:-0} $at" > "$work/took"
@@ -385,7 +449,8 @@ final class MysqlReplicaScripts
     public const FOLLOW = <<<'BASH'
         host=$1 at=$2 began=$(date +%s)
         if follows && shows && [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ]; then say follows; exit 0; fi
-        case "$at" in *.[0-9]*:[0-9]*) ;; *) say 'refused it needs a fresh copy'; exit 3 ;; esac
+        maria && at=gtid
+        case "$at" in gtid | *.[0-9]*:[0-9]*) ;; *) say 'refused it needs a fresh copy'; exit 3 ;; esac
         id=$(there "$host" -NB -e 'SELECT @@global.server_id + 1')
         case "$id" in '' | *[!0-9]*) say 'refused the live one did not answer'; exit 3 ;; esac
         writes "$id" replica
@@ -403,7 +468,7 @@ final class MysqlReplicaScripts
     public const FORBID = <<<'BASH'
         history=$1
         systemctl disable --now coresmith-replica-mysql-guard.timer coresmith-replica-stream.socket 2> /dev/null
-        rm -f /etc/systemd/system/*.service.d/coresmith-replica.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /etc/systemd/system/coresmith-replica-stream.socket /etc/systemd/system/coresmith-replica-stream@.service /usr/local/bin/coresmith-replica-mysql-guard
+        rm -f /etc/systemd/system/*.service.d/coresmith-replica-mysql.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /etc/systemd/system/coresmith-replica-stream.socket /etc/systemd/system/coresmith-replica-stream@.service /usr/local/bin/coresmith-replica-mysql-guard
         systemctl daemon-reload
         ask -e "DROP USER IF EXISTS 'coresmith_replica'@'localhost', 'coresmith_replica'@'127.0.0.1'" || exit 1
         if maria && [ -s "$conf" ] && [ ! -e "$history" ]; then mv "$conf" "$history" && say handed; else rm -f "$conf"; fi
@@ -414,19 +479,22 @@ final class MysqlReplicaScripts
 
     public const FORGET = <<<'BASH'
         left=$1; shift
-        [ "$left" = 1 ] || follows || [ ! -d "$data/mysql" ] || { say elsewhere; exit 3; }
         systemctl stop coresmith-replica-mysql coresmith-replica-puller 2> /dev/null
         systemctl disable --now coresmith-replica-mysql-guard.timer 2> /dev/null
-        systemctl disable --now "$unit" 2> /dev/null
-        if command -v apt-get > /dev/null; then
-            apt-get -o DPkg::Lock::Timeout=300 purge -y "$@" > /dev/null 2>&1
-            apt-get -o DPkg::Lock::Timeout=300 autoremove --purge -y > /dev/null 2>&1
+        if [ "$left" = 1 ] || follows || [ -e "$work/ours" ]; then
+            systemctl disable --now "$unit" 2> /dev/null
+            if command -v apt-get > /dev/null; then
+                apt-get -o DPkg::Lock::Timeout=300 purge -y "$@" > /dev/null 2>&1
+                apt-get -o DPkg::Lock::Timeout=300 autoremove --purge -y > /dev/null 2>&1
+            else
+                dnf remove -y --noautoremove "$@" > /dev/null 2>&1
+            fi
+            rm -rf "${data:?}" "${data:?}".coresmith-* /var/lib/mysql-files
+            rm -f /etc/mysql/conf.d/coresmith-*.cnf /etc/mysql/mariadb.conf.d/coresmith-*.cnf /etc/my.cnf.d/coresmith-*.cnf
         else
-            dnf remove -y --noautoremove "$@" > /dev/null 2>&1
+            rm -rf /var/lib/mysql-files/coresmith-replica /var/lib/mysql-files/coresmith-puller
         fi
-        rm -rf "${data:?}" "${data:?}".coresmith-* /var/lib/mysql-files
-        rm -f "$conf" /etc/mysql/conf.d/coresmith-*.cnf /etc/mysql/mariadb.conf.d/coresmith-*.cnf /etc/my.cnf.d/coresmith-*.cnf
-        rm -f /etc/systemd/system/*.service.d/coresmith-replica.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /usr/local/bin/coresmith-replica-mysql-guard
+        rm -f "$conf" /etc/systemd/system/*.service.d/coresmith-replica-mysql.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /usr/local/bin/coresmith-replica-mysql-guard
         systemctl daemon-reload
         find /var/coresmith/replica-mysql -type f -delete 2> /dev/null
         rmdir /var/coresmith/replica-mysql 2> /dev/null

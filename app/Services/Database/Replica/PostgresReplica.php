@@ -134,7 +134,7 @@ final class PostgresReplica extends ReplicaEngine
         };
     }
 
-    public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): TakeOver
+    public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb, ?string $events = null): TakeOver
     {
         $result = $this->run($connection, PostgresReplicaScripts::PROMOTE, self::STEP_SECONDS, (string) $major, $upTo ?? '-', (string) self::kept($diskMb));
 

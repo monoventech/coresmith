@@ -56,7 +56,7 @@ final readonly class ReplicaPresenter
             'state' => $replica->state ?? 'off',
             'stuck' => $replica !== null && in_array($replica->state, [DatabaseReplica::STARTING, DatabaseReplica::STOPPING], true) && !$replica->busy(),
             'plan_note' => $replica === null ? $planNote : null,
-            'restarts' => $replica === null && $database->type === DatabaseType::Mysql && MysqlDriver::isMariaDb($server->os_name) && DatabaseHistory::of($server, $database->type) === null,
+            'restarts' => ($replica === null || $replica->state === DatabaseReplica::STARTING) && $database->type === DatabaseType::Mysql && MysqlDriver::isMariaDb($server->os_name) && DatabaseHistory::of($server, $database->type)?->state !== DatabaseHistory::ON,
             'left' => $this->left($user, $server, $database->type),
             'places' => $replica === null && $planNote === null ? $this->places->for($user, $server, $database->type) : [],
             'can_change' => $mayChange && ($replica?->replicaServer === null || $user->can('update', $replica->replicaServer)),
