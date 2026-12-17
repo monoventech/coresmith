@@ -628,7 +628,7 @@ add_php_repository() {
 }
 
 install_dnf_packages() {
-    local php="php" redis="redis" release="${OS_VERSION%%.*}" repositories=()
+    local php="php" redis="redis" release="${OS_VERSION%%.*}" epel=""
 
     case "$OS_ID" in
     rocky | almalinux)
@@ -637,7 +637,7 @@ install_dnf_packages() {
         run dnf module reset php -y
         run dnf module enable "php:remi-${PHP_VERSION}" -y
         [ "$release" -lt 10 ] || redis="valkey"
-        repositories=(--enablerepo=epel)
+        epel="--enablerepo=epel"
         ;;
     amzn)
         php="php${PHP_VERSION}"
@@ -645,7 +645,7 @@ install_dnf_packages() {
         ;;
     esac
 
-    run dnf install -y "${repositories[@]}" \
+    run dnf install -y ${epel:+"$epel"} \
         "$php-fpm" "$php-cli" "$php-mbstring" "$php-xml" "$php-zip" "$php-bcmath" \
         "$php-gd" "$php-pdo" "$php-pecl-redis6" "$php-intl" "$php-pgsql" "$php-mysqlnd" \
         "$php-process" "$php-sodium"

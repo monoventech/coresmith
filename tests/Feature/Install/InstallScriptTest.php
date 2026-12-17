@@ -1960,9 +1960,9 @@ test('each system gets PHP and Redis under the names it uses', function (string 
         expect($process->getOutput())->not->toContain($line);
     }
 })->with([
-    'Rocky Linux 9' => ['rocky|Rocky Linux|9.8', ['remi-release-9.rpm', 'dnf module enable php:remi-8.5 -y', ' php-fpm ', ' php-process ', ' redis acl'], ['valkey']],
+    'Rocky Linux 9' => ['rocky|Rocky Linux|9.8', ['remi-release-9.rpm', 'dnf module enable php:remi-8.5 -y', 'dnf install -y --enablerepo=epel php-fpm ', ' php-process ', ' redis acl'], ['valkey']],
     'AlmaLinux 10' => ['almalinux|AlmaLinux|10.1', ['remi-release-10.rpm', ' php-fpm ', ' valkey acl'], [' redis acl']],
-    'Fedora' => ['fedora|Fedora Linux|44', [' php-fpm ', ' redis acl'], ['remi-release', 'epel-release']],
+    'Fedora' => ['fedora|Fedora Linux|44', [' php-fpm ', ' redis acl'], ['remi-release', 'epel']],
     'Amazon Linux' => ['amzn|Amazon Linux|2023', [' php8.5-fpm ', ' php8.5-pecl-redis6 ', ' redis6 acl', '--allowerasing git curl'], ['remi-release', 'epel-release', ' php-fpm ']],
 ]);
 
