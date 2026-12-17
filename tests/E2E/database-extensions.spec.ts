@@ -37,13 +37,28 @@ const on = [
 
 async function extensionsShowing(page: Page, props: Record<string, unknown> = {}) {
     await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
-        current.extensions = { on, offered, change: null, can_change: true, ...props }
+        current.extensions = { on, offered, restarts: [], change: null, can_change: true, ...props }
     })
 }
 
 const card = (page: Page) => page.getByTestId('extensions-card')
 
 test.describe('PostgreSQL extensions', () => {
+    test('the list says when an extension can restart PostgreSQL', async ({ page }) => {
+        await extensionsShowing(page)
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await card(page).getByRole('button', { name: 'Turn on an extension' }).click()
+        await expect(dialog(page)).toContainText("PostgreSQL doesn't restart, and your apps keep running.")
+
+        await extensionsShowing(page, { restarts: ['pgvector'] })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await card(page).getByRole('button', { name: 'Turn on an extension' }).click()
+        await expect(dialog(page)).toContainText(
+            "pgvector can bring a PostgreSQL update along. If it does, PostgreSQL restarts, and apps can't reach their databases for a few seconds."
+        )
+        expect(await blockingViolations(page)).toEqual([])
+    })
+
     test('turning on pgvector takes two clicks', async ({ page }) => {
         await extensionsShowing(page, { on: [] })
         await gotoDatabase(page, 'forge-01', 'ledger_production')
@@ -68,7 +83,15 @@ test.describe('PostgreSQL extensions', () => {
 
     test('a deploy that failed for want of one leads to it and back', async ({ page }) => {
         let deploy = ''
-        const current = { extensions: { on: [] as typeof on, offered, change: null as unknown, can_change: true } }
+        const current = {
+            extensions: {
+                on: [] as typeof on,
+                offered,
+                restarts: [] as string[],
+                change: null as unknown,
+                can_change: true
+            }
+        }
 
         await withProps(page, /\/databases\/[\w.-]+(\?.*)?$/, (props) => {
             props.extensions = current.extensions
@@ -116,6 +139,7 @@ test.describe('PostgreSQL extensions', () => {
         current.extensions = {
             on: [{ name: 'vector', label: 'pgvector', about: null, version: '0.8.1', can_turn_off: true }],
             offered: [],
+            restarts: [],
             change: null,
             can_change: true
         }
@@ -170,7 +194,7 @@ test.describe('PostgreSQL extensions', () => {
             await useTheme(page, theme)
             await extensionsShowing(page)
             await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
-                current.extensions = { on, offered, change: null, can_change: true }
+                current.extensions = { on, offered, restarts: [], change: null, can_change: true }
                 current.needed_extension = { name: 'vector', label: 'pgvector', deploy_href: null }
             })
             await gotoDatabase(page, 'forge-01', 'ledger_production')
