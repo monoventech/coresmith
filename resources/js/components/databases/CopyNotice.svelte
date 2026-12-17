@@ -53,7 +53,11 @@
         return () => clearInterval(timer)
     })
 
+    let sent = false
+
     function takeOver() {
+        const asked = asking
+
         router.post(
             route('servers.databases.take-over', [server.id, database.id]),
             {},
@@ -62,11 +66,23 @@
                 onStart: () => (working = true),
                 onFinish: () => {
                     working = false
+                    sent = asked
                     asking = false
-                    tick().then(() => notice?.focus())
+
+                    if (!asked) {
+                        tick().then(() => notice?.focus())
+                    }
                 }
             }
         )
+    }
+
+    function afterAsking(event: Event) {
+        if (sent) {
+            event.preventDefault()
+            sent = false
+            notice?.focus()
+        }
     }
 </script>
 
@@ -157,7 +173,7 @@
 {/if}
 
 <Dialog.Root bind:open={asking}>
-    <Dialog.Content data-testid="take-over-dialog">
+    <Dialog.Content data-testid="take-over-dialog" onCloseAutoFocus={afterAsking}>
         <Dialog.Header>
             <Dialog.Title>Switch {names(left)} to {database.name}?</Dialog.Title>
             <Dialog.Description class="flex flex-col gap-2.5">
