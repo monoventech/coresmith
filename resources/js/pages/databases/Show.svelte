@@ -6,6 +6,7 @@
     import AppHead from '@/components/AppHead.svelte'
     import SectionIndex from '@/components/applications/SectionIndex.svelte'
     import BackLink from '@/components/BackLink.svelte'
+    import AwayNotice from '@/components/databases/AwayNotice.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import CopyNotice from '@/components/databases/CopyNotice.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
@@ -199,6 +200,13 @@
               ]
     )
     const running = $derived(restore?.state === 'running')
+    const comesFrom = $derived.by(() => {
+        if (history?.can_go_back && firstPlace(history.places) !== '') {
+            return 'minute'
+        }
+
+        return can.copy && offsite !== null && firstPlace(restore_places) !== '' ? 'backup' : null
+    })
     const unavailable = $derived(running || stopped !== null)
     const empty = $derived(health?.state === 'read' && health.tables.length === 0)
 
@@ -598,6 +606,10 @@
 
 {#if replica}
     <ReplicaNotice {replica} {server} {database} stopped={stopped !== null} onSwitch={() => (switching = true)} />
+{/if}
+
+{#if database.status === 'away' && !replica?.down}
+    <AwayNotice {server} {database} from={comesFrom} />
 {/if}
 
 {#if restore?.copy_of}

@@ -906,6 +906,28 @@ test.describe('backups and restore', () => {
         await expect(dialog(page)).toContainText('Pick a server from the list.')
     })
 
+    test('a server that is away says so, and points at the copies', async ({ page }) => {
+        await backupsShowing(page, (current) => ({
+            database: { ...(current.database as Record<string, unknown>), status: 'away' },
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false },
+            restore_places: [
+                { id: 'here', name: 'forge-01', reason: "isn't answering" },
+                { id: '01k0000000000000000000000a', name: 'forge-02', reason: null }
+            ]
+        }))
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+
+        await expect(main(page).getByText('Unreachable', { exact: true })).toBeVisible()
+        const notice = page.getByTestId('server-away')
+        await expect(notice).toContainText(
+            "forge-01 isn't answering. If it's gone, make atlas_production again on another server, from its newest backup."
+        )
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+        await notice.getByRole('link', { name: 'Go to its backups' }).click()
+        await expect(page.getByTestId('backups-card')).toBeInViewport()
+    })
+
     test('a finished copy takes over the apps of the first database', async ({ page }) => {
         await backupsShowing(page, {
             restore: {

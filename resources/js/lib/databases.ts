@@ -139,6 +139,8 @@ export function databaseState(status: string, backupsFailing = false): { key: st
             return { key: 'failed', label: 'Not created', tone: 'destructive' }
         case 'down':
             return { key: 'down', label: 'Not running', tone: 'destructive' }
+        case 'away':
+            return { key: 'away', label: 'Unreachable', tone: 'destructive' }
         default:
             return { key: status, label: status, tone: 'default' }
     }

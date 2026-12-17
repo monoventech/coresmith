@@ -115,7 +115,7 @@ final class DatabaseController extends Controller
             'server' => $presenter->header($server, $request->user()),
             'databases' => $databases->getCollection()->map(
                 fn(ManagedDatabase $database): array => [
-                    ...$this->summarise($database, $stopped),
+                    ...$this->summarise($database, $stopped, $server->unreachable_since !== null),
                     'app' => $database->application?->name,
                     'href' => route('servers.databases.show', [$server, $database]),
                 ],
@@ -198,7 +198,7 @@ final class DatabaseController extends Controller
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
-            'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()])),
+            'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()]), $server->unreachable_since !== null),
             'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
             'can' => [
@@ -592,7 +592,7 @@ final class DatabaseController extends Controller
      * @param  list<string>  $stopped
      * @return array<string, mixed>
      */
-    private function summarise(ManagedDatabase $database, array $stopped): array
+    private function summarise(ManagedDatabase $database, array $stopped, bool $away): array
     {
         return [
             'id' => $database->id,
@@ -601,7 +601,7 @@ final class DatabaseController extends Controller
             'db_user' => $database->db_user,
             'host' => $database->host,
             'port' => $database->port,
-            'status' => $database->standing($stopped),
+            'status' => $away && $database->status === ManagedDatabase::READY ? ManagedDatabase::AWAY : $database->standing($stopped),
             'creation_error' => $database->creation_error,
             'privilege_level' => $database->privilege_level,
             'is_external' => (bool) $database->is_external,

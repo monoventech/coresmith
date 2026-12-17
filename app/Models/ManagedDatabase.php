@@ -48,6 +48,8 @@ class ManagedDatabase extends Model
 
     public const DOWN = 'down';
 
+    public const AWAY = 'away';
+
     public const ENGINE_SCOPE = 'engine';
 
     protected $table = 'databases';

@@ -150,6 +150,7 @@ test('a minute is made again on another server from the bucket, with the same ve
     $this->home->forceFill(['unreachable_since' => now()])->save();
 
     $this->actingAs($this->owner)->get(route('servers.databases.show', [$this->home, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('database.status', ManagedDatabase::AWAY)
         ->where('history.can_go_back', true)
         ->where('history.places', [['id' => $this->home->id, 'name' => 'forge-01', 'reason' => "isn't answering"], ['id' => $other->id, 'name' => 'forge-02', 'reason' => null]]));
     $this->post(route('servers.databases.back', [$this->home, $this->shop]), ['moment' => '2026-12-15T11:20', 'on' => $other->id])->assertSessionHas('success', 'Making shop_back on forge-02 as shop was at Dec 15, 11:20 UTC.');
