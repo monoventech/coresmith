@@ -81,6 +81,7 @@ final class PostgresUpgrade
         fi
         touch "/etc/postgresql/$new/main/coresmith"
         for base in $(ask -d postgres -c "SELECT datname FROM pg_database WHERE datallowconn"); do
+            planted=$(ask -d "$base" -c "$6" 2> /dev/null) && [ -z "$planted" ] || continue
             for one in $(ask -d "$base" -c 'SELECT quote_ident(e.extname) FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extversion <> a.default_version'); do ask -d "$base" -c "ALTER EXTENSION $one UPDATE" > /dev/null 2>&1; done
         done
         say "done $(ask -d postgres -c "SELECT split_part(current_setting('server_version'), ' ', 1)")"
@@ -114,7 +115,7 @@ final class PostgresUpgrade
 
     public function upgrade(SSHConnection $connection, int $from, int $to): string
     {
-        return $this->version($this->run($connection, self::UPGRADE, self::UPGRADE_SECONDS, $to, (string) $from, (string) $to, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS), $to);
+        return $this->version($this->run($connection, self::UPGRADE, self::UPGRADE_SECONDS, $to, (string) $from, (string) $to, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS, PostgresExtensions::SHADOWED), $to);
     }
 
     public function goBack(SSHConnection $connection, int $now, int $back): string
