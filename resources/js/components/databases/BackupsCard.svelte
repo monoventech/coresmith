@@ -53,7 +53,7 @@
 </script>
 
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="backups-card">
-    <h3 class="type-h3 m-0 mb-1">Backups</h3>
+    <h3 class="type-h3 m-0 mb-1">Saved backups</h3>
     <p class="mb-3 text-[12.5px] text-muted-foreground" data-testid="backups-schedule">
         Coresmith backs up {databaseName}
         {when} and keeps the newest {schedule.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}. Restoring

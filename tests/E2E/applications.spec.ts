@@ -669,6 +669,16 @@ test.describe('what the full app page adds on a wider screen', () => {
             .toBeLessThan(2)
     })
 
+    test("a link to one part of an app's page opens there", async ({ page }) => {
+        await gotoApplication(page, 'forge-01', 'atlas')
+        const tab = await page.context().newPage()
+
+        await tab.goto(`${page.url().split('#')[0]}#environment`)
+        await expect(tab.locator('#environment')).toBeInViewport()
+        await expect(tab.getByRole('heading', { level: 1 })).not.toBeInViewport()
+        await tab.close()
+    })
+
     test('long advice for several domains runs the full width of the Domains card, under its rows', async ({
         page
     }) => {
