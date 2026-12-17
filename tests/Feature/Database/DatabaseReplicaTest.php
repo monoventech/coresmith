@@ -720,7 +720,11 @@ test('servers that are both gone can be let go of', function () {
     expect(app(ServerLinks::class)->removal($other))->toBe('db-02 holds the replica of PostgreSQL on db-01. Remove the replica first.');
 
     $server->forceFill(['unreachable_since' => now()])->save();
-    expect(app(ServerLinks::class)->removal($other))->toBeNull()->and(app(ServerLinks::class)->removal($server))->toBeNull();
+    expect(app(ServerLinks::class)->removal($server))->toBe('PostgreSQL on db-01 has a replica on db-02, which may have the only copy left. If that server is gone too, remove it first.')
+        ->and(app(ServerLinks::class)->removal($other))->toBeNull();
+
+    $other->delete();
+    expect(app(ServerLinks::class)->removal($server))->toBeNull();
 });
 
 test('a version waits until the replica follows', function () {
