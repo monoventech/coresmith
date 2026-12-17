@@ -213,7 +213,7 @@
         return can.copy && offsite?.sent && firstPlace(restore_places) !== '' ? 'backup' : null
     })
     const unavailable = $derived(running || stopped !== null)
-    const empty = $derived(health?.state === 'read' && health.tables.length === 0)
+    const tablesHref = $derived(route('servers.databases.tables', [server.id, database.id]))
 
     $effect(() => {
         const listing = takesBackups && !backups && polls < LISTING_POLLS
@@ -809,7 +809,7 @@
                                 restartHref={restartAppsHref}
                                 database={database.name}
                                 password={database.has_password}
-                                empty={!redis && empty}
+                                tablesHref={redis ? null : tablesHref}
                                 unavailable={unavailable || database.status !== 'active'}
                             />
                         {/if}
@@ -1100,7 +1100,7 @@
 </Dialog.Root>
 
 {#if can.import}
-    <ImportDialog bind:open={importing} {server} {database} {empty} address={import_address} {apps} />
+    <ImportDialog bind:open={importing} {server} {database} {tablesHref} address={import_address} {apps} />
 {/if}
 
 {#if can.restore}
