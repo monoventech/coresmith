@@ -40,7 +40,7 @@
     let timer: ReturnType<typeof setTimeout> | undefined
     let asked = 0
 
-    const restarts = $derived(picked !== null && picked.runs && restart)
+    const restarts = $derived(picked !== null && picked.reason === null && picked.runs && restart)
 
     async function load(value: string) {
         const ticket = ++asked
@@ -165,10 +165,15 @@
                             class="max-sm:min-h-11"
                             onSelect={() => pick(app)}
                         >
-                            <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]">{app.name}</span>
-                            <span class="min-w-0 truncate text-[11.5px] text-muted-foreground"
-                                >{[app.server, app.uses ? `uses ${app.uses}` : null].filter(Boolean).join(' · ')}</span
-                            >
+                            <span class="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-3">
+                                <span class="min-w-0 truncate font-mono text-[12.5px] sm:flex-1">{app.name}</span>
+                                <span
+                                    class="min-w-0 truncate text-[11.5px] text-muted-foreground empty:hidden sm:max-w-1/2"
+                                    >{[app.server, app.uses ? `uses ${app.uses}` : null]
+                                        .filter(Boolean)
+                                        .join(' · ')}</span
+                                >
+                            </span>
                         </Command.Item>
                     {/each}
                 </Command.List>

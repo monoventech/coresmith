@@ -52,14 +52,14 @@ const card = (page: Page) => page.getByTestId('connected-apps')
 const note = (page: Page) => page.getByTestId('connect-note')
 const option = (page: Page, name: string) => dialog(page).getByRole('option', { name: new RegExp(`^${name}`) })
 
-async function offering(page: Page, apps: Found[], total = apps.length, connected: string[] = []) {
+async function offering(page: Page, apps: Found[], total = apps.length, connected: string[] = [], tables = ['orders']) {
     await withProps(page, DATABASE, (props) => {
         if (props.database) {
             props.connected = connected.map(connectedApp)
             props.health = {
                 ...(props.health as Record<string, unknown>),
                 state: 'read',
-                tables: [{ name: 'orders', rows: 1, size: '8 KB', share: 1 }]
+                tables: tables.map((name) => ({ name, rows: 1, size: '8 KB', share: 1 }))
             }
         }
     })
@@ -158,13 +158,7 @@ test.describe("connecting an app from a database's page", () => {
     })
 
     test('a database without tables suggests a deploy instead of a restart', async ({ page }) => {
-        await offering(page, [found('blog')])
-        await withProps(page, DATABASE, (props) => {
-            if (props.health) {
-                ;(props.health as Record<string, unknown>).tables = []
-            }
-        })
-        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await offering(page, [found('blog')], 1, [], [])
         await openDialog(page)
         await option(page, 'blog').click()
         await expect(note(page)).toContainText(
@@ -219,7 +213,7 @@ test.describe("connecting an app from a database's page", () => {
             await useTheme(page, theme)
             await offering(page, [found('blog', { uses: 'blog_production', server: 'forge-02' })], 12, ['atlas'])
             expect(await blockingViolations(page), `the page in ${theme}`).toEqual([])
-            await openDialog(page)
+            await card(page).getByRole('button', { name: 'Connect an app' }).press('Enter')
             await option(page, 'blog').click()
             await expect(note(page)).toContainText('Restart blog now')
             expect(await blockingViolations(page), `the dialog in ${theme}`).toEqual([])
