@@ -114,7 +114,7 @@ test('a database is copied under its own name, user and password, and the app sw
         ->and($database->fresh()->server_id)->toBe($move->from_server_id);
 })->with([
     'PostgreSQL' => [DatabaseType::Postgresql, 5432, 'pg_dump --no-owner', 'PGPASSFILE='],
-    'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --single-transaction', 'mysql --defaults-file='],
+    'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --loose-set-gtid-purged=OFF --single-transaction', 'mysql --defaults-file='],
 ]);
 
 test('connection pooling is set up on the new server before the app connects, and a pool that fails never stops the move', function (?string $refusal, string $state, string $port) {
