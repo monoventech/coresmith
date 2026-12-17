@@ -393,6 +393,18 @@ test('a switch with both servers up stops one, waits for the last change, and mo
     $this->get(route('servers.databases.show', [$other, $shop]))->assertInertia(fn(AssertableInertia $page) => $page->where('replica.apps', []));
 });
 
+test('an app that could not restart with its new address says why', function () {
+    [$server, $other] = replicaServers();
+    $shop = replicaDatabase($server);
+    $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'shop', 'slug' => 'storefront', 'current_release' => '20261216-090000']);
+    $shop->applications()->attach($app);
+    replicaOf($server, $other, ['switched_at' => now()->subMinutes(5)]);
+    (new RenewApplication($app))->failed(new RuntimeException("The web process didn't start."));
+
+    $this->actingAs(replicaOwner($server))->get(route('servers.databases.show', [$server, $shop]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('replica.apps.0.name', 'shop')->where('replica.apps.0.error', "The web process didn't start."));
+});
+
 test('a replica that lacks the last changes never takes over: the first server starts again', function () {
     Queue::fake();
     [$server, $other] = replicaServers();
