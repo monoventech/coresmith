@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Jobs\EndReplica;
-use App\Jobs\RenewApplication;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
 use App\Models\Application;
@@ -21,6 +20,7 @@ use App\Models\Server;
 use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\Database\Replica\ReplicaPlaces;
 use App\Services\Database\Replica\ReplicaSwitch;
+use App\Services\Deployment\AppSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -106,10 +106,10 @@ final class DatabaseReplicaController extends Controller
         return back()->with('success', "Switching to {$replica->replicaServer?->name}.");
     }
 
-    public function renew(Server $server, ManagedDatabase $database, ReplicaSwitch $switch): RedirectResponse
+    public function renew(Server $server, ManagedDatabase $database, ReplicaSwitch $switch, AppSettings $settings): RedirectResponse
     {
         $replica = $this->replica($server, $database);
-        $switch->behind($replica)->each(fn(Application $application) => RenewApplication::dispatch($application));
+        $switch->behind($replica)->each(fn(Application $application) => $settings->renew($application, []));
 
         return back()->with('success', "Giving your apps the address on {$server->name}.");
     }

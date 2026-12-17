@@ -18,7 +18,7 @@ use Illuminate\Support\Str;
 
 final class LiveCheck
 {
-    private const SECONDS = 15;
+    public const SECONDS = 15;
 
     public function ask(SSHConnection $connection, Application $application): ?LiveAnswer
     {
@@ -85,16 +85,21 @@ final class LiveCheck
     private function phpError(SSHConnection $connection, Application $application): ?string
     {
         $ident = 'coresmith-app-' . SafeName::assertSlug($application->slug) . '-php';
-        $line = trim($connection->execute('journalctl -t ' . escapeshellarg($ident) . " --since '-2 min' -o cat --no-pager 2>/dev/null | grep -E 'PHP (Fatal|Parse) error' | tail -n 1", sudo: true)->output);
+        $line = $this->read($application, $connection->execute('journalctl -t ' . escapeshellarg($ident) . " --since '-2 min' -o cat --no-pager 2>/dev/null | grep -E 'PHP (Fatal|Parse) error' | tail -n 1", sudo: true)->output);
 
         return preg_match('/PHP (?:Fatal|Parse) error:\s+(.+)$/', $line, $matches) === 1 ? Str::limit(trim($matches[1]), 300) : null;
+    }
+
+    private function read(Application $application, string $output): string
+    {
+        return trim(app(LogSanitizer::class)->sanitize($output, $application));
     }
 
     private function laravelError(SSHConnection $connection, Application $application): ?string
     {
         $paths = new ReleasePaths($application);
         $logs = escapeshellarg($paths->appDirectory($paths->current()) . '/storage/logs');
-        $line = trim($connection->execute("f=\$(ls -t {$logs}/*.log 2>/dev/null | head -n 1); [ -n \"\$f\" ] && tail -n 400 \"\$f\" | grep -E '\\.(ERROR|CRITICAL|ALERT|EMERGENCY): ' | tail -n 1", sudo: true)->output);
+        $line = $this->read($application, $connection->execute("f=\$(ls -t {$logs}/*.log 2>/dev/null | head -n 1); [ -n \"\$f\" ] && tail -n 400 \"\$f\" | grep -E '\\.(ERROR|CRITICAL|ALERT|EMERGENCY): ' | tail -n 1", sudo: true)->output);
 
         if (preg_match('/\.(?:ERROR|CRITICAL|ALERT|EMERGENCY): (.+?)(?: \{"|$)/', $line, $matches) !== 1) {
             return null;

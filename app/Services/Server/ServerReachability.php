@@ -16,6 +16,7 @@ use App\Notifications\Preferences;
 use App\Notifications\ServerReachableNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Notifications\TeamNotifier;
+use App\Services\Deployment\AppSettings;
 use App\Services\Panel\Formats;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Notifications\Notification;
@@ -93,6 +94,10 @@ final class ServerReachability
         $this->query($server)->update([...$answer, 'connection_answers' => DB::raw('connection_answers + 1')]);
 
         $server->refresh();
+
+        if (in_array($server->connection_answers, [1, self::ANSWERS_BEFORE_REACHABLE], true)) {
+            rescue(fn() => app(AppSettings::class)->catchUp($server), report: true);
+        }
 
         if ($server->connection_answers >= self::ANSWERS_BEFORE_REACHABLE) {
             $this->close($server);

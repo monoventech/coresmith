@@ -31,6 +31,12 @@ test('values from the application environment are redacted by name', function ()
         ->and($clean)->toContain('[REDACTED:DB_PASSWORD]');
 });
 
+test('a secret the app still runs with is redacted after it changed', function () {
+    $application = Application::factory()->create(['env_variables' => "DB_PASSWORD=brand-new-password\n", 'running_env' => "DB_PASSWORD=hunter2long\nOLD_TOKEN=gone-but-running\n"]);
+
+    expect((new LogSanitizer)->sanitize('hunter2long brand-new-password gone-but-running', $application))->toBe('[REDACTED:DB_PASSWORD] [REDACTED:DB_PASSWORD] [REDACTED:OLD_TOKEN]');
+});
+
 test('ordinary settings stay readable, so a log still says which database file is missing', function () {
     $application = Application::factory()->create([
         'env_variables' => "SESSION_DRIVER=database\nAPP_ENV=production\nDB_DATABASE=/var/coresmith/apps/shop/shared/database.sqlite\n",

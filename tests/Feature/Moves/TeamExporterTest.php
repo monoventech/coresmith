@@ -28,6 +28,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Deployment\AppSettings;
 use App\Services\Moves\TeamExporter;
 use Illuminate\Validation\ValidationException;
 use Tests\Support\CloudBilling;
@@ -70,6 +71,7 @@ function teamExporterTeam(): Team
         'additional_domains' => ['www.acme.test'],
         'current_release' => '20261108-1200',
     ]);
+    app(AppSettings::class)->change($site, "APP_KEY=base64:secret-site\nDB_PASSWORD=site-db-password\nLOG_LEVEL=debug");
     Application::factory()->for($team)->for($server)->create([
         'name' => 'docs',
         'source_provider_id' => $custom->id,
@@ -177,7 +179,9 @@ test('the export carries the team, its servers, apps and databases with their se
         ->and($server['cloud_provider'])->toBe($payload['cloud_providers'][0]['ref'])
         ->and($payload['cloud_providers'][0])->toMatchArray(['name' => 'Hetzner', 'api_token' => 'hetzner-token-moves'])
         ->and($site)->toMatchArray(['server' => $server['ref'], 'repository_id' => '123456', 'current_release' => '20261108-1200', 'additional_domains' => ['www.acme.test']])
-        ->and($site['env_variables'])->toContain('DB_PASSWORD=site-db-password')
+        ->and($site['env_variables'])->toContain('DB_PASSWORD=site-db-password')->toContain('LOG_LEVEL=debug')
+        ->and($site['running_env'])->toBe("APP_KEY=base64:secret-site\nDB_PASSWORD=site-db-password")
+        ->and($site['settings_at'])->not->toBeNull()
         ->and($site['processes'])->toBe([['name' => 'queue', 'command' => 'php artisan queue:work']])
         ->and($docs['deploy_key_private'])->toContain('docs-deploy-key')
         ->and($payload['webhook_endpoints'][0])->toMatchArray(['application' => $site['ref'], 'secret' => 'hook-secret-moves'])

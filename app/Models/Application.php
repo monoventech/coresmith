@@ -49,7 +49,7 @@ class Application extends Model
 
     protected $guarded = ['id'];
 
-    protected $hidden = ['env_variables', 'deploy_key_private'];
+    protected $hidden = ['env_variables', 'running_env', 'deploy_key_private'];
 
     protected static function booted(): void
     {
@@ -83,6 +83,13 @@ class Application extends Model
                 if ($application->{$path} !== null) {
                     SafeName::assertRelativePath($application->{$path});
                 }
+            }
+        });
+
+        static::updating(function (self $application): void {
+            if ($application->isDirty('env_variables') && $application->running_env === null && $application->current_release !== null) {
+                $application->running_env = (string) $application->getOriginal('env_variables');
+                $application->settings_at ??= now();
             }
         });
 
@@ -341,6 +348,8 @@ class Application extends Model
             'preview' => 'boolean',
             'default_domain_off' => 'boolean',
             'env_variables' => Vaulted::class,
+            'running_env' => Vaulted::class,
+            'dead_settings' => 'array',
             'deploy_key_private' => Vaulted::class,
             'type' => ApplicationType::class,
             'status' => ApplicationStatus::class,
@@ -368,6 +377,8 @@ class Application extends Model
             'runtime_pins' => 'array',
             'stack' => 'array',
             'answered_at' => 'datetime',
+            'settings_at' => 'datetime',
+            'renewing_at' => 'datetime',
             'failed_checks' => 'integer',
         ];
     }

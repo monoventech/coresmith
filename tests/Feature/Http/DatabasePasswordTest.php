@@ -2,8 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
+use App\Jobs\RenewApplication;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -12,6 +15,8 @@ use App\Models\User;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
+use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
@@ -125,7 +130,7 @@ test('rotating sets a new password on the server, seals it, and shows it once', 
         ->from(route('servers.databases.show', [$server, $database]))
         ->put(route('servers.databases.password.update', [$server, $database]))
         ->assertRedirect(route('servers.databases.show', [$server, $database]))
-        ->assertSessionHas('success', 'Password rotated. Give the apps that use it the new one, then deploy.');
+        ->assertSessionHas('success', 'Password rotated. Give the new one to the apps that use it.');
 
     $password = $database->fresh()->db_password;
     $commands = Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->get();
@@ -140,18 +145,19 @@ test('rotating sets a new password on the server, seals it, and shows it once', 
         ->and(Activity::query()->where('description', 'database_password_rotated')->sole()->subject?->is($database))->toBeTrue();
 });
 
-test('rotating gives the new password to the apps connected to the database, and says to deploy them', function () {
+test('rotating gives the new password to the apps connected to the database, and restarts the live ones', function () {
+    Queue::fake([RenewApplication::class]);
     databasePasswordTransport();
     [$server, $database, $admin] = databasePasswordSetup();
     $shop = Application::factory()->for($server->team)->for($server)->create(['name' => 'shop', 'framework' => 'laravel', 'env_variables' => "DB_PASSWORD=Old5ecretPasswordValue\n"]);
-    $blog = Application::factory()->for($server->team)->for($server)->create(['name' => 'blog', 'framework' => 'laravel', 'env_variables' => null]);
+    $blog = Application::factory()->for($server->team)->for($server)->create(['name' => 'blog', 'framework' => 'laravel', 'env_variables' => null, 'current_release' => '20261216-090000']);
     $other = Application::factory()->for($server->team)->for($server)->create(['name' => 'other', 'framework' => 'laravel', 'env_variables' => "DB_PASSWORD=Old5ecretPasswordValue\n"]);
     $shop->databases()->attach($database);
     $blog->databases()->attach($database);
 
     $this->actingAs($admin)
         ->put(route('servers.databases.password.update', [$server, $database]))
-        ->assertSessionHas('success', 'Password rotated, and blog and shop have the new one. Deploy them to switch over.');
+        ->assertSessionHas('success', 'Password rotated. Restarting blog with the new one.');
 
     $password = (string) $database->fresh()->db_password;
     $environment = app(EnvironmentFile::class);
@@ -159,6 +165,40 @@ test('rotating gives the new password to the apps connected to the database, and
     expect($environment->parse((string) $shop->fresh()->env_variables))->toHaveKey('DB_PASSWORD', $password)
         ->and($environment->parse((string) $blog->fresh()->env_variables))->toHaveKey('DB_PASSWORD', $password)
         ->and($other->fresh()->env_variables)->toBe("DB_PASSWORD=Old5ecretPasswordValue\n");
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($blog) && $job->names === []);
+    Queue::assertPushed(RenewApplication::class, 1);
+});
+
+test('rotating names only the apps the person can see, and says nothing restarts when none runs', function (bool $seesAll, PowerState $power, string $said) {
+    Queue::fake([RenewApplication::class]);
+    databasePasswordTransport();
+    [$server, $database] = databasePasswordSetup();
+    $person = User::factory()->create();
+    $server->team->members()->attach($person, ['role' => TeamRole::Admin->value, 'sees_everything' => $seesAll]);
+
+    foreach (['blog', 'shop'] as $name) {
+        $app = Application::factory()->for($server->team)->for($server)->create(['name' => $name, 'framework' => 'laravel', 'type' => ApplicationType::Php, 'power_state' => $power, 'current_release' => '20261216-090000']);
+        $database->applications()->attach($app);
+        $name === 'blog' && app(TeamAccess::class)->grant($server->team, $person, $app);
+    }
+
+    app(TeamAccess::class)->grant($server->team, $person, $database);
+
+    $this->actingAs($person->fresh())->put(route('servers.databases.password.update', [$server, $database]))->assertSessionHas('success', $said);
+})->with([
+    'an admin who sees both' => [true, PowerState::Active, 'Password rotated. Restarting blog and shop with the new one.'],
+    'one who sees only the blog' => [false, PowerState::Active, 'Password rotated. Restarting blog and 1 more with the new one.'],
+    'both stopped' => [true, PowerState::Stopped, 'Password rotated, and blog and shop have the new one.'],
+]);
+
+test('an app that was never deployed gets the new password and nothing restarts', function () {
+    Queue::fake([RenewApplication::class]);
+    databasePasswordTransport();
+    [$server, $database, $admin] = databasePasswordSetup();
+    $database->applications()->attach(Application::factory()->for($server->team)->for($server)->create(['name' => 'shop', 'framework' => 'laravel']));
+
+    $this->actingAs($admin)->put(route('servers.databases.password.update', [$server, $database]))->assertSessionHas('success', 'Password rotated, and shop has the new one.');
+    Queue::assertNothingPushed();
 });
 
 test('a rotation the server refuses keeps the old password and says so', function () {
