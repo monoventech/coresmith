@@ -123,7 +123,7 @@ final class RollbackApplication implements ShouldQueue
             }
 
             app(EnvironmentFile::class)->write($connection, $this->application);
-            $this->renewSettings($connection, $paths->appDirectory($target), $stack);
+            $renewed = $this->renewSettings($connection, $paths->appDirectory($target), $stack);
             app(CrontabBuilder::class)->write($connection, $this->application);
 
             if ($reverb->live($this->application) !== $routed) {
@@ -158,6 +158,7 @@ final class RollbackApplication implements ShouldQueue
             }
 
             $this->settle(ApplicationStatus::Active);
+            $renewed && $this->application->forceFill(['settings_at' => now()])->save();
 
             activity()
                 ->performedOn($this->application)
@@ -175,11 +176,10 @@ final class RollbackApplication implements ShouldQueue
         }
     }
 
-    private function renewSettings(SSHConnection $connection, string $directory, ?Stack $stack): void
+    private function renewSettings(SSHConnection $connection, string $directory, ?Stack $stack): bool
     {
-        if ($this->application->framework === 'laravel') {
-            rescue(fn() => $connection->execute(app(AppShell::class)->run($this->application, 'test ! -f bootstrap/cache/config.php || ' . Php::LARAVEL_CACHES[0], $directory, $stack?->versions() ?? $this->application->runtimeVersions()), sudo: true)->throw());
-        }
+        return $this->application->framework !== 'laravel'
+            || rescue(fn(): bool => $connection->execute(app(AppShell::class)->run($this->application, 'test ! -f bootstrap/cache/config.php || ' . Php::LARAVEL_CACHES[0], $directory, $stack?->versions() ?? $this->application->runtimeVersions()), sudo: true)->throw()->successful(), false);
     }
 
     /**

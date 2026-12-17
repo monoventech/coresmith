@@ -38,6 +38,7 @@ use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
 use App\Http\Controllers\DatabasePoolController;
 use App\Http\Controllers\DatabaseQueriesController;
+use App\Http\Controllers\DatabaseReplicaController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DatabaseUsersController;
 use App\Http\Controllers\DeploymentAiController;
@@ -415,6 +416,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('servers/{server}/databases/{database}/history', [DatabaseHistoryController::class, 'destroy'])
         ->middleware('throttle:6,1,database-history')
         ->name('servers.databases.history.destroy');
+    Route::post('servers/{server}/databases/{database}/replica', [DatabaseReplicaController::class, 'store'])
+        ->middleware('throttle:6,1,database-replica')
+        ->name('servers.databases.replica.store');
+    Route::delete('servers/{server}/databases/{database}/replica', [DatabaseReplicaController::class, 'destroy'])
+        ->middleware('throttle:6,1,database-replica')
+        ->name('servers.databases.replica.destroy');
+    Route::post('servers/{server}/databases/{database}/replica/again', [DatabaseReplicaController::class, 'again'])
+        ->middleware('throttle:6,1,database-replica')
+        ->name('servers.databases.replica.again');
+    Route::post('servers/{server}/databases/{database}/replica/switch', [DatabaseReplicaController::class, 'switch'])
+        ->middleware('throttle:6,1,database-replica')
+        ->name('servers.databases.replica.switch');
+    Route::post('servers/{server}/databases/{database}/replica/apps', [DatabaseReplicaController::class, 'renew'])
+        ->middleware('throttle:6,1,database-replica')
+        ->name('servers.databases.replica.apps');
     Route::post('servers/{server}/databases/{database}/back', [DatabaseHistoryController::class, 'back'])
         ->middleware('throttle:6,1,database-back')
         ->name('servers.databases.back');

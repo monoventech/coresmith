@@ -189,6 +189,28 @@ export type DatabaseExtensions = {
     can_change: boolean
 }
 
+export type DatabaseReplica = {
+    engine: string
+    state: 'off' | 'starting' | 'copying' | 'following' | 'switching' | 'returning' | 'stopping' | 'failed'
+    stuck: boolean
+    plan_note: string | null
+    places: { id: string; name: string; reason: string | null }[]
+    left: string[]
+    can_change: boolean
+    on: { name: string; href: string | null } | null
+    error: string | null
+    progress: number | null
+    size: string | null
+    behind: string | null
+    catching_up: boolean
+    current_until: string | null
+    down: boolean
+    address: { here: string; elsewhere: string | null } | null
+    switch: { step: string | null; error: string | null; when: string | null; from: string | null } | null
+    apps: { name: string; href: string; error: string | null }[]
+    unlinked: string[]
+}
+
 export type DatabaseUsers = {
     rows: { id: string; name: string; access: string }[]
     accesses: { value: string; label: string; description: string }[]

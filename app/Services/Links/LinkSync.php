@@ -31,11 +31,12 @@ final class LinkSync
     private const PEERS = <<<'BASH'
         set -e
         umask 077
-        name=coresmith-link address=$1 port=$2 wanted=" "
+        name=coresmith-link address=$1 port=$2 wanted=" " kept=" "
         shift 2
         file="/etc/wireguard/$name.conf"
         {
           printf '[Interface]\nAddress = %s/32\nListenPort = %s\nPostUp = wg set %%i private-key /etc/wireguard/%s.key\n' "$address" "$port" "$name"
+          for peer in "$@"; do read -r key at endpoint <<< "$peer"; printf 'PostUp = ip route replace unreachable %s/32 metric 9000\n' "$at"; done
           for peer in "$@"; do
             read -r key at endpoint <<< "$peer"
             printf '\n[Peer]\nPublicKey = %s\nAllowedIPs = %s/32\nPersistentKeepalive = 25\n' "$key" "$at"
@@ -56,6 +57,11 @@ final class LinkSync
           met=$(wg show "$name" latest-handshakes | awk -v key="$key" '$1 == key { print $2 }')
           [ "$endpoint" = - ] || [ "$(( $(date +%s) - ${met:-0} ))" -lt 180 ] || wg set "$name" peer "$key" endpoint "$endpoint"
           ip route replace "$at/32" dev "$name"
+          ip route replace unreachable "$at/32" metric 9000
+          kept="$kept$at "
+        done
+        for at in $(ip route show type unreachable metric 9000 | awk '{ print $2 }'); do
+          case "$kept" in *" ${at%/32} "*) ;; *) ip route del unreachable "$at" metric 9000 2>/dev/null || true ;; esac
         done
         for key in $(wg show "$name" peers); do
           case "$wanted" in *" $key "*) ;; *) wg set "$name" peer "$key" remove ;; esac
@@ -91,7 +97,7 @@ final class LinkSync
 
     private const LET_DOORS_OPEN = '{ ! getsebool systemd_socket_proxyd_bind_any systemd_socket_proxyd_connect_any | grep -q off || setsebool -P systemd_socket_proxyd_bind_any=on systemd_socket_proxyd_connect_any=on; }';
 
-    private const GONE = "systemctl disable --now 'wg-quick@coresmith-link' 2>/dev/null; rm -f /etc/wireguard/coresmith-link.conf /etc/wireguard/coresmith-link.key";
+    private const GONE = "systemctl disable --now 'wg-quick@coresmith-link' 2>/dev/null; ip route flush type unreachable metric 9000 2>/dev/null; rm -f /etc/wireguard/coresmith-link.conf /etc/wireguard/coresmith-link.key";
 
     public function __construct(private readonly WireGuard $wireGuard) {}
 

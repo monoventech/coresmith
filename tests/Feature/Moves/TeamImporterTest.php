@@ -12,6 +12,7 @@ use App\Enums\TeamRole;
 use App\Jobs\TakeOverServer;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseReplica;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
@@ -161,6 +162,17 @@ test('apps stay connected to their databases, across servers too, and an older f
     $team->servers()->update(['status' => ServerStatus::Active]);
     app(ServerLinks::class)->sweep();
     expect(ServerLink::query()->sole()->databaseServer->name)->toBe('db-01');
+});
+
+test('a replica goes on following for the moved team', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $team = app(TeamImporter::class)->import(teamImporterPayload(['replicas' => [['server' => 's2', 'replica_server' => 's1', 'type' => 'postgresql', 'state' => 'following', 'password' => 'ReplicaPasswordThatMoves1', 'major' => 18, 'bytes' => 1024, 'copied_at' => '2026-12-16T10:00:00Z', 'switched_at' => null]]]), teamImporterCode($owner), $owner);
+
+    $replica = DatabaseReplica::query()->sole();
+    expect($replica->server->name)->toBe('db-01')
+        ->and($replica->replicaServer->name)->toBe('web-01')
+        ->and($replica->server->team_id)->toBe($team->id)
+        ->and($replica->only(['state', 'password', 'major']))->toBe(['state' => 'following', 'password' => 'ReplicaPasswordThatMoves1', 'major' => 18]);
 });
 
 test('connection pooling comes with its database, so apps keep the port they use', function () {

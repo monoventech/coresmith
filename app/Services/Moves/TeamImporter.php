@@ -20,6 +20,7 @@ use App\Models\BackupDestination;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
+use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
@@ -154,6 +155,10 @@ final class TeamImporter
                 $upgrade = is_array($engine['upgrade'] ?? null) ? MoveColumns::pick($engine['upgrade'], MoveColumns::ENGINE_UPGRADE) : null;
                 (new DatabaseEngine)->forceFill(['server_id' => $server->getKey(), ...MoveColumns::pick($engine, MoveColumns::DATABASE_ENGINES), 'upgrade' => $upgrade])->save();
             }
+        }
+
+        foreach ($this->records($payload, 'replicas') as $record) {
+            (new DatabaseReplica)->forceFill(['server_id' => $servers[(string) $record['server']]->getKey(), 'replica_server_id' => $servers[(string) $record['replica_server']]->getKey(), ...MoveColumns::pick($record, MoveColumns::DATABASE_REPLICAS)])->save();
         }
 
         $providers = [];

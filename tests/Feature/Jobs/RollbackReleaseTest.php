@@ -303,7 +303,8 @@ test('a Laravel release that kept its settings in a cache gets the current ones 
     $at = fn(string $needle): int|false => $commands->search(fn(string $command): bool => str_contains($command, $needle));
 
     expect($at('config:cache') !== false)->toBe($renews)
-        ->and($application->fresh()->current_release)->toBe('20260911-100000');
+        ->and($application->fresh()->current_release)->toBe('20260911-100000')
+        ->and($application->fresh()->settings_at !== null)->toBe($exit === 0);
 
     if ($renews) {
         expect($commands[$at('config:cache')])->toContain('WorkingDirectory=/var/coresmith/apps/my-app/releases/20260911-100000')->toContain('test ! -f bootstrap/cache/config.php || php artisan config:cache')

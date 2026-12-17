@@ -15,6 +15,7 @@ use App\Models\BackupDestination;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
+use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -125,6 +126,18 @@ test("the export carries each database's other users", function () {
     expect(app(TeamExporter::class)->payload($team, $team->owner)['databases'][0]['users'])->toBe([['name' => 'analytics', 'access' => 'read', 'password' => 'analytics-moves']]);
 });
 
+test('a replica travels with both its servers, and one that is changing holds the move back', function () {
+    $team = teamExporterTeam();
+    [$server, $other] = [$team->databases()->sole()->server, Server::factory()->for($team)->active()->create(['name' => 'db-02'])];
+    $replica = DatabaseReplica::factory()->create(['server_id' => $server->id, 'replica_server_id' => $other->id, 'password' => 'ReplicaPasswordThatMoves1']);
+
+    expect(app(TeamExporter::class)->payload($team, $team->owner)['replicas'])->toHaveCount(1)
+        ->and(app(TeamExporter::class)->payload($team, $team->owner)['replicas'][0])->toMatchArray(['server' => $server->id, 'replica_server' => $other->id, 'type' => 'postgresql', 'state' => 'following', 'password' => 'ReplicaPasswordThatMoves1', 'major' => 18]);
+
+    $replica->forceFill(['state' => DatabaseReplica::COPYING])->save();
+    expect(fn() => app(TeamExporter::class)->payload($team, $team->owner))->toThrow(ValidationException::class, "The replica of PostgreSQL on {$server->name} is changing. Wait for it to finish, then download the move file.");
+});
+
 test('the export carries connection pooling that apps use, and nothing half set up', function (string $state, ?array $expected) {
     $team = teamExporterTeam();
     DatabasePool::factory()->for($team->databases()->sole(), 'database')->create(['state' => $state, 'mode' => PoolMode::Transaction, 'size' => 12, 'switched_at' => '2026-12-16 10:00:00']);
@@ -206,7 +219,7 @@ test('the export leaves billing, history and sign-in settings behind', function 
 
     expect($json)->not->toContain('cus_never_moves')
         ->and($json)->not->toContain('history stays behind')
-        ->and(array_keys(app(TeamExporter::class)->payload($team, $team->owner)))->toBe(['id', 'made_at', 'from', 'edition', 'team', 'members', 'cloud_providers', 'servers', 'source_providers', 'projects', 'applications', 'webhook_endpoints', 'databases', 'services', 'backup_destination', 'package_credentials']);
+        ->and(array_keys(app(TeamExporter::class)->payload($team, $team->owner)))->toBe(['id', 'made_at', 'from', 'edition', 'team', 'members', 'cloud_providers', 'servers', 'source_providers', 'projects', 'applications', 'webhook_endpoints', 'databases', 'replicas', 'services', 'backup_destination', 'package_credentials']);
 });
 
 test('a server that is not ready stops the export', function (ServerStatus $status) {
