@@ -34,7 +34,7 @@ final readonly class DatabaseWait
         $this->created($application, $log, $checkpoint);
         $application->refresh();
 
-        foreach ($this->links->needed($application)->where('state', '!=', ServerLink::LINKED) as $link) {
+        foreach ($this->links->unready($application) as $link) {
             $checkpoint();
             $this->linked($application, $link, $log);
         }

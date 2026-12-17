@@ -245,7 +245,11 @@ final class DatabaseController extends Controller
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'link_host' => $server->link_address,
-            'connected' => $this->connected($user, $server, $database, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
+            'connected' => [
+                ...$this->connected($user, $server, $database, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
+                ...($sqlite === null ? $this->left($user, $server, $database) : []),
+            ],
+            'connected_hidden' => fn(): int => $database->usedBy()->reject(fn(Application $application): bool => $access->canSeeApplication($user, $application))->count(),
             'connect_href' => $sqlite === null && $user->can('viewCredentials', $database) ? route('servers.databases.apps.store', [$server, $database]) : null,
             'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
@@ -350,6 +354,16 @@ final class DatabaseController extends Controller
                 ],
             ];
         })->values()->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function left(User $user, Server $server, ManagedDatabase $database): array
+    {
+        $apps = app(DatabaseConnections::class)->runningWith($database)->filter(fn(Application $application): bool => app(TeamAccess::class)->canSeeApplication($user, $application));
+
+        return array_map(fn(array $row): array => [...$row, 'left' => true, 'settings' => null, 'disconnect_href' => null, 'link' => null], $this->connected($user, $server, $database, $apps));
     }
 
     /**

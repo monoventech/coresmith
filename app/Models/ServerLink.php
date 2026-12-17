@@ -26,7 +26,7 @@ class ServerLink extends Model
 
     public const PORT = 51872;
 
-    protected $fillable = ['database_server_id', 'app_server_id', 'state', 'error', 'linked_at', 'checked_at'];
+    protected $fillable = ['database_server_id', 'app_server_id', 'state', 'ports', 'error', 'linked_at', 'checked_at'];
 
     public function databaseServer(): BelongsTo
     {
@@ -53,6 +53,6 @@ class ServerLink extends Model
      */
     protected function casts(): array
     {
-        return ['linked_at' => 'datetime', 'checked_at' => 'datetime'];
+        return ['ports' => 'array', 'linked_at' => 'datetime', 'checked_at' => 'datetime'];
     }
 }

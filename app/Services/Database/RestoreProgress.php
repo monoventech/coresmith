@@ -94,6 +94,7 @@ final readonly class RestoreProgress
         ]])->save();
 
         app(DatabaseBackups::class)->forget($fresh);
+        app(DatabaseHealth::class)->forget($fresh);
 
         $import = $this->import();
         $back = ($restore['back'] ?? false) === true ? (string) ($restore['copy_of'] ?? '') : null;
