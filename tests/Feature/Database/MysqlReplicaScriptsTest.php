@@ -243,6 +243,13 @@ test('MySQL reads the copy with the settings the data was written with', functio
     expect($arguments)->toContain('--innodb-page-size=8192 --lower-case-table-names=1', "--datadir={$this->root}/lib-files/coresmith-replica --innodb-data-file-path=ibdata1:12M:autoextend");
 });
 
+test('the settings to bring along are read from the live server, whatever each engine calls them', function () {
+    $said = 'lower_case_table_names\\t1\\ntime_zone\\tSYSTEM\\ntx_isolation\\tREAD-COMMITTED\\nevent_scheduler\\tON\\nsql_mode\\t\\n';
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FACTS, ['mysql' => "case \"\$*\" in *'GLOBAL VARIABLES'*) printf '{$said}' ;; *global.version*) echo 11.8.3-MariaDB ;; esac", 'base64' => 'exec /usr/bin/base64', 'readlink' => 'echo /tmp', 'getconf' => 'echo glibc 2.41', 'mountpoint' => 'exit 1', 'mariadbd' => 'exit 0', 'df' => 'exit 0', 'du' => 'exit 0'], 'mysql', "{$this->root}/conf");
+
+    expect(base64_decode(EngineFacts::from($run->output())->notes['settings'] ?? ''))->toBe("lower_case_table_names = \"1\"\ntransaction_isolation = \"READ-COMMITTED\"\nevent_scheduler = \"ON\"\nsql_mode = \"\"\n");
+});
+
 test('the scripts parse', function (string $script) {
     expect(Process::input($script)->run(['bash', '-n'])->errorOutput())->toBe('');
 })->with(fn(): array => array_filter((new ReflectionClass(MysqlReplicaScripts::class))->getConstants(), fn(mixed $value): bool => is_string($value) && str_contains($value, "\n")));
