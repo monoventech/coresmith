@@ -15,6 +15,7 @@ use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Notifications\ServerUnreachableNotification;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
@@ -208,3 +209,25 @@ test('removing it clears the second server, and MariaDB keeps no log that nothin
         ->and(replicaSaid($live, 'coresmith_replica'))->toBeTrue()
         ->and(replicaSaid($live, 'binlog_expire_logs_seconds = 3600'))->toBe($handed);
 })->with([['ubuntu', false], ['debian', true]]);
+
+test('one pair of servers can hold a replica of each kind', function () {
+    Queue::fake();
+    [$server, $other, $shop] = mysqlReplicaServers();
+    $blog = ManagedDatabase::factory()->postgres()->for($server)->for($server->team)->create(['name' => 'blog', 'status' => ManagedDatabase::READY]);
+    $owner = replicaOwner($server);
+    $postgres = replicaOf($server, $other);
+    $mysql = mysqlReplicaOf($server, $other);
+    $links = app(ServerLinks::class);
+
+    expect($links->ports($server, $other))->toEqualCanonicalizing([3306, 5432])
+        ->and((new ServerUnreachableNotification($server, 'Connection refused.'))->toMail($owner)->render()->toHtml())->toContain('db-02 has a replica of its MySQL and PostgreSQL databases. Open one of them to switch to it.');
+
+    $postgres->forceFill(['replica_server_id' => tap(Server::factory()->for($server->team)->active()->create(['name' => 'db-03']))->delete()->id])->save();
+    expect($links->removal($server))->toBe('MySQL on db-01 has a replica on db-02. Switch to it, or remove the replica first.');
+
+    collect([$postgres, $mysql])->each(fn(DatabaseReplica $replica) => $replica->forceFill(['server_id' => $other->id, 'replica_server_id' => $server->id, 'switched_at' => now()])->save());
+    collect([$shop, $blog])->each(fn(ManagedDatabase $database) => $database->forceFill(['server_id' => $other->id])->save());
+    $this->actingAs($owner);
+    $this->get(route('servers.databases.show', [$server, 'shop']))->assertRedirect(route('servers.databases.show', [$other, $shop]));
+    $this->get(route('servers.databases.show', [$server, 'blog']))->assertRedirect(route('servers.databases.show', [$other, $blog]));
+});

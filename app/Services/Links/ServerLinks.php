@@ -188,9 +188,13 @@ final class ServerLinks
 
     private function replicaOn(Server $server): ?string
     {
-        $replica = DatabaseReplica::query()->touching($server)->where('state', '!=', DatabaseReplica::LEFT)->with(['server', 'replicaServer'])->first();
+        return DatabaseReplica::query()->touching($server)->where('state', '!=', DatabaseReplica::LEFT)->with(['server', 'replicaServer'])->orderBy('id')->get()
+            ->map(fn(DatabaseReplica $replica): ?string => $this->keeps($server, $replica))->filter()->first();
+    }
 
-        if ($replica === null || ReplicaReach::gone($replica->replicaServer)) {
+    private function keeps(Server $server, DatabaseReplica $replica): ?string
+    {
+        if (ReplicaReach::gone($replica->replicaServer)) {
             return null;
         }
 
