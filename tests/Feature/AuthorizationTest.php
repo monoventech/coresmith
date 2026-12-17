@@ -176,13 +176,13 @@ test('role resolution returns null outside the team', function () {
 test('a member cannot reach the create screen for any resource', function (string $model) {
     $team = Team::factory()->create();
 
-    expect(memberOf($team, TeamRole::Member)->can('create', $model))->toBeFalse();
+    expect(memberOf($team, TeamRole::Member)->can('create', [$model, $team]))->toBeFalse();
 })->with([Server::class, Application::class, ManagedDatabase::class]);
 
 test('an admin can reach the create screen for any resource', function (string $model) {
     $team = Team::factory()->create();
 
-    expect(memberOf($team, TeamRole::Admin)->can('create', $model))->toBeTrue();
+    expect(memberOf($team, TeamRole::Admin)->can('create', [$model, $team]))->toBeTrue();
 })->with([Server::class, Application::class, ManagedDatabase::class]);
 
 test('a user in no team cannot create anything', function () {

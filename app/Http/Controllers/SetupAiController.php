@@ -24,7 +24,7 @@ final class SetupAiController extends Controller
     public function create(Request $request, Server $server): JsonResponse
     {
         $this->authorize('view', $server);
-        $this->authorize('create', Application::class);
+        $this->authorize('create', [Application::class, $server->team]);
 
         return $this->askAi($request, $server->team()->firstOrFail(), AiTask::SuggestSetup, $server, $this->input($request));
     }

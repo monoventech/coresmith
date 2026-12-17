@@ -126,7 +126,7 @@ final class ProjectPresenter
             'servers' => $servers->map(fn(Server $server): array => $this->server($fleet, $viewer, $server))->values()->all(),
             'people' => $shares ? $this->people($project) : null,
             'access_href' => $shares ? route('teams.index') : null,
-            'add' => $fill && $viewer->can('create', Application::class) ? $this->addTargets($project, $viewer) : [],
+            'add' => $fill && $viewer->can('create', [Application::class, $project->team]) ? $this->addTargets($project, $viewer) : [],
             'can' => [
                 'manage' => Gate::forUser($viewer)->allows('manage', $project),
                 'fill' => $fill,

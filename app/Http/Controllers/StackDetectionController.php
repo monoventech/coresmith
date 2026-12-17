@@ -40,7 +40,7 @@ final class StackDetectionController extends Controller
     public function show(Request $request, Server $server, RepositoryReader $reader, StackDetector $detector, DetectionStore $store): JsonResponse
     {
         $this->authorize('view', $server);
-        $this->authorize('create', Application::class);
+        $this->authorize('create', [Application::class, $server->team]);
 
         $validated = $request->validate([
             'repository_url' => ['nullable', 'required_without:repository_id', 'string', 'max:2048', 'regex:' . SafeName::GIT_URL_PATTERN],
