@@ -179,7 +179,7 @@ final class PostgresDriver
     {
         preg_match_all('/^CREATE EXTENSION (?:IF NOT EXISTS )?"?([a-z][a-z0-9_-]{0,62})"?(?:(?: WITH)? SCHEMA "?([a-z_][a-z0-9_]{0,62})"?)?\b.*;$/m', $output, $lines, PREG_SET_ORDER);
 
-        return array_column(array_map(fn(array $line): array => [$line[1], in_array($line[2] ?? '', ['', 'public', 'topology'], true) || str_starts_with($line[2], 'pg_') ? null : $line[2]], $lines), 1, 0);
+        return array_column(array_map(fn(array $line): array => [$line[1], preg_match('/^(|public|topology|information_schema|(pg_|coresmith).*)$/', $line[2] ?? '') === 1 ? null : $line[2]], $lines), 1, 0);
     }
 
     /**

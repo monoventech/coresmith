@@ -577,8 +577,10 @@ test('what a dump asks for is read with its place, however it was written', func
         'CREATE EXTENSION IF NOT EXISTS plpgsql WITH SCHEMA pg_catalog;',
         'CREATE EXTENSION IF NOT EXISTS postgis_topology WITH SCHEMA topology;',
         'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;',
+        'CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA information_schema;',
+        'CREATE EXTENSION IF NOT EXISTS ltree WITH SCHEMA coresmith_pooler;',
         'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA "Robert\'); DROP TABLE x";',
-    ])))->toBe(['pg_stat_statements' => 'heroku_ext', 'uuid-ossp' => 'extensions', 'hstore' => null, 'citext' => 'types', 'plpgsql' => null, 'postgis_topology' => null, 'pg_trgm' => null, 'vector' => null]);
+    ])))->toBe(['pg_stat_statements' => 'heroku_ext', 'uuid-ossp' => 'extensions', 'hstore' => null, 'citext' => 'types', 'plpgsql' => null, 'postgis_topology' => null, 'pg_trgm' => null, 'unaccent' => null, 'ltree' => null, 'vector' => null]);
 });
 
 test('on a server reached as a sudo user, the credentials file belongs to root, so root can write it in /tmp', function () {
