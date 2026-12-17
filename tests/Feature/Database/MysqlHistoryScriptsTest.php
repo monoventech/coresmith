@@ -171,6 +171,16 @@ describe('on a server', function () {
         expect(file_exists("{$this->root}/purged"))->toBeFalse();
     });
 
+    test('a log that a replica reads too keeps its last hours', function () {
+        mysqlScriptLog('coresmith-log.000005', 300, 1_797_420_000);
+        mysqlMarker('coresmith-log.000005', 0, 1);
+        touch("{$this->root}/work/gap");
+        touch("{$this->root}/work/zz-coresmith-replica.cnf");
+        mysqlLook(['coresmith-log.000004' => 900, 'coresmith-log.000005' => 300], disk: 93);
+
+        expect(file_get_contents("{$this->root}/purged"))->toContain('PURGE BINARY LOGS BEFORE NOW() - INTERVAL 6 HOUR')->not->toContain('PURGE BINARY LOGS TO');
+    });
+
     test('a piece that reached the bucket moves the marker on, and one that did not stops the rest', function () {
         mysqlScriptLog('coresmith-log.000004', 900, 1_797_410_000);
         mysqlMarker('coresmith-log.000004', 400, 7);

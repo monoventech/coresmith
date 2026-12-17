@@ -24,8 +24,6 @@ use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
-use App\Models\Team;
-use App\Models\User;
 use App\Notifications\EngineTroubleNotification;
 use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerUnreachableNotification;
@@ -42,6 +40,8 @@ use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
+require_once __DIR__ . '/ReplicaHelpers.php';
+
 const REPLICA_FACTS = "@@facts x86_64 2.39\n@@disk 107374182400 10737418240\n@@engine 18 0 1073741824 0 replica\n@@least max_connections 150\n@@least max_worker_processes 8\n@@extension plpgsql\n@@extension vector\n";
 
 const REPLICA_THERE = "@@facts x86_64 2.39\n@@disk 107374182400 10737418240\n";
@@ -50,61 +50,9 @@ const REPLICA_FOLLOWED = "@@live 1 18\n@@follows streaming 0 0\n@@slot reserved\
 
 const REPLICA_STANDS_BY = "@@facts x86_64 2.39\n@@disk 107374182400 10737418240\n@@engine 18 1 1073741824 0 replica\n";
 
-/**
- * @return array{0: Server, 1: Server}
- */
-function replicaServers(array $other = []): array
-{
-    $team = Team::factory()->create();
-    $make = fn(string $name, string $address, array $more = []): Server => Server::factory()->for($team)->active()->create(['name' => $name, 'host_key_fingerprint' => null, 'os_name' => 'ubuntu', 'os_version' => '24.04', 'public_addresses' => ['ipv4' => $address, 'ipv6' => []], 'link_address' => null, ...$more]);
-
-    return [$make('db-01', '203.0.113.1'), $make('db-02', '203.0.113.2', $other)];
-}
-
 function replicaDatabase(Server $server, string $name = 'shop'): ManagedDatabase
 {
     return ManagedDatabase::factory()->postgres()->for($server)->for($server->team)->create(['name' => $name, 'db_user' => "{$name}_app", 'db_password' => 'S3cretPassw0rd', 'host' => '127.0.0.1', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false]);
-}
-
-function replicaOwner(Server $server, TeamRole $role = TeamRole::Owner): User
-{
-    $user = User::factory()->create();
-    $server->team->members()->attach($user, ['role' => $role->value]);
-    $user->forceFill(['current_team_id' => $server->team_id])->save();
-
-    return $user->fresh();
-}
-
-function replicaOf(Server $server, Server $other, array $attributes = []): DatabaseReplica
-{
-    foreach ([[$server, '10.206.0.1'], [$other, '10.206.0.2']] as [$each, $address]) {
-        $each->forceFill(['link_address' => $address, 'link_key' => base64_encode(str_pad($each->name, 32, '='))])->save();
-    }
-
-    foreach ([[$server, $other], [$other, $server]] as [$databases, $apps]) {
-        ServerLink::query()->updateOrCreate(['database_server_id' => $databases->id, 'app_server_id' => $apps->id], ['state' => ServerLink::LINKED, 'linked_at' => now()]);
-    }
-
-    return DatabaseReplica::factory()->create(['server_id' => $server->id, 'replica_server_id' => $other->id, ...$attributes]);
-}
-
-/**
- * @param  array<string, FakeSSHTransport>  $transports
- */
-function replicaReach(array $transports): void
-{
-    $key = fn(string $name): string => base64_encode(str_pad($name, 32, '='));
-
-    foreach ($transports as $name => $transport) {
-        $transport->respondTo('wg pubkey', $key($name) . "\n")->respondTo('latest-handshakes', implode('', array_map(fn(string $other): string => "{$key($other)}\t" . now()->getTimestamp() . "\n", array_keys($transports))));
-    }
-
-    SSHConnectionManager::createTransportUsing(fn(Server $server): FakeSSHTransport => $transports[$server->name] ?? new FakeSSHTransport);
-}
-
-function replicaSaid(FakeSSHTransport $transport, string $needle): bool
-{
-    return str_contains(implode("\n", $transport->commands()), $needle);
 }
 
 beforeEach(fn() => Notification::fake());

@@ -41,13 +41,16 @@ function mysqlReplicaHelper(string $call, bool $maria = false, string $shown = '
     return mysqlReplicaRun(MysqlReplicaScripts::START . 'shown=$1; ' . $call, $maria ? ['mariadbd' => 'exit 0'] : [], 'mysql', test()->root . '/conf', $shown);
 }
 
-function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = false, bool $tight = false, int $databases = 0, bool $moves = true): string
+/**
+ * @param  array{int, int}  $runs
+ */
+function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = false, bool $tight = false, int $databases = 0, bool $moves = true, array $runs = [2, 1]): string
 {
     $root = test()->root;
     $fill = fn(string $to): string => "mkdir -p {$to}/mysql; echo new > {$to}/holds; " . ($maria ? "printf 'binlog.000012\\t4711\\t0-1-5\\n' > {$to}/mariadb_backup_binlog_info" : "mkdir -p '{$to}/#clone'; printf '1\\n2\\n./binlog.000012\\n4711\\n\\n' > '{$to}/#clone/#status_recovery'");
     $copies = $breaks === null ? $fill("{$root}/lib-files/coresmith-replica") : "echo '{$breaks}' >&2; exit 1";
     $stubs = [
-        'mysql' => "case \"\$*\" in *SCHEMATA*) echo {$databases} ;; *'SELECT 1'*) ;; *) said=\$(cat); case \"\$said\" in CLONE*) echo \"\$said\" >> {$root}/said; {$copies} ;; *) echo \"\$said\" >> {$root}/said ;; esac ;; esac",
+        'mysql' => "case \"\$*\" in *SCHEMATA*) echo {$databases} ;; *global.server_id*) echo {$runs[0]} ;; *global.read_only*) echo {$runs[1]} ;; *'SELECT 1'*) ;; *) said=\$(cat); case \"\$said\" in CLONE*) echo \"\$said\" >> {$root}/said; {$copies} ;; *) echo \"\$said\" >> {$root}/said ;; esac ;; esac",
         'systemctl' => "echo \"\$*\" >> {$root}/said; [ \"\$1\" != is-failed ]",
         'systemd-run' => 'exit 0',
         'chown' => 'exit 0',
@@ -168,7 +171,7 @@ test('the settings of a live server and a replica differ only in what makes one 
     $live = File::get("{$this->root}/conf");
 
     expect($live)->toContain("server_id = 7\n")->not->toContain('read_only')
-        ->and($replica)->toStartWith($live)->toContain("\nread_only = ON\nevent_scheduler = OFF\n")
+        ->and($replica)->toStartWith((string) Str::before($live, '[coresmith-replica]'))->toContain("\nread_only = ON\nevent_scheduler = OFF\n")
         ->and(str_contains($replica, 'super_read_only = ON'))->toBe(!$maria)
         ->and(str_contains($live, 'log_bin = coresmith-log'))->toBe($maria);
 })->with(['MySQL' => false, 'MariaDB' => true]);
@@ -181,6 +184,8 @@ test('what cannot be followed safely is refused with the way to fix it', functio
     'nothing wrong' => ['', 'MySQL', null],
     'MariaDB without its log' => ["@@engine 1108 0 1000 0 off\n", 'MariaDB', null],
     'a table that is not InnoDB' => ["@@note table shop.old_posts MyISAM\n", 'MySQL', 'shop.old_posts uses MyISAM, and a replica can\'t follow that kind of table safely. Change it to InnoDB (ALTER TABLE shop.old_posts ENGINE=InnoDB), then try again.'],
+    'a setting that wins over ours' => ["@@note late server_id\n", 'MySQL', "MySQL on db-01 gets server_id from a settings file that overrules Coresmith's, so a switch to the replica wouldn't be safe. Take that line out, then try again."],
+    'our settings are not read' => ["@@note late unread\n", 'MySQL', "MySQL on db-01 doesn't read Coresmith's settings, because its own settings file leaves their folder out. Put MySQL's usual settings file back, then try again."],
     'half a log' => ["@@note partial 1\n", 'MySQL', 'MySQL on db-01 leaves some databases out of its binary log (binlog-do-db or binlog-ignore-db), so a replica would miss changes. Take that out, then try again.'],
     'no clone plugin' => ["@@note bare 1\n", 'MySQL', 'MySQL on db-01 came without mysql_clone, the plugin that copies it while it runs. Install MySQL from its usual packages, then try again.'],
 ]);
@@ -194,6 +199,22 @@ test('what the servers say is read', function () {
         ->and([$copy->copying, $copy->copied, $copy->total])->toBe([true, 500, 1000])
         ->and([$broken->done, $broken->replica, $broken->receives, $broken->said, $broken->lastChange->getTimestamp()])->toBe([true, true, false, 'Could not execute Write_rows', 1766000100]);
 });
+
+test('a copy whose own settings win over ours is stopped, so there are never two that take writes', function (bool $maria, array $runs) {
+    expect(mysqlReplicaCopy($maria, runs: $runs))->toBe('failed its own settings overrule the ones a replica needs')
+        ->and(File::get("{$this->root}/said"))->toEndWith("stop mysql\nstop coresmith-replica-puller\n");
+})->with(['MySQL' => false, 'MariaDB' => true])->with(['another number' => [[1, 1]], 'it takes writes' => [[2, 0]]]);
+
+test('a setting that would win over ours is found before anything changes', function (string $printed, string $found) {
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . 'overruled', ['mysql' => 'echo 8.0.44', 'my_print_defaults' => "printf -- '{$printed}'"], 'mysql', "{$this->root}/conf");
+
+    expect(trim($run->output()))->toBe($found)->and(File::exists("{$this->root}/conf"))->toBeFalse();
+})->with([
+    'nothing' => ['--server-id=5\n--place=1\n--max_connections=10\n', ''],
+    'a number of its own' => ['--place=1\n--max_connections=10\n--server-id=5\n', 'server_id'],
+    'events' => ['--place=1\n--loose-event_scheduler=ON\n', 'event_scheduler'],
+    'our folder is not read' => ['--server-id=5\n', 'unread'],
+]);
 
 test('the scripts parse', function (string $script) {
     expect(Process::input($script)->run(['bash', '-n'])->errorOutput())->toBe('');

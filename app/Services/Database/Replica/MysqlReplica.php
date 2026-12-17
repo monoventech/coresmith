@@ -52,6 +52,8 @@ final class MysqlReplica extends ReplicaEngine
             !in_array($facts->records, ['off', 'ROW'], true) => "{$engine} on {$server} has binlog_format set to {$facts->records}, which a replica can't follow safely. Set it to ROW, then try again.",
             isset($facts->notes['hidden']) => "{$engine} on {$server} encrypts its binary log, so a replica can't be made of it.",
             isset($facts->notes['partial']) => "{$engine} on {$server} leaves some databases out of its binary log (binlog-do-db or binlog-ignore-db), so a replica would miss changes. Take that out, then try again.",
+            ($facts->notes['late'] ?? null) === 'unread' => "{$engine} on {$server} doesn't read Coresmith's settings, because its own settings file leaves their folder out. Put {$engine}'s usual settings file back, then try again.",
+            isset($facts->notes['late']) => "{$engine} on {$server} gets {$facts->notes['late']} from a settings file that overrules Coresmith's, so a switch to the replica wouldn't be safe. Take that line out, then try again.",
             count($table) === 2 => Str::limit($table[0], 120) . " uses {$table[1]}, and a replica can't follow that kind of table safely. Change it to InnoDB (ALTER TABLE {$table[0]} ENGINE=InnoDB), then try again.",
             default => null,
         };

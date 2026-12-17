@@ -180,7 +180,11 @@ final class MysqlDriver
 
     public function replicaFile(?string $osName): string
     {
-        return $osName === 'debian' ? '/etc/mysql/mariadb.conf.d/coresmith-replica.cnf' : $this->file(self::unit($osName), 'replica');
+        return match ($osName) {
+            'debian' => '/etc/mysql/mariadb.conf.d',
+            'ubuntu' => '/etc/mysql/mysql.conf.d',
+            default => '/etc/my.cnf.d',
+        } . '/zz-coresmith-replica.cnf';
     }
 
     /**

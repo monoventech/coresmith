@@ -52,8 +52,22 @@ final class MysqlReplicaScripts
                     printf 'read_only = ON\nevent_scheduler = OFF\nrelay_log = coresmith-relay\nrelay_log_recovery = ON\n'
                     if maria; then printf 'sync_master_info = 1\nsync_relay_log = 1\nsync_relay_log_info = 1\n'; else printf 'super_read_only = ON\n'; fi
                 fi
+                printf '[coresmith-replica]\nplace = 1\n'
             } > "$conf.next" && chmod 644 "$conf.next" && lasting "$conf.next" "$conf"
         }
+        overruled() {
+            local version trial=
+            command -v my_print_defaults > /dev/null || return 0
+            version=$(value version | cut -d . -f 1,2)
+            [ -e "$conf" ] || { trial=1; printf '[coresmith-replica]\nplace = 1\n' > "$conf"; chmod 644 "$conf"; } 2> /dev/null
+            HOME=/nonexistent my_print_defaults mysqld server mariadb mariadbd "mysqld-$version" "mariadb-$version" "mariadbd-$version" coresmith-replica 2> /dev/null | tr - _ | awk -F = '
+                /^__place=/ { on = 1; next }
+                { sub(/^__(loose_)?/, "", $1) }
+                on && $1 ~ /^(server_id|read_only|super_read_only|event_scheduler|log_bin|skip_log_bin)$/ { print $1; exit }
+                END { if (!on) print "unread" }'
+            [ -z "$trial" ] || rm -f "$conf"
+        }
+        obeys() { [ "$(value server_id)/$(reads)" = "$1/1" ]; }
         points() {
             local password at=$2
             password=$(awk -F '"' '/^password/ { print $2 }' "$work/client")
@@ -86,6 +100,8 @@ final class MysqlReplicaScripts
             [ -z "$({ ask -NB -e 'SHOW MASTER STATUS' 2> /dev/null || ask -NB -e 'SHOW BINARY LOG STATUS' 2> /dev/null; } | cut -f 3,4 | tr -d '\t\n')" ] || echo '@@note partial 1'
             if maria; then command -v mariadb-backup > /dev/null || echo '@@note install 1'; else [ -e "$(value plugin_dir)/mysql_clone.so" ] || echo '@@note bare 1'; fi
             ask -NB -e "SELECT CONCAT('@@note table ', TABLE_SCHEMA, '.', TABLE_NAME, ' ', ENGINE) FROM information_schema.TABLES WHERE TABLE_TYPE = 'BASE TABLE' AND TABLE_SCHEMA NOT IN ('mysql', 'sys', 'performance_schema', 'information_schema') AND ENGINE <> 'InnoDB' LIMIT 1" 2> /dev/null
+            late=$(overruled)
+            [ -z "$late" ] || echo "@@note late $late"
             [ ! -s /etc/mysql/debian.cnf ] || echo "@@note carry $(base64 -w 0 /etc/mysql/debian.cnf)"
         fi
         ! follows || echo "@@copy $(du -sxB1 "$data" | cut -f 1)"
@@ -187,6 +203,7 @@ final class MysqlReplicaScripts
         systemctl enable --quiet "$unit"
         systemctl start "$unit"
         comes_up 21600 || failed "$(logged "$began")"
+        obeys "$id" || { systemctl stop "$unit"; failed 'its own settings overrule the ones a replica needs'; }
         points "$host" "$file:$place" || failed "$(wrong)"
         sync
         tidy
@@ -343,6 +360,7 @@ final class MysqlReplicaScripts
         writes "$id" replica
         systemctl start "$unit"
         answers 240 || { say "refused $(logged "$began")"; exit 3; }
+        obeys "$id" || { systemctl stop "$unit"; say 'refused its own settings overrule the ones a replica needs'; exit 3; }
         points "$host" "$at" || { say "refused $(grep -m 1 ERROR "$work/log")"; exit 3; }
         for try in $(seq 40); do shows; [ "$(field IO_Running)" != Yes ] || break; sleep 0.5; done
         [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ] || { say "refused $(field Last_IO_Error) $(field Last_SQL_Error)"; exit 3; }

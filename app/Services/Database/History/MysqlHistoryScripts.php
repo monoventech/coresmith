@@ -26,7 +26,7 @@ final class MysqlHistoryScripts
         base=$(value log_bin_basename) folder=$(dirname "$(value log_bin_basename)")
         maria() { case "$(value version)" in *[Mm]aria*) return 0 ;; esac; return 1; }
         ours() { [ "${base##*/}" = coresmith-log ]; }
-        shared() { ls /etc/mysql/mariadb.conf.d/coresmith-replica.cnf /etc/my.cnf.d/coresmith-replica.cnf > /dev/null 2>&1; }
+        shared() { [ -e /etc/mysql/mariadb.conf.d/zz-coresmith-replica.cnf ] || [ -e /etc/my.cnf.d/zz-coresmith-replica.cnf ]; }
         forgets() { if shared; then ask 'PURGE BINARY LOGS BEFORE NOW() - INTERVAL 6 HOUR'; else ask "PURGE BINARY LOGS TO '$1'"; fi; }
         hidden() { [ "$(value binlog_encryption)$(value encrypt_binlog)" = ON ]; }
         partial() { [ -n "$({ ask 'SHOW MASTER STATUS' || ask 'SHOW BINARY LOG STATUS'; } | cut -f 3,4 | tr -d '\t\n')" ]; }
