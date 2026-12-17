@@ -37,8 +37,12 @@ final class RestoreDatabase implements ShouldQueue
 
     public int $timeout = 2700;
 
+    /** @var list<string> */
+    public array $added = [];
+
     /**
      * @param  list<string>  $stop
+     * @param  list<string>  $added
      */
     public function __construct(
         public readonly ManagedDatabase $database,
@@ -47,7 +51,9 @@ final class RestoreDatabase implements ShouldQueue
         public readonly int $size,
         public readonly array $stop,
         public readonly string $by,
+        array $added = [],
     ) {
+        $this->added = $added;
         $this->onQueue('provisioning');
     }
 
@@ -113,6 +119,7 @@ final class RestoreDatabase implements ShouldQueue
                 $databases->restore($connections->for($server), $this->database, $working);
             } catch (Throwable $e) {
                 $reason = SSHCommandFailedException::reason($this->runtime($e));
+                $this->withoutAdded();
 
                 try {
                     if ($safety !== null) {
@@ -170,6 +177,13 @@ final class RestoreDatabase implements ShouldQueue
         }
 
         $offsite->fetch($connection, $destination, $this->key, $working, $this->size);
+    }
+
+    private function withoutAdded(): void
+    {
+        if ($this->added !== []) {
+            $this->database->forceFill(['extensions' => array_values(array_diff((array) $this->database->extensions, $this->added)) ?: null])->save();
+        }
     }
 
     private function start(AppPause $pause): bool
