@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.8.75 (2026-12-17)
+
+### Fixed
+- fix: PostgreSQL starts with its server again after a switch or going back a version (#375)
+
 ## v0.8.74 (2026-12-17)
 
 ### Added
