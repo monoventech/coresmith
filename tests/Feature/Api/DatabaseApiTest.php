@@ -87,6 +87,16 @@ test('databases are listed with their state, their apps and their last backup', 
     $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}")->assertOk()->assertJsonPath('data.name', 'shop')->assertJsonMissingPath('data.password')->assertDontSee('p@ss');
 });
 
+test('an app kept from someone is not named among those that use a database', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database, 'app' => $app] = databaseApiSetup();
+    $member = User::factory()->create();
+    $headers = databaseApiToken($team, [Ability::ViewDatabase], TeamRole::Admin, $member);
+    $team->members()->updateExistingPivot($member->getKey(), ['sees_everything' => false]);
+    app(TeamAccess::class)->sync($team, $member, false, [$server->id], [], withheldApplicationIds: [$app->id]);
+
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}")->assertOk()->assertJsonPath('data.applications', [])->assertDontSee($app->id);
+});
+
 test('a database whose engine is off or whose server is away says so', function () {
     ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
     $headers = databaseApiToken($team, [Ability::ViewDatabase]);
