@@ -59,6 +59,23 @@ test("the Services tab lists a server's services, each with its state", function
         ->where('can.create', true));
 });
 
+test("a server's header offers Add a service to people who can add one there", function (TeamRole $role, bool $offered) {
+    ['server' => $server] = servicePagesSetup();
+    $person = User::factory()->create();
+    $server->team->members()->attach($person, ['role' => $role->value, 'sees_everything' => false]);
+    app(TeamAccess::class)->grant($server->team, $person, $server);
+
+    $this->actingAs($person->fresh())->get(route('servers.show', $server))->assertInertia(fn(AssertableInertia $page) => $page
+        ->component('servers/Show')
+        ->where('server.can.createService', $offered));
+    $this->get(route('servers.services.create', $server))->assertStatus($offered ? 200 : 403);
+})->with([
+    'an Owner' => [TeamRole::Owner, true],
+    'an Admin' => [TeamRole::Admin, true],
+    'a Developer' => [TeamRole::Developer, true],
+    'a Deployer' => [TeamRole::Member, false],
+]);
+
 test('a service is added, set up in the background and opened', function () {
     ['server' => $server, 'developer' => $developer] = servicePagesSetup();
 

@@ -30,6 +30,7 @@ test('every tabbed page sends the abilities its tab strip needs', function (stri
                 'delete' => true,
                 'manageFirewall' => true,
                 'createApplication' => true,
+                'createService' => true,
             ])
             ->where('server.tabs', [
                 'apps' => route('servers.show', $server),

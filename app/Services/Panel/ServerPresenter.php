@@ -14,6 +14,7 @@ use App\Jobs\RebootServer;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\ServerMetric;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\Moves\MoveSide;
 use App\Services\Projects\AppTags;
@@ -104,6 +105,7 @@ final class ServerPresenter
                 'delete' => $user->can('delete', $server),
                 'manageFirewall' => $user->can('manageFirewall', $server),
                 'createApplication' => $user->can('create', Application::class),
+                'createService' => $user->can('create', [Service::class, $server]),
             ],
         ];
     }
