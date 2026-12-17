@@ -165,6 +165,7 @@ final class MysqlReplicaScripts
             { read -r file; read -r place; } < <(awk 'on { print; exit } /\.[0-9]+$/ { print; on = 1 }' "$next/#clone/#status_recovery")
             systemctl stop "$puller" 2> /dev/null
         fi
+        file=${file##*/}
         case "$place" in '' | *[!0-9]*) failed 'it did not say where the copy ends' ;; esac
         systemctl stop "$unit"
         if [ "$aside" = 1 ] && [ -d "$data/mysql" ]; then

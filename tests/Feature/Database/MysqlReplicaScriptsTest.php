@@ -1,0 +1,200 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Database\Replica\CopyReading;
+use App\Services\Database\Replica\EngineFacts;
+use App\Services\Database\Replica\MysqlReplica;
+use App\Services\Database\Replica\MysqlReplicaScripts;
+use App\Services\Database\Replica\PostgresReplicaScripts;
+use App\Services\Database\Replica\ReplicaReading;
+use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
+
+beforeEach(function () {
+    $this->root = sys_get_temp_dir() . '/mysql-replica-' . Str::lower(Str::random(8));
+    File::ensureDirectoryExists("{$this->root}/bin");
+    File::ensureDirectoryExists("{$this->root}/work");
+});
+
+afterEach(fn() => File::deleteDirectory($this->root));
+
+/**
+ * @param  array<string, string>  $stubs
+ */
+function mysqlReplicaRun(string $script, array $stubs, string ...$arguments): ProcessResult
+{
+    $root = test()->root;
+
+    foreach (['sleep' => 'exit 0', 'timeout' => 'shift; exec "$@"', 'sync' => 'exit 0', ...$stubs] as $name => $body) {
+        File::put("{$root}/bin/{$name}", "#!/bin/bash\n{$body}\n");
+        File::chmod("{$root}/bin/{$name}", 0o755);
+    }
+
+    return Process::env(['PATH' => "{$root}/bin:" . getenv('PATH')])->timeout(30)->run(['bash', '-c', str_replace(['/var/coresmith/replica-mysql', '/var/lib/mysql', '/dev/tcp/$host/3309'], ["{$root}/work", "{$root}/lib", "{$root}/stream"], $script), 'replica', ...$arguments]);
+}
+
+function mysqlReplicaHelper(string $call, bool $maria = false, string $shown = ''): ProcessResult
+{
+    return mysqlReplicaRun(MysqlReplicaScripts::START . 'shown=$1; ' . $call, $maria ? ['mariadbd' => 'exit 0'] : [], 'mysql', test()->root . '/conf', $shown);
+}
+
+function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = false, bool $tight = false, int $databases = 0, bool $moves = true): string
+{
+    $root = test()->root;
+    $fill = fn(string $to): string => "mkdir -p {$to}/mysql; echo new > {$to}/holds; " . ($maria ? "printf 'binlog.000012\\t4711\\t0-1-5\\n' > {$to}/mariadb_backup_binlog_info" : "mkdir -p '{$to}/#clone'; printf '1\\n2\\n./binlog.000012\\n4711\\n\\n' > '{$to}/#clone/#status_recovery'");
+    $copies = $breaks === null ? $fill("{$root}/lib-files/coresmith-replica") : "echo '{$breaks}' >&2; exit 1";
+    $stubs = [
+        'mysql' => "case \"\$*\" in *SCHEMATA*) echo {$databases} ;; *'SELECT 1'*) ;; *) said=\$(cat); case \"\$said\" in CLONE*) echo \"\$said\" >> {$root}/said; {$copies} ;; *) echo \"\$said\" >> {$root}/said ;; esac ;; esac",
+        'systemctl' => "echo \"\$*\" >> {$root}/said; [ \"\$1\" != is-failed ]",
+        'systemd-run' => 'exit 0',
+        'chown' => 'exit 0',
+        'install' => 'shift; while [ $# -gt 0 ]; do case "$1" in -o | -g | -m) shift 2 ;; *) mkdir -p "$1"; shift ;; esac; done',
+        ...($maria ? ['mariadbd' => 'exit 0', 'mbstream' => "cat > {$root}/heard; {$copies}", 'mariadb-backup' => 'exit 0'] : ['mysqld' => 'exit 0']),
+        ...($moves ? [] : ['mv' => 'case "$1" in *.next) exec /bin/mv "$@" ;; esac; exit 1']),
+    ];
+    File::put("{$root}/said", '');
+    File::put("{$root}/stream", '');
+    File::put("{$root}/work/word", "a-word\n");
+    File::put("{$root}/work/client", "[client]\nuser=coresmith_replica\npassword=\"secret\"\n");
+    $moves && File::delete("{$root}/bin/mv");
+    mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::COPY, $stubs, 'mysql', "{$root}/conf", '10.206.0.1', $aside ? '1' : '0', $tight ? '1' : '0', '2', 'ON', '16384', '0', '1000');
+
+    return trim(File::get("{$root}/work/said"));
+}
+
+function mysqlReplicaHolds(string $what, bool $replica = false): void
+{
+    $root = test()->root;
+    File::ensureDirectoryExists("{$root}/lib/mysql");
+    File::put("{$root}/lib/holds", $what);
+    File::put("{$root}/conf", "[mysqld]\nserver_id = 2\n" . ($replica ? "read_only = ON\n" : ''));
+}
+
+test('a server stays off where another one took over, and starts everywhere else', function (?string $answer, string $settings, bool $starts) {
+    File::put("{$this->root}/conf", $settings);
+    $run = mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => $answer === null ? 'exit 1' : "printf '{$answer}\\n'"], "{$this->root}/conf", '10.206.0.2', '3');
+
+    expect($run->exitCode())->toBe($starts ? 0 : PostgresReplicaScripts::STAY_OFF);
+})->with([
+    'the other one took over' => ['3\t0', "[mysqld]\nserver_id = 2\n", false],
+    'the other one took over, with many switches behind them' => ['11\t0', "[mysqld]\nserver_id = 9\n", false],
+    'the other one follows this one' => ['3\t1', "[mysqld]\nserver_id = 2\n", true],
+    'this one took over last' => ['2\t0', "[mysqld]\nserver_id = 3\n", true],
+    'nobody answers' => [null, "[mysqld]\nserver_id = 2\n", true],
+    'this one is the replica' => ['9\t0', "[mysqld]\nserver_id = 2\nread_only = ON\n", true],
+    'no settings of ours' => ['9\t0', '', true],
+]);
+
+test('a replica notes when it last had everything', function (string $status, bool $notes) {
+    File::put("{$this->root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
+    mysqlReplicaRun(MysqlReplicaScripts::GUARD, ['mysql' => "cat <<'S'\n{$status}\nS"], "{$this->root}/conf", '10.206.0.2', '1');
+
+    expect(File::exists("{$this->root}/work/current"))->toBe($notes);
+})->with([
+    'MySQL, up to date' => ["  Replica_IO_Running: Yes\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: 0", true],
+    'MariaDB, up to date' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 0", true],
+    'behind' => ["  Slave_IO_Running: Yes\n Slave_SQL_Running: Yes\n Seconds_Behind_Master: 12", false],
+    'cut off' => ["  Replica_IO_Running: Connecting\n Replica_SQL_Running: Yes\n Seconds_Behind_Source: NULL", false],
+]);
+
+test('both ways of saying the same thing are read alike', function (string $status, bool $maria) {
+    $read = fn(string $name): string => trim(mysqlReplicaHelper("field {$name}", $maria, $status)->output());
+
+    expect([$read('IO_Running'), $read('SQL_Running'), $read('Relay_Master_Log_File'), $read('Exec_Master_Log_Pos'), $read('Last_IO_Error')])->toBe(['Yes', 'No', 'binlog.000012', '4711', 'Got fatal error 1236: gone: really'])
+        ->and(trim(mysqlReplicaHelper('applied', $maria, $status)->output()))->toBe('binlog.000012:4711');
+})->with([
+    'MySQL' => ["             Replica_IO_Running: Yes\n            Replica_SQL_Running: No\n          Relay_Source_Log_File: binlog.000012\n            Exec_Source_Log_Pos: 4711\n                  Last_IO_Error: Got fatal error 1236: gone: really", false],
+    'MariaDB' => ["              Slave_IO_Running: Yes\n             Slave_SQL_Running: No\n         Relay_Master_Log_File: binlog.000012\n           Exec_Master_Log_Pos: 4711\n                 Last_IO_Error: Got fatal error 1236: gone: really", true],
+]);
+
+test('one place in the log is told from a later one', function (string $at, string $wanted, bool $reached) {
+    expect(mysqlReplicaHelper("reached '{$at}' '{$wanted}'")->successful())->toBe($reached);
+})->with([
+    'the same place' => ['binlog.000012:4711', 'binlog.000012:4711', true],
+    'further in the same file' => ['binlog.000012:9', 'binlog.000012:10', false],
+    'a later file' => ['binlog.000013:4', 'binlog.000012:4711', true],
+    'an earlier file' => ['binlog.000009:99999', 'binlog.000010:4', false],
+    'nothing read yet' => [':', 'binlog.000012:4711', false],
+    'no answer' => ['', 'binlog.000012:4711', false],
+]);
+
+test('a copy takes its place and follows from where it ends', function (bool $maria) {
+    expect(mysqlReplicaCopy($maria))->toStartWith('done ')
+        ->and(trim(File::get("{$this->root}/lib/holds")))->toBe('new')
+        ->and(File::get("{$this->root}/conf"))->toContain("server_id = 2\n", "read_only = ON\n")
+        ->and(File::get("{$this->root}/said"))->toContain(...($maria ? ["CHANGE MASTER TO MASTER_HOST = '10.206.0.1'", "MASTER_LOG_FILE = 'binlog.000012', MASTER_LOG_POS = 4711"] : ["CLONE INSTANCE FROM 'coresmith_replica'@'10.206.0.1':3306 IDENTIFIED BY 'secret'", "SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711"]))
+        ->and(File::exists("{$this->root}/lib-files/coresmith-replica"))->toBeFalse();
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('a copy that breaks off leaves the replica before it running', function (bool $maria) {
+    mysqlReplicaHolds('old', replica: true);
+
+    expect(mysqlReplicaCopy($maria, breaks: 'ERROR 3862 (HY000): Clone Donor Error: connection lost'))->toBe('failed kept Clone Donor Error: connection lost')
+        ->and(File::get("{$this->root}/lib/holds"))->toBe('old')
+        ->and(File::get("{$this->root}/said"))->toEndWith("start mysql\n");
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('where both do not fit, the old copy goes first', function (bool $maria) {
+    mysqlReplicaHolds('old', replica: true);
+
+    expect(mysqlReplicaCopy($maria, breaks: 'ERROR: connection lost', tight: true))->toStartWith('failed ERROR: connection lost')->and(File::exists("{$this->root}/lib"))->toBeFalse()
+        ->and(mysqlReplicaCopy($maria, tight: true))->toStartWith('done ');
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('data from before a switch is set aside, and nothing is deleted if that fails', function (bool $maria) {
+    mysqlReplicaHolds('before the switch');
+    $kept = fn(): array => glob("{$this->root}/lib.coresmith-*") ?: [];
+
+    expect(mysqlReplicaCopy($maria, breaks: 'ERROR: connection lost', aside: true))->toBe('failed ERROR: connection lost')->and(File::get("{$this->root}/lib/holds"))->toBe('before the switch')->and($kept())->toBe([])
+        ->and(mysqlReplicaCopy($maria, aside: true, moves: false))->toBe('failed the data from before the switch could not be set aside')->and(File::get("{$this->root}/lib/holds"))->toBe('before the switch')
+        ->and(mysqlReplicaCopy($maria, aside: true))->toStartWith('done ')
+        ->and(File::get($kept()[0] . '/holds'))->toBe('before the switch')
+        ->and(trim(File::get("{$this->root}/lib/holds")))->toBe('new');
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('databases Coresmith did not put there are never touched', function (bool $maria) {
+    mysqlReplicaHolds('precious');
+
+    expect(mysqlReplicaCopy($maria, databases: 1))->toContain('holds databases by now')->and(File::get("{$this->root}/lib/holds"))->toBe('precious');
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('the settings of a live server and a replica differ only in what makes one follow', function (bool $maria) {
+    mysqlReplicaHelper('writes 7 replica', $maria);
+    $replica = File::get("{$this->root}/conf");
+    mysqlReplicaHelper('writes 7 live', $maria);
+    $live = File::get("{$this->root}/conf");
+
+    expect($live)->toContain("server_id = 7\n")->not->toContain('read_only')
+        ->and($replica)->toStartWith($live)->toContain("\nread_only = ON\nevent_scheduler = OFF\n")
+        ->and(str_contains($replica, 'super_read_only = ON'))->toBe(!$maria)
+        ->and(str_contains($live, 'log_bin = coresmith-log'))->toBe($maria);
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('what cannot be followed safely is refused with the way to fix it', function (string $said, string $engine, ?string $refusal) {
+    $facts = EngineFacts::from("@@facts x86_64 2.41\n@@disk 100 10\n@@engine 800 0 1000 0 ROW\n{$said}");
+
+    expect(app(MysqlReplica::class)->refusal($facts, 'db-01', $engine))->toBe($refusal);
+})->with([
+    'nothing wrong' => ['', 'MySQL', null],
+    'MariaDB without its log' => ["@@engine 1108 0 1000 0 off\n", 'MariaDB', null],
+    'a table that is not InnoDB' => ["@@note table shop.old_posts MyISAM\n", 'MySQL', 'shop.old_posts uses MyISAM, and a replica can\'t follow that kind of table safely. Change it to InnoDB (ALTER TABLE shop.old_posts ENGINE=InnoDB), then try again.'],
+    'half a log' => ["@@note partial 1\n", 'MySQL', 'MySQL on db-01 leaves some databases out of its binary log (binlog-do-db or binlog-ignore-db), so a replica would miss changes. Take that out, then try again.'],
+    'no clone plugin' => ["@@note bare 1\n", 'MySQL', 'MySQL on db-01 came without mysql_clone, the plugin that copies it while it runs. Install MySQL from its usual packages, then try again.'],
+]);
+
+test('what the servers say is read', function () {
+    $live = ReplicaReading::from("@@live 1 804\n@@follows streaming 2048 3\n");
+    $copy = CopyReading::from("@@copying\n@@copied 500 1000\n");
+    $broken = CopyReading::from("@@copy done 1766000000\n@@replica 1 1766000100 0\n@@said ERROR: Could not execute Write_rows\n");
+
+    expect([$live->live, $live->major, $live->follows, $live->behind, $live->seconds])->toBe([true, 804, true, 2048, 3.0])
+        ->and([$copy->copying, $copy->copied, $copy->total])->toBe([true, 500, 1000])
+        ->and([$broken->done, $broken->replica, $broken->receives, $broken->said, $broken->lastChange->getTimestamp()])->toBe([true, true, false, 'Could not execute Write_rows', 1766000100]);
+});
+
+test('the scripts parse', function (string $script) {
+    expect(Process::input($script)->run(['bash', '-n'])->errorOutput())->toBe('');
+})->with(fn(): array => array_filter((new ReflectionClass(MysqlReplicaScripts::class))->getConstants(), fn(mixed $value): bool => is_string($value) && str_contains($value, "\n")));
