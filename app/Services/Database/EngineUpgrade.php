@@ -81,9 +81,9 @@ final readonly class EngineUpgrade
     public function caughtUp(string $version): void
     {
         $now = (array) $this->engine->upgrade;
-        $to = $now['to'] ?? null;
+        $began = isset($now['steps']['switching'], $now['started_at']) && now()->subDay()->lt((string) $now['started_at']);
 
-        if (!in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || $to === null || PostgresVersions::major($version) !== $to) {
+        if (!$began || !in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || PostgresVersions::major($version) !== ($now['to'] ?? 0)) {
             return;
         }
 

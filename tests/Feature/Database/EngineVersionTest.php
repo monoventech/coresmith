@@ -219,8 +219,8 @@ test('an upgrade from a version that was itself an upgrade clears the copy from 
         ->and(collect($transport->commands())->last(fn(string $command): bool => str_contains($command, 'coresmith-upgrade')))->toContain("'upgrade' '16'");
 });
 
-test('a change that went through after Coresmith lost touch counts, with its week to go back', function (string $state, string $runs, array $expected) {
-    $engine = versionedEngine(versionedServer(), ['state' => $state, 'back' => false, 'from' => 13, 'to' => 18, 'step' => null, 'steps' => ['switching' => 'failed'], 'kept' => null, 'kept_until' => null, 'error' => 'Coresmith lost touch with forge-01.'], '13.23');
+test('a change that went through after Coresmith lost touch counts, with its week to go back', function (string $state, string $runs, array $expected, string $reached = 'switching', int $hours = 1) {
+    $engine = versionedEngine(versionedServer(), ['state' => $state, 'back' => false, 'from' => 13, 'to' => 18, 'step' => null, 'steps' => [$reached => 'failed'], 'kept' => null, 'kept_until' => null, 'error' => 'Coresmith lost touch with forge-01.', 'started_at' => now()->subHours($hours)->toIso8601String()], '13.23');
     DatabaseEngine::query()->whereKey($engine)->update(['updated_at' => now()->subHour()]);
 
     app(EngineWatch::class)->judge($engine->server, DatabaseType::Postgresql, 'up', 2, 100, $runs);
@@ -230,6 +230,8 @@ test('a change that went through after Coresmith lost touch counts, with its wee
     'the job failed, 18 runs' => ['failed', '18.7', ['state' => 'done', 'kept' => 13, 'error' => null]],
     'the worker died, 18 runs' => ['running', '18.7', ['state' => 'done', 'kept' => 13, 'error' => null]],
     'it was put back' => ['failed', '13.23', ['state' => 'failed', 'kept' => null, 'error' => 'Coresmith lost touch with forge-01.']],
+    'it never got to the switch, and someone upgraded by hand' => ['failed', '18.7', ['state' => 'failed', 'kept' => null], 'installing'],
+    'someone upgraded by hand days later' => ['failed', '18.7', ['state' => 'failed', 'kept' => null], 'switching', 48],
 ]);
 
 test('going back asks for the server by name, skips the install, and puts the old version in charge', function () {
