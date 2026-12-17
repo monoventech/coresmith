@@ -86,7 +86,7 @@ test('turning one on installs its package if it is missing, and it stays on thro
     $this->actingAs($owner)->post(route('servers.databases.extensions.store', [$database->server, $database]), ['name' => 'vector'])->assertSessionHas('success', 'Turning on pgvector.');
 
     $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith-extension'));
-    expect($command)->toContain("'extension' 'shop' 'vector' 'pgvector'")->toContain('apt.postgresql.org')->toContain("'SCHEMA public'")
+    expect($command)->toContain("'extension' 'shop' 'vector' 'pgvector'")->toContain('apt.postgresql.org')->toContain("'SCHEMA \"public\"'")
         ->and($database->refresh()->extensions)->toBe(['pg_trgm', 'vector'])
         ->and(app(ExtensionChange::class)->of($database))->toBeNull()
         ->and(Activity::query()->where('description', 'database_extension_turned_on')->sole()->causer_id)->toBe($owner->id);

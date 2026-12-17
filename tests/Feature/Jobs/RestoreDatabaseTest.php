@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Notifications\DatabaseRestoreNotification;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -158,6 +159,26 @@ test('a failed restore puts back the copy taken first and says so', function () 
         ->and($storefront->fresh()->power_state)->toBe(PowerState::Active);
 
     Notification::assertSentTo($database->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->steps == ['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'done', 'restoring' => 'failed', 'starting' => 'done']);
+});
+
+test('an import that needs an extension PostgreSQL refuses gives the database back as it was', function () {
+    Notification::fake();
+    Exceptions::fake();
+    $database = restoreDatabaseFixture(['type' => DatabaseType::Postgresql, 'port' => 5432, 'extensions' => ['citext', 'vector'], 'restore' => ['state' => 'running', 'stamp' => '20261110023000', 'import' => 'db.example.com']]);
+    $transport = (new FakeSSHTransport)
+        ->respondToSequence('CREATE TABLE|COPY', [["CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;\nCREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;\n", 0], ["CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA public;\n", 0]])
+        ->respondTo("'extension' 'shop' 'vector'", "coresmith-extension: refused ERROR:  permission denied\n", 3)
+        ->respondTo('mktemp', "/tmp/tmp.ReStOrE123\n")
+        ->respondTo('stat -c %s', "2048\n");
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    app()->call([new RestoreDatabase($database, '20261110023000', null, 2048, [], (string) $database->team->members()->first()?->getKey(), ['vector']), 'handle']);
+
+    $loads = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, "'load'"))->values();
+    expect($loads)->toHaveCount(1)
+        ->and($loads[0])->toContain('/var/coresmith/backups/shop/shop-20261111140000.sql.gz')
+        ->and($database->fresh()->restore['error'])->toBe("Coresmith couldn't restore the data from db.example.com, so it put back the copy it took first. PostgreSQL didn't turn pgvector on. It said: permission denied")
+        ->and($database->fresh()->extensions)->toBe(['citext']);
 });
 
 test('a restore whose safety copy also fails says where that copy is', function () {

@@ -15,6 +15,7 @@ use App\Exceptions\BackupServerBusy;
 use App\Exceptions\BackupWouldFillDisk;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Exceptions\ExtensionRefused;
 use App\Exceptions\NoSqliteFiles;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
@@ -385,7 +386,7 @@ final class DatabaseManager
                 : $this->postgres->passfile($name, $user, $port, (string) $database->db_password), $credentials);
             $connection->execute('chown nobody ' . escapeshellarg($credentials), sudo: true)->throw();
 
-            $this->recreate($connection, $database);
+            $this->recreate($connection, $database, $source);
 
             if ($database->type === DatabaseType::Mysql) {
                 $this->loadMysql($connection, $database, $this->besideRestarts($this->mysql->restore($name, $source, $credentials, $anotherOwner)));
@@ -441,7 +442,7 @@ final class DatabaseManager
         return 'df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}'";
     }
 
-    private function recreate(SSHConnection $connection, ManagedDatabase $database): void
+    private function recreate(SSHConnection $connection, ManagedDatabase $database, string $source): void
     {
         $name = (string) $database->name;
         $user = (string) $database->db_user;
@@ -464,8 +465,20 @@ final class DatabaseManager
             $this->users->admit($connection, $database, $extra);
         }
 
+        $asked = PostgresDriver::asked($connection->execute($this->postgres->asksFor($source), sudo: true)->output);
+
         foreach ((array) $database->extensions as $extension) {
-            $this->extensions->turnOn($connection, $database, (string) $extension);
+            try {
+                $this->extensions->turnOn($connection, $database, (string) $extension, $asked[$extension] ?? null);
+            } catch (ExtensionRefused $refused) {
+                array_key_exists($extension, $asked) ? throw $refused : report($refused);
+            }
+        }
+
+        $schemas = array_values(array_unique(array_filter($asked)));
+
+        if ($schemas !== []) {
+            $this->run($connection, [$this->postgres->command($this->postgres->handOver($name, $user, $schemas), $name)]);
         }
     }
 

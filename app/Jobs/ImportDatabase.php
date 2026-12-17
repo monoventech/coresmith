@@ -73,14 +73,17 @@ final class ImportDatabase implements ShouldBeEncrypted, ShouldQueue
             $connections->disconnect($server);
         }
 
-        if ($database->type === DatabaseType::Postgresql) {
-            $needed = array_intersect($data['wanted'], PostgresDriver::SAFE_EXTENSIONS);
-            $database->forceFill(['extensions' => array_values(array_unique([...(array) $database->extensions, ...$needed])) ?: null])->save();
+        $added = $database->type === DatabaseType::Postgresql
+            ? array_values(array_diff(array_intersect($data['wanted'], PostgresDriver::SAFE_EXTENSIONS), (array) $database->extensions))
+            : [];
+
+        if ($added !== []) {
+            $database->forceFill(['extensions' => [...array_values((array) $database->extensions), ...$added]])->save();
         }
 
         $progress->step('bringing', ['import' => $source->host, 'left' => $data['left']]);
 
-        RestoreDatabase::dispatch($database, $this->stamp, null, $data['size'], $this->stop, $this->by);
+        RestoreDatabase::dispatch($database, $this->stamp, null, $data['size'], $this->stop, $this->by, $added);
     }
 
     public function failed(?Throwable $exception): void

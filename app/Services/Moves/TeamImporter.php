@@ -18,6 +18,7 @@ use App\Jobs\TakeOverServer;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
@@ -220,6 +221,11 @@ final class TeamImporter
 
             foreach ((array) ($record['queries'] ?? []) as $query) {
                 (new SavedQuery)->forceFill(['database_id' => $database->getKey(), ...MoveColumns::pick($query, MoveColumns::SAVED_QUERIES)])->save();
+            }
+
+            if (is_array($record['pool'] ?? null)) {
+                $pool = MoveColumns::pick($record['pool'], MoveColumns::DATABASE_POOL);
+                (new DatabasePool)->forceFill(['database_id' => $database->getKey(), ...$pool, ...($pool['state'] === DatabasePool::ON ? ['switched_at' => null] : [])])->save();
             }
         }
 

@@ -8,6 +8,7 @@ use App\Jobs\ApplyEngineSettings;
 use App\Jobs\ApplyRedisSettings;
 use App\Jobs\ReadDatabaseHealth;
 use App\Models\DatabaseEngine;
+use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
@@ -91,7 +92,7 @@ test('the page shows what the engine uses now and what Coresmith suggests', func
     engineRead($database);
 
     $this->actingAs(engineUser($server))->get(route('servers.databases.show', [$server, $database]))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
-        ->where('engine', ['name' => 'PostgreSQL', 'memory_mb' => 128, 'max_connections' => 100, 'suggested_mb' => 512, 'smallest_mb' => 128, 'largest_mb' => 2048, 'step_mb' => 1, 'fewest' => 20, 'most' => 400, 'restarts' => true, 'changing' => false, 'upgrading' => false, 'error' => null, 'can_change' => true]));
+        ->where('engine', ['name' => 'PostgreSQL', 'memory_mb' => 128, 'max_connections' => 100, 'suggested_mb' => 512, 'smallest_mb' => 128, 'largest_mb' => 2048, 'step_mb' => 1, 'fewest' => 20, 'pooling' => false, 'most' => 400, 'restarts' => true, 'changing' => false, 'upgrading' => false, 'error' => null, 'can_change' => true]));
 });
 
 test("the page leads people who may change the server to the engine's log", function (TeamRole $role, bool $leads) {
@@ -172,6 +173,20 @@ test('numbers the server has no room for are refused', function (DatabaseType $t
     [DatabaseType::Postgresql, ['max_connections' => 5000], 'max_connections', 'Enter between 20 and 400 connections.'],
     [DatabaseType::Postgresql, ['max_connections' => 'lots'], 'max_connections', 'Enter between 20 and 400 connections.'],
     [DatabaseType::Mysql, ['memory_mb' => 500], 'memory_mb', 'MySQL takes memory in steps of 128 MB, such as 256 or 384.'],
+]);
+
+test('connections stay above what connection pooling may open', function (DatabaseType $type, int $asked, ?string $refusal) {
+    Queue::fake();
+    $server = engineServer();
+    $pooled = engineDatabase($server);
+    DatabasePool::factory()->for($pooled, 'database')->create(['size' => 60]);
+    $answer = $this->actingAs(engineUser($server))->put(route('servers.databases.engine.update', [$server, $type === DatabaseType::Postgresql ? $pooled : engineDatabase($server, $type, ['name' => 'blog'])]), ['memory_mb' => 512, 'max_connections' => $asked]);
+
+    $refusal === null ? $answer->assertSessionHasNoErrors() : $answer->assertSessionHasErrors(['max_connections' => $refusal]);
+})->with([
+    'too few' => [DatabaseType::Postgresql, 79, 'Enter between 80 and 400 connections. Connection pooling needs that many.'],
+    'just enough' => [DatabaseType::Postgresql, 80, null],
+    'another engine' => [DatabaseType::Mysql, 20, null],
 ]);
 
 test('only people who may change the server can change its engines', function (TeamRole $role, int $status) {
