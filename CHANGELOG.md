@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.73 (2026-12-17)
+
+### Added
+- feat: PostgreSQL versions on Rocky, AlmaLinux and Amazon Linux (#366)
+
+### Fixed
+- fix: PHP apps and Coresmith itself come back after a restart (#370)
+
+### Changed
+- test: tests that run side by side share no database file (#368)
+
 ## v0.8.72 (2026-12-17)
 
 ### Added
