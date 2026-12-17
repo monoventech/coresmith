@@ -27,7 +27,7 @@ beforeEach(fn() => Bus::fake([CheckDomainReach::class]));
 
 afterEach(fn() => SSHConnectionManager::createTransportUsing(null));
 
-function extensionApplication(string $system = 'ubuntu', bool $database = true, array $attributes = []): Application
+function missingExtensionApplication(string $system = 'ubuntu', bool $database = true, array $attributes = []): Application
 {
     $server = Server::factory()->for(Team::factory())->active()->create(['name' => 'forge-01', 'os_name' => $system, 'os_version' => '24.04', 'host_key_fingerprint' => null]);
     $application = Application::factory()->for($server)->for($server->team)->create(['type' => ApplicationType::Php, 'framework' => 'laravel', 'php_version' => '8.5.5', 'run_migrations' => true, ...$attributes]);
@@ -39,7 +39,7 @@ function extensionApplication(string $system = 'ubuntu', bool $database = true, 
     return $application;
 }
 
-function extensionUser(Application $application, TeamRole $role = TeamRole::Owner): User
+function missingExtensionUser(Application $application, TeamRole $role = TeamRole::Owner): User
 {
     $user = User::factory()->create(['current_team_id' => $application->team_id]);
     $application->team->members()->attach($user, ['role' => $role->value]);
@@ -76,7 +76,7 @@ test('every extension that a missing type or function points to is one Coresmith
 });
 
 test('the reason says where to turn it on, or that it is up to you', function (string $system, bool $database, string $output, string $reason) {
-    expect(MissingExtension::reason($output, extensionApplication($system, $database)))->toBe($reason);
+    expect(MissingExtension::reason($output, missingExtensionApplication($system, $database)))->toBe($reason);
 })->with([
     'pgvector on Ubuntu' => ['ubuntu', true, 'extension "vector" is not available', "It needs pgvector, a PostgreSQL extension that isn't on in shop. Turn it on under Extensions on that database's page, then deploy again."],
     'one that comes with PostgreSQL, on Rocky' => ['rocky', true, 'type "citext" does not exist', "It needs citext, a PostgreSQL extension that isn't on in shop. Turn it on under Extensions on that database's page, then deploy again."],
@@ -86,7 +86,7 @@ test('the reason says where to turn it on, or that it is up to you', function (s
 ]);
 
 test('a deploy that fails for want of an extension offers to turn it on', function (array $attributes, string $step) {
-    $application = extensionApplication(attributes: $attributes);
+    $application = missingExtensionApplication(attributes: $attributes);
     $deployment = Deployment::factory()->for($application)->create();
     $transport = (new FakeSSHTransport)->respondTo('df /', "40\n", 0)->respondTo($step, "SQLSTATE[42704]: Undefined object: 7 ERROR:  type \"vector\" does not exist\n", 1);
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
@@ -98,19 +98,19 @@ test('a deploy that fails for want of an extension offers to turn it on', functi
 
     $page = fn(User $viewer, ?string $href) => $this->actingAs($viewer)->get(route('servers.applications.deployments.show', [$application->server, $application, $deployment]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('deployment.missing_extension', ['name' => 'vector', 'label' => 'pgvector'])->where('application.extensions_href', $href)->etc());
-    $owner = extensionUser($application);
+    $owner = missingExtensionUser($application);
     $page($owner, route('servers.databases.show', [$application->server, $application->databases()->sole(), 'deploy' => $deployment->id]));
-    $page(extensionUser($application, TeamRole::Member), null);
+    $page(missingExtensionUser($application, TeamRole::Member), null);
 })->with([
     'the migration step' => [[], 'artisan migrate'],
     'a deploy script' => [['custom_blueprint' => "php artisan migrate --force\n"], 'coresmith-blueprint-'],
 ]);
 
 test('a deploy that failed for another reason, or went well, offers nothing', function (DeploymentStatus $status, string $log) {
-    $application = extensionApplication();
+    $application = missingExtensionApplication();
     $deployment = Deployment::factory()->for($application)->create(['status' => $status, 'log' => $log]);
 
-    $this->actingAs(extensionUser($application))->get(route('servers.applications.deployments.show', [$application->server, $application, $deployment]))
+    $this->actingAs(missingExtensionUser($application))->get(route('servers.applications.deployments.show', [$application->server, $application, $deployment]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('deployment.missing_extension', null)->etc());
 })->with([
     'another reason' => [DeploymentStatus::Failed, 'ERROR:  relation "users" does not exist'],
@@ -118,17 +118,17 @@ test('a deploy that failed for another reason, or went well, offers nothing', fu
 ]);
 
 test("the database's page says what the deploy needs and leads back to it", function (array $query, ?string $name, bool $back) {
-    $application = extensionApplication();
+    $application = missingExtensionApplication();
     $database = $application->databases()->sole();
     $deployment = Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Failed]);
-    $elsewhere = Deployment::factory()->for(extensionApplication())->create(['status' => DeploymentStatus::Failed]);
+    $elsewhere = Deployment::factory()->for(missingExtensionApplication())->create(['status' => DeploymentStatus::Failed]);
     $query = array_map(fn(mixed $value): mixed => match ($value) {
         'its own' => $deployment->id,
         "someone else's" => $elsewhere->id,
         default => $value,
     }, $query);
 
-    $this->actingAs(extensionUser($application))->get(route('servers.databases.show', [$application->server, $database, ...$query]))->assertOk()
+    $this->actingAs(missingExtensionUser($application))->get(route('servers.databases.show', [$application->server, $database, ...$query]))->assertOk()
         ->assertInertia(fn(AssertableInertia $page) => $page->where('needed_extension', $name === null ? null : [
             'name' => $name,
             'label' => PostgresExtensions::about($name)['label'],
@@ -144,8 +144,8 @@ test("the database's page says what the deploy needs and leads back to it", func
 ]);
 
 test('someone who may not turn extensions on is not asked to', function () {
-    $application = extensionApplication();
+    $application = missingExtensionApplication();
 
-    $this->actingAs(extensionUser($application, TeamRole::Member))->get(route('servers.databases.show', [$application->server, $application->databases()->sole(), 'extension' => 'vector']))
+    $this->actingAs(missingExtensionUser($application, TeamRole::Member))->get(route('servers.databases.show', [$application->server, $application->databases()->sole(), 'extension' => 'vector']))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('needed_extension', null)->etc());
 });
