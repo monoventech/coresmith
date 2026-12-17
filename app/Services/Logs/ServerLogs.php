@@ -19,7 +19,7 @@ final class ServerLogs
     public const JOURNAL_ENTRIES = 500;
 
     public const ENGINE_LOGS = [
-        'PostgreSQL' => '/var/log/postgresql/*.log /var/lib/pgsql/data/log/*.log',
+        'PostgreSQL' => '/var/log/postgresql/*.log /var/lib/pgsql/data/log/*.log /var/lib/pgsql/*/data/log/*.log',
         'MySQL' => '/var/log/mysql/error.log /var/log/mysql/mysqld.log /var/log/mysqld.log',
         'MariaDB' => '/var/log/mariadb/*.log',
     ];

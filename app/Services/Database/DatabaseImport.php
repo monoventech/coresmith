@@ -45,7 +45,8 @@ final class DatabaseImport
           link)
             outsider curl --config "$secret" --fail --silent --show-error --location --proto '=http,https' --proto-redir '=http,https' --connect-timeout 20 --speed-limit 1 --speed-time 120 --retry 2 < /dev/null | limited > "$raw" ;;
           postgres)
-            outsider PGPASSFILE="$secret" PGCONNECT_TIMEOUT=20 PGSSLMODE="$ssl" pg_dump --no-owner --no-acl --no-publications --no-subscriptions "$@" < /dev/null | limited > "$raw" ;;
+            dumper=$(command -v /etc/coresmith-postgresql/pg_dump || echo pg_dump)
+            outsider PGPASSFILE="$secret" PGCONNECT_TIMEOUT=20 PGSSLMODE="$ssl" "$dumper" --no-owner --no-acl --no-publications --no-subscriptions "$@" < /dev/null | limited > "$raw" ;;
           mysql)
             extra=()
             help=$(mysqldump --help 2>/dev/null)

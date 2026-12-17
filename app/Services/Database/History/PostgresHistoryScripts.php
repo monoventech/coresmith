@@ -109,6 +109,7 @@ final class PostgresHistoryScripts
         plans=$1 moment=$2 database=$3 out=$4 most=$5 major=$6 port=$7
         work=~postgres/coresmith-$(basename "$plans")
         bin="/usr/lib/postgresql/$major/bin"
+        [ -x "$bin/postgres" ] || bin="/usr/pgsql-$major/bin"
         [ -x "$bin/postgres" ] || bin=$(dirname "$(readlink -f "$(command -v postgres || echo /usr/bin/postgres)")")
         as() { runuser -u postgres -- env LC_ALL=C "$@"; }
         ask() { as "$bin/psql" -XAtq -h "$work" -p "$port" "$@" 2>/dev/null; }

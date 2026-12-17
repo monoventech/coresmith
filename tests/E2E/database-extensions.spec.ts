@@ -60,8 +60,10 @@ test.describe('PostgreSQL extensions', () => {
         const sent = page.waitForRequest(
             (request) => request.url().endsWith('/extensions') && request.method() === 'POST'
         )
+        const loaded = page.waitForEvent('load')
         await dialog(page).getByRole('button', { name: 'Turn on pgvector' }).click()
         expect((await sent).postDataJSON()).toEqual({ name: 'vector' })
+        await loaded
     })
 
     test('a deploy that failed for want of one leads to it and back', async ({ page }) => {

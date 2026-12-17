@@ -139,11 +139,12 @@ final class PostgresDriver
         return "DROP ROLE IF EXISTS \"{$user}\";";
     }
 
-    public function dump(string $database): string
+    public function dump(string $database, bool $redHat = false): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
+        $program = $redHat ? '"$(command -v ' . PostgresRedHat::DUMP . ' || echo pg_dump)"' : 'pg_dump';
 
-        return 'sudo -u postgres pg_dump --no-owner --no-acl ' . escapeshellarg($database);
+        return "sudo -u postgres {$program} --no-owner --no-acl " . escapeshellarg($database);
     }
 
     public function passfile(string $database, string $user, int $port, #[\SensitiveParameter] string $password): string
@@ -210,7 +211,7 @@ final class PostgresDriver
 
     public function start(): string
     {
-        return '{ test -s /var/lib/pgsql/data/PG_VERSION || postgresql-setup --initdb; } && systemctl enable --now postgresql';
+        return 'if [ -L ' . PostgresRedHat::ALIAS . ' ]; then systemctl start postgresql; else { test -s /var/lib/pgsql/data/PG_VERSION || postgresql-setup --initdb; } && systemctl enable --now postgresql; fi';
     }
 
     public function passwordLogins(): string

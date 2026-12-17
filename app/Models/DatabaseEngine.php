@@ -52,7 +52,7 @@ class DatabaseEngine extends Model
     public static function startOn(Server $server, ?int $major): void
     {
         if ($major !== null && in_array($major, PostgresVersions::toStartOn($server), true)) {
-            self::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $major === PostgresVersions::shippedOn($server) ? null : $major])->save();
+            self::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $major === PostgresVersions::usualOn($server) ? null : $major])->save();
         }
     }
 
