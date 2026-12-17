@@ -66,6 +66,13 @@ class DatabaseReplica extends Model
         return $held === null ? null : "{$server?->name} holds the replica of {$held->engine()} on {$held->server?->name}. Create the database on {$held->server?->name} instead.";
     }
 
+    public static function waitsFor(Server $server, ?DatabaseType $type = null): ?string
+    {
+        $replica = self::query()->where('server_id', $server->getKey())->where('state', self::FOLLOWING)->when($type !== null, fn(Builder $query) => $query->where('type', $type))->with(['server', 'replicaServer'])->first();
+
+        return $replica === null ? null : "{$replica->replicaServer?->name} has a replica of its {$replica->engine()} databases. Open one of them to switch to it.";
+    }
+
     public function scopeTouching(Builder $query, Server $server): void
     {
         $query->where(fn(Builder $either) => $either->where('server_id', $server->getKey())->orWhere('replica_server_id', $server->getKey()));

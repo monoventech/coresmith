@@ -49,8 +49,8 @@
                 : { tone: 'destructive' as const, label: 'Not following' }
         }
 
-        return replica.behind
-            ? { tone: 'warning' as const, label: 'Behind' }
+        return replica.behind || replica.catching_up
+            ? { tone: 'warning' as const, label: replica.behind ? 'Behind' : 'Catching up' }
             : { tone: 'success' as const, label: 'Up to date' }
     })
     const addresses = $derived(
@@ -184,7 +184,9 @@
             {:else}
                 <span class="font-mono">{other}</span>
             {/if}
-            {#if replica.behind && !replica.down}
+            {#if replica.catching_up && !replica.down}
+                is catching up with {server.name}.
+            {:else if replica.behind && !replica.down}
                 is {replica.behind} behind {server.name}.
             {:else if replica.current_until && (replica.error || replica.down)}
                 has every change up to {replica.current_until}.
@@ -238,7 +240,7 @@
                 <Button
                     variant="outline"
                     size="sm"
-                    disabled={busy || working || (replica.error !== null && !replica.down)}
+                    disabled={busy || working || ((replica.error !== null || replica.catching_up) && !replica.down)}
                     onclick={() => (switching = true)}>Switch to {other}</Button
                 >
             {/if}
@@ -361,7 +363,8 @@
         <Dialog.Header>
             <Dialog.Title>Remove the replica?</Dialog.Title>
             <Dialog.Description>
-                Coresmith deletes the copy on {other}, any older data it kept there from a switch, and {replica.engine} itself.
+                Coresmith deletes the copy and {replica.engine} from {other}, along with any older data kept from a
+                switch.
                 {server.name} and your apps stay as they are.
             </Dialog.Description>
         </Dialog.Header>

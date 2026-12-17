@@ -8,6 +8,7 @@ import {
     dialog,
     expect,
     gotoDatabase,
+    gotoServerTab,
     main,
     noSidewaysScroll,
     test,
@@ -27,6 +28,7 @@ const none = {
     progress: null,
     size: null,
     behind: null,
+    catching_up: false,
     current_until: null,
     down: false,
     address: null,
@@ -186,8 +188,42 @@ test.describe('A replica on another server', () => {
         await sent(page, /\/replica\/again$/, () => card(page).getByRole('button', { name: 'Try again' }).click())
         await showing(page, following)
         await card(page).getByRole('button', { name: 'Remove' }).click()
-        await expect(dialog(page)).toContainText('Coresmith deletes the copy on forge-02')
+        await expect(dialog(page)).toContainText('Coresmith deletes the copy and PostgreSQL from forge-02')
         await sent(page, /\/replica$/, () => dialog(page).getByRole('button', { name: 'Remove the replica' }).click())
+    })
+
+    test('the server that holds one says whose it is, and sends a new PostgreSQL database there', async ({ page }) => {
+        const holds = {
+            server: 'db-01',
+            href: '/servers/db-01/databases',
+            create_href: '/servers/db-01/databases/create'
+        }
+        await withProps(page, /\/databases(\/create)?$/, (props) => {
+            props.holds = holds
+        })
+        await gotoServerTab(page, 'forge-01', 'Databases')
+        await expect(page.getByTestId('holds-replica')).toHaveText(
+            'This server holds the replica of PostgreSQL on db-01. Its databases are listed there.'
+        )
+        await expect(page.getByTestId('holds-replica').getByRole('link', { name: 'db-01' })).toHaveAttribute(
+            'href',
+            holds.href
+        )
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        await page.getByRole('link', { name: 'Create a database' }).click()
+        await expect(page.getByTestId('replica-here')).toContainText(
+            'forge-01 holds the replica of PostgreSQL on db-01.'
+        )
+        await expect(page.getByRole('link', { name: 'Create it on db-01' })).toHaveAttribute('href', holds.create_href)
+        await expect(page.getByRole('button', { name: 'Create the database' })).toBeDisabled()
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        await page.getByLabel('Engine').selectOption('mysql')
+        await expect(page.getByTestId('replica-here')).toHaveCount(0)
+        await expect(page.getByRole('button', { name: 'Create the database' })).toBeEnabled()
     })
 
     for (const theme of ['light', 'dark'] as const) {

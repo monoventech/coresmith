@@ -173,9 +173,9 @@ final class PostgresReplica
         }
     }
 
-    public function sweep(SSHConnection $connection, int $major): void
+    public function sweep(SSHConnection $connection, int $major, int $days = PostgresReplicaScripts::ASIDE_DAYS): void
     {
-        $this->run($connection, PostgresReplicaScripts::SWEEP, self::SWITCH_SECONDS, (string) $major, (string) PostgresReplicaScripts::ASIDE_DAYS);
+        $this->run($connection, PostgresReplicaScripts::SWEEP, self::SWITCH_SECONDS, (string) $major, (string) $days)->throw();
     }
 
     private static function kept(int $diskMb): int

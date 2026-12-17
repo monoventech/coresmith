@@ -141,7 +141,7 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
     $say('left on the other: ' . $root($other, 'ls -d /var/coresmith/replica /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica* /var/lib/postgresql/*/main* /var/lib/pgsql/data* 2>/dev/null | tr "\n" " "'));
     expect(DatabaseReplica::query()->exists())->toBeFalse()
         ->and($root($other, 'ss -Hltn "sport = :5432" | grep -q . && echo up || echo down'))->toBe('down')
-        ->and($root($live, "sudo -u postgres psql -XAtc \"SELECT (SELECT count(*) FROM pg_replication_slots) || ' ' || (SELECT count(*) FROM pg_roles WHERE rolname = 'coresmith_replica')\"; ls /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica* 2>/dev/null | wc -l"))->toBe("0 0\n0")
+        ->and($root($live, "sudo -u postgres psql -XAtc \"SELECT (SELECT count(*) FROM pg_replication_slots) || ' ' || (SELECT count(*) FROM pg_roles WHERE rolname = 'coresmith_replica')\"; { ls /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica* 2>/dev/null; grep coresmith_replica \"\$(sudo -u postgres psql -XAtc 'SHOW hba_file')\"; } | wc -l"))->toBe("0 0\n0")
         ->and($sql($live, 'SELECT count(*) > 300000 FROM kept'))->toBe('t')
         ->and(ServerLink::query()->count())->toBe(0);
 

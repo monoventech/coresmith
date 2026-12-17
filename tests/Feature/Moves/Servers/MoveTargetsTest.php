@@ -13,6 +13,7 @@ use App\Enums\TeamRole;
 use App\Jobs\CheckDefaultDomain;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -170,6 +171,20 @@ test('a server that already has a database user by the same name as one the app 
     $targets = app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application);
 
     expect($targets[0])->toMatchArray(['name' => 'forge-02', 'usable' => false, 'reason' => 'forge-02 already has a database user called analytics.']);
+});
+
+test('a server that holds a replica takes no database of that kind', function () {
+    [$team, $home, $application] = moveTargetsTeam();
+    $database = ManagedDatabase::factory()->postgres()->for($team)->for($home)->create(['name' => 'atlas_production', 'is_external' => false]);
+    $application->databases()->attach($database);
+    $holds = Server::factory()->active()->for($team)->create(['name' => 'forge-02']);
+    DatabaseReplica::factory()->create(['server_id' => Server::factory()->active()->for($team)->create(['name' => 'forge-03'])->id, 'replica_server_id' => $holds->id]);
+    $reasons = fn(): array => array_column(app(MoveTargets::class)->for(moveTargetsMember($team, TeamRole::Owner), $application->fresh()), 'reason', 'name');
+
+    expect($reasons())->toBe(['forge-02' => "forge-02 holds the replica of PostgreSQL on forge-03, so it can't take atlas's database.", 'forge-03' => null]);
+
+    $application->databases()->detach();
+    expect($reasons())->toBe(['forge-02' => null, 'forge-03' => null]);
 });
 
 test('a server that already has a database by the same name as one the app moves with says so', function () {

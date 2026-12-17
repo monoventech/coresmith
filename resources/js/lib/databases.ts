@@ -201,6 +201,7 @@ export type DatabaseReplica = {
     progress: number | null
     size: string | null
     behind: string | null
+    catching_up: boolean
     current_until: string | null
     down: boolean
     address: { here: string; elsewhere: string | null } | null

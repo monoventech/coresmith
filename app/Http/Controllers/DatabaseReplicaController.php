@@ -13,6 +13,7 @@ use App\Jobs\RenewApplication;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
@@ -20,6 +21,7 @@ use App\Models\Server;
 use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\Database\Replica\ReplicaPlaces;
 use App\Services\Database\Replica\ReplicaSwitch;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -80,6 +82,12 @@ final class DatabaseReplicaController extends Controller
 
         if (!$without && $replica->trouble_since !== null) {
             return back()->with('error', "The replica on {$replica->replicaServer?->name} stopped following, so it lacks the newest changes. Wait until it's up to date.");
+        }
+
+        $moving = $without ? null : ApplicationMove::query()->whereIn('state', ApplicationMove::BEFORE_CUT_OVER)->where(fn(Builder $moves) => $moves->where('from_server_id', $server->getKey())->orWhere('to_server_id', $server->getKey()))->with('application')->first();
+
+        if ($moving !== null) {
+            return back()->with('error', "{$moving->application?->name} is moving to {$moving->toServer?->name}. Switch once it's there.");
         }
 
         $replica->forceFill(['state' => DatabaseReplica::SWITCHING, 'switch' => ['step' => 'queued', 'from' => $server->name, 'without' => $without, 'by' => (string) $request->user()->getKey(), 'error' => null, 'started_at' => now()->toIso8601String(), 'finished_at' => null]])->touch();

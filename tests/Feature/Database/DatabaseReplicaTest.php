@@ -14,6 +14,7 @@ use App\Jobs\RenewApplication;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
@@ -22,7 +23,9 @@ use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\Team;
 use App\Models\User;
+use App\Notifications\EngineTroubleNotification;
 use App\Notifications\ReplicaNotification;
+use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
@@ -150,6 +153,9 @@ test('the server that keeps a replica takes no database of that kind, and neithe
     $this->post(route('servers.databases.store', $other), ['type' => 'postgresql', 'application_id' => $app->id, 'privilege_level' => 'standard'])
         ->assertSessionHasErrors(['type' => 'db-02 holds the replica of PostgreSQL on db-01. Create the database on db-01 instead.']);
     $this->post(route('servers.databases.store', $other), ['type' => 'mysql', 'application_id' => $app->id, 'privilege_level' => 'standard'])->assertSessionHasNoErrors();
+    $this->get(route('servers.databases.create', $other))->assertInertia(fn(AssertableInertia $page) => $page->where('holds', ['server' => 'db-01', 'href' => route('servers.databases.index', $server), 'create_href' => route('servers.databases.create', $server)]));
+    $this->get(route('servers.databases.index', $other))->assertInertia(fn(AssertableInertia $page) => $page->where('holds.server', 'db-01'));
+    $this->get(route('servers.databases.index', $server))->assertInertia(fn(AssertableInertia $page) => $page->where('holds', null));
 
     expect(app(ServerLinks::class)->removal($other))->toBe('db-02 holds the replica of PostgreSQL on db-01. Remove the replica first.')
         ->and(app(ServerLinks::class)->removal($server))->toBe('PostgreSQL on db-01 has a replica on db-02. Remove the replica first.')
@@ -266,6 +272,10 @@ test('a replica that stops following is told about once, started if it is down, 
     $keep = fn() => app()->call([new KeepReplica($replica), 'handle']);
 
     $keep();
+    expect($replica->refresh()->error)->toBeNull();
+    $this->actingAs($owner)->get(route('servers.databases.show', [$server, ManagedDatabase::query()->sole()]))->assertInertia(fn(AssertableInertia $page) => $page->where('replica.catching_up', true));
+
+    $keep();
     expect($replica->refresh()->error)->toBe('The replica on db-02 stopped following. It said: could not access file "timescaledb"')
         ->and($replica->state)->toBe(DatabaseReplica::FOLLOWING)
         ->and(replicaSaid($there, 'answers 240 || { say down; exit 3; }'))->toBeTrue();
@@ -298,6 +308,39 @@ test('a replica the first server let go of is copied again, and one whose engine
     app()->call([new KeepReplica($replica), 'handle']);
     expect($replica->refresh()->state)->toBe(DatabaseReplica::STARTING);
     Queue::assertPushed(StartReplica::class, fn(StartReplica $job): bool => !$job->aside);
+});
+
+test('a replica someone made live by hand is never copied over', function () {
+    Queue::fake();
+    [$server, $other] = replicaServers();
+    replicaDatabase($server);
+    $replica = replicaOf($server, $other, ['copied_at' => now()->subDay()]);
+    replicaReach(['db-01' => (new FakeSSHTransport)->respondTo('@@live', "@@live 1 18\n@@slot lost\n"), 'db-02' => (new FakeSSHTransport)->respondTo('@@copying', "@@replica 0 1797490000 0\n")]);
+
+    app()->call([new KeepReplica($replica), 'handle']);
+    $this->travel(20)->minutes();
+    app()->call([new KeepReplica($replica), 'handle']);
+
+    expect($replica->refresh()->only(['state', 'error']))->toBe(['state' => DatabaseReplica::FOLLOWING, 'error' => 'Someone made PostgreSQL on db-02 live by hand, so it stopped following. Remove the replica, then add it again.']);
+    Queue::assertNotPushed(StartReplica::class);
+});
+
+test('data kept from before a switch is cleared from both servers once a day', function () {
+    Queue::fake();
+    [$server, $other] = replicaServers();
+    replicaDatabase($server);
+    $replica = replicaOf($server, $other);
+    [$live, $there] = [(new FakeSSHTransport)->respondTo('@@live', "@@live 1 18\n@@follows streaming 0 0\n"), new FakeSSHTransport];
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+    $swept = fn(FakeSSHTransport $transport): int => count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, "'replica' '18' '7'")));
+
+    app()->call([new KeepReplica($replica), 'handle']);
+    app()->call([new KeepReplica($replica), 'handle']);
+    expect([$swept($live), $swept($there)])->toBe([1, 1]);
+
+    $this->travel(25)->hours();
+    app()->call([new KeepReplica($replica), 'handle']);
+    expect([$swept($live), $swept($there)])->toBe([2, 2]);
 });
 
 test('a switch with both servers up stops one, waits for the last change, and moves everything across', function () {
@@ -389,19 +432,20 @@ test('without its server the replica takes over with what it has, and the old se
         ->and(replicaSaid($back, 'say "taken'))->toBeFalse();
 });
 
-test('a switch whose worker died is finished if the replica took over, and undone if it did not', function (string $there, string $state, string $on) {
+test('a switch whose worker died is finished if the replica took over, and undone if it did not', function (string $there, bool $without, string $state, string $on) {
     Queue::fake();
     [$server, $other] = replicaServers();
     $shop = replicaDatabase($server);
-    $replica = replicaOf($server, $other, ['state' => DatabaseReplica::SWITCHING, 'switch' => ['step' => 'switching']]);
+    $replica = replicaOf($server, $other, ['state' => DatabaseReplica::SWITCHING, 'switch' => ['step' => 'switching', 'without' => $without]]);
     replicaReach(['db-01' => (new FakeSSHTransport)->respondTo('say follows', "coresmith-replica: follows\n"), 'db-02' => (new FakeSSHTransport)->respondTo('@@facts', $there)]);
 
     app()->call([new KeepReplica($replica), 'handle']);
 
     expect($replica->refresh()->state)->toBe($state)->and($shop->refresh()->server->name)->toBe($on);
 })->with([
-    'it took over' => [REPLICA_FACTS, DatabaseReplica::FOLLOWING, 'db-02'],
-    'it did not' => [str_replace('@@engine 18 0', '@@engine 18 1', REPLICA_FACTS), DatabaseReplica::FOLLOWING, 'db-01'],
+    'it took over' => [REPLICA_FACTS, false, DatabaseReplica::FOLLOWING, 'db-02'],
+    'it took over without the first, whose data is kept' => [REPLICA_FACTS, true, DatabaseReplica::RETURNING, 'db-02'],
+    'it did not' => [str_replace('@@engine 18 0', '@@engine 18 1', REPLICA_FACTS), false, DatabaseReplica::FOLLOWING, 'db-01'],
 ]);
 
 test('switching waits for a replica that follows', function (array $attributes, string $error) {
@@ -417,6 +461,24 @@ test('switching waits for a replica that follows', function (array $attributes, 
     'it stopped following' => [fn(): array => ['trouble_since' => now()->subMinute()], "The replica on db-02 stopped following, so it lacks the newest changes. Wait until it's up to date."],
 ]);
 
+test('switching waits for an app that is moving', function () {
+    Queue::fake();
+    [$server, $other] = replicaServers();
+    $shop = replicaDatabase($server);
+    $replica = replicaOf($server, $other);
+    $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'shop']);
+    $move = ApplicationMove::factory()->create(['application_id' => $app->id, 'team_id' => $server->team_id, 'from_server_id' => $server->id, 'to_server_id' => Server::factory()->for($server->team)->active()->create(['name' => 'web-01'])->id, 'state' => ApplicationMove::COPYING]);
+    $switch = fn(bool $without) => $this->actingAs(replicaOwner($server))->post(route('servers.databases.replica.switch', [$server, $shop]), ['without' => $without]);
+
+    $switch(false)->assertSessionHas('error', "shop is moving to web-01. Switch once it's there.");
+    Queue::assertNotPushed(SwitchToReplica::class);
+
+    $switch(true)->assertSessionHas('success', 'Switching to db-02.');
+    $replica->refresh()->forceFill(['state' => DatabaseReplica::FOLLOWING])->save();
+    $move->forceFill(['state' => ApplicationMove::CUT_OVER])->save();
+    $switch(false)->assertSessionHas('success', 'Switching to db-02.');
+});
+
 test('removing it clears the second server and what the first kept for it', function () {
     Queue::fake();
     [$server, $other] = replicaServers(['meta' => ['installed_databases' => ['postgresql', 'mysql']]]);
@@ -431,6 +493,7 @@ test('removing it clears the second server and what the first kept for it', func
     expect(DatabaseReplica::query()->exists())->toBeFalse()
         ->and(replicaSaid($there, 'uninstalls "$major"'))->toBeTrue()
         ->and(replicaSaid($live, 'DROP ROLE IF EXISTS coresmith_replica'))->toBeTrue()
+        ->and(replicaSaid($live, "'replica' '18' '0'"))->toBeTrue()
         ->and(replicaSaid($live, 'uninstalls "$major"'))->toBeFalse()
         ->and($other->refresh()->meta['installed_databases'])->toBe(['mysql']);
 });
@@ -479,3 +542,15 @@ test('more connections reach the replica first, fewer reach it last', function (
     'more' => [200, ['db-02', 'db-01']],
     'fewer' => [60, ['db-01', 'db-02']],
 ]);
+
+test('the emails about a server or an engine that is down point at the replica', function () {
+    [$server, $other] = replicaServers();
+    $owner = replicaOwner($server);
+    $engine = DatabaseEngine::factory()->for($server)->create(['trouble_since' => now()]);
+    $says = fn(): array => [implode(' ', (new ServerUnreachableNotification($server, 'It timed out.'))->toMail($owner)->introLines), implode(' ', (new EngineTroubleNotification($engine, DatabaseEngine::DOWN))->toMail($owner)->introLines)];
+    $line = 'db-02 has a replica of its PostgreSQL databases. Open one of them to switch to it.';
+
+    expect($says()[0])->not->toContain($line);
+    replicaOf($server, $other);
+    expect($says()[0])->toContain($line)->and($says()[1])->toContain($line);
+});

@@ -72,7 +72,7 @@ final readonly class ReplicaSwitch
     public function recover(DatabaseReplica $replica): void
     {
         if ($this->tookOver($replica->replicaServer)) {
-            $this->finish($replica, true);
+            $this->finish($replica, (((array) $replica->switch)['without'] ?? false) !== true);
 
             return;
         }

@@ -31,6 +31,7 @@ use App\Services\Panel\Formats;
 use App\Services\Server\ServerMemory;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -64,7 +65,7 @@ final readonly class DatabaseReplicas
 
         [$live, $there] = [$this->connections->for($server), $this->connections->for($other)];
         $facts = $this->engine->facts($live);
-        $this->compare($server, $facts, $other, $this->engine->facts($there));
+        $this->compare($server, $facts, $other, $this->engine->facts($there), $aside);
 
         $password = $replica->password ?? Str::password(self::PASSWORD_LENGTH, symbols: false);
         $replica->forceFill(['password' => $password, 'major' => $facts->major, 'bytes' => $facts->bytes, 'copied' => 0])->save();
@@ -90,6 +91,10 @@ final readonly class DatabaseReplicas
             DatabaseReplica::RETURNING => $this->readReplica($replica) !== null && $this->copyAgain($replica, aside: true),
             default => null,
         };
+
+        if ($replica->state === DatabaseReplica::FOLLOWING && Cache::add("database-replica-swept:{$replica->getKey()}", true, now()->addDay())) {
+            array_map(fn(Server $server) => rescue(fn() => $this->engine->sweep($this->connections->for($server), (int) $replica->major)), array_filter([$replica->server, $replica->replicaServer]));
+        }
     }
 
     /**
@@ -152,6 +157,7 @@ final readonly class DatabaseReplicas
         if ($major !== 0) {
             $this->engine->forget($this->connections->for($replica->replicaServer), $major, left: $this->leftBehind($replica));
             $this->engine->forbid($this->connections->for($replica->server), $major);
+            $this->engine->sweep($this->connections->for($replica->server), $major, 0);
         }
 
         $held = $replica->replicaServer;
@@ -207,7 +213,7 @@ final readonly class DatabaseReplicas
         return $replica->switched_at !== null && ($replica->copied_at === null || $replica->copied_at->lt($replica->switched_at));
     }
 
-    private function compare(Server $server, EngineFacts $facts, Server $other, EngineFacts $there): void
+    private function compare(Server $server, EngineFacts $facts, Server $other, EngineFacts $there, bool $aside): void
     {
         $need = (int) ($facts->bytes * 1.2) + self::SPARE_BYTES;
         $room = $there->roomWithin(DatabaseManager::DISK_LIMIT_PERCENT);
@@ -219,7 +225,8 @@ final readonly class DatabaseReplicas
             $facts->records === 'minimal' => "PostgreSQL on {$server->name} has wal_level set to minimal, which records too little for a replica. Set it to replica, then try again.",
             $facts->processor !== $there->processor => "{$server->name} and {$other->name} have different kinds of processors ({$facts->processor} and {$there->processor}). A replica needs the same kind.",
             $facts->library !== $there->library => "{$server->name} and {$other->name} run different versions of their system, and text would be sorted differently on each. Pick a server with the same system.",
-            $room < $need => 'The replica needs ' . Formats::bytes($need) . " free on {$other->name}, and " . Formats::bytes($room) . ' is free below the ' . DatabaseManager::DISK_LIMIT_PERCENT . '% where Coresmith stops.',
+            $room < $need => 'The replica needs ' . Formats::bytes($need) . " free on {$other->name}, and " . Formats::bytes($room) . ' is free below the ' . DatabaseManager::DISK_LIMIT_PERCENT . '% where Coresmith stops.'
+                . ($aside ? " Remove the replica, which also deletes the data {$other->name} had before the switch, then add it again." : ''),
             default => null,
         };
 
@@ -247,9 +254,9 @@ final readonly class DatabaseReplicas
             return;
         }
 
-        $replica->forceFill(['state' => DatabaseReplica::FOLLOWING, 'error' => null, 'copied_at' => now(), 'copied' => null])->save();
+        $replica->forceFill(['state' => DatabaseReplica::FOLLOWING, 'error' => null, 'copied_at' => now(), 'copied' => null, 'trouble_since' => null])->save();
         activity()->performedOn($replica->server)->withProperties(['engine' => $replica->engine(), 'on' => $replica->replicaServer?->name])->log('replica_made');
-        $this->judge($replica, $reading);
+        $this->judge($replica, $this->read($replica->server));
     }
 
     private function judge(DatabaseReplica $replica, ?ReplicaReading $reading): void
@@ -269,25 +276,32 @@ final readonly class DatabaseReplicas
 
         $copy = $this->readReplica($replica);
 
-        if ($reading->lost || ($copy?->runs === true && !$copy->replica)) {
+        $alone = $copy?->runs === true && !$copy->replica;
+
+        if ($reading->lost && !$alone) {
             $this->copyAgain($replica);
 
             return;
         }
 
         $copy === null || $copy->runs || rescue(fn() => $this->engine->startAgain($this->connections->for($replica->replicaServer), (int) $replica->major), report: false);
-        $since = $replica->trouble_since ?? now();
+        $since = $replica->trouble_since;
         $replica->forceFill([
-            'trouble_since' => $since,
+            'trouble_since' => $since ?? now(),
             'checked_at' => now(),
-            'error' => Str::limit(match (true) {
+            'error' => $since === null ? null : Str::limit(match (true) {
                 $copy === null => "Coresmith can't reach {$replica->replicaServer?->name}, so the replica may be behind.",
+                $alone => "Someone made PostgreSQL on {$replica->replicaServer?->name} live by hand, so it stopped following. Remove the replica, then add it again.",
                 $copy->said !== null => "The replica on {$replica->replicaServer?->name} stopped following. It said: {$copy->said}",
                 default => "The replica on {$replica->replicaServer?->name} stopped following.",
             }, 497),
         ])->save();
 
-        if ($copy !== null && $since->lt(now()->subMinutes(self::COPY_AGAIN_MINUTES)) && $replica->copied_at?->gt(now()->subHours(6)) !== true) {
+        if ($since === null) {
+            return;
+        }
+
+        if ($copy !== null && !$alone && $since->lt(now()->subMinutes(self::COPY_AGAIN_MINUTES)) && $replica->copied_at?->gt(now()->subHours(6)) !== true) {
             $this->copyAgain($replica);
         } elseif ($replica->told_at === null && $since->lt(now()->subMinutes(self::TROUBLE_MINUTES))) {
             $replica->forceFill(['told_at' => now()])->save();

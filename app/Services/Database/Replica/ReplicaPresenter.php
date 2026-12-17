@@ -64,7 +64,7 @@ final readonly class ReplicaPresenter
      */
     private function nothing(): array
     {
-        return ['on' => null, 'error' => null, 'progress' => null, 'size' => null, 'behind' => null, 'current_until' => null, 'down' => false, 'address' => null, 'switch' => null, 'apps' => [], 'unlinked' => []];
+        return ['on' => null, 'error' => null, 'progress' => null, 'size' => null, 'behind' => null, 'catching_up' => false, 'current_until' => null, 'down' => false, 'address' => null, 'switch' => null, 'apps' => [], 'unlinked' => []];
     }
 
     /**
@@ -81,6 +81,7 @@ final readonly class ReplicaPresenter
             'progress' => $replica->state === DatabaseReplica::COPYING && $replica->bytes > 0 ? min(99, intdiv((int) $replica->copied * 100, (int) $replica->bytes)) : null,
             'size' => $replica->bytes === null ? null : Formats::bytes($replica->bytes),
             'behind' => $following && $replica->behind >= self::CLOSE_BYTES ? Formats::bytes($replica->behind) : null,
+            'catching_up' => $following && $replica->error === null && ($replica->trouble_since !== null || $replica->current_until === null),
             'current_until' => $replica->current_until === null ? null : $replica->current_until->format('M j, H:i:s T'),
             'down' => $following && ($server->unreachable_since !== null || DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', $replica->type)->where('trouble', DatabaseEngine::DOWN)->exists()),
             'address' => $following && $other !== null ? ['here' => '127.0.0.1:' . PostgresDriver::PORT, 'elsewhere' => $other->link_address === null ? null : "{$other->link_address}:" . PostgresDriver::PORT] : null,

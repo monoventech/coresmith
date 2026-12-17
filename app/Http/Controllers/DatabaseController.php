@@ -24,6 +24,7 @@ use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseReplica;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -129,6 +130,7 @@ final class DatabaseController extends Controller
                 'update' => $request->user()->can('update', $server),
             ],
             'shared_redis' => $sharedRedis->state($server),
+            'holds' => $this->holds($request->user(), $server),
         ]);
     }
 
@@ -155,6 +157,7 @@ final class DatabaseController extends Controller
                 ])
                 ->values()->all(),
             'add_app_href' => $request->user()->hasTeamAbility($server->team, Ability::CreateApplication) ? route('servers.applications.create', $server) : null,
+            'holds' => $this->holds($request->user(), $server),
             'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'shipped' => PostgresVersions::shippedOn($server), 'system' => OsDetector::TESTED[$server->os_name][0] ?? ucfirst((string) $server->os_name)],
         ]);
     }
@@ -245,6 +248,17 @@ final class DatabaseController extends Controller
                     'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
                 ])->values()->all(),
         ]);
+    }
+
+    /**
+     * @return array{server: string, href: string|null, create_href: string|null}|null
+     */
+    private function holds(User $user, Server $server): ?array
+    {
+        $live = DatabaseReplica::heldBy($server, DatabaseType::Postgresql)?->server;
+        $sees = $live !== null && $user->can('view', $live);
+
+        return $live === null ? null : ['server' => (string) $live->name, 'href' => $sees ? route('servers.databases.index', $live) : null, 'create_href' => $sees ? route('servers.databases.create', $live) : null];
     }
 
     /**

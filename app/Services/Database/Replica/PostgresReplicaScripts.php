@@ -29,7 +29,7 @@ final class PostgresReplicaScripts
         ask() { sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' PGCONNECT_TIMEOUT=10 psql -X -At -q -v ON_ERROR_STOP=1 "$@"; }
         locks() { mkdir -p "$(dirname "$1")"; exec 9>"$1" 8>"$2"; { flock -w "$3" 9 && flock -w "$3" 8; } || { say busy; exit 76; }; }
         answers() { for try in $(seq "$1"); do ask -d postgres -c 'SELECT 1' > /dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }
-        logged() { { journalctl -u "$(unit "$1")" --since "@$2" -o cat; find /var/log/postgresql "$(held "$1")/log" -maxdepth 1 -name '*.log' -newermt "@$2" -exec tail -q -n 60 {} +; } 2> /dev/null | grep -oE '(FATAL|PANIC|ERROR): .*' | tail -n 1; }
+        logged() { { journalctl -u "$(unit "$1")" --since "@$2" -o cat; find /var/log/postgresql "$(held "$1")/log" -maxdepth 1 -name '*.log' -newermt "@$2" -exec tail -q -n 60 {} +; } 2> /dev/null | grep -oE '(FATAL|PANIC|ERROR): .*' | grep -v 'administrator command' | tail -n 1; }
         lasting() { sync "$1" && mv -f "$1" "$2" && sync "$2"; }
         bare() { [ "$(ask -p "$1" -d postgres -c "SELECT (SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1')) + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')" 2> /dev/null)" = 0 ]; }
         proven() { [ "$1" -lt 16 ] || echo ' require_auth=scram-sha-256'; }
@@ -103,8 +103,8 @@ final class PostgresReplicaScripts
         install -o postgres -g postgres -m 600 /dev/null "$pass.next" && printf '*:5432:*:coresmith_replica:%s\n' "$password" > "$pass.next" && lasting "$pass.next" "$pass"
         signs() { runuser -u postgres -- env PGPASSFILE="$pass" PGCONNECT_TIMEOUT=10 "$(bins "$major")/psql" -XAtq "host=127.0.0.1 port=5432 user=coresmith_replica sslmode=disable replication=true$(proven "$major")" -c 'IDENTIFY_SYSTEM'; }
         if ! signs > /dev/null 2>&1; then
-            hba=$(ask -d postgres -c 'SHOW hba_file')
-            printf 'host replication coresmith_replica 127.0.0.1/32 scram-sha-256\n' | cat - "$hba" > "$work/hba" && cat "$work/hba" > "$hba"; rm -f "$work/hba"
+            hba=$(readlink -f "$(ask -d postgres -c 'SHOW hba_file')")
+            cp -p "$hba" "$hba.coresmith" && { printf 'host replication coresmith_replica 127.0.0.1/32 scram-sha-256\n'; sed '/^host replication coresmith_replica /d' "$hba"; } > "$hba.coresmith" && lasting "$hba.coresmith" "$hba"
             ask -d postgres -c 'SELECT pg_reload_conf()' > /dev/null; sleep 1
             said=$(signs 2>&1) || { say "refused $(printf '%s\n' "$said" | tail -n 1)"; exit 3; }
         fi
@@ -136,7 +136,7 @@ final class PostgresReplicaScripts
         echo copying > "$work/said"
         touch "$work/ours"
         systemctl stop "$(unit "$major")" 2> /dev/null
-        if [ "$aside" = 1 ] && [ -s "$data/PG_VERSION" ]; then mv "$data" "$data.coresmith-$(date +%s)"; fi
+        if [ "$aside" = 1 ] && [ -s "$data/PG_VERSION" ]; then touch "$data"; mv "$data" "$data.coresmith-$(date +%s)"; fi
         rm -rf "${data:?}"
         install -d -o postgres -g postgres -m 700 "$(dirname "$data")" "$data"
         chmod 755 "$(dirname "$data")" 2> /dev/null
@@ -220,12 +220,13 @@ final class PostgresReplicaScripts
 
     public const PROMOTE = <<<'BASH'
         major=$1 upto=$2 keep=$3
-        [ "$(ask -d postgres -c 'SELECT pg_is_in_recovery()')" = t ] || { say elsewhere; exit 3; }
+        follows=$(ask -d postgres -c 'SELECT pg_is_in_recovery()')
+        [ "$follows" = t ] || { [ "$upto $follows" = '- f' ] && [ "$(ask -d postgres -c "SELECT shobj_description(to_regrole('coresmith_replica'), 'pg_authid')")" = 'Coresmith replica' ]; } || { say elsewhere; exit 3; }
         if [ "$upto" != - ]; then
             for try in $(seq 120); do [ "$(ask -d postgres -c "SELECT pg_last_wal_replay_lsn() > '$upto'::pg_lsn")" = t ] && break; sleep 0.5; done
             [ "$(ask -d postgres -c "SELECT pg_last_wal_replay_lsn() > '$upto'::pg_lsn")" = t ] || { say behind; exit 3; }
         fi
-        [ "$(ask -d postgres -c 'SELECT pg_promote(true, 120)')" = t ] || { say "refused $(logged "$major" "$(($(date +%s) - 150))")"; exit 3; }
+        [ "$follows" = f ] || [ "$(ask -d postgres -c 'SELECT pg_promote(true, 120)')" = t ] || { say "refused $(logged "$major" "$(($(date +%s) - 150))")"; exit 3; }
         last=$(ask -d postgres -c 'SELECT coalesce(extract(epoch FROM pg_last_xact_replay_timestamp()), 0)::bigint')
         ask -d postgres -c 'ALTER SYSTEM RESET primary_conninfo' -c 'ALTER SYSTEM RESET primary_slot_name' -c 'ALTER SYSTEM RESET hot_standby_feedback' -c "ALTER SYSTEM SET max_slot_wal_keep_size = '${keep}MB'" -c 'SELECT pg_reload_conf()' -c "SELECT pg_create_physical_replication_slot('coresmith_replica', true) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'coresmith_replica')" > /dev/null
         rm -f "$work/ours" "$work/said"
@@ -257,6 +258,7 @@ final class PostgresReplicaScripts
         systemctl disable --now coresmith-replica-guard.timer 2> /dev/null
         rm -f /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica-guard.service /etc/systemd/system/coresmith-replica-guard.timer "/etc/systemd/system/$(unit "$major").service.d/coresmith-replica.conf" "$(echo ~postgres)/coresmith-replica.pass"
         systemctl daemon-reload
+        hba=$(ask -d postgres -c 'SHOW hba_file') && sed -i --follow-symlinks '/^host replication coresmith_replica /d' "$hba"
         ask -d postgres -c "SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica' AND active" -c 'SELECT pg_sleep(1)' -c "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = 'coresmith_replica'" -c 'ALTER SYSTEM RESET max_slot_wal_keep_size' -c 'SELECT pg_reload_conf()' -c 'DROP ROLE IF EXISTS coresmith_replica' > /dev/null
         BASH;
 
@@ -275,6 +277,7 @@ final class PostgresReplicaScripts
 
     public const SWEEP = <<<'BASH'
         major=$1 days=$2
-        find "$(dirname "$(held "$major")")" -maxdepth 1 -type d -name '*.coresmith-*' -mtime "+$days" -exec rm -rf {} +
+        data=$(held "$major")
+        find "$(dirname "$data")" -maxdepth 1 -type d -name "$(basename "$data").coresmith-*" -mmin "+$((days * 1440))" -exec rm -rf {} +
         BASH;
 }
