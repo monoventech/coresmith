@@ -200,6 +200,8 @@ test('a replica in the file names two of its servers and a password Coresmith co
     expect(in_array("A replica's settings in the file aren't valid. Download the move file again.", app(MoveChecks::class)->problems($payload), true))->toBe(!$fine);
 })->with([
     'as Coresmith writes it' => [[], true],
+    'of MariaDB 11.8' => [['type' => 'mysql', 'major' => 1108], true],
+    'of something that has no replicas' => [['type' => 'redis'], false],
     'a server that is not in the file' => [['replica_server' => 'nobody'], false],
     'a password that breaks out of its quotes' => [['password' => "x'; DROP ROLE postgres; --aaaaaaaa"], false],
     'one that is still copying' => [['state' => 'copying'], false],

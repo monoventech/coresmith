@@ -13,6 +13,7 @@ use App\Enums\DatabaseType;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use Database\Factories\DatabaseReplicaFactory;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -72,9 +73,9 @@ class DatabaseReplica extends Model
 
     public static function waitsFor(Server $server, ?DatabaseType $type = null): ?string
     {
-        $replica = self::query()->where('server_id', $server->getKey())->where('state', self::FOLLOWING)->when($type !== null, fn(Builder $query) => $query->where('type', $type))->with(['server', 'replicaServer'])->first();
+        $servers = self::query()->where('server_id', $server->getKey())->where('state', self::FOLLOWING)->when($type !== null, fn(Builder $query) => $query->where('type', $type))->with(['server', 'replicaServer'])->orderBy('type')->get()->groupBy('replica_server_id');
 
-        return $replica === null ? null : "{$replica->replicaServer?->name} has a replica of its {$replica->engine()} databases. Open one of them to switch to it.";
+        return $servers->isEmpty() ? null : $servers->map(fn(Collection $held): string => "{$held->first()->replicaServer?->name} has a replica of its " . $held->map(fn(self $replica): string => $replica->engine())->join(' and ') . ' databases.')->join(' ') . ' Open one of them to switch to it.';
     }
 
     public function scopeTouching(Builder $query, Server $server): void

@@ -20,6 +20,7 @@ final readonly class ReplicaReading
         public bool $lost,
         public ?int $copied,
         public ?int $total,
+        public ?string $events = null,
     ) {}
 
     public static function from(string $output): self
@@ -38,6 +39,7 @@ final readonly class ReplicaReading
             lost: preg_match('/^@@slot lost$/m', $output) === 1,
             copied: $copied === null ? null : (int) $copied[1],
             total: $copied === null ? null : (int) $copied[2],
+            events: preg_match('/^@@events ([A-Za-z0-9+\/=]*)$/m', $output, $said) === 1 ? $said[1] : null,
         );
     }
 }
