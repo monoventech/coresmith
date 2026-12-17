@@ -103,6 +103,22 @@ test('a MySQL or MariaDB database comes back as it was before an accident, on a 
             ->and($sql('SELECT COUNT(*) FROM orders'))->toBe('1')
             ->and($root('ls -d /var/lib/mysql-files/coresmith* /var/coresmith/history-mysql/back-* 2>/dev/null | wc -l'))->toBe('0');
 
+        $elsewhere = getenv('CORESMITH_LIVE_MYSQL_HISTORY_ON');
+
+        if ($elsewhere !== false) {
+            [$port, $os, $version] = explode('|', $elsewhere);
+            $second = Server::factory()->for($team)->active()->create([...$server->only(['ip_address', 'ssh_user', 'ssh_private_key']), 'host_key_fingerprint' => null, 'name' => 'db-02', 'ssh_port' => (int) $port, 'os_name' => $os, 'os_version' => $version]);
+            $there = app(SSHConnectionManager::class)->for($second);
+            expect($there->execute('command -v mariadb-backup || echo none')->output)->toContain('none');
+            $far = $make("{$name}_f");
+            $far->forceFill(['server_id' => $second->id, 'restore' => ['copy_of' => $name, 'back' => true]])->save();
+            app()->call([new GoBackInTime($far->fresh(), $found->id, $moment->format('YmdHis'), ''), 'handle']);
+
+            expect($far->fresh()->restore['state'])->toBe('done', (string) ($far->fresh()->restore['error'] ?? ''))
+                ->and(trim($there->executeWithInput('mysql --protocol=socket -N ' . escapeshellarg("{$name}_f"), "SELECT CONCAT_WS(' ', COUNT(*), SUM(note = 'just before!')) FROM orders", sudo: true)->throw()->output))->toBe('20003 1')
+                ->and(trim($there->execute('ls -d /var/lib/mysql-files/coresmith* /var/coresmith/history-mysql/back-* 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
+        }
+
         if ($maria) {
             expect($sql('SELECT @@log_bin_basename'))->toEndWith('/' . MysqlDriver::LOG)
                 ->and($root('grep -c ' . escapeshellarg($other) . ' /var/lib/mysql/' . MysqlDriver::LOG . '.0* || true'))->not->toMatch('/[1-9]\d*$/m')

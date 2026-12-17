@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Jobs\GoBackInTime;
 use App\Models\BackupDestination;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
@@ -46,9 +47,16 @@ test('a database comes back as it was before an accident, on a real server', fun
     $histories = app(DatabaseHistories::class);
     $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::STARTING]);
 
+    $elsewhere = getenv('CORESMITH_LIVE_HISTORY_ON');
+
     try {
         app(DatabaseManager::class)->create($connection, $shop, $shop->db_password);
         $sql("SET ROLE \"{$name}\"; CREATE TABLE orders (id bigserial PRIMARY KEY, note text); INSERT INTO orders (note) SELECT repeat('x', 200) FROM generate_series(1, 20000)");
+
+        if ($elsewhere !== false) {
+            $connection->execute('[ -e /usr/share/i18n/locales/en_US ] || { apt-get update && apt-get install -y locales; } > /dev/null 2>&1; localedef -i en_US -f UTF-8 en_US.UTF-8', sudo: true, timeout: 300)->throw();
+            $sql("UPDATE pg_database SET datcollate = 'en_US.UTF-8', datctype = 'en_US.UTF-8'", 'postgres');
+        }
 
         $histories->begin($connection, $history);
         expect($history->fresh()->state)->toBe(DatabaseHistory::ON)->and($sql('SHOW archive_mode'))->toBe('on');
@@ -90,6 +98,22 @@ test('a database comes back as it was before an accident, on a real server', fun
             ->and($sql('SELECT count(*) FROM orders'))->toBe('1')
             ->and(trim($connection->execute('ls -d ~postgres/coresmith-back-* /var/coresmith/history/back-* 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
 
+        if ($elsewhere !== false) {
+            [$port, $os, $version] = explode('|', $elsewhere);
+            $other = Server::factory()->for($team)->active()->create([...$server->only(['ip_address', 'ssh_user', 'ssh_private_key']), 'host_key_fingerprint' => null, 'name' => 'db-02', 'ssh_port' => (int) $port, 'os_name' => $os, 'os_version' => $version]);
+            $there = app(SSHConnectionManager::class)->for($other);
+            expect($there->execute('locale -a')->output)->not->toContain('en_US');
+            DatabaseEngine::startOn($other, (int) $found->major);
+            $far = $make("{$name}_far");
+            $far->forceFill(['server_id' => $other->id, 'restore' => ['copy_of' => $name, 'back' => true]])->save();
+            app()->call([new GoBackInTime($far->fresh(), $found->id, $moment->format('YmdHis'), ''), 'handle']);
+
+            expect($far->fresh()->restore['state'])->toBe('done', (string) ($far->fresh()->restore['error'] ?? ''))
+                ->and(trim($there->execute('cd /; sudo -u postgres psql -XAtq -d ' . escapeshellarg("{$name}_far") . " -c \"SELECT count(*) || ' ' || count(*) FILTER (WHERE note = 'just before') FROM orders\"", sudo: true)->throw()->output))->toBe('20002 1')
+                ->and($there->execute('locale -a')->output)->toContain('en_US')
+                ->and(trim($there->execute('ls -d ~postgres/coresmith-back-* /var/coresmith/history/back-* 2>/dev/null | wc -l', sudo: true)->output))->toBe('0');
+        }
+
         $quiet = CarbonImmutable::now()->addSeconds(75)->setMicrosecond(0);
 
         for ($check = 0; $check < 60 && $histories->copyFor($history, $quiet) === null; $check++) {
@@ -128,6 +152,7 @@ test('a database comes back as it was before an accident, on a real server', fun
         expect(trim($connection->execute('cd ~postgres && ls -d coresmith-back-* back-* /var/coresmith/history/back-* 2>/dev/null | tr "\n" " "; ls ~postgres/coresmith-log | grep -c 000000090000000000000001 || true', sudo: true)->output))->toBe('back-mine coresmith-back-new 0');
         $connection->execute('rmdir ~postgres/coresmith-back-new ~postgres/back-mine', sudo: true);
     } finally {
+        $elsewhere === false || rescue(fn() => $sql("UPDATE pg_database SET datcollate = 'C.UTF-8', datctype = 'C.UTF-8'", 'postgres'), report: false);
         rescue(fn() => app(PostgresHistory::class)->turnOff($connection), report: false);
         rescue(fn() => $histories->end($history->refresh()), report: false);
 
