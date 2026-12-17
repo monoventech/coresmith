@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Models\DatabaseEngine;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\PostgresUpgrade;
+use App\Services\Database\PostgresVersions;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -44,6 +45,12 @@ final class RemoveOldEngine implements ShouldBeUnique, ShouldQueue
         $kept = ((array) $engine?->upgrade)['kept'] ?? null;
 
         if ($engine === null || !is_int($kept) || $engine->changing()) {
+            return;
+        }
+
+        if (PostgresVersions::major($engine->version) === $kept) {
+            (new EngineUpgrade($engine))->forgot();
+
             return;
         }
 

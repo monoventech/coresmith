@@ -38,6 +38,7 @@ final class PoolServer
     private const INSTALL = <<<'BASH'
         install() {
             if command -v pgbouncer > /dev/null; then
+                [ ! -f /etc/yum.repos.d/coresmith-pgbouncer.repo ] || grep -q '^skip_if_unavailable' /etc/yum.repos.d/coresmith-pgbouncer.repo || sed -i '/^enabled=1$/a skip_if_unavailable=1' /etc/yum.repos.d/coresmith-pgbouncer.repo
                 [ "$upkeep" = 0 ] || ! command -v dnf > /dev/null || dnf upgrade -y pgbouncer > /dev/null 2>&1
                 return 0
             fi

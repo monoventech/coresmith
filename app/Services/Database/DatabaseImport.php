@@ -66,7 +66,8 @@ final class DatabaseImport
           '') stop empty ;;
           5047444d50)
             case "$keep" in mysql*) stop other ;; esac
-            plain() { outsider pg_restore --no-owner --no-acl --file=-; } ;;
+            restorer=$(command -v /etc/coresmith-postgresql/pg_restore || echo pg_restore)
+            plain() { outsider "$restorer" --no-owner --no-acl --file=-; } ;;
           504b*|28b52ffd*|425a68*|fd377a*|1f8b*|fffe*|feff*) stop format ;;
           *)
             if head -c 2000 "$sample" | grep -qi '<html\|<!doctype'; then stop page; fi

@@ -129,7 +129,7 @@ final class PostgresUpgrade
 
     public function forget(SSHConnection $connection, int $old): void
     {
-        $this->run($connection, self::FORGET, PostgresRepository::RED_HAT . PostgresRedHat::FORGET, self::SWITCH_SECONDS, $old, (string) $old);
+        $this->run($connection, self::FORGET, PostgresRepository::RED_HAT . PostgresRedHat::FORGET, self::SWITCH_SECONDS, $old, (string) $old, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS);
     }
 
     private function run(SSHConnection $connection, string $debian, string $redHat, int $seconds, int $to, string ...$arguments): SSHResult
@@ -145,27 +145,34 @@ final class PostgresUpgrade
             throw new EngineBusy;
         }
 
-        throw new EngineUpgradeRefused($this->reason($result->output, $connection->server()->name, $to), preg_match('/^' . self::SAYS . ' down$/m', $result->output) === 1);
+        $down = preg_match('/^' . self::SAYS . ' down$/m', $result->output) === 1;
+
+        throw new EngineUpgradeRefused($this->reason($result->output, $connection->server()->name, $to, $down), $down);
     }
 
-    private function reason(string $output, string $server, int $to): string
+    private function reason(string $output, string $server, int $to, bool $down): string
     {
-        $said = preg_match_all('/^' . self::SAYS . ' (elsewhere|taken|room|missing|install|refused) ?(.*)$/m', $output, $lines, PREG_SET_ORDER) > 0 ? end($lines) : [null, '', ''];
+        $said = preg_match_all('/^' . self::SAYS . ' (elsewhere|taken|room|missing|install|refused|folders|unread) ?(.*)$/m', $output, $lines, PREG_SET_ORDER) > 0 ? end($lines) : [null, '', ''];
         $detail = Str::limit(trim(preg_replace('/^(?:E|Err|FATAL|Error|fatal|error):\s*/', '', $said[2]) ?? ''), 200);
 
-        return match ($said[1]) {
+        $detail = $detail === '' ? '' : " It said: {$detail}";
+
+        return match ($down ? 'down' : $said[1]) {
+            'down' => "PostgreSQL on {$server} couldn't be changed to {$to} and didn't start again, so its databases are down. Choose Start on the database's page, or read its log on {$server}.{$detail}",
+            'folders' => "PostgreSQL on {$server} keeps some of its data in other folders, and Coresmith can't move those to another version yet. Nothing changed.",
+            'unread' => "PostgreSQL on {$server} didn't answer, so Coresmith left the other version's data where it is.",
             'elsewhere' => "PostgreSQL on {$server} isn't set up the way Coresmith left it, so Coresmith won't change its version.",
             'taken' => "{$server} already has a PostgreSQL {$to} that Coresmith didn't install, so Coresmith left everything as it was.",
-            'room' => $this->room($detail, $server),
-            'missing' => "PostgreSQL {$to} doesn't have " . implode(', ', explode(' ', $detail)) . ', which databases here use. Nothing changed.',
-            'install' => "Coresmith couldn't install PostgreSQL {$to} on {$server}, so nothing changed." . ($detail === '' ? '' : " It said: {$detail}"),
-            default => "PostgreSQL couldn't be changed to {$to} on {$server}, so it runs the version it had." . ($detail === '' ? '' : " It said: {$detail}"),
+            'room' => $this->room($said[2], $server),
+            'missing' => "PostgreSQL {$to} doesn't have " . implode(', ', explode(' ', trim($said[2]))) . ', which databases here use. Nothing changed.',
+            'install' => "Coresmith couldn't install PostgreSQL {$to} on {$server}, so nothing changed.{$detail}",
+            default => "PostgreSQL couldn't be changed to {$to} on {$server}, so it runs the version it had.{$detail}",
         };
     }
 
     private function room(string $detail, string $server): string
     {
-        [$need, $have] = [...array_map(intval(...), explode(' ', $detail)), 0, 0];
+        [$need, $have] = [...array_map(intval(...), explode(' ', trim($detail))), 0, 0];
 
         return 'The upgrade needs ' . Formats::bytes($need) . " free on {$server}, for a second copy of the data, and " . Formats::bytes($have) . ' is free below the ' . DatabaseManager::DISK_LIMIT_PERCENT . '% where Coresmith stops. Free some space first.';
     }

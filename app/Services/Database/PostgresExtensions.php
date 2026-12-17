@@ -69,6 +69,7 @@ final class PostgresExtensions
         there() { [ "$(ask -d "$base" -c "SELECT count(*) FROM pg_available_extensions WHERE name = '$name'")" = 1 ]; }
         if ! there && [ -n "$package" ]; then
             major=$(ask -d "$base" -c "SELECT current_setting('server_version_num')::int / 10000") || { say unread; exit 3; }
+            if command -v dnf > /dev/null && [ ! -x "/usr/pgsql-$major/bin/postgres" ]; then say absent; exit 3; fi
             repository "$major"
             packages "$(printf "$package" "$major")" || exit 3
         fi
@@ -132,7 +133,7 @@ final class PostgresExtensions
     /**
      * @param  array<string, mixed>|null  $reading
      * @param  array{state: string, name: string, on: bool, error: string|null}|null  $change
-     * @return array{on: list<array{name: string, label: string, about: string|null, version: string, can_turn_off: bool}>, offered: list<array{name: string, label: string, about: string}>, change: array{state: string, label: string, on: bool, error: string|null}|null, can_change: bool}|null
+     * @return array{on: list<array{name: string, label: string, about: string|null, version: string, can_turn_off: bool}>, offered: list<array{name: string, label: string, about: string}>, restarts: list<string>, change: array{state: string, label: string, on: bool, error: string|null}|null, can_change: bool}|null
      */
     public function present(User $viewer, ManagedDatabase $database, ?array $reading, ?array $change): ?array
     {
@@ -147,6 +148,7 @@ final class PostgresExtensions
         return !$mayChange && $on === [] ? null : [
             'on' => array_map(fn(string $name, string $version): array => ['name' => $name, 'label' => self::about($name)['label'] ?? $name, 'about' => self::about($name)['about'] ?? null, 'version' => $version, 'can_turn_off' => self::about($name) !== null], array_keys($on), $on),
             'offered' => array_map(fn(string $name): array => ['name' => $name, ...(self::about($name) ?? ['label' => $name, 'about' => ''])], $offered),
+            'restarts' => PostgresVersions::redHat($database->server) ? array_values(array_map(fn(string $name): string => self::about($name)['label'] ?? $name, array_diff(array_intersect(self::installableOn($database->server), $offered), (array) ($reading['available'] ?? [])))) : [],
             'change' => $change === null ? null : ['state' => $change['state'], 'label' => self::about($change['name'])['label'] ?? $change['name'], 'on' => $change['on'], 'error' => $change['error']],
             'can_change' => $mayChange,
         ];

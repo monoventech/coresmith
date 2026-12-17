@@ -71,7 +71,8 @@ final class EngineTuner
         BASH;
 
     private const BEGIN = <<<'BASH'
-        cd /; kind=$1; unit=$2; units=('postgresql*'); [ "$kind" != mysql ] || units=('mysql*' 'mariadb*')
+        cd /; kind=$1; unit=$2; mkdir -p "$(dirname "$3")"; exec 9>"$3"; flock -w 5 9 || { echo 'coresmith-engine: busy'; exit 76; }
+        units=('postgresql*'); [ "$kind" != mysql ] || units=('mysql*' 'mariadb*')
         up() { if [ "$kind" = mysql ]; then mysqladmin --protocol=socket --connect-timeout=3 ping >/dev/null 2>&1; else pg_isready -q -t 3; fi; }
         stuck() { [ -n "$(systemctl list-units --state=failed,auto-restart --plain --no-legend "${units[@]}")" ] || systemctl show -p NRestarts --value "${units[@]}" 2>/dev/null | grep -q '^[1-9]'; }
         began=$(date +%s); since=$(date -u +%FT%T)
@@ -91,13 +92,17 @@ final class EngineTuner
     {
         $server = $connection->server();
         $unit = $type === DatabaseType::Postgresql ? 'postgresql' : MysqlDriver::unit($server->os_name);
-        $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN, 'engine', $type->value, $unit])), sudo: true, timeout: self::SECONDS);
+        $result = $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN, 'engine', $type->value, $unit, DatabaseManager::LOCK])), sudo: true, timeout: self::SECONDS);
 
         if ($result->successful()) {
             return;
         }
 
         $engine = DatabaseEngine::nameOn($server, $type);
+
+        if (str_contains($result->output, self::SAYS . ' busy')) {
+            throw new EngineSettingsRefused("A backup, a restore or a version change is still running on {$server->name}. Try again in a few minutes.");
+        }
 
         if (str_contains($result->output, self::SAYS . ' starting')) {
             throw new EngineSettingsRefused("{$engine} is still starting on {$server->name}. After a crash, that can take a few minutes for a big database.");
