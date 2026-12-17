@@ -12,6 +12,10 @@ final class PostgresRedHat
 {
     public const DUMP = '/etc/coresmith-postgresql/pg_dump';
 
+    public const RESTORE = '/etc/coresmith-postgresql/pg_restore';
+
+    public const MADE = '/var/lib/pgsql/*/coresmith';
+
     public const ALIAS = '/etc/systemd/system/postgresql.service';
 
     public const PLACES = <<<'BASH'
@@ -22,10 +26,11 @@ final class PostgresRedHat
         leads() {
             if own "$1"; then
                 ln -sfn "/usr/lib/systemd/system/postgresql-$1.service" /etc/systemd/system/postgresql.service
-                mkdir -p /etc/coresmith-postgresql && ln -sfn "/usr/pgsql-$1/bin/pg_dump" /etc/coresmith-postgresql/pg_dump
+                install -d -m 755 /etc/coresmith-postgresql && ln -sfn "/usr/pgsql-$1/bin/pg_dump" /etc/coresmith-postgresql/pg_dump && ln -sfn "/usr/pgsql-$1/bin/pg_restore" /etc/coresmith-postgresql/pg_restore
                 if [ -L /usr/bin/pg_isready ] || [ ! -e /usr/bin/pg_isready ]; then ln -sfn "/usr/pgsql-$1/bin/pg_isready" /usr/bin/pg_isready; fi
+                [ -e /usr/bin/psql ] || ln -sfn "/usr/pgsql-$1/bin/psql" /usr/bin/psql
             else
-                rm -f /etc/systemd/system/postgresql.service /etc/coresmith-postgresql/pg_dump
+                rm -f /etc/systemd/system/postgresql.service /etc/coresmith-postgresql/pg_dump /etc/coresmith-postgresql/pg_restore
             fi
             systemctl daemon-reload
         }
@@ -33,11 +38,14 @@ final class PostgresRedHat
         BASH;
 
     public const START = self::PLACES . <<<'BASH'
-        runs() { [ "$(ask -d postgres -c "SELECT current_setting('server_version_num')::int / 10000 || ' ' || current_setting('port') || ' ' || current_setting('data_directory')")" = "$1 5432 $(held "$1")" ]; }
+        runs() { [ "$(ask -d postgres -c "SELECT current_setting('server_version_num')::int / 10000 || ' ' || current_setting('port') || ' ' || current_setting('data_directory')" 2> /dev/null)" = "$1 5432 $(held "$1")" ]; }
+        live() { ask -d postgres -c "SELECT current_setting('server_version_num')::int / 10000 WHERE current_setting('port') = '5432'" 2> /dev/null; }
         ours() { [ -f "/var/lib/pgsql/$1/coresmith" ]; }
         waits() { for try in $(seq 60); do pg_isready -q && return 0; sleep 1; done; return 1; }
-        stops() { systemctl stop "$(unit "$1")"; systemctl disable "$(unit "$1")" 2> /dev/null; }
-        begins() { leads "$1"; systemctl reset-failed "$(unit "$1")" 2> /dev/null; systemctl enable "$(unit "$1")" 2> /dev/null; systemctl start "$(unit "$1")"; waits; }
+        stops() { systemctl stop "$(unit "$1")"; systemctl mask --runtime --quiet "$(unit "$1")"; }
+        frees() { systemctl unmask --runtime --quiet "$(unit "$1")"; }
+        begins() { frees "$1"; leads "$1"; systemctl reset-failed "$(unit "$1")" 2> /dev/null; systemctl start "$(unit "$1")"; waits && runs "$1"; }
+        boots() { systemctl enable --quiet "$(unit "$1")"; rm -f "/etc/systemd/system/multi-user.target.wants/$(unit "$2").service"; systemctl daemon-reload; }
         complains() { journalctl -u "$(unit "$1")" --since "@$2" -o cat 2> /dev/null | grep -m 1 -o 'FATAL:.*'; }
 
         BASH;
@@ -46,8 +54,9 @@ final class PostgresRedHat
         old=$1; new=$2; spare=$3; share=$4
         runs "$old" || { say elsewhere; exit 3; }
         [ ! -s "/var/lib/pgsql/$new/data/PG_VERSION" ] || ours "$new" || { say taken; exit 3; }
+        [ "$(ask -d postgres -c "SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')")" = 0 ] || { say folders; exit 3; }
         data=$(held "$old")
-        need=$(du -sb "$data" | cut -f 1)
+        need=$(du -sDb "$data" | cut -f 1)
         room=$(df -P -B1 "$data" | awk -v share="$share" 'NR == 2 { r = int(($3 + $4) * share / 100) - $3; printf "%.0f\n", (r > 0 ? r : 0) }')
         [ "$room" -gt $((need + spare)) ] || { say "room $((need + spare)) $room"; exit 3; }
         repository "$new"
@@ -69,19 +78,22 @@ final class PostgresRedHat
         if [ -s "$to/PG_VERSION" ]; then ours "$new" || { say taken; exit 3; }; fi
         clean() { rm -rf "/var/lib/pgsql/${new:?}/data"; install -d -o postgres -g postgres -m 700 "$to"; }
         log=$(mktemp)
-        trap 'rm -f "${log:?}"' EXIT
+        trap 'rm -f "${log:?}" "${log:?}.kept"' EXIT
         encoding=$(ask -d postgres -c "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = 'template0'")
         checksums=--data-checksums
         [ "$(ask -d postgres -c 'SHOW data_checksums')" = on ] || checksums=$("$(bins "$new")/initdb" --help | grep -q -- --no-data-checksums && echo --no-data-checksums)
-        ask -d postgres -c "SELECT format('%s = %L', name, setting) FROM pg_file_settings WHERE applied AND sourcefile = current_setting('config_file') AND position(chr(92) IN setting) = 0 AND name NOT IN ('data_directory', 'hba_file', 'ident_file', 'external_pid_file')" > "$log.kept"
+        ask -d postgres -c "SELECT format('%s = %L', name, setting) FROM pg_file_settings WHERE applied AND sourcefile NOT LIKE '%/postgresql.auto.conf' AND position(chr(92) IN setting) = 0 AND name NOT IN ('data_directory', 'external_pid_file') AND NOT (name IN ('hba_file', 'ident_file') AND setting LIKE current_setting('data_directory') || '/%') ORDER BY seqno" > "$log.kept"
+        rules=$(ask -d postgres -c 'SHOW hba_file') names=$(ask -d postgres -c 'SHOW ident_file')
+        beside=$(ask -d postgres -c "SELECT setting FROM pg_settings WHERE name IN ('ssl_cert_file', 'ssl_key_file', 'ssl_ca_file', 'ssl_crl_file', 'ssl_dh_params_file') AND setting <> '' AND setting NOT LIKE '/%'")
         clean
         touch "/var/lib/pgsql/$new/coresmith"
         began=$(date +%s)
         undo() {
+            why=$(find "$to/pg_upgrade_output.d" -name '*.log' -exec grep -hiE '(error|fatal):' {} + 2> /dev/null | head -n 1)
+            why=${why:-$(grep -m 1 -iE 'fatal|failure|could not|error' "$log" || complains "$new" "$began")}
             clean
             begins "$old" || say down
-            say "refused $(grep -m 1 -iE 'fatal|failure|could not|error' "$log" || complains "$new" "$began")"
-            rm -f "${log:?}.kept"
+            say "refused $why"
             exit 3
         }
         sudo -u postgres "$(bins "$new")/initdb" -D "$to" -E "$encoding" $checksums --auth-local=peer --auth-host=scram-sha-256 > "$log" 2>&1 || undo
@@ -91,10 +103,12 @@ final class PostgresRedHat
         keeps() { while IFS= read -r line; do name=${line%% =*}; case "$name" in '#'*) ;; *.*) echo "$line" ;; [a-zA-Z]*) ! grep -qix "$name" <<< "$known" || echo "$line" ;; esac; done; }
         { echo; keeps < "$log.kept"; } >> "$to/postgresql.conf"
         keeps < "$from/postgresql.auto.conf" > "$to/postgresql.auto.conf"
-        for file in pg_hba.conf pg_ident.conf; do cat "$from/$file" > "$to/$file"; done
-        rm -f "${log:?}.kept"
+        case "$rules" in "$from"/*) cat "$rules" > "$to/pg_hba.conf" ;; esac
+        case "$names" in "$from"/*) cat "$names" > "$to/pg_ident.conf" ;; esac
+        for file in $beside; do [ ! -f "$from/$file" ] || [ -e "$to/$file" ] || { mkdir -p "$(dirname "$to/$file")" && cp -p "$from/$file" "$to/$file"; }; done
         : > "$log"
-        begins "$new" || { stops "$new"; undo; }
+        begins "$new" || { stops "$new"; frees "$new"; undo; }
+        boots "$new" "$old"; frees "$old"
         for base in $(ask -d postgres -c "SELECT datname FROM pg_database WHERE datallowconn"); do
             planted=$(ask -d "$base" -c "$6" 2> /dev/null) && [ -z "$planted" ] || continue
             for one in $(ask -d "$base" -c 'SELECT quote_ident(e.extname) FROM pg_extension e JOIN pg_available_extensions a ON a.name = e.extname WHERE e.extversion <> a.default_version'); do ask -d "$base" -c "ALTER EXTENSION $one UPDATE" > /dev/null 2>&1; done
@@ -105,32 +119,57 @@ final class PostgresRedHat
 
     public const GO_BACK = <<<'BASH'
         now=$1; back=$2; locks "$3" "$4" "$5"
-        runs "$now" && [ -s "$(held "$back")/PG_VERSION" ] || { say elsewhere; exit 3; }
+        runs "$now" && [ "$(cat "$(held "$back")/PG_VERSION" 2> /dev/null)" = "$back" ] || { say elsewhere; exit 3; }
         began=$(date +%s)
         stops "$now"
-        if begins "$back"; then say "done $(ask -d postgres -c "SELECT split_part(current_setting('server_version'), ' ', 1)")"; exit 0; fi
-        stops "$back"
+        if begins "$back"; then
+            boots "$back" "$now"; frees "$now"
+            say "done $(ask -d postgres -c "SELECT split_part(current_setting('server_version'), ' ', 1)")"
+            exit 0
+        fi
+        said=$(complains "$back" "$began")
+        stops "$back"; frees "$back"
         begins "$now" || say down
-        say "refused $(complains "$back" "$began")"
+        say "refused $said"
         exit 3
         BASH;
 
     public const FORGET = <<<'BASH'
-        old=$1
-        ! runs "$old" || { say elsewhere; exit 3; }
-        if own "$old"; then
-            dnf remove -y "postgresql$old*" "pgvector_$old*" > /dev/null 2>&1
-            rm -rf "/var/lib/pgsql/${old:?}"
-            rm -f "/etc/yum.repos.d/coresmith-postgresql-${old:?}.repo"
+        old=$1; locks "$2" "$3" "$4"
+        now=$(live)
+        case "$now" in "$old") say elsewhere; exit 3 ;; '' | *[!0-9]*) say unread; exit 3 ;; esac
+        if [ "$(cat "/var/lib/pgsql/$old/data/PG_VERSION" 2> /dev/null)" = "$old" ] && ours "$old"; then
+            dnf remove -y --noautoremove "postgresql$old*" "pgvector_$old*" > /dev/null 2>&1
+            rm -rf "/var/lib/pgsql/${old:?}/data" "/var/lib/pgsql/${old:?}/coresmith" "/var/lib/pgsql/${old:?}/initdb.log" "/etc/yum.repos.d/coresmith-postgresql-${old:?}.repo"
+            rmdir "/var/lib/pgsql/${old:?}/backups" "/var/lib/pgsql/${old:?}" 2> /dev/null
             apart
-        else
+        elif [ "$(cat /var/lib/pgsql/data/PG_VERSION 2> /dev/null)" = "$old" ] && own "$now"; then
+            rm -f /etc/systemd/system/postgresql.service
+            systemctl daemon-reload
+            package=$(rpm -qf --qf '%{NAME}' /usr/lib/systemd/system/postgresql.service 2> /dev/null) && dnf remove -y --noautoremove "$package" > /dev/null 2>&1
             rm -rf /var/lib/pgsql/data
+            leads "$now"
         fi
+        runs "$now" || say down
+        BASH;
+
+    private const BEGIN = <<<'BASH'
+        home=/var/lib/pgsql/$major
+        if [ ! -f "$home/coresmith" ]; then
+            [ ! -s "$home/data/PG_VERSION" ] || [ -f "$home/coresmith-began" ] || { say "PostgreSQL $major is already installed here and isn't running"; exit 3; }
+            touch "$home/coresmith-began"
+            rm -rf "${home:?}/data"
+            install -d -o postgres -g postgres -m 700 "$home/data"
+            PGSETUP_INITDB_OPTIONS='--auth-local=peer --auth-host=scram-sha-256' "/usr/pgsql-$major/bin/postgresql-$major-setup" initdb >&2 || exit 3
+            touch "$home/coresmith"
+            rm -f "$home/coresmith-began"
+        fi
+        leads "$major"
+        systemctl enable --now "postgresql-$major" >&2
         BASH;
 
     public static function begin(int $major): string
     {
-        return "[ -s /var/lib/pgsql/{$major}/data/PG_VERSION ] || PGSETUP_INITDB_OPTIONS='--auth-local=peer --auth-host=scram-sha-256' /usr/pgsql-{$major}/bin/postgresql-{$major}-setup initdb >&2 || exit 3\n"
-            . "touch /var/lib/pgsql/{$major}/coresmith\nleads {$major}\nsystemctl enable --now postgresql-{$major} >&2";
+        return "major={$major}\n" . self::BEGIN;
     }
 }

@@ -7,6 +7,7 @@ use App\Enums\TeamRole;
 use App\Jobs\PruneReleases;
 use App\Jobs\RebootServer;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
@@ -65,6 +66,21 @@ test('a reboot is refused while a deployment is running on that server', functio
         ->assertSessionMissing('success');
 
     Queue::assertNotPushed(RebootServer::class);
+});
+
+test('a reboot waits for a database engine that is changing', function () {
+    Queue::fake();
+    $team = Team::factory()->create();
+    $server = Server::factory()->for($team)->create(['name' => 'web-1']);
+    $engine = DatabaseEngine::factory()->for($server)->create(['upgrade' => ['state' => 'running', 'from' => 16, 'to' => 18]]);
+    $this->actingAs(housekeepingMember($team, TeamRole::Owner));
+
+    $this->post(route('servers.reboot', $server))->assertSessionHas('error', 'PostgreSQL on web-1 is changing its version or settings. Reboot once it finishes.');
+    Queue::assertNotPushed(RebootServer::class);
+
+    $engine->forceFill(['upgrade' => ['state' => 'done', 'from' => 16, 'to' => 18]])->save();
+    $this->post(route('servers.reboot', $server))->assertSessionHas('success');
+    Queue::assertPushed(RebootServer::class);
 });
 
 test('a deployment running on another server does not block a reboot', function () {

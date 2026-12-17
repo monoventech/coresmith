@@ -62,7 +62,7 @@ final class DatabaseManager
 
     private const SERVICES = [
         'mysql' => ['mysql', 'mysqld', 'mariadb'],
-        'postgresql' => ['postgresql'],
+        'postgresql' => ['postgresql', 'postgresql-[0-9]*.service'],
     ];
 
     public function __construct(
@@ -141,7 +141,20 @@ final class DatabaseManager
             $this->fitToServer($connection, $type);
         }
 
+        if ($type === DatabaseType::Postgresql) {
+            $this->noteVersion($connection);
+        }
+
         return false;
+    }
+
+    private function noteVersion(SSHConnection $connection): void
+    {
+        $engine = DatabaseEngine::query()->where('server_id', $connection->server()->getKey())->where('type', DatabaseType::Postgresql)->whereNull('version')->first();
+
+        if ($engine !== null && preg_match('/^runs (\d+(?:\.\d+)*)/m', $connection->execute($this->postgres->reader() . ' -Atc ' . escapeshellarg("SELECT 'runs ' || current_setting('server_version')"), sudo: true)->output, $runs) === 1) {
+            $engine->forceFill(['version' => $runs[1]])->save();
+        }
     }
 
     /**
@@ -152,7 +165,7 @@ final class DatabaseManager
         $major = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->value('starts_on') ?? PostgresVersions::usualOn($server);
 
         return [
-            $this->debian($server->os_name) ? 'ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1' : "{ {$there} || ls /usr/pgsql-*/bin/postgres; } >/dev/null 2>&1",
+            $this->debian($server->os_name) ? 'ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1' : "{ {$there} || ls " . PostgresRedHat::MADE . '; } >/dev/null 2>&1',
             $major === null || (int) $major === PostgresVersions::shippedOn($server) ? $install : PostgresVersions::install($server, (int) $major),
         ];
     }
@@ -205,7 +218,7 @@ final class DatabaseManager
     {
         $checks = array_map(fn(string $service): string => 'systemctl is-active --quiet ' . escapeshellarg($service), self::SERVICES[$type->value]);
 
-        return $connection->execute(implode(' || ', $checks))->successful();
+        return $connection->execute(($type === DatabaseType::Postgresql ? '! ls ' . PostgresRedHat::MADE . ' >/dev/null 2>&1 && ' : '') . '{ ' . implode(' || ', $checks) . '; }')->successful();
     }
 
     private function assertCanAdminister(SSHConnection $connection, DatabaseType $type): void

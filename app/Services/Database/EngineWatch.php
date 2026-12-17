@@ -148,6 +148,7 @@ final class EngineWatch
             'last_check' => $trouble,
             ...($version === null ? [] : ['version' => $version]),
         ])->save();
+        $version === null || (new EngineUpgrade($engine))->caughtUp($version);
 
         if ($trouble === null) {
             if ($engine->trouble === DatabaseEngine::DOWN || ($engine->trouble !== null && $share < self::CALM_PERCENT)) {

@@ -106,7 +106,11 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Turn on an extension for {database.name}</Dialog.Title>
-            <Dialog.Description>PostgreSQL doesn't restart, and your apps keep running.</Dialog.Description>
+            <Dialog.Description
+                >{extensions.restarts.length === 0
+                    ? "PostgreSQL doesn't restart, and your apps keep running."
+                    : `${extensions.restarts.join(' and ')} can bring a PostgreSQL update along. If it does, PostgreSQL restarts, and apps can't reach their databases for a few seconds.`}</Dialog.Description
+            >
         </Dialog.Header>
         <ul class="m-0 mt-4 flex max-h-[55vh] list-none flex-col overflow-y-auto p-0" data-testid="extensions-offered">
             {#each extensions.offered as extension (extension.name)}

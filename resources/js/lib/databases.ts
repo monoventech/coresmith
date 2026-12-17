@@ -184,6 +184,7 @@ export type EngineVersion = {
 export type DatabaseExtensions = {
     on: { name: string; label: string; about: string | null; version: string; can_turn_off: boolean }[]
     offered: { name: string; label: string; about: string }[]
+    restarts: string[]
     change: { state: 'running' | 'failed'; label: string; on: boolean; error: string | null } | null
     can_change: boolean
 }

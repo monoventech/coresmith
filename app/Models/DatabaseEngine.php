@@ -49,6 +49,11 @@ class DatabaseEngine extends Model
         return self::query()->where('trouble', self::DOWN)->whereIn('server_id', $servers)->get()->map(fn(self $engine): string => $engine->key())->all();
     }
 
+    public static function changingOn(Server $server, ?DatabaseType $type = null): ?self
+    {
+        return self::query()->where('server_id', $server->getKey())->when($type !== null, fn($query) => $query->where('type', $type))->get()->first(fn(self $engine): bool => $engine->changing());
+    }
+
     public static function startOn(Server $server, ?int $major): void
     {
         if ($major !== null && in_array($major, PostgresVersions::toStartOn($server), true)) {
