@@ -36,6 +36,8 @@ final class PreProvisioningAudit
     ( . /etc/os-release 2>/dev/null && printf '%s %s\n' "$ID" "$VERSION_ID" )
     echo '== ports'
     ss -tlnpH 2>/dev/null
+    echo '== udp'
+    ss -ulnpH 'sport = :443' 2>/dev/null
     echo '== services'
     systemctl list-units --type=service --state=running --no-legend --plain 2>/dev/null | awk '{print $1}'
     echo '== users'
@@ -90,7 +92,7 @@ final class PreProvisioningAudit
         $users = $sections['users'] ?? [];
         $earlier = in_array('coresmith', $users, true) ? $this->returning->earlier($server) : new Collection;
         $returning = $earlier->isNotEmpty();
-        $ports = $this->portFindings($listeners, $services, $ownMachine, $returning);
+        $ports = [...$this->portFindings($listeners, $services, $ownMachine, $returning), ...$this->quicFindings($this->ports->parse(implode("\n", $sections['udp'] ?? [])))];
         $covered = array_filter(array_map(fn(AuditFinding $finding): ?string => $finding->fix, $ports));
         $back = $this->returningFindings($earlier);
 
@@ -190,6 +192,22 @@ final class PreProvisioningAudit
         }
 
         return $findings;
+    }
+
+    /**
+     * @param  array<int, string>  $listeners
+     * @return list<AuditFinding>
+     */
+    private function quicFindings(array $listeners): array
+    {
+        $process = $listeners[443] ?? 'caddy';
+
+        return $process === 'caddy' ? [] : [new AuditFinding(
+            'port_443_udp',
+            AuditSeverity::Blocker,
+            "UDP port 443 is in use by {$process}",
+            'Coresmith needs it to serve your apps over HTTP/3. ' . ($process === 'an unknown process' ? 'A VPN such as WireGuard may be listening there. Move it to another port' : "Stop {$process} or move it to another port") . ', then check again.',
+        )];
     }
 
     /**

@@ -1,5 +1,26 @@
 # Changelog
 
+## v0.8.71 (2026-12-17)
+
+### Fixed
+- fix: an import that fails never leaves a database empty, and Supabase and Heroku dumps come in whole (#357)
+- fix: the installer says what holds ports 80 and 443 before it changes anything (#354)
+
+### Changed
+- chore: Guzzle 7.19.1 closes an advisory published today (#358)
+
+## Fixed
+
+- **A failed import can't leave a database empty any more.** Since 0.8.67, importing a PostgreSQL dump that turns on `pg_stat_statements` failed, and putting the old data back failed the same way. Supabase and Heroku add that extension themselves, so most dumps from them were affected. If it happened to you, see Upgrading below.
+- **Databases from Supabase and Heroku come in whole.** Extensions stay in the schema they came from, so searches on embeddings and calls such as `uuid_generate_v4()` work as they did. What only works on the old host, such as event triggers, is left out.
+- **The installer says what's using ports 80 and 443** before it changes anything, and how to free them. Before, it ran to the end and said that some services didn't start.
+- **Adding a server checks UDP port 443 too**, where a VPN such as WireGuard may be listening.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+- If an import left one of your databases empty: after updating, open the database, find the backup marked **before the import** under **Backups** and choose **Restore**. That's the copy Coresmith took just before.
+
 ## v0.8.70 (2026-12-16)
 
 ### Added
