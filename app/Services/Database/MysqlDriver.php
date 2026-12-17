@@ -22,6 +22,8 @@ final class MysqlDriver
 
     public const MARIADB_UNIT = 'mariadb';
 
+    public const LOG = 'coresmith-log';
+
     public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
 
     public function createDatabase(string $name): string
@@ -31,12 +33,11 @@ final class MysqlDriver
         return "CREATE DATABASE IF NOT EXISTS `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
     }
 
-    public function createUser(string $user, string $password, bool $new = false): string
+    public function createUser(string $user, #[\SensitiveParameter] string $password, bool $new = false, ?string $osName = null): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
-        $escaped = $this->quoteLiteral($password);
 
-        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$escaped};";
+        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $osName)};";
     }
 
     public function admit(string $database, string $user, DatabaseAccess $access): string
@@ -46,11 +47,11 @@ final class MysqlDriver
         return "GRANT {$access->tables()}, SHOW VIEW ON {$this->exactly($database)}.* TO '{$user}'@'localhost';";
     }
 
-    public function changePassword(string $user, #[\SensitiveParameter] string $password): string
+    public function changePassword(string $user, #[\SensitiveParameter] string $password, ?string $osName = null): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->quoteLiteral($password)};";
+        return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $osName)};";
     }
 
     public function grant(string $database, string $user, PrivilegeLevel $level): string
@@ -160,6 +161,11 @@ final class MysqlDriver
         return ($unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d') . "/coresmith-{$name}.cnf";
     }
 
+    public function historyFile(?string $osName): string
+    {
+        return $osName === 'debian' ? '/etc/mysql/mariadb.conf.d/coresmith-history.cnf' : $this->file(self::unit($osName), 'history');
+    }
+
     /**
      * @return array{0: string, 1: string, 2: string, 3: string}
      */
@@ -218,7 +224,12 @@ final class MysqlDriver
         return '`' . str_replace('_', '\\_', SafeName::assertDatabaseIdentifier($database)) . '`';
     }
 
-    private function quoteLiteral(string $value): string
+    private function secret(#[\SensitiveParameter] string $password, ?string $osName): string
+    {
+        return self::isMariaDb($osName) ? "PASSWORD '*" . strtoupper(sha1(sha1($password, true))) . "'" : $this->quoteLiteral($password);
+    }
+
+    private function quoteLiteral(#[\SensitiveParameter] string $value): string
     {
         return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
     }

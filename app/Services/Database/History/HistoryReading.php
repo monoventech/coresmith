@@ -32,21 +32,21 @@ final readonly class HistoryReading
 
     public static function from(string $output): self
     {
-        preg_match_all('/^@@piece ([0-9A-F]{8}(?:[0-9A-F]{16}|\.history)) (\d+) (\d+)$/m', $output, $pieces, PREG_SET_ORDER);
-        $archiver = preg_match('/^@@archiver (\w+) (\d+) (\d+) (\d+) (\d+) (\d+) (\d+)$/m', $output, $said) === 1 ? $said : null;
+        preg_match_all('/^@@piece ([0-9A-F]{8}(?:[0-9A-F]{16}|\.history)|\d{10}\.\d{10}\.\d{12}-\d{12}) (\d+) (\d+)$/m', $output, $pieces, PREG_SET_ORDER);
+        $engine = preg_match('/^@@engine ([01]) ([01]) (\d+) (\d+) (\d+)$/m', $output, $said) === 1 ? $said : null;
 
         return new self(
             now: preg_match('/^@@now (\d+)$/m', $output, $now) === 1 ? (int) $now[1] : 0,
             pieces: array_map(fn(array $piece): array => ['name' => $piece[1], 'size' => (int) $piece[2], 'at' => (int) $piece[3]], $pieces),
             waiting: preg_match('/^@@waiting (\d+)$/m', $output, $waiting) === 1 ? (int) $waiting[1] : 0,
-            queued: $archiver === null ? 0 : (int) $archiver[7],
+            queued: (int) ($engine[3] ?? 0),
             gap: preg_match('/^@@gap$/m', $output) === 1,
             disk: preg_match('/^@@disk (\d+)$/m', $output, $disk) === 1 ? (int) $disk[1] : 0,
-            answers: $archiver !== null,
-            keeps: $archiver !== null && $archiver[1] !== 'off',
-            stuck: $archiver !== null && (int) $archiver[2] > 0 && (int) $archiver[3] > (int) $archiver[4],
-            major: $archiver === null ? null : intdiv((int) $archiver[5], 10_000),
-            bytes: $archiver === null ? 0 : (int) $archiver[6],
+            answers: $engine !== null,
+            keeps: ($engine[1] ?? '0') === '1',
+            stuck: ($engine[2] ?? '0') === '1',
+            major: $engine === null ? null : (int) $engine[4],
+            bytes: (int) ($engine[5] ?? 0),
             copying: preg_match('/^@@copying$/m', $output) === 1,
             copied: self::copied($output),
         );
@@ -57,7 +57,7 @@ final readonly class HistoryReading
      */
     private static function copied(string $output): ?array
     {
-        if (preg_match('/^@@copy done (\d+) ([0-9A-F]{24}) ([\d,]+)$/m', $output, $done) === 1) {
+        if (preg_match('/^@@copy done (\d+) ([0-9A-F]{24}|\d{10}) ([\d,]+)$/m', $output, $done) === 1) {
             return ['at' => (int) $done[1], 'from' => $done[2], 'sizes' => array_map(intval(...), array_values(array_filter(explode(',', $done[3]), fn(string $size): bool => $size !== '')))];
         }
 

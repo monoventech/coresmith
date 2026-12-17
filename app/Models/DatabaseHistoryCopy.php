@@ -52,6 +52,7 @@ class DatabaseHistoryCopy extends Model
             'sizes' => 'array',
             'bytes' => 'integer',
             'data_bytes' => 'integer',
+            'log_bytes' => 'integer',
             'taken_at' => 'datetime',
             'covers_until' => 'datetime',
         ];
