@@ -231,6 +231,7 @@ final class MysqlReplica extends ReplicaEngine
         $unit = MysqlDriver::unit($server->os_name);
         $memory = ServerMemory::mb($server);
 
+        $connection->execute($this->mysql->bindFirst($unit), sudo: true)->throw();
         $connection->execute($this->mysql->start($unit), sudo: true, timeout: self::STEP_SECONDS)->throw();
         $connection->execute($this->mysql->lockRoot(), sudo: true)->throw();
         $connection->execute($this->mysql->bindToLoopback($unit), sudo: true)->throw();

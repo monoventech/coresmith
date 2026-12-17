@@ -71,7 +71,8 @@ test('making one copies MySQL or MariaDB with a password that never shows in a c
         ->and(implode("\n", $there->uploads()))->toContain("user=coresmith_replica\npassword=\"{$replica->password}\"", 'sql_mode = "NO_ENGINE_SUBSTITUTION"')
         ->and(implode("\n", preg_grep('/--unit=coresmith-replica-mysql/', $there->commands()) ?: []))->toContain(implode(' ', array_map(escapeshellarg(...), $copies)))
         ->and(replicaSaid($live, "'10.206.0.2'"))->toBeTrue()
-        ->and(replicaSaid($live, 'SELECT @@log_bin'))->toBe($restarts);
+        ->and(replicaSaid($live, 'SELECT @@log_bin'))->toBe($restarts)
+        ->and(array_key_first(preg_grep('/bind-address/', $there->commands()) ?: []))->toBeLessThan(array_key_first(preg_grep('/systemctl enable --now/', $there->commands()) ?: []));
 })->with([
     'MySQL' => ['ubuntu', MYSQL_REPLICA_FACTS, ['mysql', '/etc/mysql/mysql.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '1073741824', '/etc/mysql/conf.d/coresmith-carried.cnf'], false],
     'MariaDB, whose log is off' => ['debian', str_replace(['800 0', ' ROW', '8.0.44'], ['1108 0', ' off', '11.8.3-MariaDB'], MYSQL_REPLICA_FACTS), ['mysql', '/etc/mysql/mariadb.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '1073741824', '/etc/mysql/mariadb.conf.d/coresmith-carried.cnf'], true],

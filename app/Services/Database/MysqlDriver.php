@@ -25,6 +25,8 @@ final class MysqlDriver
 
     public const LOG = 'coresmith-log';
 
+    private const LOOPBACK = '[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n';
+
     public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
 
     public const WITHOUT_GTIDS = 'skips { if (/;[ \t\r]*$/) skips = 0; next } /^SET @@(GLOBAL|SESSION)\.(GTID_PURGED|SQL_LOG_BIN)/ { if (!/;[ \t\r]*$/) skips = 1; next } { print }';
@@ -212,13 +214,20 @@ final class MysqlDriver
         return "SELECT @@max_connections = {$settings->connections}";
     }
 
+    public function bindFirst(string $unit): string
+    {
+        $file = escapeshellarg($this->file($unit, 'bind'));
+
+        return "systemctl is-active --quiet {$unit} || [ -e {$file} ] || printf " . escapeshellarg(self::LOOPBACK) . " > {$file}";
+    }
+
     public function bindToLoopback(string $unit = self::DEBIAN_UNIT): string
     {
         $file = $this->file($unit, 'bind');
         $check = 'test "$(' . $this->client() . ' -NBe ' . escapeshellarg('SELECT @@bind_address') . ')" = 127.0.0.1';
         $overridden = "MySQL still doesn't listen on 127.0.0.1 only: a setting elsewhere overrides the bind-address in {$file}. Remove that setting, then try again.";
 
-        return "{$check} || { printf '[mysqld]\\nbind-address = 127.0.0.1\\nloose-mysqlx-bind-address = 127.0.0.1\\n' > " . escapeshellarg($file) . " && systemctl restart {$unit}"
+        return "{$check} || { printf " . escapeshellarg(self::LOOPBACK) . ' > ' . escapeshellarg($file) . " && systemctl restart {$unit}"
             . " && { {$check} || { echo " . escapeshellarg($overridden) . ' >&2; exit 1; }; }; }';
     }
 
