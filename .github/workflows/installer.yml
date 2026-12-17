@@ -52,13 +52,13 @@ concurrency:
 
 jobs:
   install:
-    name: Install on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Install, update and remove on ${{ matrix.image }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        image: ['ubuntu:22.04', 'ubuntu:24.04']
 
     steps:
       - uses: actions/checkout@v7
@@ -69,21 +69,11 @@ jobs:
           sudo git clone --bare "$GITHUB_WORKSPACE" /srv/coresmith-under-test.git
           sudo chmod -R a+rX /srv/coresmith-under-test.git
 
-      - name: Install Coresmith, check it works, and install it again over itself
-        run: sudo bash tests/Machine/install.sh /srv/coresmith-under-test.git
+      - name: Keep this runner's AppArmor profile for password checks out of the container
+        run: sudo apparmor_parser --remove /etc/apparmor.d/unix-chkpwd
 
-      - name: Updates, rollback, the panel's request, recovery and uninstall
-        run: sudo bash tests/Machine/updates.sh /srv/coresmith-under-test.git
-
-      - name: Collect logs on failure
-        if: failure()
-        run: |
-          sudo journalctl -u coresmith-update -n 100 --no-pager || true
-          sudo cat /var/lib/coresmith/updates/status.json || true
-          sudo journalctl -u caddy -n 100 --no-pager || true
-          sudo journalctl -u coresmith-horizon -n 100 --no-pager || true
-          sudo tail -n 200 /var/log/coresmith-install.log || true
-          sudo tail -n 100 /opt/coresmith/app/storage/logs/laravel.log || true
+      - name: Install Coresmith, check it works, then updates, rollback, the panel's request, recovery and uninstall
+        run: bash tests/Machine/container.sh '${{ matrix.image }}' /srv/coresmith-under-test.git sqlite updates
 
   systems:
     name: Install on ${{ matrix.image }} with ${{ matrix.database }}

@@ -255,6 +255,37 @@ look_for_selinux() {
     fi
 }
 
+busy_web_port() {
+    ss -Htulnp '( sport = :80 or sport = :443 )' 2>/dev/null | awk '
+        {
+            port = $5
+            sub(/.*:/, "", port)
+            name = match($0, /users:\(\("[^"]+"/) ? substr($0, RSTART + 9, RLENGTH - 10) : "-"
+        }
+        ($1 == "tcp" || port == 443) && name != "caddy" { print $1, port, name; exit }'
+}
+
+refuse_busy_ports() {
+    local proto port name free
+
+    command -v ss >/dev/null 2>&1 || return 0
+    read -r proto port name < <(busy_web_port) || return 0
+    free="Stop it or move it to another port, then run the installer again."
+
+    case "$name" in
+    nginx | apache2 | httpd | lighttpd | haproxy) free="If this machine can do without ${name}, stop it with: systemctl disable --now ${name}. Anything it serves goes offline. Then run the installer again." ;;
+    docker-proxy) name="a Docker container" free="Stop that container or publish it on another port, then run the installer again." ;;
+    tailscaled) name="Tailscale Serve" free="Turn it off with: tailscale serve reset. Then run the installer again." ;;
+    -) name="" free="A VPN such as WireGuard may be listening there. Move it to another port, then run the installer again." ;;
+    esac
+
+    if [ "$proto" = "udp" ]; then
+        fatal "UDP port ${port} is in use${name:+ by $name}, and Coresmith needs it for HTTP/3. ${free}"
+    fi
+
+    fatal "Port ${port} is in use${name:+ by $name}, and Coresmith needs ports 80 and 443. ${free}"
+}
+
 preflight() {
     log "Running pre-flight checks..."
 
@@ -272,6 +303,7 @@ preflight() {
     choose_package_manager
     success "$OS_NAME $OS_VERSION (package manager: $PKG_MANAGER)"
     look_for_selinux
+    refuse_busy_ports
 
     SERVER_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
     [ -n "$SERVER_IP" ] || SERVER_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"

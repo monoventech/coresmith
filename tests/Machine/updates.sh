@@ -41,7 +41,7 @@ fail() {
 }
 
 diagnose() {
-    local id
+    local id service
 
     printf '\n--- What the update wrote ---\n'
     id="$(jq -r '.id // empty' "$UPDATES/status.json" 2>/dev/null || true)"
@@ -52,8 +52,11 @@ diagnose() {
         tail -n 120 "$UPDATES/runs/$id.log" 2>/dev/null || true
     fi
 
-    printf '\n--- journalctl -u coresmith-update ---\n'
-    journalctl -u coresmith-update -n 80 --no-pager 2>/dev/null || true
+    for service in coresmith-update coresmith-horizon caddy; do
+        printf '\n--- journalctl -u %s ---\n' "$service"
+        journalctl -u "$service" -n 80 --no-pager 2>/dev/null || true
+    done
+
     printf '\n--- laravel.log ---\n'
     tail -n 100 "$SHARED/storage/logs/laravel.log" 2>/dev/null || true
 }
