@@ -355,7 +355,7 @@ test('a moment is rebuilt from the copy and the log, and what goes wrong is said
         ->and($uploads["/var/coresmith/history-mysql/back-{$made->id}/log"])->toStartWith("{$piece} " . ($moment + 10) . ' https://s3.example.test/acme/' . MYSQL_HISTORY_FOLDER);
 })->with([
     'it works' => ["@@size 900\n", ''],
-    'the version is gone' => ["@@stopped gone\n", 'MySQL 8.0 is no longer on db-01, and this moment was kept by that version.'],
+    'the version is gone' => ["@@stopped gone\n", "MySQL 8.0 isn't on db-01, and this moment was kept by that version."],
     'the copy does not start' => ["@@said Tablespace 5 was not found.\n@@stopped start\n", "MySQL didn't start on the full copy from the bucket. It said: Tablespace 5 was not found."],
     'the changes do not arrive' => ["@@stopped fetch\n", "db-01 couldn't bring MySQL's changes from the bucket. Try again."],
     'a table kept elsewhere in the copy' => ["@@stopped elsewhere\n", "MySQL on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet."],
