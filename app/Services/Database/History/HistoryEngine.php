@@ -145,7 +145,7 @@ abstract readonly class HistoryEngine
         $connection->execute(implode(' ', array_map(escapeshellarg(...), [
             'systemd-run', '--quiet', '--collect', "--unit={$unit}", '--setenv=HOME=/root',
             '--property=Nice=10', '--property=IOSchedulingClass=idle', '--property=RuntimeMaxSec=43200', '--property=OOMScoreAdjust=1000', '--property=LimitNOFILE=1048576',
-            'bash', "{$work}/copy", $work, ...$arguments,
+            '/usr/bin/env', 'bash', "{$work}/copy", $work, ...$arguments,
         ])), sudo: true)->throw();
     }
 
