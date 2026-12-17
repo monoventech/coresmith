@@ -19,6 +19,7 @@ const RED_HAT_STAND_INS = [
     'sleep' => 'exit 0',
     'install' => 'for last; do :; done; mkdir -p "$last"',
     'journalctl' => 'echo "FATAL: the new one broke"',
+    'rpm' => 'echo -n postgresql17-server',
     'pg_isready' => '[ -s "$ROOT/live" ]',
     'dnf' => 'echo "dnf $*" >> "$ROOT/said"; case "$*" in *postgresql18*) rm -rf "$ROOT/usr/pgsql-18" ;; esac',
     'psql' => <<<'BASH'
@@ -83,8 +84,8 @@ function redHatRun(Closure $act): ProcessResult
     $server = Server::factory()->active()->create(['name' => 'db-01', 'os_name' => 'rocky', 'os_version' => '9.8']);
     rescue(fn() => $act((new SSHConnection($server, $transport))->connect()), report: false);
     $command = str_replace(
-        ['/var/lib/pgsql', '/usr/pgsql-', '/etc/systemd/system', '/etc/coresmith-postgresql', '/usr/bin/pg_isready', '/etc/yum.repos.d', '/var/coresmith/backups'],
-        ["{$root}/pgsql", "{$root}/usr/pgsql-", "{$root}/systemd", "{$root}/coresmith", "{$root}/bin/pg_isready", "{$root}/repos", "{$root}/locks"],
+        ['/var/lib/pgsql', '/usr/pgsql-', '/etc/systemd/system', '/etc/coresmith-postgresql', '/usr/bin/pg_isready', '/usr/bin/psql', '/etc/yum.repos.d', '/var/coresmith/backups'],
+        ["{$root}/pgsql", "{$root}/usr/pgsql-", "{$root}/systemd", "{$root}/coresmith", "{$root}/bin/pg_isready", "{$root}/bin/psql", "{$root}/repos", "{$root}/locks"],
         collect($transport->commands())->last(),
     );
 
@@ -125,7 +126,7 @@ test("with the system's version gone, its package goes too, and what runs keeps 
     $result = redHatRun(fn(SSHConnection $ssh) => app(PostgresUpgrade::class)->forget($ssh, 13));
 
     expect($result->successful())->toBeTrue()
-        ->and(file_get_contents("{$this->root}/said"))->toContain("daemon-reload\ndnf remove -y postgresql-server\n")
+        ->and(file_get_contents("{$this->root}/said"))->toContain("daemon-reload\ndnf remove -y --noautoremove postgresql17-server\n")
         ->and(readlink("{$this->root}/systemd/postgresql.service"))->toBe('/usr/lib/systemd/system/postgresql-18.service')
         ->and(file_get_contents("{$this->root}/live"))->toBe("18\n");
 });
@@ -158,7 +159,7 @@ test('a first install that died halfway starts over, and a PostgreSQL of someone
     file_put_contents("{$this->root}/usr/pgsql-18/bin/postgresql-18-setup", "#!/bin/bash\necho new > '{$this->root}/pgsql/18/data/PG_VERSION'\n");
     chmod("{$this->root}/usr/pgsql-18/bin/postgresql-18-setup", 0o755);
     $script = "set -u\nsay() { echo \"\$*\"; }\n" . PostgresRedHat::PLACES . PostgresRedHat::begin(18);
-    $script = str_replace(['/var/lib/pgsql', '/usr/pgsql-', '/etc/systemd/system', '/etc/coresmith-postgresql', '/usr/bin/pg_isready'], ["{$this->root}/pgsql", "{$this->root}/usr/pgsql-", "{$this->root}/systemd", "{$this->root}/coresmith", "{$this->root}/bin/pg_isready"], $script);
+    $script = str_replace(['/var/lib/pgsql', '/usr/pgsql-', '/etc/systemd/system', '/etc/coresmith-postgresql', '/usr/bin/pg_isready', '/usr/bin/psql'], ["{$this->root}/pgsql", "{$this->root}/usr/pgsql-", "{$this->root}/systemd", "{$this->root}/coresmith", "{$this->root}/bin/pg_isready", "{$this->root}/bin/psql"], $script);
     $result = Process::env(['PATH' => "{$this->root}/bin:" . getenv('PATH')])->run(['bash', '-c', $script]);
 
     expect($result->exitCode())->toBe($code)

@@ -28,6 +28,7 @@ final class PostgresRedHat
                 ln -sfn "/usr/lib/systemd/system/postgresql-$1.service" /etc/systemd/system/postgresql.service
                 install -d -m 755 /etc/coresmith-postgresql && ln -sfn "/usr/pgsql-$1/bin/pg_dump" /etc/coresmith-postgresql/pg_dump && ln -sfn "/usr/pgsql-$1/bin/pg_restore" /etc/coresmith-postgresql/pg_restore
                 if [ -L /usr/bin/pg_isready ] || [ ! -e /usr/bin/pg_isready ]; then ln -sfn "/usr/pgsql-$1/bin/pg_isready" /usr/bin/pg_isready; fi
+                [ -e /usr/bin/psql ] || ln -sfn "/usr/pgsql-$1/bin/psql" /usr/bin/psql
             else
                 rm -f /etc/systemd/system/postgresql.service /etc/coresmith-postgresql/pg_dump /etc/coresmith-postgresql/pg_restore
             fi
@@ -138,14 +139,14 @@ final class PostgresRedHat
         now=$(live)
         case "$now" in "$old") say elsewhere; exit 3 ;; '' | *[!0-9]*) say unread; exit 3 ;; esac
         if [ "$(cat "/var/lib/pgsql/$old/data/PG_VERSION" 2> /dev/null)" = "$old" ] && ours "$old"; then
-            dnf remove -y "postgresql$old*" "pgvector_$old*" > /dev/null 2>&1
+            dnf remove -y --noautoremove "postgresql$old*" "pgvector_$old*" > /dev/null 2>&1
             rm -rf "/var/lib/pgsql/${old:?}/data" "/var/lib/pgsql/${old:?}/coresmith" "/var/lib/pgsql/${old:?}/initdb.log" "/etc/yum.repos.d/coresmith-postgresql-${old:?}.repo"
             rmdir "/var/lib/pgsql/${old:?}/backups" "/var/lib/pgsql/${old:?}" 2> /dev/null
             apart
         elif [ "$(cat /var/lib/pgsql/data/PG_VERSION 2> /dev/null)" = "$old" ] && own "$now"; then
             rm -f /etc/systemd/system/postgresql.service
             systemctl daemon-reload
-            dnf remove -y postgresql-server > /dev/null 2>&1
+            package=$(rpm -qf --qf '%{NAME}' /usr/lib/systemd/system/postgresql.service 2> /dev/null) && dnf remove -y --noautoremove "$package" > /dev/null 2>&1
             rm -rf /var/lib/pgsql/data
             leads "$now"
         fi
