@@ -35,7 +35,7 @@ final readonly class ReplicaPresenter
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
-        if (!$database->tunable() || !$database->versioned()) {
+        if (!$database->replicates()) {
             return null;
         }
 

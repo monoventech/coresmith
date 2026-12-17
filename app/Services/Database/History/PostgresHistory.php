@@ -116,6 +116,13 @@ final readonly class PostgresHistory extends HistoryEngine
         $connection->execute('echo upgrade > ~postgres/coresmith-log/gap', sudo: true);
     }
 
+    public function turnOnElsewhere(SSHConnection $connection): int
+    {
+        $this->empty($connection);
+
+        return $this->turnOn($connection);
+    }
+
     public function empty(SSHConnection $connection): void
     {
         $connection->execute("[ ! -d ~postgres/coresmith-log ] || find ~postgres/coresmith-log -name '*.gz' -delete", sudo: true)->throw();

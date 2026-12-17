@@ -102,6 +102,11 @@ final readonly class MysqlHistory extends HistoryEngine
         return null;
     }
 
+    public function turnOnElsewhere(SSHConnection $connection): null
+    {
+        return $this->turnOn($connection);
+    }
+
     public function turnOff(SSHConnection $connection): void
     {
         $this->sweep($connection);

@@ -199,7 +199,11 @@ final class MysqlReplica extends ReplicaEngine
 
     public function forbid(SSHConnection $connection, int $major): void
     {
-        $this->run($connection, MysqlReplicaScripts::FORBID, self::SWITCH_SECONDS)->throw();
+        $result = $this->run($connection, MysqlReplicaScripts::FORBID, self::SWITCH_SECONDS, $this->mysql->historyFile($connection->server()->os_name))->throw();
+
+        if ($this->says($result->output, 'handed')) {
+            $connection->execute('bash -c ' . escapeshellarg(MysqlHistoryScripts::OFF), sudo: true, timeout: self::LOOK_SECONDS)->throw();
+        }
     }
 
     public function forget(SSHConnection $connection, int $major, bool $left): void

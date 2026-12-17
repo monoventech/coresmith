@@ -193,6 +193,11 @@ class ManagedDatabase extends Model
         return $this->importsData() && !$this->is_external;
     }
 
+    public function replicates(): bool
+    {
+        return $this->versioned() || ($this->type === DatabaseType::Mysql && $this->tunable());
+    }
+
     public function versioned(): bool
     {
         return $this->type === DatabaseType::Postgresql && $this->tunable() && $this->server !== null && PostgresVersions::canChangeOn($this->server);

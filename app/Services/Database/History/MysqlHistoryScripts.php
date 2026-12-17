@@ -26,6 +26,8 @@ final class MysqlHistoryScripts
         base=$(value log_bin_basename) folder=$(dirname "$(value log_bin_basename)")
         maria() { case "$(value version)" in *[Mm]aria*) return 0 ;; esac; return 1; }
         ours() { [ "${base##*/}" = coresmith-log ]; }
+        shared() { ls /etc/mysql/mariadb.conf.d/coresmith-replica.cnf /etc/my.cnf.d/coresmith-replica.cnf > /dev/null 2>&1; }
+        forgets() { if shared; then ask 'PURGE BINARY LOGS BEFORE NOW() - INTERVAL 6 HOUR'; else ask "PURGE BINARY LOGS TO '$1'"; fi; }
         hidden() { [ "$(value binlog_encryption)$(value encrypt_binlog)" = ON ]; }
         partial() { [ -n "$({ ask 'SHOW MASTER STATUS' || ask 'SHOW BINARY LOG STATUS'; } | cut -f 3,4 | tr -d '\t\n')" ]; }
         born() { od -An -tu4 -j4 -N4 "$folder/$1" 2> /dev/null | tr -d ' '; }
@@ -123,7 +125,7 @@ final class MysqlHistoryScripts
         fi
         if [ -n "$gap" ]; then
             echo '@@gap'
-            ! ours || ask "PURGE BINARY LOGS TO '$(newest)'"
+            ! ours || forgets "$(newest)"
         else
             printf '%s@@waiting %d\n' "$pieces" "$total"
         fi
@@ -161,7 +163,7 @@ final class MysqlHistoryScripts
         done
         tail -n 3 "$work/send/said" | sed 's/^/@@said /'
         read -r file _ < "$work/at"
-        ! ours || ask "PURGE BINARY LOGS TO '$file'"
+        ! ours || forgets "$file"
         find /var/coresmith/history-mysql/send -type f -delete
         tidy
         exit 0
@@ -347,7 +349,7 @@ final class MysqlHistoryScripts
     public const OFF = self::BEGIN . <<<'BASH'
         systemctl stop "$unit" 2> /dev/null
         sleep 1
-        if ours; then
+        if ours && ! shared; then
             ask 'SET GLOBAL binlog_expire_logs_seconds = 3600'
             ask "PURGE BINARY LOGS TO '$(newest)'"
             running=$(systemctl show --property=Id --value mariadb mysql 2> /dev/null | grep -m 1 '^m')

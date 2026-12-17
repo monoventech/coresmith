@@ -44,6 +44,8 @@ abstract readonly class HistoryEngine
 
     abstract public function turnOff(SSHConnection $connection): void;
 
+    abstract public function turnOnElsewhere(SSHConnection $connection): ?int;
+
     abstract public function turnOffLeftover(SSHConnection $connection): void;
 
     abstract public function look(SSHConnection $connection): HistoryReading;

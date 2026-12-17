@@ -351,10 +351,12 @@ final class MysqlReplicaScripts
         BASH;
 
     public const FORBID = <<<'BASH'
+        history=$1
         systemctl disable --now coresmith-replica-mysql-guard.timer coresmith-replica-stream.socket 2> /dev/null
         rm -f /etc/systemd/system/*.service.d/coresmith-replica.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /etc/systemd/system/coresmith-replica-stream.socket /etc/systemd/system/coresmith-replica-stream@.service /usr/local/bin/coresmith-replica-mysql-guard
         systemctl daemon-reload
         ask -e "DROP USER IF EXISTS 'coresmith_replica'@'localhost', 'coresmith_replica'@'127.0.0.1'" || exit 1
+        if maria && [ -s "$conf" ] && [ ! -e "$history" ]; then mv "$conf" "$history" && say handed; else rm -f "$conf"; fi
         find /var/coresmith/replica-mysql -type f -delete 2> /dev/null
         rmdir /var/coresmith/replica-mysql 2> /dev/null
         exit 0

@@ -137,7 +137,7 @@ final class DatabaseReplicaController extends Controller
     {
         $this->authorize('view', $database);
         $this->authorize('update', $server);
-        abort_unless($database->server_id === $server->getKey() && $database->versioned(), 404);
+        abort_unless($database->server_id === $server->getKey() && $database->replicates(), 404);
     }
 
     private function replica(Server $server, ManagedDatabase $database): DatabaseReplica
