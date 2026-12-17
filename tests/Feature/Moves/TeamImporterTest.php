@@ -190,7 +190,7 @@ test("a database's other users and saved queries come with it, and an older file
 test('what is known about a database engine comes along, so an old version it keeps can still go', function () {
     $owner = User::factory()->create(['email' => 'owner@acme.test']);
     $payload = teamImporterPayload();
-    $payload['servers'][1]['engines'] = [['type' => 'postgresql', 'memory_mb' => 2048, 'max_connections' => 200, 'suggested' => false, 'version' => '18.1', 'starts_on' => null, 'restarts_itself' => true, 'isolated' => true, 'upgrade' => ['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00'], 'trouble' => 'down']];
+    $payload['servers'][1]['engines'] = [['type' => 'postgresql', 'memory_mb' => 2048, 'max_connections' => 200, 'suggested' => false, 'version' => '18.1', 'starts_on' => null, 'restarts_itself' => true, 'isolated' => true, 'upgrade' => ['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00', 'error' => 'made up', 'by' => 'someone'], 'trouble' => 'down']];
 
     $team = app(TeamImporter::class)->import($payload, teamImporterCode($owner), $owner);
 
@@ -198,7 +198,7 @@ test('what is known about a database engine comes along, so an old version it ke
     expect($engine->server->name)->toBe('db-01')
         ->and($engine->server->team_id)->toBe($team->id)
         ->and($engine->only(['type', 'memory_mb', 'max_connections', 'suggested', 'version', 'restarts_itself', 'isolated', 'trouble']))->toBe(['type' => DatabaseType::Postgresql, 'memory_mb' => 2048, 'max_connections' => 200, 'suggested' => false, 'version' => '18.1', 'restarts_itself' => true, 'isolated' => true, 'trouble' => null])
-        ->and($engine->upgrade['kept'])->toBe(17);
+        ->and($engine->upgrade)->toEqual(['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00']);
 });
 
 test('teammates are invited with their roles and the importer is not', function () {

@@ -105,10 +105,14 @@ test("a server's database engines have to make sense", function (mixed $engines,
     expect(app(MoveChecks::class)->problems(moveChecksWith('servers', ['engines' => $engines])) === [])->toBe($fine);
 })->with([
     'an older file without them' => [null, true],
-    'PostgreSQL and MySQL' => [[['type' => 'postgresql', 'memory_mb' => 2048, 'max_connections' => 200, 'version' => '18.1', 'upgrade' => ['kept' => 17]], ['type' => 'mysql', 'memory_mb' => null]], true],
+    'PostgreSQL and MySQL' => [[['type' => 'postgresql', 'memory_mb' => 2048, 'max_connections' => 200, 'version' => '18.1', 'upgrade' => ['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00']], ['type' => 'mysql', 'memory_mb' => null, 'version' => '8.0.46']], true],
     'the same one twice' => [[['type' => 'postgresql'], ['type' => 'postgresql']], false],
     'one Coresmith does not run' => [[['type' => 'oracle']], false],
-    'an old version that is no number' => [[['type' => 'postgresql', 'upgrade' => ['kept' => '17; reboot']]], false],
+    'an old version that is no number' => [[['type' => 'postgresql', 'upgrade' => ['state' => 'done', 'kept' => '17; reboot']]], false],
+    'a version that is more than one' => [[['type' => 'postgresql', 'version' => "18.1\nreboot"]], false],
+    'an upgrade that is still running' => [[['type' => 'postgresql', 'upgrade' => ['state' => 'running', 'kept' => 17]]], false],
+    'an upgrade without a state' => [[['type' => 'postgresql', 'upgrade' => ['kept' => 17]]], false],
+    'a date that is none' => [[['type' => 'postgresql', 'upgrade' => ['state' => 'done', 'kept_until' => 'soon enough']]], false],
 ]);
 
 test('connection pooling has to make sense', function (?array $pool, bool $fine) {

@@ -151,7 +151,8 @@ final class TeamImporter
             $servers[(string) $record['ref']] = $server;
 
             foreach ((array) ($record['engines'] ?? []) as $engine) {
-                (new DatabaseEngine)->forceFill(['server_id' => $server->getKey(), ...MoveColumns::pick($engine, MoveColumns::DATABASE_ENGINES)])->save();
+                $upgrade = is_array($engine['upgrade'] ?? null) ? MoveColumns::pick($engine['upgrade'], MoveColumns::ENGINE_UPGRADE) : null;
+                (new DatabaseEngine)->forceFill(['server_id' => $server->getKey(), ...MoveColumns::pick($engine, MoveColumns::DATABASE_ENGINES), 'upgrade' => $upgrade])->save();
             }
         }
 

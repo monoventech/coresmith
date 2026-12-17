@@ -31,7 +31,6 @@ use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Teams\TeamUrls;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -108,7 +107,7 @@ final class TeamExporter
 
         return [
             ...MoveColumns::read($engine, MoveColumns::DATABASE_ENGINES),
-            'upgrade' => ($upgrade['state'] ?? null) === EngineUpgrade::RUNNING || ($upgrade['kept'] ?? null) === null ? null : Arr::except($upgrade, ['by']),
+            'upgrade' => ($upgrade['state'] ?? null) === EngineUpgrade::RUNNING || ($upgrade['kept'] ?? null) === null ? null : MoveColumns::pick($upgrade, MoveColumns::ENGINE_UPGRADE),
         ];
     }
 
