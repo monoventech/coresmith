@@ -37,6 +37,7 @@ use App\Services\Database\BackupListing;
 use App\Services\Database\BackupWatch;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseHandOver;
 use App\Services\Database\DatabaseHealth;
