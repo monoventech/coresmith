@@ -101,6 +101,16 @@ test('a database whose settings are broken is refused', function () {
         ->toBe(["The drop table; database's settings in the file aren't valid. Download the move file again."]);
 });
 
+test("a server's database engines have to make sense", function (mixed $engines, bool $fine) {
+    expect(app(MoveChecks::class)->problems(moveChecksWith('servers', ['engines' => $engines])) === [])->toBe($fine);
+})->with([
+    'an older file without them' => [null, true],
+    'PostgreSQL and MySQL' => [[['type' => 'postgresql', 'memory_mb' => 2048, 'max_connections' => 200, 'version' => '18.1', 'upgrade' => ['kept' => 17]], ['type' => 'mysql', 'memory_mb' => null]], true],
+    'the same one twice' => [[['type' => 'postgresql'], ['type' => 'postgresql']], false],
+    'one Coresmith does not run' => [[['type' => 'oracle']], false],
+    'an old version that is no number' => [[['type' => 'postgresql', 'upgrade' => ['kept' => '17; reboot']]], false],
+]);
+
 test('connection pooling has to make sense', function (?array $pool, bool $fine) {
     expect(app(MoveChecks::class)->problems(moveChecksWith('databases', ['pool' => $pool])) === [])->toBe($fine);
 })->with([

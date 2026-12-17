@@ -14,6 +14,7 @@ use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Models\Application;
 use App\Models\CloudProvider;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -27,8 +28,10 @@ use App\Models\Team;
 use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Database\EngineUpgrade;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Teams\TeamUrls;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -63,6 +66,7 @@ final class TeamExporter
                 'cloud_provider' => $server->cloud_provider_id,
                 'tags' => $server->tags,
                 ...MoveColumns::read($server, MoveColumns::SERVERS),
+                'engines' => DatabaseEngine::query()->where('server_id', $server->id)->orderBy('type')->get()->map(fn(DatabaseEngine $engine): array => $this->engine($engine))->all(),
                 ...($server->runs_coresmith && $machineAddress !== null ? ['ip_address' => $machineAddress, 'meta' => [...(array) $server->meta, 'runtime_user' => AsdfManager::CORESMITH_HOST_USER]] : []),
             ])->values()->all(),
             'source_providers' => $providers->map(fn(SourceProvider $provider): array => [
@@ -92,6 +96,19 @@ final class TeamExporter
             'backup_destination' => $team->backupDestination === null ? null : MoveColumns::read($team->backupDestination, MoveColumns::BACKUP_DESTINATION),
             'package_credentials' => $team->packageCredentials()->orderBy('id')->get()
                 ->map(fn(PackageCredential $credential): array => ['project' => $credential->project_id, ...MoveColumns::read($credential, MoveColumns::PACKAGE_CREDENTIALS)])->values()->all(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function engine(DatabaseEngine $engine): array
+    {
+        $upgrade = (array) $engine->upgrade;
+
+        return [
+            ...MoveColumns::read($engine, MoveColumns::DATABASE_ENGINES),
+            'upgrade' => ($upgrade['state'] ?? null) === EngineUpgrade::RUNNING || ($upgrade['kept'] ?? null) === null ? null : Arr::except($upgrade, ['by']),
         ];
     }
 

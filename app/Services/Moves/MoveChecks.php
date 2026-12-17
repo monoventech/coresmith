@@ -103,6 +103,14 @@ final class MoveChecks
             'installed_runtimes' => ['nullable', 'array'],
             'meta' => ['nullable', 'array'],
             'meta.runtime_user' => ['nullable', Rule::in([AsdfManager::CORESMITH_HOST_USER])],
+            'engines' => ['nullable', 'array'],
+            'engines.*.type' => ['required', 'distinct', Rule::in([DatabaseType::Postgresql->value, DatabaseType::Mysql->value])],
+            'engines.*.memory_mb' => ['nullable', 'integer', 'between:1,100000000'],
+            'engines.*.max_connections' => ['nullable', 'integer', 'between:1,100000'],
+            'engines.*.starts_on' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.version' => ['nullable', 'string', 'max:20'],
+            'engines.*.upgrade' => ['nullable', 'array'],
+            'engines.*.upgrade.kept' => ['nullable', 'integer', 'between:1,999'],
         ];
 
         if (!$this->passes($server, $rules)) {

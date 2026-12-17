@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\DatabaseAccess;
+use App\Enums\DatabaseType;
 use App\Enums\DeploymentStatus;
 use App\Enums\PoolMode;
 use App\Enums\RedisRole;
@@ -12,6 +13,7 @@ use App\Enums\TeamRole;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
@@ -101,6 +103,20 @@ test('the export carries which apps use a database, and the private address othe
     expect($payload['databases'][0]['applications'])->toBe([$application->id])
         ->and(collect($payload['servers'])->firstWhere('ref', $database->server_id))->toMatchArray(['link_address' => '10.206.0.7', 'link_key' => 'LINKKEY=']);
 });
+
+test('the export carries what is known about each engine, and the old version a server still keeps', function (?array $upgrade, ?array $carried) {
+    $team = teamExporterTeam();
+    $server = $team->databases()->sole()->server;
+    DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'memory_mb' => 2048, 'max_connections' => 200, 'suggested' => false, 'version' => '18.1', 'trouble' => 'down', 'upgrade' => $upgrade]);
+
+    $engines = collect(app(TeamExporter::class)->payload($team, $team->owner)['servers'])->firstWhere('ref', $server->id)['engines'];
+
+    expect($engines)->toEqual([['type' => 'postgresql', 'memory_mb' => 2048, 'max_connections' => 200, 'suggested' => false, 'version' => '18.1', 'starts_on' => null, 'restarts_itself' => false, 'isolated' => false, 'upgrade' => $carried]]);
+})->with([
+    'never upgraded' => [null, null],
+    'upgraded, with the old version kept' => [['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00', 'by' => '01user'], ['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00']],
+    'upgrading right now' => [['state' => 'running', 'from' => 17, 'to' => 18, 'kept' => 16], null],
+]);
 
 test("the export carries each database's other users", function () {
     $team = teamExporterTeam();
