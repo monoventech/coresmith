@@ -14,6 +14,25 @@
 - fix: extensions are only updated after an upgrade where nobody planted a function (#361)
 - fix: a rollback gives a Laravel release today's settings (#360)
 
+## What's new
+
+- **Connection pooling for PostgreSQL.** On a database's page, under **Settings**, turn on **Connection pooling**. Coresmith keeps connections to PostgreSQL open and lends them to your apps, so a busy site or many workers can't use them all up. Apps switch to it the next time you deploy them.
+- **MySQL and MariaDB go back to any minute too.** **Go back in time** makes a new database as yours was at any minute of the last 7 days, from copies in your own bucket. Your live database stays as it is. MySQL doesn't restart when you turn it on, and MariaDB restarts once. It's on Business, and on self-hosted Coresmith with a bucket.
+- **A database's page is in four parts**: Connect, Health, Backups and Settings, with links to each at the top.
+- **A deploy that fails because PostgreSQL lacks an extension** says which one and offers to turn it on, then takes you back to deploy again.
+
+## Fixed
+
+- **Rolling back a Laravel app keeps today's settings.** Before, it brought back the ones cached with the old release, such as a password you had changed since.
+- **Backups of a MySQL that uses transaction IDs can be restored.** Loading one needed an administrator, so the restore failed after it had emptied the database. Backups you already have work too.
+- **A link to one part of a page opens there.** About one time in three it opened at the top.
+- **Upgrading PostgreSQL leaves an extension at its old version** in a database where someone made a function with the name of one of PostgreSQL's own, because updating the extension could have run it as administrator.
+- **Moving a team to another Coresmith** brings along what's known about its database engines, such as the version and memory.
+
+## Upgrading
+
+- Update from **Settings**, **General**.
+
 ## v0.8.71 (2026-12-17)
 
 ### Fixed
