@@ -51,7 +51,7 @@ final readonly class DatabaseReplicas
 
     public const SPARE_BYTES = 1024 ** 3;
 
-    public const PASSWORD_LENGTH = 40;
+    public const PASSWORD_LENGTH = 32;
 
     private const ERROR_LENGTH = 497;
 

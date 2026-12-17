@@ -64,7 +64,7 @@ test('making one copies MySQL or MariaDB with a password that never shows in a c
     $replica->refresh();
     expect($replica->error)->toBeNull()
         ->and($replica->state)->toBe(DatabaseReplica::COPYING)
-        ->and($replica->password)->toMatch(DatabaseReplica::PASSWORD)
+        ->and($replica->password)->toMatch(DatabaseReplica::PASSWORD)->toHaveLength(32)
         ->and(replicaSaid($live, $replica->password))->toBeFalse()
         ->and(replicaSaid($there, $replica->password))->toBeFalse()
         ->and($live->inputFor('say "allowed'))->toContain("CREATE USER IF NOT EXISTS 'coresmith_replica'@'127.0.0.1'")
