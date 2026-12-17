@@ -41,13 +41,14 @@ final class EnvController extends Controller
         $changed = $this->settings->change($application, $validated['env'] ?? null);
         activity()->performedOn($application)->log('environment_updated');
         $built = AppSettings::builtIn($changed);
-        $restarting = ($validated['restart'] ?? false) && $request->user()->can('update', $application) && $this->settings->waiting($application) && $this->settings->renew($application, fallBack: true);
+        $idle = AppSettings::idle($application);
+        $renewing = ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->waiting($application) && $this->settings->renew($application, fallBack: true);
 
         return back()->with('success', implode(' ', array_filter([
             'Saved.',
             match (true) {
-                $restarting => "Restarting {$application->name} with the new values.",
                 $changed === [], count($built) === count($changed) => null,
+                $renewing => $idle ? "{$application->name} uses the new values when it starts." : "Restarting {$application->name} with the new values.",
                 $this->settings->runs($application) => "{$application->name} uses the new values once it restarts or deploys.",
                 default => 'The next deploy uses it.',
             },

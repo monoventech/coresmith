@@ -27,6 +27,7 @@
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import UsersCard from '@/components/databases/UsersCard.svelte'
     import VersionCard from '@/components/databases/VersionCard.svelte'
+    import OlderSettings from '@/components/OlderSettings.svelte'
     import SectionCard from '@/components/SectionCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
@@ -54,7 +55,7 @@
         SqliteFiles,
         StoppedEngine
     } from '@/lib/databases'
-    import { databaseState, databaseUrl, firstPlace, listed } from '@/lib/databases'
+    import { databaseState, databaseUrl, firstPlace, listed, some } from '@/lib/databases'
     import type { DatabaseNumbers } from '@/lib/numbers'
     import { ENGINES } from '@/lib/projects'
     import { cn } from '@/lib/utils'
@@ -228,7 +229,17 @@
         return () => clearInterval(timer)
     })
 
-    const connectedNames = $derived(listed(connected.map((app) => app.name)))
+    const restartAppsHref = $derived(route('servers.databases.apps.restart', [server.id, database.id]))
+    const live = $derived(connected.filter((app) => app.runs))
+    const handsOver = (what: string) => {
+        const given = `Coresmith gives ${what} to ${some(connected.map((app) => app.name))}`
+
+        return live.length === 0
+            ? `${given}.`
+            : live.length === connected.length
+              ? `${given} and restarts ${live.length === 1 ? 'it' : 'them'}, which takes a few seconds.`
+              : `${given}, and restarts ${some(live.map((app) => app.name))}, which takes a few seconds.`
+    }
     const elsewhere = $derived([...new Set(connected.flatMap((app) => app.server ?? []))])
     const linkedTo = $derived(elsewhere.length > 2 ? `${elsewhere.length} other servers` : listed(elsewhere))
     const password = $derived(database.has_password ? (page.flash?.databasePassword ?? null) : null)
@@ -336,7 +347,7 @@
         const working =
             pool?.state === 'starting' ||
             pool?.changing ||
-            (pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy + pool.to_edit.length === 0)
+            (pool?.state === 'ending' && pool.to_restart.length + pool.more_to_restart + pool.to_edit.length === 0)
 
         if (!working && !pool?.stopped) {
             return
@@ -775,6 +786,12 @@
                                         </li>
                                     {/each}
                                 </ul>
+                                <OlderSettings
+                                    apps={connected}
+                                    href={restartAppsHref}
+                                    reload={['connected', 'pool']}
+                                    class="mt-2.5"
+                                />
                                 {#each unlinked as app (app.href)}
                                     <div
                                         class="tint-warning mt-2.5 rounded-lg border px-3.5 py-3 text-[12.5px]"
@@ -934,6 +951,8 @@
                                 serverName={server.name}
                                 databaseName={database.name}
                                 href={route('servers.databases.pool.store', [server.id, database.id])}
+                                apps={live.map((app) => app.name)}
+                                restartHref={restartAppsHref}
                                 busy={unavailable}
                             />
                         {/if}
@@ -984,8 +1003,8 @@
                 >Coresmith starts a Redis on a free port with its own password and shows the password once. What's in
                 the shared Redis stays there: queued jobs, sessions and cached values don't move. {connected.length ===
                 0
-                    ? 'Apps keep using the shared Redis until you give them the new port and password and deploy.'
-                    : `Coresmith gives the new port and password to ${connectedNames}, which ${connected.length === 1 ? 'keeps' : 'keep'} using the shared Redis until you deploy ${connected.length === 1 ? 'it' : 'them'}.`}</Dialog.Description
+                    ? 'Apps keep using the shared Redis until you give them the new port and password.'
+                    : handsOver('the new port and password')}</Dialog.Description
             >
         </Dialog.Header>
         <Dialog.Footer>
@@ -1026,8 +1045,8 @@
             <Dialog.Title>Rotate the password of {database.name}?</Dialog.Title>
             <Dialog.Description
                 >{connected.length === 0
-                    ? 'Apps using the current password lose access until you give them the new one and deploy.'
-                    : `Coresmith gives the new password to ${connectedNames}, which can't reach the database until you deploy ${connected.length === 1 ? 'it' : 'them'}.`}</Dialog.Description
+                    ? 'Apps using the current password lose access until you give them the new one.'
+                    : handsOver('the new password')}</Dialog.Description
             >
         </Dialog.Header>
         <Dialog.Footer>

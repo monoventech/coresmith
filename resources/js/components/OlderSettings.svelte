@@ -1,0 +1,94 @@
+<script lang="ts">
+    // Copyright 2026 Monoven Ltd. All rights reserved.
+    // Licensed under the Elastic License v2 (ELv2).
+    // See LICENSE file in the project root.
+    import { Button } from '@/components/ui/button'
+    import { some } from '@/lib/databases'
+    import type { AppSettings } from '@/lib/databases'
+    import { cn } from '@/lib/utils'
+    import { router } from '@inertiajs/svelte'
+
+    let {
+        apps,
+        href,
+        reload,
+        what = 'settings',
+        class: className
+    }: {
+        apps: { name: string; settings?: AppSettings | null; can_restart?: boolean }[]
+        href: string | null
+        reload: string[]
+        what?: string
+        class?: string
+    } = $props()
+
+    const SHOWN = 3
+
+    let working = $state(false)
+
+    const inState = (state: AppSettings['state']) => apps.filter((app) => app.settings?.state === state)
+    const restarting = $derived(inState('restarting'))
+    const older = $derived(inState('older'))
+    const failed = $derived(inState('failed'))
+    const waiting = $derived([...older, ...failed])
+    const canRestart = $derived(href !== null && waiting.some((app) => app.can_restart !== false))
+
+    $effect(() => {
+        if (restarting.length === 0) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: reload }), 3000)
+
+        return () => clearInterval(timer)
+    })
+
+    function restart() {
+        if (href !== null) {
+            router.post(
+                href,
+                {},
+                { preserveScroll: true, onStart: () => (working = true), onFinish: () => (working = false) }
+            )
+        }
+    }
+</script>
+
+{#if restarting.length > 0}
+    <p
+        class={cn('tint-primary m-0 rounded-lg border px-3.5 py-2.5 text-[12.5px]', className)}
+        role="status"
+        data-testid="restarting-apps"
+    >
+        Restarting {some(restarting.map((app) => app.name))} with the new {what}.
+    </p>
+{/if}
+{#if waiting.length > 0}
+    <div
+        class={cn(
+            'tint-warning flex flex-wrap items-center gap-x-4 gap-y-2.5 rounded-lg border px-3.5 py-2.5 text-[12.5px]',
+            className
+        )}
+        role="status"
+        data-testid="older-settings"
+    >
+        <div class="flex min-w-0 flex-1 basis-64 flex-col gap-1">
+            {#if older.length > 0}
+                <p class="m-0">
+                    {some(older.map((app) => app.name))} still {older.length === 1 ? 'runs' : 'run'} with the older {what}.
+                </p>
+            {/if}
+            {#each failed.slice(0, SHOWN) as app (app.name)}
+                <p class="m-0 wrap-anywhere">{app.name} couldn't restart with the new {what}. {app.settings?.error}</p>
+            {/each}
+            {#if failed.length > SHOWN}
+                <p class="m-0">{failed.length - SHOWN} more couldn't either.</p>
+            {/if}
+        </div>
+        {#if canRestart}
+            <Button variant="outline" size="sm" class="text-foreground max-sm:h-11" disabled={working} onclick={restart}
+                >{older.length === 0 ? 'Try again' : waiting.length === 1 ? 'Restart it' : 'Restart them'}</Button
+            >
+        {/if}
+    </div>
+{/if}

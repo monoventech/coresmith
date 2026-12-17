@@ -12,10 +12,15 @@ export type BackupRow = {
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
+export type AppSettings = { state: 'older' | 'restarting' | 'failed'; error: string | null }
+
 export type ConnectedApp = {
     name: string
     href: string
     server?: string | null
+    runs?: boolean
+    settings?: AppSettings | null
+    can_restart?: boolean
     link?: { state: 'linking' | 'linked' | 'failed'; error: string | null; retry: string | null } | null
 }
 
@@ -35,6 +40,10 @@ export type RestoreState = {
 
 export function listed(names: string[]): string {
     return new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' }).format(names)
+}
+
+export function some(names: string[], shown = 4): string {
+    return listed(names.length > shown + 1 ? [...names.slice(0, shown), `${names.length - shown} more`] : names)
 }
 
 export type RestorePlace = { id: string; name: string; reason: string | null }
@@ -110,8 +119,10 @@ export type DatabasePool = {
     fewest: number
     most: number
     port: number
-    to_deploy: string[]
-    more_to_deploy: number
+    to_restart: string[]
+    more_to_restart: number
+    restarting: boolean
+    can_restart: boolean
     to_edit: string[]
     can_change: boolean
 }

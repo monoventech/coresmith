@@ -76,6 +76,18 @@ test('a save says what it changes, and only restarts when something runs with it
     'a build variable and another' => [[], "LOG_LEVEL=debug\nVITE_TITLE=Shop\nNEXT_PUBLIC_API=/api\n", 'Saved. Restarting shop with the new values. VITE_TITLE and NEXT_PUBLIC_API are part of the build, so they change at the next deploy.', 1],
 ]);
 
+test('an app that is off gets the new values in place without starting', function (PowerState $power) {
+    Queue::fake([RenewApplication::class]);
+    $app = variablesApp(['power_state' => $power]);
+
+    $this->actingAs(variablesUser($app))
+        ->put(route('servers.applications.env.update', [$app->server, $app]), ['env' => "LOG_LEVEL=debug\n"])
+        ->assertSessionHas('success', 'Saved. shop uses the new values when it starts.');
+    Queue::assertPushed(RenewApplication::class, 1);
+    $this->get(route('servers.applications.show', [$app->server, $app]))
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('application.settings', null)->where('application.restarts', false));
+})->with(['stopped' => PowerState::Stopped, 'asleep' => PowerState::Sleeping]);
+
 test('someone who cannot change the app cannot restart it', function () {
     Queue::fake([RenewApplication::class]);
     $app = variablesApp();

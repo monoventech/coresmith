@@ -24,6 +24,7 @@
     import DnsRecords from '@/components/DnsRecords.svelte'
     import FieldError from '@/components/FieldError.svelte'
     import TagEditor from '@/components/projects/TagEditor.svelte'
+    import OlderSettings from '@/components/OlderSettings.svelte'
     import SectionCard, { bandX } from '@/components/SectionCard.svelte'
     import ToggleRow from '@/components/ToggleRow.svelte'
     import { Badge } from '@/components/ui/badge'
@@ -37,7 +38,7 @@
     import type { AppMove } from '@/lib/app-moves'
     import type { AppSetup, PageSection, ProcessRow, RecentDeploy, RuntimeRow } from '@/lib/app-page'
     import type { CronCard, CronSend } from '@/lib/cron'
-    import type { ExpectedDatabase } from '@/lib/databases'
+    import type { AppSettings, ExpectedDatabase } from '@/lib/databases'
     import type { RepositoryCheck } from '@/lib/detection'
     import type { DnsRecord, DnsTarget } from '@/lib/dns'
     import { addressLabel, domainTwin, namedTargets, pairedTwin } from '@/lib/dns'
@@ -175,6 +176,9 @@
             expected_databases: ExpectedDatabase[]
             databases_href: string
             env: string | null
+            settings: AppSettings | null
+            restarts: boolean
+            settings_href: string | null
             latest_deployment: { state: EntityState; href: string | null; when: string | null } | null
             running_href: string | null
             releases_href: string
@@ -512,10 +516,11 @@
 
     function saveEnv(event: SubmitEvent) {
         event.preventDefault()
+        const restart = application.restarts && (event.submitter as HTMLButtonElement | null)?.value !== 'save'
         working = true
         router.put(
             route('servers.applications.env.update', [server.id, application.id]),
-            { env: envText },
+            { env: envText, restart },
             {
                 preserveScroll: true,
                 onSuccess: () => (dialog = null),
@@ -1539,8 +1544,8 @@
                               ? ' (not created)'
                               : database.status === 'down'
                                 ? ' (not running)'
-                                : ''}{/each}. Coresmith updates {application.databases.length === 1 ? 'its' : 'their'} settings
-                    here when {application.databases.length === 1 ? 'its' : 'a'} password or port changes.
+                                : ''}{/each}. When {application.databases.length === 1 ? 'its' : 'a'} password or port changes,
+                    Coresmith updates it here and restarts {application.name}.
                 </p>
             {/if}
         {/snippet}
@@ -1553,7 +1558,13 @@
             footer={application.databases.length > 0 || application.sqlite ? connected : undefined}
             testid="environment-card"
         >
-            <div class="border-t border-border px-5.5 py-4">
+            <div class="flex flex-col gap-3.5 border-t border-border px-5.5 py-4">
+                <OlderSettings
+                    apps={[{ name: application.name, settings: application.settings }]}
+                    href={application.settings_href}
+                    reload={['application', 'processes']}
+                    what="values"
+                />
                 {#if application.environment.length > 0}
                     <div class="font-mono text-[12.5px] leading-[1.8] text-muted-foreground" data-testid="env-preview">
                         {#each application.environment as line (line.key)}
@@ -1623,8 +1634,11 @@
             <Dialog.Header>
                 <Dialog.Title>Edit environment</Dialog.Title>
                 <Dialog.Description
-                    >Values are handed to the app when it starts, and the app never reads the file itself. They apply at
-                    the next deploy.</Dialog.Description
+                    >Values are handed to the app when it starts, and the app never reads the file itself. {application.restarts
+                        ? `If ${application.name} doesn't start with the new ones, it goes back to the older ones.`
+                        : application.stopped
+                          ? 'They apply when the app starts.'
+                          : 'They apply at the next deploy.'}</Dialog.Description
                 >
             </Dialog.Header>
             <div class="mt-4">
@@ -1641,7 +1655,12 @@
             </div>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
-                <Button type="submit" disabled={working}>Save</Button>
+                {#if application.restarts}
+                    <Button type="submit" value="save" variant="outline" disabled={working}>Save</Button>
+                    <Button type="submit" disabled={working}>Save and restart</Button>
+                {:else}
+                    <Button type="submit" disabled={working}>Save</Button>
+                {/if}
             </Dialog.Footer>
         </form>
     </Dialog.Content>

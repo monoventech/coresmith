@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
-use App\Enums\PowerState;
 use App\Events\FleetChanged;
 use App\Exceptions\SettingsTurnedDown;
 use App\Models\Application;
@@ -80,7 +79,7 @@ final class RenewApplication implements ShouldQueue
             }
 
             $connection = $connections->for($application->server);
-            $runs = !in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true);
+            $runs = !AppSettings::idle($application);
             $restart = function () use ($connection, $application, $processes, $shell, $runs): void {
                 $this->recache($connection, $application, $shell);
                 $runs && $processes->refresh($connection, $application, restart: true);

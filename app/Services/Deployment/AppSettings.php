@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Deployment;
 
+use App\Enums\PowerState;
 use App\Jobs\RenewApplication;
 use App\Models\Application;
 use App\Services\Process\ProcessManager;
@@ -65,6 +66,11 @@ final readonly class AppSettings
         return $application->current_release !== null && $application->server_id !== null && $this->processes->processNames($application) !== [];
     }
 
+    public static function idle(Application $application): bool
+    {
+        return in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true);
+    }
+
     public function renew(Application $application, bool $fallBack = false): bool
     {
         if (!$this->runs($application)) {
@@ -96,7 +102,7 @@ final readonly class AppSettings
 
     public function waiting(Application $application): bool
     {
-        return in_array($this->state($application)['state'] ?? null, [self::OLDER, self::FAILED], true);
+        return $this->runs($application) && !$this->renewing($application) && $this->outdated($application);
     }
 
     /**
@@ -105,10 +111,20 @@ final readonly class AppSettings
     public function state(Application $application): ?array
     {
         return match (true) {
-            !$this->runs($application) => null,
-            $application->renewing_at?->gt(now()->subMinutes(self::STALLED_MINUTES)) === true => ['state' => self::RESTARTING, 'error' => null],
-            $application->settings_hash === null || $application->settings_hash === $this->fingerprint($application) => null,
+            !$this->runs($application), self::idle($application) => null,
+            $this->renewing($application) => ['state' => self::RESTARTING, 'error' => null],
+            !$this->outdated($application) => null,
             default => ['state' => $application->settings_error === null ? self::OLDER : self::FAILED, 'error' => $application->settings_error],
         };
+    }
+
+    private function renewing(Application $application): bool
+    {
+        return $application->renewing_at?->gt(now()->subMinutes(self::STALLED_MINUTES)) === true;
+    }
+
+    private function outdated(Application $application): bool
+    {
+        return $application->settings_hash !== null && $application->settings_hash !== $this->fingerprint($application);
     }
 }
