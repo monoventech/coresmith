@@ -31,6 +31,8 @@ final class PostgresReplicaScripts
         answers() { for try in $(seq "$1"); do ask -d postgres -c 'SELECT 1' > /dev/null 2>&1 && return 0; sleep 0.5; done; return 1; }
         logged() { { journalctl -u "$(unit "$1")" --since "@$2" -o cat; find /var/log/postgresql "$(held "$1")/log" -maxdepth 1 -name '*.log' -newermt "@$2" -exec tail -q -n 60 {} +; } 2> /dev/null | grep -oE '(FATAL|PANIC|ERROR): .*' | tail -n 1; }
         lasting() { sync "$1" && mv -f "$1" "$2" && sync "$2"; }
+        bare() { [ "$(ask -p "$1" -d postgres -c "SELECT (SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1')) + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')" 2> /dev/null)" = 0 ]; }
+        proven() { [ "$1" -lt 16 ] || echo ' require_auth=scram-sha-256'; }
 
         BASH;
 
@@ -42,6 +44,11 @@ final class PostgresReplicaScripts
         here() { command -v pg_lsclusters > /dev/null || return 0; pg_lsclusters -h | awk '{ print $1, $2, $3, $4 }'; }
         there() { [ -d "/etc/postgresql/$1/main" ]; }
         drops() { pg_dropcluster --stop "$1" "$2"; }
+        uninstalls() {
+            drops "$1" main 2> /dev/null
+            apt-get -o DPkg::Lock::Timeout=300 purge -y "postgresql-$1*" > /dev/null 2>&1
+            rm -rf "/etc/postgresql/${1:?}" "/var/lib/postgresql/${1:?}"
+        }
 
         BASH;
 
@@ -49,12 +56,28 @@ final class PostgresReplicaScripts
         boots() { if [ "$2" = auto ]; then leads "$1"; systemctl enable --quiet "$(unit "$1")"; else systemctl disable --quiet "$(unit "$1")"; fi; }
         here() { for dir in /var/lib/pgsql/data /var/lib/pgsql/[0-9]*/data; do [ ! -s "$dir/PG_VERSION" ] || echo "$(cat "$dir/PG_VERSION") main 5432 $([ -s "$dir/postmaster.pid" ] && echo online || echo down)"; done; }
         there() { [ -x "$(bins "$1")/postgres" ]; }
-        drops() { systemctl disable --now "$(unit "$1")" 2> /dev/null; rm -rf "$(held "$1")"; }
+        drops() { local data; data=$(held "$1"); systemctl disable --now "$(unit "$1")" 2> /dev/null; rm -rf "${data:?}"; }
+        uninstalls() {
+            local package
+            drops "$1" main
+            rm -f /etc/systemd/system/postgresql.service /etc/coresmith-postgresql/pg_dump /etc/coresmith-postgresql/pg_restore
+            systemctl daemon-reload
+            if own "$1"; then
+                dnf remove -y --noautoremove "postgresql$1*" "pgvector_$1*" > /dev/null 2>&1
+                rm -rf "/var/lib/pgsql/${1:?}" "/etc/yum.repos.d/coresmith-postgresql-${1:?}.repo"
+                apart
+            else
+                package=$(rpm -qf --qf '%{NAME}' /usr/lib/systemd/system/postgresql.service 2> /dev/null) && dnf remove -y --noautoremove "$package" > /dev/null 2>&1
+                rm -rf /var/lib/pgsql/data.coresmith-*
+            fi
+        }
 
         BASH;
 
     public const FACTS = <<<'BASH'
         echo "@@facts $(uname -m) $(getconf GNU_LIBC_VERSION | awk '{ print $2 }')"
+        for place in /var/lib/postgresql /var/lib/pgsql /var/lib; do [ ! -d "$place" ] || break; done
+        df -P -B1 "$place" | awk 'NR == 2 { printf "@@disk %.0f %.0f\n", $3 + $4, $3 }'
         ask -d postgres -c "SELECT '@@engine ' || current_setting('server_version_num')::int / 10000 || ' ' || pg_is_in_recovery()::int || ' ' || (SELECT sum(pg_database_size(oid)) FROM pg_database)::bigint || ' ' || (SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')) || ' ' || current_setting('wal_level')" -c "SELECT '@@least ' || name || ' ' || setting FROM pg_settings WHERE name IN ('max_connections', 'max_worker_processes', 'max_wal_senders', 'max_prepared_transactions', 'max_locks_per_transaction')" 2> /dev/null
         for base in $(ask -d postgres -c 'SELECT datname FROM pg_database WHERE datallowconn' 2> /dev/null); do ask -d "$base" -c "SELECT '@@extension ' || extname FROM pg_extension"; done 2> /dev/null | sort -u
         exit 0
@@ -77,7 +100,7 @@ final class PostgresReplicaScripts
         ) || { say "refused $(printf '%s\n' "$said" | grep -m 1 'ERROR:')"; exit 3; }
         pass=$(echo ~postgres)/coresmith-replica.pass
         install -o postgres -g postgres -m 600 /dev/null "$pass.next" && printf '*:5432:*:coresmith_replica:%s\n' "$password" > "$pass.next" && lasting "$pass.next" "$pass"
-        signs() { runuser -u postgres -- env PGPASSFILE="$pass" PGCONNECT_TIMEOUT=10 "$(bins "$major")/psql" -XAtq 'host=127.0.0.1 port=5432 user=coresmith_replica sslmode=disable replication=true' -c 'IDENTIFY_SYSTEM'; }
+        signs() { runuser -u postgres -- env PGPASSFILE="$pass" PGCONNECT_TIMEOUT=10 "$(bins "$major")/psql" -XAtq "host=127.0.0.1 port=5432 user=coresmith_replica sslmode=disable replication=true$(proven "$major")" -c 'IDENTIFY_SYSTEM'; }
         if ! signs > /dev/null 2>&1; then
             hba=$(ask -d postgres -c 'SHOW hba_file')
             printf 'host replication coresmith_replica 127.0.0.1/32 scram-sha-256\n' | cat - "$hba" > "$work/hba" && cat "$work/hba" > "$hba"; rm -f "$work/hba"
@@ -92,8 +115,7 @@ final class PostgresReplicaScripts
         while read -r version name port status; do
             [ -n "$version" ] || continue
             [ ! -f "$(held "$version")/standby.signal" ] || [ ! -f "$work/ours" ] || continue
-            [ "$status" = online ] || { say "taken $version"; exit 3; }
-            [ "$(ask -p "$port" -d postgres -c "SELECT (SELECT count(*) FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1')) + (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p', 'm') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema')")" = 0 ] || { say "taken $version"; exit 3; }
+            [ "$status" = online ] && bare "$port" || { say "taken $version"; exit 3; }
             [ "$version $name" = "$major main" ] || drops "$version" "$name"
         done <<< "$(here)"
         BASH;
@@ -105,19 +127,20 @@ final class PostgresReplicaScripts
         failed() { echo "failed $*" > "$work/said"; exit 1; }
         data=$(held "$major") bin=$(bins "$major") pass=$(echo ~postgres)/coresmith-replica.pass
         there "$major" || failed "PostgreSQL $major isn't installed"
+        [ "$aside" = 1 ] || [ -f "$work/ours" ] || [ ! -s "$data/PG_VERSION" ] || bare "$(here | awk -v version="$major" '$1 == version && $2 == "main" { print $3 }')" || failed "PostgreSQL here holds databases by now, so Coresmith left them alone"
         echo copying > "$work/said"
         touch "$work/ours"
         systemctl stop "$(unit "$major")" 2> /dev/null
         if [ "$aside" = 1 ] && [ -s "$data/PG_VERSION" ]; then mv "$data" "$data.coresmith-$(date +%s)"; fi
-        rm -rf "$data"
+        rm -rf "${data:?}"
         install -d -o postgres -g postgres -m 700 "$(dirname "$data")" "$data"
         chmod 755 "$(dirname "$data")" 2> /dev/null
-        runuser -u postgres -- env PGPASSFILE="$pass" "$bin/pg_basebackup" -d "host=$host port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=20 sslmode=disable" -D "$data" -X stream -S coresmith_replica -c fast > "$work/log" 2>&1 || failed "$(grep -iE 'error|fatal|could not|denied' "$work/log" | tail -n 1)"
+        runuser -u postgres -- env PGPASSFILE="$pass" "$bin/pg_basebackup" -d "host=$host port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=20 sslmode=disable$(proven "$major")" -D "$data" -X stream -S coresmith_replica -c fast > "$work/log" 2>&1 || failed "$(grep -iE 'error|fatal|could not|denied' "$work/log" | tail -n 1)"
         {
             echo
             cat "$least"
             printf "archive_mode = 'off'\nhot_standby = 'on'\nhot_standby_feedback = 'on'\n"
-            printf "primary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass"
+            printf "primary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")"
         } >> "$data/postgresql.auto.conf"
         install -o postgres -g postgres -m 600 /dev/null "$data/standby.signal"
         chown -R postgres:postgres "$data"
@@ -132,11 +155,12 @@ final class PostgresReplicaScripts
         BASH;
 
     public const GUARD = <<<'BASH'
-        bin=$1 data=$2 other=$3 tries=$4
+        bin=$1 data=$2 other=$3 tries=$4 proven=' require_auth=scram-sha-256'
         [ ! -e "$data/standby.signal" ] || exit 0
+        case "$("$bin/psql" --version | grep -oE '[0-9]+' | head -n 1)" in 1[0-5]) proven= ;; esac
         mine=$({ "$bin/pg_controldata" "$data" | awk -F: '/^Latest checkpoint.s TimeLineID/ { print $2 + 0 }'; for file in "$data"/pg_wal/*.history; do [ ! -e "$file" ] || echo $((16#$(basename "$file" .history))); done; } | sort -n | tail -n 1)
         for try in $(seq "$tries"); do
-            theirs=$(runuser -u postgres -- env PGPASSFILE=~postgres/coresmith-replica.pass PGCONNECT_TIMEOUT=2 "$bin/psql" -XAtq "host=$other port=5432 user=coresmith_replica sslmode=disable replication=true" -c 'IDENTIFY_SYSTEM' 2> /dev/null | cut -d '|' -f 2)
+            theirs=$(runuser -u postgres -- env PGPASSFILE=~postgres/coresmith-replica.pass PGCONNECT_TIMEOUT=2 "$bin/psql" -XAtq "host=$other port=5432 user=coresmith_replica sslmode=disable replication=true$proven" -c 'IDENTIFY_SYSTEM' 2> /dev/null | cut -d '|' -f 2)
             case "$theirs" in
                 '' | *[!0-9]*) [ "$try" = "$tries" ] || sleep 2 ;;
                 *) [ "$theirs" -gt "${mine:-0}" ] || exit 0; echo 'Another server has taken over these databases, so PostgreSQL stays off here.'; exit 1 ;;
@@ -212,7 +236,7 @@ final class PostgresReplicaScripts
         major=$1 host=$2
         data=$(held "$major") pass=$(echo ~postgres)/coresmith-replica.pass began=$(date +%s)
         mkdir -p "$work" && touch "$work/ours"
-        printf "\narchive_mode = 'off'\nhot_standby_feedback = 'on'\nprimary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" >> "$data/postgresql.auto.conf"
+        printf "\narchive_mode = 'off'\nhot_standby_feedback = 'on'\nprimary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")" >> "$data/postgresql.auto.conf"
         install -o postgres -g postgres -m 600 /dev/null "$data/standby.signal"
         systemctl start "$(unit "$major")"
         answers 240 || { say "refused $(logged "$major" "$began")"; exit 3; }
@@ -235,10 +259,10 @@ final class PostgresReplicaScripts
         rm -f /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica-guard.service /etc/systemd/system/coresmith-replica-guard.timer "/etc/systemd/system/$(unit "$major").service.d/coresmith-replica.conf"
         systemctl daemon-reload
         [ -f "$work/ours" ] || { say elsewhere; exit 3; }
-        data=$(held "$major")
-        systemctl disable --now "$(unit "$major")" 2> /dev/null
-        drops "$major" main
-        rm -rf "$data" "$data".coresmith-* "$work" "$(echo ~postgres)/coresmith-replica.pass"
+        uninstalls "$major"
+        rm -f "$(echo ~postgres)/coresmith-replica.pass" /var/coresmith/replica/ours /var/coresmith/replica/said /var/coresmith/replica/log /var/coresmith/replica/least /var/coresmith/replica/copy
+        rmdir /var/coresmith/replica 2> /dev/null
+        exit 0
         BASH;
 
     public const SWEEP = <<<'BASH'

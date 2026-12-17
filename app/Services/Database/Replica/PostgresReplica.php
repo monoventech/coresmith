@@ -53,13 +53,12 @@ final class PostgresReplica
         }
     }
 
-    public function prepare(SSHConnection $connection, EngineFacts $facts): void
+    public function prepare(SSHConnection $connection, EngineFacts $facts, bool $clear = true): void
     {
         $server = $connection->server();
         $major = (string) $facts->major;
-        $result = $this->run($connection, PostgresReplicaScripts::CLEAR, self::SWITCH_SECONDS, $major);
 
-        if (!$result->successful()) {
+        if ($clear && !$this->run($connection, PostgresReplicaScripts::CLEAR, self::SWITCH_SECONDS, $major)->successful()) {
             throw new ReplicaRefused("{$server->name} already has PostgreSQL databases that Coresmith didn't make, so it can't hold a replica. Pick another server.");
         }
 
@@ -166,7 +165,8 @@ final class PostgresReplica
 
     public function forget(SSHConnection $connection, int $major): void
     {
-        $result = $this->run($connection, PostgresReplicaScripts::FORGET, self::SWITCH_SECONDS, (string) $major);
+        $packages = PostgresVersions::redHat($connection->server()) ? PostgresRepository::RED_HAT : '';
+        $result = $this->run($connection, $packages . PostgresReplicaScripts::FORGET, self::INSTALL_SECONDS, (string) $major);
 
         if (!$result->successful() && !$this->says($result->output, 'elsewhere')) {
             $result->throw();

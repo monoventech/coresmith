@@ -17,6 +17,8 @@ final readonly class EngineFacts
     private function __construct(
         public string $processor,
         public string $library,
+        public int $disk,
+        public int $used,
         public ?int $major,
         public bool $follows,
         public int $bytes,
@@ -29,6 +31,7 @@ final readonly class EngineFacts
     public static function from(string $output): self
     {
         $machine = preg_match('/^@@facts (\S+) (\S+)$/m', $output, $said) === 1 ? $said : [null, '', ''];
+        $disk = preg_match('/^@@disk (\d+) (\d+)$/m', $output, $said) === 1 ? $said : [null, 0, 0];
         $engine = preg_match('/^@@engine (\d+) ([01]) (\d+) (\d+) (\w+)$/m', $output, $said) === 1 ? $said : null;
         preg_match_all('/^@@least (\w+) (\d+)$/m', $output, $least);
         preg_match_all('/^@@extension ([a-z][a-z0-9_-]*)$/m', $output, $extensions);
@@ -36,6 +39,8 @@ final readonly class EngineFacts
         return new self(
             processor: $machine[1],
             library: $machine[2],
+            disk: (int) $disk[1],
+            used: (int) $disk[2],
             major: $engine === null ? null : (int) $engine[1],
             follows: ($engine[2] ?? '0') === '1',
             bytes: (int) ($engine[3] ?? 0),
@@ -44,5 +49,15 @@ final readonly class EngineFacts
             least: array_map(intval(...), array_combine($least[1], $least[2])),
             extensions: $extensions[1],
         );
+    }
+
+    public function diskMb(): int
+    {
+        return intdiv($this->disk, 1024 ** 2);
+    }
+
+    public function roomWithin(int $percent): int
+    {
+        return max(0, intdiv($this->disk, 100) * $percent - $this->used);
     }
 }

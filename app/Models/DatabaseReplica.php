@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Casts\Vaulted;
 use App\Enums\DatabaseType;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use Database\Factories\DatabaseReplicaFactory;
@@ -86,7 +87,7 @@ class DatabaseReplica extends Model
     {
         return [
             'type' => DatabaseType::class,
-            'password' => 'encrypted',
+            'password' => Vaulted::class,
             'major' => 'integer',
             'bytes' => 'integer',
             'copied' => 'integer',

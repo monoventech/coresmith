@@ -15,6 +15,7 @@ enum PlanFeature: string
     case OffsiteBackups = 'offsite_backups';
     case HourlyBackups = 'hourly_backups';
     case History = 'history';
+    case Replicas = 'replicas';
     case Monitors = 'monitors';
     case AiHelp = 'ai_help';
     case Agents = 'agents';
@@ -27,6 +28,7 @@ enum PlanFeature: string
             self::OffsiteBackups => 'Database backups to S3 are part of Pro and Business.',
             self::HourlyBackups => 'Hourly backups to S3 are part of Business.',
             self::History => 'Going back in time is part of Business.',
+            self::Replicas => 'A replica on another server is part of Business.',
             self::Monitors => 'Changing monitor limits is part of Pro and Business.',
             self::AiHelp => 'AI help is part of Pro and Business.',
             self::Agents => 'Ready-made agents are part of Pro and Business. Your own commands run on every plan.',

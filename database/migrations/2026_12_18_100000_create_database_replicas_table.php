@@ -20,7 +20,7 @@ return new class extends Migration
             $table->foreignUlid('replica_server_id')->index()->constrained('servers')->cascadeOnDelete();
             $table->string('type', 20);
             $table->string('state', 12);
-            $table->text('password');
+            $table->text('password')->nullable();
             $table->unsignedSmallInteger('major')->nullable();
             $table->string('error', 500)->nullable();
             $table->unsignedBigInteger('bytes')->nullable();

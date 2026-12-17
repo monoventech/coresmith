@@ -1,0 +1,150 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\DatabaseType;
+use App\Jobs\BackupDatabase;
+use App\Jobs\CreateDatabase;
+use App\Jobs\EndReplica;
+use App\Jobs\KeepReplica;
+use App\Jobs\StartReplica;
+use App\Jobs\SwitchToReplica;
+use App\Models\DatabaseEngine;
+use App\Models\DatabaseReplica;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\ServerLink;
+use App\Models\Team;
+use App\Services\SSH\Contracts\SSHTransport;
+use App\Services\SSH\Phpseclib3Transport;
+use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
+
+beforeEach(function () {
+    if (getenv('CORESMITH_LIVE_REPLICA') === false) {
+        $this->markTestSkipped('No pair of live servers configured. Set CORESMITH_LIVE_REPLICA as "SSH port|address the other reaches|SSH port|address the other reaches|os name|os version|PostgreSQL major, or empty", plus CORESMITH_LIVE_DB_SSH_USER and CORESMITH_LIVE_DB_SSH_KEY. CORESMITH_LIVE_REPLICA_CUT is the command that cuts the second one off, and CORESMITH_LIVE_REPLICA_BACK the one that brings it back and prints its SSH port.');
+    }
+
+    $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
+    Notification::fake();
+    Queue::fake([BackupDatabase::class, KeepReplica::class]);
+});
+
+test('a replica is made, taken over to and taken back, and a server that dies loses nothing that was replicated', function () {
+    [$firstPort, $firstAddress, $secondPort, $secondAddress, $os, $version, $major] = explode('|', (string) getenv('CORESMITH_LIVE_REPLICA'));
+    $team = Team::factory()->create(['slug' => 'live']);
+    $make = fn(string $name, string $port, string $address): Server => Server::factory()->for($team)->active()->create(['name' => $name, 'ip_address' => '127.0.0.1', 'ssh_port' => (int) $port, 'ssh_user' => (string) getenv('CORESMITH_LIVE_DB_SSH_USER'), 'ssh_private_key' => (string) file_get_contents((string) getenv('CORESMITH_LIVE_DB_SSH_KEY')), 'host_key_fingerprint' => null, 'os_name' => $os, 'os_version' => $version, 'public_addresses' => ['ipv4' => $address, 'ipv4_open' => true, 'ipv6' => [], 'read_at' => now()->toIso8601String()], 'meta' => ['memory_mb' => 2048]]);
+    [$one, $two] = [$make('db-01', $firstPort, $firstAddress), $make('db-02', $secondPort, $secondAddress)];
+    $say = fn(string $line) => fwrite(STDERR, "  {$line}\n");
+    $on = fn(Server $server): SSHConnection => app(SSHConnectionManager::class)->fresh($server->fresh());
+    $root = fn(Server $server, string $command): string => trim($on($server)->execute('bash -c ' . escapeshellarg("cd /; {$command}"), sudo: true, timeout: 300)->output);
+    $root($one, 'command -v psql || true') === '' || $one->forceFill(['meta' => [...$one->meta, 'installed_databases' => ['postgresql']]])->save();
+    $major === '' || DatabaseEngine::startOn($one, (int) $major);
+
+    $name = 'live_replica_' . Str::lower(Str::random(5));
+    $shop = ManagedDatabase::factory()->for($one)->for($team)->create(['type' => DatabaseType::Postgresql, 'name' => $name, 'db_user' => $name, 'port' => 5432, 'privilege_level' => 'standard', 'status' => ManagedDatabase::CREATING, 'is_external' => false]);
+    $sql = fn(Server $server, string $query): string => $root($server, 'sudo -u postgres psql -XAtq -d ' . escapeshellarg($name) . ' -c ' . escapeshellarg($query) . ' 2>&1 | tail -3');
+    $time = function (string $what, Closure $act) use ($say): mixed {
+        $began = microtime(true);
+        $result = $act();
+        $say(sprintf('%s in %.1f s', $what, microtime(true) - $began));
+
+        return $result;
+    };
+    $keep = function (DatabaseReplica $replica) use ($say): string {
+        for ($round = 0; $round < 120; $round++) {
+            app()->call([new KeepReplica($replica), 'handle']);
+
+            if ($replica->refresh()->state !== DatabaseReplica::COPYING) {
+                break;
+            }
+
+            sleep(1);
+        }
+
+        $say("state {$replica->state}" . ($replica->error === null ? '' : ", {$replica->error}") . ", behind {$replica->behind}");
+
+        return $replica->state;
+    };
+    $writes = fn(Server $server) => $root($server, "rm -f /tmp/stop-writing /tmp/wrote-*; cat > /tmp/writer.sh <<'W'\nout=\$1; i=0\nwhile [ ! -e /tmp/stop-writing ]; do i=\$((i+1)); PGPASSWORD=\$2 PGCONNECT_TIMEOUT=2 psql -XAtq -h 127.0.0.1 -U {$name} -d {$name} -c \"INSERT INTO kept (note) VALUES ('\$out-\$i') RETURNING note\" >> /tmp/wrote-\$out 2>/dev/null; done\nW\nfor k in 1 2 3 4; do systemd-run --quiet --collect bash /tmp/writer.sh \$k " . escapeshellarg((string) $shop->fresh()->db_password) . '; done');
+    $written = fn(Server $server): int => (int) $root($server, 'touch /tmp/stop-writing; sleep 1; cat /tmp/wrote-* | wc -l');
+
+    $time('created', fn() => app()->call([new CreateDatabase($shop), 'handle']));
+    $sql($one, "CREATE TABLE kept (id bigserial primary key, note text); ALTER TABLE kept OWNER TO {$name}; INSERT INTO kept (note) SELECT repeat(md5(g::text), 8) FROM generate_series(1, 300000) g");
+    $say('runs ' . $sql($one, 'SHOW server_version') . ', ' . $sql($one, "SELECT pg_size_pretty(pg_database_size('{$name}'))"));
+
+    $replica = DatabaseReplica::factory()->create(['server_id' => $one->id, 'replica_server_id' => $two->id, 'state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null, 'current_until' => null]);
+
+    try {
+        $time('started', fn() => app()->call([new StartReplica($replica), 'handle']));
+        expect($replica->refresh()->error)->toBeNull()->and($replica->state)->toBe(DatabaseReplica::COPYING);
+        expect($time('copied', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING)
+            ->and($sql($two, 'SELECT count(*) FROM kept'))->toBe('300000')
+            ->and($sql($two, "INSERT INTO kept (note) VALUES ('no')"))->toContain('read-only');
+
+        $writes($one);
+        sleep(3);
+        $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
+        $time('switched', fn() => app()->call([new SwitchToReplica($replica, false), 'handle']));
+        $count = $written($one);
+        $replica->refresh();
+        $say("switch said: {$replica->switch['error']}; {$count} writes confirmed, " . $sql($two, "SELECT count(*) FROM kept WHERE note ~ '^[1-4]-'") . ' there');
+        expect($replica->switch['error'])->toBeNull()
+            ->and($replica->server_id)->toBe($two->id)
+            ->and($shop->fresh()->server_id)->toBe($two->id)
+            ->and($count)->toBeGreaterThan(20)
+            ->and((int) $sql($two, "SELECT count(*) FROM kept WHERE note ~ '^[1-4]-'"))->toBeGreaterThanOrEqual($count)
+            ->and($keep($replica))->toBe(DatabaseReplica::FOLLOWING)
+            ->and($root($one, "sudo -u postgres psql -XAtc 'SELECT count(*) FROM pg_replication_slots'"))->toBe('0');
+
+        $sql($two, "INSERT INTO kept (note) VALUES ('after the switch')");
+        sleep(1);
+        expect($sql($one, 'SELECT note FROM kept ORDER BY id DESC LIMIT 1'))->toBe('after the switch');
+
+        if (getenv('CORESMITH_LIVE_REPLICA_CUT') !== false) {
+            $writes($two);
+            sleep(3);
+            $say('cut off: ' . trim((string) shell_exec(getenv('CORESMITH_LIVE_REPLICA_CUT') . ' 2>&1 | tail -1')));
+            $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
+            $time('taken over', fn() => app()->call([new SwitchToReplica($replica, true), 'handle']));
+            $replica->refresh();
+            $say("has every change up to {$replica->current_until}, state {$replica->state}");
+            expect($replica->switch['error'])->toBeNull()->and($shop->fresh()->server_id)->toBe($one->id)->and($replica->state)->toBe(DatabaseReplica::RETURNING);
+            $sql($one, "INSERT INTO kept (note) VALUES ('after the loss')");
+
+            $two->forceFill(['ssh_port' => (int) trim((string) shell_exec((string) getenv('CORESMITH_LIVE_REPLICA_BACK')))])->save();
+            $said = '';
+
+            for ($try = 0; $try < 60 && $said === ''; $try++) {
+                $said = rescue(fn(): string => $root($two, 'systemctl is-system-running --wait >/dev/null 2>&1; for i in 1 2 3 4 5 6 7 8 9 10; do sleep 2; pg_isready -q || break; done; pg_isready; ls /etc/postgresql/*/main/postgresql.conf /var/lib/pgsql 2>/dev/null | head -2'), '', false);
+                $said === '' && sleep(1);
+            }
+
+            $say("the old one, back: {$said}");
+            expect($said)->toContain('no response')
+                ->and($time('copied again', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING)
+                ->and($sql($two, 'SELECT note FROM kept ORDER BY id DESC LIMIT 1'))->toBe('after the loss')
+                ->and($root($two, 'ls -d /var/lib/postgresql/*/main.coresmith-* /var/lib/pgsql/*/data.coresmith-* /var/lib/pgsql/data.coresmith-* 2>/dev/null | wc -l'))->toBe('1');
+        }
+    } finally {
+        $left = DatabaseReplica::query()->first();
+        $left?->forceFill(['state' => DatabaseReplica::STOPPING])->save();
+        $live = $shop->fresh()->server;
+        $left === null || $time('removed', fn() => app()->call([new EndReplica($left), 'handle']));
+    }
+
+    $other = $live->is($one) ? $two : $one;
+    $say('left on the other: ' . $root($other, 'ls -d /var/coresmith/replica /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica* /var/lib/postgresql/*/main* /var/lib/pgsql/data* 2>/dev/null | tr "\n" " "'));
+    expect(DatabaseReplica::query()->exists())->toBeFalse()
+        ->and($root($other, 'pg_isready -q && echo up || echo down'))->toBe('down')
+        ->and($root($live, "sudo -u postgres psql -XAtc \"SELECT (SELECT count(*) FROM pg_replication_slots) || ' ' || (SELECT count(*) FROM pg_roles WHERE rolname = 'coresmith_replica')\"; ls /usr/local/bin/coresmith-replica-guard /etc/systemd/system/coresmith-replica* 2>/dev/null | wc -l"))->toBe("0 0\n0")
+        ->and($sql($live, 'SELECT count(*) > 300000 FROM kept'))->toBe('t')
+        ->and(ServerLink::query()->count())->toBe(0);
+
+    Cache::flush();
+    $root($live, 'sudo -u postgres psql -q -c ' . escapeshellarg("DROP DATABASE {$name}") . ' -c ' . escapeshellarg("DROP ROLE {$name}"));
+});
