@@ -8,6 +8,7 @@ export type MoveTarget = {
 
 export type MoveCheck = {
     read: boolean
+    away: boolean
     error: string | null
     files: number
     bytes: number

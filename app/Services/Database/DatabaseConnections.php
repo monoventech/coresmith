@@ -99,7 +99,7 @@ final readonly class DatabaseConnections
         return $names;
     }
 
-    private function write(Application $application, ManagedDatabase $database): void
+    public function write(Application $application, ManagedDatabase $database): void
     {
         $this->settings->change($application, $this->defaults->fill((string) $application->env_variables, $this->variables($application, $database)));
     }

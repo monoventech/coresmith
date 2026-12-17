@@ -434,7 +434,7 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null, apps: list<string>}|null
+     * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null, apps: list<array{name: string, href: string, state: string|null, error: string|null, away: string|null}>}|null
      */
     private function restoreState(User $user, ManagedDatabase $database): ?array
     {
@@ -451,7 +451,7 @@ final class DatabaseController extends Controller
             'step' => is_string($restore['step'] ?? null) ? $restore['step'] : null,
             'error' => is_string($restore['error'] ?? null) ? $restore['error'] : null,
             'copy_of' => is_string($restore['copy_of'] ?? null) ? $restore['copy_of'] : null,
-            'apps' => app(DatabaseHandOver::class)->apps($user, $database)->map(fn(Application $application): string => (string) $application->name)->all(),
+            'apps' => app(DatabaseHandOver::class)->present($user, $database),
             'back' => (bool) ($restore['back'] ?? false),
             'import' => is_string($restore['import'] ?? null) ? $restore['import'] : null,
             'left' => array_values(array_filter((array) ($restore['left'] ?? []), is_string(...))),

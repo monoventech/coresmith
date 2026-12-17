@@ -40,6 +40,8 @@ final readonly class MoveData
 
     public const DATABASE = 'database:';
 
+    public const FRESH = 'fresh:';
+
     public const SECONDS = 1200;
 
     private const ENGINES = ['postgresql' => 'PostgreSQL', 'mysql' => 'MySQL', 'redis' => 'Redis'];
@@ -62,21 +64,31 @@ final readonly class MoveData
     public static function steps(MoveCheckResult $check): array
     {
         return [
-            ...($check->files > 0 ? [self::SHARED] : []),
-            ...array_map(fn(array $database): string => self::DATABASE . $database['id'], $check->databases),
+            ...($check->keepsFiles() ? [self::SHARED] : []),
+            ...array_map(fn(array $database): string => ($check->away ? self::FRESH : self::DATABASE) . $database['id'], $check->databases),
         ];
+    }
+
+    public static function databaseIn(string $step): ?string
+    {
+        return str_starts_with($step, self::DATABASE) || str_starts_with($step, self::FRESH) ? substr($step, strpos($step, ':') + 1) : null;
     }
 
     /**
      * @return list<string>
      */
-    public static function summary(Application $application, Server $to, MoveCheckResult $check): array
+    public static function summary(Server $from, MoveCheckResult $check): array
     {
         $lines = array_map(fn(array $database): string => match (true) {
-            $database['shared'] => "The shared Redis starts empty on {$to->name}, since other apps' keys share it.",
+            $database['shared'] => "The shared Redis starts empty on the new server, since other apps' keys share it.",
+            $check->away => "Its own Redis, {$database['name']}, starts empty, since {$from->name} isn't answering. Cached data, sessions and queued jobs in it don't come along.",
             $database['type'] === DatabaseType::Redis->value => "Its own Redis, {$database['name']}, with everything in it",
             default => 'The ' . (self::ENGINES[$database['type']] ?? 'SQL') . " database {$database['name']}",
         }, $check->databases);
+
+        if ($check->files === 0 && $check->keepsFiles()) {
+            $lines[] = 'The files it keeps on the server';
+        }
 
         if ($check->files > 0) {
             $sqlite = count($check->sqlite);
@@ -91,11 +103,10 @@ final readonly class MoveData
     {
         $unmanaged = $check->unmanaged();
 
-        if (!$check->read && $check->databases !== []) {
-            $sql = array_column(array_filter($check->databases, fn(array $database): bool => $database['type'] !== DatabaseType::Redis->value), 'name');
-            $first = $sql === [] ? "Pick a Redis on another server in {$application->name}'s setup" : 'Restore ' . (count($sql) === 1 ? 'it' : 'them') . " on another server and switch {$application->name} over";
+        $sql = $check->away ? array_column(array_filter($check->databases, fn(array $database): bool => $database['type'] !== DatabaseType::Redis->value), 'name') : [];
 
-            return "{$from->name} isn't answering, so Coresmith can't copy " . Arr::join($sql === [] ? array_column($check->databases, 'name') : $sql, ', ', ' and ') . " from it. {$first}, then move it.";
+        if ($sql !== []) {
+            return "{$from->name} isn't answering, so Coresmith can't copy " . Arr::join($sql, ', ', ' and ') . ' from it. Restore ' . (count($sql) === 1 ? 'it' : 'them') . " on another server and switch {$application->name} over, then move it.";
         }
 
         if ($unmanaged === []) {
@@ -116,6 +127,10 @@ final readonly class MoveData
             throw new RuntimeException("Coresmith couldn't find {$move->application?->name}'s old copy.");
         }
 
+        if ($server->unreachable_since !== null) {
+            return;
+        }
+
         try {
             $this->detacher->pause($this->connections->for($server), $copy);
         } finally {
@@ -131,6 +146,10 @@ final readonly class MoveData
 
         if ($from === null || $to === null || $application === null) {
             throw new RuntimeException("Coresmith couldn't find both servers for {$move->application?->name}.");
+        }
+
+        if (str_starts_with($step, self::FRESH)) {
+            return $this->fresh($move, $application, substr($step, strlen(self::FRESH)));
         }
 
         $old = $this->connections->for($from);
@@ -154,7 +173,7 @@ final readonly class MoveData
     public function clean(ApplicationMove $move): void
     {
         foreach ([$move->fromServer, $move->toServer] as $server) {
-            if ($server === null) {
+            if ($server === null || $server->unreachable_since !== null) {
                 continue;
             }
 
@@ -187,7 +206,7 @@ final readonly class MoveData
         return null;
     }
 
-    private function database(ApplicationMove $move, Application $application, string $id, SSHConnection $old, SSHConnection $new): string
+    private function database(ApplicationMove $move, Application $application, string $id, ?SSHConnection $old, SSHConnection $new): string
     {
         $source = ManagedDatabase::query()->whereKey($id)->where('server_id', $move->from_server_id)->first();
 
@@ -198,11 +217,11 @@ final readonly class MoveData
         $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->where('name', $source->name)->where('type', $source->type?->value)->first()
             ?? $source->replicate(['last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'backup_trouble_since', 'restore', 'creation_error'])->forceFill(['server_id' => $move->to_server_id, 'status' => ManagedDatabase::CREATING]);
 
-        if ($source->type === DatabaseType::Redis) {
-            $this->redis($move, $source, $copy, $old, $new);
-        } else {
-            $this->sql($move, $source, $copy, $old, $new);
-        }
+        match (true) {
+            $source->type === DatabaseType::Redis => $this->redis($move, $source, $copy, $old, $new),
+            $old === null => throw new RuntimeException("{$source->name} can't be copied while {$move->fromServer?->name} isn't answering."),
+            default => $this->sql($move, $source, $copy, $old, $new),
+        };
 
         $copy->forceFill(['status' => ManagedDatabase::READY, 'creation_error' => null])->save();
         $this->pool($source, $copy, $new);
@@ -210,6 +229,15 @@ final readonly class MoveData
         $this->links->connect($application, $copy);
 
         return (string) $copy->getKey();
+    }
+
+    private function fresh(ApplicationMove $move, Application $application, string $id): string
+    {
+        try {
+            return $this->database($move, $application, $id, null, $this->connections->for($move->toServer));
+        } finally {
+            $this->connections->disconnect($move->toServer);
+        }
     }
 
     private function sql(ApplicationMove $move, ManagedDatabase $source, ManagedDatabase $copy, SSHConnection $old, SSHConnection $new): void
@@ -256,7 +284,7 @@ final readonly class MoveData
         $copy->unsetRelation('pool');
     }
 
-    private function redis(ApplicationMove $move, ManagedDatabase $source, ManagedDatabase $copy, SSHConnection $old, SSHConnection $new): void
+    private function redis(ApplicationMove $move, ManagedDatabase $source, ManagedDatabase $copy, ?SSHConnection $old, SSHConnection $new): void
     {
         $copy->forceFill(['is_external' => $this->databases->ensureServerInstalled($new, DatabaseType::Redis, $copy)]);
 
@@ -270,6 +298,12 @@ final readonly class MoveData
         $taken = ManagedDatabase::query()->where('server_id', $move->to_server_id)->where('type', DatabaseType::Redis->value)->where('port', $port)->whereKeyNot($copy->getKey())->exists();
         $copy->forceFill(['port' => $taken ? $this->redisPorts->next($move->toServer ?? throw new RuntimeException('The new server is gone.')) : $port])->save();
         $this->redisPorts->confirm($new, $copy);
+
+        if ($old === null) {
+            $this->databases->create($new, $copy, (string) $source->db_password);
+
+            return;
+        }
 
         $dump = MoveTransfer::folder($move) . '/redis-' . $source->getKey() . '.rdb';
         $old->executeWithInput('{ IFS= read -r REDISCLI_AUTH || [ -n "$REDISCLI_AUTH" ]; } && export REDISCLI_AUTH && redis-cli -p ' . $port . ' SAVE', (string) $source->db_password . "\n", sudo: true)->throw();

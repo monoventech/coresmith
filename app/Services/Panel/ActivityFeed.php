@@ -475,6 +475,7 @@ final class ActivityFeed
             'database_created' => [$this->text('Database '), $this->mono($database?->name), $this->text(' created')],
             'database_creation_failed' => [$this->text("Couldn't create "), $this->mono($database?->name)],
             'database_connected' => [$this->mono($application?->name), $this->text(' connected to '), $this->mono((string) ($properties['database'] ?? ''))],
+            'database_not_switched' => [$this->mono($application?->name), $this->text(" didn't switch to "), $this->mono((string) ($properties['to'] ?? ''))],
             'database_disconnected' => [$this->mono($application?->name), $this->text(' no longer connected to '), $this->mono((string) ($properties['database'] ?? ''))],
             'database_backed_up' => [$this->text('Backup taken of '), $this->mono($database?->name)],
             'database_backup_downloaded' => [$this->text('Backup of '), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' downloaded')],

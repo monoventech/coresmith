@@ -91,7 +91,7 @@ final readonly class AppMoves
                 default => ApplicationMove::DEPLOYING,
             };
             $snapshot = MoveSnapshot::take($application);
-            $notes = array_filter(['check' => $check->read ? null : $check->error, 'steps' => $state === ApplicationMove::COPYING ? $steps : null], fn(mixed $note): bool => $note !== null);
+            $notes = array_filter(['check' => $check->away ? $check->error : null, 'steps' => $state === ApplicationMove::COPYING ? $steps : null], fn(mixed $note): bool => $note !== null);
 
             try {
                 $move = $this->ports->lock($to)->block(PortAllocator::LOCK_SECONDS, fn(): ApplicationMove => DB::transaction(function () use ($application, $from, $to, $user, $state, $snapshot, $notes): ApplicationMove {

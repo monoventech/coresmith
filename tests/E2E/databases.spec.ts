@@ -929,17 +929,27 @@ test.describe('backups and restore', () => {
         await expect(page.getByTestId('backups-card')).toBeInViewport()
     })
 
-    test('a finished copy takes over the apps of the first database', async ({ page }) => {
-        await backupsShowing(page, {
+    const switching = (name: string, more: Record<string, unknown> = {}) => ({
+        name,
+        href: `/servers/forge-01/apps/${name}`,
+        state: null,
+        error: null,
+        away: null,
+        ...more
+    })
+
+    test('a finished copy takes the apps of the first database over, one by one', async ({ page }) => {
+        let apps = [switching('atlas'), switching('relay')]
+        await backupsShowing(page, () => ({
             restore: {
                 state: 'done',
                 when: 'Nov 11, 02:00',
                 step: null,
                 error: null,
                 copy_of: 'atlas_production',
-                apps: ['atlas', 'relay']
+                apps
             }
-        })
+        }))
         await gotoDatabase(page, 'forge-01', 'ledger_production')
         const status = page.getByTestId('restore-status')
         await expect(status).toContainText('ledger_production holds the Nov 11, 02:00 backup of atlas_production.')
@@ -951,16 +961,64 @@ test.describe('backups and restore', () => {
         await expect(
             dialog(page).getByRole('heading', { name: 'Switch atlas and relay to ledger_production?' })
         ).toBeVisible()
+        await expect(dialog(page)).toContainText("An app that doesn't start goes back to atlas_production.")
         await expect(dialog(page)).toContainText(
             "Anything saved in atlas_production since Nov 11, 02:00 isn't in ledger_production."
         )
         await dialogSettled(page)
         expect(await blockingViolations(page)).toEqual([])
 
+        apps = apps.map((app) => ({ ...app, state: 'switching' }))
         const asked = page.waitForRequest((request) => /\/take-over$/.test(request.url()))
         await dialog(page).getByRole('button', { name: 'Switch to ledger_production' }).click()
         expect((await asked).method()).toBe('POST')
         await expect(dialog(page)).toHaveCount(0)
+        await expect(status).toContainText('Switching atlas and relay to ledger_production.')
+        await expect(status).toBeFocused()
+        await expect(status.getByRole('button')).toHaveCount(0)
+        expect(await blockingViolations(page)).toEqual([])
+
+        apps = [switching('relay', { state: 'failed', error: "It didn't start. It uses atlas_production again." })]
+        await expect(status).toContainText('atlas uses ledger_production now.', { timeout: 10_000 })
+        await expect(status.getByTestId('not-switched')).toHaveText(
+            "relay didn't switch. It didn't start. It uses atlas_production again."
+        )
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        apps = [switching('relay', { state: 'switching' })]
+        await status.getByRole('button', { name: 'Try again' }).click()
+        await expect(status).toContainText('Switching relay to ledger_production. It restarts with the new address.')
+        await expect(status).toBeFocused()
+
+        apps = []
+        await expect(status).toContainText('atlas and relay use ledger_production now.', { timeout: 10_000 })
+        await expect(status.getByRole('button')).toHaveCount(0)
+    })
+
+    test('an app whose server is away gets the copy for when it runs again', async ({ page }) => {
+        await backupsShowing(page, {
+            restore: {
+                state: 'done',
+                when: 'Nov 11, 02:00',
+                step: null,
+                error: null,
+                copy_of: 'atlas_production',
+                apps: [switching('atlas', { away: 'forge-01' }), switching('relay')]
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await page.getByTestId('restore-status').getByRole('button', { name: 'Switch to ledger_production' }).click()
+
+        await expect(dialog(page)).toContainText(
+            "Coresmith gives relay the new address and password, then restarts it. If it doesn't start, it goes back to atlas_production."
+        )
+        await expect(dialog(page)).toContainText(
+            "forge-01 isn't answering, so atlas gets the new address and password for when it runs again. To bring it back sooner, move it to another server after this."
+        )
+        await dialogSettled(page)
+        await noSidewaysScroll(page)
+        expect(await blockingViolations(page)).toEqual([])
     })
 
     test('a backup is downloaded from its menu, by someone who may see the password', async ({ page }) => {

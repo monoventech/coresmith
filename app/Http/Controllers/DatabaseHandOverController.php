@@ -11,6 +11,7 @@ namespace App\Http\Controllers;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseHandOver;
+use App\Services\Panel\Formats;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
@@ -27,8 +28,12 @@ final class DatabaseHandOverController extends Controller
             return back()->with('error', $refusal);
         }
 
-        $names = $handOver->move($request->user(), $database)->pluck('name');
+        ['now' => $now, 'later' => $later, 'away' => $away] = $handOver->start($request->user(), $database);
+        $said = array_filter([
+            $now === [] ? null : 'Switching ' . Formats::some($now) . " to {$database->name}.",
+            $later === [] ? null : Formats::some($later) . (count($later) === 1 ? ' gets it once it runs' : ' get it once they run') . ' again, since ' . Formats::some($away) . (count($away) === 1 ? " isn't" : " aren't") . ' answering.',
+        ]);
 
-        return $names->isEmpty() ? back() : back()->with('success', $names->join(', ', ' and ') . ($names->count() === 1 ? ' uses ' : ' use ') . "{$database->name} now.");
+        return $said === [] ? back() : back()->with('success', implode(' ', $said));
     }
 }

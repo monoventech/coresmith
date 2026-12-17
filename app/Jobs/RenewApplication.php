@@ -59,6 +59,17 @@ final class RenewApplication implements ShouldQueue
         $this->onQueue('deployments');
     }
 
+    public function runNow(): void
+    {
+        try {
+            app()->call([$this, 'handle'], ['connections' => new SSHConnectionManager]);
+        } catch (Throwable $e) {
+            $this->failed($e);
+
+            throw $e;
+        }
+    }
+
     public function handle(SSHConnectionManager $connections, ServerLinks $links, EnvironmentFile $environment, ProcessManager $processes, AppShell $shell, LiveCheck $live, AppSettings $settings): void
     {
         $lock = Cache::lock('deploy:' . $this->application->getKey(), $this->timeout);

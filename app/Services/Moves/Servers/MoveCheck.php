@@ -35,6 +35,10 @@ final readonly class MoveCheck
         ])->values()->all();
         $server = $application->server;
 
+        if ($server?->unreachable_since !== null) {
+            return new MoveCheckResult(false, "{$server->name} isn't answering, so any files {$application->name} kept there stay behind.", services: $services, databases: $databases, away: true);
+        }
+
         if ($application->current_release === null || $server === null) {
             return new MoveCheckResult(true, services: $services, databases: $databases);
         }
@@ -42,7 +46,7 @@ final readonly class MoveCheck
         try {
             $output = $this->connections->for($server)->execute(self::script($application), sudo: true, timeout: self::SECONDS)->throw()->output;
         } catch (Throwable) {
-            return new MoveCheckResult(false, "{$server->name} didn't answer, so Coresmith couldn't check what {$application->name} keeps there.", services: $services, databases: $databases);
+            return new MoveCheckResult(false, "Coresmith couldn't count the files {$application->name} keeps on {$server->name}, so it copies all of them.", services: $services, databases: $databases);
         } finally {
             $this->connections->disconnect($server);
         }

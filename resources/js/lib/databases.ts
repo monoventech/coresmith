@@ -26,13 +26,21 @@ export type ConnectedApp = {
 
 export type BackupSchedule = { every: 'night' | 'hour'; kept: number; last: string | null; error: string | null }
 
+export type SwitchingApp = {
+    name: string
+    href: string
+    state: 'switching' | 'failed' | null
+    error: string | null
+    away: string | null
+}
+
 export type RestoreState = {
     state: 'running' | 'done' | 'failed'
     when: string
     step: string | null
     error: string | null
     copy_of: string | null
-    apps: string[]
+    apps: SwitchingApp[]
     back?: boolean
     import: string | null
     left: string[]

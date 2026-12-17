@@ -8,53 +8,188 @@ declare(strict_types=1);
 
 namespace App\Services\Database;
 
+use App\Events\FleetChanged;
+use App\Exceptions\SettingsTurnedDown;
+use App\Jobs\RenewApplication;
+use App\Jobs\SwitchDatabase;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\ManagedDatabase;
 use App\Models\User;
 use App\Services\Deployment\AppSettings;
+use App\Services\Deployment\LogSanitizer;
 use App\Services\Links\ServerLinks;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
 
 final readonly class DatabaseHandOver
 {
+    public const SWITCHING = 'switching';
+
+    public const FAILED = 'failed';
+
+    private const STALLED_MINUTES = 60;
+
+    private const STOPPED = 'The switch stopped before it finished.';
+
     public function __construct(private DatabaseConnections $connections, private ServerLinks $links, private AppSettings $settings) {}
 
-    public function source(ManagedDatabase $database): ?ManagedDatabase
+    public static function switching(Application $application): bool
     {
-        $restore = (array) $database->restore;
+        return DB::table('application_database')->where('application_id', $application->getKey())->where('switching_at', '>', now()->subMinutes(self::STALLED_MINUTES))->exists();
+    }
+
+    public function source(ManagedDatabase $copy): ?ManagedDatabase
+    {
+        $restore = (array) $copy->restore;
         $of = ($restore['state'] ?? null) === 'done' ? ($restore['of'] ?? null) : null;
 
-        return is_string($of) ? ManagedDatabase::query()->where('team_id', $database->team_id)->with('server')->find($of) : null;
+        return is_string($of) ? ManagedDatabase::query()->where('team_id', $copy->team_id)->with('server')->find($of) : null;
+    }
+
+    /**
+     * @return list<array{name: string, href: string, state: string|null, error: string|null, away: string|null}>
+     */
+    public function present(User $user, ManagedDatabase $copy): array
+    {
+        return $this->apps($user, $copy)->map(fn(Application $application): array => [
+            'name' => (string) $application->name,
+            'href' => route('servers.applications.show', [$application->server, $application]),
+            ...$this->progress($application, $copy),
+            'away' => $application->server->unreachable_since === null ? null : (string) $application->server->name,
+        ])->all();
+    }
+
+    public function refusal(User $user, ManagedDatabase $copy): ?string
+    {
+        $apps = $this->apps($user, $copy);
+        $move = ApplicationMove::query()->whereIn('state', ApplicationMove::BEFORE_CUT_OVER)->whereIn('application_id', $apps->pluck('id'))->with(['application', 'toServer'])->first();
+
+        return match (true) {
+            $apps->isEmpty() => null,
+            $copy->server?->unreachable_since !== null => "{$copy->server->name} isn't answering, so no app can switch to {$copy->name} now.",
+            $move !== null => "{$move->application?->name} is moving to {$move->toServer?->name}. Switch once it's there.",
+            default => $apps->map(fn(Application $application): ?string => $this->links->refusal($user, $copy->server, $application->server))->filter()->first(),
+        };
+    }
+
+    /**
+     * @return array{now: list<string>, later: list<string>, away: list<string>}
+     */
+    public function start(User $user, ManagedDatabase $copy): array
+    {
+        $source = $this->source($copy);
+        $names = ['now' => [], 'later' => [], 'away' => []];
+
+        foreach ($source === null ? [] : $this->apps($user, $copy) as $application) {
+            if ($this->progress($application, $copy)['state'] === self::SWITCHING) {
+                continue;
+            }
+
+            if ($application->server->unreachable_since !== null) {
+                $this->connections->connect($application, $copy);
+                $this->connections->disconnect($application, $source);
+                $names['later'][] = (string) $application->name;
+                $names['away'][] = (string) $application->server->name;
+
+                continue;
+            }
+
+            $this->note($application, $source, ['switching_to' => $copy->getKey(), 'switching_at' => now(), 'switch_error' => null]);
+            SwitchDatabase::dispatch($application, $source, $copy);
+            $names['now'][] = (string) $application->name;
+        }
+
+        return [...$names, 'away' => array_values(array_unique($names['away']))];
+    }
+
+    public function switch(Application $application, ManagedDatabase $from, ManagedDatabase $to): void
+    {
+        $application->refresh();
+
+        if (!$from->applications()->whereKey($application->getKey())->exists() || $application->server === null) {
+            return;
+        }
+
+        $application->databases()->syncWithoutDetaching([$to->getKey()]);
+
+        if (ServerLinks::across($application, $to)) {
+            $unlinked = $this->links->join($this->links->between($to->server, $application->server));
+            $unlinked === null || $this->leave($application, $to, $unlinked);
+        }
+
+        $before = (string) $application->env_variables;
+        $this->connections->connect($application, $to);
+        $given = (string) $application->env_variables;
+
+        if ($this->settings->runs($application)) {
+            try {
+                (new RenewApplication($application, fallBack: true))->runNow();
+            } catch (SettingsTurnedDown $turnedDown) {
+                $application->refresh();
+                $application->env_variables === $given ? $this->settings->change($application, $before) : $this->connections->write($application, $from);
+                $this->leave($application, $to, $turnedDown->getMessage() . " It uses {$from->name} again.");
+            }
+        }
+
+        $this->connections->disconnect($application, $from);
+        FleetChanged::forApplication($application);
+    }
+
+    public function stopped(Application $application, ManagedDatabase $from, ManagedDatabase $to, ?Throwable $exception): void
+    {
+        $said = $exception instanceof RuntimeException ? app(LogSanitizer::class)->sanitize($exception->getMessage(), $application) : '';
+        $error = Str::limit($said === '' ? self::STOPPED : $said, 480);
+
+        $this->note($application, $from, ['switching_at' => null, 'switch_error' => $error]);
+        activity()->performedOn($application)->withProperties(['from' => $from->name, 'to' => $to->name, 'error' => $error])->log('database_not_switched');
+        FleetChanged::forApplication($application);
     }
 
     /**
      * @return Collection<int, Application>
      */
-    public function apps(User $user, ManagedDatabase $database): Collection
+    private function apps(User $user, ManagedDatabase $copy): Collection
     {
-        return collect($this->source($database)?->applications()->with('server')->orderBy('name')->get())
+        return collect($this->source($copy)?->applications()->withPivot(['switching_to', 'switching_at', 'switch_error'])->whereHas('server')->with('server')->orderBy('name')->get())
             ->filter(fn(Application $application): bool => $user->can('manageEnvironment', $application))
             ->values();
     }
 
-    public function refusal(User $user, ManagedDatabase $database): ?string
+    /**
+     * @return array{state: string|null, error: string|null}
+     */
+    private function progress(Application $application, ManagedDatabase $copy): array
     {
-        return $this->apps($user, $database)
-            ->map(fn(Application $application): ?string => $application->server === null ? null : $this->links->refusal($user, $database->server, $application->server))
-            ->filter()->first();
+        $pivot = $application->getRelation('pivot');
+        $ours = $pivot->getAttribute('switching_to') === $copy->getKey();
+        $since = $ours && $pivot->getAttribute('switching_at') !== null ? CarbonImmutable::parse($pivot->getAttribute('switching_at')) : null;
+        $error = $ours ? $pivot->getAttribute('switch_error') : null;
+
+        return match (true) {
+            $since?->gt(now()->subMinutes(self::STALLED_MINUTES)) === true => ['state' => self::SWITCHING, 'error' => null],
+            $since !== null => ['state' => self::FAILED, 'error' => self::STOPPED],
+            is_string($error) => ['state' => self::FAILED, 'error' => $error],
+            default => ['state' => null, 'error' => null],
+        };
+    }
+
+    private function leave(Application $application, ManagedDatabase $to, string $reason): never
+    {
+        $this->connections->disconnect($application, $to);
+
+        throw new RuntimeException($reason);
     }
 
     /**
-     * @return Collection<int, Application>
+     * @param  array<string, mixed>  $progress
      */
-    public function move(User $user, ManagedDatabase $database): Collection
+    private function note(Application $application, ManagedDatabase $from, array $progress): void
     {
-        $source = $this->source($database);
-
-        return $source === null ? collect() : $this->apps($user, $database)->each(function (Application $application) use ($source, $database): void {
-            $this->connections->disconnect($application, $source);
-            $this->connections->connect($application, $database);
-            $this->settings->renew($application);
-        });
+        $from->applications()->updateExistingPivot($application->getKey(), $progress);
     }
 }

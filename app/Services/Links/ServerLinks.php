@@ -67,7 +67,7 @@ final class ServerLinks
      */
     public function needed(Application $application): Collection
     {
-        return $application->databases()->where('databases.server_id', '!=', $application->server_id)->get()->unique('server_id')->values()
+        return $application->databases()->where('databases.server_id', '!=', $application->server_id)->whereNull('application_database.switching_at')->get()->unique('server_id')->values()
             ->map(fn(ManagedDatabase $database): ServerLink => $this->row((string) $database->server_id, (string) $application->server_id));
     }
 
