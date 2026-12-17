@@ -338,25 +338,30 @@ test('a replica that takes over turns on the events that were on before, and onl
     'nobody looked' => ['-', "STATUS LIKE '%SIDE_DISABLED'\n"],
 ]);
 
-test('a replica follows MariaDB by its transaction numbers and MySQL by its place in the log', function (bool $maria, string $at, int $exit, ?string $asked) {
+test('a replica follows MariaDB by its transaction numbers, from what its own log holds, and MySQL by its place in the log', function (bool $maria, bool $replica, string $at, int $exit, array $asked) {
     $root = $this->root;
     File::put("{$root}/conf", '');
     File::put("{$root}/said", '');
     File::put("{$root}/work/client", "[client]\nuser=coresmith_replica\npassword=\"secret\"\n");
     $word = $maria ? 'Slave' : 'Replica';
+    $before = $replica ? "printf '  {$word}_IO_Running: No\\n  {$word}_SQL_Running: No\\n'" : ':';
     $stubs = [
-        'mysql' => "case \"\$*\" in *server_id*) echo 3 ;; *'read_only IN'*) echo 1 ;; *'SELECT 1'*) ;; *STATUS*) printf '  {$word}_IO_Running: Yes\\n  {$word}_SQL_Running: Yes\\n' ;; *) cat >> {$root}/said ;; esac",
+        'mysql' => "case \"\$*\" in *server_id*) echo 3 ;; *'read_only IN'*) echo 1 ;; *gtid_binlog_pos*) echo 0-3-865 ;; *'SELECT 1'*) ;; *STATUS*) if [ -e {$root}/pointed ]; then printf '  {$word}_IO_Running: Yes\\n  {$word}_SQL_Running: Yes\\n'; else {$before}; fi ;; *) cat >> {$root}/said; touch {$root}/pointed ;; esac",
         'systemctl' => 'exit 0',
         ...($maria ? ['mariadbd' => 'exit 0'] : []),
     ];
     $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FOLLOW, $stubs, 'mysql', "{$root}/conf", '10.206.0.1', $at);
+    $said = File::get("{$root}/said");
 
     expect($run->exitCode())->toBe($exit);
-    $asked === null || expect(File::get("{$root}/said"))->toContain($asked);
+    foreach ($asked as $part => $there) {
+        expect(str_contains($said, $part))->toBe($there);
+    }
 })->with([
-    'MariaDB' => [true, 'binlog.000012:4711', 0, 'MASTER_USE_GTID = current_pos'],
-    'MySQL' => [false, 'binlog.000012:4711', 0, "SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711"],
-    'MySQL with nowhere to start' => [false, '-', 3, null],
+    'MariaDB that was the live server' => [true, false, 'coresmith-log.000012:4711', 0, ["SET GLOBAL gtid_slave_pos = '0-3-865';" => true, 'MASTER_USE_GTID = slave_pos' => true, 'current_pos' => false, 'MASTER_LOG_FILE' => false]],
+    'MariaDB that already followed' => [true, true, '-', 0, ['MASTER_USE_GTID = slave_pos' => true, 'gtid_slave_pos =' => false]],
+    'MySQL' => [false, false, 'binlog.000012:4711', 0, ["SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711" => true]],
+    'MySQL with nowhere to start' => [false, false, '-', 3, []],
 ]);
 
 test('a server keeps a replica only where Coresmith installed its database server and nothing is in it yet', function (string $ours, string $settings, bool $marked, string $answers, bool $clear) {
@@ -405,6 +410,8 @@ test('removing a replica takes away only what Coresmith put on the server', func
     $root = $this->root;
     File::ensureDirectoryExists("{$root}/lib/shop");
     File::ensureDirectoryExists("{$root}/lib-files/coresmith-replica");
+    File::ensureDirectoryExists("{$root}/systemd");
+    File::put("{$root}/systemd/coresmith-replica-stream.socket", "[Socket]\n");
     File::put("{$root}/conf", $settings);
     $marked && File::put("{$root}/work/ours", '');
     $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FORGET, ['systemctl' => "echo \"\$*\" >> {$root}/said", 'apt-get' => "echo \"apt-get \$*\" >> {$root}/said"], 'mysql', "{$root}/conf", $left, 'mysql-server', 'mysql-client');
@@ -415,6 +422,7 @@ test('removing a replica takes away only what Coresmith put on the server', func
         ->and(str_contains($said, 'purge -y mysql-server mysql-client'))->toBe($removes)
         ->and(File::isDirectory("{$root}/lib/shop"))->toBe(!$removes)
         ->and(File::isDirectory("{$root}/lib-files/coresmith-replica"))->toBeFalse()
+        ->and(File::exists("{$root}/systemd/coresmith-replica-stream.socket"))->toBeFalse()
         ->and(File::exists("{$root}/conf"))->toBeFalse();
 })->with([
     'a replica that still follows' => ['0', "[mysqld]\nread_only = ON\n", false, true],
@@ -422,6 +430,99 @@ test('removing a replica takes away only what Coresmith put on the server', func
     'one a switch left behind' => ['1', '', false, true],
     'one that was there before' => ['0', "[mysqld]\nserver_id = 2\n", false, false],
 ]);
+
+test('a live server lets its replica in, and says what stops it', function (bool $maria, string $logs, bool $socket, string $signs, int $exit, string $says, array $sql) {
+    $root = $this->root;
+    File::ensureDirectoryExists("{$root}/systemd/mariadb.service.d");
+    File::put("{$root}/systemd/mariadb.service.d/coresmith-history.conf", "[Service]\n");
+    File::put("{$root}/said", '');
+    $stubs = [
+        'mysql' => "case \"\$*\" in *--host=127.0.0.1*) {$signs} ;; *global.log_bin_basename*) echo {$logs} ;; *global.log_bin*) echo 1 ;; *global.server_id*) echo 0 ;; *PLUGINS*) echo 0 ;; *-e*) echo \"\$*\" >> {$root}/said ;; *) cat > /dev/null ;; esac",
+        'systemctl' => 'case "$1" in start) ' . ($socket ? 'exit 0' : 'exit 1') . ' ;; esac',
+        'df' => "printf 'Filesystem 1G-blocks Used Available Capacity Mounted\\n/dev/vda1 100 10 90 10%% /\\n'",
+        ...($maria ? ['mariadbd' => 'exit 0'] : []),
+    ];
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::ALLOW, $stubs, 'mysql', "{$root}/conf");
+    $said = File::get("{$root}/said");
+
+    expect([$run->exitCode(), trim($run->output())])->toBe([$exit, "coresmith-replica: {$says}"])
+        ->and(File::exists("{$root}/systemd/mariadb.service.d/coresmith-history.conf"))->toBeFalse()
+        ->and(File::exists("{$root}/work/own-log"))->toBe($maria && $logs === '/var/lib/mysql/mysql-bin');
+    foreach ($sql as $asked => $there) {
+        expect(str_contains($said, $asked))->toBe($there);
+    }
+})->with([
+    'MySQL' => [false, '/var/lib/mysql/binlog', true, 'echo 1', 0, 'allowed 1', ["INSTALL PLUGIN clone SONAME 'mysql_clone.so'" => true, 'SET GLOBAL server_id = 1' => true, 'binlog_expire_logs_seconds = 172800' => true]],
+    'MariaDB with a log of its own' => [true, '/var/lib/mysql/mysql-bin', true, 'echo 1', 0, 'allowed 1', ['INSTALL PLUGIN' => false, 'binlog_expire_logs_seconds' => false]],
+    'MariaDB whose stream port is taken' => [true, '/var/lib/mysql/coresmith-log', false, 'echo 1', 3, 'refused port 3309 on it is taken by another program', []],
+    'the replica user cannot sign in' => [false, '/var/lib/mysql/binlog', true, 'exit 1', 3, 'refused it could not sign in', []],
+]);
+
+test('a live server says how far its replica has got, and which events were on', function () {
+    $root = $this->root;
+    File::put("{$root}/work/other", "10.206.0.2\n");
+    File::put("{$root}/work/word", "a-word\n");
+    File::put("{$root}/said", '');
+    $status = "  Replica_IO_Running: Yes\n  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000012\n  Exec_Source_Log_Pos: 1500\n  Seconds_Behind_Source: 3\n  Last_IO_Errno: 0\n";
+    $stubs = [
+        'mysql' => "case \"\$*\" in *global.version*) echo 8.0.44 ;; *'read_only IN'*) echo 0 ;; *EVENTS*) printf 'shop\\tnightly\\n' ;; *'REPLICA STATUS'*) printf '{$status}' ;; *'BINARY LOGS'*) printf 'binlog.000011\\t1000\\nbinlog.000012\\t2000\\nbinlog.000013\\t500\\n' ;; esac",
+        'systemctl' => "echo \"\$*\" >> {$root}/said",
+        'base64' => PHP_OS_FAMILY === 'Linux' ? 'exec /usr/bin/base64 "$@"' : 'exec /usr/bin/base64',
+    ];
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::LOOK, $stubs, 'mysql', "{$root}/conf");
+    $reading = ReplicaReading::from($run->output());
+
+    expect([$reading->live, $reading->major, $reading->follows, $reading->behind, $reading->seconds])->toBe([true, 800, true, 1000, 3.0])
+        ->and(base64_decode((string) $reading->events))->toBe("shop\tnightly\n")
+        ->and(File::get("{$root}/said"))->toContain('disable --now coresmith-replica-stream.socket')
+        ->and(File::exists("{$root}/work/word"))->toBeFalse();
+});
+
+test('a replica whose place in the live log is gone says so', function () {
+    File::put("{$this->root}/work/other", "10.206.0.2\n");
+    $stubs = [
+        'mysql' => "case \"\$*\" in *global.version*) echo 8.0.44 ;; *'read_only IN'*) echo 0 ;; *'REPLICA STATUS'*) printf '  Replica_IO_Running: No\\n  Last_IO_Errno: 1236\\n' ;; esac",
+        'base64' => PHP_OS_FAMILY === 'Linux' ? 'exec /usr/bin/base64 "$@"' : 'exec /usr/bin/base64',
+    ];
+
+    expect(mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::LOOK, $stubs, 'mysql', "{$this->root}/conf")->output())->toContain('@@slot lost')->not->toContain('@@follows');
+});
+
+test('a server that is told to stay off says so only once its database server is down', function (bool $stops, string $says) {
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FENCE, ['systemctl' => 'case "$1" in is-active) ' . ($stops ? 'exit 3' : 'exit 0') . ' ;; esac'], 'mysql', "{$this->root}/conf");
+
+    expect(trim($run->output()))->toBe($says);
+})->with(['it stops' => [true, 'coresmith-replica: fenced'], 'it keeps running' => [false, '']]);
+
+test('a server started again takes writes only if it is the live one', function (string $settings, bool $answers, int $exit, array $sql) {
+    $root = $this->root;
+    File::put("{$root}/conf", $settings);
+    File::put("{$root}/work/events", "OFF\n");
+    File::put("{$root}/said", '');
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::AGAIN, ['systemctl' => 'exit 0', 'mysql' => "case \"\$*\" in *'SELECT 1'*) " . ($answers ? 'exit 0' : 'exit 1') . " ;; *) echo \"\$*\" >> {$root}/said ;; esac"], 'mysql', "{$root}/conf");
+    $said = File::get("{$root}/said");
+
+    expect($run->exitCode())->toBe($exit);
+    foreach ($sql as $asked => $there) {
+        expect(str_contains($said, $asked))->toBe($there);
+    }
+})->with([
+    'the live one' => ["[mysqld]\nserver_id = 3\n", true, 0, ['SET GLOBAL super_read_only = OFF' => true, 'SET GLOBAL read_only = OFF; SET GLOBAL event_scheduler = OFF' => true]],
+    'the replica' => ["[mysqld]\nserver_id = 2\nread_only = ON\n", true, 0, ['read_only = OFF' => false]],
+    'one that does not start' => ["[mysqld]\nserver_id = 3\n", false, 3, ['read_only = OFF' => false]],
+]);
+
+test('data set aside by a switch goes after the days it is kept, and nothing else does', function () {
+    $root = $this->root;
+    foreach (['lib' => 0, 'lib.coresmith-1765000000' => 8, 'lib.coresmith-1766000000' => 1, 'lib-other' => 30] as $folder => $days) {
+        File::ensureDirectoryExists("{$root}/{$folder}");
+        touch("{$root}/{$folder}", time() - $days * 86400);
+    }
+
+    mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::SWEEP, [], 'mysql', "{$root}/conf", '7');
+
+    expect([File::isDirectory("{$root}/lib"), File::isDirectory("{$root}/lib.coresmith-1765000000"), File::isDirectory("{$root}/lib.coresmith-1766000000"), File::isDirectory("{$root}/lib-other")])->toBe([true, false, true, true]);
+});
 
 test('the scripts parse', function (string $script) {
     expect(Process::input($script)->run(['bash', '-n'])->errorOutput())->toBe('');

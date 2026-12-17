@@ -147,6 +147,7 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
         $count = $written($one);
         $replica->refresh();
         $say("switch said: {$replica->switch['error']}; {$count} writes confirmed, {$rows($two)} there");
+        $say('the old one follows with: ' . $root($one, "mysql --protocol=socket -e 'SHOW REPLICA STATUS\\G' 2>/dev/null | grep -E 'Running:|Last_(IO|SQL)_Errn|Last_IO_Error:|Using_Gtid|Gtid_IO_Pos|_Log_File:|_Log_Pos:' | tr -s ' ' | tr '\\n' ';'; mysql --protocol=socket -NB -e 'SELECT @@gtid_current_pos, @@gtid_slave_pos, @@gtid_binlog_pos' 2>/dev/null") . ' | the new one writes: ' . $root($two, "mysql --protocol=socket -NB -e 'SELECT @@server_id, @@log_slave_updates, @@gtid_binlog_pos' 2>/dev/null"));
         expect($replica->switch['error'])->toBeNull()
             ->and($replica->server_id)->toBe($two->id)
             ->and($shop->fresh()->server_id)->toBe($two->id)

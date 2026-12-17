@@ -79,10 +79,8 @@ final class MysqlReplicaScripts
         points() {
             local password at=$2 gtid=${3:-}
             password=$(awk -F '"' '/^password/ { print $2 }' "$work/client")
-            if maria && [ "$at" = gtid ]; then
-                printf "STOP SLAVE; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = current_pos; START SLAVE;\n" "$1" "$password"
-            elif maria && [ -n "$gtid" ]; then
-                printf "STOP SLAVE; SET GLOBAL gtid_slave_pos = '%s'; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = slave_pos; START SLAVE;\n" "$gtid" "$1" "$password"
+            if maria && { [ "$at" = gtid ] || [ -n "$gtid" ]; }; then
+                printf "STOP SLAVE; %sCHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = slave_pos; START SLAVE;\n" "${gtid:+SET GLOBAL gtid_slave_pos = '$gtid'; }" "$1" "$password"
             elif maria; then
                 printf "STOP SLAVE; CHANGE MASTER TO MASTER_HOST = '%s', MASTER_PORT = 3306, MASTER_USER = 'coresmith_replica', MASTER_PASSWORD = '%s', MASTER_LOG_FILE = '%s', MASTER_LOG_POS = %s, MASTER_CONNECT_RETRY = 10, MASTER_HEARTBEAT_PERIOD = 2, MASTER_SSL = 0, MASTER_USE_GTID = no; START SLAVE;\n" "$1" "$password" "${at%:*}" "${at##*:}"
             else
@@ -450,7 +448,9 @@ final class MysqlReplicaScripts
         systemctl start "$unit"
         answers 240 || { say "refused $(logged "$began")"; exit 3; }
         obeys "$id" || { systemctl stop "$unit"; say 'refused its own settings overrule the ones a replica needs'; exit 3; }
-        points "$host" "$at" || { say "refused $(grep -m 1 ERROR "$work/log")"; exit 3; }
+        gtid=
+        ! maria || shows || gtid=$(ask -NB -e 'SELECT @@gtid_binlog_pos' 2> /dev/null)
+        points "$host" "$at" "$gtid" || { say "refused $(grep -m 1 ERROR "$work/log")"; exit 3; }
         for try in $(seq 40); do shows; [ "$(field IO_Running)" != Yes ] || break; sleep 0.5; done
         [ "$(field IO_Running)" = Yes ] && [ "$(field SQL_Running)" = Yes ] || { say "refused $(field Last_IO_Error) $(field Last_SQL_Error)"; exit 3; }
         rm -f /var/coresmith/replica-mysql/took
@@ -473,7 +473,7 @@ final class MysqlReplicaScripts
     public const FORGET = <<<'BASH'
         left=$1; shift
         systemctl stop coresmith-replica-mysql coresmith-replica-puller 2> /dev/null
-        systemctl disable --now coresmith-replica-mysql-guard.timer 2> /dev/null
+        systemctl disable --now coresmith-replica-mysql-guard.timer coresmith-replica-stream.socket 2> /dev/null
         if [ "$left" = 1 ] || follows || [ -e "$work/ours" ]; then
             systemctl disable --now "$unit" 2> /dev/null
             if command -v apt-get > /dev/null; then
@@ -482,12 +482,12 @@ final class MysqlReplicaScripts
             else
                 dnf remove -y --noautoremove "$@" > /dev/null 2>&1
             fi
-            rm -rf "${data:?}" "${data:?}".coresmith-* /var/lib/mysql-files
+            rm -rf "${data:?}" "${data:?}".coresmith-* /var/lib/mysql-files /var/lib/mysql-keyring
             rm -f /etc/mysql/conf.d/coresmith-*.cnf /etc/mysql/mariadb.conf.d/coresmith-*.cnf /etc/my.cnf.d/coresmith-*.cnf
         else
             rm -rf /var/lib/mysql-files/coresmith-replica /var/lib/mysql-files/coresmith-puller
         fi
-        rm -f "$conf" /etc/systemd/system/*.service.d/coresmith-replica-mysql.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /usr/local/bin/coresmith-replica-mysql-guard
+        rm -f "$conf" /etc/systemd/system/*.service.d/coresmith-replica-mysql.conf /etc/systemd/system/coresmith-replica-mysql-guard.service /etc/systemd/system/coresmith-replica-mysql-guard.timer /etc/systemd/system/coresmith-replica-stream.socket /etc/systemd/system/coresmith-replica-stream@.service /usr/local/bin/coresmith-replica-mysql-guard
         systemctl daemon-reload
         find /var/coresmith/replica-mysql -type f -delete 2> /dev/null
         rmdir /var/coresmith/replica-mysql 2> /dev/null
