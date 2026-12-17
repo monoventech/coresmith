@@ -18,7 +18,8 @@ const APP = /\/applications\/[\w.-]+$/
 const DATABASE = /\/databases\/[\w.-]+$/
 const dialog = (page: Page) => page.getByRole('dialog')
 const card = (page: Page) => page.getByTestId('environment-card')
-const REASON = "The web process didn't start (failed). API_TOKEN isn't set. It runs with its older settings again."
+const REASON =
+    "The web process didn't start. It logged: Error: API_TOKEN is missing. It runs with its older settings again."
 
 type Settings = { state: string; error: string | null } | null
 
@@ -94,6 +95,14 @@ test.describe("an app's new values", () => {
         )
         await expect(card(page).getByRole('button', { name: 'Try again' })).toBeVisible()
         await noSidewaysScroll(page)
+    })
+
+    test('may differ from what runs after a deploy stopped partway, and a restart settles it', async ({ page }) => {
+        await showingApp(page, { state: 'unsure', error: null })
+        await expect(card(page).getByRole('status')).toContainText(
+            'atlas may run with other values, because its last deploy or restart stopped partway.'
+        )
+        await sending(page, '/env/restart', () => card(page).getByRole('button', { name: 'Restart it' }).click())
     })
 
     test('wait for a deploy when nothing runs yet', async ({ page }) => {
