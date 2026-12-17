@@ -230,15 +230,21 @@
     })
 
     const restartAppsHref = $derived(route('servers.databases.apps.restart', [server.id, database.id]))
-    const live = $derived(connected.filter((app) => app.runs))
+    const live = $derived(connected.filter((app) => app.runs && !app.away))
+    const silent = $derived(connected.filter((app) => app.away))
     const handsOver = (what: string) => {
         const given = `Coresmith gives ${what} to ${some(connected.map((app) => app.name))}`
+        const away = [...new Set(silent.map((app) => app.server ?? server.name))]
+        const restarts =
+            live.length === 0
+                ? `${given}.`
+                : live.length === connected.length
+                  ? `${given} and restarts ${live.length === 1 ? 'it' : 'them'}, which takes a few seconds.`
+                  : `${given}, and restarts ${some(live.map((app) => app.name))}, which takes a few seconds.`
 
-        return live.length === 0
-            ? `${given}.`
-            : live.length === connected.length
-              ? `${given} and restarts ${live.length === 1 ? 'it' : 'them'}, which takes a few seconds.`
-              : `${given}, and restarts ${some(live.map((app) => app.name))}, which takes a few seconds.`
+        return away.length === 0
+            ? restarts
+            : `${restarts} ${listed(away)} ${away.length === 1 ? "isn't" : "aren't"} answering, so ${some(silent.map((app) => app.name))} can't use ${database.name} until ${away.length === 1 ? 'it does' : 'they do'}.`
     }
     const elsewhere = $derived([...new Set(connected.flatMap((app) => app.server ?? []))])
     const linkedTo = $derived(elsewhere.length > 2 ? `${elsewhere.length} other servers` : listed(elsewhere))

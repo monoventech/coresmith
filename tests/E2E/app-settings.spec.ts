@@ -135,14 +135,28 @@ test.describe("an app's new values", () => {
 })
 
 test.describe("a database's apps", () => {
-    const app = (name: string, settings: Settings) => ({
+    const app = (name: string, settings: Settings, more: Record<string, unknown> = {}) => ({
         name,
         href: `#${name}`,
         server: null,
+        away: false,
         link: null,
         runs: true,
         settings,
-        can_restart: true
+        can_restart: true,
+        ...more
+    })
+
+    test("that can't be reached are named before a password changes", async ({ page }) => {
+        await withProps(page, DATABASE, (props) => {
+            props.connected = [app('atlas', null), app('relay', null, { server: 'forge-09', away: true })]
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await page.getByRole('button', { name: 'Rotate password' }).click()
+        await expect(dialog(page)).toContainText(
+            "Coresmith gives the new password to atlas and relay, and restarts atlas, which takes a few seconds. forge-09 isn't answering, so relay can't use ledger_production until it does."
+        )
+        await noSidewaysScroll(page)
     })
 
     test('that still run with older settings are named, and one button restarts them', async ({ page }) => {
@@ -152,7 +166,8 @@ test.describe("a database's apps", () => {
                 app('blog', { state: 'older', error: null }),
                 app('shop', null),
                 app('wiki', { state: 'failed', error: REASON }),
-                app('notes', { state: 'away', error: null, server: 'forge-09', follows: true })
+                app('notes', { state: 'away', error: null, server: 'forge-09', follows: true }),
+                app('press', { state: 'away', error: null, server: 'forge-09', follows: true })
             ]
         }
 
@@ -170,7 +185,7 @@ test.describe("a database's apps", () => {
         )
         await expect(apps.getByTestId('older-settings')).toContainText("wiki couldn't restart with the new settings.")
         await expect(apps.getByTestId('away-settings')).toHaveText(
-            "forge-09 isn't answering. notes gets the new settings once it does, or when you move it to another server."
+            "forge-09 isn't answering. notes and press get the new settings once it does, or when you move them to another server."
         )
         await noSidewaysScroll(page)
         expect(await blockingViolations(page)).toEqual([])

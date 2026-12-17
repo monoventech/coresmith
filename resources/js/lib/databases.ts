@@ -23,6 +23,7 @@ export type ConnectedApp = {
     name: string
     href: string
     server?: string | null
+    away?: boolean
     runs?: boolean
     settings?: AppSettings | null
     can_restart?: boolean

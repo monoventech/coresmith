@@ -95,6 +95,10 @@ final class ServerReachability
 
         $server->refresh();
 
+        if (in_array($server->connection_answers, [1, self::ANSWERS_BEFORE_REACHABLE], true)) {
+            rescue(fn() => app(AppSettings::class)->catchUp($server), report: true);
+        }
+
         if ($server->connection_answers >= self::ANSWERS_BEFORE_REACHABLE) {
             $this->close($server);
         }
@@ -162,7 +166,6 @@ final class ServerReachability
             ->log('server_reachable');
 
         FleetChanged::forServer($server);
-        rescue(fn() => app(AppSettings::class)->catchUp($server), report: true);
 
         if ($server->unalerted_outages === 0) {
             $this->alert($server, new ServerReachableNotification($server, Formats::downFor($seconds), $since));
