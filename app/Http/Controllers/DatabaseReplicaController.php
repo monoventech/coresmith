@@ -123,7 +123,7 @@ final class DatabaseReplicaController extends Controller
         }
 
         if ($replica->state === DatabaseReplica::FOLLOWING && $replica->down()) {
-            return back()->with('error', "PostgreSQL on {$server->name} doesn't answer, and {$replica->replicaServer?->name} has its databases. Switch to {$replica->replicaServer?->name} first.");
+            return back()->with('error', "{$replica->engine()} on {$server->name} doesn't answer, and {$replica->replicaServer?->name} has its databases. Switch to {$replica->replicaServer?->name} first.");
         }
 
         $before = $replica->state;

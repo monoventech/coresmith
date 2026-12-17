@@ -21,18 +21,8 @@ use App\Services\SSH\SSHResult;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 
-final class PostgresReplica
+final class PostgresReplica extends ReplicaEngine
 {
-    public const LOOK_SECONDS = 30;
-
-    public const INSTALL_SECONDS = 900;
-
-    public const SWITCH_SECONDS = 360;
-
-    public const STEP_SECONDS = 150;
-
-    public const COPY_SECONDS = 43200;
-
     private const BUSY_SECONDS = 20;
 
     private const MOST_KEPT_MB = 10240;
@@ -44,6 +34,16 @@ final class PostgresReplica
     public function facts(SSHConnection $connection): EngineFacts
     {
         return EngineFacts::from($this->run($connection, PostgresReplicaScripts::FACTS, self::LOOK_SECONDS)->throw()->output);
+    }
+
+    public function refusal(EngineFacts $facts, string $server): ?string
+    {
+        return match (true) {
+            $facts->folders > 0 || $facts->elsewhere => "PostgreSQL on {$server} keeps some of its data in other folders, and Coresmith can't copy those yet.",
+            $facts->mounted => "PostgreSQL's data folder on {$server} is a disk of its own, and Coresmith can't make a replica of it yet.",
+            $facts->records === 'minimal' => "PostgreSQL on {$server} has wal_level set to minimal, which records too little for a replica. Set it to replica, then try again.",
+            default => null,
+        };
     }
 
     public function allow(SSHConnection $connection, int $major, #[\SensitiveParameter] string $password, int $diskMb): void

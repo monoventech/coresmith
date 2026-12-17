@@ -56,7 +56,7 @@ final readonly class DatabaseReplicas
     private const ERROR_LENGTH = 497;
 
     public function __construct(
-        private PostgresReplica $engine,
+        private ReplicaEngines $engines,
         private ReplicaReach $reach,
         private ReplicaSwitch $switch,
         private PostgresUpgrade $versions,
@@ -83,20 +83,21 @@ final readonly class DatabaseReplicas
         }
 
         $this->forgetOld($replica);
+        $engine = $this->engines->for($replica->type);
         [$live, $there] = [$this->connections->for($server), $this->connections->for($other)];
-        $facts = $this->engine->facts($live);
-        $tight = $this->compare($server, $facts, $other, $this->engine->facts($there), $aside);
+        $facts = $engine->facts($live);
+        $tight = $this->compare($replica, $facts, $engine->facts($there), $aside);
 
         $password = $replica->password ?? $this->passwordOn($replica) ?? Str::password(self::PASSWORD_LENGTH, symbols: false);
         $replica->forceFill(['password' => $password, 'major' => $facts->major, 'bytes' => $facts->bytes, 'copied' => 0])->save();
 
-        $this->engine->allow($live, (int) $facts->major, $password, $facts->diskMb());
-        ReplicaTurn::hold($replica, PostgresReplica::INSTALL_SECONDS + ReplicaTurn::SECONDS);
-        $this->engine->prepare($there, $facts, clear: !$aside);
+        $engine->allow($live, (int) $facts->major, $password, $facts->diskMb());
+        ReplicaTurn::hold($replica, ReplicaEngine::INSTALL_SECONDS + ReplicaTurn::SECONDS);
+        $engine->prepare($there, $facts, clear: !$aside);
         ReplicaTurn::hold($replica);
-        $this->engine->watch($live, (int) $facts->major, LinkAddresses::of($other));
-        $this->engine->watch($there, (int) $facts->major, LinkAddresses::of($server));
-        $this->engine->copy($there, $facts, LinkAddresses::of($server), ServerMemory::mb($other), $password, $aside, $tight);
+        $engine->watch($live, (int) $facts->major, LinkAddresses::of($other));
+        $engine->watch($there, (int) $facts->major, LinkAddresses::of($server));
+        $engine->copy($there, $facts, LinkAddresses::of($server), ServerMemory::mb($other), $password, $aside, $tight);
 
         $replica->forceFill(['state' => DatabaseReplica::COPYING, 'error' => null, 'trouble_since' => null, 'checked_at' => now()])->save();
     }
@@ -118,8 +119,8 @@ final readonly class DatabaseReplicas
         }
 
         match ($replica->state) {
-            DatabaseReplica::COPYING => $this->followCopy($replica, $this->reach->live($replica->server)),
-            DatabaseReplica::FOLLOWING => $this->judge($replica, $this->reach->live($replica->server)),
+            DatabaseReplica::COPYING => $this->followCopy($replica, $this->reach->live($replica)),
+            DatabaseReplica::FOLLOWING => $this->judge($replica, $this->reach->live($replica)),
             DatabaseReplica::RETURNING => $this->bringBack($replica),
             DatabaseReplica::FAILED => $this->tryAgain($replica),
             DatabaseReplica::STARTING, DatabaseReplica::STOPPING => $this->giveUp($replica),
@@ -172,7 +173,8 @@ final readonly class DatabaseReplicas
         $replica = DatabaseReplica::of($server, $type);
 
         if ($replica?->state === DatabaseReplica::FOLLOWING) {
-            $this->engine->prepare($this->connections->for($replica->replicaServer), $this->engine->facts($this->connections->for($replica->server)), clear: false);
+            $engine = $this->engines->for($type);
+            $engine->prepare($this->connections->for($replica->replicaServer), $engine->facts($this->connections->for($replica->server)), clear: false);
         }
     }
 
@@ -254,22 +256,21 @@ final readonly class DatabaseReplicas
     private function sweep(DatabaseReplica $replica): void
     {
         if (Cache::add("database-replica-swept:{$replica->getKey()}", true, now()->addDay())) {
-            array_map(fn(Server $server) => rescue(fn() => $this->engine->sweep($this->connections->for($server), (int) $replica->major)), array_filter([$replica->server, $replica->replicaServer]));
+            array_map(fn(Server $server) => rescue(fn() => $this->engines->for($replica->type)->sweep($this->connections->for($server), (int) $replica->major)), array_filter([$replica->server, $replica->replicaServer]));
         }
     }
 
-    private function compare(Server $server, EngineFacts $facts, Server $other, EngineFacts $there, bool $aside): bool
+    private function compare(DatabaseReplica $replica, EngineFacts $facts, EngineFacts $there, bool $aside): bool
     {
+        [$server, $other, $engine] = [$replica->server, $replica->replicaServer, $replica->engine()];
         $need = (int) ($facts->bytes * 1.2) + self::SPARE_BYTES;
         $room = $there->roomWithin(DatabaseManager::DISK_LIMIT_PERCENT);
         $tight = !$aside && $room < $need && $room + $there->copy >= $need;
 
         $refused = match (true) {
-            $facts->major === null => "PostgreSQL on {$server->name} didn't answer. Check it's running, then try again.",
-            $facts->follows => "PostgreSQL on {$server->name} is a replica itself, so it can't have one.",
-            $facts->folders > 0 || $facts->elsewhere => "PostgreSQL on {$server->name} keeps some of its data in other folders, and Coresmith can't copy those yet.",
-            $facts->mounted => "PostgreSQL's data folder on {$server->name} is a disk of its own, and Coresmith can't make a replica of it yet.",
-            $facts->records === 'minimal' => "PostgreSQL on {$server->name} has wal_level set to minimal, which records too little for a replica. Set it to replica, then try again.",
+            $facts->major === null => "{$engine} on {$server->name} didn't answer. Check it's running, then try again.",
+            $facts->follows => "{$engine} on {$server->name} is a replica itself, so it can't have one.",
+            ($kept = $this->engines->for($replica->type)->refusal($facts, (string) $server->name)) !== null => $kept,
             $facts->processor !== $there->processor => "{$server->name} and {$other->name} have different kinds of processors ({$facts->processor} and {$there->processor}). A replica needs the same kind.",
             $facts->library !== $there->library => "{$server->name} and {$other->name} run different versions of their system, and text would be sorted differently on each. Pick a server with the same system.",
             $room < $need && !$tight => 'The replica needs ' . Formats::bytes($need) . " free on {$other->name}, and " . Formats::bytes($room) . ' is free below the ' . DatabaseManager::DISK_LIMIT_PERCENT . '% where Coresmith stops.'
@@ -293,7 +294,7 @@ final readonly class DatabaseReplicas
     {
         $due = $replica->copied_at !== null && $replica->updated_at?->lt(now()->subMinutes(self::TRY_AGAIN_MINUTES)) === true;
 
-        if ($due && $this->reach->live($replica->server)?->live === true && $this->reach->copy($replica) !== null) {
+        if ($due && $this->reach->live($replica)?->live === true && $this->reach->copy($replica) !== null) {
             $this->copyAgain($replica, aside: $replica->leftBehind());
         }
     }
@@ -330,7 +331,7 @@ final readonly class DatabaseReplicas
 
         $replica->forceFill(['state' => DatabaseReplica::FOLLOWING, 'error' => null, 'copied_at' => now(), 'copied' => null, 'trouble_since' => null])->save();
         activity()->performedOn($replica->server)->withProperties(['engine' => $replica->engine(), 'on' => $replica->replicaServer?->name])->log('replica_made');
-        $this->judge($replica, $this->reach->live($replica->server));
+        $this->judge($replica, $this->reach->live($replica));
     }
 
     private function copyBroke(DatabaseReplica $replica, CopyReading $copy): void
@@ -377,7 +378,7 @@ final readonly class DatabaseReplicas
             return;
         }
 
-        $copy === null || $copy->runs || rescue(fn() => $this->engine->startAgain($this->connections->for($replica->replicaServer), (int) $replica->major), report: false);
+        $copy === null || $copy->runs || rescue(fn() => $this->engines->for($replica->type)->startAgain($this->connections->for($replica->replicaServer), (int) $replica->major), report: false);
         $since = $replica->trouble_since;
         $replica->forceFill([
             'trouble_since' => $since ?? now(),
@@ -400,7 +401,7 @@ final readonly class DatabaseReplicas
 
         return match (true) {
             $copy === null => "Coresmith can't reach {$other}, so the replica may be behind.",
-            $alone => "Someone made PostgreSQL on {$other} live by hand, so it stopped following. Remove the replica, then add it again.",
+            $alone => "Someone made {$replica->engine()} on {$other} live by hand, so it stopped following. Remove the replica, then add it again.",
             $copy->said !== null => "The replica on {$other} stopped following. It said: {$copy->said}",
             default => "The replica on {$other} stopped following.",
         };
