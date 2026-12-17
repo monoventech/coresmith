@@ -18,6 +18,7 @@ use App\Jobs\TakeOverServer;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
+use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
@@ -148,6 +149,11 @@ final class TeamImporter
                 'takeover' => ['state' => 'waiting', 'cloud_key' => (string) $record['ssh_public_key'], 'attempts' => 0, 'error' => null, 'from' => MoveSide::label($this->sender($payload))],
             ])->save();
             $servers[(string) $record['ref']] = $server;
+
+            foreach ((array) ($record['engines'] ?? []) as $engine) {
+                $upgrade = is_array($engine['upgrade'] ?? null) ? MoveColumns::pick($engine['upgrade'], MoveColumns::ENGINE_UPGRADE) : null;
+                (new DatabaseEngine)->forceFill(['server_id' => $server->getKey(), ...MoveColumns::pick($engine, MoveColumns::DATABASE_ENGINES), 'upgrade' => $upgrade])->save();
+            }
         }
 
         $providers = [];

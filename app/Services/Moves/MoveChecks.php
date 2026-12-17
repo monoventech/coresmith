@@ -23,6 +23,7 @@ use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\SavedQuery;
 use App\Models\Service;
+use App\Services\Database\EngineUpgrade;
 use App\Services\Database\S3DestinationInput;
 use App\Services\Network\OwnAddress;
 use App\Services\Network\PublicAddress;
@@ -103,6 +104,22 @@ final class MoveChecks
             'installed_runtimes' => ['nullable', 'array'],
             'meta' => ['nullable', 'array'],
             'meta.runtime_user' => ['nullable', Rule::in([AsdfManager::CORESMITH_HOST_USER])],
+            'engines' => ['nullable', 'array'],
+            'engines.*.type' => ['required', 'distinct', Rule::in([DatabaseType::Postgresql->value, DatabaseType::Mysql->value])],
+            'engines.*.memory_mb' => ['nullable', 'integer', 'between:1,100000000'],
+            'engines.*.max_connections' => ['nullable', 'integer', 'between:1,100000'],
+            'engines.*.starts_on' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.version' => ['nullable', 'string', 'regex:/^\d{1,3}(\.\d{1,3}){0,2}$/D'],
+            'engines.*.suggested' => ['nullable', 'boolean'],
+            'engines.*.restarts_itself' => ['nullable', 'boolean'],
+            'engines.*.isolated' => ['nullable', 'boolean'],
+            'engines.*.upgrade' => ['nullable', 'array'],
+            'engines.*.upgrade.state' => ['required_with:engines.*.upgrade', Rule::in([EngineUpgrade::DONE, EngineUpgrade::FAILED])],
+            'engines.*.upgrade.from' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.upgrade.to' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.upgrade.kept' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.upgrade.kept_until' => ['nullable', 'date'],
+            'engines.*.upgrade.back' => ['nullable', 'boolean'],
         ];
 
         if (!$this->passes($server, $rules)) {
