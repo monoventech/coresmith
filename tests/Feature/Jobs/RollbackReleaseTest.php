@@ -293,6 +293,29 @@ test('rolling back writes the current environment before the processes restart, 
         ->and($written)->toBeLessThan($restarted);
 });
 
+test('a Laravel release that kept its settings in a cache gets the current ones before the processes restart', function (?string $framework, int $exit, bool $renews) {
+    $application = rollbackApp(['framework' => $framework]);
+    $transport = rollbackTransport()->respondTo('config:cache', "Your configuration files are not serializable.\n", $exit);
+
+    rollbackRun($application, $transport, '20260911-100000');
+
+    $commands = collect($transport->commands());
+    $at = fn(string $needle): int|false => $commands->search(fn(string $command): bool => str_contains($command, $needle));
+
+    expect($at('config:cache') !== false)->toBe($renews)
+        ->and($application->fresh()->current_release)->toBe('20260911-100000');
+
+    if ($renews) {
+        expect($commands[$at('config:cache')])->toContain('WorkingDirectory=/var/coresmith/apps/my-app/releases/20260911-100000')->toContain('test ! -f bootstrap/cache/config.php || php artisan config:cache')
+            ->and($at('config:cache'))->toBeGreaterThan($at('/shared/.env'))
+            ->and($at('config:cache'))->toBeLessThan($at('systemctl reload-or-restart'));
+    }
+})->with([
+    'Laravel' => ['laravel', 0, true],
+    'Laravel, when its settings can not be cached' => ['laravel', 1, true],
+    'another PHP app' => ['symfony', 0, false],
+]);
+
 test('a stopped app rolled back still gets its current environment, so it starts with it', function () {
     $application = rollbackApp(['power_state' => PowerState::Stopped, 'env_variables' => "RAILS_ENV=production\n"]);
     $transport = rollbackTransport();
