@@ -128,6 +128,31 @@ test('a PostgreSQL dump loses what only its old server understands, and keeps it
         ->and($left)->toBe('');
 });
 
+test('a Supabase dump keeps its tables and rules, and loses what only Supabase has', function () {
+    $dump = (string) file_get_contents(base_path('tests/Fixtures/databases/supabase.sql'));
+    [$process, $sql] = importRun(DatabaseType::Postgresql, 'https://files.example.com/supabase.sql', ['curl' => importSays($dump)]);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput() . $process->getOutput())
+        ->and($process->getOutput())->toContain("@@tables 4\n@@wanted vector\n@@left pg_stat_statements uuid-ossp supabase_vault pg_graphql pg_cron\n")
+        ->and($sql)->not->toMatch('/^(CREATE|ALTER|COMMENT ON) EVENT TRIGGER|^ +EXECUTE FUNCTION extensions|^COPY (cron|vault)\.|0 3 \* \* \*|cron\.jobid_seq|PUBLICATION/m')
+        ->and($sql)->toContain("COPY auth.users (id, email) FROM stdin;\n")
+        ->and($sql)->toContain("1\tCREATE EVENT TRIGGER in a row\n2\tCOPY cron.job (id) FROM stdin;\n\\.\n")
+        ->and($sql)->toContain("setval('public.\"Odd (name)_id_seq\"', 2, true)")
+        ->and($sql)->toContain("setval('public.documents_n_seq', 2, true)")
+        ->and($sql)->toContain('CREATE POLICY "Give access TO own" ON public.profiles FOR SELECT USING (')
+        ->and($sql)->toContain('CREATE POLICY "Anyone reads" ON public.documents FOR SELECT USING (true);')
+        ->and($sql)->toContain('CREATE POLICY writes ON public.documents AS RESTRICTIVE FOR INSERT WITH CHECK (')
+        ->and($sql)->toContain('CREATE POLICY everyone ON public.documents FOR DELETE USING (false);');
+});
+
+test('data for a table the dump never made is only dropped once an extension was left out', function () {
+    $dump = "--\n-- PostgreSQL database dump\n--\nCREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions;\nCREATE TABLE shop.notes (id integer);\nCOPY elsewhere.rows (id) FROM stdin;\n7\n\\.\nCOPY extensions.spatial_ref_sys (srid) FROM stdin;\n9\n\\.\n";
+    $sql = fn(string $dump): string => (string) importRun(DatabaseType::Postgresql, 'https://files.example.com/dump.sql', ['curl' => importSays($dump)])[1];
+
+    expect($sql($dump))->toContain("COPY elsewhere.rows (id) FROM stdin;\n7\n")->toContain("COPY extensions.spatial_ref_sys (srid) FROM stdin;\n9\n")
+        ->and($sql(str_replace('CREATE TABLE', "CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;\nCREATE TABLE", $dump)))->not->toContain('elsewhere')->toContain("COPY extensions.spatial_ref_sys (srid) FROM stdin;\n9\n");
+});
+
 test('a MySQL dump loads into a database with another name, whatever made it', function (string $version, string $collation) {
     [$process, $sql] = importRun(DatabaseType::Mysql, 'https://files.example.com/shop.sql', ['curl' => importSays(IMPORT_MYSQL_DUMP)], answer: $version);
 

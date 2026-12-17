@@ -106,7 +106,7 @@ test('the copied data is restored like a backup, with the extensions it needs an
 
     importJobRun($database, $user, (new FakeSSHTransport)->respondTo('coresmith-import', "@@tables 12\n@@wanted pg_trgm vector\n@@left aws_commons\n@@size 2048\n")->respondTo('mktemp', "/tmp/tmp.ImPoRt1234\n"));
 
-    Queue::assertPushed(RestoreDatabase::class, fn(RestoreDatabase $job): bool => $job->database->is($database) && $job->stamp === '20261216080000' && $job->key === null && $job->size === 2048 && $job->stop === ['app-1']);
+    Queue::assertPushed(RestoreDatabase::class, fn(RestoreDatabase $job): bool => $job->database->is($database) && $job->stamp === '20261216080000' && $job->key === null && $job->size === 2048 && $job->stop === ['app-1'] && $job->added === ['vector']);
 
     expect($database->fresh()->extensions)->toBe(['citext', 'vector'])
         ->and($database->fresh()->restore)->toMatchArray(['state' => 'running', 'step' => 'bringing', 'import' => 'db.example.com', 'left' => ['aws_commons']]);
