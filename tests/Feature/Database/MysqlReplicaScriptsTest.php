@@ -33,7 +33,7 @@ function mysqlReplicaRun(string $script, array $stubs, string ...$arguments): Pr
         File::chmod("{$root}/bin/{$name}", 0o755);
     }
 
-    return Process::env(['PATH' => "{$root}/bin:" . getenv('PATH')])->timeout(30)->run(['bash', '-c', str_replace(['/var/coresmith/replica-mysql', '/var/lib/mysql', '/dev/tcp/$host/3309'], ["{$root}/work", "{$root}/lib", "{$root}/stream"], $script), 'replica', ...$arguments]);
+    return Process::env(['PATH' => "{$root}/bin:" . getenv('PATH')])->timeout(30)->run(['bash', '-c', str_replace(['/var/coresmith/replica-mysql', '/var/lib/mysql', '/dev/tcp/$host/3309', '/etc/systemd/system', '/usr/local/bin', '/etc/mysql', '/etc/my.cnf.d'], ["{$root}/work", "{$root}/lib", "{$root}/stream", "{$root}/systemd", "{$root}/local-bin", "{$root}/etc-mysql", "{$root}/etc-my"], $script), 'replica', ...$arguments]);
 }
 
 function mysqlReplicaHelper(string $call, bool $maria = false, string $shown = ''): ProcessResult
@@ -69,6 +69,35 @@ function mysqlReplicaCopy(bool $maria, ?string $breaks = null, bool $aside = fal
     mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::COPY, $stubs, 'mysql', "{$root}/conf", '10.206.0.1', $aside ? '1' : '0', $tight ? '1' : '0', '2', 'ON', '1000', "{$root}/carried");
 
     return trim(File::get("{$root}/work/said"));
+}
+
+function mysqlReplicaStop(int $reads = 0, int $applied = 157, bool $busy = false, bool $stops = true): ProcessResult
+{
+    $root = test()->root;
+    File::put("{$root}/work/other", "10.206.0.2\n");
+    File::put("{$root}/said", '');
+    $stubs = [
+        'flock' => 'exit 0',
+        'mysql' => "case \"\$*\" in *'read_only IN'*) echo {$reads} ;; *'event_scheduler IN'*) echo ON ;; *'MASTER STATUS'*) printf 'binlog.000003\\t157\\n' ;; *'REPLICA STATUS'*) printf '  Relay_Source_Log_File: binlog.000003\\n  Exec_Source_Log_Pos: {$applied}\\n' ;; *'read_only = ON'*) echo \"\$*\" >> {$root}/said; " . ($busy ? 'exit 1' : 'exit 0') . " ;; *) echo \"\$*\" >> {$root}/said ;; esac",
+        'systemctl' => "echo \"\$*\" >> {$root}/said; " . ($stops ? '[ "$1" != is-active ]' : 'exit 0'),
+    ];
+
+    return mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::STOP, $stubs, 'mysql', "{$root}/conf", "{$root}/locks/one", "{$root}/locks/two", '5');
+}
+
+function mysqlReplicaPromote(string $status, string $after = '', string $enabled = '-', string $patience = '1200', bool $answers = true): ProcessResult
+{
+    $root = test()->root;
+    File::put("{$root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
+    File::put("{$root}/status", $status);
+    File::put("{$root}/status-after", $after === '' ? $status : $after);
+    File::put("{$root}/said", '');
+    $stubs = [
+        'mysql' => "case \"\$*\" in *'SELECT 1'*) " . ($answers ? 'exit 0' : 'exit 1') . " ;; *--force*) cat >> {$root}/said ;; *'MASTER STATUS'*) printf 'binlog.000003\\t157\\n' ;; *'REPLICA STATUS'*) if [ -e {$root}/restarted ]; then cat {$root}/status-after; else cat {$root}/status; fi ;; *SQL_THREAD*) touch {$root}/restarted; echo \"\$*\" >> {$root}/said ;; *applier_status_by_worker*) echo 0 ;; *CONCAT*) echo \"\$*\" >> {$root}/said; echo 'ALTER EVENT one ENABLE;' ;; *) echo \"\$*\" >> {$root}/said ;; esac",
+        'systemctl' => "echo \"\$*\" >> {$root}/said",
+    ];
+
+    return mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::PROMOTE, $stubs, 'mysql', "{$root}/conf", '-', $enabled, $patience);
 }
 
 function mysqlReplicaHolds(string $what, bool $replica = false): void
@@ -269,6 +298,132 @@ test('the settings to bring along are read from the live server, whatever each e
 
     expect(base64_decode(EngineFacts::from($run->output())->notes['settings'] ?? ''))->toBe("lower_case_table_names = \"1\"\ntransaction_isolation = \"READ-COMMITTED\"\nevent_scheduler = \"ON\"\nsql_mode = \"\"\n");
 });
+
+test('a live server stops taking writes only once its replica has everything, and takes them again otherwise', function (int $reads, int $applied, bool $busy, bool $stops, int $exit, string $says, bool $stopping) {
+    $run = mysqlReplicaStop($reads, $applied, $busy, $stops);
+    $said = File::get("{$this->root}/said");
+
+    expect([$run->exitCode(), trim($run->output())])->toBe([$exit, "coresmith-replica: {$says}"])
+        ->and(str_contains($said, 'SET GLOBAL read_only = OFF; SET GLOBAL event_scheduler = ON'))->toBe($exit !== 0 && $reads === 0)
+        ->and(str_contains($said, 'stop --no-block mysql'))->toBe($stopping);
+})->with([
+    'the replica has everything' => [0, 157, false, true, 0, 'stopped binlog.000003:157', true],
+    'a long transaction holds on' => [0, 157, true, true, 76, 'busy', false],
+    'the replica is behind' => [0, 100, false, true, 3, 'behind', false],
+    'the database server does not stop' => [0, 157, false, false, 3, 'unclean', true],
+    'it takes no writes already' => [1, 157, false, true, 3, 'elsewhere', false],
+]);
+
+test('a replica takes over once it has applied all it received, and says what stops it', function (string $status, string $after, string $patience, bool $answers, int $exit, string $says) {
+    $run = mysqlReplicaPromote($status, $after, '-', $patience, $answers);
+
+    expect([$run->exitCode(), trim($run->output())])->toBe([$exit, "coresmith-replica: {$says}"])
+        ->and(str_contains(File::get("{$this->root}/said"), 'RESET REPLICA ALL'))->toBe($exit === 0);
+})->with([
+    'it has everything' => ["  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '1200', true, 0, 'live 0 binlog.000003:157'],
+    'its applier stopped on its own' => ["  Replica_SQL_Running: No\n  Last_SQL_Error: \n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", "  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '1200', true, 0, 'live 0 binlog.000003:157'],
+    'a change it cannot apply' => ["  Replica_SQL_Running: No\n  Last_SQL_Error: Could not execute Write_rows event on table shop.orders\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '1200', true, 3, 'stuck Could not execute Write_rows event on table shop.orders'],
+    'it runs out of time' => ["  Replica_SQL_Running: Yes\n  Replica_SQL_Running_State: Reading event from the relay log\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '0', true, 3, 'stalled'],
+    'it will not start' => ['', '', '1200', false, 3, 'down'],
+]);
+
+test('a replica that takes over turns on the events that were on before, and only those', function (string $enabled, ?string $asked) {
+    mysqlReplicaPromote("  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", enabled: $enabled);
+    $said = File::get("{$this->root}/said");
+
+    expect(str_contains($said, 'SIDE_DISABLED'))->toBe($asked !== null)
+        ->and(str_contains($said, 'ALTER EVENT one ENABLE;'))->toBe($asked !== null);
+    $asked === null || expect($said)->toContain($asked);
+})->with([
+    'the ones that were on' => [base64_encode("shop\tnightly\nblog\tit's\nold\tback\\slash\n"), "STATUS LIKE '%SIDE_DISABLED' AND (EVENT_SCHEMA, EVENT_NAME) IN (('shop', 'nightly'), ('blog', 'it''s'), ('old', 'back\\\\slash'))"],
+    'none were on' => ['', null],
+    'nobody looked' => ['-', "STATUS LIKE '%SIDE_DISABLED'\n"],
+]);
+
+test('a replica follows MariaDB by its transaction numbers and MySQL by its place in the log', function (bool $maria, string $at, int $exit, ?string $asked) {
+    $root = $this->root;
+    File::put("{$root}/conf", '');
+    File::put("{$root}/said", '');
+    File::put("{$root}/work/client", "[client]\nuser=coresmith_replica\npassword=\"secret\"\n");
+    $word = $maria ? 'Slave' : 'Replica';
+    $stubs = [
+        'mysql' => "case \"\$*\" in *server_id*) echo 3 ;; *'read_only IN'*) echo 1 ;; *'SELECT 1'*) ;; *STATUS*) printf '  {$word}_IO_Running: Yes\\n  {$word}_SQL_Running: Yes\\n' ;; *) cat >> {$root}/said ;; esac",
+        'systemctl' => 'exit 0',
+        ...($maria ? ['mariadbd' => 'exit 0'] : []),
+    ];
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FOLLOW, $stubs, 'mysql', "{$root}/conf", '10.206.0.1', $at);
+
+    expect($run->exitCode())->toBe($exit);
+    $asked === null || expect(File::get("{$root}/said"))->toContain($asked);
+})->with([
+    'MariaDB' => [true, 'binlog.000012:4711', 0, 'MASTER_USE_GTID = current_pos'],
+    'MySQL' => [false, 'binlog.000012:4711', 0, "SOURCE_LOG_FILE = 'binlog.000012', SOURCE_LOG_POS = 4711"],
+    'MySQL with nowhere to start' => [false, '-', 3, null],
+]);
+
+test('a server keeps a replica only where Coresmith installed its database server and nothing is in it yet', function (string $ours, string $settings, bool $marked, string $answers, bool $clear) {
+    File::put("{$this->root}/conf", $settings);
+    $marked && File::put("{$this->root}/work/ours", '');
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::CLEAR, ['mysqld' => 'exit 0', 'mysql' => $answers], 'mysql', "{$this->root}/conf", $ours);
+
+    expect([$run->exitCode(), str_contains($run->output(), 'taken')])->toBe([$clear ? 0 : 3, !$clear]);
+})->with([
+    'installed by Coresmith, empty' => ['1', '', false, 'case "$*" in *SCHEMATA*) echo 0 ;; esac', true],
+    'installed by Coresmith, holding databases' => ['1', '', false, 'case "$*" in *SCHEMATA*) echo 2 ;; esac', false],
+    'installed by Coresmith, not answering' => ['1', '', false, 'exit 1', false],
+    'installed by someone else' => ['0', '', false, 'case "$*" in *SCHEMATA*) echo 0 ;; esac', false],
+    'a replica already' => ['0', "[mysqld]\nread_only = ON\n", false, 'exit 1', true],
+    'set up for a replica before' => ['0', '', true, 'exit 1', true],
+]);
+
+test('a server checks the other one before its database server starts', function () {
+    $root = $this->root;
+    File::ensureDirectoryExists("{$root}/local-bin");
+    File::put("{$root}/said", '');
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::WATCH, ['systemctl' => "case \"\$1\" in show) echo mysql.service ;; *) echo \"\$*\" >> {$root}/said ;; esac"], 'mysql', "{$root}/conf", '10.206.0.2');
+    $guard = "{$root}/local-bin/coresmith-replica-mysql-guard";
+
+    expect($run->successful())->toBeTrue()
+        ->and(File::get("{$root}/systemd/mysql.service.d/coresmith-replica-mysql.conf"))->toBe("[Service]\nExecCondition=+/bin/bash -c \"[ ! -s {$guard} ] || exec /bin/bash {$guard} {$root}/conf 10.206.0.2 8\"\n")
+        ->and(File::get("{$root}/said"))->toContain('enable --quiet --now coresmith-replica-mysql-guard.timer');
+});
+
+test('a replica taken away leaves the settings of going back in time where they are', function (bool $maria) {
+    $root = $this->root;
+    File::ensureDirectoryExists("{$root}/systemd/mysql.service.d");
+    File::put("{$root}/systemd/mysql.service.d/coresmith-replica-mysql.conf", "[Service]\n");
+    File::put("{$root}/systemd/mysql.service.d/coresmith-history.conf", "[Service]\n");
+    File::put("{$root}/conf", "[mysqld]\nserver_id = 2\n");
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FORBID, ['mysql' => 'exit 0', 'systemctl' => 'exit 0', ...($maria ? ['mariadbd' => 'exit 0'] : [])], 'mysql', "{$root}/conf", "{$root}/history.cnf");
+
+    expect($run->successful())->toBeTrue()
+        ->and(File::exists("{$root}/systemd/mysql.service.d/coresmith-replica-mysql.conf"))->toBeFalse()
+        ->and(File::exists("{$root}/systemd/mysql.service.d/coresmith-history.conf"))->toBeTrue()
+        ->and(File::exists("{$root}/conf"))->toBeFalse()
+        ->and(File::exists("{$root}/history.cnf"))->toBe($maria);
+})->with(['MySQL' => false, 'MariaDB' => true]);
+
+test('removing a replica takes away only what Coresmith put on the server', function (string $left, string $settings, bool $marked, bool $removes) {
+    $root = $this->root;
+    File::ensureDirectoryExists("{$root}/lib/shop");
+    File::ensureDirectoryExists("{$root}/lib-files/coresmith-replica");
+    File::put("{$root}/conf", $settings);
+    $marked && File::put("{$root}/work/ours", '');
+    $run = mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::FORGET, ['systemctl' => "echo \"\$*\" >> {$root}/said", 'apt-get' => "echo \"apt-get \$*\" >> {$root}/said"], 'mysql', "{$root}/conf", $left, 'mysql-server', 'mysql-client');
+    $said = File::get("{$root}/said");
+
+    expect($run->successful())->toBeTrue()
+        ->and($said)->toStartWith("stop coresmith-replica-mysql coresmith-replica-puller\n")
+        ->and(str_contains($said, 'purge -y mysql-server mysql-client'))->toBe($removes)
+        ->and(File::isDirectory("{$root}/lib/shop"))->toBe(!$removes)
+        ->and(File::isDirectory("{$root}/lib-files/coresmith-replica"))->toBeFalse()
+        ->and(File::exists("{$root}/conf"))->toBeFalse();
+})->with([
+    'a replica that still follows' => ['0', "[mysqld]\nread_only = ON\n", false, true],
+    'one Coresmith installed for its replica' => ['0', '', true, true],
+    'one a switch left behind' => ['1', '', false, true],
+    'one that was there before' => ['0', "[mysqld]\nserver_id = 2\n", false, false],
+]);
 
 test('the scripts parse', function (string $script) {
     expect(Process::input($script)->run(['bash', '-n'])->errorOutput())->toBe('');

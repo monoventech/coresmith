@@ -171,15 +171,17 @@ describe('on a server', function () {
         expect(file_exists("{$this->root}/purged"))->toBeFalse();
     });
 
-    test('a log that a replica reads too keeps its last hours', function () {
-        mysqlScriptLog('coresmith-log.000005', 300, 1_797_420_000);
+    test('a log that a replica reads too is purged only once it is six hours old', function (int $age, string $purged) {
+        mysqlScriptLog('coresmith-log.000003', 900, time() - 30_000);
+        mysqlScriptLog('coresmith-log.000004', 900, time() - $age);
+        mysqlScriptLog('coresmith-log.000005', 300, time());
         mysqlMarker('coresmith-log.000005', 0, 1);
         touch("{$this->root}/work/gap");
         touch("{$this->root}/work/zz-coresmith-replica.cnf");
-        mysqlLook(['coresmith-log.000004' => 900, 'coresmith-log.000005' => 300], disk: 93);
+        mysqlLook(['coresmith-log.000003' => 900, 'coresmith-log.000004' => 900, 'coresmith-log.000005' => 300], disk: 93);
 
-        expect(file_get_contents("{$this->root}/purged"))->toContain('PURGE BINARY LOGS BEFORE NOW() - INTERVAL 6 HOUR')->not->toContain('PURGE BINARY LOGS TO');
-    });
+        expect(file_get_contents("{$this->root}/purged"))->toBe("PURGE BINARY LOGS TO '{$purged}'\n");
+    })->with(['last written an hour ago' => [3600, 'coresmith-log.000004'], 'last written seven hours ago' => [25_200, 'coresmith-log.000005']]);
 
     test('a piece that reached the bucket moves the marker on, and one that did not stops the rest', function () {
         mysqlScriptLog('coresmith-log.000004', 900, 1_797_410_000);

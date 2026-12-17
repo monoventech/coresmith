@@ -422,12 +422,13 @@ final class MysqlReplicaScripts
         writes "$(setting server_id)" live
         maria || ask -e 'SET GLOBAL super_read_only = OFF'
         ask -e 'SET GLOBAL read_only = OFF' || { say 'refused it stays read-only'; exit 3; }
-        wanted=
+        wanted= q=\' b=\\
         if [ "$enabled" != - ]; then
             while IFS=$'\t' read -r schema name; do
                 [ -n "$name" ] || continue
-                schema=${schema//\\/\\\\} name=${name//\\/\\\\}
-                wanted="$wanted${wanted:+, }('${schema//\'/\'\'}', '${name//\'/\'\'}')"
+                schema=${schema//"$b"/"$b$b"} name=${name//"$b"/"$b$b"}
+                schema=${schema//"$q"/"$q$q"} name=${name//"$q"/"$q$q"}
+                wanted="$wanted${wanted:+, }('$schema', '$name')"
             done < <(base64 -d <<< "$enabled" 2> /dev/null)
         fi
         if [ "$enabled" = - ] || [ -n "$wanted" ]; then
