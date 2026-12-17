@@ -24,7 +24,7 @@ use App\Notifications\DatabaseRestoreNotification;
 use App\Notifications\HistoryTroubleNotification;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryBucket;
-use App\Services\Database\History\HistoryServer;
+use App\Services\Database\History\PostgresHistory;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
@@ -77,7 +77,7 @@ function historyOn(Server $server, array $attributes = []): DatabaseHistory
     $destination = $server->team->backupDestination ?? historyBucket($server->team);
     $server->team->unsetRelation('backupDestination');
 
-    return DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => HISTORY_LINE, 'bucket' => HistoryBucket::mark($destination), 'folder' => HISTORY_FOLDER, 'segment_bytes' => 16_777_216, 'major' => 17, ...$attributes]);
+    return DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => HISTORY_LINE, 'bucket' => HistoryBucket::mark($destination), 'folder' => HISTORY_FOLDER, 'segment_bytes' => 16_777_216, 'major' => 17, ...$attributes]);
 }
 
 function historyCopy(DatabaseHistory $history, string $taken, ?string $until, array $attributes = []): DatabaseHistoryCopy
@@ -85,11 +85,11 @@ function historyCopy(DatabaseHistory $history, string $taken, ?string $until, ar
     return $history->copies()->forceCreate(['id' => Str::lower((string) Str::ulid(CarbonImmutable::parse($taken, 'UTC'))), 'line' => $history->line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [536_870_912, 2_048], 'bytes' => 536_872_960, 'data_bytes' => 2_000_000_000, 'taken_at' => CarbonImmutable::parse($taken, 'UTC'), 'covers_until' => $until === null ? null : CarbonImmutable::parse($until, 'UTC'), ...$attributes]);
 }
 
-function historyLook(array $pieces = [], string $more = '', ?int $now = null, string $archiver = 'on 0 0 1797422390 170012 2000000000 0', int $disk = 40): string
+function historyLook(array $pieces = [], string $more = '', ?int $now = null, string $engine = '1 0 0 17 2000000000', int $disk = 40): string
 {
     $now ??= now()->getTimestamp();
 
-    return "@@now {$now}\n" . implode('', array_map(fn(string $name, int $at): string => "@@piece {$name} 16384 {$at}\n", array_keys($pieces), $pieces)) . '@@waiting ' . count($pieces) . "\n@@archiver {$archiver}\n@@disk {$disk}\n{$more}";
+    return "@@now {$now}\n" . implode('', array_map(fn(string $name, int $at): string => "@@piece {$name} 16384 {$at}\n", array_keys($pieces), $pieces)) . '@@waiting ' . count($pieces) . "\n@@engine {$engine}\n@@disk {$disk}\n{$more}";
 }
 
 function historyKeep(DatabaseHistory $history): DatabaseHistory
@@ -108,11 +108,11 @@ test('turning it on sets up PostgreSQL, restarts it once and starts a full copy 
     historyBucket($this->team);
     Queue::fake();
     $this->actingAs(historyMember($this->team))->post(route('servers.databases.history.store', [$this->server, $this->shop]))->assertSessionHas('success', "Turning it on for db-01's PostgreSQL databases.");
-    $history = DatabaseHistory::of($this->server);
+    $history = DatabaseHistory::of($this->server, DatabaseType::Postgresql);
     Queue::assertPushed(StartHistory::class, 1);
     expect($history->state)->toBe(DatabaseHistory::STARTING);
 
-    $this->ssh->respondTo('wal_segment_size', HISTORY_STATE)->respondTo('@@archiver', historyLook());
+    $this->ssh->respondTo('wal_segment_size', HISTORY_STATE)->respondTo('@@engine', historyLook());
     app()->call([new StartHistory($history), 'handle']);
 
     $said = historySaid();
@@ -130,7 +130,7 @@ test('turning it on sets up PostgreSQL, restarts it once and starts a full copy 
 
 test('it refuses what it cannot keep, and says why', function (string $state, string $error) {
     historyBucket($this->team);
-    $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'state' => DatabaseHistory::STARTING]);
+    $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::STARTING]);
     $this->ssh->respondTo('wal_segment_size', $state);
 
     app()->call([new StartHistory($history), 'handle']);
@@ -146,8 +146,8 @@ test('it refuses what it cannot keep, and says why', function (string $state, st
 
 test('turning it on again needs no restart while PostgreSQL still runs with its log kept', function () {
     historyBucket($this->team);
-    $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'state' => DatabaseHistory::STARTING]);
-    $this->ssh->respondTo('wal_segment_size', "history on replica 16777216 0 /bin/true\n")->respondTo('@@archiver', historyLook());
+    $history = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::STARTING]);
+    $this->ssh->respondTo('wal_segment_size', "history on replica 16777216 0 /bin/true\n")->respondTo('@@engine', historyLook());
 
     app()->call([new StartHistory($history), 'handle']);
 
@@ -159,7 +159,7 @@ test('each minute ships what is waiting and moves the newest moment on', functio
     $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:50:00');
     $at = now()->subSeconds(20)->getTimestamp();
     $this->ssh->respondTo('curl --fail-early', "@@sent 00000001000000000000000A\n@@sent 00000001000000000000000B\n")
-        ->respondToSequence('@@archiver', [[historyLook(['00000001000000000000000A' => $at - 60, '00000001000000000000000B' => $at])], [historyLook()]]);
+        ->respondToSequence('@@engine', [[historyLook(['00000001000000000000000A' => $at - 60, '00000001000000000000000B' => $at])], [historyLook()]]);
 
     historyKeep($history);
 
@@ -171,25 +171,25 @@ test('each minute ships what is waiting and moves the newest moment on', functio
         ->and($history->error)->toBeNull();
 });
 
-test('with nothing waiting, an idle PostgreSQL is covered up to a minute ago, but not when its log is stuck', function (string $archiver, string $until) {
+test('with nothing waiting, an idle PostgreSQL is covered up to a minute ago, but not when its log is stuck', function (string $engine, string $until) {
     $history = historyOn($this->server);
     $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:50:00');
-    $this->ssh->respondTo('@@archiver', historyLook(archiver: $archiver));
+    $this->ssh->respondTo('@@engine', historyLook(engine: $engine));
 
     historyKeep($history);
 
     expect($copy->refresh()->covers_until->format('H:i:s'))->toBe($until);
 })->with([
-    'idle' => ['on 0 0 1797422390 170012 2000000000 0', '11:58:55'],
-    'stuck' => ['on 4 1797422395 1797422390 170012 2000000000 0', '11:50:00'],
-    'behind with what it wrote' => ['on 0 0 1797422390 170012 2000000000 12', '11:50:00'],
+    'idle' => ['1 0 0 17 2000000000', '11:58:55'],
+    'stuck' => ['1 1 0 17 2000000000', '11:50:00'],
+    'behind with what it wrote' => ['1 0 12 17 2000000000', '11:50:00'],
 ]);
 
 test('a finished copy becomes the start of what can be gone back to', function () {
     $history = historyOn($this->server);
     $copy = $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
     $done = now()->subMinutes(3)->getTimestamp();
-    $this->ssh->respondToSequence('@@archiver', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$done} 00000001000000000000001F 536870912,4096,\n")], [historyLook()]]);
+    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$copy->id} {$done} 00000001000000000000001F 536870912,4096,\n")], [historyLook()]]);
 
     expect(historyKeep($history)->copies()->sole()->state)->toBe(DatabaseHistoryCopy::RUNNING);
     historyKeep($history);
@@ -203,8 +203,8 @@ test('a finished copy becomes the start of what can be gone back to', function (
 
 test('a copy that fails is tried again later, and the card says why', function () {
     $history = historyOn($this->server);
-    $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
-    $this->ssh->respondTo('@@archiver', historyLook(more: "@@copy failed curl: (22) The requested URL returned error: 403\n"));
+    $copy = $history->copies()->create(['line' => HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER, 'state' => DatabaseHistoryCopy::RUNNING, 'major' => 17]);
+    $this->ssh->respondTo('@@engine', historyLook(more: "@@copy failed {$copy->id} curl: (22) The requested URL returned error: 403\n"));
 
     expect(historyKeep($history)->error)->toBe("Coresmith couldn't make a full copy of PostgreSQL on db-01. It tries again in half an hour. It said: curl: (22) The requested URL returned error: 403")
         ->and(historyKeep($history)->copies()->count())->toBe(1);
@@ -214,7 +214,8 @@ test('a copy that fails is tried again later, and the card says why', function (
         ->and($history->error)->toContain('couldn\'t make a full copy');
 
     $done = now()->getTimestamp();
-    $this->ssh->respondToSequence('@@archiver', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$done} 00000001000000000000001F 4096,\n")]]);
+    $again = $history->copies()->where('state', DatabaseHistoryCopy::RUNNING)->sole();
+    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@copying\n")], [historyLook(more: "@@copy done {$again->id} {$done} 00000001000000000000001F 4096,\n")]]);
     expect(historyKeep($history)->error)->not->toBeNull()->and(historyKeep($history)->error)->toBeNull();
 });
 
@@ -222,7 +223,7 @@ test('the next full copy waits for the night, and a big server is copied once a 
     $history = historyOn($this->server);
     historyCopy($history, '2026-12-15 02:40:00', '2026-12-16 11:50:00', $last);
     $this->travelTo(CarbonImmutable::parse($at, 'UTC'));
-    $this->ssh->respondTo('@@archiver', historyLook());
+    $this->ssh->respondTo('@@engine', historyLook());
 
     historyKeep($history);
 
@@ -238,7 +239,7 @@ test('the next full copy waits for the night, and a big server is copied once a 
 test('a hole in the log starts over with a fresh copy, and what came before can still be gone back to', function () {
     $history = historyOn($this->server);
     $old = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:20:00');
-    $this->ssh->respondTo('@@archiver', historyLook(more: "@@gap\n"));
+    $this->ssh->respondTo('@@engine', historyLook(more: "@@gap\n"));
 
     historyKeep($history);
 
@@ -254,7 +255,7 @@ test('a nearly full disk is said and starts nothing until there is room again', 
     historyCopy($history, '2026-12-14 02:40:00', '2026-12-16 11:20:00');
     $full = "db-01's disk is %d%% full, so Coresmith stopped keeping PostgreSQL's changes. Free some space: it starts again once the disk is under 85%% full.";
 
-    $this->ssh->respondToSequence('@@archiver', [[historyLook(more: "@@gap\n", disk: 91)], [historyLook(more: "@@gap\n", disk: 86)], [historyLook(more: "@@gap\n", disk: 84)]]);
+    $this->ssh->respondToSequence('@@engine', [[historyLook(more: "@@gap\n", disk: 91)], [historyLook(more: "@@gap\n", disk: 86)], [historyLook(more: "@@gap\n", disk: 84)]]);
     expect(historyKeep($history)->error)->toBe(sprintf($full, 91))
         ->and(historyKeep($history)->error)->toBe(sprintf($full, 86))
         ->and($history->line)->toBe(HISTORY_LINE)
@@ -266,7 +267,7 @@ test('a nearly full disk is said and starts nothing until there is room again', 
 
 test('no full copy starts while changes from before a hole still wait', function () {
     $history = historyOn($this->server);
-    $this->ssh->respondTo('@@archiver', historyLook(['00000001000000000000000A' => now()->getTimestamp()], "@@gap\n"))->respondTo('curl --fail-early', "@@sent 00000001000000000000000A\n");
+    $this->ssh->respondTo('@@engine', historyLook(['00000001000000000000000A' => now()->getTimestamp()], "@@gap\n"))->respondTo('curl --fail-early', "@@sent 00000001000000000000000A\n");
 
     historyKeep($history);
 
@@ -276,7 +277,7 @@ test('no full copy starts while changes from before a hole still wait', function
 test('changes that stay behind are named once they are ten minutes late', function () {
     $history = historyOn($this->server);
     $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:52:00');
-    $this->ssh->respondTo('@@archiver', historyLook(archiver: 'on 0 0 1797422390 170012 2000000000 40'));
+    $this->ssh->respondTo('@@engine', historyLook(engine: '1 0 40 17 2000000000'));
 
     expect(historyKeep($history)->error)->toBeNull();
     $this->travel(3)->minutes();
@@ -286,11 +287,11 @@ test('changes that stay behind are named once they are ten minutes late', functi
 
 test('what the server says when a check fails reaches the card, and a first check that fails is tried again', function () {
     $history = historyOn($this->server);
-    $this->ssh->respondTo('@@archiver', historyLook(['00000001000000000000000A' => now()->getTimestamp()]))->respondTo('mktemp', 'mktemp: failed to create file: No space left on device', 1);
+    $this->ssh->respondTo('@@engine', historyLook(['00000001000000000000000A' => now()->getTimestamp()]))->respondTo('mktemp', 'mktemp: failed to create file: No space left on device', 1);
     expect(historyKeep($history)->error)->toBe("Coresmith couldn't check PostgreSQL's changes on db-01. It said: mktemp: failed to create file: No space left on device")->and($history->trouble_since)->not->toBeNull();
 
     $history->delete();
-    $again = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'state' => DatabaseHistory::STARTING]);
+    $again = DatabaseHistory::query()->create(['server_id' => $this->server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::STARTING]);
     $this->ssh->respondTo('wal_segment_size', HISTORY_STATE);
     app()->call([new StartHistory($again), 'handle']);
     expect($again->refresh()->state)->toBe(DatabaseHistory::ON);
@@ -302,7 +303,7 @@ test('trouble shows at once, is emailed after ten minutes, and once more when it
     $history = historyOn($this->server);
     historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:50:00');
     $waiting = historyLook(['00000001000000000000000A' => now()->getTimestamp()]);
-    $this->ssh->respondTo('@@archiver', $waiting)->respondTo('curl --fail-early', "@@refused 403\n");
+    $this->ssh->respondTo('@@engine', $waiting)->respondTo('curl --fail-early', "@@refused 403\n");
 
     expect(historyKeep($history)->error)->toBe('The bucket refused PostgreSQL\'s changes with 403. Check its keys and permissions in Settings, Team.');
     Notification::assertNothingSent();
@@ -312,7 +313,7 @@ test('trouble shows at once, is emailed after ten minutes, and once more when it
     historyKeep($history);
     Notification::assertSentToTimes($owner, HistoryTroubleNotification::class, 1);
 
-    $this->ssh->respondTo('@@archiver', historyLook());
+    $this->ssh->respondTo('@@engine', historyLook());
     expect(historyKeep($history)->error)->toBeNull();
     Notification::assertSentTo($owner, HistoryTroubleNotification::class, fn(HistoryTroubleNotification $mail): bool => $mail->working);
 });
@@ -355,10 +356,10 @@ test('the card says what is missing, and stays away where it means nothing', fun
         ->and($card($this->shop, historyMember($this->team, TeamRole::Member)))->toBeNull();
     $this->actingAs($owner)->post(route('servers.databases.history.store', [$this->server, $this->shop]))->assertSessionHas('error', 'Connect a bucket in Settings, Team first. The changes and the copies go there.');
 
-    $mysql = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $redis = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Redis, 'name' => 'cache', 'status' => ManagedDatabase::READY, 'is_external' => false]);
     $outside = ManagedDatabase::factory()->for($this->server)->for($this->team)->create(['type' => DatabaseType::Postgresql, 'name' => 'old', 'status' => ManagedDatabase::READY, 'is_external' => true]);
-    expect($card($mysql, $owner))->toBeNull()->and($card($outside, $owner))->toBeNull();
-    $this->post(route('servers.databases.history.store', [$this->server, $mysql]))->assertNotFound();
+    expect($card($redis, $owner))->toBeNull()->and($card($outside, $owner))->toBeNull();
+    $this->post(route('servers.databases.history.store', [$this->server, $redis]))->assertNotFound();
 });
 
 test('going back makes a new database and leaves the live one alone', function () {
@@ -541,7 +542,7 @@ test('a bucket that changes starts over, one put back brings its minutes back, a
     $history = historyOn($this->server);
     $kept = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:55');
     $destination = $this->team->backupDestination()->first();
-    $this->ssh->respondTo('@@archiver', historyLook());
+    $this->ssh->respondTo('@@engine', historyLook());
     $histories = app(DatabaseHistories::class);
 
     $destination->forceFill(['bucket' => 'another'])->save();
@@ -563,11 +564,11 @@ test('a bucket that changes starts over, one put back brings its minutes back, a
 
 test('servers with the same name never share a folder, and a renamed one keeps its own', function () {
     $history = historyOn($this->server, ['folder' => null, 'bucket' => null]);
-    $twin = DatabaseHistory::query()->create(['server_id' => Server::factory()->for($this->team)->active()->create(['name' => 'db-01'])->id, 'state' => DatabaseHistory::STARTING]);
+    $twin = DatabaseHistory::query()->create(['type' => DatabaseType::Postgresql, 'server_id' => Server::factory()->for($this->team)->active()->create(['name' => 'db-01'])->id, 'state' => DatabaseHistory::STARTING]);
     $destination = $this->team->backupDestination()->first();
     expect(HistoryBucket::folder($destination, $history))->not->toBe(HistoryBucket::folder($destination, $twin));
 
-    $this->ssh->respondTo('@@archiver', historyLook(more: "@@gap\n"));
+    $this->ssh->respondTo('@@engine', historyLook(more: "@@gap\n"));
     $folder = historyKeep($history)->folder;
     $line = $history->line;
     $this->server->forceFill(['name' => 'db-renamed'])->save();
@@ -623,7 +624,7 @@ test('it stops by itself when the last PostgreSQL database on the server goes', 
 test('a server that comes from another Coresmith stops keeping what that one asked for', function (string $answer, bool $stops) {
     $this->ssh->respondTo('still-kept', $answer);
 
-    app(HistoryServer::class)->turnOffLeftover(app(SSHConnectionManager::class)->for($this->server));
+    app(PostgresHistory::class)->turnOffLeftover(app(SSHConnectionManager::class)->for($this->server));
 
     expect(str_contains(historySaid(), '/bin/true'))->toBe($stops);
 })->with([['still-kept', true], ['', false]]);

@@ -14,7 +14,7 @@ use App\Exceptions\ServerHasNoAddress;
 use App\Exceptions\SSHAuthenticationException;
 use App\Models\Application;
 use App\Models\Server;
-use App\Services\Database\History\HistoryServer;
+use App\Services\Database\History\HistoryEngines;
 use App\Services\SafeName;
 use App\Services\Server\SecurityHardening;
 use App\Services\SSH\KeyPairGenerator;
@@ -68,7 +68,11 @@ final class TakeOverServer implements ShouldQueue
             $probe = $ssh->probe($server, $pair->privateKey)->connect();
             $hardening->syncUserKeys($probe);
             $probe->execute($this->removeKey($user, $cloudKey))->throw();
-            rescue(fn() => app(HistoryServer::class)->turnOffLeftover($probe), report: false);
+
+            foreach (app(HistoryEngines::class)->all() as $engine) {
+                rescue(fn() => $engine->turnOffLeftover($probe), report: false);
+            }
+
             $probe->disconnect();
         } catch (Throwable $e) {
             $this->undo($old, $added, $user, $pair->publicKey);

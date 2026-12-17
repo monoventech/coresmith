@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\DatabaseType;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -30,9 +31,14 @@ class DatabaseHistory extends Model
 
     protected $guarded = ['id'];
 
-    public static function of(?Server $server): ?self
+    public static function of(?Server $server, DatabaseType $type): ?self
     {
-        return $server === null ? null : self::query()->where('server_id', $server->getKey())->first();
+        return $server === null ? null : self::query()->where('server_id', $server->getKey())->where('type', $type)->first();
+    }
+
+    public function engine(): string
+    {
+        return DatabaseEngine::nameOn($this->server, $this->type);
     }
 
     public function server(): BelongsTo
@@ -56,6 +62,7 @@ class DatabaseHistory extends Model
     protected function casts(): array
     {
         return [
+            'type' => DatabaseType::class,
             'segment_bytes' => 'integer',
             'major' => 'integer',
             'trouble_since' => 'datetime',

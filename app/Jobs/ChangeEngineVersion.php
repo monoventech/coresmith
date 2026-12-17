@@ -24,7 +24,7 @@ use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\History\DatabaseHistories;
-use App\Services\Database\History\HistoryServer;
+use App\Services\Database\History\PostgresHistory;
 use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\QueryStats;
 use App\Services\SSH\SSHConnection;
@@ -58,7 +58,7 @@ final class ChangeEngineVersion implements ShouldQueue
         $server = $this->engine->server;
         $progress = new EngineUpgrade($this->engine);
         $pause = AppPause::of($server?->getKey(), $this->stop);
-        $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('state', DatabaseHistory::ON)->first();
+        $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('type', DatabaseType::Postgresql)->where('state', DatabaseHistory::ON)->first();
         $held = null;
         $error = null;
         $version = null;
@@ -80,7 +80,7 @@ final class ChangeEngineVersion implements ShouldQueue
 
             $progress->step('switching');
             $held = $history;
-            $held === null || app(HistoryServer::class)->hold($connections->for($server));
+            $held === null || app(PostgresHistory::class)->hold($connections->for($server));
             $version = $this->back ? $upgrade->goBack($connections->for($server), $this->from, $this->to) : $upgrade->upgrade($connections->for($server), $this->from, $this->to);
         } catch (EngineBusy) {
             $error = "A backup or a restore is running on {$server->name}, so nothing changed. Try again once it's done.";

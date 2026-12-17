@@ -130,6 +130,13 @@ final class EngineTuner
         ]);
     }
 
+    public function record(SSHConnection $connection, string $file, string $settings, string $taken, bool $restart): void
+    {
+        $this->run($connection, DatabaseType::Mysql, 'while it keeps its log', [
+            self::START . "\n" . self::MYSQL, 'engine', DatabaseManager::LOCK, (string) self::BUSY_SECONDS, $restart ? '1' : '0', $taken, $file, MysqlDriver::unit($connection->server()->os_name), $settings, '',
+        ]);
+    }
+
     private function write(SSHConnection $connection, DatabaseType $type, EngineSettings $settings, int $serverMb, bool $now): void
     {
         $arguments = $type === DatabaseType::Postgresql

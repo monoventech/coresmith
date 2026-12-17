@@ -9,7 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Database\History;
 
 use App\Enums\Ability;
-use App\Enums\DatabaseType;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
@@ -20,18 +20,18 @@ use Carbon\CarbonImmutable;
 
 final readonly class HistoryPresenter
 {
-    public function __construct(private DatabaseHistories $histories) {}
+    public function __construct(private DatabaseHistories $histories, private HistoryEngines $engines) {}
 
     /**
-     * @return array{state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_turn_off: bool, can_go_back: bool}|null
+     * @return array{engine: string, restarts: bool, state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_turn_off: bool, can_go_back: bool}|null
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
-        if ($database->type !== DatabaseType::Postgresql || !$database->tunable()) {
+        if (!$database->tunable()) {
             return null;
         }
 
-        $history = DatabaseHistory::of($server);
+        $history = DatabaseHistory::of($server, $database->type);
         $mayChange = $user->can('update', $server);
 
         if ($history === null && !$mayChange) {
@@ -44,6 +44,8 @@ final readonly class HistoryPresenter
         $largest = $history?->copies()->where('bucket', $history->bucket)->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
 
         return [
+            'engine' => DatabaseEngine::nameOn($server, $database->type),
+            'restarts' => $this->engines->for($database->type)->restartsOn($server),
             'state' => $history->state ?? 'off',
             'error' => $history?->error === $refusal ? null : $history?->error,
             'plan_note' => $planNote,

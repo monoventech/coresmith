@@ -96,7 +96,7 @@
     {#if history.state === 'off' || history.state === 'failed'}
         <p class="m-0 text-[12.5px] text-muted-foreground">
             Make a new database as {database.name} was at any minute of the last 7 days, for example just before something
-            was deleted. Coresmith keeps every change to {server.name}'s PostgreSQL databases in your bucket.
+            was deleted. Coresmith keeps every change to {server.name}'s {history.engine} databases in your bucket.
         </p>
         {#if history.error}
             <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
@@ -126,7 +126,7 @@
         {/if}
     {:else if history.state === 'starting'}
         <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
-            Turning it on. PostgreSQL on {server.name} restarts once.
+            Turning it on.{history.restarts ? ` ${history.engine} on ${server.name} restarts once.` : ''}
         </p>
     {:else if history.state === 'stopping'}
         <p class="tint-primary m-0 mt-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
@@ -142,7 +142,7 @@
         {#if history.windows.length === 0}
             <p class="m-0 text-[12.5px] text-muted-foreground" role="status" data-testid="history-first">
                 {#if history.starting_up}
-                    Copying {server.name}'s PostgreSQL databases to your bucket. Once that's done, you can go back to
+                    Copying {server.name}'s {history.engine} databases to your bucket. Once that's done, you can go back to
                     any minute from then on.
                 {:else}
                     Coresmith keeps every change to {database.name}. The minutes you can go back to show here in a
@@ -227,8 +227,8 @@
             >
             <Dialog.Description
                 >{asking === 'off'
-                    ? `Coresmith stops keeping changes to ${server.name}'s PostgreSQL databases and deletes these copies from your bucket. Your other backups carry on.`
-                    : `It covers every PostgreSQL database on ${server.name}. Coresmith sends their changes to your bucket every minute and a full copy every night, and keeps 7 days of them. PostgreSQL restarts once now, so apps can't reach it for a few seconds.`}</Dialog.Description
+                    ? `Coresmith stops keeping changes to ${server.name}'s ${history.engine} databases and deletes these copies from your bucket. Your other backups carry on.`
+                    : `It covers every ${history.engine} database on ${server.name}. Coresmith sends their changes to your bucket every minute and a full copy every night, and keeps 7 days of them. ${history.restarts ? `${history.engine} restarts once now, so apps can't reach it for a few seconds.` : 'Nothing restarts.'}`}</Dialog.Description
             >
         </Dialog.Header>
         <Dialog.Footer>
