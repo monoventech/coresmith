@@ -11,11 +11,13 @@ namespace App\Jobs;
 use App\Enums\DatabaseType;
 use App\Exceptions\DatabaseServerSetupFailed;
 use App\Exceptions\ExistingDatabaseServerRefused;
+use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\RedisPorts;
 use App\Services\SSH\SSHConnectionManager;
+use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Str;
@@ -27,9 +29,11 @@ final class CreateDatabase implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    public int $tries = 2;
+    public int $maxExceptions = 2;
 
     public const LOCK_WAIT_SECONDS = 30;
+
+    public const ENGINE_WAIT_SECONDS = 20;
 
     public int $timeout = 1260;
 
@@ -38,8 +42,19 @@ final class CreateDatabase implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addHour();
+    }
+
     public function handle(SSHConnectionManager $connections, DatabaseManager $databases, RedisPorts $redisPorts): void
     {
+        if ($this->database->server !== null && DatabaseEngine::changingOn($this->database->server, $this->database->type) !== null) {
+            $this->release(self::ENGINE_WAIT_SECONDS);
+
+            return;
+        }
+
         $this->database->credentialsLock()->block(self::LOCK_WAIT_SECONDS, function () use ($connections, $databases, $redisPorts): void {
             $server = $this->database->server;
             $connection = $connections->for($server);

@@ -119,8 +119,10 @@ test.describe("a database's other users", () => {
         const sent = page.waitForRequest(
             (request) => /\/users\/\w+$/.test(request.url()) && request.method() === 'DELETE'
         )
+        const loaded = page.waitForEvent('load')
         await dialog(page).getByRole('button', { name: 'Remove it' }).click()
         expect((await sent).url()).toContain(rows[1].id)
+        await loaded
     })
 
     test('someone who may not change the database only reads the list', async ({ page }) => {

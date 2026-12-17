@@ -23,6 +23,7 @@ use App\Jobs\PruneReleases;
 use App\Jobs\RebootServer;
 use App\Jobs\UpdateServerRuntime;
 use App\Models\Application;
+use App\Models\DatabaseEngine;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
@@ -372,6 +373,12 @@ final class ServerController extends Controller
 
         if ($busy) {
             return back()->with('error', "A deploy is running on {$server->name}. Reboot once it finishes.");
+        }
+
+        $engine = DatabaseEngine::changingOn($server);
+
+        if ($engine !== null) {
+            return back()->with('error', "{$engine->name()} on {$server->name} is changing its version or settings. Reboot once it finishes.");
         }
 
         RebootServer::dispatch($server, request()->user());

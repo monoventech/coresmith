@@ -306,3 +306,12 @@ test('this very Coresmith, added the ordinary way, is pointed to This machine ra
         'fix' => null,
     ]]);
 });
+
+test("a PostgreSQL from its own repository is found by its unit's name", function (string $service, bool $found) {
+    expect(auditFinding(auditFindings(auditProbe(['services' => [$service]])), 'postgresql') !== null)->toBe($found);
+})->with([
+    ['postgresql-18.service', true],
+    ['postgresql.service', true],
+    ['postgresql@16-main.service', true],
+    ['postgresqld-exporter.service', false],
+]);

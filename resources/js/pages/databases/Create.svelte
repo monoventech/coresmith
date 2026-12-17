@@ -25,12 +25,12 @@
         server,
         apps = [],
         add_app_href = null,
-        postgres = { versions: [], system: '' }
+        postgres = { versions: [], shipped: null, system: '' }
     }: {
         server: { id: string; name: string; href: string }
         apps: App[]
         add_app_href: string | null
-        postgres?: { versions: number[]; system: string }
+        postgres?: { versions: number[]; shipped: number | null; system: string }
     } = $props()
 
     let engine = $state<Engine>('postgresql')
@@ -43,7 +43,7 @@
         postgres.versions.map((each, index) => ({
             value: String(each),
             label:
-                index === 0
+                each === postgres.shipped
                     ? `${each}, the one ${postgres.system} ships`
                     : index === postgres.versions.length - 1
                       ? `${each}, the newest`
