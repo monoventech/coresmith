@@ -37,7 +37,11 @@
         'application.deploy': 'deploy',
         'application.update': 'change apps',
         'application.logs': 'read logs',
-        'database.view': 'read databases'
+        'database.view': 'read databases',
+        'database.create': 'create databases',
+        'database.backup': 'back up databases',
+        'database.restore': 'copy databases from a backup',
+        'database.credentials': 'read database passwords'
     }
 
     let creating = $state(false)

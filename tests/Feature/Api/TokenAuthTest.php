@@ -287,7 +287,7 @@ test('deployment logs are reachable for the right team only', function () {
     $application = Application::factory()->for($team)->for(Server::factory()->for($team))->create();
     $deployment = Deployment::factory()->for($application)->create(['log' => 'composer install']);
 
-    $this->withHeaders(asToken(tokenFor($user, $team, [Ability::ViewApplication])))
+    $this->withHeaders(asToken(tokenFor($user, $team, [Ability::ViewApplication, Ability::ViewApplicationLogs])))
         ->getJson("/api/v1/applications/{$application->getKey()}/deployments/{$deployment->getKey()}")
         ->assertOk()
         ->assertJsonPath('data.log', 'composer install');
@@ -295,7 +295,7 @@ test('deployment logs are reachable for the right team only', function () {
     $outsider = apiUser(Team::factory()->create(), TeamRole::Owner);
     $this->app['auth']->forgetGuards();
 
-    $this->withHeaders(asToken(tokenFor($outsider, $outsider->teams()->first(), [Ability::ViewApplication])))
+    $this->withHeaders(asToken(tokenFor($outsider, $outsider->teams()->first(), [Ability::ViewApplication, Ability::ViewApplicationLogs])))
         ->getJson("/api/v1/applications/{$application->getKey()}/deployments/{$deployment->getKey()}")
         ->assertNotFound();
 });

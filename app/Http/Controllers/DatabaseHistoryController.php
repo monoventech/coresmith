@@ -16,6 +16,7 @@ use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\Backup;
+use App\Services\Database\DatabaseCopies;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RestorePlaces;
@@ -99,7 +100,7 @@ final class DatabaseHistoryController extends Controller
             'project_id' => $database->project_id,
             'type' => $database->type,
             'name' => $name,
-            'db_user' => strlen($name) <= DatabaseCopyController::USER_LENGTH ? $name : 'back_' . Str::lower(Str::random(12)),
+            'db_user' => strlen($name) <= DatabaseCopies::USER_LENGTH ? $name : 'back_' . Str::lower(Str::random(12)),
             'host' => $database->host,
             'port' => $database->port,
             'privilege_level' => $database->privilege_level,

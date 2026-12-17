@@ -37,7 +37,6 @@ use App\Services\Database\BackupListing;
 use App\Services\Database\BackupWatch;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
-use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseHandOver;
 use App\Services\Database\DatabaseHealth;
@@ -49,6 +48,7 @@ use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
+use App\Services\Database\NewDatabase;
 use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\Pool\PoolPresenter;
@@ -168,18 +168,15 @@ final class DatabaseController extends Controller
         ]);
     }
 
-    public function store(StoreDatabaseRequest $request, Server $server, AppDatabaseChoice $choice, DatabaseConnections $connections): RedirectResponse
+    public function store(StoreDatabaseRequest $request, Server $server, NewDatabase $new): RedirectResponse
     {
         $application = $request->application();
-        DatabaseEngine::startOn($server, $request->version());
 
         try {
-            $database = $choice->create($application, $request->type(), $request->privileges(), $server);
+            $database = $new->make($application, $server, $request->type(), $request->privileges(), $request->version());
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
-
-        $connections->connect($application, $database);
 
         return to_route('servers.databases.index', $server)
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");

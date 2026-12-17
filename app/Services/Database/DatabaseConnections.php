@@ -39,7 +39,7 @@ final readonly class DatabaseConnections
         if ($database->type === DatabaseType::Redis) {
             return $style === 'laravel'
                 ? ['REDIS_HOST' => $host, 'REDIS_PORT' => $port, 'REDIS_PASSWORD' => $password === '' ? 'null' : $password]
-                : ['REDIS_URL' => 'redis://' . ($password === '' ? '' : ':' . rawurlencode($password) . '@') . $host . ':' . $port];
+                : ['REDIS_URL' => $this->url($database, $host, $port)];
         }
 
         $postgres = $database->type === DatabaseType::Postgresql;
@@ -49,7 +49,18 @@ final readonly class DatabaseConnections
         return match ($style) {
             'laravel' => ['DB_CONNECTION' => $postgres ? 'pgsql' : 'mysql', 'DB_HOST' => $host, 'DB_PORT' => $port, 'DB_DATABASE' => $name, 'DB_USERNAME' => $user, 'DB_PASSWORD' => $password],
             'spring' => ['SPRING_DATASOURCE_URL' => 'jdbc:' . ($postgres ? 'postgresql' : 'mysql') . '://' . $host . ':' . $port . '/' . $name, 'SPRING_DATASOURCE_USERNAME' => $user, 'SPRING_DATASOURCE_PASSWORD' => $password],
-            default => ['DATABASE_URL' => ($postgres ? 'postgresql' : 'mysql') . '://' . rawurlencode($user) . ($password === '' ? '' : ':' . rawurlencode($password)) . '@' . $host . ':' . $port . '/' . rawurlencode($name)],
+            default => ['DATABASE_URL' => $this->url($database, $host, $port)],
+        };
+    }
+
+    public function url(ManagedDatabase $database, string $host, string $port): string
+    {
+        $password = $database->hasPassword() ? (string) $database->db_password : '';
+        $secret = $password === '' ? '' : ':' . rawurlencode($password);
+
+        return match ($database->type) {
+            DatabaseType::Redis => 'redis://' . ($secret === '' ? '' : "{$secret}@") . "{$host}:{$port}",
+            default => ($database->type === DatabaseType::Postgresql ? 'postgresql' : 'mysql') . '://' . rawurlencode((string) $database->db_user) . "{$secret}@{$host}:{$port}/" . rawurlencode((string) $database->name),
         };
     }
 
