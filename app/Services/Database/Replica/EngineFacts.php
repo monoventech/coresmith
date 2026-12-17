@@ -1,0 +1,48 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Database\Replica;
+
+final readonly class EngineFacts
+{
+    /**
+     * @param  array<string, int>  $least
+     * @param  list<string>  $extensions
+     */
+    private function __construct(
+        public string $processor,
+        public string $library,
+        public ?int $major,
+        public bool $follows,
+        public int $bytes,
+        public int $folders,
+        public string $records,
+        public array $least,
+        public array $extensions,
+    ) {}
+
+    public static function from(string $output): self
+    {
+        $machine = preg_match('/^@@facts (\S+) (\S+)$/m', $output, $said) === 1 ? $said : [null, '', ''];
+        $engine = preg_match('/^@@engine (\d+) ([01]) (\d+) (\d+) (\w+)$/m', $output, $said) === 1 ? $said : null;
+        preg_match_all('/^@@least (\w+) (\d+)$/m', $output, $least);
+        preg_match_all('/^@@extension ([a-z][a-z0-9_-]*)$/m', $output, $extensions);
+
+        return new self(
+            processor: $machine[1],
+            library: $machine[2],
+            major: $engine === null ? null : (int) $engine[1],
+            follows: ($engine[2] ?? '0') === '1',
+            bytes: (int) ($engine[3] ?? 0),
+            folders: (int) ($engine[4] ?? 0),
+            records: $engine[5] ?? '',
+            least: array_map(intval(...), array_combine($least[1], $least[2])),
+            extensions: $extensions[1],
+        );
+    }
+}
