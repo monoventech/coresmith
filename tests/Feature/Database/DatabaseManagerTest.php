@@ -416,7 +416,7 @@ test('a backup is compressed and readable only by root', function () {
     $commands = implode("\n", $transport->commands());
 
     expect($path)->toBe('/var/coresmith/backups/app_db/app_db-20260730120000.sql.gz')
-        ->and($commands)->toContain('mysqldump --single-transaction')
+        ->and($commands)->toContain('mysqldump --loose-set-gtid-purged=OFF --single-transaction')
         ->and($commands)->toContain('gzip')
         ->and($commands)->toContain('chmod 600');
 });
@@ -481,13 +481,31 @@ test('restoring mysql recreates the database as root, then runs the dump as its 
         "mysql --protocol=socket -e 'SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `app_db`; CREATE DATABASE `app_db` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;'",
         "mysql --protocol=socket -NBe 'SELECT @@log_bin AND NOT @@log_bin_trust_function_creators'",
         "mysql --protocol=socket -e 'GRANT ALL PRIVILEGES ON `app\\_db`.* TO '\\''app_user'\\''@'\\''localhost'\\'';'",
-        databaseManagerLoads("set -o pipefail; gunzip -c '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz' | runuser -u nobody -- mysql --defaults-file='/tmp/tmp.ReStOrE123' --binary-mode --local-infile=0 'app_db'"),
+        databaseManagerLoads($mysql->restore('app_db', '/var/coresmith/backups/app_db/app_db-20261110023000.sql.gz', '/tmp/tmp.ReStOrE123')),
         $mysql->command($mysql->revokeAll('app_db', 'app_user')),
         $mysql->command($mysql->grant('app_db', 'app_user', PrivilegeLevel::Standard)),
         "rm -f '/tmp/tmp.ReStOrE123'",
     ])
         ->and($transport->uploads())->toBe(['/tmp/tmp.ReStOrE123' => "[client]\nuser=\"app_user\"\npassword=\"S3cretPassw0rd\"\nprotocol=socket\n"]);
 });
+
+test('a MySQL dump loads as the database user, without the lines only an administrator may run', function (string $gtids, string $end) {
+    $head = "-- MySQL dump 10.13  Distrib 8.0.46\n/*!40101 SET NAMES utf8mb4 */;\n";
+    $body = "CREATE TABLE `t` (`a` text);\nINSERT INTO `t` VALUES ('SET @@GLOBAL.GTID_PURGED=1'),('b');\n" . str_repeat("INSERT INTO `t` VALUES ('x');\n", 60);
+    $path = tempnam(sys_get_temp_dir(), 'dump');
+    file_put_contents($path, gzencode($head . $gtids . $body . $end));
+    $command = (new MysqlDriver)->restore('shop', $path, '/tmp/credentials');
+    $loaded = new Process(['bash', '-c', Str::before($command, ' | runuser')]);
+    $loaded->run();
+    unlink($path);
+
+    expect($loaded->isSuccessful())->toBeTrue()->and($loaded->getOutput())->toBe($head . $body)
+        ->and($command)->toEndWith(" | runuser -u nobody -- mysql --defaults-file='/tmp/credentials' --binary-mode --local-infile=0 'shop'");
+})->with([
+    'an ordinary one' => ['', ''],
+    'from a MySQL with transaction IDs' => ["SET @@SESSION.SQL_LOG_BIN= 0;\nSET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ '119b95f2-f959-11f1-895d-525555e88f1c:1-14';\n", "SET @@SESSION.SQL_LOG_BIN = @MYSQLDUMP_TEMP_LOG_BIN;\n"],
+    'with the IDs of several servers' => ["SET @@SESSION.SQL_LOG_BIN= 0;\nSET @@GLOBAL.GTID_PURGED=/*!80000 '+'*/ '119b95f2-f959-11f1-895d-525555e88f1c:1-14,\n219b95f2-f959-11f1-895d-525555e88f1c:1-5';\n", "SET @@SESSION.SQL_LOG_BIN = @MYSQLDUMP_TEMP_LOG_BIN;\n"],
+]);
 
 test('restoring postgres recreates it owned by its user with its grants and extensions, then runs the dump as that user in one transaction', function () {
     $transport = databaseManagerRestoreTransport();
