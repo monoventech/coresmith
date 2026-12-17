@@ -16,6 +16,7 @@ use App\Notifications\Preferences;
 use App\Notifications\ServerReachableNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Notifications\TeamNotifier;
+use App\Services\Deployment\AppSettings;
 use App\Services\Panel\Formats;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Notifications\Notification;
@@ -161,6 +162,7 @@ final class ServerReachability
             ->log('server_reachable');
 
         FleetChanged::forServer($server);
+        rescue(fn() => app(AppSettings::class)->catchUp($server), report: true);
 
         if ($server->unalerted_outages === 0) {
             $this->alert($server, new ServerReachableNotification($server, Formats::downFor($seconds), $since));

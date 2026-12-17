@@ -43,13 +43,15 @@ final class EnvController extends Controller
         $built = AppSettings::builtIn($changed);
         $runs = $this->settings->runs($application);
         $idle = $runs && AppSettings::idle($application);
-        $restarts = $runs && ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->outdated($application);
+        $away = AppSettings::away($application);
+        $restarts = $runs && !$away && ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->outdated($application);
         $restarts && $this->settings->renew($application);
 
         return back()->with('success', implode(' ', array_filter([
             'Saved.',
             match (true) {
                 $changed === [], count($built) === count($changed) => null,
+                $runs && $away => "{$server->name} isn't answering, so {$application->name} can't have the new values yet.",
                 $idle => "{$application->name} uses the new values when it starts.",
                 $restarts => "Restarting {$application->name} with the new values.",
                 $runs => "{$application->name} still runs with the older values.",
@@ -63,6 +65,10 @@ final class EnvController extends Controller
     {
         $this->authorize('update', $application);
         abort_unless($application->server_id === $server->id, 404);
+
+        if (AppSettings::away($application)) {
+            return back()->with('error', "{$server->name} isn't answering, so {$application->name} can't restart now.");
+        }
 
         $this->settings->waiting($application) && $this->settings->renew($application);
 

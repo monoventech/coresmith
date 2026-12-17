@@ -12,7 +12,12 @@ export type BackupRow = {
 
 export type BackupList = { rows: BackupRow[]; pages?: Pages; server_error: string | null; s3_error: string | null }
 
-export type AppSettings = { state: 'older' | 'restarting' | 'failed' | 'unsure'; error: string | null }
+export type AppSettings = {
+    state: 'older' | 'restarting' | 'failed' | 'unsure' | 'away'
+    error: string | null
+    server?: string
+    follows?: boolean
+}
 
 export type ConnectedApp = {
     name: string
