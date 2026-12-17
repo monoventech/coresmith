@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.71 (2026-12-17)
+
+### Fixed
+- fix: an import that fails never leaves a database empty, and Supabase and Heroku dumps come in whole (#357)
+- fix: the installer says what holds ports 80 and 443 before it changes anything (#354)
+
+### Changed
+- chore: Guzzle 7.19.1 closes an advisory published today (#358)
+
 ## v0.8.70 (2026-12-16)
 
 ### Added
