@@ -44,10 +44,14 @@ final class DatabasePoolController extends Controller
             return back()->with('error', self::BUSY);
         }
 
-        $pool = $this->pools->ask($database, PoolMode::from((string) $asked['mode']), (int) $asked['size']);
-        KeepPool::dispatch($server, $pool);
+        $before = $database->pool?->state;
+        KeepPool::dispatch($server, $this->pools->ask($database, PoolMode::from((string) $asked['mode']), (int) $asked['size']));
 
-        return back()->with('success', $pool->running() ? "Saving connection pooling for {$database->name}." : "Setting up connection pooling for {$database->name}.");
+        return back()->with('success', match ($before) {
+            DatabasePool::ON => "Saving connection pooling for {$database->name}.",
+            DatabasePool::ENDING => "Connection pooling is back on for {$database->name}.",
+            default => "Setting up connection pooling for {$database->name}.",
+        });
     }
 
     public function destroy(Request $request, Server $server, ManagedDatabase $database): RedirectResponse

@@ -21,6 +21,7 @@ use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
+use App\Models\DatabasePool;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -97,6 +98,7 @@ final class MailPreviews
         ]);
         $stopped = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'power_state' => PowerState::Stopped]);
         $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop']);
+        DatabasePool::factory()->for($database, 'database')->create();
         $now = CarbonImmutable::now();
         $engine = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Mysql, 'trouble_since' => $now->subMinutes(2)]);
         $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'trouble_since' => $now->subMinutes(12)]);

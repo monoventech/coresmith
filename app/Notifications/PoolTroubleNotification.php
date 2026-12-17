@@ -48,11 +48,7 @@ final class PoolTroubleNotification extends Notification implements ShouldQueue
 
         $this->working
             ? $mail->subject("Connection pooling on {$this->server->name} is running again")->line('Apps that connect through it can reach their databases.')
-            : $mail->subject("Connection pooling on {$this->server->name} isn't running")->line("Apps that connect through it can't reach their databases. Coresmith keeps trying to start it.");
-
-        if ($this->problem !== null) {
-            $mail->line($this->problem);
-        }
+            : $mail->subject("Connection pooling on {$this->server->name} isn't running")->line("Apps that connect through it can't reach their databases. " . ($this->problem ?? 'Coresmith keeps trying to start it.'));
 
         $mail->fact('Found stopped', Formats::moment($this->since), fill: $this->working ? Fill::Empty : Fill::Danger)
             ->fact($databases->count() === 1 ? 'Database' : 'Databases', Formats::some($databases->all()));

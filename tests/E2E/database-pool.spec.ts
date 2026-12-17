@@ -115,6 +115,14 @@ test.describe('connection pooling', () => {
         await expect(card(page).getByRole('status')).toHaveText(
             'Turned off. Deploy ledger, which still connects through it.'
         )
+
+        current.pool = { ...ON, size: 20 }
+        const body = await sending(page, 'POST', () =>
+            card(page).getByRole('button', { name: 'Turn it back on' }).click()
+        )
+        expect(body).toEqual({ mode: 'session', size: 20 })
+        await card(page).getByRole('button', { name: 'Change' }).click()
+        await expect(dialog(page)).toContainText("so there's nothing to deploy.")
     })
 
     test('a change under way keeps the pool, and one that fails says why', async ({ page }) => {

@@ -179,6 +179,13 @@
         {#if pool.stopped}
             {@render stopped()}
         {/if}
+        {#if pool.can_change && waiting !== ''}
+            <div class="mt-3">
+                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={startAgain}
+                    >Turn it back on</Button
+                >
+            </div>
+        {/if}
     {/if}
 </div>
 
@@ -188,8 +195,8 @@
         role="alert"
     >
         <p class="m-0 min-w-0 flex-1 basis-64">
-            It stopped running, so apps that use it can't reach this database. Coresmith keeps trying to start it.
-            {pool.error}
+            It stopped running, so apps that use it can't reach this database.
+            {pool.error ?? 'Coresmith keeps trying to start it.'}
         </p>
         {#if pool.can_change && on}
             <Button
@@ -215,7 +222,9 @@
             <Dialog.Header>
                 <Dialog.Title>Connection pooling for {databaseName}</Dialog.Title>
                 <Dialog.Description
-                    >Your apps switch to it when you next deploy them. Until then they connect as they do now.</Dialog.Description
+                    >{on
+                        ? "Your apps keep using the pool, so there's nothing to deploy."
+                        : 'Your apps switch to it when you next deploy them. Until then they connect as they do now.'}</Dialog.Description
                 >
             </Dialog.Header>
             <div class="flex flex-col gap-1.5">

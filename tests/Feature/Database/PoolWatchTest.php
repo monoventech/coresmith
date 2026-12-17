@@ -142,8 +142,10 @@ test('the email names the databases someone may see, and says when it stopped', 
     $server = $pool->database->server;
 
     $down = (string) (new PoolTroubleNotification($server, false, now(), 'Something else already uses port 6432.'))->toMail($owner)->render();
+    $unknown = (string) (new PoolTroubleNotification($server, false, now()))->toMail($owner)->render();
     $up = (new PoolTroubleNotification($server, true, now()))->toMail($owner);
 
-    expect($down)->toContain('Coresmith keeps trying to start it.')->toContain('Something else already uses port 6432.')->toContain('shop')
+    expect($down)->toContain('Something else already uses port 6432.')->toContain('shop')->not->toContain('keeps trying')
+        ->and($unknown)->toContain('Coresmith keeps trying to start it.')
         ->and($up->subject)->toBe('Connection pooling on forge-01 is running again');
 });

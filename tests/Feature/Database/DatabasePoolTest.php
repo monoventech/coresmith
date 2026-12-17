@@ -162,7 +162,7 @@ test('turning it on again before every app left hands them the pool back at once
     poolTransport()->respondTo(POOL_SETUP, "coresmith-pool: refused\n", 3);
 
     $this->actingAs(poolMember($database));
-    poolAsk($database);
+    poolAsk($database)->assertSessionHas('success', 'Connection pooling is back on for shop.');
 
     expect($pool->fresh()->only(['state', 'changing']))->toBe(['state' => 'on', 'changing' => false])
         ->and($pool->fresh()->error)->toContain('refused the setup')

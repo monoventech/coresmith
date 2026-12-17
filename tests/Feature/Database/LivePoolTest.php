@@ -62,6 +62,9 @@ test('a real pool lets the right people in, follows a new password and leaves no
         $pools->keep($connection, [$pool], upkeep: true);
         expect($ask($shop, 'a new one'))->toBe($shop->db_user)->and($pools->runs($connection))->toBeTrue();
 
+        $waited = $connection->execute('cd /; export PGPASSWORD=' . escapeshellarg('a new one') . '; units=$(systemctl list-units --type=service --state=running --plain --no-legend "postgresql*" | awk \'{ print $1 }\'); (sleep 0.3; systemctl restart $units) & for n in $(seq 30); do psql -XAt -h 127.0.0.1 -p ' . DatabasePool::PORT . " -U {$shop->db_user} -d {$shop->name} -c 'SELECT 1'; sleep 0.1; done 2> /dev/null | grep -c 1; wait", sudo: true)->output;
+        expect((int) trim($waited))->toBeGreaterThanOrEqual(27)->and($ask($shop, 'a new one'))->toBe($shop->db_user);
+
         $process = fn(): string => trim($connection->execute('systemctl show -p MainPID --value coresmith-pooler')->output);
         $before = $process();
         $connection->execute('kill -9 ' . escapeshellarg($before) . '; for try in 1 2 3 4 5 6 7 8 9 10; do pg_isready -q -h 127.0.0.1 -p ' . DatabasePool::PORT . ' && break; sleep 1; done', sudo: true);
