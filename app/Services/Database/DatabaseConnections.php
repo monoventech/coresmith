@@ -62,13 +62,18 @@ final readonly class DatabaseConnections
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_connected');
     }
 
-    public function disconnect(Application $application, ManagedDatabase $database): void
+    public function detach(Application $application, ManagedDatabase $database): void
     {
         $application->databases()->detach($database->getKey());
 
         if (ServerLinks::across($application, $database) && $application->server !== null && $database->server !== null) {
             $this->links->settle($database->server, $application->server);
         }
+    }
+
+    public function disconnect(Application $application, ManagedDatabase $database): void
+    {
+        $this->detach($application, $database);
 
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_disconnected');
     }

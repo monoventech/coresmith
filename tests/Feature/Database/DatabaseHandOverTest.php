@@ -15,6 +15,7 @@ use App\Models\ServerLink;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Deployment\AppSettings;
+use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -165,6 +166,31 @@ test('an app whose server cannot be linked keeps running as it was', function ()
         ->and($app->databases()->pluck('name')->all())->toBe(['shop'])
         ->and(($this->shown)()[0]['error'])->toContain('forge-0');
     Queue::assertPushed(LinkServers::class, fn(LinkServers $job): bool => $job->link->is(ServerLink::query()->sole()));
+    expect(Activity::query()->whereIn('description', ['database_connected', 'database_disconnected'])->count())->toBe(0);
+});
+
+test('variables changed while the servers are being linked stay changed', function () {
+    $app = handOverApp($this->home, 'storefront');
+    $this->shop->applications()->attach($app);
+    $ssh = handOverTransports($this->home, $this->other);
+    $ssh['forge-01']->onCommand('latest-handshakes', function () use ($app): void {
+        $fresh = $app->fresh();
+        app(AppSettings::class)->change($fresh, str_replace('DEBUG=0', 'DEBUG=1', (string) $fresh->env_variables));
+    });
+    ($this->take)();
+
+    expect(handOverRun(Queue::pushed(SwitchDatabase::class)->sole()))->toBeNull()
+        ->and($app->refresh()->env_variables)->toContain('DEBUG=1')->toContain('/shop_copy"');
+});
+
+test('a link is skipped only while an app is really leaving its database', function () {
+    $app = handOverApp($this->other, 'storefront');
+    $this->shop->applications()->attach($app);
+    ($this->take)();
+    expect(app(ServerLinks::class)->needed($app))->toHaveCount(0);
+
+    $this->travel(2)->hours();
+    expect(app(ServerLinks::class)->needed($app))->toHaveCount(1);
 });
 
 test('a switch that is cut off halfway stays open, and finishes when tried again', function () {

@@ -32,7 +32,7 @@ final readonly class DatabaseHandOver
 
     public const FAILED = 'failed';
 
-    private const STALLED_MINUTES = 60;
+    public const STALLED_MINUTES = 60;
 
     private const STOPPED = 'The switch stopped before it finished.';
 
@@ -119,7 +119,14 @@ final readonly class DatabaseHandOver
 
         if (ServerLinks::across($application, $to)) {
             $unlinked = $this->links->join($this->links->between($to->server, $application->server));
-            $unlinked === null || $this->leave($application, $to, $unlinked);
+
+            if ($unlinked !== null) {
+                $this->connections->detach($application, $to);
+
+                throw new RuntimeException($unlinked);
+            }
+
+            $application->refresh();
         }
 
         $before = (string) $application->env_variables;
@@ -132,7 +139,9 @@ final readonly class DatabaseHandOver
             } catch (SettingsTurnedDown $turnedDown) {
                 $application->refresh();
                 $application->env_variables === $given ? $this->settings->change($application, $before) : $this->connections->write($application, $from);
-                $this->leave($application, $to, $turnedDown->getMessage() . " It uses {$from->name} again.");
+                $this->connections->disconnect($application, $to);
+
+                throw new RuntimeException($turnedDown->getMessage() . " It uses {$from->name} again.", previous: $turnedDown);
             }
         }
 
@@ -176,13 +185,6 @@ final readonly class DatabaseHandOver
             is_string($error) => ['state' => self::FAILED, 'error' => $error],
             default => ['state' => null, 'error' => null],
         };
-    }
-
-    private function leave(Application $application, ManagedDatabase $to, string $reason): never
-    {
-        $this->connections->disconnect($application, $to);
-
-        throw new RuntimeException($reason);
     }
 
     /**

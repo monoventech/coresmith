@@ -17,6 +17,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\User;
+use App\Services\Database\DatabaseHandOver;
 use App\Services\Database\Replica\ReplicaLinks;
 use App\Services\Database\Replica\ReplicaReach;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -67,7 +68,12 @@ final class ServerLinks
      */
     public function needed(Application $application): Collection
     {
-        return $application->databases()->where('databases.server_id', '!=', $application->server_id)->whereNull('application_database.switching_at')->get()->unique('server_id')->values()
+        $stalled = now()->subMinutes(DatabaseHandOver::STALLED_MINUTES);
+
+        return $application->databases()
+            ->where('databases.server_id', '!=', $application->server_id)
+            ->where(fn(EloquentBuilder $stays) => $stays->whereNull('application_database.switching_at')->orWhere('application_database.switching_at', '<', $stalled))
+            ->get()->unique('server_id')->values()
             ->map(fn(ManagedDatabase $database): ServerLink => $this->row((string) $database->server_id, (string) $application->server_id));
     }
 
