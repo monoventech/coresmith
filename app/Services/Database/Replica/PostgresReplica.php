@@ -29,6 +29,8 @@ final class PostgresReplica
 
     public const SWITCH_SECONDS = 360;
 
+    public const STEP_SECONDS = 150;
+
     public const COPY_SECONDS = 43200;
 
     private const BUSY_SECONDS = 20;
@@ -75,7 +77,7 @@ final class PostgresReplica
         }
     }
 
-    public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, bool $aside): void
+    public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, bool $aside, bool $tight): void
     {
         $settings = (new EngineSettings(EngineSettings::suggested(DatabaseType::Postgresql, $serverMb)->memoryMb, $facts->least['max_connections'] ?? EngineSettings::usualConnections(DatabaseType::Postgresql)))->postgres($serverMb);
         $lines = implode('', array_map(fn(string $name, string|int $value): string => "{$name} = '{$value}'\n", array_keys([...$facts->least, ...$settings]), [...$facts->least, ...$settings]));
@@ -90,7 +92,7 @@ final class PostgresReplica
         $connection->execute(implode(' ', array_map(escapeshellarg(...), [
             'systemd-run', '--quiet', '--collect', '--unit=' . PostgresReplicaScripts::UNIT, '--setenv=HOME=/root',
             '--property=Nice=10', '--property=RuntimeMaxSec=' . self::COPY_SECONDS, '--property=KillMode=process',
-            'bash', "{$work}/copy", (string) $facts->major, $from, "{$work}/least", $aside ? '1' : '0',
+            'bash', "{$work}/copy", (string) $facts->major, $from, "{$work}/least", $aside ? '1' : '0', $tight ? '1' : '0',
         ])), sudo: true)->throw();
     }
 
@@ -111,7 +113,7 @@ final class PostgresReplica
 
     public function stop(SSHConnection $connection, int $major): string
     {
-        $result = $this->run($connection, PostgresReplicaScripts::STOP, self::SWITCH_SECONDS, (string) $major, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS);
+        $result = $this->run($connection, PostgresReplicaScripts::STOP, self::STEP_SECONDS, (string) $major, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS);
 
         if (preg_match('/^' . PostgresReplicaScripts::SAYS . ' stopped ([0-9A-F]+\/[0-9A-F]+)$/m', $result->output, $at) === 1) {
             return $at[1];
@@ -129,7 +131,7 @@ final class PostgresReplica
 
     public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): ?CarbonImmutable
     {
-        $result = $this->run($connection, PostgresReplicaScripts::PROMOTE, self::SWITCH_SECONDS, (string) $major, $upTo ?? '-', (string) self::kept($diskMb));
+        $result = $this->run($connection, PostgresReplicaScripts::PROMOTE, self::STEP_SECONDS, (string) $major, $upTo ?? '-', (string) self::kept($diskMb));
 
         if (preg_match('/^' . PostgresReplicaScripts::SAYS . ' live (\d+)$/m', $result->output, $last) === 1) {
             return $last[1] === '0' ? null : CarbonImmutable::createFromTimestamp((int) $last[1]);
@@ -146,16 +148,30 @@ final class PostgresReplica
 
     public function startAgain(SSHConnection $connection, int $major): void
     {
-        $this->run($connection, PostgresReplicaScripts::AGAIN, self::SWITCH_SECONDS, (string) $major)->throw();
+        $this->run($connection, PostgresReplicaScripts::AGAIN, self::STEP_SECONDS, (string) $major)->throw();
     }
 
     public function follow(SSHConnection $connection, int $major, string $from): void
     {
-        $result = $this->run($connection, PostgresReplicaScripts::FOLLOW, self::SWITCH_SECONDS, (string) $major, $from);
+        $result = $this->run($connection, PostgresReplicaScripts::FOLLOW, self::STEP_SECONDS, (string) $major, $from);
 
         if (!$this->says($result->output, 'follows')) {
             throw new ReplicaRefused("PostgreSQL on {$connection->server()->name} didn't start as the replica." . $this->detail($result->output, 'refused'));
         }
+    }
+
+    public function fence(SSHConnection $connection, int $major): void
+    {
+        $result = $this->run($connection, PostgresReplicaScripts::FENCE, self::STEP_SECONDS, (string) $major);
+
+        if (!$this->says($result->output, 'fenced')) {
+            throw new ReplicaRefused("PostgreSQL on {$connection->server()->name} doesn't answer, and Coresmith couldn't stop it, so nothing changed. Stop it or turn that server off, then try again.");
+        }
+    }
+
+    public function release(SSHConnection $connection): void
+    {
+        $this->run($connection, PostgresReplicaScripts::RELEASE, self::LOOK_SECONDS)->throw();
     }
 
     public function forbid(SSHConnection $connection, int $major): void

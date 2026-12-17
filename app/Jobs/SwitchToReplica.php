@@ -10,50 +10,52 @@ namespace App\Jobs;
 
 use App\Exceptions\EngineBusy;
 use App\Exceptions\ReplicaRefused;
-use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseReplica;
 use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\Database\Replica\ReplicaSwitch;
+use App\Services\Database\Replica\ReplicaTurn;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
-use Illuminate\Support\Facades\Cache;
-use RuntimeException;
 use Throwable;
 
 final class SwitchToReplica implements ShouldQueue
 {
     use Queueable;
 
+    public const TURN_SECONDS = 3;
+
     public bool $deleteWhenMissingModels = true;
 
     public int $maxExceptions = 1;
 
-    public int $timeout = 600;
+    public int $timeout = 900;
 
     public function __construct(public readonly DatabaseReplica $replica, public readonly bool $without)
     {
-        $this->onQueue('provisioning');
-    }
-
-    /**
-     * @return list<object>
-     */
-    public function middleware(): array
-    {
-        return [KeepReplica::turn($this->replica, $this->timeout)->releaseAfter(3)];
+        $this->onQueue('server-tasks');
     }
 
     public function retryUntil(): DateTimeInterface
     {
-        return now()->addMinutes(20);
+        return now()->addMinutes(ReplicaSwitch::QUEUE_MINUTES);
     }
 
     public function handle(ReplicaSwitch $switch, DatabaseReplicas $replicas): void
     {
+        ReplicaTurn::take($this->replica, fn() => $this->switch($switch, $replicas)) || $this->release(self::TURN_SECONDS);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        KeepReplica::dispatch($this->replica);
+    }
+
+    private function switch(ReplicaSwitch $switch, DatabaseReplicas $replicas): void
+    {
         $replica = $this->replica->fresh(['server', 'replicaServer']);
 
-        if ($replica?->state !== DatabaseReplica::SWITCHING) {
+        if ($replica === null || !$switch->waiting($replica)) {
             return;
         }
 
@@ -68,15 +70,9 @@ final class SwitchToReplica implements ShouldQueue
             $replicas->notSwitched($replica, $refused->getMessage());
         } catch (Throwable $e) {
             report($e);
-            $replicas->notSwitched($replica, "Coresmith couldn't switch. " . SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e)));
+            KeepReplica::dispatch($replica)->delay(KeepReplica::SOON_SECONDS);
         } finally {
             $replicas->letGo(...$servers);
         }
-    }
-
-    public function failed(?Throwable $exception): void
-    {
-        Cache::lock(KeepReplica::turn($this->replica, $this->timeout)->getLockKey($this))->forceRelease();
-        KeepReplica::dispatch($this->replica);
     }
 }

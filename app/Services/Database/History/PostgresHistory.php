@@ -118,7 +118,7 @@ final readonly class PostgresHistory extends HistoryEngine
 
     public function empty(SSHConnection $connection): void
     {
-        $connection->execute("find ~postgres/coresmith-log -name '*.gz' -delete", sudo: true)->throw();
+        $connection->execute("[ ! -d ~postgres/coresmith-log ] || find ~postgres/coresmith-log -name '*.gz' -delete", sudo: true)->throw();
     }
 
     public function startOver(SSHConnection $connection): void

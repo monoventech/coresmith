@@ -168,12 +168,12 @@ final class ServerLinks
 
     private function replicaOn(Server $server): ?string
     {
-        $replica = DatabaseReplica::query()->touching($server)->with(['server', 'replicaServer'])->first();
+        $replica = DatabaseReplica::query()->touching($server)->where('state', '!=', DatabaseReplica::LEFT)->with(['server', 'replicaServer'])->first();
 
         return match (true) {
-            $replica === null => null,
-            $replica->server_id === $server->getKey() => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer?->name}. Remove the replica first.",
-            default => "{$server->name} holds the replica of {$replica->engine()} on {$replica->server?->name}. Remove the replica first.",
+            $replica === null || ($replica->server?->unreachable_since !== null && $replica->replicaServer?->unreachable_since !== null) => null,
+            $replica->server_id === $server->getKey() => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer?->name}. Switch to it, or remove the replica first.",
+            default => "{$server->name} {$replica->holding()}. Remove the replica first.",
         };
     }
 

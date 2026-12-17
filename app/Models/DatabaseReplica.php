@@ -37,7 +37,7 @@ class DatabaseReplica extends Model
 
     public const FAILED = 'failed';
 
-    public const KEPT = [self::COPYING, self::FOLLOWING, self::RETURNING];
+    public const LEFT = 'left';
 
     public const CHANGING = [self::STARTING, self::COPYING, self::SWITCHING, self::STOPPING];
 
@@ -51,7 +51,7 @@ class DatabaseReplica extends Model
 
     public static function of(?Server $server, DatabaseType $type): ?self
     {
-        return $server === null ? null : self::query()->where('server_id', $server->getKey())->where('type', $type)->first();
+        return $server === null ? null : self::query()->where('server_id', $server->getKey())->where('type', $type)->where('state', '!=', self::LEFT)->first();
     }
 
     public static function heldBy(?Server $server, DatabaseType $type): ?self
@@ -63,7 +63,11 @@ class DatabaseReplica extends Model
     {
         $held = self::heldBy($server, $type);
 
-        return $held === null ? null : "{$server?->name} holds the replica of {$held->engine()} on {$held->server?->name}. Create the database on {$held->server?->name} instead.";
+        return match (true) {
+            $held === null => null,
+            $held->state === self::LEFT => "{$server?->name} {$held->holding()}. Try again in a few minutes.",
+            default => "{$server?->name} {$held->holding()}. Create the database on {$held->server?->name} instead.",
+        };
     }
 
     public static function waitsFor(Server $server, ?DatabaseType $type = null): ?string
@@ -91,6 +95,24 @@ class DatabaseReplica extends Model
     public function engine(): string
     {
         return DatabaseEngine::nameOn($this->server, $this->type);
+    }
+
+    public function holding(): string
+    {
+        return $this->state === self::LEFT
+            ? "still has an old copy of {$this->server?->name}'s databases, which Coresmith clears once it answers"
+            : "holds the replica of {$this->engine()} on {$this->server?->name}";
+    }
+
+    public function down(): bool
+    {
+        return $this->server?->unreachable_since !== null
+            || DatabaseEngine::query()->where('server_id', $this->server_id)->where('type', $this->type)->where('trouble', DatabaseEngine::DOWN)->exists();
+    }
+
+    public function leftBehind(): bool
+    {
+        return $this->switched_at !== null && ($this->copied_at === null || $this->copied_at->lt($this->switched_at));
     }
 
     public function busy(): bool

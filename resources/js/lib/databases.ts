@@ -195,6 +195,7 @@ export type DatabaseReplica = {
     stuck: boolean
     plan_note: string | null
     places: { id: string; name: string; reason: string | null }[]
+    left: string[]
     can_change: boolean
     on: { name: string; href: string | null } | null
     error: string | null

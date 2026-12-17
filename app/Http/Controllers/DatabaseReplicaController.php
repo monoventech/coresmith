@@ -24,11 +24,14 @@ use App\Services\Database\Replica\ReplicaSwitch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
 
 final class DatabaseReplicaController extends Controller
 {
     private const BUSY = 'Coresmith is still working on the last change. Try again in a minute.';
+
+    private const ADD_SECONDS = 10;
 
     public function store(Request $request, Server $server, ManagedDatabase $database, DatabaseReplicas $replicas, ReplicaPlaces $places): RedirectResponse
     {
@@ -50,13 +53,20 @@ final class DatabaseReplicaController extends Controller
             throw ValidationException::withMessages(['server' => $reason]);
         }
 
-        $replica = DatabaseReplica::create(['server_id' => $server->getKey(), 'replica_server_id' => $other->getKey(), 'type' => $database->type, 'state' => DatabaseReplica::STARTING]);
+        $replica = Cache::lock("database-replica-add:{$server->getKey()}:{$database->type->value}", self::ADD_SECONDS)->get(fn(): ?DatabaseReplica => DatabaseReplica::of($server, $database->type) === null
+            ? DatabaseReplica::create(['server_id' => $server->getKey(), 'replica_server_id' => $other->getKey(), 'type' => $database->type, 'state' => DatabaseReplica::STARTING])
+            : null);
+
+        if (!$replica instanceof DatabaseReplica) {
+            return back();
+        }
+
         StartReplica::dispatch($replica);
 
         return back()->with('success', "Copying {$replica->engine()} to {$other->name}.");
     }
 
-    public function again(Server $server, ManagedDatabase $database, DatabaseReplicas $replicas): RedirectResponse
+    public function again(Server $server, ManagedDatabase $database): RedirectResponse
     {
         $replica = $this->replica($server, $database);
 
@@ -64,7 +74,7 @@ final class DatabaseReplicaController extends Controller
             return back();
         }
 
-        $aside = $replicas->leftBehind($replica);
+        $aside = $replica->leftBehind();
         $replica->forceFill(['state' => DatabaseReplica::STARTING, 'error' => null, 'trouble_since' => null])->touch();
         StartReplica::dispatch($replica, $aside);
 
@@ -74,7 +84,7 @@ final class DatabaseReplicaController extends Controller
     public function switch(Request $request, Server $server, ManagedDatabase $database): RedirectResponse
     {
         $replica = $this->replica($server, $database);
-        $without = (bool) $request->validate(['without' => ['required', 'boolean']])['without'];
+        $without = (bool) $request->validate(['without' => ['required', 'boolean']])['without'] && $replica->down();
 
         if ($replica->state !== DatabaseReplica::FOLLOWING || DatabaseEngine::changingOn($server, $database->type) !== null) {
             return back()->with('error', $replica->busy() ? self::BUSY : "The replica on {$replica->replicaServer?->name} isn't ready to take over.");
@@ -112,8 +122,13 @@ final class DatabaseReplicaController extends Controller
             return back()->with('error', self::BUSY);
         }
 
+        if ($replica->state === DatabaseReplica::FOLLOWING && $replica->down()) {
+            return back()->with('error', "PostgreSQL on {$server->name} doesn't answer, and {$replica->replicaServer?->name} has its databases. Switch to {$replica->replicaServer?->name} first.");
+        }
+
+        $before = $replica->state;
         $replica->forceFill(['state' => DatabaseReplica::STOPPING, 'error' => null])->touch();
-        EndReplica::dispatch($replica);
+        EndReplica::dispatch($replica, $before);
 
         return back()->with('success', "Removing the replica from {$replica->replicaServer?->name}.");
     }

@@ -202,7 +202,7 @@ Schedule::call(function (): void {
 })->everyMinute()->name('coresmith:keep-database-histories')->withoutOverlapping();
 
 Schedule::call(function (): void {
-    DatabaseReplica::query()->whereIn('state', [...DatabaseReplica::KEPT, DatabaseReplica::SWITCHING])->each(fn(DatabaseReplica $replica) => KeepReplica::dispatch($replica));
+    DatabaseReplica::query()->each(fn(DatabaseReplica $replica) => KeepReplica::dispatch($replica));
 })->everyMinute()->name('coresmith:keep-database-replicas')->withoutOverlapping();
 
 Schedule::call(fn() => DatabaseHistory::query()->each(fn(DatabaseHistory $history) => $history->state === DatabaseHistory::STOPPING ? EndHistory::dispatch($history) : ClearHistory::dispatch($history)))
