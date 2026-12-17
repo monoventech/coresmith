@@ -18,6 +18,7 @@ use App\Notifications\EngineUpgradeNotification;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -147,6 +148,7 @@ test('the upgrade installs, backs up, stops apps, switches and starts them again
     $upgrade = $engine->refresh()->upgrade;
 
     expect($order)->toBe(['install', 'back up', 'switch'])
+        ->and(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'pg_upgradecluster')))->toContain('[ -z "$planted" ] || continue')->toContain(escapeshellarg(PostgresExtensions::SHADOWED))
         ->and($engine->version)->toBe('19.0')
         ->and($upgrade)->toMatchArray(['state' => 'done', 'error' => null, 'kept' => 16, 'step' => null, 'steps' => ['installing' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done']])
         ->and(now()->diffInDays($upgrade['kept_until']))->toEqualWithDelta(7, 0.01)
