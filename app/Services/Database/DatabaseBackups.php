@@ -98,7 +98,7 @@ final class DatabaseBackups
             }
         }
 
-        throw $missing === null ? BackupNotListed::in($listing) : BackupNotListed::in($listing, $missing);
+        throw BackupNotListed::in($listing, $missing);
     }
 
     private function cacheKey(ManagedDatabase $database): string

@@ -17,6 +17,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\Teams\TeamAccess;
 use Closure;
+use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
@@ -59,7 +60,7 @@ final readonly class DatabaseCreator
         return Cache::lock('database-names:' . $server->team_id, 30)->block(15, fn(): ManagedDatabase => $make($this->freeName($server, $base, $type)));
     }
 
-    public function keepInSight(ManagedDatabase $database, mixed $user): void
+    public function keepInSight(ManagedDatabase $database, ?Authenticatable $user): void
     {
         if ($user instanceof User && $database->team !== null && !$this->access->canSeeDatabase($user, $database)) {
             $this->access->grant($database->team, $user, $database);

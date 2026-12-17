@@ -15,11 +15,11 @@ use RuntimeException;
 
 final class BackupNotListed extends RuntimeException implements ShouldntReport
 {
-    public static function in(BackupListing $listing, string $missing = "That backup isn't there anymore. Pick another one."): self
+    public static function in(BackupListing $listing, ?string $missing = null): self
     {
         return new self($listing->serverError !== null
             ? "{$listing->serverError} Check it's online, then try again."
-            : $listing->s3Error ?? $missing);
+            : $listing->s3Error ?? $missing ?? "That backup isn't there anymore. Pick another one.");
     }
 
     public function render(): RedirectResponse
