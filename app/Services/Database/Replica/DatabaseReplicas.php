@@ -91,13 +91,13 @@ final readonly class DatabaseReplicas
         $password = $replica->password ?? $this->passwordOn($replica) ?? Str::password(self::PASSWORD_LENGTH, symbols: false);
         $replica->forceFill(['password' => $password, 'major' => $facts->major, 'bytes' => $facts->bytes, 'copied' => 0])->save();
 
-        $engine->allow($live, (int) $facts->major, $password, $facts->diskMb());
+        $engine->allow($live, $facts, $password, $word = Str::random(self::PASSWORD_LENGTH));
         ReplicaTurn::hold($replica, ReplicaEngine::INSTALL_SECONDS + ReplicaTurn::SECONDS);
         $engine->prepare($there, $facts, clear: !$aside);
         ReplicaTurn::hold($replica);
         $engine->watch($live, (int) $facts->major, LinkAddresses::of($other));
         $engine->watch($there, (int) $facts->major, LinkAddresses::of($server));
-        $engine->copy($there, $facts, LinkAddresses::of($server), ServerMemory::mb($other), $password, $aside, $tight);
+        $engine->copy($there, $facts, LinkAddresses::of($server), ServerMemory::mb($other), $password, $word, $aside, $tight);
 
         $replica->forceFill(['state' => DatabaseReplica::COPYING, 'error' => null, 'trouble_since' => null, 'checked_at' => now()])->save();
     }
@@ -270,7 +270,7 @@ final readonly class DatabaseReplicas
         $refused = match (true) {
             $facts->major === null => "{$engine} on {$server->name} didn't answer. Check it's running, then try again.",
             $facts->follows => "{$engine} on {$server->name} is a replica itself, so it can't have one.",
-            ($kept = $this->engines->for($replica->type)->refusal($facts, (string) $server->name)) !== null => $kept,
+            ($kept = $this->engines->for($replica->type)->refusal($facts, (string) $server->name, $engine)) !== null => $kept,
             $facts->processor !== $there->processor => "{$server->name} and {$other->name} have different kinds of processors ({$facts->processor} and {$there->processor}). A replica needs the same kind.",
             $facts->library !== $there->library => "{$server->name} and {$other->name} run different versions of their system, and text would be sorted differently on each. Pick a server with the same system.",
             $room < $need && !$tight => 'The replica needs ' . Formats::bytes($need) . " free on {$other->name}, and " . Formats::bytes($room) . ' is free below the ' . DatabaseManager::DISK_LIMIT_PERCENT . '% where Coresmith stops.'
@@ -318,7 +318,7 @@ final readonly class DatabaseReplicas
         }
 
         if ($copy->copying) {
-            $replica->forceFill(['copied' => $reading?->copied ?? $replica->copied, 'bytes' => max((int) $replica->bytes, (int) $reading?->total), 'checked_at' => now()])->save();
+            $replica->forceFill(['copied' => $reading->copied ?? $copy->copied ?? $replica->copied, 'bytes' => max((int) $replica->bytes, (int) ($reading->total ?? $copy->total)), 'checked_at' => now()])->save();
 
             return;
         }

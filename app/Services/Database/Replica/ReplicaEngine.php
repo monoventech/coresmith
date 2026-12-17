@@ -9,7 +9,6 @@ declare(strict_types=1);
 namespace App\Services\Database\Replica;
 
 use App\Services\SSH\SSHConnection;
-use Carbon\CarbonImmutable;
 
 abstract class ReplicaEngine
 {
@@ -25,13 +24,15 @@ abstract class ReplicaEngine
 
     abstract public function facts(SSHConnection $connection): EngineFacts;
 
-    abstract public function refusal(EngineFacts $facts, string $server): ?string;
+    abstract public function refusal(EngineFacts $facts, string $server, string $engine): ?string;
 
-    abstract public function allow(SSHConnection $connection, int $major, #[\SensitiveParameter] string $password, int $diskMb): void;
+    abstract public function restarts(EngineFacts $facts): bool;
+
+    abstract public function allow(SSHConnection $connection, EngineFacts $facts, #[\SensitiveParameter] string $password, string $word): void;
 
     abstract public function prepare(SSHConnection $connection, EngineFacts $facts, bool $clear = true): void;
 
-    abstract public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, bool $aside, bool $tight): void;
+    abstract public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, string $word, bool $aside, bool $tight): void;
 
     abstract public function watch(SSHConnection $connection, int $major, string $other): void;
 
@@ -41,11 +42,11 @@ abstract class ReplicaEngine
 
     abstract public function stop(SSHConnection $connection, int $major): string;
 
-    abstract public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): ?CarbonImmutable;
+    abstract public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): TakeOver;
 
     abstract public function startAgain(SSHConnection $connection, int $major): void;
 
-    abstract public function follow(SSHConnection $connection, int $major, string $from): void;
+    abstract public function follow(SSHConnection $connection, int $major, string $from, ?string $at): void;
 
     abstract public function fence(SSHConnection $connection, int $major): void;
 

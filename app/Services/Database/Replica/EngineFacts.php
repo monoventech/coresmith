@@ -13,6 +13,7 @@ final readonly class EngineFacts
     /**
      * @param  array<string, int>  $least
      * @param  list<string>  $extensions
+     * @param  array<string, string>  $notes
      */
     private function __construct(
         public string $processor,
@@ -29,6 +30,7 @@ final readonly class EngineFacts
         public bool $elsewhere,
         public bool $mounted,
         public int $copy,
+        public array $notes,
     ) {}
 
     public static function from(string $output): self
@@ -38,6 +40,7 @@ final readonly class EngineFacts
         $engine = preg_match('/^@@engine (\d+) ([01]) (\d+) (\d+) (\w+)$/m', $output, $said) === 1 ? $said : null;
         preg_match_all('/^@@least (\w+) (\d+)$/m', $output, $least);
         preg_match_all('/^@@extension ([a-z][a-z0-9_-]*)$/m', $output, $extensions);
+        preg_match_all('/^@@note (\w+) (.+)$/m', $output, $notes);
 
         return new self(
             processor: $machine[1],
@@ -54,6 +57,7 @@ final readonly class EngineFacts
             elsewhere: preg_match('/^@@elsewhere$/m', $output) === 1,
             mounted: preg_match('/^@@mounted$/m', $output) === 1,
             copy: preg_match('/^@@copy (\d+)$/m', $output, $said) === 1 ? (int) $said[1] : 0,
+            notes: array_combine($notes[1], array_map(trim(...), $notes[2])),
         );
     }
 

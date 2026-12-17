@@ -13,12 +13,13 @@ use InvalidArgumentException;
 
 final readonly class ReplicaEngines
 {
-    public function __construct(public PostgresReplica $postgres) {}
+    public function __construct(public PostgresReplica $postgres, public MysqlReplica $mysql) {}
 
     public function for(DatabaseType $type): ReplicaEngine
     {
         return match ($type) {
             DatabaseType::Postgresql => $this->postgres,
+            DatabaseType::Mysql => $this->mysql,
             default => throw new InvalidArgumentException("{$type->value} has no replicas."),
         };
     }

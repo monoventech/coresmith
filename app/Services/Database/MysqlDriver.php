@@ -178,6 +178,11 @@ final class MysqlDriver
         return $osName === 'debian' ? '/etc/mysql/mariadb.conf.d/coresmith-history.cnf' : $this->file(self::unit($osName), 'history');
     }
 
+    public function replicaFile(?string $osName): string
+    {
+        return $osName === 'debian' ? '/etc/mysql/mariadb.conf.d/coresmith-replica.cnf' : $this->file(self::unit($osName), 'replica');
+    }
+
     /**
      * @return array{0: string, 1: string, 2: string, 3: string}
      */

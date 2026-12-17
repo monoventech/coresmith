@@ -36,7 +36,7 @@ final class PostgresReplica extends ReplicaEngine
         return EngineFacts::from($this->run($connection, PostgresReplicaScripts::FACTS, self::LOOK_SECONDS)->throw()->output);
     }
 
-    public function refusal(EngineFacts $facts, string $server): ?string
+    public function refusal(EngineFacts $facts, string $server, string $engine): ?string
     {
         return match (true) {
             $facts->folders > 0 || $facts->elsewhere => "PostgreSQL on {$server} keeps some of its data in other folders, and Coresmith can't copy those yet.",
@@ -46,9 +46,14 @@ final class PostgresReplica extends ReplicaEngine
         };
     }
 
-    public function allow(SSHConnection $connection, int $major, #[\SensitiveParameter] string $password, int $diskMb): void
+    public function restarts(EngineFacts $facts): bool
     {
-        $result = $connection->executeWithInput($this->command($connection->server(), PostgresReplicaScripts::ALLOW, [(string) $major, (string) self::kept($diskMb)]), $password . "\n", self::SWITCH_SECONDS, sudo: true);
+        return false;
+    }
+
+    public function allow(SSHConnection $connection, EngineFacts $facts, #[\SensitiveParameter] string $password, string $word): void
+    {
+        $result = $connection->executeWithInput($this->command($connection->server(), PostgresReplicaScripts::ALLOW, [(string) $facts->major, (string) self::kept($facts->diskMb())]), $password . "\n", self::SWITCH_SECONDS, sudo: true);
 
         if (!$result->successful()) {
             throw new ReplicaRefused("PostgreSQL on {$connection->server()->name} refused the replica's user." . $this->detail($result->output, 'refused'));
@@ -77,7 +82,7 @@ final class PostgresReplica extends ReplicaEngine
         }
     }
 
-    public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, bool $aside, bool $tight): void
+    public function copy(SSHConnection $connection, EngineFacts $facts, string $from, int $serverMb, #[\SensitiveParameter] string $password, string $word, bool $aside, bool $tight): void
     {
         $settings = (new EngineSettings(EngineSettings::suggested(DatabaseType::Postgresql, $serverMb)->memoryMb, $facts->least['max_connections'] ?? EngineSettings::usualConnections(DatabaseType::Postgresql)))->postgres($serverMb);
         $lines = implode('', array_map(fn(string $name, string|int $value): string => "{$name} = '{$value}'\n", array_keys([...$facts->least, ...$settings]), [...$facts->least, ...$settings]));
@@ -129,12 +134,12 @@ final class PostgresReplica extends ReplicaEngine
         };
     }
 
-    public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): ?CarbonImmutable
+    public function promote(SSHConnection $connection, int $major, ?string $upTo, int $diskMb): TakeOver
     {
         $result = $this->run($connection, PostgresReplicaScripts::PROMOTE, self::STEP_SECONDS, (string) $major, $upTo ?? '-', (string) self::kept($diskMb));
 
         if (preg_match('/^' . PostgresReplicaScripts::SAYS . ' live (\d+)$/m', $result->output, $last) === 1) {
-            return $last[1] === '0' ? null : CarbonImmutable::createFromTimestamp((int) $last[1]);
+            return new TakeOver($last[1] === '0' ? null : CarbonImmutable::createFromTimestamp((int) $last[1]));
         }
 
         $server = $connection->server()->name;
@@ -151,7 +156,7 @@ final class PostgresReplica extends ReplicaEngine
         $this->run($connection, PostgresReplicaScripts::AGAIN, self::STEP_SECONDS, (string) $major)->throw();
     }
 
-    public function follow(SSHConnection $connection, int $major, string $from): void
+    public function follow(SSHConnection $connection, int $major, string $from, ?string $at): void
     {
         $result = $this->run($connection, PostgresReplicaScripts::FOLLOW, self::STEP_SECONDS, (string) $major, $from);
 

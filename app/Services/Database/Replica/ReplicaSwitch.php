@@ -87,7 +87,8 @@ final readonly class ReplicaSwitch
 
         try {
             $this->step($replica, self::SWITCHING);
-            $this->engines->for($replica->type)->promote($this->connections->for($other), $major, $end, $disk);
+            $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, $end, $disk);
+            $this->note($replica, ['at' => $took->at]);
         } catch (Throwable $e) {
             if ($this->tookOver($replica) !== true) {
                 $this->startAgain($replica);
@@ -117,8 +118,8 @@ final readonly class ReplicaSwitch
 
         $this->step($replica, self::SWITCHING);
         $reading === null || $this->engines->for($replica->type)->fence($this->connections->for($server), $major);
-        $last = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, null, $this->engines->for($replica->type)->facts($this->connections->for($other))->diskMb());
-        $last === null || $replica->forceFill(['current_until' => $last])->save();
+        $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, null, $this->engines->for($replica->type)->facts($this->connections->for($other))->diskMb());
+        $took->lastChange === null || $replica->forceFill(['current_until' => $took->lastChange])->save();
         $this->finish($replica, follows: false);
     }
 
@@ -238,7 +239,7 @@ final readonly class ReplicaSwitch
         ReplicaTurn::hold($replica);
 
         try {
-            $this->engines->for($replica->type)->follow($this->connections->for($replica->replicaServer), (int) $replica->major, LinkAddresses::of($replica->server));
+            $this->engines->for($replica->type)->follow($this->connections->for($replica->replicaServer), (int) $replica->major, LinkAddresses::of($replica->server), ((array) $replica->switch)['at'] ?? null);
             $replica->forceFill(['copied_at' => now()])->save();
         } catch (Throwable $e) {
             $replica->forceFill(['state' => DatabaseReplica::RETURNING, 'error' => $e instanceof ReplicaRefused ? mb_substr($e->getMessage(), 0, 500) : null])->save();
