@@ -41,16 +41,19 @@ final class EnvController extends Controller
         $changed = $this->settings->change($application, $validated['env'] ?? null);
         activity()->performedOn($application)->log('environment_updated');
         $built = AppSettings::builtIn($changed);
-        $idle = AppSettings::idle($application);
-        $renewing = ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->outdated($application) && $this->settings->renew($application, fallBack: true);
+        $runs = $this->settings->runs($application);
+        $idle = $runs && AppSettings::idle($application);
+        $restarts = $runs && ($idle || (($validated['restart'] ?? false) && $request->user()->can('update', $application))) && $this->settings->outdated($application);
+        $restarts && $this->settings->renew($application);
 
         return back()->with('success', implode(' ', array_filter([
             'Saved.',
             match (true) {
                 $changed === [], count($built) === count($changed) => null,
-                $renewing => $idle ? "{$application->name} uses the new values when it starts." : "Restarting {$application->name} with the new values.",
-                $this->settings->runs($application) => "{$application->name} uses the new values once it restarts or deploys.",
-                default => 'The next deploy uses it.',
+                $idle => "{$application->name} uses the new values when it starts.",
+                $restarts => "Restarting {$application->name} with the new values.",
+                $runs => "{$application->name} still runs with the older values.",
+                default => "{$application->name} uses the new values from its next deploy.",
             },
             $built === [] ? null : Formats::some($built) . (count($built) === 1 ? ' is part of the build, so it changes at the next deploy.' : ' are part of the build, so they change at the next deploy.'),
         ])));
@@ -61,7 +64,7 @@ final class EnvController extends Controller
         $this->authorize('update', $application);
         abort_unless($application->server_id === $server->id, 404);
 
-        $this->settings->waiting($application) && $this->settings->renew($application, fallBack: true);
+        $this->settings->waiting($application) && $this->settings->renew($application);
 
         return back()->with('success', "Restarting {$application->name} with its new settings.");
     }

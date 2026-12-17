@@ -39,7 +39,7 @@ test('saving and restarting sends the new variables to the app at once', functio
         ->put(route('servers.applications.env.update', [$app->server, $app]), ['env' => "LOG_LEVEL=debug\n", 'restart' => true])
         ->assertSessionHas('success', 'Saved. Restarting shop with the new values.');
 
-    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($app) && $job->fallBack);
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($app) && $job->names === null);
     $this->get(route('servers.applications.show', [$app->server, $app]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('application.settings', ['state' => 'restarting', 'error' => null])->where('application.restarts', true));
 });
@@ -60,7 +60,7 @@ test('saving alone leaves the app as it runs and says so until it restarts', fun
 
     $this->actingAs(variablesUser($app))
         ->put(route('servers.applications.env.update', [$app->server, $app]), ['env' => "LOG_LEVEL=debug\n"])
-        ->assertSessionHas('success', 'Saved. shop uses the new values once it restarts or deploys.');
+        ->assertSessionHas('success', 'Saved. shop still runs with the older values.');
     Queue::assertNothingPushed();
     $this->get(route('servers.applications.show', [$app->server, $app]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('application.settings', ['state' => 'older', 'error' => null]));
@@ -80,8 +80,8 @@ test('a save says what it changes, and only restarts when something runs with it
     Queue::assertPushed(RenewApplication::class, $restarts);
 })->with([
     'nothing changed' => [[], "# quieter\nLOG_LEVEL=info\n", 'Saved.', 0],
-    'an app that was never deployed' => [['current_release' => null], "LOG_LEVEL=debug\n", 'Saved. The next deploy uses it.', 0],
-    'a static site' => [['type' => ApplicationType::Static, 'framework' => null], "LOG_LEVEL=debug\n", 'Saved. The next deploy uses it.', 0],
+    'an app that was never deployed' => [['current_release' => null], "LOG_LEVEL=debug\n", 'Saved. shop uses the new values from its next deploy.', 0],
+    'a static site' => [['type' => ApplicationType::Static, 'framework' => null], "LOG_LEVEL=debug\n", 'Saved. shop uses the new values from its next deploy.', 0],
     'only a build variable' => [[], "LOG_LEVEL=info\nVITE_TITLE=Shop\n", 'Saved. VITE_TITLE is part of the build, so it changes at the next deploy.', 0],
     'a build variable and another' => [[], "LOG_LEVEL=debug\nVITE_TITLE=Shop\nNEXT_PUBLIC_API=/api\n", 'Saved. Restarting shop with the new values. VITE_TITLE and NEXT_PUBLIC_API are part of the build, so they change at the next deploy.', 1],
 ]);

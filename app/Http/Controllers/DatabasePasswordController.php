@@ -8,14 +8,16 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
-use App\Services\Deployment\AppSettings;
-use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use RuntimeException;
 
 final class DatabasePasswordController extends Controller
@@ -40,7 +42,7 @@ final class DatabasePasswordController extends Controller
         return back()->with('databasePassword', (string) $database->db_password);
     }
 
-    public function update(Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases): RedirectResponse
+    public function update(Request $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases): RedirectResponse
     {
         $this->authorize('viewCredentials', $database);
         $this->assertHasPassword($server, $database);
@@ -65,16 +67,16 @@ final class DatabasePasswordController extends Controller
 
         return back()->with([
             'success' => match (true) {
-                $rotated['connected'] === [] => 'Password rotated. Give the new one to the apps that use it.',
-                $rotated['restarting'] === [] => 'Password rotated, and ' . Formats::some($rotated['connected']) . (count($rotated['connected']) === 1 ? ' has' : ' have') . ' the new one.',
-                default => 'Password rotated. Restarting ' . Formats::some($rotated['restarting']) . ' with the new one.',
+                $rotated['connected']->isEmpty() => 'Password rotated. Give the new one to the apps that use it.',
+                $rotated['restarting']->isEmpty() => 'Password rotated, and ' . app(TeamAccess::class)->names($request->user(), $rotated['connected']) . ($rotated['connected']->count() === 1 ? ' has' : ' have') . ' the new one.',
+                default => 'Password rotated. Restarting ' . app(TeamAccess::class)->names($request->user(), $rotated['restarting']) . ' with the new one.',
             },
             'databasePassword' => $password,
         ]);
     }
 
     /**
-     * @return array{connected: list<string>, restarting: list<string>}|null
+     * @return array{connected: Collection<int, Application>, restarting: Collection<int, Application>}|null
      */
     private function rotate(SSHConnectionManager $connections, DatabaseManager $databases, Server $server, ManagedDatabase $database, #[\SensitiveParameter] string $password): ?array
     {
@@ -89,11 +91,11 @@ final class DatabasePasswordController extends Controller
         }
 
         $database->forceFill(['db_password' => $password, 'credentials_shown_at' => now()])->save();
-        $connected = app(DatabaseConnections::class)->refresh($database);
+        $restarting = app(DatabaseConnections::class)->restart($database, dead: true);
 
         activity()->performedOn($database)->log('database_password_rotated');
 
-        return ['connected' => $connected, 'restarting' => app(AppSettings::class)->renewEach($database->applications()->orderBy('name')->get())];
+        return ['connected' => $database->applications()->orderBy('name')->get(), 'restarting' => $restarting];
     }
 
     private function assertHasPassword(Server $server, ManagedDatabase $database): void

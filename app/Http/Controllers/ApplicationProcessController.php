@@ -45,7 +45,7 @@ final class ApplicationProcessController extends Controller
         }
 
         if ($settings->waiting($application)) {
-            $settings->renew($application, fallBack: true);
+            $settings->renew($application);
 
             return back()->with('success', "Restarting {$application->name} with its new settings.");
         }

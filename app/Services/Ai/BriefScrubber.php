@@ -20,20 +20,19 @@ final class BriefScrubber
 
     private const NO_SECRET = ['null', 'true', 'false', 'none', 'yes', 'off'];
 
-    /** @var array<string, string> */
+    /** @var array<array-key, string> */
     private array $shortSecrets;
 
     public function __construct(private readonly ?Application $application)
     {
-        $pairs = $application === null ? [] : app(EnvironmentFile::class)->parse((string) $application->env_variables);
-
-        $this->shortSecrets = array_filter(
-            $pairs,
-            fn(string $value, string $key): bool => strlen($value) >= self::SHORTEST_SECRET && !in_array(strtolower($value), self::NO_SECRET, true) && preg_match(LogSanitizer::SECRET_NAME, $key) === 1,
+        $secrets = array_filter(
+            $application === null ? [] : LogSanitizer::known($application),
+            fn(string $key, string|int $value): bool => strlen((string) $value) >= self::SHORTEST_SECRET && !in_array(strtolower((string) $value), self::NO_SECRET, true) && preg_match(LogSanitizer::SECRET_NAME, $key) === 1,
             ARRAY_FILTER_USE_BOTH,
         );
 
-        uasort($this->shortSecrets, static fn(string $a, string $b): int => strlen($b) <=> strlen($a));
+        uksort($secrets, static fn(string|int $a, string|int $b): int => strlen((string) $b) <=> strlen((string) $a));
+        $this->shortSecrets = $secrets;
     }
 
     /**
@@ -52,8 +51,8 @@ final class BriefScrubber
     {
         $text = app(LogSanitizer::class)->sanitize($text, $this->application);
 
-        foreach ($this->shortSecrets as $key => $value) {
-            $text = str_replace($value, "[REDACTED:{$key}]", $text);
+        foreach ($this->shortSecrets as $value => $key) {
+            $text = str_replace((string) $value, "[REDACTED:{$key}]", $text);
         }
 
         $text = (string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $text);

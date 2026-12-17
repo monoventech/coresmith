@@ -331,7 +331,7 @@ final class DatabaseController extends Controller
                 'name' => (string) $application->name,
                 'href' => route('servers.applications.show', [$apps ?? $server, $application]),
                 'server' => $apps?->name,
-                'runs' => $settings->runs($application),
+                'runs' => $settings->restarts($application),
                 'settings' => $settings->state($application),
                 'can_restart' => $user->can('update', $application),
                 'link' => $apps === null || $link === null ? null : [

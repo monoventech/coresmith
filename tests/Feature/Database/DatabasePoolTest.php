@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\Pool\DatabasePools;
+use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
@@ -51,6 +52,14 @@ function poolApplication(ManagedDatabase $database, ApplicationType $type = Appl
     $application = Application::factory()->for($database->server)->for($database->team)->create(['type' => $type, 'framework' => $type === ApplicationType::Php ? 'laravel' : null, 'env_variables' => '', 'current_release' => '20261216-100000', ...$attributes]);
     $application->databases()->attach($database);
     app(DatabaseConnections::class)->refresh($database);
+
+    return poolRuns($application);
+}
+
+function poolRuns(Application $application): Application
+{
+    $application = $application->fresh();
+    $application->current_release === null || app(AppSettings::class)->started($application, (string) $application->env_variables);
 
     return $application->fresh();
 }
@@ -121,12 +130,13 @@ test('turning it off restarts the apps on the old port, and the pool stays until
     $asleep = poolApplication($database, attributes: ['current_release' => null]);
     DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()->subDay()]);
     app(DatabaseConnections::class)->refresh($database->fresh());
+    poolRuns($application);
     $transport = poolTransport();
     expect($application->fresh()->env_variables)->toContain('DB_PORT="6432"');
 
     $this->actingAs(poolMember($database))->delete(route('servers.databases.pool.destroy', [$database->server, $database]))
         ->assertSessionHas('success', "Connection pooling is off. Restarting {$application->name} to connect straight to PostgreSQL.");
-    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($application) && $job->fallBack);
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($application) && in_array('DB_PORT', (array) $job->names, true));
     Queue::assertPushed(RenewApplication::class, 1);
 
     expect($application->fresh()->env_variables)->toContain('DB_PORT="5432"')->and($asleep->fresh()->env_variables)->toContain('DB_PORT="5432"')
@@ -139,9 +149,9 @@ test('turning it off restarts the apps on the old port, and the pool stays until
 })->with([
     'by restarting' => [function (Application $app): void {
         Sleep::fake();
-        app()->call([new RenewApplication($app, fallBack: true), 'handle']);
+        app()->call([new RenewApplication($app, array_keys(app(DatabaseConnections::class)->variables($app, $app->databases()->sole()))), 'handle']);
     }],
-    'by a deploy' => [fn(Application $app) => event(new DeploymentSucceeded(Deployment::factory()->for($app)->create(['status' => DeploymentStatus::Succeeded, 'release' => $app->current_release, 'started_at' => now()->addMinute(), 'finished_at' => now()->addMinutes(2)])))],
+    'by a deploy' => [fn(Application $app) => event(new DeploymentSucceeded(Deployment::factory()->for(poolRuns($app))->create(['status' => DeploymentStatus::Succeeded, 'release' => $app->current_release, 'started_at' => now()->addMinute(), 'finished_at' => now()->addMinutes(2)])))],
 ]);
 
 test('changing a pool that apps use keeps them on it, whether the change works or not', function (?string $refusal, ?string $error, PoolMode $mode, int $size) {
@@ -150,6 +160,7 @@ test('changing a pool that apps use keeps them on it, whether the change works o
     $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()->subDay()]);
     Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'release' => $application->current_release, 'started_at' => now()->subHour()]);
     app(DatabaseConnections::class)->refresh($database->fresh());
+    poolRuns($application);
     $transport = poolTransport();
     $refusal === null || $transport->respondToSequence(POOL_SETUP, [[$refusal, 3], ['', 0]]);
 
@@ -177,6 +188,7 @@ test('a pool that was turned off stays while anything may still connect through 
     $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()->subHour()]);
     $deployed = fn(string $release, CarbonImmutable $at): Deployment => Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'release' => $release, 'started_at' => $at]);
     app(DatabaseConnections::class)->refresh($database->fresh());
+    poolRuns($application);
     $deployed('20261216-100000', CarbonImmutable::now()->subMinute());
     poolTransport();
     Queue::fake([RenewApplication::class]);
@@ -189,7 +201,7 @@ test('a pool that was turned off stays while anything may still connect through 
 })->with([
     'an app that was disconnected and still names its port' => [fn(Application $application, ManagedDatabase $database) => $application->databases()->detach($database)],
     'an app on its first deploy' => [function (Application $application): void {
-        $application->forceFill(['current_release' => null])->save();
+        $application->forceFill(['current_release' => null, 'running_env' => null])->save();
         Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Running, 'started_at' => now()->subMinute()]);
     }],
     'an app whose old copy still serves while it moves' => [fn(Application $application) => ApplicationMove::factory()->for($application)->create(['team_id' => $application->team_id, 'from_server_id' => $application->server_id, 'to_server_id' => Server::factory()->for($application->team)->active()->create()->id, 'state' => ApplicationMove::CUT_OVER])],
@@ -290,7 +302,13 @@ test('the page says where it stands and who still has to be deployed', function 
     $page(fn($pool): bool => $pool->only(['state', 'mode', 'size', 'most', 'can_change'])->all() === ['state' => 'off', 'mode' => 'transaction', 'size' => 20, 'most' => 80, 'can_change' => true]);
 
     $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()]);
+    app(DatabaseConnections::class)->refresh($database->fresh());
     $page(fn($pool): bool => $pool['state'] === 'on' && $pool['to_restart'] === ['storefront']);
+    poolRuns($application);
+    $page(fn($pool): bool => $pool['to_restart'] === []);
+
+    $application->refresh()->forceFill(['running_env' => null, 'settings_at' => null])->save();
+    $page(fn($pool): bool => $pool['to_restart'] === ['storefront']);
     $application->forceFill(['settings_at' => now()->addMinute()])->save();
     $page(fn($pool): bool => $pool['to_restart'] === []);
     $application->forceFill(['settings_at' => null])->save();
@@ -300,6 +318,28 @@ test('the page says where it stands and who still has to be deployed', function 
     $this->actingAs(poolMember($database, TeamRole::Member));
     $pool->delete();
     $this->get(route('servers.databases.show', [$database->server, $database]))->assertInertia(fn(AssertableInertia $page) => $page->where('pool', null)->etc());
+});
+
+test('a pool that is ending stays for an app that went back to it, whatever else restarts the app', function () {
+    $database = poolDatabase();
+    $application = poolApplication($database);
+    $pool = DatabasePool::factory()->for($database, 'database')->create(['switched_at' => now()->subDay()]);
+    app(DatabaseConnections::class)->refresh($database->fresh());
+    poolRuns($application);
+    $pool->forceFill(['state' => DatabasePool::ENDING, 'switched_at' => now()->subMinute()])->save();
+    app(DatabaseConnections::class)->refresh($database->fresh());
+    $settings = app(AppSettings::class);
+    $settings->give($application->refresh(), ['DB_PASSWORD' => 'rotated'], dead: true);
+    poolTransport()->respondTo('systemctl is-active', "active\n");
+    Sleep::fake();
+
+    app()->call([new RenewApplication($application, []), 'handle']);
+    KeepPool::dispatchSync($database->server);
+
+    expect($settings->running($application->refresh()))->toContain('6432')->toContain('rotated')
+        ->and($application->settings_at)->not->toBeNull()
+        ->and(app(DatabasePools::class)->toRestart($pool->fresh())->pluck('id')->all())->toBe([$application->id])
+        ->and($pool->fresh()?->state)->toBe(DatabasePool::ENDING);
 });
 
 test('what the pool is doing is read when asked', function () {

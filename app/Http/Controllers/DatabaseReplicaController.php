@@ -11,6 +11,7 @@ namespace App\Http\Controllers;
 use App\Jobs\EndReplica;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
+use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
@@ -108,7 +109,7 @@ final class DatabaseReplicaController extends Controller
     public function renew(Server $server, ManagedDatabase $database, ReplicaSwitch $switch, AppSettings $settings): RedirectResponse
     {
         $replica = $this->replica($server, $database);
-        $settings->renewEach($switch->behind($replica));
+        $switch->behind($replica)->each(fn(Application $application) => $settings->renew($application, []));
 
         return back()->with('success', "Giving your apps the address on {$server->name}.");
     }

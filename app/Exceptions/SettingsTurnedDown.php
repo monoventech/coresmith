@@ -12,8 +12,8 @@ use RuntimeException;
 
 final class SettingsTurnedDown extends RuntimeException
 {
-    public static function because(RuntimeException $reason): self
+    public function __construct(string $message, public readonly bool $kept)
     {
-        return new self(SSHCommandFailedException::reason($reason), previous: $reason);
+        parent::__construct($message);
     }
 }

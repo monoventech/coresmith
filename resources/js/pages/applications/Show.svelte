@@ -178,6 +178,7 @@
             env: string | null
             settings: AppSettings | null
             restarts: boolean
+            starts_later: boolean
             settings_href: string | null
             latest_deployment: { state: EntityState; href: string | null; when: string | null } | null
             running_href: string | null
@@ -1636,8 +1637,8 @@
                 <Dialog.Description
                     >Values are handed to the app when it starts, and the app never reads the file itself. {application.restarts
                         ? `If ${application.name} doesn't start with the new ones, it goes back to the older ones.`
-                        : application.stopped
-                          ? 'They apply when the app starts.'
+                        : application.starts_later
+                          ? `${application.name} uses them when it starts.`
                           : 'They apply at the next deploy.'}</Dialog.Description
                 >
             </Dialog.Header>

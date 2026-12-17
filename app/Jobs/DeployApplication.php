@@ -133,6 +133,8 @@ final class DeployApplication implements ShouldQueue
 
     public const RETRY_SECONDS = 5;
 
+    public const RESTART_WAIT_SECONDS = 300;
+
     public const UNIT_GRACE_SECONDS = 30;
 
     public const LOCK_HELD = 'Another deploy or a rollback is running for this app, so this one did not start.';
@@ -155,7 +157,7 @@ final class DeployApplication implements ShouldQueue
 
     private bool $pastCancelPoint = false;
 
-    private ?string $settingsHash = null;
+    private ?string $written = null;
 
     private ?string $failureReason = null;
 
@@ -222,6 +224,7 @@ final class DeployApplication implements ShouldQueue
         } catch (Throwable $e) {
             if (!$this->swapped) {
                 $this->cleanUpFailedRelease($connection, $release);
+                $this->putSettingsBack($connection, $application);
             }
 
             if ($this->stoppedByRequest($e)) {
@@ -356,6 +359,7 @@ final class DeployApplication implements ShouldQueue
 
             if ($this->holdsLock()) {
                 app(SharedStorage::class)->discard($connection, $deployment);
+                $this->putSettingsBack($connection, $application);
             }
         } catch (Throwable $e) {
             report($e);
@@ -363,6 +367,18 @@ final class DeployApplication implements ShouldQueue
         } finally {
             $connections->disconnect($server);
         }
+    }
+
+    private function putSettingsBack(SSHConnection $connection, Application $application): void
+    {
+        $settings = app(AppSettings::class);
+        $application = $application->fresh();
+
+        if ($application?->current_release === null || $application->running_env === null || $settings->same($settings->running($application), (string) $application->env_variables)) {
+            return;
+        }
+
+        rescue(fn() => app(EnvironmentFile::class)->write($connection, $settings->as($application, $settings->running($application))));
     }
 
     private function holdsLock(): bool
@@ -412,7 +428,7 @@ final class DeployApplication implements ShouldQueue
 
         $lock = Cache::lock($this->lockKey(), self::LOCK_SECONDS);
 
-        if (!$lock->get()) {
+        if (!$lock->get() && !$this->afterRestart($application, $lock)) {
             $collided = Deployment::query()
                 ->whereKey($this->deployment->getKey())
                 ->where('status', DeploymentStatus::Pending->value)
@@ -463,6 +479,11 @@ final class DeployApplication implements ShouldQueue
         FleetChanged::forDeployment($this->deployment);
 
         return $lock;
+    }
+
+    private function afterRestart(Application $application, Lock $lock): bool
+    {
+        return RenewApplication::underWay($application) && rescue(fn(): bool => $lock->block(self::RESTART_WAIT_SECONDS), false, false);
     }
 
     private function begin(SSHConnection $connection, ReleasePaths $paths, string $release, Application $application): Stack
@@ -644,6 +665,7 @@ final class DeployApplication implements ShouldQueue
             }
         });
 
+        $this->reconnecting($connection, DeploymentPhases::DEPENDENCIES, fn() => $this->writeSettings($connection, $this->deployment->application->refresh(), $stack->toArray()));
         $this->appendLog($this->stamp() . ' deps: runtimes installed, carrying on');
 
         return $stack;
@@ -706,12 +728,8 @@ final class DeployApplication implements ShouldQueue
             'finished_at' => now(),
         ])->save();
 
-        $application->forceFill([
-            'status' => ApplicationStatus::Active,
-            'current_release' => $this->timestamp,
-            'settings_hash' => $this->settingsHash,
-            'settings_error' => null,
-        ])->save();
+        app(AppSettings::class)->started($application, $this->written ?? (string) $application->env_variables);
+        $application->forceFill(['status' => ApplicationStatus::Active, 'current_release' => $this->timestamp])->save();
 
         DeploymentUpdated::dispatch($this->deployment);
         DeploymentSucceeded::dispatch($this->deployment);
@@ -723,7 +741,7 @@ final class DeployApplication implements ShouldQueue
     private function writeSettings(SSHConnection $connection, Application $application, ?array $stack = null): void
     {
         app(EnvironmentFile::class)->write($connection, $application, $stack);
-        $this->settingsHash = app(AppSettings::class)->fingerprint($application);
+        $this->written = (string) $application->env_variables;
     }
 
     private function reconnecting(SSHConnection $connection, string $phase, Closure $work, ?Closure $beforeRetry = null): mixed

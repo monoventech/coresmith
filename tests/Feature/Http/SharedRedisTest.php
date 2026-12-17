@@ -85,7 +85,7 @@ test('a move gives the new port and password to the app connected to the databas
 
     expect($shop->fresh()->env_variables)->toContain('REDIS_PORT="6380"')
         ->and($shop->fresh()->env_variables)->toContain('REDIS_PASSWORD="' . $database->fresh()->db_password . '"');
-    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($shop) && $job->fallBack);
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($shop) && $job->names === ['REDIS_HOST', 'REDIS_PORT', 'REDIS_PASSWORD']);
 });
 
 test('a move skips a port another program listens on', function () {

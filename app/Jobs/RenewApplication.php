@@ -11,23 +11,14 @@ namespace App\Jobs;
 use App\Events\FleetChanged;
 use App\Exceptions\SettingsTurnedDown;
 use App\Models\Application;
-use App\Models\ServerLink;
-use App\Services\Deployment\AppSettings;
-use App\Services\Deployment\AppShell;
-use App\Services\Deployment\EnvironmentFile;
-use App\Services\Deployment\LiveAnswer;
-use App\Services\Deployment\LiveCheck;
-use App\Services\Deployment\LogSanitizer;
-use App\Services\Deployment\ReleasePaths;
-use App\Services\Links\ServerLinks;
-use App\Services\Process\ProcessManager;
-use App\Services\SSH\SSHConnection;
-use App\Services\SSH\SSHConnectionManager;
-use App\Stacks\Php;
+use App\Services\Deployment\AppRestart;
+use DateTimeInterface;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\MaxAttemptsExceededException;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -38,114 +29,119 @@ final class RenewApplication implements ShouldQueue
 
     public const PATIENCE_SECONDS = 600;
 
-    private const STARTS_WITHIN_SECONDS = 60;
+    public const WAIT_SECONDS = 15;
 
-    private const ASK_AGAIN_SECONDS = 5;
+    private const LOCK_SECONDS = 660;
 
-    private const STARTING = [502, 503, 504];
+    private const WAITS_HOURS = 2;
 
     private const UNSAID = 'The restart stopped before it finished.';
 
-    private const KEPT = ' It runs with its older settings again.';
+    private const WAITED = 'A deploy took so long that Coresmith stopped waiting for it.';
 
     public bool $deleteWhenMissingModels = true;
 
-    public int $tries = 1;
+    public bool $failOnTimeout = true;
 
-    public int $timeout = 900;
+    public int $maxExceptions = 1;
 
-    public function __construct(public readonly Application $application, public readonly bool $fallBack = false)
+    public int $timeout = 600;
+
+    public readonly string $token;
+
+    /**
+     * @param  list<string>|null  $names
+     */
+    public function __construct(public readonly Application $application, public readonly ?array $names = null)
     {
+        $this->token = Str::random(24);
         $this->onQueue('deployments');
     }
 
-    public function handle(SSHConnectionManager $connections, ServerLinks $links, EnvironmentFile $environment, ProcessManager $processes, AppShell $shell, LiveCheck $live, AppSettings $settings): void
+    public static function underWay(Application $application): bool
     {
-        $lock = Cache::lock('deploy:' . $this->application->getKey(), $this->timeout);
-        $lock->block(self::PATIENCE_SECONDS);
-        $application = $this->application->refresh();
-        $written = ['settings_at' => now(), 'settings_hash' => $settings->fingerprint($application)];
+        return Cache::has(self::mark($application));
+    }
+
+    public function retryUntil(): DateTimeInterface
+    {
+        return now()->addHours(self::WAITS_HOURS);
+    }
+
+    public function handle(AppRestart $restart): void
+    {
+        $lock = $this->lock();
+
+        if (!$lock->get()) {
+            Application::query()->whereKey($this->application->getKey())->update(['renewing_at' => now()]);
+            $this->release(self::WAIT_SECONDS);
+
+            return;
+        }
+
+        $this->under($lock, $restart);
+    }
+
+    public function runNow(): void
+    {
+        $lock = $this->lock();
 
         try {
-            if ($application->current_release === null || $application->server === null) {
-                $application->forceFill(['renewing_at' => null])->save();
+            $lock->block(self::PATIENCE_SECONDS);
+            $this->under($lock, app(AppRestart::class));
+        } catch (Throwable $e) {
+            $this->failed($e);
 
-                return;
-            }
-
-            foreach ($links->needed($application)->where('state', '!=', ServerLink::LINKED) as $link) {
-                $unlinked = $links->join($link);
-                $unlinked === null || throw new RuntimeException($unlinked);
-            }
-
-            $connection = $connections->for($application->server);
-            $runs = !AppSettings::idle($application);
-            $restart = function () use ($connection, $application, $processes, $shell, $runs): void {
-                $this->recache($connection, $application, $shell);
-                $runs && $processes->refresh($connection, $application, restart: true);
-            };
-            $file = escapeshellarg((new ReleasePaths($application))->envFile());
-            $older = escapeshellarg((new ReleasePaths($application))->envFile() . '.before');
-            $answered = $this->fallBack && $runs ? $live->ask($connection, $application) : null;
-            $this->fallBack && $connection->execute("cp -p {$file} {$older}", sudo: true)->throw();
-
-            try {
-                $environment->write($connection, $application);
-                $restart();
-                $runs && $processes->verifyStarted($connection, $application);
-                $this->expectAnswer($connection, $application, $live, $answered);
-            } catch (RuntimeException $e) {
-                if (!$this->fallBack) {
-                    throw $e;
-                }
-
-                $connection->execute("mv -f {$older} {$file}", sudo: true)->throw();
-                $restart();
-
-                throw SettingsTurnedDown::because($e);
-            }
-
-            $this->fallBack && $connection->execute("rm -f {$older}", sudo: true);
-            $application->forceFill([...$written, 'renewing_at' => null, 'settings_error' => null])->save();
-            activity()->performedOn($application)->log('application_renewed');
-            KeepPool::after($application);
-        } finally {
-            $lock->release();
-            $application->server === null || $connections->disconnect($application->server);
-            FleetChanged::forApplication($application);
+            throw $e;
         }
     }
 
     public function failed(?Throwable $exception): void
     {
-        $said = $exception instanceof RuntimeException ? app(LogSanitizer::class)->sanitize($exception->getMessage(), $this->application) : '';
-        $kept = $exception instanceof SettingsTurnedDown;
+        $held = Cache::get(self::mark($this->application));
 
-        Application::query()->whereKey($this->application->getKey())->update(['renewing_at' => null, 'settings_error' => Str::limit($said === '' ? self::UNSAID : $said, 440) . ($kept ? self::KEPT : '')]);
-        activity()->performedOn($this->application)->withProperties(['error' => Str::limit($said, 500), 'kept' => $kept])->log('application_not_renewed');
+        if (is_array($held) && ($held['token'] ?? null) === $this->token) {
+            Cache::forget(self::mark($this->application));
+            Cache::restoreLock($this->key(), (string) $held['owner'])->release();
+        }
+
+        $error = match (true) {
+            $exception instanceof TimeoutExceededException => self::UNSAID,
+            $exception instanceof MaxAttemptsExceededException => self::WAITED,
+            $exception instanceof RuntimeException && $exception->getMessage() !== '' => Str::limit($exception->getMessage(), 490),
+            default => self::UNSAID,
+        };
+
+        Application::query()->whereKey($this->application->getKey())->update(['renewing_at' => null, 'settings_error' => $error]);
+        activity()->performedOn($this->application)->withProperties(['error' => $error, 'kept' => $exception instanceof SettingsTurnedDown && $exception->kept])->log('application_not_renewed');
         FleetChanged::forApplication($this->application);
     }
 
-    private function recache(SSHConnection $connection, Application $application, AppShell $shell): void
+    private function under(Lock $lock, AppRestart $restart): void
     {
-        if ($application->framework === 'laravel') {
-            $paths = new ReleasePaths($application);
-            $connection->execute($shell->run($application, 'test ! -f bootstrap/cache/config.php || ' . Php::LARAVEL_CACHES[0], $paths->appDirectory($paths->release((string) $application->current_release)), $application->runtimeVersions()), sudo: true)->throw();
+        Cache::put(self::mark($this->application), ['token' => $this->token, 'owner' => $lock->owner()], self::LOCK_SECONDS);
+
+        try {
+            $restart->with($this->application, $this->names);
+        } finally {
+            Cache::forget(self::mark($this->application));
+            $lock->release();
+            FleetChanged::forApplication($this->application);
         }
     }
 
-    private function expectAnswer(SSHConnection $connection, Application $application, LiveCheck $live, ?LiveAnswer $before): void
+    private function lock(): Lock
     {
-        if ($before === null || $before->status >= 500) {
-            return;
-        }
+        return Cache::lock($this->key(), self::LOCK_SECONDS);
+    }
 
-        for ($waited = 0; ($answer = $live->ask($connection, $application)) !== null && $answer->status >= 500; $waited += self::ASK_AGAIN_SECONDS) {
-            if ($waited >= self::STARTS_WITHIN_SECONDS || !in_array($answer->status, self::STARTING, true)) {
-                throw new RuntimeException("It answered with error {$answer->status} after the restart." . ($answer->detail === null ? '' : " It logged: {$answer->detail}"));
-            }
+    private function key(): string
+    {
+        return 'deploy:' . $this->application->getKey();
+    }
 
-            Sleep::for(self::ASK_AGAIN_SECONDS)->seconds();
-        }
+    private static function mark(Application $application): string
+    {
+        return 'renewing:' . $application->getKey();
     }
 }

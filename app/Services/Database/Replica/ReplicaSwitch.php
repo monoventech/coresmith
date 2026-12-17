@@ -171,11 +171,17 @@ final readonly class ReplicaSwitch
      */
     public function behind(DatabaseReplica $replica): Collection
     {
-        return $replica->switched_at === null ? new Collection : Application::query()
-            ->whereNotNull('current_release')
-            ->whereHas('databases', fn($databases) => $databases->where('databases.server_id', $replica->server_id)->where('databases.type', $replica->type))
-            ->onSettingsFromBefore($replica->switched_at)
-            ->with('server')->orderBy('name')->get();
+        if ($replica->switched_at === null) {
+            return new Collection;
+        }
+
+        $held = fn($databases) => $databases->where('databases.server_id', $replica->server_id)->where('databases.type', $replica->type);
+        $apps = Application::query()->whereNotNull('current_release')->whereHas('databases', $held);
+        $older = (clone $apps)->onSettingsFromBefore($replica->switched_at)->pluck('id')->all();
+
+        return $apps->with(['server', 'databases' => $held, 'databases.server', 'databases.pool'])->orderBy('name')->get()
+            ->filter(fn(Application $application): bool => $application->running_env === null ? in_array($application->getKey(), $older, true) : $application->databases->contains(fn(ManagedDatabase $database): bool => $this->databases->behind($application, $database) === true))
+            ->values();
     }
 
     public function renew(DatabaseReplica $replica): void
@@ -185,7 +191,7 @@ final readonly class ReplicaSwitch
             $this->behind($replica)
                 ->filter(fn(Application $application): bool => $application->server !== null && ($application->server->unreachable_since === null || $application->server_id === $reached))
                 ->filter(fn(Application $application): bool => Cache::add("database-replica-renews:{$application->getKey()}:{$replica->switched_at->getTimestamp()}", true, now()->addMinutes(self::RENEW_MINUTES)))
-                ->each(fn(Application $application) => $this->settings->renew($application));
+                ->each(fn(Application $application) => $this->settings->renew($application, []));
         }
     }
 
@@ -318,7 +324,7 @@ final readonly class ReplicaSwitch
         }
 
         $databases->each(function (ManagedDatabase $database): void {
-            $this->databases->refresh($database);
+            $this->databases->refresh($database, dead: true);
             app(DatabaseHealth::class)->forget($database);
             app(QueryStats::class)->forget($database);
             app(DatabaseBackups::class)->forget($database);

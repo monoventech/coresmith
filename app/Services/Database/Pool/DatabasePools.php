@@ -23,7 +23,6 @@ use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\EngineSettings;
-use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Database\Eloquent\Builder;
@@ -38,7 +37,7 @@ final readonly class DatabasePools
 
     private const LEFT_FREE = 20;
 
-    public function __construct(private PoolServer $server, private DatabaseConnections $connections, private ServerLinks $links, private CoresmithDatabase $own, private DatabaseUsage $usage, private AppSettings $settings) {}
+    public function __construct(private PoolServer $server, private DatabaseConnections $connections, private ServerLinks $links, private CoresmithDatabase $own, private DatabaseUsage $usage) {}
 
     public function belongsOn(ManagedDatabase $database): bool
     {
@@ -159,12 +158,19 @@ final readonly class DatabasePools
      */
     public function toRestart(DatabasePool $pool): Collection
     {
-        return $pool->switched_at === null ? new Collection : $pool->database->applications()
+        if ($pool->switched_at === null) {
+            return new Collection;
+        }
+
+        $database = $pool->database;
+        $moving = $pool->state === DatabasePool::ENDING ? $database->applications()->whereHas('moves', fn(Builder $moves) => $moves->whereIn('state', ApplicationMove::ACTIVE))->pluck('applications.id')->all() : [];
+        $older = $database->applications()->where(fn(Builder $apps) => $apps->onSettingsFromBefore($pool->switched_at))->pluck('applications.id')->all();
+
+        return $database->applications()
             ->where(fn(Builder $apps) => $apps->whereNotNull('current_release')->orWhereHas('deployments', fn(Builder $deployments) => $deployments->whereIn('status', [DeploymentStatus::Pending, DeploymentStatus::Running])))
-            ->where(fn(Builder $apps) => $apps
-                ->where(fn(Builder $apps) => $apps->onSettingsFromBefore($pool->switched_at))
-                ->when($pool->state === DatabasePool::ENDING, fn(Builder $apps) => $apps->orWhereHas('moves', fn(Builder $moves) => $moves->whereIn('state', ApplicationMove::ACTIVE))))
-            ->orderBy('name')->get();
+            ->orderBy('name')->get()
+            ->filter(fn(Application $application): bool => in_array($application->getKey(), $moving, true) || ($this->connections->behind($application, $database) ?? in_array($application->getKey(), $older, true)))
+            ->values();
     }
 
     /**
@@ -196,12 +202,8 @@ final readonly class DatabasePools
     private function handOver(ManagedDatabase $database): Collection
     {
         $database->unsetRelation('pool');
-        $this->connections->refresh($database);
+        $database->applications()->with('server')->get()->each(fn(Application $application) => $this->links->open($application, $database));
 
-        return $database->applications()->with('server')->orderBy('name')->get()->filter(function (Application $application) use ($database): bool {
-            $this->links->open($application, $database);
-
-            return $this->settings->renew($application, fallBack: true);
-        })->values();
+        return $this->connections->restart($database);
     }
 }

@@ -162,7 +162,7 @@ test('rotating gives the new password to the apps connected to the database, and
     expect($environment->parse((string) $shop->fresh()->env_variables))->toHaveKey('DB_PASSWORD', $password)
         ->and($environment->parse((string) $blog->fresh()->env_variables))->toHaveKey('DB_PASSWORD', $password)
         ->and($other->fresh()->env_variables)->toBe("DB_PASSWORD=Old5ecretPasswordValue\n");
-    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($blog) && !$job->fallBack);
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($blog) && $job->names === []);
     Queue::assertPushed(RenewApplication::class, 1);
 });
 

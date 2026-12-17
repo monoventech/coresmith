@@ -50,11 +50,6 @@ final class VaultEncryptor
         return base64_encode($nonce . $ciphertext . $tag);
     }
 
-    public function fingerprint(string $text): string
-    {
-        return hash_hmac('sha256', $text, hash_hkdf('sha256', $this->key, 32, 'fingerprint'));
-    }
-
     public function decrypt(string $payload): string
     {
         $raw = base64_decode($payload, true);

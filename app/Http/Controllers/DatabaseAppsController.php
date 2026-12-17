@@ -26,10 +26,6 @@ final class DatabaseAppsController extends Controller
         $waiting = $database->applications()->with('server')->orderBy('name')->get()
             ->filter(fn(Application $application): bool => $request->user()->can('update', $application) && $settings->waiting($application));
 
-        if ($waiting->isEmpty()) {
-            return back();
-        }
-
-        return back()->with('success', 'Restarting ' . Formats::some($settings->renewEach($waiting, fallBack: true)) . ' with the new settings.');
+        return $waiting->isEmpty() ? back() : back()->with('success', 'Restarting ' . Formats::some($settings->renewEach($waiting)->pluck('name')->all()) . ' with the new settings.');
     }
 }

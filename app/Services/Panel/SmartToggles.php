@@ -337,17 +337,26 @@ final class SmartToggles
         return $application->type === ApplicationType::Rust && $application->framework === $framework && preg_match(RustTooling::NAME, (string) $application->main_package) === 1;
     }
 
+    public function syncQueue(Application $application): bool
+    {
+        $queue = collect((array) $application->processes)->first(fn(mixed $process): bool => is_array($process) && ($process['name'] ?? null) === 'queue');
+
+        if ($queue === null || ($queue['command'] ?? null) === $this->queueCommand($application)) {
+            return false;
+        }
+
+        $this->replaceProcess($application, 'queue', ['name' => 'queue', 'command' => $this->queueCommand($application)]);
+
+        return true;
+    }
+
     /**
      * @return list<string>
      */
     public function syncDeployTimeProcesses(Application $application): array
     {
         $dropped = [];
-        $queue = collect((array) $application->processes)->first(fn(mixed $process): bool => is_array($process) && ($process['name'] ?? null) === 'queue');
-
-        if ($queue !== null && ($queue['command'] ?? null) !== $this->queueCommand($application)) {
-            $this->replaceProcess($application, 'queue', ['name' => 'queue', 'command' => $this->queueCommand($application)]);
-        }
+        $this->syncQueue($application);
 
         $reverb = app(Reverb::class);
         $wanted = $reverb->ready($application) ? Reverb::COMMAND . $reverb->port($application) : null;
