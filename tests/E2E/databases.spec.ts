@@ -851,10 +851,82 @@ test.describe('backups and restore', () => {
         const asked = page.waitForRequest((request) => request.method() === 'POST' && /\/copy$/.test(request.url()))
         await dialog(page).getByRole('button', { name: 'Create the database' }).click()
 
-        expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000' })
+        expect((await asked).postDataJSON()).toMatchObject({ stamp: '20261111020000' })
         await expect(toast(page)).toContainText("Coresmith couldn't reach forge-01 to list its backups.", {
             timeout: 20_000
         })
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
+    test('a backup in S3 can go to another server, and one that is not says so', async ({ page }) => {
+        await backupsShowing(page, {
+            can: { viewCredentials: true, backup: true, delete: true, restore: true, copy: true, retry: false }
+        })
+        await withProps(page, /\/databases\/[\w.-]+$/, (props) => {
+            props.restore_places = [
+                { id: (props.server as { id: string }).id, name: 'forge-01', reason: "isn't answering" },
+                { id: '01k0000000000000000000000a', name: 'forge-02', reason: null },
+                { id: '01k0000000000000000000000b', name: 'web-01', reason: 'has PostgreSQL 16, and this needs 18 or newer' }
+            ]
+        })
+        await gotoDatabase(page, 'forge-01', 'atlas_production')
+        const ask = async (when: string) => {
+            await page.getByRole('button', { name: `More for the backup from ${when}` }).click()
+            await page.getByRole('menuitem', { name: 'Restore as a new database' }).click()
+        }
+
+        await ask('Nov 10, 02:30')
+        const server = dialog(page).getByLabel('Make it on')
+        await expect(server.getByRole('option', { name: "forge-02 (this backup isn't in S3)" })).toBeDisabled()
+        await expect(dialog(page).getByRole('button', { name: 'Create the database' })).toBeDisabled()
+        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+
+        await ask('Nov 11, 02:00')
+        await expect(server).toHaveValue('01k0000000000000000000000a')
+        await expect(server.getByRole('option', { name: "forge-01 (isn't answering)" })).toBeDisabled()
+        await expect(
+            server.getByRole('option', { name: 'web-01 (has PostgreSQL 16, and this needs 18 or newer)' })
+        ).toBeDisabled()
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        const asked = page.waitForRequest((request) => request.method() === 'POST' && /\/copy$/.test(request.url()))
+        await dialog(page).getByRole('button', { name: 'Create the database' }).click()
+        expect((await asked).postDataJSON()).toEqual({ stamp: '20261111020000', on: '01k0000000000000000000000a' })
+        await expect(dialog(page)).toContainText('Pick a server from the list.')
+    })
+
+    test('a finished copy takes over the apps of the first database', async ({ page }) => {
+        await backupsShowing(page, {
+            restore: {
+                state: 'done',
+                when: 'Nov 11, 02:00',
+                step: null,
+                error: null,
+                copy_of: 'atlas_production',
+                apps: ['atlas', 'relay']
+            }
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        const status = page.getByTestId('restore-status')
+        await expect(status).toContainText('ledger_production holds the Nov 11, 02:00 backup of atlas_production.')
+        await expect(status).toContainText('atlas and relay still use atlas_production.')
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        await status.getByRole('button', { name: 'Switch to ledger_production' }).click()
+        await expect(
+            dialog(page).getByRole('heading', { name: 'Switch atlas and relay to ledger_production?' })
+        ).toBeVisible()
+        await expect(dialog(page)).toContainText(
+            "Anything saved in atlas_production since Nov 11, 02:00 isn't in ledger_production."
+        )
+        await dialogSettled(page)
+        expect(await blockingViolations(page)).toEqual([])
+
+        const asked = page.waitForRequest((request) => /\/take-over$/.test(request.url()))
+        await dialog(page).getByRole('button', { name: 'Switch to ledger_production' }).click()
+        expect((await asked).method()).toBe('POST')
         await expect(dialog(page)).toHaveCount(0)
     })
 
@@ -881,13 +953,19 @@ test.describe('backups and restore', () => {
     })
 
     test('a new database says what it is being filled with', async ({ page }) => {
-        const filling = { when: 'Nov 11, 02:00', step: 'restoring', error: null, copy_of: 'atlas_production' }
+        const filling = {
+            when: 'Nov 11, 02:00',
+            step: 'restoring',
+            error: null,
+            copy_of: 'atlas_production',
+            apps: []
+        }
 
         await backupsShowing(page, { restore: { ...filling, state: 'running' } })
         await gotoDatabase(page, 'forge-01', 'ledger_production')
 
         await expect(page.getByTestId('restore-status')).toContainText(
-            'Filling ledger_production from the Nov 11, 02:00 backup of atlas_production…'
+            'Filling ledger_production from the Nov 11, 02:00 backup of atlas_production.'
         )
         await expect(page.getByTestId('restore-status')).toContainText('Loading the backup.')
     })

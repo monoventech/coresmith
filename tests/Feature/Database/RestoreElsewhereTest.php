@@ -1,0 +1,193 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\DatabaseType;
+use App\Enums\TeamRole;
+use App\Jobs\FillNewDatabase;
+use App\Jobs\GoBackInTime;
+use App\Jobs\RenewApplication;
+use App\Models\Application;
+use App\Models\BackupDestination;
+use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
+use App\Models\DatabaseHistoryCopy;
+use App\Models\DatabaseReplica;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Models\Team;
+use App\Models\User;
+use App\Services\Database\History\HistoryBucket;
+use App\Services\Database\RestorePlaces;
+use App\Services\SSH\SSHConnectionManager;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia;
+use Tests\Support\FakeSSHTransport;
+
+const ELSEWHERE_STAMP = '20261214023100';
+
+const ELSEWHERE_KEY = 'acme/forge-01/shop/shop-20261214023100.sql.gz';
+
+function elsewhereServer(Team $team, string $name, array $attributes = []): Server
+{
+    return Server::factory()->for($team)->active()->create(['name' => $name, 'host_key_fingerprint' => null, 'os_name' => 'ubuntu', 'os_version' => '24.04', 'meta' => [], ...$attributes]);
+}
+
+function elsewhereRuns(Server $server, string $version, DatabaseType $type = DatabaseType::Postgresql): Server
+{
+    $server->forceFill(['meta' => ['installed_databases' => [$type->value]]])->save();
+    DatabaseEngine::factory()->for($server)->create(['type' => $type, 'version' => $version]);
+
+    return $server;
+}
+
+function elsewherePerson(Team $team, TeamRole $role = TeamRole::Owner): User
+{
+    $user = User::factory()->create();
+    $team->members()->attach($user, ['role' => $role->value]);
+    $user->forceFill(['current_team_id' => $team->id])->save();
+
+    return $user->fresh();
+}
+
+function elsewhereBucket(Team $team): void
+{
+    BackupDestination::factory()->for($team)->create(['bucket' => 'acme-backups', 'endpoint' => null, 'region' => 'eu-central-1', 'prefix' => null]);
+    Http::fake(['*' => Http::response('<?xml version="1.0"?><ListBucketResult><Contents><Key>' . ELSEWHERE_KEY . '</Key><Size>2048</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>')]);
+}
+
+beforeEach(function () {
+    Notification::fake();
+    $this->travelTo(CarbonImmutable::parse('2026-12-15 12:00:00'));
+    $this->team = Team::factory()->create();
+    $this->home = elsewhereRuns(elsewhereServer($this->team, 'forge-01'), '18.7');
+    $this->shop = ManagedDatabase::factory()->postgres()->for($this->home)->for($this->team)->create(['name' => 'shop', 'db_user' => 'shop', 'db_password' => 'S3cretPassw0rd', 'host' => '127.0.0.1', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, 'last_offsite_key' => ELSEWHERE_KEY]);
+    $this->owner = elsewherePerson($this->team);
+    $this->ssh = [];
+    SSHConnectionManager::createTransportUsing(fn(Server $server): FakeSSHTransport => $this->ssh[$server->name] ??= (new FakeSSHTransport)->respondTo('mktemp', "/tmp/tmp.CoPy123456\n"));
+});
+
+afterEach(fn() => SSHConnectionManager::createTransportUsing(null));
+
+test('every server of the team says whether the copy can go there', function () {
+    elsewhereServer($this->team, 'a-empty');
+    elsewhereRuns(elsewhereServer($this->team, 'b-newer'), '19.1');
+    elsewhereRuns(elsewhereServer($this->team, 'c-older'), '16.9');
+    elsewhereServer($this->team, 'd-down', ['unreachable_since' => now()]);
+    $holds = elsewhereServer($this->team, 'e-replica');
+    DatabaseReplica::factory()->create(['server_id' => $this->home->id, 'replica_server_id' => $holds->id]);
+    elsewhereServer($this->team, 'f-old-system', ['os_name' => 'freebsd', 'os_version' => '14']);
+    elsewhereServer(Team::factory()->create(), 'someone-elses');
+    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $this->shop->fresh(), $exact), 'reason', 'name');
+
+    expect($places(false))->toBe([
+        'forge-01' => null,
+        'a-empty' => null,
+        'b-newer' => null,
+        'f-old-system' => null,
+        'c-older' => 'has PostgreSQL 16, and this needs 18 or newer',
+        'd-down' => "isn't answering",
+        'e-replica' => 'holds the replica of forge-01',
+    ])->and($places(true))->toMatchArray(['a-empty' => null, 'b-newer' => 'has PostgreSQL 19, and this needs 18', 'c-older' => 'has PostgreSQL 16, and this needs 18']);
+
+    $this->home->forceFill(['unreachable_since' => now()])->save();
+    expect(array_key_first($places(false)))->toBe('forge-01')->and($places(false)['forge-01'])->toBe("isn't answering");
+});
+
+test('MySQL and MariaDB stay apart, and going back in time needs the same version', function () {
+    $home = elsewhereRuns(elsewhereServer($this->team, 'my-01'), '8.0.43', DatabaseType::Mysql);
+    elsewhereRuns(elsewhereServer($this->team, 'my-02'), '8.0.44', DatabaseType::Mysql);
+    elsewhereRuns(elsewhereServer($this->team, 'my-03'), '8.4.7', DatabaseType::Mysql);
+    elsewhereRuns(elsewhereServer($this->team, 'my-04', ['os_name' => 'debian', 'os_version' => '13']), '11.8.3', DatabaseType::Mysql);
+    $database = ManagedDatabase::factory()->for($home)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $database->fresh(), $exact), 'reason', 'name');
+
+    expect($places(false))->toMatchArray(['my-02' => null, 'my-03' => null, 'my-04' => 'has MariaDB, and this needs MySQL'])
+        ->and($places(true))->toMatchArray(['my-02' => null, 'my-03' => 'has MySQL 8.4, and this needs 8.0']);
+});
+
+test('a backup in S3 becomes a database on another server, on a version that can load it', function () {
+    Queue::fake();
+    elsewhereBucket($this->team);
+    $other = elsewhereServer($this->team, 'forge-02');
+    $this->ssh['forge-01'] = (new FakeSSHTransport)->refuseConnections();
+
+    $response = $this->actingAs($this->owner)->post(route('servers.databases.copy', [$this->home, $this->shop]), ['stamp' => ELSEWHERE_STAMP, 'on' => $other->id]);
+    $copy = ManagedDatabase::query()->where('name', 'shop_copy')->sole();
+
+    $response->assertRedirect(route('servers.databases.show', [$other, $copy]))->assertSessionHas('success', 'Creating shop_copy on forge-02 from the backup of Dec 14, 02:31.');
+    expect($copy->server_id)->toBe($other->id)
+        ->and($copy->restore)->toMatchArray(['copy_of' => 'shop', 'of' => $this->shop->id])
+        ->and(DatabaseEngine::query()->where('server_id', $other->id)->sole()->starts_on)->toBe(18);
+    Queue::assertPushed(FillNewDatabase::class, fn(FillNewDatabase $job): bool => $job->key === ELSEWHERE_KEY && $job->database->is($copy));
+});
+
+test('a backup that is only on its server stays there, and a server that cannot take it is refused', function () {
+    Queue::fake();
+    $other = elsewhereServer($this->team, 'forge-02');
+    $older = elsewhereRuns(elsewhereServer($this->team, 'forge-03'), '16.9');
+    $this->ssh['forge-01'] = (new FakeSSHTransport)->respondTo('find ', 'shop-' . ELSEWHERE_STAMP . ".sql.gz\t2048\n");
+    $copy = fn(?string $on) => $this->actingAs($this->owner)->post(route('servers.databases.copy', [$this->home, $this->shop]), ['stamp' => ELSEWHERE_STAMP, 'on' => $on]);
+
+    $copy($other->id)->assertSessionHasErrors(['on' => "This backup is only on forge-01, so it can't go to forge-02."]);
+    $copy($older->id)->assertSessionHasErrors(['on' => 'forge-03 has PostgreSQL 16, and this needs 18 or newer.']);
+    $copy(elsewhereServer(Team::factory()->create(), 'someone-elses')->id)->assertSessionHasErrors(['on' => 'Pick a server from the list.']);
+    Queue::assertNothingPushed();
+
+    $copy(null)->assertSessionHas('success', 'Creating shop_copy from the backup of Dec 14, 02:31.');
+});
+
+test('a minute is made again on another server from the bucket, with the same version', function () {
+    Queue::fake();
+    elsewhereBucket($this->team);
+    $other = elsewhereServer($this->team, 'forge-02');
+    $this->shop->forceFill(['created_at' => '2026-12-01 00:00:00'])->save();
+    $history = DatabaseHistory::query()->create(['server_id' => $this->home->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => '01kc2222222222222222222222', 'bucket' => HistoryBucket::mark($this->team->backupDestination), 'folder' => 'history/forge-01', 'segment_bytes' => 16777216, 'major' => 18]);
+    $kept = $history->copies()->forceCreate(['line' => $history->line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => 18, 'starts_at' => '000000010000000000000003', 'sizes' => [1024], 'bytes' => 1024, 'data_bytes' => 1024, 'taken_at' => '2026-12-15 02:40:00', 'covers_until' => '2026-12-15 11:58:00']);
+    $this->home->forceFill(['unreachable_since' => now()])->save();
+
+    $this->actingAs($this->owner)->get(route('servers.databases.show', [$this->home, $this->shop]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('history.can_go_back', true)
+        ->where('history.places', [['id' => $this->home->id, 'name' => 'forge-01', 'reason' => "isn't answering"], ['id' => $other->id, 'name' => 'forge-02', 'reason' => null]]));
+    $this->post(route('servers.databases.back', [$this->home, $this->shop]), ['moment' => '2026-12-15T11:20', 'on' => $other->id])->assertSessionHas('success', 'Making shop_back on forge-02 as shop was at Dec 15, 11:20 UTC.');
+
+    $made = ManagedDatabase::query()->where('name', 'shop_back')->sole();
+    expect($made->server_id)->toBe($other->id)->and(DatabaseEngine::query()->where('server_id', $other->id)->sole()->starts_on)->toBe(18);
+    Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy === (string) $kept->id && $job->database->is($made));
+});
+
+test('the apps of the first database switch to the copy in one go', function () {
+    Queue::fake();
+    $other = elsewhereServer($this->team, 'forge-02');
+    $copy = ManagedDatabase::factory()->postgres()->for($other)->for($this->team)->create(['name' => 'shop_copy', 'db_user' => 'shop_copy', 'db_password' => 'An0therSecret', 'host' => '127.0.0.1', 'port' => 5432, 'status' => ManagedDatabase::READY, 'is_external' => false, 'restore' => ['state' => 'done', 'stamp' => ELSEWHERE_STAMP, 'copy_of' => 'shop', 'of' => $this->shop->id, 'finished_at' => now()->toIso8601String()]]);
+    $here = Application::factory()->for($other)->for($this->team)->create(['name' => 'storefront', 'env_variables' => "DB_CONNECTION=pgsql\nDB_HOST=10.206.0.1\nDB_DATABASE=shop", 'current_release' => '20261214-090000']);
+    $new = Application::factory()->for($other)->for($this->team)->create(['name' => 'blog', 'env_variables' => 'DATABASE_URL=postgresql://shop@10.206.0.1/shop', 'current_release' => null]);
+    $this->shop->applications()->attach([$here->id, $new->id]);
+    $this->actingAs($this->owner);
+
+    $this->get(route('servers.databases.show', [$other, $copy]))->assertInertia(fn(AssertableInertia $page) => $page->where('restore.apps', ['blog', 'storefront']));
+    $this->post(route('servers.databases.take-over', [$other, $copy]))->assertSessionHas('success', 'blog and storefront use shop_copy now.');
+
+    expect($copy->applications()->pluck('name')->sort()->values()->all())->toBe(['blog', 'storefront'])
+        ->and($this->shop->applications()->count())->toBe(0)
+        ->and($here->refresh()->env_variables)->toContain('DB_DATABASE="shop_copy"')->toContain('DB_HOST="127.0.0.1"')->toContain('An0therSecret')
+        ->and($new->refresh()->env_variables)->toContain('shop_copy');
+    Queue::assertPushed(RenewApplication::class, 1);
+    Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($here));
+    $this->get(route('servers.databases.show', [$other, $copy]))->assertInertia(fn(AssertableInertia $page) => $page->where('restore.apps', []));
+});
+
+test('only a finished copy takes the apps over, and only for someone who may change them', function () {
+    Queue::fake();
+    $copy = ManagedDatabase::factory()->postgres()->for($this->home)->for($this->team)->create(['name' => 'shop_copy', 'status' => ManagedDatabase::READY, 'restore' => ['state' => 'running', 'stamp' => ELSEWHERE_STAMP, 'copy_of' => 'shop', 'of' => $this->shop->id]]);
+    $app = Application::factory()->for($this->home)->for($this->team)->create(['name' => 'storefront']);
+    $this->shop->applications()->attach($app);
+    $take = fn(User $user) => $this->actingAs($user)->post(route('servers.databases.take-over', [$this->home, $copy]));
+
+    $take($this->owner)->assertSessionMissing('success');
+    $take(elsewherePerson($this->team, TeamRole::Member))->assertForbidden();
+    expect($this->shop->applications()->count())->toBe(1);
+});
