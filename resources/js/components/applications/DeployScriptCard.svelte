@@ -221,7 +221,7 @@
 </SectionCard>
 
 <Dialog.Root bind:open>
-    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+    <Dialog.Content class="sm:max-w-2xl">
         <form onsubmit={save} novalidate data-testid="deploy-script-dialog">
             <Dialog.Header>
                 <Dialog.Title class="wrap-anywhere">Deploy script for {name}</Dialog.Title>

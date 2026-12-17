@@ -141,7 +141,7 @@
 </script>
 
 <Dialog.Root bind:open>
-    <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto" data-testid="connect-app-dialog">
+    <Dialog.Content data-testid="connect-app-dialog">
         <form class="flex flex-col gap-4" onsubmit={connect}>
             <Dialog.Header>
                 <Dialog.Title>Connect an app to {database}</Dialog.Title>
