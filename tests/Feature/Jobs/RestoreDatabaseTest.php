@@ -111,7 +111,7 @@ test('the copy taken first never replaces the backup being restored', function (
 
     $commands = implode("\n", restoreDatabaseRun($database, restoreDatabaseTransport())->commands());
 
-    expect($commands)->toContain("> '/var/coresmith/backups/shop/shop-20261110023001.sql.gz'")
+    expect($commands)->toContain("> '/var/coresmith/backups/shop/shop-20261110023001.sql.gz.part'", "mv -f '/var/coresmith/backups/shop/shop-20261110023001.sql.gz.part' '/var/coresmith/backups/shop/shop-20261110023001.sql.gz'")
         ->not->toContain("> '/var/coresmith/backups/shop/shop-20261110023000.sql.gz'")
         ->and($database->fresh()->restore)->toMatchArray(['state' => 'done', 'stamp' => '20261110023000', 'safety' => '20261110023001']);
 });

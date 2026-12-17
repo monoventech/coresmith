@@ -175,7 +175,7 @@ test('showing and rotating a database password are described, never with the pas
     [$team, $server] = feedFixture();
     $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop_production', 'db_password' => 'Sealed5ecretValue']);
 
-    feedLog($database, $description);
+    feedLog($database, $description, ['token' => 'ci']);
 
     $row = (new ActivityFeed)->forTeam($team)[0];
 
@@ -184,6 +184,7 @@ test('showing and rotating a database password are described, never with the pas
 })->with([
     'shown' => ['database_password_shown', 'Password of shop_production shown'],
     'rotated' => ['database_password_rotated', 'Password of shop_production rotated'],
+    'read over the API' => ['database_password_read', 'Password of shop_production read with the token ci'],
 ]);
 
 test('connecting a database to an app, letting go of it, and a database Coresmith could not create, are described', function () {

@@ -27,6 +27,10 @@ final class ApiTokenController extends Controller
         Ability::UpdateApplication->value,
         Ability::ViewApplicationLogs->value,
         Ability::ViewDatabase->value,
+        Ability::CreateDatabase->value,
+        Ability::BackupDatabase->value,
+        Ability::RestoreDatabase->value,
+        Ability::ViewDatabaseCredentials->value,
     ];
 
     public function index(Request $request): Response|RedirectResponse

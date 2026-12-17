@@ -435,13 +435,16 @@ test('a dump waits its turn, stops short of filling the disk past 85%, and one t
         $database = ManagedDatabase::factory()->create(['type' => DatabaseType::Postgresql, 'name' => 'shop']);
         databaseManager()->backup(databaseConnection($transport), $database, '20261215023000');
         $script = collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'set -o pipefail'));
-        $script = str_replace([DatabaseManager::BACKUP_ROOT, "sudo -u postgres pg_dump --no-owner --no-acl 'shop'"], ["{$root}/backups", $dump], (string) $script);
+        $script = str_replace([DatabaseManager::BACKUP_ROOT, "sudo -u postgres pg_dump --no-owner --no-acl 'shop'"], ["{$root}/backups", str_replace('{root}', $root, $dump)], (string) $script);
+        File::put("{$root}/backups/shop/shop-20261214023000.sql.gz.part", 'cut off');
 
         $process = new Process(['bash', '-c', $script], null, ['PATH' => "{$root}/bin:" . getenv('PATH')]);
         $process->run();
 
         expect($process->getExitCode())->toBe($exit)
             ->and(file_exists("{$root}/backups/shop/shop-20261215023000.sql.gz"))->toBe($kept)
+            ->and(str_contains($process->getErrorOutput(), "shop-20261215023000.sql.gz\n"))->toBeFalse()
+            ->and(glob("{$root}/backups/shop/*.part"))->toBe($exit === 76 ? ["{$root}/backups/shop/shop-20261214023000.sql.gz.part"] : [])
             ->and(str_contains($process->getOutput(), 'coresmith-backup-would-fill-disk'))->toBe($exit === 75)
             ->and(str_contains($process->getOutput(), 'coresmith-backup-busy'))->toBe($exit === 76);
     } finally {
@@ -449,6 +452,7 @@ test('a dump waits its turn, stops short of filling the disk past 85%, and one t
     }
 })->with([
     'room to spare' => ['1000000 100000 900000', 'printf hello', 0, 0, true],
+    'the list looks while it runs' => ['1000000 100000 900000', 'ls "{root}/backups/shop" >&2; printf hello', 0, 0, true],
     'a disk of several terabytes' => ['8000000000000 1000000000 7999000000000', 'printf hello', 0, 0, true],
     'a disk already past 85%' => ['1000000 900000 100000', 'printf hello', 0, 75, false],
     'past 85% of what can be used, with space held back for root' => ['1000000 820000 130000', 'printf hello', 0, 75, false],

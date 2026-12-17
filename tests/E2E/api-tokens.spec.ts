@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test'
-import { asMember, dialog, expect, gotoSettings, noSidewaysScroll, own, test, toast } from './support/fixtures'
+import {
+    asMember,
+    blockingViolations,
+    dialog,
+    expect,
+    gotoSettings,
+    noSidewaysScroll,
+    own,
+    test,
+    toast
+} from './support/fixtures'
 
 async function create(page: Page, name: string, ability: string) {
     await page.getByRole('main').getByRole('button', { name: 'Create a token' }).first().click()
@@ -59,6 +69,31 @@ test.describe('api tokens', () => {
 
         await expect(page.getByTestId('issued-token')).toHaveCount(0)
         await expect(page.getByTestId('token-row').filter({ hasText: name })).toBeVisible()
+    })
+
+    test('what a token can do is listed by kind, and one for databases can be made on any screen', async ({
+        page
+    }, testInfo) => {
+        const name = own(testInfo, 'db')
+
+        await gotoSettings(page, 'API tokens')
+        await page.getByRole('main').getByRole('button', { name: 'Create a token' }).first().click()
+
+        const databases = dialog(page).getByRole('group', { name: 'Databases' })
+
+        await expect(databases.getByRole('checkbox')).toHaveCount(5)
+        await expect(dialog(page).getByRole('group', { name: 'Apps' }).getByRole('checkbox')).toHaveCount(4)
+        expect(await blockingViolations(page)).toEqual([])
+        await noSidewaysScroll(page)
+
+        await dialog(page).getByLabel('Name').fill(name)
+        await databases.getByRole('checkbox', { name: 'database.credentials' }).check()
+        await databases.getByRole('checkbox', { name: 'database.backup' }).check()
+        await dialog(page).getByRole('button', { name: 'Create a token' }).click()
+
+        await expect(page.getByTestId('token-row').filter({ hasText: name })).toContainText(
+            'back up databases · read database passwords'
+        )
     })
 
     test('a token is revoked after confirming', async ({ page }, testInfo) => {

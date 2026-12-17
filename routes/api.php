@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\ApplicationApiController;
+use App\Http\Controllers\Api\DatabaseApiController;
+use App\Http\Controllers\Api\DatabaseBackupApiController;
 use App\Http\Controllers\Api\DeploymentApiController;
 use App\Http\Controllers\Api\ProjectApiController;
 use App\Http\Controllers\Api\ServerApiController;
@@ -71,6 +73,21 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'throttle:120,1,api-v1', 'plan'
 
     Route::put('applications/{application}/maintenance', [ApplicationApiController::class, 'maintenance'])
         ->middleware('token.can:application.update')->name('api.applications.maintenance');
+
+    Route::get('databases', [DatabaseApiController::class, 'index'])
+        ->middleware('token.can:database.view')->name('api.databases.index');
+    Route::post('databases', [DatabaseApiController::class, 'store'])
+        ->middleware(['token.can:database.create', 'throttle:20,1,api-database-create'])->name('api.databases.store');
+    Route::get('databases/{database}', [DatabaseApiController::class, 'show'])
+        ->middleware('token.can:database.view')->name('api.databases.show');
+    Route::get('databases/{database}/connection', [DatabaseApiController::class, 'connection'])
+        ->middleware(['token.can:database.credentials', 'throttle:30,1,database-password'])->name('api.databases.connection');
+    Route::get('databases/{database}/backups', [DatabaseBackupApiController::class, 'index'])
+        ->middleware('token.can:database.view')->name('api.databases.backups.index');
+    Route::post('databases/{database}/backups', [DatabaseBackupApiController::class, 'store'])
+        ->middleware(['token.can:database.backup', 'throttle:10,1,database-backup'])->name('api.databases.backups.store');
+    Route::post('databases/{database}/copies', [DatabaseBackupApiController::class, 'copy'])
+        ->middleware(['token.can:database.restore', 'throttle:6,1,database-copy'])->name('api.databases.copies.store');
 
     Route::get('applications/{application}/deployments', [DeploymentApiController::class, 'index'])
         ->middleware('token.can:application.view')->name('api.deployments.index');
