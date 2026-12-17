@@ -25,9 +25,7 @@ final readonly class HistoryBucket
 
     public const DELETES_AT_ONCE = 500;
 
-    private const PIECE = '~/log/([0-9A-F]{24})\.(\d+)\.gz$~';
-
-    public function __construct(private OffsiteBackups $offsite) {}
+    public function __construct(private OffsiteBackups $offsite, private HistoryEngines $engines) {}
 
     public static function mark(BackupDestination $destination): string
     {
@@ -38,7 +36,7 @@ final readonly class HistoryBucket
     {
         $names = array_map(fn(string $name): string => (string) preg_replace('/[^A-Za-z0-9._-]/', '-', $name), [(string) $history->server?->team?->slug, (string) $history->server?->name]);
 
-        return implode('/', array_filter([trim((string) $destination->prefix, '/'), ...$names, 'postgresql-history', (string) $history->getKey()], fn(string $part): bool => $part !== ''));
+        return implode('/', array_filter([trim((string) $destination->prefix, '/'), ...$names, "{$history->type->value}-history", (string) $history->getKey()], fn(string $part): bool => $part !== ''));
     }
 
     public function pieceAddress(BackupDestination $destination, DatabaseHistory $history, string $name, int $at): string
@@ -63,38 +61,42 @@ final readonly class HistoryBucket
     }
 
     /**
-     * @return array<string, string>
+     * @return list<array{name: string, at: int, url: string}>
      */
     public function logUpTo(BackupDestination $destination, DatabaseHistoryCopy $copy, int $moment): array
     {
-        $history = $copy->history;
-        $each = intdiv(0x100000000, max(1, (int) $history->segment_bytes));
-        $number = fn(string $name): int => (int) hexdec(substr($name, 8, 8)) * $each + (int) hexdec(substr($name, 16, 8));
+        $engine = $this->engines->for($copy->history->type);
+        $name = $engine->nameOn($copy->history->server);
         $folder = "{$copy->folder}/{$copy->line}/log/";
         $found = [];
-        $last = 0;
-        $next = $number((string) $copy->starts_at);
+        $last = null;
 
         foreach ($this->offsite->everything($destination, $folder, $folder . $copy->starts_at, self::PAGES) as $object) {
-            if (preg_match(self::PIECE, $object['key'], $piece) !== 1 || isset($found[$piece[1]])) {
+            if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1) {
                 continue;
             }
 
-            if ($number($piece[1]) !== $next) {
-                throw new HistoryRefused("Some of PostgreSQL's changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === 0 ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $last) . '.'));
-            }
+            $step = $engine->step($copy, $last['name'] ?? null, $piece[1]);
 
-            $found[$piece[1]] = $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES);
-            $last = (int) $piece[2];
-            $next++;
-
-            if ($last >= $moment) {
+            if ($step !== LogStep::Again && ($last['at'] ?? 0) >= $moment) {
                 break;
             }
+
+            if ($step === LogStep::Hole) {
+                throw new HistoryRefused("Some of {$name}'s changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === null ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $until) . '.'));
+            }
+
+            if ($step === LogStep::Again) {
+                array_pop($found);
+            }
+
+            $last = ['name' => $piece[1], 'at' => (int) $piece[2], 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES)];
+            $until = max($until ?? 0, $last['at']);
+            $found[] = $last;
         }
 
         if ($found === []) {
-            throw new HistoryRefused("PostgreSQL's changes from that time aren't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment.");
+            throw new HistoryRefused("{$name}'s changes from that time aren't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment.");
         }
 
         return $found;

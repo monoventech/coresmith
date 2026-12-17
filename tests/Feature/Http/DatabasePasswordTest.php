@@ -128,14 +128,15 @@ test('rotating sets a new password on the server, seals it, and shows it once', 
         ->assertSessionHas('success', 'Password rotated. Give the apps that use it the new one, then deploy.');
 
     $password = $database->fresh()->db_password;
-    $command = Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->sole();
+    $commands = Activity::query()->where('description', SSHConnection::COMMAND_ACTIVITY)->get();
 
     expect($password)->not->toBe('Old5ecretPasswordValue')->toHaveLength(32)
         ->and(session('databasePassword'))->toBe($password)
         ->and($database->fresh()->credentials_shown_at)->not->toBeNull()
         ->and($transport->sent())->toBe([['mysql --protocol=socket', "ALTER USER 'shop_app'@'localhost' IDENTIFIED BY '{$password}';"]])
         ->and(implode("\n", $transport->commands()))->not->toContain($password)
-        ->and(json_encode($command->properties))->not->toContain($password)
+        ->and($commands)->toHaveCount(2)
+        ->and($commands->pluck('properties')->toJson())->not->toContain($password)
         ->and(Activity::query()->where('description', 'database_password_rotated')->sole()->subject?->is($database))->toBeTrue();
 });
 

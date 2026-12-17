@@ -11,6 +11,7 @@ namespace App\Services\Database;
 use App\Enums\DatabaseAccess;
 use App\Enums\PrivilegeLevel;
 use App\Services\SafeName;
+use App\Services\SSH\SSHConnection;
 
 final class MysqlDriver
 {
@@ -22,7 +23,11 @@ final class MysqlDriver
 
     public const MARIADB_UNIT = 'mariadb';
 
+    public const LOG = 'coresmith-log';
+
     public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
+
+    public const WITHOUT_GTIDS = 'skips { if (/;[ \t\r]*$/) skips = 0; next } /^SET @@(GLOBAL|SESSION)\.(GTID_PURGED|SQL_LOG_BIN)/ { if (!/;[ \t\r]*$/) skips = 1; next } { print }';
 
     public function createDatabase(string $name): string
     {
@@ -31,12 +36,13 @@ final class MysqlDriver
         return "CREATE DATABASE IF NOT EXISTS `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
     }
 
-    public function createUser(string $user, string $password, bool $new = false): string
+    public const LOGS_PASSWORDS = "SELECT VERSION() LIKE '%Maria%' AND @@log_bin AND NOT EXISTS (SELECT 1 FROM information_schema.PLUGINS WHERE PLUGIN_TYPE = 'PASSWORD VALIDATION' AND PLUGIN_STATUS = 'ACTIVE')";
+
+    public function createUser(string $user, #[\SensitiveParameter] string $password, bool $new = false, bool $hashed = false): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
-        $escaped = $this->quoteLiteral($password);
 
-        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$escaped};";
+        return 'CREATE USER ' . ($new ? '' : 'IF NOT EXISTS ') . "'{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $hashed)};";
     }
 
     public function admit(string $database, string $user, DatabaseAccess $access): string
@@ -46,11 +52,16 @@ final class MysqlDriver
         return "GRANT {$access->tables()}, SHOW VIEW ON {$this->exactly($database)}.* TO '{$user}'@'localhost';";
     }
 
-    public function changePassword(string $user, #[\SensitiveParameter] string $password): string
+    public function changePassword(string $user, #[\SensitiveParameter] string $password, bool $hashed = false): string
     {
         $user = SafeName::assertDatabaseIdentifier($user);
 
-        return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->quoteLiteral($password)};";
+        return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $hashed)};";
+    }
+
+    public function logsPasswords(SSHConnection $connection): bool
+    {
+        return preg_match('/^1$/m', $connection->execute($this->client() . ' -NBe ' . escapeshellarg(self::LOGS_PASSWORDS), sudo: true)->output) === 1;
     }
 
     public function grant(string $database, string $user, PrivilegeLevel $level): string
@@ -88,7 +99,7 @@ final class MysqlDriver
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
-        return 'mysqldump --single-transaction --quick --routines --triggers ' . escapeshellarg($database);
+        return 'mysqldump --loose-set-gtid-purged=OFF --single-transaction --quick --routines --triggers ' . escapeshellarg($database);
     }
 
     public function recreateDatabase(string $name): string
@@ -131,9 +142,11 @@ final class MysqlDriver
     {
         $database = SafeName::assertDatabaseIdentifier($database);
 
+        $dump = 'gunzip -c ' . escapeshellarg($source);
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return 'set -o pipefail; gunzip -c ' . escapeshellarg($source) . $definers . ' | runuser -u nobody -- mysql --defaults-file=' . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
+        return "if {$dump} 2>/dev/null | head -n 40 | grep -q '^SET @@SESSION.SQL_LOG_BIN'; then clean() { LC_ALL=C awk " . escapeshellarg(self::WITHOUT_GTIDS) . '; }; else clean() { cat; }; fi; '
+            . "set -o pipefail; {$dump} | clean{$definers} | runuser -u nobody -- mysql --defaults-file=" . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
     }
 
     public function start(string $unit = self::RED_HAT_UNIT): string
@@ -158,6 +171,11 @@ final class MysqlDriver
     private function file(string $unit, string $name): string
     {
         return ($unit === self::DEBIAN_UNIT ? '/etc/mysql/conf.d' : '/etc/my.cnf.d') . "/coresmith-{$name}.cnf";
+    }
+
+    public function historyFile(?string $osName): string
+    {
+        return $osName === 'debian' ? '/etc/mysql/mariadb.conf.d/coresmith-history.cnf' : $this->file(self::unit($osName), 'history');
     }
 
     /**
@@ -218,7 +236,12 @@ final class MysqlDriver
         return '`' . str_replace('_', '\\_', SafeName::assertDatabaseIdentifier($database)) . '`';
     }
 
-    private function quoteLiteral(string $value): string
+    private function secret(#[\SensitiveParameter] string $password, bool $hashed): string
+    {
+        return $hashed ? "PASSWORD '*" . strtoupper(sha1(sha1($password, true))) . "'" : $this->quoteLiteral($password);
+    }
+
+    private function quoteLiteral(#[\SensitiveParameter] string $value): string
     {
         return "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'";
     }

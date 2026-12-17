@@ -31,6 +31,8 @@ use App\Models\SourceProvider;
 use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Caddy\CaddyApiClient;
 use App\Services\Database\DatabaseWait;
+use App\Services\Database\MissingExtension;
+use App\Services\Database\Pool\PoolBypass;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
@@ -1198,6 +1200,11 @@ final class DeployApplication implements ShouldQueue
         }
 
         $this->mark(DeploymentPhases::MIGRATIONS, 'running migrations against release ' . $this->timestamp);
+
+        if (PoolBypass::database($this->deployment->application) !== null) {
+            $this->appendLog('migrations: straight on PostgreSQL, not through the pool');
+        }
+
         $this->runInRelease($connection, $release, $stack, $steps, DeploymentPhases::MIGRATIONS, 0);
     }
 
@@ -1463,7 +1470,7 @@ final class DeployApplication implements ShouldQueue
         $directory = escapeshellarg(dirname($script));
 
         $connection->execute("mkdir -p {$directory} && chmod 700 {$directory} && install -m 600 -o root -g root /dev/null " . escapeshellarg($script), sudo: true)->throw();
-        $connection->uploadContent(DeployScript::prepared((string) $application->custom_blueprint), $script);
+        $connection->uploadContent(PoolBypass::around($application, DeployScript::prepared((string) $application->custom_blueprint)), $script);
 
         $unit = AppShell::blueprintUnit($application, $this->timestamp);
         $packages = app(StepSecretsInstaller::class);
@@ -1487,6 +1494,7 @@ final class DeployApplication implements ShouldQueue
 
             if ($result->failed()) {
                 $this->failureReason = app(RegistryAuthFailure::class)->reason($result->output, $application)
+                    ?? MissingExtension::reason($result->output, $application)
                     ?? "It stopped with exit code {$result->exitCode}. Its output is in the log. Fix it under Deploy script on the app page, then deploy again.";
 
                 throw new DeploymentAborted("Your deploy script stopped with exit code {$result->exitCode}.");
@@ -1566,12 +1574,14 @@ final class DeployApplication implements ShouldQueue
         $seconds = $application->type->language()->stepSeconds();
 
         foreach ($steps as $step) {
+            $command = $phase === DeploymentPhases::MIGRATIONS ? PoolBypass::around($application, $step) : $step;
+
             for ($attempt = 1; ; $attempt++) {
                 $this->appendLog('$ ' . $step);
                 $output = new DeploymentOutput(fn(string $text) => app(DeploymentLog::class)->stream($this->deployment, $text));
 
                 try {
-                    $result = $connection->stream($shell->run($application, $step, $directory, $stack->versions(), $seconds + self::UNIT_GRACE_SECONDS, $unit, app(StackDefaults::class)->build($application), $properties), $output->write(...), sudo: true, timeout: $seconds);
+                    $result = $connection->stream($shell->run($application, $command, $directory, $stack->versions(), $seconds + self::UNIT_GRACE_SECONDS, $unit, app(StackDefaults::class)->build($application), $properties), $output->write(...), sudo: true, timeout: $seconds);
                 } catch (SSHCommandTimedOut $e) {
                     rescue(fn() => $connection->execute('systemctl stop ' . escapeshellarg($unit . '.service') . ' || true', sudo: true), report: false);
 
@@ -1596,7 +1606,7 @@ final class DeployApplication implements ShouldQueue
 
                 if ($attempt > $retries || !$this->looksLikeNetwork($result->output) || DeploymentCancellation::requested($this->deployment)) {
                     if ($phase === DeploymentPhases::MIGRATIONS) {
-                        $this->failureReason = DatabaseFailure::reason($result->output, $this->deployment->application->type) ?? $this->failureReason;
+                        $this->failureReason = MissingExtension::reason($result->output, $application) ?? DatabaseFailure::reason($result->output, $application->type) ?? $this->failureReason;
                     }
 
                     $this->failureReason = app(RegistryAuthFailure::class)->reason($result->output, $application)

@@ -32,12 +32,18 @@ final class MoveColumns
         'repository_pushed_at',
     ];
 
+    public const DATABASE_ENGINES = ['type', 'memory_mb', 'max_connections', 'suggested', 'version', 'starts_on', 'restarts_itself', 'isolated', 'upgrade'];
+
+    public const ENGINE_UPGRADE = ['state', 'back', 'from', 'to', 'kept', 'kept_until'];
+
     public const DATABASES = [
         'type', 'name', 'db_user', 'db_password', 'credentials_shown_at', 'host', 'port', 'status', 'privilege_level', 'extensions',
         'is_external', 'last_offsite_at', 'last_offsite_key', 'last_offsite_error', 'last_backup_at', 'last_backup_error', 'redis_role', 'max_memory_mb',
     ];
 
     public const DATABASE_USERS = ['name', 'access', 'password'];
+
+    public const DATABASE_POOL = ['mode', 'size', 'state', 'switched_at'];
 
     public const SAVED_QUERIES = ['name', 'sql'];
 

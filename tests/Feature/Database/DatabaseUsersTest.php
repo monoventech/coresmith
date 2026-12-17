@@ -57,7 +57,7 @@ test('a user is added on the server with what it may do, and its password shows 
 
     $user = DatabaseUser::query()->sole();
     $response->assertSessionHas('success', 'Added analytics.')->assertSessionHas('databaseUser', 'analytics')->assertSessionHas('databaseUserPassword', $user->password);
-    $sent = implode("\n", [...$transport->commands(), $transport->inputFor('psql') ?? '', $transport->inputFor('mysql --protocol=socket') ?? '']);
+    $sent = implode("\n", [...$transport->commands(), ...array_column($transport->sent(), 1)]);
 
     expect($user->only(['name', 'access', 'created_by']))->toBe(['name' => 'analytics', 'access' => $access, 'created_by' => $owner->id])
         ->and(strlen((string) $user->password))->toBe(DatabaseManager::PASSWORD_LENGTH)

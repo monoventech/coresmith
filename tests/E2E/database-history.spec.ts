@@ -19,6 +19,8 @@ const card = (page: Page) => page.getByTestId('history-card')
 const dialog = (page: Page) => page.getByRole('dialog')
 
 const ON = {
+    engine: 'PostgreSQL',
+    restarts: true,
     state: 'on',
     error: null,
     plan_note: null,
@@ -64,6 +66,31 @@ test.describe('going back in time', () => {
         await dialog(page).getByRole('button', { name: 'Turn it on' }).click()
         await sent
         await loaded
+    })
+
+    test('on MySQL it names MySQL and promises no restart, and MariaDB says it restarts', async ({ page }) => {
+        const current = await showing(page, { ...OFF, engine: 'MySQL', restarts: false })
+        await expect(card(page)).toContainText(
+            "Coresmith keeps every change to forge-01's MySQL databases in your bucket."
+        )
+        await card(page).getByRole('button', { name: 'Turn on' }).click()
+        await expect(dialog(page)).toContainText('It covers every MySQL database on forge-01.')
+        await expect(dialog(page)).toContainText('keeps 7 days of them. Nothing restarts.')
+
+        current.history = {
+            ...ON,
+            engine: 'MySQL',
+            restarts: false,
+            state: 'starting',
+            windows: [],
+            can_go_back: false
+        }
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await expect(card(page).getByRole('status')).toHaveText('Turning it on.')
+
+        current.history = { ...ON, engine: 'MariaDB', state: 'starting', windows: [], can_go_back: false }
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await expect(card(page).getByRole('status')).toHaveText('Turning it on. MariaDB on forge-01 restarts once.')
     })
 
     test('the card waits for the first full copy and then offers its minutes by itself', async ({ page }) => {

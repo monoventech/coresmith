@@ -115,7 +115,7 @@
                 />
                 <p id="engine-connections-hint" class="m-0 text-[12px] text-muted-foreground">
                     How many can be open at once, across every app on {serverName}. Each one takes some memory. The most
-                    is {engine.most}.
+                    is {engine.most}.{engine.pooling ? ` Connection pooling needs at least ${engine.fewest}.` : ''}
                 </p>
                 <FieldError message={errors.max_connections} />
             </div>

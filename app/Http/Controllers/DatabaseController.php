@@ -24,6 +24,7 @@ use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
+use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
@@ -48,6 +49,7 @@ use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
 use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\Pool\PoolPresenter;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\QueryPresenter;
@@ -219,7 +221,9 @@ final class DatabaseController extends Controller
             'users' => fn(): ?array => $users->present($user, $database),
             'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
             'numbers' => fn(): ?array => app(NumbersPresenter::class)->for($database),
+            'pool' => fn(): ?array => app(PoolPresenter::class)->for($user, $database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
+            'needed_extension' => $this->neededExtension($request, $user, $database),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'link_host' => $server->link_address,
@@ -233,6 +237,28 @@ final class DatabaseController extends Controller
                     'running' => $application->power_state === PowerState::Active && $application->current_release !== null,
                 ])->values()->all(),
         ]);
+    }
+
+    /**
+     * @return array{name: string, label: string, deploy_href: string|null}|null
+     */
+    private function neededExtension(Request $request, User $user, ManagedDatabase $database): ?array
+    {
+        $name = $request->query('extension');
+        $about = is_string($name) ? PostgresExtensions::about($name) : null;
+
+        if ($about === null || $database->type !== DatabaseType::Postgresql || !$user->can('configure', $database)) {
+            return null;
+        }
+
+        $id = $request->query('deploy');
+        $deployment = is_string($id) ? Deployment::query()->with('application.server')->whereIn('application_id', $database->applications()->select('applications.id'))->whereKey($id)->first() : null;
+
+        return [
+            'name' => $name,
+            'label' => $about['label'],
+            'deploy_href' => $deployment !== null && $user->can('view', $deployment->application) ? route('servers.applications.deployments.show', [$deployment->application->server, $deployment->application, $deployment]) : null,
+        ];
     }
 
     private function dataHref(User $user, Server $server, ManagedDatabase $database): ?string

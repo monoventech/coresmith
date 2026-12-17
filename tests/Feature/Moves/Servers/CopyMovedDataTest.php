@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
+use App\Enums\PoolMode;
 use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\CopyMovedData;
@@ -17,6 +18,7 @@ use App\Jobs\SweepApplicationMoves;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
+use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\SavedQuery;
@@ -53,9 +55,9 @@ function copyDataMove(array $steps, ?ManagedDatabase &$database = null, array $d
     return ApplicationMove::factory()->for($application)->create(['team_id' => $team->id, 'from_server_id' => $from->id, 'to_server_id' => $to->id, 'snapshot' => $snapshot, 'state' => ApplicationMove::COPYING, 'notes' => ['steps' => $steps]]);
 }
 
-function copyDataTransport(): FakeSSHTransport
+function copyDataTransport(?FakeSSHTransport $transport = null): FakeSSHTransport
 {
-    $transport = (new FakeSSHTransport)->respondTo('coresmith-upload', "/tmp/coresmith-upload.AbCdEfGhIj\n")->respondTo('mktemp', "/tmp/tmp.MoVe123\n");
+    $transport = ($transport ?? new FakeSSHTransport)->respondTo('coresmith-upload', "/tmp/coresmith-upload.AbCdEfGhIj\n")->respondTo('mktemp', "/tmp/tmp.MoVe123\n");
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 
     return $transport;
@@ -112,7 +114,27 @@ test('a database is copied under its own name, user and password, and the app sw
         ->and($database->fresh()->server_id)->toBe($move->from_server_id);
 })->with([
     'PostgreSQL' => [DatabaseType::Postgresql, 5432, 'pg_dump --no-owner', 'PGPASSFILE='],
-    'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --single-transaction', 'mysql --defaults-file='],
+    'MySQL' => [DatabaseType::Mysql, 3306, 'mysqldump --loose-set-gtid-purged=OFF --single-transaction', 'mysql --defaults-file='],
+]);
+
+test('connection pooling is set up on the new server before the app connects, and a pool that fails never stops the move', function (?string $refusal, string $state, string $port) {
+    $move = copyDataMove(['database'], $database, ['type' => DatabaseType::Postgresql, 'port' => 5432]);
+    DatabasePool::factory()->for($database, 'database')->create(['mode' => PoolMode::Transaction, 'size' => 12, 'switched_at' => now()->subWeek()]);
+    $transport = copyDataTransport($refusal === null ? null : (new FakeSSHTransport)->respondTo('password_of(wanted text)', $refusal, 3));
+
+    copyDataRun($move);
+
+    $copy = ManagedDatabase::query()->where('server_id', $move->to_server_id)->sole();
+
+    expect($copy->pool->only(['mode', 'size', 'state']))->toBe(['mode' => PoolMode::Transaction, 'size' => 12, 'state' => $state])
+        ->and($copy->pool->error === null)->toBe($refusal === null)
+        ->and($move->application->fresh()->databases()->pluck('databases.id')->all())->toBe([$copy->id])
+        ->and($move->application->fresh()->env_variables)->toContain("DB_PORT=\"{$port}\"")
+        ->and($database->pool->fresh()->state)->toBe('on')
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, "'atlas_production 5432 transaction 12'")))->toBeTrue();
+})->with([
+    'it starts' => [null, 'on', '6432'],
+    'it does not' => ["coresmith-pool: port\n", 'failed', '5432'],
 ]);
 
 test("a database's other users and saved queries come along, with the same names, passwords and access, before its data loads", function () {

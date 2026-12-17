@@ -15,12 +15,15 @@ use App\Enums\DatabaseAccess;
 use App\Enums\DatabaseType;
 use App\Enums\Edition;
 use App\Enums\PackageSource;
+use App\Enums\PoolMode;
 use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
 use App\Http\Requests\Service\ServiceRequest;
+use App\Models\DatabasePool;
 use App\Models\DatabaseUser;
 use App\Models\SavedQuery;
 use App\Models\Service;
+use App\Services\Database\EngineUpgrade;
 use App\Services\Database\S3DestinationInput;
 use App\Services\Network\OwnAddress;
 use App\Services\Network\PublicAddress;
@@ -101,6 +104,22 @@ final class MoveChecks
             'installed_runtimes' => ['nullable', 'array'],
             'meta' => ['nullable', 'array'],
             'meta.runtime_user' => ['nullable', Rule::in([AsdfManager::CORESMITH_HOST_USER])],
+            'engines' => ['nullable', 'array'],
+            'engines.*.type' => ['required', 'distinct', Rule::in([DatabaseType::Postgresql->value, DatabaseType::Mysql->value])],
+            'engines.*.memory_mb' => ['nullable', 'integer', 'between:1,100000000'],
+            'engines.*.max_connections' => ['nullable', 'integer', 'between:1,100000'],
+            'engines.*.starts_on' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.version' => ['nullable', 'string', 'regex:/^\d{1,3}(\.\d{1,3}){0,2}$/D'],
+            'engines.*.suggested' => ['nullable', 'boolean'],
+            'engines.*.restarts_itself' => ['nullable', 'boolean'],
+            'engines.*.isolated' => ['nullable', 'boolean'],
+            'engines.*.upgrade' => ['nullable', 'array'],
+            'engines.*.upgrade.state' => ['required_with:engines.*.upgrade', Rule::in([EngineUpgrade::DONE, EngineUpgrade::FAILED])],
+            'engines.*.upgrade.from' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.upgrade.to' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.upgrade.kept' => ['nullable', 'integer', 'between:1,999'],
+            'engines.*.upgrade.kept_until' => ['nullable', 'date'],
+            'engines.*.upgrade.back' => ['nullable', 'boolean'],
         ];
 
         if (!$this->passes($server, $rules)) {
@@ -160,6 +179,11 @@ final class MoveChecks
             'queries' => ['sometimes', 'array', 'max:' . SavedQuery::MOST, fn(string $attribute, mixed $queries, Closure $fail) => SavedQuery::namedApart(array_column(array_filter((array) $queries, is_array(...)), 'name')) || $fail('Two saved queries have one name.')],
             'queries.*.name' => ['required', 'string', 'max:' . SavedQuery::LONGEST_NAME],
             'queries.*.sql' => ['required', 'string', 'max:' . SavedQuery::LONGEST],
+            'pool' => ['nullable', 'array'],
+            'pool.mode' => ['required_with:pool', Rule::enum(PoolMode::class)],
+            'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],
+            'pool.state' => ['required_with:pool', Rule::in(DatabasePool::RUNNING)],
+            'pool.switched_at' => ['nullable', 'date'],
         ];
     }
 

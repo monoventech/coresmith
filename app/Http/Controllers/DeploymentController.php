@@ -20,6 +20,7 @@ use App\Models\Server;
 use App\Models\User;
 use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Database\MissingExtension;
 use App\Services\Deployment\DeployGuard;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Deployment\DeploymentPhases;
@@ -97,6 +98,7 @@ final class DeploymentController extends Controller
                 'deploy_href' => route('servers.applications.deploy', [$server, $application]),
                 'setup_href' => $request->user()->can('update', $application) ? route('servers.applications.setup.edit', [$server, $application]) : null,
                 'script_href' => $request->user()->can('update', $application) ? route('servers.applications.show', [$server, $application, 'script' => 'edit']) : null,
+                'extensions_href' => $this->extensions($deployment, $application, $request->user()),
                 'current_release' => Formats::release($application->current_release),
             ],
             'deployment_links' => [
@@ -212,6 +214,7 @@ final class DeploymentController extends Controller
             'phases' => $states,
             'failed_phase' => $failed['key'] ?? null,
             'failure_reason' => $deployment->failure_reason,
+            'missing_extension' => $deployment->status === DeploymentStatus::Failed && $deployment->application !== null ? MissingExtension::offer(MissingExtension::name((string) $deployment->log), $deployment->application) : null,
             'live_answer' => $deployment->live_status === null ? null : ['status' => $deployment->live_status, 'detail' => $deployment->live_detail],
             'start_failed' => (bool) $deployment->start_failed,
             'failed_worker' => $deployment->failed_worker,
@@ -229,6 +232,13 @@ final class DeploymentController extends Controller
             'finished_at' => $deployment->finished_at?->toIso8601String(),
             'created_at' => $deployment->created_at?->toIso8601String(),
         ];
+    }
+
+    private function extensions(Deployment $deployment, Application $application, User $viewer): ?string
+    {
+        $database = MissingExtension::database($application);
+
+        return $database !== null && $viewer->can('configure', $database) ? route('servers.databases.show', [$database->server, $database, 'deploy' => $deployment->id]) : null;
     }
 
     /**

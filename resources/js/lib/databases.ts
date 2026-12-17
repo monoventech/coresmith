@@ -73,6 +73,8 @@ export function restoreStep(step: string | null, database: string, copy = false,
 }
 
 export type DatabaseHistory = {
+    engine: string
+    restarts: boolean
     state: 'off' | 'starting' | 'on' | 'failed' | 'stopping'
     error: string | null
     plan_note: string | null
@@ -84,6 +86,25 @@ export type DatabaseHistory = {
     can_turn_off: boolean
     can_go_back: boolean
 }
+
+export type DatabasePool = {
+    state: 'off' | 'starting' | 'on' | 'failed' | 'ending'
+    changing: boolean
+    stopped: boolean
+    error: string | null
+    mode: 'session' | 'transaction'
+    size: number
+    usual: number
+    fewest: number
+    most: number
+    port: number
+    to_deploy: string[]
+    more_to_deploy: number
+    to_edit: string[]
+    can_change: boolean
+}
+
+export type PoolNumbers = { clients: number; waiting: number; busy: number; open: number }
 
 export type ExpectedDatabase = {
     key: string
@@ -134,6 +155,7 @@ export type EngineSettings = {
     largest_mb: number
     step_mb: number
     fewest: number
+    pooling: boolean
     most: number
     restarts: boolean
     changing: boolean

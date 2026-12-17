@@ -12,8 +12,8 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\History\DatabaseHistories;
-use App\Services\Database\History\HistoryScripts;
-use App\Services\Database\History\HistoryServer;
+use App\Services\Database\History\PostgresHistory;
+use App\Services\Database\History\PostgresHistoryScripts;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
@@ -44,7 +44,7 @@ test('a database comes back as it was before an accident, on a real server', fun
     $connection = app(SSHConnectionManager::class)->for($server);
     $sql = fn(string $query, ?string $on = null): string => trim($connection->execute('cd /; sudo -u postgres psql -XAtq -d ' . escapeshellarg($on ?? $name) . ' -c ' . escapeshellarg($query), sudo: true)->throw()->output);
     $histories = app(DatabaseHistories::class);
-    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'state' => DatabaseHistory::STARTING]);
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::STARTING]);
 
     try {
         app(DatabaseManager::class)->create($connection, $shop, $shop->db_password);
@@ -111,14 +111,14 @@ test('a database comes back as it was before an accident, on a real server', fun
             ->and(trim($connection->execute('ls ~postgres/coresmith-log | grep -c gap || true', sudo: true)->output))->toBe('0')
             ->and($histories->copyFor($history, $quiet))->not->toBeNull();
 
-        $tool = HistoryScripts::TOOL;
+        $tool = PostgresHistoryScripts::TOOL;
         $connection->execute("cp -p {$tool} /usr/local/bin/live-tool; printf '#!/bin/bash\\nsleep 20\\nexec /usr/local/bin/live-tool \"\$@\"\\n' > {$tool}", sudo: true)->throw();
 
         foreach (range(1, 4) as $round) {
             $sql("INSERT INTO orders (note) VALUES ('round {$round}'); SELECT pg_switch_wal()");
         }
 
-        $shipped = app(HistoryServer::class);
+        $shipped = app(PostgresHistory::class);
         expect($shipped->look($connection)->queued)->toBeGreaterThan(1);
         $connection->execute("mv /usr/local/bin/live-tool {$tool}", sudo: true)->throw();
 
@@ -128,7 +128,7 @@ test('a database comes back as it was before an accident, on a real server', fun
         expect(trim($connection->execute('cd ~postgres && ls -d coresmith-back-* back-* /var/coresmith/history/back-* 2>/dev/null | tr "\n" " "; ls ~postgres/coresmith-log | grep -c 000000090000000000000001 || true', sudo: true)->output))->toBe('back-mine coresmith-back-new 0');
         $connection->execute('rmdir ~postgres/coresmith-back-new ~postgres/back-mine', sudo: true);
     } finally {
-        rescue(fn() => app(HistoryServer::class)->turnOff($connection), report: false);
+        rescue(fn() => app(PostgresHistory::class)->turnOff($connection), report: false);
         rescue(fn() => $histories->end($history->refresh()), report: false);
 
         foreach (array_filter([$shop, $back, $idle ?? null]) as $database) {

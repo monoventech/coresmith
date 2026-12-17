@@ -4,6 +4,7 @@
 
 <script lang="ts">
     import AppHead from '@/components/AppHead.svelte'
+    import SectionIndex from '@/components/applications/SectionIndex.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
@@ -11,7 +12,9 @@
     import HealthCard from '@/components/databases/HealthCard.svelte'
     import HistoryCard from '@/components/databases/HistoryCard.svelte'
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
+    import NeededExtension from '@/components/databases/NeededExtension.svelte'
     import NumbersCard from '@/components/databases/NumbersCard.svelte'
+    import PoolCard from '@/components/databases/PoolCard.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
@@ -19,6 +22,7 @@
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import UsersCard from '@/components/databases/UsersCard.svelte'
     import VersionCard from '@/components/databases/VersionCard.svelte'
+    import SectionCard from '@/components/SectionCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button, buttonVariants } from '@/components/ui/button'
@@ -31,6 +35,7 @@
         DatabaseExtensions,
         DatabaseHealth,
         DatabaseHistory,
+        DatabasePool,
         DatabaseTunnel,
         DatabaseUsers,
         EngineSettings,
@@ -72,7 +77,9 @@
         queries = null,
         users = null,
         extensions = null,
+        needed_extension = null,
         history = null,
+        pool = null,
         numbers = null,
         tunnel = null,
         import_address = null
@@ -122,7 +129,9 @@
         queries?: QuerySummary | null
         users?: DatabaseUsers | null
         extensions?: DatabaseExtensions | null
+        needed_extension?: { name: string; label: string; deploy_href: string | null } | null
         history?: DatabaseHistory | null
+        pool?: DatabasePool | null
         numbers?: DatabaseNumbers | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
@@ -163,6 +172,17 @@
         )
     }
     const takesBackups = $derived(database.type !== 'redis')
+    const tuned = $derived(Boolean(redis_memory || engine || version || pool || extensions))
+    const sections = $derived(
+        sqlite
+            ? []
+            : [
+                  { id: 'connect', label: 'Connect' },
+                  ...(health || numbers || (queries && !stopped) ? [{ id: 'health', label: 'Health' }] : []),
+                  ...((takesBackups && schedule) || history || can.import ? [{ id: 'backups', label: 'Backups' }] : []),
+                  ...(tuned ? [{ id: 'settings', label: 'Settings' }] : [])
+              ]
+    )
     const running = $derived(restore?.state === 'running')
     const unavailable = $derived(running || stopped !== null)
     const empty = $derived(health?.state === 'read' && health.tables.length === 0)
@@ -287,6 +307,21 @@
         }
 
         const timer = setInterval(() => router.reload({ only: ['history'] }), 5000)
+
+        return () => clearInterval(timer)
+    })
+
+    $effect(() => {
+        const working =
+            pool?.state === 'starting' ||
+            pool?.changing ||
+            (pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy + pool.to_edit.length === 0)
+
+        if (!working && !pool?.stopped) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), working ? 4000 : 15000)
 
         return () => clearInterval(timer)
     })
@@ -445,6 +480,16 @@
     </div>
 </div>
 
+{#if needed_extension}
+    <NeededExtension
+        needed={needed_extension}
+        {extensions}
+        {server}
+        {database}
+        busy={stopped !== null || version?.state === 'running'}
+    />
+{/if}
+
 {#if database.status === 'failed'}
     <div
         class="tint-destructive mb-4 flex flex-wrap items-center gap-3 rounded-xl border px-4.5 py-3 max-sm:items-start max-sm:px-3.5"
@@ -499,261 +544,349 @@
     </p>
 {/if}
 
-<div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
-    <div class="flex min-w-0 flex-col gap-4">
-        {#if sqlite}
-            <SqliteCard {sqlite} name={database.name} serverName={server.name} />
-        {:else}
-            <div class="rounded-xl border border-border bg-card px-5.5 py-5">
-                <h3 class="type-h3 m-0 mb-1">Connection</h3>
-                <p
-                    class="mb-3 text-[12.5px] text-muted-foreground"
-                    data-testid={database.is_external ? 'external-database-note' : undefined}
-                >
-                    {database.is_external
-                        ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
-                        : linkedTo === '' || !link_host
-                          ? `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`
-                          : `Apps on ${server.name} reach it over localhost, and apps on ${linkedTo} at ${link_host} through a private link. It isn't exposed to the internet.`}
-                </p>
-                <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
-                    <div>host {database.host}</div>
-                    <div>port {database.port}</div>
-                    {#if database.db_user && !redis}<div>user {database.db_user}</div>{/if}
-                    {#if password !== null}
-                        <div class="break-all text-foreground" data-testid="database-password">password {password}</div>
-                    {/if}
-                </div>
-                <pre
-                    class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
-                    data-testid="database-url">{dsn}</pre>
-                {#if database.has_password && made}
-                    <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
-                        {password !== null
-                            ? "Copy it now. It isn't shown again; rotate it if you lose it."
-                            : database.password_shown
-                              ? 'It was shown once and is encrypted at rest. Rotate it if you lose it.'
-                              : 'It can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
-                    </p>
-                    {#if can.viewCredentials}
-                        <div class="mt-3 flex flex-wrap gap-2">
-                            {#if password === null && !database.password_shown}
-                                <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
-                                    >Show password</Button
-                                >
-                            {:else if password !== null}
-                                <Button variant="outline" size="sm" onclick={() => copy('password', password)}
-                                    >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
-                                >
-                                <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
-                                    >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
-                                >
-                            {/if}
-                            <Button variant="ghost" size="sm" disabled={working} onclick={() => (rotating = true)}
-                                >Rotate password</Button
-                            >
-                        </div>
-                    {/if}
-                {:else if !database.has_password}
-                    <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
-                        It has no password, so every app on {server.name} can read and change what's in it.
-                    </p>
-                    {#if can.viewCredentials}
-                        <div class="mt-3">
-                            <Button variant="outline" size="sm" disabled={working} onclick={() => (moving = true)}
-                                >Give it its own Redis</Button
-                            >
-                        </div>
-                    {/if}
-                {/if}
-            </div>
-        {/if}
-        {#if tunnel}
-            <TunnelCard {tunnel} {database} serverName={server.name} {password} />
-        {/if}
-        {#if health}
-            <HealthCard
-                {health}
-                databaseName={database.name}
-                serverName={server.name}
-                gaveUp={healthPolls >= HEALTH_POLLS}
-                canRaise={engine?.can_change ?? false}
-                dataHref={data_href}
-                logsHref={logs_href}
-                stopped={stopped?.name ?? null}
-            />
-        {/if}
-        {#if numbers}
-            <NumbersCard
-                {numbers}
-                type={database.type}
-                serverName={server.name}
-                canRaise={engine?.can_change ?? false}
-            />
-        {/if}
-        {#if queries && !stopped}
-            <QueriesCard
-                {queries}
-                external={database.is_external}
-                databaseName={database.name}
-                serverName={server.name}
-                href={route('servers.databases.queries.index', [server.id, database.id])}
-                turnOnHref={route('servers.databases.queries.on', [server.id, database.id])}
-                gaveUp={queryPolls >= HEALTH_POLLS}
-            />
-        {/if}
-        {#if engine}
-            <EngineCard
-                {engine}
-                serverName={server.name}
-                href={route('servers.databases.engine.update', [server.id, database.id])}
-            />
-        {/if}
-        {#if version}
-            <VersionCard
-                {version}
-                {server}
-                databaseId={database.id}
-                busy={stopped !== null || engine?.changing || running}
-            />
-        {/if}
-    </div>
+{#snippet backupsCard()}
+    {#if takesBackups && schedule}
+        <BackupsCard
+            serverName={server.name}
+            databaseName={database.name}
+            {backups}
+            {schedule}
+            {restore}
+            s3={offsite !== null}
+            canRestore={can.restore}
+            canBackup={can.backup}
+            canCopy={can.copy}
+            downloadHref={can.viewCredentials
+                ? (row) => route('servers.databases.backups.download', [server.id, database.id, row.stamp])
+                : null}
+            onCopy={(row) => (copying = row)}
+            gaveUp={polls >= LISTING_POLLS}
+            onRestore={(row) => (restoring = row)}
+            onBackup={backup}
+        />
+    {/if}
+{/snippet}
 
-    <div class="flex min-w-0 flex-col gap-4">
-        {#if !sqlite}
-            <div class="rounded-xl border border-border bg-card px-5.5 py-5">
-                <h3 class="type-h3 m-0 mb-1">Access</h3>
-                <p class="mb-3 text-[12.5px] text-muted-foreground">
-                    {database.shared_redis
-                        ? `No user of its own. Every app on ${server.name} shares it.`
-                        : redis
-                          ? 'An instance of its own. Only apps with its password get in.'
-                          : 'Its own user, with only the privileges its app needs.'}
-                </p>
-                <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
-                    {#if !redis}<div>privileges {database.privilege_level}</div>{/if}
-                    <div>
-                        {database.is_external
-                            ? 'reachable as its server allows'
-                            : `reachable from ${listed(['localhost', ...(elsewhere.length > 2 ? [linkedTo] : elsewhere)])}`}
-                    </div>
-                </div>
-                {#if connected.length > 0}
-                    <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">
-                        <h4 class="type-caption m-0 mb-1 text-muted-foreground">Connected apps</h4>
-                        <ul class="m-0 flex list-none flex-wrap gap-x-4 p-0">
-                            {#each connected as app (app.href)}
-                                <li>
-                                    <Link
-                                        href={app.href}
-                                        class="focus-ring inline-flex min-h-7 items-center rounded-sm font-mono text-[12.5px] text-primary-strong underline-offset-4 hover:underline"
-                                        >{app.name}</Link
-                                    >{#if app.server}<span class="text-[12.5px] text-muted-foreground"
-                                            >&nbsp;on {app.server}{app.link?.state === 'linking'
-                                                ? ', linking…'
-                                                : ''}</span
-                                        >{/if}
-                                </li>
-                            {/each}
-                        </ul>
-                        {#each unlinked as app (app.href)}
-                            <div
-                                class="tint-warning mt-2.5 rounded-lg border px-3.5 py-3 text-[12.5px]"
-                                role="status"
-                                data-testid="link-failed"
-                            >
-                                <p class="m-0">{app.link?.error}</p>
-                                {#if app.link?.retry}
-                                    {@const retryHref = app.link.retry}
+{#if sections.length > 2}
+    <SectionIndex {sections} />
+{/if}
+
+<div class="flex flex-col gap-10 max-sm:gap-8">
+    {#if sqlite}
+        <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+            <div class="flex min-w-0 flex-col gap-4">
+                <SqliteCard {sqlite} name={database.name} serverName={server.name} />
+            </div>
+            <div class="flex min-w-0 flex-col gap-4">
+                {@render backupsCard()}
+            </div>
+        </div>
+    {:else}
+        <section id="connect" aria-labelledby="connect-title" class="scroll-mt-16">
+            <h2 id="connect-title" class="type-h2 m-0 mb-4 max-sm:mb-3">Connect</h2>
+            <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+                <div class="flex min-w-0 flex-col gap-4">
+                    <div class="rounded-xl border border-border bg-card px-5.5 py-5">
+                        <h3 class="type-h3 m-0 mb-1">Connection</h3>
+                        <p
+                            class="mb-3 text-[12.5px] text-muted-foreground"
+                            data-testid={database.is_external ? 'external-database-note' : undefined}
+                        >
+                            {database.is_external
+                                ? `Coresmith created this database on a ${ENGINES[database.type] ?? database.type} server that was already on ${server.name}. It never reconfigures, restarts or removes that server, so check its network settings yourself.`
+                                : linkedTo === '' || !link_host
+                                  ? `Apps on ${server.name} reach it over localhost. It isn't exposed to the internet.`
+                                  : `Apps on ${server.name} reach it over localhost, and apps on ${linkedTo} at ${link_host} through a private link. It isn't exposed to the internet.`}
+                        </p>
+                        <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
+                            <div>host {database.host}</div>
+                            <div>port {database.port}</div>
+                            {#if database.db_user && !redis}<div>user {database.db_user}</div>{/if}
+                            {#if password !== null}
+                                <div class="break-all text-foreground" data-testid="database-password">
+                                    password {password}
+                                </div>
+                            {/if}
+                        </div>
+                        <pre
+                            class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
+                            data-testid="database-url">{dsn}</pre>
+                        {#if database.has_password && made}
+                            <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
+                                {password !== null
+                                    ? "Copy it now. It isn't shown again; rotate it if you lose it."
+                                    : database.password_shown
+                                      ? 'The password was shown once and is encrypted at rest. Rotate it if you lose it.'
+                                      : 'The password can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
+                            </p>
+                            {#if can.viewCredentials}
+                                <div class="mt-3 flex flex-wrap gap-2">
+                                    {#if password === null && !database.password_shown}
+                                        <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
+                                            >Show password</Button
+                                        >
+                                    {:else if password !== null}
+                                        <Button variant="outline" size="sm" onclick={() => copy('password', password)}
+                                            >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
+                                        >
+                                        <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
+                                            >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
+                                        >
+                                    {/if}
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={working}
+                                        onclick={() => (rotating = true)}>Rotate password</Button
+                                    >
+                                </div>
+                            {/if}
+                        {:else if !database.has_password}
+                            <p class="mt-2 text-[12px] text-muted-foreground" data-testid="shared-redis-note">
+                                It has no password, so every app on {server.name} can read and change what's in it.
+                            </p>
+                            {#if can.viewCredentials}
+                                <div class="mt-3">
                                     <Button
                                         variant="outline"
                                         size="sm"
-                                        class="mt-2.5 max-sm:h-11"
                                         disabled={working}
-                                        onclick={() => relink(retryHref)}>Try again</Button
+                                        onclick={() => (moving = true)}>Give it its own Redis</Button
                                     >
-                                {/if}
-                            </div>
-                        {/each}
-                        <p class="mt-1.5 text-[12px] text-muted-foreground">
-                            Their variables hold its password, so anyone who can edit their variables can read it.
-                        </p>
+                                </div>
+                            {/if}
+                        {/if}
                     </div>
-                {/if}
+                    {#if tunnel}
+                        <TunnelCard {tunnel} {database} serverName={server.name} {password} />
+                    {/if}
+                </div>
+                <div class="flex min-w-0 flex-col gap-4">
+                    <div class="rounded-xl border border-border bg-card px-5.5 py-5">
+                        <h3 class="type-h3 m-0 mb-1">Access</h3>
+                        <p class="mb-3 text-[12.5px] text-muted-foreground">
+                            {database.shared_redis
+                                ? `No user of its own. Every app on ${server.name} shares it.`
+                                : redis
+                                  ? 'An instance of its own. Only apps with its password get in.'
+                                  : 'Its own user, with only the privileges its app needs.'}
+                        </p>
+                        <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
+                            {#if !redis}<div>privileges {database.privilege_level}</div>{/if}
+                            <div>
+                                {database.is_external
+                                    ? 'reachable as its server allows'
+                                    : `reachable from ${listed(['localhost', ...(elsewhere.length > 2 ? [linkedTo] : elsewhere)])}`}
+                            </div>
+                        </div>
+                        {#if connected.length > 0}
+                            <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">
+                                <h4 class="type-caption m-0 mb-1 text-muted-foreground">Connected apps</h4>
+                                <ul class="m-0 flex list-none flex-wrap gap-x-4 p-0">
+                                    {#each connected as app (app.href)}
+                                        <li>
+                                            <Link
+                                                href={app.href}
+                                                class="focus-ring inline-flex min-h-7 items-center rounded-sm font-mono text-[12.5px] text-primary-strong underline-offset-4 hover:underline"
+                                                >{app.name}</Link
+                                            >{#if app.server}<span class="text-[12.5px] text-muted-foreground"
+                                                    >&nbsp;on {app.server}{app.link?.state === 'linking'
+                                                        ? ', linking…'
+                                                        : ''}</span
+                                                >{/if}
+                                        </li>
+                                    {/each}
+                                </ul>
+                                {#each unlinked as app (app.href)}
+                                    <div
+                                        class="tint-warning mt-2.5 rounded-lg border px-3.5 py-3 text-[12.5px]"
+                                        role="status"
+                                        data-testid="link-failed"
+                                    >
+                                        <p class="m-0">{app.link?.error}</p>
+                                        {#if app.link?.retry}
+                                            {@const retryHref = app.link.retry}
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                class="mt-2.5 max-sm:h-11"
+                                                disabled={working}
+                                                onclick={() => relink(retryHref)}>Try again</Button
+                                            >
+                                        {/if}
+                                    </div>
+                                {/each}
+                                <p class="mt-1.5 text-[12px] text-muted-foreground">
+                                    Their variables hold its password, so anyone who can edit their variables can read
+                                    it.
+                                </p>
+                            </div>
+                        {/if}
+                    </div>
+                    {#if users}
+                        <UsersCard {users} {server} {database} {tunnel} stopped={stopped !== null} />
+                    {/if}
+                </div>
             </div>
+        </section>
+        {#if health || numbers || (queries && !stopped)}
+            <section id="health" aria-labelledby="health-title" class="scroll-mt-16">
+                <h2 id="health-title" class="type-h2 m-0 mb-4 max-sm:mb-3">Health</h2>
+                <div class="flex flex-col gap-4">
+                    {#if health || numbers}
+                        <div
+                            class={cn(
+                                'grid items-start gap-4 max-[900px]:grid-cols-1',
+                                health && numbers ? 'grid-cols-2' : 'grid-cols-1'
+                            )}
+                        >
+                            {#if health}
+                                <HealthCard
+                                    {health}
+                                    databaseName={database.name}
+                                    serverName={server.name}
+                                    gaveUp={healthPolls >= HEALTH_POLLS}
+                                    canRaise={engine?.can_change ?? false}
+                                    dataHref={data_href}
+                                    logsHref={logs_href}
+                                    stopped={stopped?.name ?? null}
+                                />
+                            {/if}
+                            {#if numbers}
+                                <NumbersCard
+                                    {numbers}
+                                    type={database.type}
+                                    serverName={server.name}
+                                    canRaise={engine?.can_change ?? false}
+                                />
+                            {/if}
+                        </div>
+                    {/if}
+                    {#if queries && !stopped}
+                        <QueriesCard
+                            {queries}
+                            external={database.is_external}
+                            databaseName={database.name}
+                            serverName={server.name}
+                            href={route('servers.databases.queries.index', [server.id, database.id])}
+                            turnOnHref={route('servers.databases.queries.on', [server.id, database.id])}
+                            gaveUp={queryPolls >= HEALTH_POLLS}
+                        />
+                    {/if}
+                </div>
+            </section>
         {/if}
-        {#if users}
-            <UsersCard {users} {server} {database} {tunnel} stopped={stopped !== null} />
+        {#if (takesBackups && schedule) || history || can.import}
+            <section id="backups" aria-labelledby="backups-title" class="scroll-mt-16">
+                <h2 id="backups-title" class="type-h2 m-0 mb-4 max-sm:mb-3">Backups</h2>
+                <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+                    <div class="flex min-w-0 flex-col gap-4">
+                        {@render backupsCard()}
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-4">
+                        {#if history}
+                            <HistoryCard
+                                {history}
+                                {server}
+                                {database}
+                                busy={unavailable || version?.state === 'running'}
+                            />
+                        {/if}
+                        {#if can.import}
+                            <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="import-card">
+                                <h3 class="type-h3 m-0 mb-1">Import data</h3>
+                                <p class="m-0 mb-3 text-[12.5px] text-muted-foreground">
+                                    Bring in a database from another host, using its address or a link to a dump.
+                                </p>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={unavailable}
+                                    onclick={() => (importing = true)}>Import data</Button
+                                >
+                            </div>
+                        {/if}
+                    </div>
+                </div>
+            </section>
         {/if}
-        {#if extensions}
-            <ExtensionsCard
-                {extensions}
-                {server}
-                {database}
-                busy={stopped !== null || running || version?.state === 'running'}
-            />
+        {#if tuned}
+            <section id="settings" aria-labelledby="settings-title" class="scroll-mt-16">
+                <h2 id="settings-title" class="type-h2 m-0 mb-4 max-sm:mb-3">Settings</h2>
+                <div class="grid grid-cols-2 items-start gap-4 max-[900px]:grid-cols-1">
+                    <div class="flex min-w-0 flex-col gap-4">
+                        {#if redis_memory}
+                            {#key redis_memory.memory_mb + redis_memory.role}
+                                <RedisMemoryCard
+                                    redis={redis_memory}
+                                    serverName={server.name}
+                                    href={route('servers.databases.redis.update', [server.id, database.id])}
+                                />
+                            {/key}
+                        {/if}
+                        {#if engine}
+                            <EngineCard
+                                {engine}
+                                serverName={server.name}
+                                href={route('servers.databases.engine.update', [server.id, database.id])}
+                            />
+                        {/if}
+                        {#if version}
+                            <VersionCard
+                                {version}
+                                {server}
+                                databaseId={database.id}
+                                busy={stopped !== null || engine?.changing || running}
+                            />
+                        {/if}
+                    </div>
+                    <div class="flex min-w-0 flex-col gap-4">
+                        {#if pool}
+                            <PoolCard
+                                {pool}
+                                serverName={server.name}
+                                databaseName={database.name}
+                                href={route('servers.databases.pool.store', [server.id, database.id])}
+                                busy={unavailable}
+                            />
+                        {/if}
+                        {#if extensions}
+                            <ExtensionsCard
+                                {extensions}
+                                {server}
+                                {database}
+                                busy={stopped !== null || running || version?.state === 'running'}
+                            />
+                        {/if}
+                    </div>
+                </div>
+            </section>
         {/if}
-        {#if redis_memory}
-            {#key redis_memory.memory_mb + redis_memory.role}
-                <RedisMemoryCard
-                    redis={redis_memory}
-                    serverName={server.name}
-                    href={route('servers.databases.redis.update', [server.id, database.id])}
-                />
-            {/key}
-        {/if}
-        {#if takesBackups && schedule}
-            <BackupsCard
-                serverName={server.name}
-                databaseName={database.name}
-                {backups}
-                {schedule}
-                {restore}
-                s3={offsite !== null}
-                canRestore={can.restore}
-                canBackup={can.backup}
-                canCopy={can.copy}
-                downloadHref={can.viewCredentials
-                    ? (row) => route('servers.databases.backups.download', [server.id, database.id, row.stamp])
-                    : null}
-                onCopy={(row) => (copying = row)}
-                gaveUp={polls >= LISTING_POLLS}
-                onRestore={(row) => (restoring = row)}
-                onBackup={backup}
-            />
-        {/if}
-        {#if history}
-            <HistoryCard {history} {server} {database} busy={unavailable || version?.state === 'running'} />
-        {/if}
-        {#if can.import}
-            <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="import-card">
-                <h3 class="type-h3 m-0 mb-1">Import data</h3>
-                <p class="m-0 mb-3 text-[12.5px] text-muted-foreground">
-                    Bring in a database from another host, using its address or a link to a dump.
-                </p>
-                <Button variant="outline" size="sm" disabled={unavailable} onclick={() => (importing = true)}
-                    >Import data</Button
-                >
-            </div>
-        {/if}
-        {#if can.delete}
-            <div class="border-danger flex-1 rounded-xl border bg-card px-5.5 py-5">
-                <h3 class="type-h3 m-0 mb-1">Danger zone</h3>
-                <p class="mb-3 text-[12.5px] text-muted-foreground">
-                    {database.shared_redis
-                        ? "Removes it from Coresmith. The shared Redis keeps running and keeps what's in it."
-                        : redis
-                          ? `Stops and removes its Redis instance on ${server.name}, with everything in it.`
-                          : sqlite
-                            ? `If ${sqlite.app} doesn't use SQLite any more, stop looking for its files.`
-                            : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
-                </p>
-                <Button variant="outline" size="sm" class="text-destructive-strong" onclick={() => (deleting = true)}
-                    >{sqlite ? 'Stop its backups' : 'Delete this database'}</Button
-                >
-            </div>
-        {/if}
-    </div>
+    {/if}
+    {#if can.delete}
+        {#snippet deleteIt()}
+            <Button
+                variant="outline"
+                size="sm"
+                class="text-destructive-strong max-sm:min-h-11"
+                onclick={() => (deleting = true)}>{sqlite ? 'Stop its backups' : 'Delete this database'}</Button
+            >
+        {/snippet}
+        <SectionCard
+            title="Danger zone"
+            level={2}
+            description={database.shared_redis
+                ? "Removes it from Coresmith. The shared Redis keeps running and keeps what's in it."
+                : redis
+                  ? `Stops and removes its Redis instance on ${server.name}, with everything in it.`
+                  : sqlite
+                    ? `If ${sqlite.app} doesn't use SQLite any more, stop looking for its files.`
+                    : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
+            actions={deleteIt}
+            danger
+            testid="danger-zone"
+        />
+    {/if}
 </div>
 
 <Dialog.Root bind:open={moving}>
