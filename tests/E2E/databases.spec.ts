@@ -919,6 +919,7 @@ test.describe('backups and restore', () => {
         await gotoDatabase(page, 'forge-01', 'atlas_production')
 
         await expect(main(page).getByText('Unreachable', { exact: true })).toBeVisible()
+        await expect(page.getByRole('button', { name: 'Back up now' }).first()).toBeDisabled()
         const notice = page.getByTestId('server-away')
         await expect(notice).toContainText(
             "forge-01 isn't answering. If it's gone, make atlas_production again on another server, from its newest backup."
@@ -976,6 +977,7 @@ test.describe('backups and restore', () => {
         await expect(status).toContainText('Switching atlas and relay to ledger_production.')
         await expect(status).toBeFocused()
         await expect(status.getByRole('button')).toHaveCount(0)
+        await expect(status.locator('svg')).not.toHaveCSS('stroke', 'none')
         expect(await blockingViolations(page)).toEqual([])
 
         apps = [switching('relay', { state: 'failed', error: "It didn't start. It uses atlas_production again." })]

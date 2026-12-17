@@ -160,22 +160,28 @@
     <Dialog.Content data-testid="take-over-dialog">
         <Dialog.Header>
             <Dialog.Title>Switch {names(left)} to {database.name}?</Dialog.Title>
-            <Dialog.Description>
+            <Dialog.Description class="flex flex-col gap-2.5">
+                <span>
+                    Anything saved in {restore.copy_of} since {restore.when}
+                    {restore.back ? 'UTC ' : ''}isn't in {database.name}. {restore.copy_of} itself stays as it is.
+                </span>
                 {#if reached.length > 0}
-                    Coresmith gives {left.length === 1 ? 'it' : away.length > 0 ? names(reached) : 'them'} the new address
-                    and password, then restarts {reached.length === 1 ? 'it' : 'them'}.
-                    {reached.length === 1
-                        ? `If it doesn't start, it goes back to ${restore.copy_of}.`
-                        : `An app that doesn't start goes back to ${restore.copy_of}.`}
+                    <span>
+                        Coresmith gives {left.length === 1 ? 'it' : away.length > 0 ? names(reached) : 'them'} the new address
+                        and password, then restarts {reached.length === 1 ? 'it' : 'them'}.
+                        {reached.length === 1
+                            ? `If it doesn't start, it goes back to ${restore.copy_of}.`
+                            : `An app that doesn't start goes back to ${restore.copy_of}.`}
+                    </span>
                 {/if}
                 {#if away.length > 0}
-                    {some([...new Set(away.flatMap((app) => app.away ?? []))])} isn't answering, so {names(away)}
-                    {away.length === 1 ? 'gets' : 'get'} the new address and password for when
-                    {away.length === 1 ? 'it runs' : 'they run'} again. To bring {away.length === 1 ? 'it' : 'them'} back
-                    sooner, move {away.length === 1 ? 'it' : 'them'} to another server after this.
+                    <span>
+                        {some([...new Set(away.flatMap((app) => app.away ?? []))])} isn't answering, so {names(away)}
+                        {away.length === 1 ? 'gets' : 'get'} the new address and password for when
+                        {away.length === 1 ? 'it runs' : 'they run'} again. To bring {away.length === 1 ? 'it' : 'them'} back
+                        sooner, move {away.length === 1 ? 'it' : 'them'} to another server after this.
+                    </span>
                 {/if}
-                Anything saved in {restore.copy_of} since {restore.when}
-                {restore.back ? 'UTC ' : ''}isn't in {database.name}. {restore.copy_of} itself stays as it is.
             </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer class="mt-6">

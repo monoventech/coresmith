@@ -33,12 +33,19 @@ const ON = {
     can_go_back: true,
     places: [{ id: '01k0000000000000000000000a', name: 'forge-01', reason: null }]
 }
+const OTHER = '01k0000000000000000000000b'
 const OFF = { ...ON, state: 'off', windows: [], room: null, can_turn_off: false, can_go_back: false }
 
 async function showing(page: Page, history: Record<string, unknown> | null) {
     const current = { history }
     await withProps(page, PAGE, (props) => {
-        props.history = current.history
+        const home = (props.server as { id: string } | undefined)?.id
+        const places = (current.history?.places as Record<string, unknown>[] | undefined) ?? []
+
+        props.history =
+            current.history && home
+                ? { ...current.history, places: places.map((place, at) => (at === 0 ? { ...place, id: home } : place)) }
+                : current.history
     })
     await gotoDatabase(page, 'forge-01', 'ledger_production')
 
@@ -131,7 +138,7 @@ test.describe('going back in time', () => {
         const asked = page.waitForRequest((request) => request.url().endsWith('/back') && request.method() === 'POST')
         const loaded = page.waitForEvent('load')
         await make.click()
-        expect((await asked).postDataJSON()).toEqual({ moment: value, on: ON.places[0].id })
+        expect((await asked).postDataJSON()).toMatchObject({ moment: value, on: expect.stringMatching(/^\w{26}$/) })
         await loaded
     })
 
@@ -221,18 +228,48 @@ test.describe('going back in time', () => {
             ...ON,
             places: [
                 { id: '01k0000000000000000000000a', name: 'forge-01', reason: "isn't answering" },
-                { id: '01k0000000000000000000000b', name: 'forge-02', reason: null }
+                { id: OTHER, name: 'forge-02', reason: null }
             ]
         })
-        await expect(card(page).getByLabel('Make it on')).toHaveValue('01k0000000000000000000000b')
-        await expect(card(page)).toContainText('While it works, forge-02 needs 3.1 GB of free disk.')
+        await expect(card(page).getByLabel('Make it on')).toHaveValue(OTHER)
+        await expect(card(page)).toContainText(
+            'While it works, forge-02 needs 3.1 GB of free disk and holds a copy of every PostgreSQL database on forge-01.'
+        )
         expect(await blockingViolations(page)).toEqual([])
         await noSidewaysScroll(page)
 
         await card(page).getByRole('button', { name: 'An hour ago' }).click()
         const asked = page.waitForRequest((request) => /\/back$/.test(request.url()) && request.method() === 'POST')
         await card(page).getByRole('button', { name: 'Make a database as it was' }).click()
-        expect((await asked).postDataJSON()).toMatchObject({ on: '01k0000000000000000000000b' })
+        expect((await asked).postDataJSON()).toMatchObject({ on: OTHER })
+    })
+
+    test('the servers to pick from show up once the first copy is there', async ({ page }) => {
+        const current = await showing(page, {
+            ...ON,
+            windows: [],
+            starting_up: true,
+            room: null,
+            can_go_back: false,
+            places: []
+        })
+        await expect(page.getByTestId('history-first')).toBeVisible()
+
+        current.history = { ...ON, places: [...ON.places, { id: OTHER, name: 'forge-02', reason: null }] }
+        await expect(card(page).getByLabel('Make it on')).toHaveValue(/^\w{26}$/, { timeout: 15_000 })
+        await expect(card(page).getByLabel('Make it on').locator('option:checked')).toHaveText('forge-01')
+    })
+
+    test('a team with one server reads why that one cannot do it', async ({ page }) => {
+        await showing(page, {
+            ...ON,
+            places: [{ id: OTHER, name: 'forge-01', reason: 'is having its PostgreSQL changed' }]
+        })
+        await card(page).getByRole('button', { name: 'An hour ago' }).click()
+        await expect(card(page).getByRole('status')).toHaveText('forge-01 is having its PostgreSQL changed.')
+        await expect(card(page).getByLabel('Make it on')).toHaveCount(0)
+        await expect(card(page).getByRole('button', { name: 'Make a database as it was' })).toBeDisabled()
+        expect(await blockingViolations(page)).toEqual([])
     })
 
     test('a database made from a moment says so while it fills and once it has', async ({ page }) => {

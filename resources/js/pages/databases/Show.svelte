@@ -561,8 +561,11 @@
             >
         {/if}
         {#if can.backup}
-            <Button variant="outline" class="max-sm:h-11 max-sm:flex-1" disabled={unavailable} onclick={backup}
-                >Back up now</Button
+            <Button
+                variant="outline"
+                class="max-sm:h-11 max-sm:flex-1"
+                disabled={unavailable || database.status === 'away'}
+                onclick={backup}>Back up now</Button
             >
         {/if}
     </div>
