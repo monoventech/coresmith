@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.8.74 (2026-12-17)
+
+### Added
+- feat: PostgreSQL replicas on a second server (#369)
+
+### Fixed
+- fix: going back in time works whatever the log's pieces are called (#372)
+
 ## v0.8.73 (2026-12-17)
 
 ### Added
