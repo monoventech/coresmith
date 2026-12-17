@@ -6,6 +6,7 @@ use App\Enums\Edition;
 use App\Http\Middleware\StartSession;
 use App\Models\ApiToken;
 use App\Models\Application;
+use App\Models\DatabaseReplica;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
@@ -188,7 +189,7 @@ class AppServiceProvider extends ServiceProvider
                     ->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value))))
                 ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)));
 
-            return $named(ManagedDatabase::query())->first() ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
+            return $named(ManagedDatabase::query())->first() ?? $this->switchedAway($route, $server, $value) ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
         });
 
         Route::bind('service', fn(string $value, ?LaravelRoute $route = null): Service => Service::query()
@@ -209,6 +210,13 @@ class AppServiceProvider extends ServiceProvider
                 ->unless($application, fn(Builder $query) => $query->whereKey(Str::lower($value)))
                 ->firstOrFail();
         });
+    }
+
+    private function switchedAway(?LaravelRoute $route, ?Server $server, string $value): ?ManagedDatabase
+    {
+        $replica = $server === null || $route?->getName() !== 'servers.databases.show' ? null : DatabaseReplica::query()->where('replica_server_id', $server->getKey())->whereNotNull('switched_at')->first();
+
+        return $replica === null ? null : ManagedDatabase::query()->where('server_id', $replica->server_id)->where('type', $replica->type)->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value)))->first();
     }
 
     /**

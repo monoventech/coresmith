@@ -191,3 +191,16 @@ test('only the first ten problems are listed', function () {
 
     expect(app(MoveChecks::class)->problems($payload))->toHaveCount(10);
 });
+
+test('a replica in the file names two of its servers and a password Coresmith could have made', function (array $changes, bool $fine) {
+    $payload = moveChecksPayload();
+    $payload['servers'][] = [...$payload['servers'][0], 'ref' => 'other', 'name' => 'db-02', 'ip_address' => '203.0.113.44'];
+    $payload['replicas'] = [['server' => $payload['servers'][0]['ref'], 'replica_server' => 'other', 'type' => 'postgresql', 'state' => 'following', 'password' => 'ReplicaPasswordThatMoves1', 'major' => 18, 'bytes' => 1024, 'copied_at' => null, 'switched_at' => null, ...$changes]];
+
+    expect(in_array("A replica's settings in the file aren't valid. Download the move file again.", app(MoveChecks::class)->problems($payload), true))->toBe(!$fine);
+})->with([
+    'as Coresmith writes it' => [[], true],
+    'a server that is not in the file' => [['replica_server' => 'nobody'], false],
+    'a password that breaks out of its quotes' => [['password' => "x'; DROP ROLE postgres; --aaaaaaaa"], false],
+    'one that is still copying' => [['state' => 'copying'], false],
+]);

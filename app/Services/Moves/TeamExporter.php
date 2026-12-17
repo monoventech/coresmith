@@ -15,6 +15,7 @@ use App\Enums\ServiceStatus;
 use App\Models\Application;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
@@ -90,6 +91,8 @@ final class TeamExporter
                 ->map(fn(WebhookEndpoint $endpoint): array => ['application' => $endpoint->application_id, ...MoveColumns::read($endpoint, MoveColumns::WEBHOOK_ENDPOINTS)])->values()->all(),
             'databases' => $team->databases()->with(['extraUsers', 'savedQueries', 'pool', 'applications'])->orderBy('id')->get()
                 ->map(fn(ManagedDatabase $database): array => ['server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES), 'applications' => $database->applications->modelKeys(), 'users' => $database->extraUsers->map(fn(DatabaseUser $user): array => MoveColumns::read($user, MoveColumns::DATABASE_USERS))->all(), 'queries' => $database->savedQueries->map(fn(SavedQuery $query): array => MoveColumns::read($query, MoveColumns::SAVED_QUERIES))->all(), 'pool' => $database->pool?->running() ? MoveColumns::read($database->pool, MoveColumns::DATABASE_POOL) : null])->values()->all(),
+            'replicas' => DatabaseReplica::query()->whereIn('server_id', $servers->modelKeys())->whereIn('replica_server_id', $servers->modelKeys())->orderBy('id')->get()
+                ->map(fn(DatabaseReplica $replica): array => ['server' => $replica->server_id, 'replica_server' => $replica->replica_server_id, ...MoveColumns::read($replica, MoveColumns::DATABASE_REPLICAS)])->values()->all(),
             'services' => Service::query()->where('team_id', $team->id)->where('status', ServiceStatus::Ready->value)->whereIn('server_id', $servers->modelKeys())->orderBy('id')->get()
                 ->map(fn(Service $service): array => ['server' => $service->server_id, ...MoveColumns::read($service, MoveColumns::SERVICES)])->values()->all(),
             'backup_destination' => $team->backupDestination === null ? null : MoveColumns::read($team->backupDestination, MoveColumns::BACKUP_DESTINATION),
@@ -140,6 +143,12 @@ final class TeamExporter
 
         if ($changing !== null && !$changing->isStuck()) {
             $this->refuse("{$changing->name} is being " . ($changing->status === ServiceStatus::Installing ? 'set up' : 'deleted') . '. Wait for it to finish, then download the move file.');
+        }
+
+        $replica = DatabaseReplica::query()->whereIn('server_id', array_map(fn(Server $server): string => $server->id, $servers))->whereIn('state', DatabaseReplica::CHANGING)->with('server')->first();
+
+        if ($replica !== null) {
+            $this->refuse("The replica of {$replica->engine()} on {$replica->server?->name} is changing. Wait for it to finish, then download the move file.");
         }
 
         $deploying = Deployment::query()

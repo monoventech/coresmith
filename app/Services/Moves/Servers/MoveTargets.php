@@ -8,11 +8,13 @@ declare(strict_types=1);
 
 namespace App\Services\Moves\Servers;
 
+use App\Enums\DatabaseType;
 use App\Enums\DeploymentStatus;
 use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Jobs\CheckDefaultDomain;
 use App\Models\Application;
+use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -121,6 +123,12 @@ final readonly class MoveTargets
     private function clash(Application $application, Server $server): ?string
     {
         $databases = $application->databases()->where('server_id', $application->server_id)->with('extraUsers')->get()->reject(fn(ManagedDatabase $database): bool => $database->onSharedRedis());
+        $held = $databases->contains(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Postgresql && !$database->is_external) ? DatabaseReplica::heldBy($server, DatabaseType::Postgresql) : null;
+
+        if ($held !== null) {
+            return "{$server->name} {$held->holding()}, so it can't take {$application->name}'s database.";
+        }
+
         $names = $databases->pluck('name')->all();
         $taken = $names === [] ? null : ManagedDatabase::query()->where('server_id', $server->getKey())->whereIn('name', $names)->value('name');
 

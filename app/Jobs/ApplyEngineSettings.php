@@ -14,6 +14,7 @@ use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\EngineTuner;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\Server\ServerMemory;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -38,7 +39,7 @@ final class ApplyEngineSettings implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public function handle(SSHConnectionManager $connections, EngineTuner $tuner, DatabaseHealth $health): void
+    public function handle(SSHConnectionManager $connections, EngineTuner $tuner, DatabaseHealth $health, DatabaseReplicas $replicas): void
     {
         $engine = $this->engine->fresh();
         $settings = $engine?->wantedSettings();
@@ -55,7 +56,7 @@ final class ApplyEngineSettings implements ShouldQueue
                 throw new EngineBusy;
             }
 
-            $tuner->apply($connections->for($server), $engine->type, $settings, $this->memoryMb ?? ServerMemory::mb($server));
+            $replicas->fit($server, $engine, $settings, fn() => $tuner->apply($connections->for($server), $engine->type, $settings, $this->memoryMb ?? ServerMemory::mb($server)));
             $engine->took($settings, (bool) ($engine->wanted['suggested'] ?? false));
             $databases->each(fn(ManagedDatabase $database) => $health->forget($database));
         } catch (EngineBusy) {

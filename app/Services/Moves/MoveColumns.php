@@ -45,6 +45,8 @@ final class MoveColumns
 
     public const DATABASE_POOL = ['mode', 'size', 'state', 'switched_at'];
 
+    public const DATABASE_REPLICAS = ['type', 'state', 'password', 'major', 'bytes', 'copied_at', 'switched_at'];
+
     public const SAVED_QUERIES = ['name', 'sql'];
 
     public const SERVICES = [

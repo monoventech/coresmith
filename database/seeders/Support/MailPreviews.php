@@ -22,6 +22,7 @@ use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\DatabasePool;
+use App\Models\DatabaseReplica;
 use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -55,6 +56,7 @@ use App\Notifications\PlanEndedNotification;
 use App\Notifications\PlanStartedNotification;
 use App\Notifications\PoolTroubleNotification;
 use App\Notifications\ProvisioningFailedNotification;
+use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerProvisionedNotification;
 use App\Notifications\ServerReachableNotification;
 use App\Notifications\ServerUnreachableNotification;
@@ -104,6 +106,7 @@ final class MailPreviews
         $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'trouble_since' => $now->subMinutes(12)]);
         $history->copies()->create(['line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder', 'state' => DatabaseHistoryCopy::DONE, 'taken_at' => $now->subDays(5), 'covers_until' => $now->subMinutes(12)]);
         $postgres = DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => '19.0']);
+        $replica = DatabaseReplica::factory()->create(['server_id' => $server->id, 'replica_server_id' => Server::factory()->for($team)->create(['name' => 'db-2'])->id, 'current_until' => $now->subMinutes(6)]);
         $service = Service::factory()->for($server)->create(['team_id' => $team->id, 'name' => 'price-bot', 'slug' => 'price-bot', 'started_at' => $now->subSeconds(40), 'trouble_since' => $now->subMinutes(2)]);
         $checkIn = CheckIn::factory()->for($team)->create(['name' => 'office-pi', 'last_at' => $now->subMinutes(16)]);
         self::checks($application, $now);
@@ -143,6 +146,10 @@ final class MailPreviews
             'engine-upgrade-failed' => [new EngineUpgradeNotification($postgres, ['state' => 'failed', 'back' => false, 'from' => 16, 'to' => 19, 'steps' => ['installing' => 'failed'], 'error' => "PostgreSQL 19 doesn't have timescaledb, which databases here use. Nothing changed."]), $owner],
             'pool-not-running' => [new PoolTroubleNotification($postgres->server, false, $now->subMinutes(2), 'Something else on ' . $postgres->server->name . ' already uses port 6432. Stop it, or move it to another port, then try again.'), $owner],
             'pool-running-again' => [new PoolTroubleNotification($postgres->server, true, $now->subMinutes(7)), $owner],
+            'replica-stopped' => [new ReplicaNotification($replica, ReplicaNotification::STOPPED, 'The replica on db-2 stopped following. It said: could not connect to the primary server: Connection refused'), $owner],
+            'replica-follows' => [new ReplicaNotification($replica, ReplicaNotification::FOLLOWS), $owner],
+            'replica-switched' => [new ReplicaNotification($replica, ReplicaNotification::SWITCHED), $owner],
+            'replica-not-switched' => [new ReplicaNotification($replica, ReplicaNotification::NOT_SWITCHED, "The replica on db-2 didn't get the last changes within a minute, so nothing changed."), $owner],
             'history-trouble' => [new HistoryTroubleNotification($history, false, "The bucket refused PostgreSQL's changes with 403. Check its keys and permissions in Settings, Team."), $owner],
             'history-working' => [new HistoryTroubleNotification($history, true), $owner],
             'database-went-back' => [new DatabaseRestoreNotification($database, true, 'Dec 16, 14:20', null, ['rebuilding' => 'done', 'restoring' => 'done'], null, 'northwind_production'), $owner],
