@@ -225,6 +225,8 @@ final class DeployApplication implements ShouldQueue
             if (!$this->swapped) {
                 $this->cleanUpFailedRelease($connection, $release);
                 $this->putSettingsBack($connection, $application);
+            } else {
+                app(AppSettings::class)->doubt($application, $this->written);
             }
 
             if ($this->stoppedByRequest($e)) {
@@ -281,8 +283,8 @@ final class DeployApplication implements ShouldQueue
 
         $failed = app(DeploymentLog::class)->failIfRunning($deployment, $this->killedReason($e), $swapped);
 
-        if ($failed && !$swapped) {
-            $this->removeKilledRelease($deployment);
+        if ($failed) {
+            $swapped ? $this->doubtSettings($deployment) : $this->removeKilledRelease($deployment);
         }
 
         $this->releaseKilledLock($failed);
@@ -306,13 +308,16 @@ final class DeployApplication implements ShouldQueue
             $cancellation->note($deployment);
             $cancellation->finish($deployment);
         } finally {
-            if (!$swapped) {
-                $this->removeKilledRelease($deployment);
-            }
-
+            $swapped ? $this->doubtSettings($deployment) : $this->removeKilledRelease($deployment);
             $this->releaseKilledLock(true);
             $this->followUp();
         }
+    }
+
+    private function doubtSettings(Deployment $deployment): void
+    {
+        $application = $deployment->application;
+        $application === null || app(AppSettings::class)->doubt($application, (string) $application->env_variables);
     }
 
     private function releaseKilledLock(bool $ended): void

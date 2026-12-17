@@ -29,7 +29,7 @@ final class MoveColumns
         'app_size', 'idle_timeout_minutes', 'ssr_port', 'toggles', 'processes', 'cron_jobs',
         'additional_domains', 'deploy_key_private', 'deploy_key_public', 'current_release', 'runtime_pins',
         'stack', 'repository_id', 'repository_head', 'repository_head_source', 'repository_head_at',
-        'repository_pushed_at', 'running_env', 'dead_settings',
+        'repository_pushed_at', 'running_env', 'dead_settings', 'settings_at',
     ];
 
     public const DATABASE_ENGINES = ['type', 'memory_mb', 'max_connections', 'suggested', 'version', 'starts_on', 'restarts_itself', 'isolated', 'upgrade'];

@@ -100,6 +100,21 @@ test('so does one that is killed', function () {
     expect($transport->uploads()[DEPLOY_SETTINGS_FILE])->toContain('https://old.test');
 });
 
+test('a deploy that fails after it went live says what runs is not certain, unless the settings never changed', function (string $next, ?string $state) {
+    $app = deploySettingsApp();
+    app(AppSettings::class)->change($app, $next);
+    $transport = deploySettingsTransport()->respondTo("systemctl is-active 'coresmith-app-shop", "failed\n");
+    deploySettingsRun(Deployment::factory()->for($app)->create(), $transport);
+    app(AppSettings::class)->change($app->fresh(), DEPLOY_SETTINGS_OLD);
+
+    expect($transport->uploads()[DEPLOY_SETTINGS_FILE])->toContain($next === DEPLOY_SETTINGS_OLD ? 'old.test' : 'new.test')
+        ->and($app->refresh()->running_env)->toBe(DEPLOY_SETTINGS_OLD)
+        ->and(app(AppSettings::class)->state($app)['state'] ?? null)->toBe($state);
+})->with([
+    'they changed' => [DEPLOY_SETTINGS_NEW, 'unsure'],
+    'they did not' => [DEPLOY_SETTINGS_OLD, null],
+]);
+
 test('an app with no older settings to go back to keeps what a failed deploy wrote', function (array $attributes) {
     $app = deploySettingsApp();
     $app->forceFill($attributes)->save();

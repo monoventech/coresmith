@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\RenewApplication;
 use App\Models\Application;
@@ -13,6 +15,7 @@ use App\Models\User;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -165,6 +168,28 @@ test('rotating gives the new password to the apps connected to the database, and
     Queue::assertPushed(RenewApplication::class, fn(RenewApplication $job): bool => $job->application->is($blog) && $job->names === []);
     Queue::assertPushed(RenewApplication::class, 1);
 });
+
+test('rotating names only the apps the person can see, and says nothing restarts when none runs', function (bool $seesAll, PowerState $power, string $said) {
+    Queue::fake([RenewApplication::class]);
+    databasePasswordTransport();
+    [$server, $database] = databasePasswordSetup();
+    $person = User::factory()->create();
+    $server->team->members()->attach($person, ['role' => TeamRole::Admin->value, 'sees_everything' => $seesAll]);
+
+    foreach (['blog', 'shop'] as $name) {
+        $app = Application::factory()->for($server->team)->for($server)->create(['name' => $name, 'framework' => 'laravel', 'type' => ApplicationType::Php, 'power_state' => $power, 'current_release' => '20261216-090000']);
+        $database->applications()->attach($app);
+        $name === 'blog' && app(TeamAccess::class)->grant($server->team, $person, $app);
+    }
+
+    app(TeamAccess::class)->grant($server->team, $person, $database);
+
+    $this->actingAs($person->fresh())->put(route('servers.databases.password.update', [$server, $database]))->assertSessionHas('success', $said);
+})->with([
+    'an admin who sees both' => [true, PowerState::Active, 'Password rotated. Restarting blog and shop with the new one.'],
+    'one who sees only the blog' => [false, PowerState::Active, 'Password rotated. Restarting blog and 1 more with the new one.'],
+    'both stopped' => [true, PowerState::Stopped, 'Password rotated, and blog and shop have the new one.'],
+]);
 
 test('an app that was never deployed gets the new password and nothing restarts', function () {
     Queue::fake([RenewApplication::class]);

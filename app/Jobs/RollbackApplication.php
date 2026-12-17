@@ -168,10 +168,7 @@ final class RollbackApplication implements ShouldQueue
 
             $this->settle(ApplicationStatus::Active);
 
-            if ($renewed) {
-                $settings->started($this->application, $with);
-                $this->application->forceFill(['settings_at' => now()])->save();
-            }
+            $renewed && $settings->started($this->application, $with);
 
             activity()
                 ->performedOn($this->application)

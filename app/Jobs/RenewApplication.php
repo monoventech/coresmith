@@ -12,6 +12,7 @@ use App\Events\FleetChanged;
 use App\Exceptions\SettingsTurnedDown;
 use App\Models\Application;
 use App\Services\Deployment\AppRestart;
+use App\Services\Deployment\AppSettings;
 use DateTimeInterface;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -103,6 +104,7 @@ final class RenewApplication implements ShouldQueue
         if (is_array($held) && ($held['token'] ?? null) === $this->token) {
             Cache::forget(self::mark($this->application));
             Cache::restoreLock($this->key(), (string) $held['owner'])->release();
+            app(AppSettings::class)->doubt($this->application);
         }
 
         $error = match (true) {

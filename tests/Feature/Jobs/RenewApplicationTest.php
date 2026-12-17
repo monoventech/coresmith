@@ -24,7 +24,7 @@ const RENEW_NEW = "API_URL=https://new.test\n";
 
 function renewApp(array $attributes = []): Application
 {
-    return Application::factory()->create(['name' => 'shop', 'slug' => 'shop', 'type' => ApplicationType::Js, 'framework' => 'express', 'domain' => 'shop.test', 'power_state' => PowerState::Active, 'current_release' => '20261216-090000', 'running_env' => RENEW_OLD, 'env_variables' => RENEW_NEW, 'renewing_at' => now(), ...$attributes]);
+    return Application::factory()->create(['name' => 'shop', 'slug' => 'shop', 'type' => ApplicationType::Js, 'framework' => 'express', 'domain' => 'shop.test', 'power_state' => PowerState::Active, 'current_release' => '20261216-090000', 'running_env' => RENEW_OLD, 'env_variables' => RENEW_NEW, 'settings_at' => now()->subDay(), 'renewing_at' => now(), ...$attributes]);
 }
 
 function renewTransport(array $answers = ['200']): FakeSSHTransport
@@ -85,7 +85,7 @@ test('an app restarts once, with its new settings, and remembers them as the one
         ->and($app->refresh()->running_env)->toBe(RENEW_NEW)
         ->and($app->renewing_at)->toBeNull()
         ->and($app->settings_error)->toBeNull()
-        ->and($app->settings_at)->not->toBeNull()
+        ->and($app->settings_at->isToday())->toBeTrue()
         ->and(app(AppSettings::class)->state($app))->toBeNull()
         ->and(Activity::query()->where('description', 'application_renewed')->sole()->getProperty('started'))->toBeTrue();
 });
@@ -218,8 +218,23 @@ test('an app that already runs with the settings it should have is left alone', 
 
     expect(renewRun($app, $transport))->toBeNull()
         ->and($transport->commands())->toBe([])
-        ->and($app->refresh()->renewing_at)->toBeNull()
-        ->and($app->settings_at)->not->toBeNull();
+        ->and($app->refresh()->renewing_at)->toBeNull();
+});
+
+test('a restart that loses touch with the server leaves room for doubt, until one works', function () {
+    $app = renewApp();
+    $settings = app(AppSettings::class);
+    $failure = renewRun($app, renewTransport()->dropConnectionOn('systemctl restart', 9));
+    expect($failure->getMessage())->toContain("Coresmith couldn't give it the older ones back either.")
+        ->and($settings->state($app->refresh())['state'])->toBe('failed');
+
+    $settings->change($app, RENEW_OLD);
+    expect($settings->state($app->refresh()))->toBe(['state' => 'unsure', 'error' => null]);
+
+    $transport = renewTransport();
+    $restarts = renewRestarts($transport);
+    renewRun($app, $transport);
+    expect($restarts->getArrayCopy())->toBe(['https://old.test'])->and($settings->state($app->refresh()))->toBeNull();
 });
 
 test('changing where jobs wait gives the app the worker that reads them, and going back gives it the old one', function (string $state, string $worker) {

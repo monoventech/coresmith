@@ -201,7 +201,7 @@ test('a pool that was turned off stays while anything may still connect through 
 })->with([
     'an app that was disconnected and still names its port' => [fn(Application $application, ManagedDatabase $database) => $application->databases()->detach($database)],
     'an app on its first deploy' => [function (Application $application): void {
-        $application->forceFill(['current_release' => null, 'running_env' => null])->save();
+        $application->forceFill(['current_release' => null, 'running_env' => null, 'settings_at' => null])->save();
         Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Running, 'started_at' => now()->subMinute()]);
     }],
     'an app whose old copy still serves while it moves' => [fn(Application $application) => ApplicationMove::factory()->for($application)->create(['team_id' => $application->team_id, 'from_server_id' => $application->server_id, 'to_server_id' => Server::factory()->for($application->team)->active()->create()->id, 'state' => ApplicationMove::CUT_OVER])],

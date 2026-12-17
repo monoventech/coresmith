@@ -89,6 +89,7 @@ class Application extends Model
         static::updating(function (self $application): void {
             if ($application->isDirty('env_variables') && $application->running_env === null && $application->current_release !== null) {
                 $application->running_env = (string) $application->getOriginal('env_variables');
+                $application->settings_at ??= now();
             }
         });
 

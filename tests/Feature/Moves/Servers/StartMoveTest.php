@@ -7,6 +7,7 @@
 declare(strict_types=1);
 
 use App\Enums\DeploymentStatus;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\DeployApplication;
 use App\Jobs\MoveApplication;
@@ -17,7 +18,9 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\DeployGuard;
+use App\Services\Moves\Servers\AppMoves;
 use App\Services\Moves\Servers\CaddyCertificates;
 use App\Services\Server\PortAllocator;
 use App\Services\SSH\SSHConnectionManager;
@@ -40,6 +43,7 @@ function startMoveSetup(array $attributes = []): array
         'system_user' => 'coresmith-app-atlas',
         'base_port' => 8100,
         'current_release' => '20261130-090000',
+        'power_state' => PowerState::Active,
         'domain' => 'atlas.example.com',
         'env_variables' => "APP_ENV=production\nDB_HOST=db.example.invalid",
         ...$attributes,
@@ -121,6 +125,24 @@ test("a deployed app's move switches it to the new server, keeps the old values,
         ->and(Activity::query()->where('description', 'application_moving')->value('properties')->all())->toEqual(['from' => 'forge-01', 'to' => 'forge-02']);
 
     Queue::assertPushed(MoveApplication::class, fn(MoveApplication $job): bool => $job->move->is($move));
+});
+
+test('a move keeps the settings the app ran with out of sight, and a cancelled one gives them back', function () {
+    Queue::fake();
+    [$from, $to, $application, $owner] = startMoveSetup(['env_variables' => "API_URL=https://old.test\nSTRIPE_SECRET=sk_live_4242424242\n"]);
+    $settings = app(AppSettings::class);
+    $settings->change($application, "API_URL=https://new.test\nSTRIPE_SECRET=sk_live_4242424242\n");
+    startMoveTransport();
+    startMovePost($owner, $from, $application, $to)->assertSessionHas('success');
+    $move = ApplicationMove::query()->sole();
+
+    expect(json_encode($move->snapshot))->not->toContain('sk_live')->not->toContain('old.test')
+        ->and($application->refresh()->running_env)->toBeNull()
+        ->and($settings->outdated($application))->toBeFalse();
+
+    app(AppMoves::class)->revert($move, ApplicationMove::CANCELLED);
+    expect($application->refresh()->running_env)->toContain('https://old.test')->toContain('sk_live')
+        ->and($settings->state($application))->toBe(['state' => 'older', 'error' => null]);
 });
 
 test("the app keeps its slug on the new server unless another app there has it, and its address doesn't change", function () {

@@ -24,9 +24,11 @@ final readonly class AppSettings
 
     public const FAILED = 'failed';
 
+    public const UNSURE = 'unsure';
+
     private const STALLED_MINUTES = 15;
 
-    private const BUILT_IN = ['VITE_', 'NEXT_PUBLIC_', 'REACT_APP_', 'GATSBY_', 'EXPO_PUBLIC_', 'VUE_APP_'];
+    private const BUILT_IN = ['VITE_', 'NEXT_PUBLIC_', 'REACT_APP_', 'GATSBY_', 'EXPO_PUBLIC_', 'VUE_APP_', 'INERTIA_SSR'];
 
     public function __construct(private EnvironmentFile $environment, private StackDefaults $defaults, private ProcessManager $processes) {}
 
@@ -98,10 +100,24 @@ final readonly class AppSettings
             $ran = $this->environment->parse($with);
             $current = $this->environment->parse((string) $now->env_variables);
             $dead = array_values(array_filter((array) $now->dead_settings, fn(string $name): bool => ($ran[$name] ?? null) !== ($current[$name] ?? null)));
-            $now->forceFill(['running_env' => $with, 'dead_settings' => $dead === [] ? null : $dead, 'settings_error' => null])->save();
+            $now->forceFill(['running_env' => $with, 'settings_at' => now(), 'dead_settings' => $dead === [] ? null : $dead, 'settings_error' => null])->save();
         });
 
         $application->refresh();
+    }
+
+    public function doubt(Application $application, ?string $with = null): void
+    {
+        $now = $application->fresh();
+
+        if ($now?->running_env !== null && ($with === null || !$this->same($with, $this->running($now)))) {
+            $now->forceFill(['settings_at' => null])->save();
+        }
+    }
+
+    public function unsure(Application $application): bool
+    {
+        return $application->running_env !== null && $application->settings_at === null;
     }
 
     public function same(string $one, string $other): bool
@@ -119,8 +135,8 @@ final readonly class AppSettings
 
     public function outdated(Application $application): bool
     {
-        if ($application->running_env === null) {
-            return (array) $application->dead_settings !== [];
+        if ($application->running_env === null || $this->unsure($application)) {
+            return $application->running_env !== null || (array) $application->dead_settings !== [];
         }
 
         $changed = $this->differences($application->running_env, (string) $application->env_variables);
@@ -181,6 +197,7 @@ final readonly class AppSettings
             !$this->restarts($application) => null,
             $this->renewing($application) => ['state' => self::RESTARTING, 'error' => null],
             !$this->outdated($application) => null,
+            $application->settings_error === null && $this->unsure($application) => ['state' => self::UNSURE, 'error' => null],
             default => ['state' => $application->settings_error === null ? self::OLDER : self::FAILED, 'error' => $application->settings_error],
         };
     }

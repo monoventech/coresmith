@@ -66,8 +66,8 @@ final readonly class AppRestart
 
         $next = $this->settings->wanted($application, $names);
 
-        if ($application->running_env !== null && $this->settings->same($next, $application->running_env)) {
-            $application->forceFill(['renewing_at' => null, 'settings_at' => now()])->save();
+        if ($application->running_env !== null && !$this->settings->unsure($application) && $this->settings->same($next, $application->running_env)) {
+            $application->forceFill(['renewing_at' => null])->save();
 
             return;
         }
@@ -83,7 +83,7 @@ final readonly class AppRestart
         }
 
         $this->settings->started($application, $next);
-        $application->forceFill(['settings_at' => now(), 'renewing_at' => null])->save();
+        $application->forceFill(['renewing_at' => null])->save();
         activity()->performedOn($application)->withProperties(['started' => !AppSettings::idle($application)])->log('application_renewed');
         KeepPool::after($application);
     }
@@ -193,6 +193,7 @@ final readonly class AppRestart
             return new SettingsTurnedDown("{$reason} It doesn't start with the older ones either.", kept: false);
         } catch (RuntimeException $e) {
             report($e);
+            $this->settings->doubt($application);
 
             return new SettingsTurnedDown("{$reason} Coresmith couldn't give it the older ones back either. Check {$application->server->name} is online, then try again.", kept: false);
         } finally {
