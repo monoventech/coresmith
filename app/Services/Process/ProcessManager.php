@@ -58,7 +58,7 @@ final class ProcessManager
 
         if ($application->type->language()->usesFpm()) {
             $connection->execute($this->account->shareStorage($application), sudo: true)->throw();
-            $connection->execute('mkdir -p /etc/php-fpm.d /var/run/php', sudo: true)->throw();
+            $connection->execute('mkdir -p /etc/php-fpm.d && ' . PhpSockets::keep(), sudo: true)->throw();
             $connection->uploadContent($this->fpm->pool($application), $this->fpm->poolPath($application));
             $connection->uploadContent(
                 $this->fpm->unit($application),

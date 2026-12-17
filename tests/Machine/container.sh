@@ -39,15 +39,22 @@ docker rm --force "$NAME" >/dev/null 2>&1 || true
 docker run --detach --name "$NAME" --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp:exec \
     --volume "$REPOSITORY:/srv/coresmith-under-test.git" --volume "$SOURCE:/srv/coresmith:ro" "$NAME" >/dev/null
 
-for _ in $(seq 1 30); do
-    case "$(docker exec "$NAME" systemctl is-system-running 2>/dev/null || true)" in
-    running | degraded) break ;;
-    esac
+wait_until_it_boots() {
+    for _ in $(seq 1 30); do
+        case "$(docker exec "$NAME" systemctl is-system-running 2>/dev/null || true)" in
+        running | degraded) break ;;
+        esac
 
-    sleep 2
-done
+        sleep 2
+    done
+}
 
+wait_until_it_boots
 docker exec "$NAME" bash /srv/coresmith/tests/Machine/install.sh /srv/coresmith-under-test.git "$DATABASE"
+
+docker restart "$NAME" >/dev/null
+wait_until_it_boots
+docker exec "$NAME" bash /srv/coresmith/tests/Machine/install.sh --restarted
 
 if [ "$THEN" = "updates" ]; then
     docker exec "$NAME" apt-get install -y -qq gnupg jq python3 sqlite3 >/dev/null

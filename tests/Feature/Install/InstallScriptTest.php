@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Middleware\ContentSecurityPolicy;
 use App\Services\Install\SetupToken;
 use App\Services\Network\ProcStableAddresses;
+use App\Services\Process\PhpSockets;
 use App\Services\Server\OsDetector;
 use App\Services\Updates\PanelServices;
 use App\Services\Updates\Release;
@@ -656,6 +657,16 @@ test('the site Caddy serves comes from the template Coresmith also writes, which
         ->and($body)->toContain('rm -f "$LEGACY_CADDY_SITE"')
         ->and($body)->toContain('update_env CORESMITH_CADDY_SITE "$CADDY_SITE"')
         ->and($body)->not->toContain('SITECONF');
+});
+
+test('Coresmith comes back by itself after the machine restarts', function () {
+    $body = installScriptBody();
+    $container = (string) file_get_contents(base_path('tests/Machine/container.sh'));
+
+    expect($body)->toContain('readonly PHP_TMPFILES="' . PhpSockets::RULE . '"')
+        ->and($body)->toContain("printf 'd " . PhpSockets::FOLDER . " 0755 root root -\\n' >\"\$PHP_TMPFILES\"")
+        ->and($body)->toContain('run systemctl enable "$fpm_service"')
+        ->and($container)->toContain("docker restart \"\$NAME\" >/dev/null\nwait_until_it_boots\ndocker exec \"\$NAME\" bash /srv/coresmith/tests/Machine/install.sh --restarted");
 });
 
 test('the site template serves the release the installer installs, through the pool it configures', function () {
