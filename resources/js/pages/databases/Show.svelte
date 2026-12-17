@@ -13,6 +13,7 @@
     import ImportDialog from '@/components/databases/ImportDialog.svelte'
     import NeededExtension from '@/components/databases/NeededExtension.svelte'
     import NumbersCard from '@/components/databases/NumbersCard.svelte'
+    import PoolCard from '@/components/databases/PoolCard.svelte'
     import QueriesCard from '@/components/databases/QueriesCard.svelte'
     import RedisMemoryCard from '@/components/databases/RedisMemoryCard.svelte'
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
@@ -32,6 +33,7 @@
         DatabaseExtensions,
         DatabaseHealth,
         DatabaseHistory,
+        DatabasePool,
         DatabaseTunnel,
         DatabaseUsers,
         EngineSettings,
@@ -75,6 +77,7 @@
         extensions = null,
         needed_extension = null,
         history = null,
+        pool = null,
         numbers = null,
         tunnel = null,
         import_address = null
@@ -126,6 +129,7 @@
         extensions?: DatabaseExtensions | null
         needed_extension?: { name: string; label: string; deploy_href: string | null } | null
         history?: DatabaseHistory | null
+        pool?: DatabasePool | null
         numbers?: DatabaseNumbers | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
@@ -290,6 +294,21 @@
         }
 
         const timer = setInterval(() => router.reload({ only: ['history'] }), 5000)
+
+        return () => clearInterval(timer)
+    })
+
+    $effect(() => {
+        const working =
+            pool?.state === 'starting' ||
+            pool?.changing ||
+            (pool?.state === 'ending' && pool.to_deploy.length + pool.more_to_deploy + pool.to_edit.length === 0)
+
+        if (!working && !pool?.stopped) {
+            return
+        }
+
+        const timer = setInterval(() => router.reload({ only: ['pool', 'connected'] }), working ? 4000 : 15000)
 
         return () => clearInterval(timer)
     })
@@ -620,6 +639,15 @@
                 {engine}
                 serverName={server.name}
                 href={route('servers.databases.engine.update', [server.id, database.id])}
+            />
+        {/if}
+        {#if pool}
+            <PoolCard
+                {pool}
+                serverName={server.name}
+                databaseName={database.name}
+                href={route('servers.databases.pool.store', [server.id, database.id])}
+                busy={unavailable}
             />
         {/if}
         {#if version}

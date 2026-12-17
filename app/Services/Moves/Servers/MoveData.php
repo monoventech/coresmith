@@ -9,15 +9,18 @@ declare(strict_types=1);
 namespace App\Services\Moves\Servers;
 
 use App\Enums\DatabaseType;
+use App\Jobs\KeepPool;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
+use App\Models\DatabasePool;
 use App\Models\ManagedDatabase;
 use App\Models\SavedQuery;
 use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DatabaseUsers;
+use App\Services\Database\Pool\DatabasePools;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\RedisInstance;
 use App\Services\Database\RedisPorts;
@@ -45,6 +48,7 @@ final readonly class MoveData
         private ApplicationDetacher $detacher,
         private DatabaseManager $databases,
         private DatabaseUsers $users,
+        private DatabasePools $pools,
         private DatabaseConnections $links,
         private RedisPorts $redisPorts,
         private MoveTransfer $transfer,
@@ -193,6 +197,7 @@ final readonly class MoveData
         }
 
         $copy->forceFill(['status' => ManagedDatabase::READY, 'creation_error' => null])->save();
+        $this->pool($source, $copy, $new);
         $this->links->disconnect($application, $source);
         $this->links->connect($application, $copy);
 
@@ -230,6 +235,17 @@ final readonly class MoveData
         $target = DatabaseManager::BACKUP_ROOT . '/' . $copy->name . '/' . $name;
         $new->execute('install -d -m 700 ' . escapeshellarg(dirname($target)) . ' && mv ' . escapeshellarg($carried) . ' ' . escapeshellarg($target), sudo: true)->throw();
         $this->databases->restore($new, $copy, $target);
+    }
+
+    private function pool(ManagedDatabase $source, ManagedDatabase $copy, SSHConnection $new): void
+    {
+        if ($source->pool?->state !== DatabasePool::ON) {
+            return;
+        }
+
+        $pool = $this->pools->ask($copy, $source->pool->mode, min($source->pool->size, $this->pools->most($copy)));
+        rescue(fn() => (new KeepPool($new->server(), $pool))->runNow());
+        $copy->unsetRelation('pool');
     }
 
     private function redis(ApplicationMove $move, ManagedDatabase $source, ManagedDatabase $copy, SSHConnection $old, SSHConnection $new): void

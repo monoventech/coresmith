@@ -36,6 +36,7 @@ use App\Http\Controllers\DatabaseExtensionsController;
 use App\Http\Controllers\DatabaseHistoryController;
 use App\Http\Controllers\DatabaseImportController;
 use App\Http\Controllers\DatabasePasswordController;
+use App\Http\Controllers\DatabasePoolController;
 use App\Http\Controllers\DatabaseQueriesController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DatabaseUsersController;
@@ -477,6 +478,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/keys/empty', [RedisKeysController::class, 'empty'])
         ->middleware('throttle:6,1,redis-keys-empty')
         ->name('servers.databases.keys.empty');
+    Route::post('servers/{server}/databases/{database}/pool', [DatabasePoolController::class, 'store'])
+        ->middleware('throttle:10,1,database-pool')
+        ->name('servers.databases.pool.store');
+    Route::delete('servers/{server}/databases/{database}/pool', [DatabasePoolController::class, 'destroy'])
+        ->middleware('throttle:10,1,database-pool')
+        ->name('servers.databases.pool.destroy');
+    Route::get('servers/{server}/databases/{database}/pool', [DatabasePoolController::class, 'numbers'])
+        ->middleware('throttle:60,1,database-pool-numbers')
+        ->name('servers.databases.pool.numbers');
     Route::get('servers/{server}/databases/{database}/queries', [DatabaseQueriesController::class, 'index'])
         ->name('servers.databases.queries.index');
     Route::post('servers/{server}/databases/{database}/queries/on', [DatabaseQueriesController::class, 'turnOn'])

@@ -39,6 +39,8 @@ final class MoveColumns
 
     public const DATABASE_USERS = ['name', 'access', 'password'];
 
+    public const DATABASE_POOL = ['mode', 'size', 'state', 'switched_at'];
+
     public const SAVED_QUERIES = ['name', 'sql'];
 
     public const SERVICES = [

@@ -12,6 +12,7 @@ use App\Casts\Vaulted;
 use App\Enums\DatabaseType;
 use App\Enums\RedisRole;
 use App\Enums\ServerStatus;
+use App\Jobs\KeepPool;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
 use App\Services\Database\PostgresVersions;
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\Cache;
 
@@ -58,6 +60,7 @@ class ManagedDatabase extends Model
 
     protected static function booted(): void
     {
+        static::deleted(fn(self $database) => $database->pool()->delete() > 0 && $database->server !== null && KeepPool::dispatch($database->server));
         static::addGlobalScope(self::ENGINE_SCOPE, fn(Builder $query) => $query->where($query->qualifyColumn('type'), '!=', DatabaseType::Sqlite->value));
     }
 
@@ -142,6 +145,16 @@ class ManagedDatabase extends Model
     public function takesBackups(): bool
     {
         return $this->type !== DatabaseType::Redis;
+    }
+
+    public function pool(): HasOne
+    {
+        return $this->hasOne(DatabasePool::class, 'database_id');
+    }
+
+    public function portForApps(): int
+    {
+        return $this->pool?->state === DatabasePool::ON ? DatabasePool::PORT : (int) $this->port;
     }
 
     public function savedQueries(): HasMany

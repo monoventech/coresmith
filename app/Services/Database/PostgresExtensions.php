@@ -36,6 +36,8 @@ final class PostgresExtensions
         'btree_gist' => ['btree_gist', 'Rules such as no two bookings at the same time.'],
     ];
 
+    private const FIXED = ['postgis_topology'];
+
     private const PACKAGES = ['vector' => 'pgvector', 'postgis' => 'postgis-3', 'postgis_topology' => 'postgis-3'];
 
     private const NAME = '/^[a-z][a-z0-9_-]{0,62}$/D';
@@ -59,7 +61,7 @@ final class PostgresExtensions
         BASH;
 
     private const TURN_ON = <<<'BASH'
-        base=$1; name=$2; package=$3; shadowed=$4; where=$5
+        base=$1; name=$2; package=$3; shadowed=$4; where=$5; schema=$6
         there() { [ "$(ask -d "$base" -c "SELECT count(*) FROM pg_available_extensions WHERE name = '$name'")" = 1 ]; }
         if ! there && [ -n "$package" ]; then
             major=$(ask -d "$base" -c "SELECT current_setting('server_version_num')::int / 10000") || { say unread; exit 3; }
@@ -69,6 +71,10 @@ final class PostgresExtensions
         there || { say absent; exit 3; }
         planted=$(ask -d "$base" -c "$shadowed") || { say unread; exit 3; }
         [ -z "$planted" ] || { say "planted $planted"; exit 3; }
+        if [ -n "$schema" ]; then
+            owned=$(ask -q -d "$base" -c "CREATE SCHEMA IF NOT EXISTS \"$schema\"" -c "SELECT nspowner = current_user::regrole FROM pg_namespace WHERE nspname = '$schema'" 2> /dev/null) || { say unread; exit 3; }
+            [ "$owned" = t ] || { say "planted $schema"; exit 3; }
+        fi
         said=$(ask -d "$base" -c "CREATE EXTENSION IF NOT EXISTS \"$name\" $where CASCADE" 2>&1) || { say "refused $(printf '%s\n' "$said" | grep -m 1 'ERROR:')"; exit 3; }
         BASH;
 
@@ -138,11 +144,11 @@ final class PostgresExtensions
         ];
     }
 
-    public function turnOn(SSHConnection $connection, ManagedDatabase $database, string $name): void
+    public function turnOn(SSHConnection $connection, ManagedDatabase $database, string $name, ?string $schema = null): void
     {
         $package = in_array($name, self::installableOn($connection->server()), true) ? self::PACKAGES[$name] : '';
 
-        $this->run($connection, $database, $name, PostgresRepository::FUNCTIONS . self::TURN_ON, $package, self::SHADOWED, isset(self::OFFERED[$name]) ? 'SCHEMA public' : '');
+        $this->run($connection, $database, $name, PostgresRepository::FUNCTIONS . self::TURN_ON, $package, self::SHADOWED, in_array($name, self::FIXED, true) ? '' : 'SCHEMA "' . SafeName::assertDatabaseIdentifier($schema ?? 'public') . '"', (string) $schema);
     }
 
     public function turnOff(SSHConnection $connection, ManagedDatabase $database, string $name): void

@@ -49,6 +49,7 @@ use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
 use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
+use App\Services\Database\Pool\PoolPresenter;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\QueryPresenter;
@@ -220,6 +221,7 @@ final class DatabaseController extends Controller
             'users' => fn(): ?array => $users->present($user, $database),
             'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
             'numbers' => fn(): ?array => app(NumbersPresenter::class)->for($database),
+            'pool' => fn(): ?array => app(PoolPresenter::class)->for($user, $database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'needed_extension' => $this->neededExtension($request, $user, $database),
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
