@@ -39,12 +39,11 @@ final class PostgresUpgrade
 
         BASH;
 
-    private const CLUSTERS = <<<'BASH'
+    private const CLUSTERS = PostgresAtBoot::BOOTS . <<<'BASH'
         at() { pg_lsclusters -h | awk -v port="$1" '$3 == port { print $1, $2 }'; }
         has() { pg_lsclusters -h | awk -v one="$1 main" '$1 " " $2 == one' | grep -q .; }
         ours() { [ -f "/etc/postgresql/$1/main/coresmith" ]; }
         drop() { systemctl stop "postgresql@$1-main" 2>/dev/null; pg_dropcluster "$1" main; }
-        boots() { sed -i "s/^[a-z]*\$/$2/" "/etc/postgresql/$1/main/start.conf"; }
 
         BASH;
 
@@ -77,7 +76,7 @@ final class PostgresUpgrade
         trap 'rm -f "$log"' EXIT
         if ! pg_upgradecluster -m upgrade -v "$new" "$old" main > "$log" 2>&1; then
             tail -n 40 "$log"
-            [ "$(at 5432)" = "$old main" ] && boots "$old" auto && systemctl daemon-reload && systemctl start "postgresql@$old-main"
+            [ "$(at 5432)" = "$old main" ] && boots "$old" auto && systemctl start "postgresql@$old-main"
             for try in $(seq 30); do pg_isready -q && break; sleep 1; done
             pg_isready -q || say down
             say "refused $(grep -m 1 -iE '^(fatal|failure|error)' "$log")"
@@ -96,10 +95,10 @@ final class PostgresUpgrade
         [ "$(at 5432)" = "$now main" ] && has "$back" || { say elsewhere; exit 3; }
         free=5433
         while pg_lsclusters -h | awk '{ print $3 }' | grep -qx "$free" || ss -Hltn "sport = :$free" | grep -q .; do free=$((free + 1)); done
-        systemctl stop "postgresql@$now-main" && pg_conftool "$now" main set port "$free" && pg_conftool "$back" main set port 5432 && boots "$now" manual && boots "$back" auto && systemctl daemon-reload && systemctl start "postgresql@$back-main"
+        systemctl stop "postgresql@$now-main" && pg_conftool "$now" main set port "$free" && pg_conftool "$back" main set port 5432 && boots "$now" manual && boots "$back" auto && systemctl start "postgresql@$back-main"
         for try in $(seq 30); do pg_isready -q && { say "done $(ask -d postgres -c "SELECT split_part(current_setting('server_version'), ' ', 1)")"; exit 0; }; sleep 1; done
         systemctl stop "postgresql@$back-main"
-        pg_conftool "$back" main set port "$free" && pg_conftool "$now" main set port 5432 && boots "$back" manual && boots "$now" auto && systemctl daemon-reload && systemctl start "postgresql@$now-main"
+        pg_conftool "$back" main set port "$free" && pg_conftool "$now" main set port 5432 && boots "$back" manual && boots "$now" auto && systemctl start "postgresql@$now-main"
         for try in $(seq 30); do pg_isready -q && break; sleep 1; done
         pg_isready -q || say down
         say "refused $(journalctl -u "postgresql@$back-main" -n 20 -o cat 2>/dev/null | grep -m 1 -o 'FATAL:.*')"
