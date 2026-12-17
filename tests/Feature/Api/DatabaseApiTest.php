@@ -19,10 +19,12 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
+use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
@@ -168,7 +170,7 @@ test('what the browser refuses, the API refuses, with the same words', function 
     'a server of another team' => [fn(array $setup): array => ['type' => 'redis', 'application_id' => $setup['app']->id, 'server_id' => Server::factory()->active()->create()->id], 'server_id', 'Pick one of your servers.'],
     'a server that is not ready' => [fn(array $setup): array => ['type' => 'redis', 'application_id' => $setup['app']->id, 'server_id' => Server::factory()->for($setup['team'])->creating()->create(['name' => 'new-01'])->id], 'server_id', "new-01 isn't ready yet."],
     'a kind Coresmith does not have' => [fn(array $setup): array => ['type' => 'mongodb', 'application_id' => $setup['app']->id], 'type', 'Use postgresql, mysql or redis.'],
-    'a version the server cannot start on' => [fn(array $setup): array => ['type' => 'postgresql', 'application_id' => $setup['app']->id, 'version' => 9], 'version', "web-01 can't start on that version."],
+    'a version the server cannot start on' => [fn(array $setup): array => ['type' => 'postgresql', 'application_id' => $setup['app']->id, 'version' => 9, 'server_id' => Server::factory()->for($setup['team'])->active()->create(['name' => 'db-09', 'os_name' => 'ubuntu', 'os_version' => '24.04'])->id], 'version', "db-09 can't start on that version."],
 ]);
 
 test('a server that holds a replica takes no new database of that kind', function () {
@@ -207,7 +209,7 @@ test('a role that may not read passwords cannot get one with any token', functio
 
 test('its backups are listed newest first, a page at a time', function () {
     ['team' => $team, 'database' => $database] = databaseApiSetup();
-    databaseApiBackups($database, '20261217020000', '20261216020000', '20261215020000');
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261215020000.sql.gz\t2048\nshop-20261217020000.sql.gz\t2048\nshop-20261216020000.sql.gz\t2048\n"));
     $headers = databaseApiToken($team, [Ability::ViewDatabase]);
 
     $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}/backups?per_page=2")->assertOk()->assertJsonPath('meta', ['page' => 1, 'per_page' => 2, 'total' => 3, 'error' => null])
@@ -245,7 +247,7 @@ test('a backup becomes a new database, and the one it came from stays as it is',
     Queue::assertPushed(FillNewDatabase::class, 1);
     expect($database->fresh()->restoring())->toBeFalse();
 
-    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20200101000000'])->assertUnprocessable()->assertJsonStructure(['errors' => ['backup']]);
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20200101000000'])->assertUnprocessable()->assertJsonPath('errors.backup.0', "No finished backup has that ID. A new backup appears in the list when it's done, so wait for it there and try again.");
     $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies")->assertUnprocessable()->assertJsonPath('errors.backup.0', "Send the backup's ID from the list of backups.");
 });
 
@@ -257,4 +259,139 @@ test("a deploy's log takes the ability to read logs", function () {
     $this->withHeaders(databaseApiToken($team, [Ability::ViewApplication]))->getJson($path)->assertOk()->assertJsonMissingPath('data.log')->assertDontSee('npm ci done');
     $this->app['auth']->forgetGuards();
     $this->withHeaders(databaseApiToken($team, [Ability::ViewApplication, Ability::ViewApplicationLogs]))->getJson($path)->assertJsonPath('data.log', 'npm ci done');
+});
+
+test('databases on a server that was taken away are not found', function (string $method, string $path) {
+    ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
+    $headers = databaseApiToken($team, [Ability::ViewDatabase, Ability::BackupDatabase, Ability::RestoreDatabase, Ability::ViewDatabaseCredentials]);
+    $server->delete();
+
+    $this->withHeaders($headers)->json($method, '/api/v1' . str_replace('{id}', $database->id, $path), ['backup' => '20261217020000'])->assertNotFound()->assertDontSee('p@ss');
+    Queue::assertNothingPushed();
+})->with([
+    ['GET', '/databases/{id}'],
+    ['GET', '/databases/{id}/connection'],
+    ['GET', '/databases/{id}/backups'],
+    ['POST', '/databases/{id}/backups'],
+    ['POST', '/databases/{id}/copies'],
+]);
+
+test('what is not found reads the same whatever the reason, with or without asking for JSON', function () {
+    ['team' => $team] = databaseApiSetup();
+    $headers = databaseApiToken($team, [Ability::ViewDatabase]);
+    $unknown = strtolower((string) Str::ulid());
+
+    foreach ([$unknown, ManagedDatabase::factory()->create()->id] as $id) {
+        $this->withHeaders($headers)->getJson("/api/v1/databases/{$id}")->assertNotFound()->assertExactJson(['message' => "There's nothing with that ID that this token can see."]);
+    }
+
+    $this->withHeaders(['Authorization' => $headers['Authorization']])->get("/api/v1/databases/{$unknown}")->assertNotFound()->assertExactJson(['message' => "There's nothing with that ID that this token can see."]);
+    $this->app['auth']->forgetGuards();
+    $this->withHeaders(databaseApiToken($team, [Ability::ViewApplication]))->getJson("/api/v1/databases/{$unknown}")->assertForbidden()->assertJsonPath('message', 'This token does not carry the database.view ability.');
+});
+
+test('a page size that is not a number gives the usual page', function () {
+    ['team' => $team] = databaseApiSetup();
+
+    $this->withHeaders(databaseApiToken($team, [Ability::ViewDatabase]))->getJson('/api/v1/databases?per_page=abc')->assertJsonPath('meta.per_page', 25);
+});
+
+test('a password read through the API counts as shown, and a connection without one is not on record', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
+    $headers = databaseApiToken($team, [Ability::ViewDatabaseCredentials]);
+    $shared = ManagedDatabase::factory()->redis()->for($server)->for($team)->create(['name' => 'cache', 'db_user' => null, 'db_password' => null, 'status' => ManagedDatabase::READY]);
+
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}/connection")->assertOk();
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$shared->id}/connection")->assertOk();
+
+    expect($database->fresh()->credentials_shown_at)->not->toBeNull()
+        ->and(Activity::query()->where('description', 'database_password_read')->pluck('subject_id')->all())->toBe([$database->id]);
+});
+
+test('the database Coresmith itself uses is not backed up from here', function () {
+    ['team' => $team, 'server' => $server] = databaseApiSetup();
+    app()->instance(CoresmithDatabase::class, new CoresmithDatabase(['driver' => 'pgsql', 'host' => '127.0.0.1', 'database' => 'coresmith', 'username' => 'coresmith']));
+    $server->forceFill(['runs_coresmith' => true])->save();
+    $own = ManagedDatabase::factory()->postgres()->for($server)->for($team)->create(['name' => 'coresmith', 'db_user' => 'coresmith', 'status' => ManagedDatabase::READY]);
+
+    $this->withHeaders(databaseApiToken($team, [Ability::BackupDatabase]))->postJson("/api/v1/databases/{$own->id}/backups")->assertUnprocessable()->assertJsonPath('message', "coresmith is the database Coresmith itself uses, and Coresmith's own backups cover it.");
+    Queue::assertNothingPushed();
+});
+
+test('two backups asked for in the same second are one backup', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    $headers = databaseApiToken($team, [Ability::BackupDatabase]);
+    $this->freezeTime();
+
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/backups")->assertAccepted();
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/backups")->assertConflict()->assertJsonPath('message', 'A backup of shop started a moment ago. Wait a second, then try again.');
+    Queue::assertPushed(BackupDatabase::class, 1);
+});
+
+test('a second PostgreSQL database takes the version the server runs, and names it when asked for another', function () {
+    ['team' => $team, 'server' => $server] = databaseApiSetup();
+    DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => '17.2']);
+    $headers = databaseApiToken($team, [Ability::CreateDatabase]);
+    $blog = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'slug' => 'blog']);
+    $wiki = Application::factory()->for($team)->for($server)->create(['name' => 'wiki', 'slug' => 'wiki']);
+
+    $this->withHeaders($headers)->postJson('/api/v1/databases', ['type' => 'postgresql', 'application_id' => $blog->id, 'version' => 17])->assertAccepted();
+    $this->withHeaders($headers)->postJson('/api/v1/databases', ['type' => 'postgresql', 'application_id' => $wiki->id, 'version' => 16])->assertUnprocessable()
+        ->assertJsonPath('errors.version.0', 'web-01 already runs PostgreSQL 17, so a new database there uses 17. Leave version out, or pick another server.');
+});
+
+test('IDs in the body are read whatever their case', function () {
+    ['team' => $team, 'server' => $server] = databaseApiSetup();
+    $blog = Application::factory()->for($team)->for($server)->create(['name' => 'blog', 'slug' => 'blog']);
+
+    $this->withHeaders(databaseApiToken($team, [Ability::CreateDatabase]))->postJson('/api/v1/databases', ['type' => 'redis', 'application_id' => strtoupper($blog->id), 'server_id' => strtoupper($server->id)])->assertAccepted()->assertJsonPath('data.name', 'blog_redis');
+});
+
+test('an Admin who sees only one database still sees the copy they make of it', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $admin = User::factory()->create();
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase, Ability::ViewDatabase], TeamRole::Admin, $admin);
+    $team->members()->updateExistingPivot($admin->getKey(), ['sees_everything' => false]);
+    app(TeamAccess::class)->grant($team, $admin, $database);
+
+    $copy = $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20261217020000'])->assertAccepted()->json('data.id');
+
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$copy}")->assertOk()->assertJsonPath('data.name', 'shop_copy');
+    $this->withHeaders($headers)->getJson('/api/v1/databases')->assertJsonPath('data.*.name', ['shop', 'shop_copy']);
+});
+
+test('a Developer copies only the databases they added', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $developer = User::factory()->create();
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase], TeamRole::Developer, $developer);
+    app(TeamAccess::class)->grant($team, $developer, $database);
+
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20261217020000'])->assertForbidden()->assertJsonPath('message', 'You can copy only the databases you added.');
+
+    $database->forceFill(['created_by' => $developer->id])->save();
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20261217020000'])->assertAccepted();
+});
+
+test('a copy for a server that is away can wait, and one for a server that cannot take it cannot', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase]);
+    $away = Server::factory()->for($team)->active()->create(['name' => 'db-02', 'unreachable_since' => now()]);
+
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20261217020000', 'server_id' => $away->id])->assertConflict()->assertJsonPath('errors.server_id.0', "db-02 isn't answering.");
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/copies", ['backup' => '20261217020000', 'server_id' => strtolower((string) Str::ulid())])->assertUnprocessable()->assertJsonPath('errors.server_id.0', 'Pick a server from the list.');
+    Queue::assertNothingPushed();
+});
+
+test('an app kept from someone is one they cannot add a database to', function () {
+    ['team' => $team, 'server' => $server, 'app' => $app] = databaseApiSetup();
+    $admin = User::factory()->create();
+    $headers = databaseApiToken($team, [Ability::CreateDatabase], TeamRole::Admin, $admin);
+    $team->members()->updateExistingPivot($admin->getKey(), ['sees_everything' => false]);
+    app(TeamAccess::class)->sync($team, $admin, false, [$server->id], [], withheldApplicationIds: [$app->id]);
+
+    $this->withHeaders($headers)->postJson('/api/v1/databases', ['type' => 'redis', 'application_id' => $app->id])->assertUnprocessable()->assertJsonPath('errors.application_id.0', 'Pick an app you can change.');
+    Queue::assertNothingPushed();
 });

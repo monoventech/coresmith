@@ -40,12 +40,14 @@ abstract class ApiController extends Controller
 
     protected function seenDatabase(Request $request, ManagedDatabase $database): void
     {
-        abort_unless($database->team_id === $this->team($request)->getKey() && $database->type !== DatabaseType::Sqlite && app(TeamAccess::class)->canSeeDatabase($request->user(), $database), 404);
+        abort_unless($database->team_id === $this->team($request)->getKey() && $database->type !== DatabaseType::Sqlite && $database->server !== null && app(TeamAccess::class)->canSeeDatabase($request->user(), $database), 404);
     }
 
     protected function perPage(Request $request): int
     {
-        return max(1, min($request->integer('per_page', self::PER_PAGE), self::MOST_PER_PAGE));
+        $asked = $request->input('per_page');
+
+        return is_numeric($asked) ? max(1, min((int) $asked, self::MOST_PER_PAGE)) : self::PER_PAGE;
     }
 
     /**

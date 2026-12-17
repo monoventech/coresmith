@@ -25,8 +25,11 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession as LaravelStartSession;
 use Sentry\Laravel\Integration;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -59,6 +62,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(prepend: [ContentSecurityPolicy::class, EnsureInstalled::class]);
         $middleware->web(replace: [LaravelStartSession::class => StartSession::class]);
         $middleware->api(prepend: [EnsureInstalled::class]);
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: EnforceTokenAbility::class);
 
         $middleware->web(append: [
             EnsureTeamContext::class,
@@ -74,6 +78,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->dontFlash(['api_token', 'token', 'variables', 'data_from']);
         $exceptions->dontReport([PlanRefusal::class]);
+        $exceptions->shouldRenderJsonWhen(fn(Request $request): bool => $request->is('api/*') || $request->expectsJson());
+        $exceptions->render(fn(NotFoundHttpException $e, Request $request) => $request->is('api/v1/*') && ($e->getMessage() === '' || str_starts_with($e->getMessage(), 'No query results')) ? response()->json(['message' => "There's nothing with that ID that this token can see."], 404) : null);
         $exceptions->respond(new ErrorPage(new RefusedForm));
         Integration::handles($exceptions);
     })->create();

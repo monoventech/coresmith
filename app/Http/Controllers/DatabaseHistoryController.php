@@ -90,11 +90,10 @@ final class DatabaseHistoryController extends Controller
 
         $on = $places->pick($request->user(), $database, $request->validate(['on' => ['nullable', 'string']])['on'] ?? null, [(int) $copy->major]);
         $places->startOn($server, $on, $database->type, $on->is($server) ? null : (int) $copy->major);
-        $name = $creator->freeName($on, "{$database->name}_back", $database->type);
         $by = (string) $request->user()->getKey();
         $stamp = $moment->setTimezone((string) config('app.timezone', 'UTC'))->format('YmdHis');
 
-        $back = ManagedDatabase::create([
+        $back = $creator->named($on, "{$database->name}_back", $database->type, fn(string $name): ManagedDatabase => ManagedDatabase::create([
             'server_id' => $on->getKey(),
             'team_id' => $server->team_id,
             'project_id' => $database->project_id,
@@ -107,12 +106,13 @@ final class DatabaseHistoryController extends Controller
             'extensions' => $database->extensions,
             'status' => ManagedDatabase::CREATING,
             'restore' => ['state' => 'running', 'stamp' => $stamp, 'step' => 'queued', 'copy_of' => $database->name, 'of' => (string) $database->getKey(), 'back' => true, 'safety' => null, 'error' => null, 'by' => $by, 'started_at' => now()->toIso8601String(), 'finished_at' => null],
-        ]);
+        ]));
+        $creator->keepInSight($back, $request->user());
 
         activity()->performedOn($back)->causedBy($request->user())->withProperties(['of' => $database->name, 'at' => $stamp])->log('database_rebuilt');
         GoBackInTime::dispatch($back, (string) $copy->getKey(), $stamp, $by);
 
-        return to_route('servers.databases.show', [$on, $back])->with('success', "Making {$name}" . ($on->is($server) ? '' : " on {$on->name}") . " as {$database->name} was at " . Backup::moment($stamp) . ' UTC.');
+        return to_route('servers.databases.show', [$on, $back])->with('success', "Making {$back->name}" . ($on->is($server) ? '' : " on {$on->name}") . " as {$database->name} was at " . Backup::moment($stamp) . ' UTC.');
     }
 
     private function assertKept(Server $server, ManagedDatabase $database): void

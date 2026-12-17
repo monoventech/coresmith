@@ -14,13 +14,17 @@ use App\Jobs\CreateDatabase;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\User;
+use App\Services\Teams\TeamAccess;
+use Closure;
+use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
 final readonly class DatabaseCreator
 {
     private const ENGINES_OWN = ['postgres', 'root', 'mysql', 'mariadb', 'sys', 'public', 'none', 'template0', 'template1', 'information_schema', 'performance_schema', 'coresmith_pooler'];
 
-    public function __construct(private RedisPorts $redisPorts, private CoresmithDatabase $own) {}
+    public function __construct(private RedisPorts $redisPorts, private CoresmithDatabase $own, private TeamAccess $access) {}
 
     /**
      * @param  array<string, mixed>  $attributes
@@ -41,9 +45,25 @@ final readonly class DatabaseCreator
             ]))
             : ManagedDatabase::create([...$attributes, 'port' => $type === DatabaseType::Postgresql ? 5432 : 3306]);
 
+        $this->keepInSight($database, auth()->user());
         CreateDatabase::dispatch($database);
 
         return $database;
+    }
+
+    /**
+     * @param  Closure(string): ManagedDatabase  $make
+     */
+    public function named(Server $server, string $base, ?DatabaseType $type, Closure $make): ManagedDatabase
+    {
+        return Cache::lock('database-names:' . $server->team_id, 30)->block(15, fn(): ManagedDatabase => $make($this->freeName($server, $base, $type)));
+    }
+
+    public function keepInSight(ManagedDatabase $database, mixed $user): void
+    {
+        if ($user instanceof User && $database->team !== null && !$this->access->canSeeDatabase($user, $database)) {
+            $this->access->grant($database->team, $user, $database);
+        }
     }
 
     public function freeName(Server $server, string $base, ?DatabaseType $type = null): string

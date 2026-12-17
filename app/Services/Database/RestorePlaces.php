@@ -70,9 +70,15 @@ final readonly class RestorePlaces
             throw ValidationException::withMessages(['on' => 'Pick a server from the list.']);
         }
 
-        $place['reason'] === null || throw ValidationException::withMessages(['on' => "{$place['name']} {$place['reason']}."]);
+        $server = Server::query()->findOrFail($place['id']);
 
-        return Server::query()->findOrFail($place['id']);
+        if ($place['reason'] !== null) {
+            $engine = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', $database->type)->first();
+
+            throw ValidationException::withMessages(['on' => "{$place['name']} {$place['reason']}."])->status($this->away($server, $engine, DatabaseEngine::stoppedOn([$server->getKey()])) === null ? 422 : 409);
+        }
+
+        return $server;
     }
 
     public function startOn(Server $home, Server $server, DatabaseType $type, ?int $exact = null): void

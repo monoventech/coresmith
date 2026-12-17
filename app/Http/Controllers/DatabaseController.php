@@ -76,6 +76,7 @@ use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -175,6 +176,8 @@ final class DatabaseController extends Controller
 
         try {
             $database = $new->make($application, $server, $request->type(), $request->privileges(), $request->version());
+        } catch (QueryException $e) {
+            throw $e;
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }

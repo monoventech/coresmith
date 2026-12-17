@@ -30,10 +30,9 @@ final readonly class DatabaseCopies
         }
 
         $this->places->startOn($server, $on, $database->type);
-        $name = $this->creator->freeName($on, $database->name . '_copy', $database->type);
         $by = (string) $user->getKey();
 
-        $copy = ManagedDatabase::create([
+        $copy = $this->creator->named($on, $database->name . '_copy', $database->type, fn(string $name): ManagedDatabase => ManagedDatabase::create([
             'server_id' => $on->getKey(),
             'team_id' => $server->team_id,
             'project_id' => $database->project_id,
@@ -46,8 +45,9 @@ final readonly class DatabaseCopies
             'extensions' => $database->extensions,
             'status' => ManagedDatabase::CREATING,
             'restore' => ['state' => 'running', 'stamp' => $backup->stamp, 'step' => 'queued', 'copy_of' => $database->name, 'of' => (string) $database->getKey(), 'safety' => null, 'error' => null, 'by' => $by, 'started_at' => now()->toIso8601String(), 'finished_at' => null],
-        ]);
+        ]));
 
+        $this->creator->keepInSight($copy, $user);
         activity()->performedOn($copy)->causedBy($user)->withProperties(['of' => $database->name, 'from' => $backup->stamp])->log('database_copied');
 
         FillNewDatabase::dispatch($copy, $database, $backup->stamp, $backup->onServer() && $on->is($server) ? null : $backup->key, $backup->size, $by);
