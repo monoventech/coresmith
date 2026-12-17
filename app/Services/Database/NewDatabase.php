@@ -37,7 +37,7 @@ final readonly class NewDatabase
             return ['field' => 'type', 'message' => $held];
         }
 
-        $uses = AppDatabaseChoice::uses($application)[$type === DatabaseType::Redis ? 'redis' : 'sql'];
+        $uses = AppDatabaseChoice::uses($user, $application)[$type === DatabaseType::Redis ? 'redis' : 'sql'];
         $refused = ($application->server === null ? null : $this->links->refusal($user, $server, $application->server)) ?? ($uses === null ? null : "{$application->name} already uses {$uses}.");
 
         return $refused === null ? null : ['field' => 'application_id', 'message' => $refused];

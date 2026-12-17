@@ -8,6 +8,7 @@
     import AwayNotice from '@/components/AwayNotice.svelte'
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
+    import ConnectedApps from '@/components/databases/ConnectedApps.svelte'
     import CopyNotice from '@/components/databases/CopyNotice.svelte'
     import EngineCard from '@/components/databases/EngineCard.svelte'
     import ExtensionsCard from '@/components/databases/ExtensionsCard.svelte'
@@ -27,7 +28,6 @@
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import UsersCard from '@/components/databases/UsersCard.svelte'
     import VersionCard from '@/components/databases/VersionCard.svelte'
-    import OlderSettings from '@/components/OlderSettings.svelte'
     import SectionCard from '@/components/SectionCard.svelte'
     import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
@@ -75,6 +75,8 @@
         restore = null,
         restore_places = [],
         connected = [],
+        connected_hidden = 0,
+        connect_href = null,
         link_host = null,
         apps = [],
         redis_memory = null,
@@ -129,6 +131,8 @@
         restore?: RestoreState | null
         restore_places?: RestorePlace[]
         connected?: ConnectedApp[]
+        connected_hidden?: number
+        connect_href?: string | null
         link_host?: string | null
         apps?: RestoreApp[]
         redis_memory?: RedisSettings | null
@@ -246,6 +250,11 @@
             ? restarts
             : `${restarts} ${listed(away)} ${away.length === 1 ? "isn't" : "aren't"} answering, so ${some(silent.map((app) => app.name))} can't use ${database.name} until ${away.length === 1 ? 'it does' : 'they do'}.`
     }
+    const losers = $derived(
+        connected.length === 0
+            ? 'apps using it stop working'
+            : `${some(connected.map((app) => app.name))} ${connected.length === 1 ? 'stops' : 'stop'} working`
+    )
     const elsewhere = $derived([...new Set(connected.flatMap((app) => app.server ?? []))])
     const linkedTo = $derived(elsewhere.length > 2 ? `${elsewhere.length} other servers` : listed(elsewhere))
     const password = $derived(database.has_password ? (page.flash?.databasePassword ?? null) : null)
@@ -399,8 +408,6 @@
         return () => clearInterval(timer)
     })
 
-    const unlinked = $derived(connected.filter((app) => app.link?.state === 'failed'))
-
     const linking = $derived(connected.some((app) => app.link?.state === 'linking'))
 
     $effect(() => {
@@ -412,11 +419,6 @@
 
         return () => clearInterval(timer)
     })
-
-    function relink(href: string) {
-        working = true
-        router.post(href, {}, { preserveScroll: true, onFinish: () => (working = false) })
-    }
 
     const START_POLLS = 20
     let startPolls = $state(START_POLLS)
@@ -799,54 +801,17 @@
                                     : `reachable from ${listed(['localhost', ...(elsewhere.length > 2 ? [linkedTo] : elsewhere)])}`}
                             </div>
                         </div>
-                        {#if connected.length > 0}
-                            <div class="mt-4 border-t border-border pt-3.5" data-testid="connected-apps">
-                                <h4 class="type-caption m-0 mb-1 text-muted-foreground">Connected apps</h4>
-                                <ul class="m-0 flex list-none flex-wrap gap-x-4 p-0">
-                                    {#each connected as app (app.href)}
-                                        <li>
-                                            <Link
-                                                href={app.href}
-                                                class="focus-ring inline-flex min-h-7 items-center rounded-sm font-mono text-[12.5px] text-primary-strong underline-offset-4 hover:underline"
-                                                >{app.name}</Link
-                                            >{#if app.server}<span class="text-[12.5px] text-muted-foreground"
-                                                    >&nbsp;on {app.server}{app.link?.state === 'linking'
-                                                        ? ', linking…'
-                                                        : ''}</span
-                                                >{/if}
-                                        </li>
-                                    {/each}
-                                </ul>
-                                <OlderSettings
-                                    apps={connected}
-                                    href={restartAppsHref}
-                                    reload={['connected', 'pool']}
-                                    class="mt-2.5"
-                                />
-                                {#each unlinked as app (app.href)}
-                                    <div
-                                        class="tint-warning mt-2.5 rounded-lg border px-3.5 py-3 text-[12.5px]"
-                                        role="status"
-                                        data-testid="link-failed"
-                                    >
-                                        <p class="m-0">{app.link?.error}</p>
-                                        {#if app.link?.retry}
-                                            {@const retryHref = app.link.retry}
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                class="mt-2.5 max-sm:h-11"
-                                                disabled={working}
-                                                onclick={() => relink(retryHref)}>Try again</Button
-                                            >
-                                        {/if}
-                                    </div>
-                                {/each}
-                                <p class="mt-1.5 text-[12px] text-muted-foreground">
-                                    Their variables hold its password, so anyone who can edit their variables can read
-                                    it.
-                                </p>
-                            </div>
+                        {#if connected.length > 0 || connected_hidden > 0 || connect_href}
+                            <ConnectedApps
+                                {connected}
+                                hidden={connected_hidden}
+                                connectHref={connect_href}
+                                restartHref={restartAppsHref}
+                                database={database.name}
+                                password={database.has_password}
+                                empty={!redis && empty}
+                                unavailable={unavailable || database.status !== 'active'}
+                            />
                         {/if}
                     </div>
                     {#if users}
@@ -1105,10 +1070,10 @@
                         >{database.shared_redis
                             ? `It's removed from Coresmith. The shared Redis on ${server.name} keeps running and keeps what's in it.`
                             : redis
-                              ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone and apps using it stop working.`
+                              ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone, and ${losers}.`
                               : sqlite
                                 ? `The backups stay on ${server.name}${offsite ? ' and in S3' : ''}, but this page goes, so you can't restore them from here. If ${sqlite.app} keeps SQLite files again, backups start again.`
-                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone and apps using it stop working. Take a backup first if anything still needs the data.`}</Dialog.Description
+                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4">

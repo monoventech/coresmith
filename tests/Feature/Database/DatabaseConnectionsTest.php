@@ -9,6 +9,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Database\DatabaseConnections;
+use App\Services\Deployment\EnvironmentFile;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 
@@ -130,8 +131,8 @@ test('the database page lists the apps connected to it, linked, and no others', 
 
     $this->actingAs($owner->fresh())->get(route('servers.databases.show', [$server, $database]))
         ->assertInertia(fn(AssertableInertia $page) => $page->where('connected', [
-            ['name' => 'blog', 'href' => route('servers.applications.show', [$server, $blog]), 'server' => null, 'away' => false, 'runs' => false, 'settings' => null, 'can_restart' => true, 'link' => null],
-            ['name' => 'shop', 'href' => route('servers.applications.show', [$server, $shop]), 'server' => null, 'away' => false, 'runs' => false, 'settings' => null, 'can_restart' => true, 'link' => null],
+            ['name' => 'blog', 'href' => route('servers.applications.show', [$server, $blog]), 'server' => null, 'away' => false, 'runs' => false, 'settings' => null, 'can_restart' => true, 'disconnect_href' => route('servers.databases.apps.destroy', [$server, $database, $blog]), 'link' => null],
+            ['name' => 'shop', 'href' => route('servers.applications.show', [$server, $shop]), 'server' => null, 'away' => false, 'runs' => false, 'settings' => null, 'can_restart' => true, 'disconnect_href' => route('servers.databases.apps.destroy', [$server, $database, $shop]), 'link' => null],
         ]));
 });
 
@@ -150,4 +151,22 @@ test('the app page links the databases the app is connected to', function () {
             ['name' => 'cache', 'href' => route('servers.databases.show', [$server, $cache]), 'status' => 'active', 'server' => null],
             ['name' => 'shop', 'href' => route('servers.databases.show', [$server, $database]), 'status' => 'active', 'server' => null],
         ]));
+});
+
+test('an address a Laravel app keeps beside its DB_ names follows along, since Laravel reads it first', function () {
+    $server = connectionsServer();
+    $connections = app(DatabaseConnections::class);
+    $application = connectionsApp($server, ['env_variables' => "DB_HOST=old.example.test\nDB_URL=mysql://app:old@old.example.test/app\nDATABASE_URL=\nREDIS_URL=redis://old.example.test:6379\n"]);
+
+    expect($connections->variables($application, connectionsDatabase($server)))->toHaveKey('DB_URL', 'postgresql://shop:p%40ss%2Fword@127.0.0.1:5432/shop')->not->toHaveKey('DATABASE_URL')
+        ->and($connections->variables($application, connectionsDatabase($server, 'redis', ['name' => 'jobs', 'port' => 6384])))->toHaveKey('REDIS_URL', 'redis://:p%40ss%2Fword@127.0.0.1:6384');
+});
+
+test('variables pasted as JSON survive a new connection', function () {
+    $server = connectionsServer();
+    $application = connectionsApp($server, ['type' => ApplicationType::Js, 'framework' => null, 'env_variables' => '{"API_KEY": "a\"b$c", "PORT": 3000}']);
+
+    app(DatabaseConnections::class)->connect($application, connectionsDatabase($server));
+
+    expect(app(EnvironmentFile::class)->parse((string) $application->refresh()->env_variables))->toBe(['API_KEY' => 'a"b$c', 'PORT' => '3000', 'DATABASE_URL' => 'postgresql://shop:p%40ss%2Fword@127.0.0.1:5432/shop']);
 });

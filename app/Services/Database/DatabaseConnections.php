@@ -38,7 +38,7 @@ final readonly class DatabaseConnections
 
         if ($database->type === DatabaseType::Redis) {
             return $style === 'laravel'
-                ? ['REDIS_HOST' => $host, 'REDIS_PORT' => $port, 'REDIS_PASSWORD' => $password === '' ? 'null' : $password]
+                ? ['REDIS_HOST' => $host, 'REDIS_PORT' => $port, 'REDIS_PASSWORD' => $password === '' ? 'null' : $password, ...$this->named($application, ['REDIS_URL'], $database, $host, $port)]
                 : ['REDIS_URL' => $this->url($database, $host, $port)];
         }
 
@@ -47,7 +47,7 @@ final readonly class DatabaseConnections
         $name = (string) $database->name;
 
         return match ($style) {
-            'laravel' => ['DB_CONNECTION' => $postgres ? 'pgsql' : 'mysql', 'DB_HOST' => $host, 'DB_PORT' => $port, 'DB_DATABASE' => $name, 'DB_USERNAME' => $user, 'DB_PASSWORD' => $password],
+            'laravel' => ['DB_CONNECTION' => $postgres ? 'pgsql' : 'mysql', 'DB_HOST' => $host, 'DB_PORT' => $port, 'DB_DATABASE' => $name, 'DB_USERNAME' => $user, 'DB_PASSWORD' => $password, ...$this->named($application, ['DB_URL', 'DATABASE_URL'], $database, $host, $port)],
             'spring' => ['SPRING_DATASOURCE_URL' => 'jdbc:' . ($postgres ? 'postgresql' : 'mysql') . '://' . $host . ':' . $port . '/' . $name, 'SPRING_DATASOURCE_USERNAME' => $user, 'SPRING_DATASOURCE_PASSWORD' => $password],
             default => ['DATABASE_URL' => $this->url($database, $host, $port)],
         };
@@ -66,6 +66,7 @@ final readonly class DatabaseConnections
 
     public function connect(Application $application, ManagedDatabase $database, bool $dead = false): void
     {
+        $application->leftDatabases()->detach($database->getKey());
         $application->databases()->syncWithoutDetaching([$database->getKey()]);
         $this->write($application, $database, $dead);
         $this->links->open($application, $database);
@@ -89,6 +90,28 @@ final readonly class DatabaseConnections
         activity()->performedOn($application)->withProperties(['database' => $database->name, 'type' => $database->type?->value])->log('database_disconnected');
     }
 
+    public function leave(Application $application, ManagedDatabase $database): void
+    {
+        $runsWith = $this->settings->restarts($application) && $this->runsWith($application, $database);
+        $this->disconnect($application, $database);
+        !$runsWith || $application->leftDatabases()->attach($database->getKey(), ['left_at' => now()]);
+    }
+
+    public function tidy(Application $application): void
+    {
+        $application->leftDatabases()->get()
+            ->reject(fn(ManagedDatabase $database): bool => $this->runsWith($application, $database))
+            ->each(fn(ManagedDatabase $database) => $application->leftDatabases()->detach($database->getKey()));
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    public function runningWith(ManagedDatabase $database): Collection
+    {
+        return $database->leftBy()->with('server')->orderBy('name')->get()->filter(fn(Application $application): bool => $this->settings->restarts($application))->values();
+    }
+
     public function follow(Application $application, ?Server $left = null, bool $link = true): void
     {
         foreach ($application->databases()->with('server')->get()->reject(fn(ManagedDatabase $database): bool => $left !== null && $database->server_id === $left->getKey()) as $database) {
@@ -110,11 +133,13 @@ final readonly class DatabaseConnections
      */
     public function restart(ManagedDatabase $database, bool $dead = false): Collection
     {
+        $left = $dead ? [] : $this->runningWith($database)->filter(fn(Application $application): bool => !AppSettings::away($application) && $this->settings->renew($application, [], $database));
+
         return $database->applications()->with('server')->orderBy('name')->get()->filter(function (Application $application) use ($database, $dead): bool {
             $this->write($application, $database, $dead);
 
             return !AppSettings::away($application) && $this->settings->renew($application, $dead ? [] : array_keys($this->variables($application, $database)));
-        })->values();
+        })->concat($left)->values();
     }
 
     public function behind(Application $application, ManagedDatabase $database): ?bool
@@ -125,6 +150,22 @@ final readonly class DatabaseConnections
     public function write(Application $application, ManagedDatabase $database, bool $dead = false): void
     {
         $this->settings->give($application, $this->variables($application, $database), $dead);
+    }
+
+    private function runsWith(Application $application, ManagedDatabase $database): bool
+    {
+        return array_diff_assoc($this->variables($application, $database), $this->environment->parse($this->settings->running($application))) === [];
+    }
+
+    /**
+     * @param  list<string>  $names
+     * @return array<string, string>
+     */
+    private function named(Application $application, array $names, ManagedDatabase $database, string $host, string $port): array
+    {
+        $set = array_filter($this->environment->parse((string) $application->env_variables), fn(string $value): bool => trim($value) !== '');
+
+        return array_fill_keys(array_values(array_intersect($names, array_keys($set))), $this->url($database, $host, $port));
     }
 
     private function style(Application $application): string

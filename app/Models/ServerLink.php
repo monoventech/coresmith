@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\IgnoresJsonKeyOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class ServerLink extends Model
 {
-    use HasFactory, HasUlids;
+    use HasFactory, HasUlids, IgnoresJsonKeyOrder;
 
     public const LINKING = 'linking';
 
@@ -26,7 +27,7 @@ class ServerLink extends Model
 
     public const PORT = 51872;
 
-    protected $fillable = ['database_server_id', 'app_server_id', 'state', 'error', 'linked_at', 'checked_at'];
+    protected $fillable = ['database_server_id', 'app_server_id', 'state', 'ports', 'error', 'linked_at', 'checked_at'];
 
     public function databaseServer(): BelongsTo
     {
@@ -53,6 +54,6 @@ class ServerLink extends Model
      */
     protected function casts(): array
     {
-        return ['linked_at' => 'datetime', 'checked_at' => 'datetime'];
+        return ['ports' => 'array', 'linked_at' => 'datetime', 'checked_at' => 'datetime'];
     }
 }
