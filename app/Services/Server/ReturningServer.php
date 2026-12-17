@@ -26,6 +26,7 @@ final class ReturningServer
         'databases' => ['server_id' => ['type', 'name']],
         'database_engines' => ['server_id' => ['type']],
         'database_histories' => ['server_id' => []],
+        'database_replicas' => ['server_id' => ['type'], 'replica_server_id' => ['type']],
         'services' => ['server_id' => ['slug']],
         'access_grants' => ['server_id' => ['user_id']],
         'server_monitors' => ['server_id' => ['kind']],

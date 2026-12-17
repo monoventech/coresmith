@@ -13,6 +13,7 @@ use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\PostgresExtensions;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -61,6 +62,7 @@ final class ChangeExtension implements ShouldBeUnique, ShouldQueue
         $this->database->forceFill(['extensions' => $kept === [] ? null : $kept])->save();
         $health->refresh($this->database);
         $change->done($this->database);
+        $this->on && rescue(fn() => app(DatabaseReplicas::class)->bringExtensions($this->database->server, $this->database->type));
     }
 
     public function failed(?Throwable $exception): void

@@ -9,7 +9,7 @@
     import { Button } from '@/components/ui/button'
     import { Label } from '@/components/ui/label'
     import { NativeSelect } from '@/components/ui/native-select'
-    import { Form } from '@inertiajs/svelte'
+    import { Form, Link } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
 
     type Engine = 'postgresql' | 'mysql' | 'redis'
@@ -25,12 +25,14 @@
         server,
         apps = [],
         add_app_href = null,
-        postgres = { versions: [], shipped: null, system: '' }
+        postgres = { versions: [], shipped: null, system: '' },
+        holds = null
     }: {
         server: { id: string; name: string; href: string }
         apps: App[]
         add_app_href: string | null
         postgres?: { versions: number[]; shipped: number | null; system: string }
+        holds?: { server: string; create_href: string | null } | null
     } = $props()
 
     let engine = $state<Engine>('postgresql')
@@ -39,6 +41,7 @@
     let version = $state(untrack(() => String(postgres.versions[0] ?? '')))
 
     const redis = $derived(engine === 'redis')
+    const taken = $derived(engine === 'postgresql' && holds !== null)
     const versions = $derived(
         postgres.versions.map((each, index) => ({
             value: String(each),
@@ -130,8 +133,22 @@
                                 ]}
                             />
                             <FieldError message={errors.type} />
+                            {#if taken}
+                                <p class="m-0 mt-1.5 text-[12.5px]" role="status" data-testid="replica-here">
+                                    {server.name} holds the replica of PostgreSQL on {holds?.server}.
+                                    {#if holds?.create_href}
+                                        <Link
+                                            href={holds.create_href}
+                                            class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5 sm:whitespace-nowrap"
+                                            >Create it on {holds.server}</Link
+                                        >
+                                    {:else}
+                                        Create it on {holds?.server}.
+                                    {/if}
+                                </p>
+                            {/if}
                         </div>
-                        {#if engine === 'postgresql' && versions.length > 1}
+                        {#if engine === 'postgresql' && versions.length > 1 && !taken}
                             <div>
                                 <Label for="version" class="mb-1.5">Version</Label>
                                 <NativeSelect
@@ -222,7 +239,7 @@
                                 />
                             </div>
                         {/if}
-                        <Button type="submit" class="w-full" disabled={processing}>Create the database</Button>
+                        <Button type="submit" class="w-full" disabled={processing || taken}>Create the database</Button>
                     </div>
                 {/snippet}
             </Form>

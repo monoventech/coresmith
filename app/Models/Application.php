@@ -11,6 +11,7 @@ namespace App\Models;
 use App\Casts\Vaulted;
 use App\Enums\ApplicationStatus;
 use App\Enums\ApplicationType;
+use App\Enums\DeploymentStatus;
 use App\Enums\PowerState;
 use App\Enums\SourceProviderType;
 use App\Jobs\ReleaseDefaultAddress;
@@ -24,6 +25,7 @@ use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\Repository;
 use App\Services\SafeName;
 use App\Services\Server\PortAllocator;
+use Carbon\CarbonInterface;
 use Database\Factories\ApplicationFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -201,6 +203,15 @@ class Application extends Model
     public function scopeNear(Builder $query, string $server, ?string $database = null): void
     {
         $query->where(fn(Builder $either) => $either->where('server_id', $server)->orWhereHas('databases', fn(Builder $databases) => $databases->where('databases.server_id', $server)->when($database !== null, fn(Builder $one) => $one->where('databases.id', $database))));
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    public function scopeOnSettingsFromBefore(Builder $query, CarbonInterface $moment): void
+    {
+        $query->where(fn(Builder $apps) => $apps->whereNull('settings_at')->orWhere('settings_at', '<', $moment))
+            ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->whereColumn('deployments.release', 'applications.current_release')->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $moment));
     }
 
     public function databases(): BelongsToMany

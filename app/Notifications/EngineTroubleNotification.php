@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseReplica;
 use App\Models\User;
 use App\Notifications\Mail\CoresmithMail;
 use App\Notifications\Mail\Fill;
@@ -48,6 +49,8 @@ final class EngineTroubleNotification extends Notification implements ShouldQueu
             $mail->subject("{$name} on {$server->name} isn't running")
                 ->line("Apps can't reach their {$name} databases. Open one of them to start {$name} again, and read its log to see why it stopped.")
                 ->fact('Found stopped', Formats::moment($this->engine->trouble_since), fill: Fill::Danger);
+            $replica = DatabaseReplica::waitsFor($server, $this->engine->type);
+            $replica === null || $mail->line($replica);
         } else {
             $mail->subject("{$name} on {$server->name} is almost out of connections")
                 ->line("When none are left, apps can't reach their databases. Raise the limit under Memory and connections on a database's page, or let each app open fewer.");

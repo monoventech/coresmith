@@ -27,6 +27,7 @@ use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\PostgresHistory;
 use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\QueryStats;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -117,6 +118,7 @@ final class ChangeEngineVersion implements ShouldQueue
             app(QueryStats::class)->forget($database);
         });
         $progress->finish($error, $version);
+        $error === null && app(DatabaseReplicas::class)->makeAgain($server, DatabaseType::Postgresql);
         rescue(fn() => $watch->check($connections->for($server)), report: false);
         $connections->disconnect($server);
     }

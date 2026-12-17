@@ -12,10 +12,13 @@ use App\Enums\ServerStatus;
 use App\Jobs\LinkServers;
 use App\Models\Application;
 use App\Models\DatabasePool;
+use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\User;
+use App\Services\Database\Replica\ReplicaLinks;
+use App\Services\Database\Replica\ReplicaReach;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
@@ -24,6 +27,8 @@ use Illuminate\Support\Facades\DB;
 
 final class ServerLinks
 {
+    public function __construct(private readonly ReplicaLinks $replicas) {}
+
     public static function across(Application $application, ManagedDatabase $database): bool
     {
         return $application->server_id !== $database->server_id;
@@ -99,6 +104,10 @@ final class ServerLinks
             $this->row((string) $pair->database, (string) $pair->app);
         }
 
+        foreach ($this->replicas->all() as $pair) {
+            $this->row($pair['databases'], $pair['apps']);
+        }
+
         ServerLink::query()
             ->whereDoesntHave('databaseServer', fn(EloquentBuilder $server) => $server->where('status', '!=', ServerStatus::Active))
             ->whereDoesntHave('appServer', fn(EloquentBuilder $server) => $server->where('status', '!=', ServerStatus::Active))
@@ -109,12 +118,12 @@ final class ServerLinks
     {
         $apps = $this->pairs()->where('databases.server_id', $server->getKey())->orderBy('app_servers.name')->value('app_servers.name');
 
-        return $apps === null ? null : "Apps on {$apps} use a database on {$server->name}. Connect them to another one first.";
+        return $apps === null ? $this->replicaOn($server) : "Apps on {$apps} use a database on {$server->name}. Connect them to another one first.";
     }
 
     public function wanted(ServerLink $link): bool
     {
-        return $this->pairs()->where('databases.server_id', $link->database_server_id)->where('places.server_id', $link->app_server_id)->exists();
+        return $this->pairs()->where('databases.server_id', $link->database_server_id)->where('places.server_id', $link->app_server_id)->exists() || $this->replicas->wants((string) $link->database_server_id, (string) $link->app_server_id);
     }
 
     /**
@@ -131,8 +140,9 @@ final class ServerLinks
             ->distinct()
             ->orderBy('databases.port')
             ->pluck('databases.port')
-            ->push(...($pooled ? [DatabasePool::PORT] : []))
+            ->push(...($pooled ? [DatabasePool::PORT] : []), ...$this->replicas->ports((string) $databases->getKey(), $apps === null ? null : (string) $apps->getKey()))
             ->map(fn(mixed $port): int => (int) $port)
+            ->unique()
             ->sort()
             ->values()
             ->all();
@@ -150,6 +160,30 @@ final class ServerLinks
             ->sortBy(fn(Server $other): string => (string) $other->link_address)
             ->values()
             ->all();
+    }
+
+    public function between(Server $databases, Server $apps): ServerLink
+    {
+        return $this->row((string) $databases->getKey(), (string) $apps->getKey());
+    }
+
+    private function replicaOn(Server $server): ?string
+    {
+        $replica = DatabaseReplica::query()->touching($server)->where('state', '!=', DatabaseReplica::LEFT)->with(['server', 'replicaServer'])->first();
+
+        if ($replica === null || ReplicaReach::gone($replica->replicaServer)) {
+            return null;
+        }
+
+        $live = $replica->server_id === $server->getKey();
+        $bothAway = $replica->server?->unreachable_since !== null && $replica->replicaServer->unreachable_since !== null;
+
+        return match (true) {
+            $live && $bothAway => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer->name}, which may have the only copy left. If that server is gone too, remove it first.",
+            $live => "{$replica->engine()} on {$server->name} has a replica on {$replica->replicaServer->name}. Switch to it, or remove the replica first.",
+            $bothAway => null,
+            default => "{$server->name} {$replica->holding()}. Remove the replica first.",
+        };
     }
 
     private function row(string $databases, string $apps): ServerLink

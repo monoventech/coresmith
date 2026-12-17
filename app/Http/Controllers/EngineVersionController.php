@@ -11,6 +11,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Database\EngineVersionRequest;
 use App\Jobs\ChangeEngineVersion;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\EngineUpgrade;
@@ -37,6 +38,12 @@ final class EngineVersionController extends Controller
 
     private function change(EngineVersionRequest $request, Server $server, DatabaseEngine $engine, int $from, int $to, bool $back): RedirectResponse
     {
+        $replica = DatabaseReplica::of($server, $engine->type);
+
+        if ($replica !== null && !in_array($replica->state, [DatabaseReplica::FOLLOWING, DatabaseReplica::FAILED], true)) {
+            return back()->with('error', "The replica on {$replica->replicaServer?->name} isn't following {$server->name} yet. Change the version once it is, or remove the replica first.");
+        }
+
         if ($this->busy($server, $engine) || !EngineUpgrade::claim($engine, $from, $to, $back, (string) $request->user()->getKey())) {
             return back()->with('error', "{$engine->name()} on {$server->name} is busy with something else. Try again once it's done.");
         }
