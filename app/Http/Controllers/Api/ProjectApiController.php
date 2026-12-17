@@ -19,17 +19,11 @@ final class ProjectApiController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
-        $projects = app(TeamAccess::class)->projects($request->user(), $this->team($request))->orderBy('name')->paginate(
-            perPage: min((int) $request->integer('per_page', 25), 100),
-        );
+        $projects = app(TeamAccess::class)->projects($request->user(), $this->team($request))->orderBy('name')->paginate($this->perPage($request));
 
         return response()->json([
             'data' => $projects->getCollection()->map(fn(Project $project): array => $this->present($request, $project))->values(),
-            'meta' => [
-                'page' => $projects->currentPage(),
-                'per_page' => $projects->perPage(),
-                'total' => $projects->total(),
-            ],
+            'meta' => $this->pages($projects),
         ]);
     }
 

@@ -21,17 +21,11 @@ final class ApplicationApiController extends ApiController
 {
     public function index(Request $request): JsonResponse
     {
-        $applications = app(TeamAccess::class)->applications($request->user(), $this->team($request))->orderBy('name')->paginate(
-            perPage: min((int) $request->integer('per_page', 25), 100),
-        );
+        $applications = app(TeamAccess::class)->applications($request->user(), $this->team($request))->orderBy('name')->paginate($this->perPage($request));
 
         return response()->json([
             'data' => $applications->getCollection()->map($this->present(...))->values(),
-            'meta' => [
-                'page' => $applications->currentPage(),
-                'per_page' => $applications->perPage(),
-                'total' => $applications->total(),
-            ],
+            'meta' => $this->pages($applications),
         ]);
     }
 

@@ -362,3 +362,11 @@ test("a server's name in an address finds the token's team's server, even when a
         ->assertOk()
         ->assertJsonPath('data.id', $ours->id);
 });
+
+test('a page is between one and a hundred long, whatever is asked for', function (int $asked, int $given) {
+    $team = Team::factory()->create();
+    $user = apiUser($team, TeamRole::Owner);
+    Server::factory()->for($team)->count(2)->create();
+
+    $this->withHeaders(asToken(tokenFor($user, $team, [Ability::ViewServer])))->getJson("/api/v1/servers?per_page={$asked}")->assertOk()->assertJsonPath('meta.per_page', $given);
+})->with([[-5, 1], [0, 1], [2, 2], [5000, 100]]);
