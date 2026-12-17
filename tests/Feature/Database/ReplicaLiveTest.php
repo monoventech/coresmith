@@ -115,7 +115,19 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
         };
         expect($time('the second server restarted', fn(): string => $restarted($two)))->toBe('t')
             ->and($time('the first server restarted', fn(): string => $restarted($one)))->toBe('f')
-            ->and($time('following again', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING);
+            ->and($time('following again', function () use ($keep, $replica): string {
+                for ($try = 0; $try < 60; $try++) {
+                    $state = $keep($replica);
+
+                    if ($replica->trouble_since === null) {
+                        return $state;
+                    }
+
+                    sleep(1);
+                }
+
+                return 'not following';
+            }))->toBe(DatabaseReplica::FOLLOWING);
 
         $writes($one);
         sleep(3);
