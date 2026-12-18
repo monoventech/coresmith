@@ -256,13 +256,23 @@ final readonly class DatabaseHistories
     /**
      * @param  array{line: string, bucket: string, folder: string}  $ended
      */
-    public function finish(SSHConnection $connection, DatabaseHistory $history, array $ended): void
+    public function finish(SSHConnection $connection, DatabaseHistory $history, array $ended): bool
     {
         $destination = $connection->server()->team?->backupDestination;
 
-        if ($destination !== null && $ended['bucket'] === HistoryBucket::mark($destination) && $history->fresh()?->server_id !== $connection->server()->getKey()) {
-            $this->send($connection, (clone $history)->forceFill($ended), $destination, $this->engineOf($history)->look($connection));
+        if ($destination === null || $ended['bucket'] !== HistoryBucket::mark($destination) || $history->fresh()?->server_id === $connection->server()->getKey()) {
+            return true;
         }
+
+        $reading = $this->engineOf($history)->look($connection);
+
+        if (!$reading->answers && $reading->pieces === []) {
+            return false;
+        }
+
+        $this->send($connection, (clone $history)->forceFill($ended), $destination, $reading);
+
+        return true;
     }
 
     public function leave(Server $server): void

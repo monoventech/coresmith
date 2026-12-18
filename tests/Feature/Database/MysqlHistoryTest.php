@@ -6,6 +6,7 @@ use App\Enums\DatabaseType;
 use App\Enums\TeamRole;
 use App\Exceptions\HistoryRefused;
 use App\Jobs\EndHistory;
+use App\Jobs\FinishHistory;
 use App\Jobs\GoBackInTime;
 use App\Jobs\KeepHistory;
 use App\Jobs\StartHistory;
@@ -403,6 +404,20 @@ test('what the old server logs after the switch carries its copies only up to th
 
     expect($copy->refresh()->covers_until->getTimestamp())->toBe($switched)->and($history->fresh()->successors[MYSQL_HISTORY_LINE]['last'])->toBe($piece);
 });
+
+test('the old server is asked again for its last changes while its engine is off after the switch', function (string $look, bool $released) {
+    $history = mysqlHistoryOn($this->server, ['line' => '01kd0000000000000000000000']);
+    $old = Server::factory()->for($this->team)->active()->create(['name' => 'db-02', 'os_name' => 'ubuntu']);
+    $this->ssh->respondTo('@@disk', $look);
+    $job = (new FinishHistory($history, $old, ['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER]))->withFakeQueueInteractions();
+
+    app()->call([$job, 'handle']);
+
+    $released ? $job->assertReleased(30) : $job->assertNotReleased();
+})->with([
+    'it is off' => ['@@now 1797422400' . "\n@@waiting 0\n@@disk 40\n", true],
+    'it answers with nothing new' => [mysqlHistoryLook(), false],
+]);
 
 test('a switch joins the two stretches only where the old server\'s log reached the replica\'s and the new one began at its first file', function (array $change, bool $whole) {
     $link = ['last' => mysqlHistoryPiece(14, 9, 2000, 2600), 'first' => mysqlHistoryPiece(20, 1, 0, 800), 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500', ...$change];
