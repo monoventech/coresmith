@@ -173,6 +173,7 @@ test("an owner removes a member's own GitHub, keys and all, where a developer ca
 test('a member who leaves the team takes its own GitHub with it, and its apps say the connection is gone', function () {
     ['team' => $team, 'owner' => $owner, 'developer' => $developer, 'own' => $own] = ownGitHubSetup();
     $application = Application::factory()->for($team)->create(['source_provider_id' => $own->id, 'repository_id' => '881', 'created_by' => $developer->id]);
+    Team::factory()->create()->members()->attach($developer, ['role' => TeamRole::Developer->value]);
 
     $this->actingAs($owner)->delete(route('teams.members.destroy', [$team, $developer]))->assertSessionHas('success', 'Member removed.');
 

@@ -2,6 +2,7 @@ import type { Locator, Page } from '@playwright/test'
 import {
     asMember,
     backToMonoven,
+    blockingViolations,
     captureClipboard,
     clipboardText,
     dialog,
@@ -11,9 +12,11 @@ import {
     nav,
     own,
     pageData,
+    PASSWORD,
     refuseClipboard,
     test,
     toast,
+    useTheme,
     withProps
 } from './support/fixtures'
 
@@ -21,15 +24,63 @@ function member(page: Page, email: string) {
     return page.getByTestId('member-row').filter({ hasText: email })
 }
 
+const ONLY_TEAM =
+    "The servers, projects and apps they made stay with Monoven Ltd. This is their only team here, so their account is deleted too. If you invite them again, they'll create a new account."
+
 async function removeMember(page: Page, email: string, name: string) {
     await member(page, email)
         .getByRole('button', { name: `Remove ${name}` })
         .click()
     await expect(dialog(page)).toContainText(`Remove ${name}?`)
+    await expect(dialog(page)).toContainText('Their account and anything they deployed stay as they are.')
     await dialog(page).getByRole('button', { name: 'Remove from the team' }).click()
 
     await expect(toast(page)).toContainText('Member removed.')
     await expect(member(page, email)).toHaveCount(0)
+}
+
+async function removeMemberAndAccount(page: Page, email: string, name: string) {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const removal = /\/teams\/[^/]+\/members\/[^/]+$/
+
+    await page.route(removal, async (route) => {
+        if (route.request().method() === 'DELETE') {
+            await held
+        }
+
+        await route.continue()
+    })
+    await member(page, email)
+        .getByRole('button', { name: `Remove ${name}` })
+        .click()
+    await expect(dialog(page)).toContainText(ONLY_TEAM)
+
+    const confirm = dialog(page).getByRole('button', { name: 'Remove and delete account' })
+
+    await confirm.click()
+    await expect(confirm).toBeDisabled()
+    release()
+
+    await expect(toast(page)).toContainText('Member removed and account deleted.')
+    await expect(member(page, email)).toHaveCount(0)
+    await page.unroute(removal)
+}
+
+async function inviteForLink(page: Page, email: string): Promise<string> {
+    await page.getByRole('button', { name: 'Invite someone' }).click()
+    await dialog(page).getByLabel('Email address').fill(email)
+    await dialog(page).getByRole('button', { name: 'Add to the team' }).click()
+    await expect(toast(page)).toContainText(
+        `Invitation created. Coresmith cannot send email yet, so copy the link below and send it to ${email} yourself.`
+    )
+
+    const row = page.getByTestId('invitation-row').filter({ hasText: email })
+
+    await row.getByRole('button', { name: `Copy link for ${email}` }).click()
+    await expect(row.getByRole('button', { name: `Copied for ${email}` })).toBeVisible()
+
+    return clipboardText(page)
 }
 
 async function offerOwner(select: Locator) {
@@ -99,7 +150,9 @@ test.describe('the team', () => {
         await expect(toast(page)).toContainText('Role updated.')
     })
 
-    test('someone with an account is invited and then removed', async ({ page }, testInfo) => {
+    test('someone on another team here is invited, then removed, and keeps their account', async ({
+        page
+    }, testInfo) => {
         const email = `${own(testInfo, 'invitee')}@coresmith.test`
         const name = `Invitee ${own(testInfo, 'invitee').split('-')[1]}`
 
@@ -118,6 +171,43 @@ test.describe('the team', () => {
         await expect(member(page, email)).toBeVisible()
 
         await removeMember(page, email, name)
+    })
+
+    test('removing someone whose only team this is deletes their account, so a new invitation asks them to create one', async ({
+        page,
+        browser
+    }, testInfo) => {
+        const email = `${own(testInfo, 'leaver')}@coresmith.test`
+        const name = `Leaver ${own(testInfo, 'leaver').split('-')[1]}`
+
+        await captureClipboard(page)
+        await gotoSettings(page, 'Team')
+        await expect(member(page, 'owner@coresmith.test')).toBeVisible()
+
+        if ((await member(page, email).count()) > 0) {
+            await removeMemberAndAccount(page, email, name)
+        }
+
+        const guest = await guestPage(browser, testInfo)
+
+        await guest.goto(await inviteForLink(page, email))
+        await guest.getByLabel('Name').fill(name)
+        await guest.getByLabel('Password', { exact: true }).fill(PASSWORD)
+        await guest.getByLabel('Confirm password').fill(PASSWORD)
+        await guest.getByRole('button', { name: 'Create account and join' }).click()
+        await guest.waitForURL(/\/monoven\/dashboard$/)
+        await guest.context().close()
+
+        await page.reload()
+        await removeMemberAndAccount(page, email, name)
+
+        const returning = await guestPage(browser, testInfo)
+
+        await returning.goto(await inviteForLink(page, email))
+        await expect(returning.getByLabel('Email address')).toHaveValue(email)
+        await expect(returning.getByRole('button', { name: 'Create account and join' })).toBeVisible()
+        await expect(returning.getByText('You already have an account here')).toHaveCount(0)
+        await returning.context().close()
     })
 
     test('an address without an account is sent an invitation', async ({ page }, testInfo) => {
@@ -148,6 +238,25 @@ test.describe('the team', () => {
         await expect(page.locator('iframe')).toHaveCount(0)
         await expect(member(page, 'jonas@coresmith.test')).toHaveCount(1)
     })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`the remove dialog says when the account goes too, with no serious or critical violations in ${theme}`, async ({
+            page
+        }) => {
+            await useTheme(page, theme)
+            await gotoSettings(page, 'Team')
+
+            await member(page, 'rowan@coresmith.test').getByRole('button', { name: 'Remove Rowan Hale' }).click()
+            await expect(dialog(page)).toContainText(ONLY_TEAM)
+            await expect(dialog(page).getByRole('button', { name: 'Remove and delete account' })).toBeVisible()
+
+            expect(await blockingViolations(page)).toEqual([])
+
+            await dialog(page).getByRole('button', { name: 'Keep them' }).click()
+            await expect(dialog(page)).toHaveCount(0)
+            await expect(member(page, 'rowan@coresmith.test')).toHaveCount(1)
+        })
+    }
 
     test('the remove dialog keeps the name until it has closed', async ({ page }) => {
         await gotoSettings(page, 'Team')

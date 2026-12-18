@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Services\Billing\TeamBilling;
 use App\Services\Panel\Formats;
 use App\Services\Sso\SsoConnections;
+use App\Services\Teams\AccountClosing;
 use App\Services\Teams\PasswordLinks;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamDomains;
@@ -59,6 +60,7 @@ final class TeamController extends Controller
         $members = $team->members()->orderBy('name')->get();
         $links = PasswordLinks::offers() && $user->can('createPasswordLinks', $team);
         $outside = $links ? PasswordLinks::inTeamsOutside($user, $members->modelKeys()) : [];
+        $deleting = $manages ? app(AccountClosing::class)->deletedOnRemoval($team, $members->modelKeys(), $user) : [];
 
         return Inertia::render('settings/Team', [
             'team' => ['id' => $team->id, 'name' => $team->name, 'slug' => $team->slug],
@@ -81,6 +83,7 @@ final class TeamController extends Controller
                 'is_you' => $member->id === $user->id,
                 'access' => $shares && $member->pivot->role !== TeamRole::Owner->value ? $access->summary($team, $member) : null,
                 'password_command' => in_array($member->id, $outside, true) ? PasswordLinks::command($member->email) : null,
+                'deletes_account' => in_array($member->id, $deleting, true),
             ]),
             'shareable' => $shares ? $this->shareable($team, $user, $access) : null,
             'invitations' => $this->invitations($request, $team, $user, $manages),
