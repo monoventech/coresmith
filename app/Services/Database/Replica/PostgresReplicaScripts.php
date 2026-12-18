@@ -231,7 +231,7 @@ final class PostgresReplicaScripts
         one=$(unit "$major"); bin=$(bins "$major"); data=$(held "$major")
         cat > "$guard.next" && chmod 755 "$guard.next" && lasting "$guard.next" "$guard" || exit 1
         mkdir -p "$units/$one.service.d"
-        printf '[Service]\nExecStartPre=+/bin/bash -c "[ ! -s %s ] || /bin/bash %s %s %s %s 8; [ $$? -ne 77 ]"\n' "$guard" "$guard" "$bin" "$data" "$other" > "$units/$one.service.d/coresmith-replica.next"
+        printf '[Service]\nExecCondition=+/bin/bash -c "[ ! -s %s ] || /bin/bash %s %s %s %s 8; [ $$? -ne 77 ] || exit 77"\n' "$guard" "$guard" "$bin" "$data" "$other" > "$units/$one.service.d/coresmith-replica.next"
         for drop in "$units"/postgresql*.service.d/coresmith-replica.conf; do [ ! -e "$drop" ] || [ "$drop" = "$units/$one.service.d/coresmith-replica.conf" ] || rm -f "$drop"; done
         lasting "$units/$one.service.d/coresmith-replica.next" "$units/$one.service.d/coresmith-replica.conf"
         printf '[Unit]\nDescription=Keep PostgreSQL off after another server took over\n\n[Service]\nType=oneshot\nExecStart=/bin/bash -c "[ -s %s ] && systemctl is-active --quiet %s || exit 0; /bin/bash %s %s %s %s 1; [ $$? -ne 77 ] || systemctl stop %s"\n' "$guard" "$one" "$guard" "$bin" "$data" "$other" "$one" > "$units/coresmith-replica-guard.service"
