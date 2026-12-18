@@ -11,11 +11,11 @@ namespace App\Http\Controllers;
 use App\Enums\Edition;
 use App\Enums\TeamRole;
 use App\Enums\TerminalEndReason;
-use App\Http\Controllers\Settings\AccountGitController;
 use App\Jobs\SyncAuthorizedKeys;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\PlanGate;
+use App\Services\Git\GitHub\OwnGitHub;
 use App\Services\Teams\AccountClosing;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamInvitations;
@@ -135,7 +135,7 @@ final class TeamMemberController extends Controller
             $team->members()->detach($user->getKey());
             $deletes = $closing->deletedOnRemoval($team, [$user->getKey()], $request->user()) !== [];
             $access->remove($team, $user);
-            AccountGitController::removeOwn($team, (string) $user->getKey());
+            app(OwnGitHub::class)->remove((string) $user->getKey(), $team);
 
             activity()->performedOn($team)->causedBy($request->user())->withProperties(['email' => $user->email, ...($deletes ? ['account_deleted' => true] : [])])->log('member_removed');
 
