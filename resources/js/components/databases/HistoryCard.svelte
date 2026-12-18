@@ -137,7 +137,7 @@
                 <Link
                     href={route('teams.index')}
                     class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline"
-                    >Connect one in Settings</Link
+                    >Connect one in Settings, Team</Link
                 >
             </p>
         {:else if history.plan_note}
