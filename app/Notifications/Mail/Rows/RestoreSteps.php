@@ -25,10 +25,11 @@ final class RestoreSteps
         'rebuilding' => 'Rebuild that moment',
         'stopping' => 'Stop apps',
         'restoring' => 'Restore',
+        'hiding' => 'Hide personal data',
         'starting' => 'Start apps',
     ];
 
-    private const ONLY_WHEN_RUN = ['bringing', 'backing_up', 'rebuilding', 'stopping', 'starting'];
+    private const ONLY_WHEN_RUN = ['bringing', 'backing_up', 'rebuilding', 'stopping', 'hiding', 'starting'];
 
     /**
      * @param  array<string, string>  $states

@@ -50,7 +50,7 @@ final readonly class RestoreProgress
     public function step(string $step, array $extra = []): void
     {
         $before = (array) ($this->database->fresh()?->restore ?? []);
-        $current = $step === 'backing_up' && !isset($before['import']) ? [] : $before;
+        $current = $step === 'backing_up' && !isset($before['import']) && !isset($before['test']) ? [] : $before;
 
         $this->database->forceFill(['restore' => [
             'safety' => null,

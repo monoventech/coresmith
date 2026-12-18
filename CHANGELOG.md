@@ -1,5 +1,43 @@
 # Changelog
 
+## v0.8.79 (2026-12-18)
+
+### Added
+- feat: Coresmith Cloud teams can use their own AI provider, with Coresmith AI as the default (#401)
+- feat: test copies over the API, and kept across team moves (#400)
+- feat: search and the explorer add a service, and server pickers come in pages (#398)
+- feat: test copies of a database with personal data hidden, which refresh from their source (#396)
+- feat: minutes from before a MySQL upgrade come back on 8.4, from the copy 8.0 kept (#395)
+- feat: upgrade MySQL 8.0 to 8.4 on Rocky Linux and AlmaLinux 9, and go back within a week (#394)
+
+### Fixed
+- fix: Reverb 1.15, past four advisories for the live updates server (#402)
+- fix: a deleted account's own GitHub goes with it, token and keys, instead of passing to the team (#397)
+
+## What's new
+
+- **Upgrade MySQL 8.0 to 8.4 on Rocky Linux and AlmaLinux 9.** MySQL 8.0 reached end of life in April 2026. The Version card on a MySQL database's page now offers 8.4 from the system's own packages, keeps a copy of the data, and lets you go back to 8.0 for a week. Users that sign in with `mysql_native_password` keep working, and a replica added afterwards gets 8.4 too. [Upgrade MySQL](https://coresmith.io/docs/databases/look-after#upgrade-mysql)
+- **Minutes from before a MySQL upgrade still come back.** Go back in time rebuilds them with MySQL 8.4 from what 8.0 kept, on the upgraded server or on another one with 8.4. [Go back in time](https://coresmith.io/docs/databases/go-back-in-time)
+- **Test copies.** On Pro and Business, make a copy of a PostgreSQL or MySQL database to test with, its personal data hidden. Emails become addresses that can't receive mail, and other columns you pick get stand-ins, before anyone can sign in to the copy. Refresh it from the original whenever you need newer data, and connect a staging app to it like any database. Scripts can make and refresh test copies through the API, and a team that moves to another Coresmith keeps them. [Make a test copy](https://coresmith.io/docs/databases/test-copies)
+- **Use your own AI provider on Coresmith Cloud.** An Owner connects one under **Settings**, **AI**. Coresmith checks the key and the model, and the team's AI help then answers from that provider alone, without using up the plan's AI answers. A model server you run needs an `https` address on the internet. Coresmith AI stays the default, and AI help stays on Pro, Business and the trial.
+- **Add a service from search or the explorer.** Search lists **Add a service** right after **Add an app**, and the explorer's Services heading has a **+** for it. With more than one server, Coresmith asks which one. That list of servers, like the one in **Add an app**, comes 50 at a time and counts only the apps or services you can see.
+
+## Changed
+
+- **Search finds Switch theme** when you type dark, light or appearance.
+- **Rotating a database's password waits while Coresmith puts data into it.** That's during a restore or an import, while going back in time, and while a test copy fills. Rotate it once that's done.
+
+## Fixed
+
+- **Closing your account disconnects your own GitHub.** Your own GitHub App used to pass to the team when you closed your account, so owners and admins could browse and deploy from every repository you'd granted it. Being removed from a team, or removing your own GitHub, now also clears the token Coresmith kept for it, and revokes it at GitHub.
+- **Laravel Reverb 1.15**, past four advisories for the server behind live updates. The worst could let someone stop every Reverb node in scaling mode, or exhaust its memory without signing in.
+- **Laravel Cashier 16.12**, past a medium-severity open-redirect advisory for its payment page. Coresmith never served that page.
+- **Restoring or importing a database stops only apps you may change.** A Developer could stop someone else's app on the same server while restoring a database of their own. The list of apps to stop now leaves those out.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+
 ## v0.8.78 (2026-12-18)
 
 ### Added

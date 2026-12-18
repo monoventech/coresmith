@@ -14,7 +14,12 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\SqliteDatabase;
 use App\Services\Address\EnvironmentFile;
+use App\Services\Ai\ModelSource;
+use App\Services\Ai\NoCoresmithAi;
+use App\Services\Ai\OwnProviderFirst;
 use App\Services\Ai\PinnedRequests;
+use App\Services\Ai\TeamModelSource;
+use App\Services\Billing\TeamBilling;
 use App\Services\Cloud\Contracts\CloudApiFactory;
 use App\Services\Cloud\HttpCloudApiFactory;
 use App\Services\Database\CoresmithDatabase;
@@ -79,6 +84,10 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->alias('mail.manager', MailManager::class);
         $this->app->extend('mail.manager', fn(LaravelMailManager $manager, $app): MailManager => new MailManager($app));
+
+        $this->app->extend(ModelSource::class, fn(ModelSource $source, $app): ModelSource => Edition::current()->isCloud()
+            ? new OwnProviderFirst($source instanceof TeamModelSource ? new NoCoresmithAi : $source, $app->make(TeamModelSource::class), $app->make(TeamBilling::class))
+            : $source);
 
         $this->app->scoped(TeamContext::class);
         $this->app->scoped(TeamAccess::class);

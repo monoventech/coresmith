@@ -188,6 +188,8 @@ test('a restore shows the steps it took and how each one ended', function (array
     'restored, with no app to stop' => [['backing_up' => 'done', 'copying' => 'done', 'restoring' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Restore: Done']],
     'restored, but an app stayed down' => [['starting' => 'failed', 'copying' => 'done', 'stopping' => 'done', 'backing_up' => 'done', 'restoring' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Done', 'Restore: Done', 'Start apps: Failed']],
     'no backup to restore' => [['backing_up' => 'done', 'copying' => 'failed'], ['Back up first: Done', 'Get the backup: Failed', 'Restore: Not run']],
+    'a test copy, its personal data hidden' => [['copying' => 'done', 'restoring' => 'done', 'hiding' => 'done'], ['Get the backup: Done', 'Restore: Done', 'Hide personal data: Done']],
+    'a test copy whose hiding failed' => [['copying' => 'done', 'restoring' => 'done', 'hiding' => 'failed'], ['Get the backup: Done', 'Restore: Done', 'Hide personal data: Failed']],
     'an app would not stop' => [['backing_up' => 'done', 'copying' => 'done', 'stopping' => 'failed', 'starting' => 'done'], ['Back up first: Done', 'Get the backup: Done', 'Stop apps: Failed', 'Restore: Not run', 'Start apps: Done']],
     'it never started' => [[], []],
     'steps this version does not know' => [['polishing' => 'failed'], []],

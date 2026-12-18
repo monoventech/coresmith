@@ -154,6 +154,18 @@ test('the export carries connection pooling that apps use, and nothing half set 
     'failed' => ['failed', null],
 ]);
 
+test('the export carries each database by reference, and what a test copy is a copy of and hides', function () {
+    $team = teamExporterTeam();
+    $source = $team->databases()->sole();
+    $copy = ManagedDatabase::factory()->for($source->server)->for($team)->create(['name' => 'acme_test', 'branch' => ['of' => (string) $source->id, 'of_name' => 'acme', 'from' => 'newest', 'hides' => [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']], 'made_at' => '2026-12-18T10:00:00+00:00', 'refreshed_at' => null]]);
+
+    $databases = collect(app(TeamExporter::class)->payload($team, $team->owner)['databases'])->keyBy('name');
+
+    expect($databases['acme'])->toMatchArray(['ref' => $source->id, 'branch' => null])
+        ->and($databases['acme_test']['ref'])->toBe($copy->id)
+        ->and($databases['acme_test']['branch'])->toEqual($copy->fresh()->branch);
+});
+
 test("the export carries each database's saved queries", function () {
     $team = teamExporterTeam();
     SavedQuery::factory()->for($team->databases()->sole(), 'database')->create(['name' => 'Orders', 'sql' => 'SELECT * FROM orders;']);

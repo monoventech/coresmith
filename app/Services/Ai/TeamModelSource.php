@@ -11,7 +11,6 @@ namespace App\Services\Ai;
 use App\Enums\AiOffReason;
 use App\Enums\AiTask;
 use App\Enums\AiTier;
-use App\Enums\Edition;
 use App\Models\AiProvider;
 use App\Models\AiSetting;
 use App\Models\Team;
@@ -20,10 +19,6 @@ final class TeamModelSource implements ModelSource
 {
     public function status(Team $team): AiStatus
     {
-        if (Edition::current()->isCloud()) {
-            return AiStatus::off(AiOffReason::Unavailable);
-        }
-
         $setting = AiSetting::query()->where('team_id', $team->getKey())->with(['mainProvider', 'smallProvider'])->first();
 
         if ($setting === null || $setting->mainProvider === null || blank($setting->main_model)) {

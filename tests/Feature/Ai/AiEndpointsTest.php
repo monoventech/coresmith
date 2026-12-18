@@ -7,6 +7,7 @@ use App\Enums\AiTask;
 use App\Enums\TeamRole;
 use App\Jobs\ReadAppLogs;
 use App\Jobs\RunAiTask;
+use App\Models\AiProvider;
 use App\Models\AiRequest;
 use App\Models\Deployment;
 use App\Models\Server;
@@ -20,6 +21,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Tests\Support\AiFixtures;
+use Tests\Support\CloudBilling;
 
 function aiEndpointsDeployUrl(Deployment $deployment): string
 {
@@ -232,4 +234,19 @@ it('gives the key-refused line to owners and the ask-an-owner line to everyone e
 
     $this->actingAs($team->owner)->getJson(route('ai.show', $request))->assertJson(['error' => 'Anthropic refused the key. Replace it in Settings › AI.']);
     $this->actingAs(AiFixtures::member($team, TeamRole::Admin))->getJson(route('ai.show', $request))->assertJson(['error' => 'Anthropic refused the key. Ask an owner to replace it in Settings › AI.']);
+});
+
+it('blames the team\'s key on Cloud only when the refused key was the team\'s own', function () {
+    CloudBilling::enable();
+    $deployment = aiEndpointsDeployment();
+    $team = $deployment->application->team;
+    $provider = AiProvider::factory()->openai()->for($team)->create();
+    $request = AiFixtures::request($deployment, AiTask::ExplainDeploy, team: $team);
+    $request->update(['status' => AiRequestStatus::Failed, 'error' => 'key_refused', 'attempts' => [['provider' => 'Anthropic', 'outcome' => 'key_refused', 'ref' => 'coresmith-model']]]);
+
+    $this->actingAs($team->owner)->getJson(route('ai.show', $request))->assertJson(['error' => "AI couldn't answer this time. Ask again in a minute."]);
+
+    $request->update(['attempts' => [['provider' => 'OpenAI', 'outcome' => 'key_refused', 'ref' => $provider->id]]]);
+
+    $this->actingAs($team->owner)->getJson(route('ai.show', $request))->assertJson(['error' => 'OpenAI refused the key. Replace it in Settings › AI.']);
 });

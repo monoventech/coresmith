@@ -78,6 +78,7 @@ final class DatabaseHistoryController extends Controller
         $this->assertKept($server, $database);
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
+        abort_if($database->isTestCopy(), 404);
 
         $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s']], ['moment.*' => 'Pick a day and a time.'])['moment'];
         $moment = CarbonImmutable::createFromFormat(strlen($value) === 16 ? '!Y-m-d\TH:i' : '!Y-m-d\TH:i:s', $value, 'UTC');

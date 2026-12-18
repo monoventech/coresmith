@@ -72,9 +72,10 @@ final class CommandPalette
             $running === null || $application === null ? null : self::action('watch', 'Watch the running deploy', 'rocket', implode(' · ', array_filter([$application->name, $running->branch, $running->commit_hash === null ? null : substr($running->commit_hash, 0, 7)])), route('servers.applications.deployments.show', [app(RouteKeys::class)->server($application->server_id), $application, $running])),
             $this->rollback(),
             $this->can(Ability::CreateApplication) ? self::action('add-app', 'Add an app', 'plus', 'from a repository', route('applications.new')) : null,
+            $this->user->can('create', [Service::class, $this->team]) ? self::action('add-service', 'Add a service', 'plus', 'a bot, worker or agent', route('services.new'), ['agent', 'worker', 'bot']) : null,
             $this->can(Ability::CreateServer) ? self::action('provision', 'Provision a server', 'plus', 'about six minutes', route('servers.create')) : null,
             $this->can(Ability::ManageProjects) ? self::action('create-project', 'Create a project', 'folder', 'group apps and databases', route('projects.index', ['create' => 1])) : null,
-            ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme'],
+            ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme', 'keywords' => ['dark mode', 'light mode', 'appearance']],
             ['id' => 'action:live', 'kind' => 'action', 'label' => 'Pause live updates', 'icon' => 'pause', 'hint' => 'pages stop refreshing', 'action' => 'live', 'keywords' => ['paused', 'resume', 'refresh', 'freeze']],
         ]));
     }
@@ -97,7 +98,7 @@ final class CommandPalette
             $team ? self::page('team', 'Team', 'users', 'settings', route('teams.index'), ['members', 'roles', 'invite', 'access']) : null,
             $team ? self::page('git', 'Git', 'git-branch', 'settings', route('source-providers.index'), ['github', 'gitlab', 'bitbucket', 'repositories']) : null,
             $team ? self::page('cloud-providers', 'Cloud providers', 'cloud', 'settings', route('cloud-providers.index'), ['hetzner', 'digitalocean', 'vultr', 'linode']) : null,
-            $team && !$cloud ? self::page('ai', 'AI', 'sparkles', 'settings', route('settings.ai'), ['ai help', 'models', 'providers', 'claude', 'chatgpt', 'gemini', 'ollama']) : null,
+            $team ? self::page('ai', 'AI', 'sparkles', 'settings', route('settings.ai'), ['ai help', 'models', 'providers', 'claude', 'chatgpt', 'gemini', 'ollama']) : null,
             $team ? self::page('notifications', 'Notifications', 'bell', 'settings', route('settings.notifications'), ['alerts', 'email', 'slack']) : null,
             self::page('api-tokens', 'API tokens', 'key-round', 'settings', route('api-tokens.index'), ['keys']),
             $cloud ? self::page('billing', 'Billing', 'credit-card', $this->team === null ? Edition::Cloud->label() : app(BillingPresenter::class)->paletteHint($this->team), route('settings.billing'), ['plan', 'invoices', 'payment']) : null,
@@ -274,11 +275,12 @@ final class CommandPalette
     }
 
     /**
+     * @param  list<string>  $keywords
      * @return array<string, mixed>
      */
-    private static function action(string $id, string $label, string $icon, string $hint, string $href): array
+    private static function action(string $id, string $label, string $icon, string $hint, string $href, array $keywords = []): array
     {
-        return ['id' => 'action:' . $id, 'kind' => 'action', 'label' => $label, 'icon' => $icon, 'hint' => $hint, 'href' => $href];
+        return ['id' => 'action:' . $id, 'kind' => 'action', 'label' => $label, 'icon' => $icon, 'hint' => $hint, 'href' => $href, ...($keywords === [] ? [] : ['keywords' => $keywords])];
     }
 
     /**

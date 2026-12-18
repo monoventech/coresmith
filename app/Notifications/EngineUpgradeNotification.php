@@ -8,11 +8,13 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\DatabaseType;
 use App\Models\DatabaseEngine;
 use App\Notifications\Mail\CoresmithMail;
 use App\Notifications\Mail\Rows\EngineSteps;
 use App\Notifications\Mail\Tone;
 use App\Services\Database\EngineUpgrade;
+use App\Services\Database\EngineUpgraders;
 use App\Services\Teams\TeamLinks;
 use Carbon\CarbonImmutable;
 use Illuminate\Bus\Queueable;
@@ -44,7 +46,8 @@ final class EngineUpgradeNotification extends Notification implements ShouldQueu
         $name = $this->engine->name();
         $worked = ($this->upgrade['state'] ?? null) === EngineUpgrade::DONE;
         $back = (bool) ($this->upgrade['back'] ?? false);
-        $to = (string) ($this->upgrade['to'] ?? '');
+        $upgrader = app(EngineUpgraders::class)->for($this->engine->type);
+        [$from, $to] = [$upgrader->label((int) ($this->upgrade['from'] ?? 0)), $upgrader->label((int) ($this->upgrade['to'] ?? 0))];
         $until = is_string($this->upgrade['kept_until'] ?? null) ? CarbonImmutable::parse($this->upgrade['kept_until'])->format('M j') : 'a week from now';
 
         return (new CoresmithMail)
@@ -55,8 +58,9 @@ final class EngineUpgradeNotification extends Notification implements ShouldQueu
             ->trail($worked ? Tone::Success : Tone::Danger, $server->team?->name, $server->name, $name)
             ->line(match (true) {
                 !$worked => (string) ($this->upgrade['error'] ?? ''),
-                $back => "Its databases hold what they held before the upgrade to {$this->upgrade['from']}.",
-                default => "{$name} {$this->upgrade['from']} stays on {$server->name}, stopped, until {$until}. You can go back to it from any {$name} database's page until then.",
+                $back => "Its databases hold what they held before the upgrade to {$from}.",
+                $this->engine->type === DatabaseType::Mysql => "A copy of {$name} {$from}'s data stays on {$server->name} until {$until}. You can go back to it from any {$name} database's page until then.",
+                default => "{$name} {$from} stays on {$server->name}, stopped, until {$until}. You can go back to it from any {$name} database's page until then.",
             })
             ->steps(EngineSteps::of((array) ($this->upgrade['steps'] ?? [])))
             ->action("Open {$server->name}'s databases", app(TeamLinks::class)->serverDatabases($server))

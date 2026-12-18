@@ -53,6 +53,12 @@ final class DatabasePasswordController extends Controller
             return back()->with('error', 'Coresmith is still working on this database. Try again in a minute.');
         }
 
+        if ($database->fresh()?->restoring() !== false) {
+            $lock->release();
+
+            return back()->with('error', "Coresmith hasn't finished putting data into {$database->name}. Rotate the password once it has.");
+        }
+
         $password = DatabaseManager::generatePassword();
 
         try {

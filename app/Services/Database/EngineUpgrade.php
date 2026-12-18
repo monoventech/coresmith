@@ -70,7 +70,7 @@ final readonly class EngineUpgrade
         $engine = $this->engine->refresh();
         $back = (bool) ($now['back'] ?? false);
 
-        activity()->performedOn($engine->server)->causedBy(User::query()->find($now['by'] ?? null))->withProperties(['engine' => $engine->name(), 'from' => $now['from'] ?? null, 'to' => $now['to'] ?? null])->log(match (true) {
+        activity()->performedOn($engine->server)->causedBy(User::query()->find($now['by'] ?? null))->withProperties(['engine' => $engine->name(), 'type' => $engine->type->value, 'from' => $now['from'] ?? null, 'to' => $now['to'] ?? null])->log(match (true) {
             $worked => $back ? 'engine_went_back' : 'engine_upgraded',
             default => $back ? 'engine_return_failed' : 'engine_upgrade_failed',
         });
@@ -83,7 +83,7 @@ final readonly class EngineUpgrade
         $now = (array) $this->engine->upgrade;
         $began = isset($now['steps']['switching'], $now['started_at']) && now()->subDay()->lt((string) $now['started_at']);
 
-        if (!$began || !in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || PostgresVersions::major($version) !== ($now['to'] ?? 0)) {
+        if (!$began || !in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || EngineUpgraders::major($this->engine->type, $version) !== ($now['to'] ?? 0)) {
             return;
         }
 

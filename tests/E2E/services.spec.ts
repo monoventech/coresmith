@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test'
 import {
     asDeveloper,
+    asMember,
+    asNarrowed,
+    asPartlyShared,
     blockingViolations,
     captureClipboard,
     clipboardText,
@@ -12,6 +15,8 @@ import {
     main,
     noSidewaysScroll,
     own,
+    runCommand,
+    searchFor,
     test,
     toast,
     useTheme,
@@ -39,6 +44,10 @@ async function serviceShowing(page: Page, change: Record<string, unknown>, termi
 
 const OPENS = { asks_password: true, unavailable: null }
 
+function pickedServers(page: Page) {
+    return page.getByRole('list', { name: 'Servers' })
+}
+
 test.describe('services', () => {
     test('a server lists its services with what they run and whether they are up', async ({ page }, testInfo) => {
         await gotoServerTab(page, 'agents-01', 'Services')
@@ -57,7 +66,7 @@ test.describe('services', () => {
         await gotoServerTab(page, 'anvil-01', 'Services')
 
         await expect(page.getByText('No services on this server.')).toBeVisible()
-        await page.getByRole('link', { name: 'Add a service' }).click()
+        await main(page).getByRole('link', { name: 'Add a service' }).click()
         await expect(page.getByRole('heading', { name: 'Add a service' })).toBeVisible()
     })
 
@@ -305,6 +314,107 @@ test.describe('services', () => {
     }
 })
 
+test.describe('adding a service from anywhere', () => {
+    test('search asks which server runs it, then opens its form', async ({ page }) => {
+        await page.goto('/dashboard')
+        await runCommand(page, 'Add a service')
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a service' })).toBeVisible()
+        await expect(main(page)).toContainText('Pick the server that runs it.')
+        await expect(pickedServers(page).getByRole('listitem').filter({ hasText: 'agents-01' })).toContainText(
+            /\d+ services/
+        )
+        await expect(pickedServers(page)).not.toContainText('destroying-server')
+
+        await pickedServers(page)
+            .getByRole('link', { name: /agents-01/ })
+            .click()
+
+        await page.waitForURL(/\/servers\/agents-01\/services\/create$/)
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a service' })).toBeVisible()
+    })
+
+    test('search finds it by the kind of program as well', async ({ page }) => {
+        await page.goto('/dashboard')
+        const palette = await searchFor(page, 'agent')
+
+        await expect(palette.getByRole('option', { name: /^Add a service/ })).toBeVisible()
+    })
+
+    test('a long list of servers comes in pages, in order of name', async ({ page }) => {
+        await page.goto('/services/new')
+
+        const pager = page.getByRole('navigation', { name: 'Server pages' })
+
+        await expect(pickedServers(page).getByRole('listitem')).toHaveCount(50)
+        await expect(pickedServers(page).getByRole('listitem').first()).toContainText('agents-01')
+        await expect(pager.getByTestId('pager-range')).toHaveText(/^1–50 of \d+ servers$/)
+
+        await pager.getByRole('link', { name: 'Next' }).click()
+
+        await expect(page).toHaveURL(/\/services\/new\?page=2$/)
+        await expect(pager.getByTestId('pager-range')).toHaveText(/^51–\d+ of \d+ servers$/)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`the server list is accessible in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await page.goto('/services/new')
+            await expect(pickedServers(page)).toBeVisible()
+
+            expect(await blockingViolations(page)).toEqual([])
+            await noSidewaysScroll(page)
+        })
+    }
+})
+
+test.describe('adding a service from the explorer', () => {
+    test.skip(
+        ({ isMobile }) => isMobile,
+        'The rail and explorer start at 640px; phones use the bottom tabs and the fleet lists'
+    )
+
+    test('the Services heading adds a service', async ({ page }) => {
+        const explorer = page.getByRole('navigation', { name: 'Explorer' })
+
+        await page.goto('/dashboard')
+        await explorer.getByRole('link', { name: 'Add a service' }).click()
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a service' })).toBeVisible()
+        await expect(main(page)).toContainText('Pick the server that runs it.')
+    })
+})
+
+asNarrowed.describe('adding a service with one server to run it', () => {
+    asNarrowed('search opens the form for that server straight away', async ({ page }) => {
+        await page.goto('/dashboard')
+        await runCommand(page, 'Add a service')
+
+        await page.waitForURL(/\/servers\/forge-01\/services\/create$/)
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a service' })).toBeVisible()
+    })
+})
+
+asPartlyShared.describe('adding a service with no server to run it', () => {
+    asPartlyShared('the page says why and offers to provision one', async ({ page }) => {
+        await page.goto('/services/new')
+
+        await expect(page.getByRole('heading', { level: 1, name: 'Add a service' })).toBeVisible()
+        await expect(main(page)).toContainText('No server can take a service yet.')
+        await expect(main(page).getByRole('link', { name: 'Provision a server' })).toBeVisible()
+    })
+})
+
+asMember.describe('a deployer', () => {
+    asMember('finds the services in search but is not offered Add a service', async ({ page }) => {
+        await page.goto('/dashboard')
+        const palette = await searchFor(page, 'service')
+
+        await expect(palette.getByRole('group', { name: 'Services' })).toBeVisible()
+        await expect(palette.getByRole('option', { name: /^Add a service/ })).toHaveCount(0)
+    })
+})
+
 asDeveloper.describe('a developer', () => {
     asDeveloper('can add an app or a service on a shared server, but not rename it', async ({ page }) => {
         await gotoServer(page, 'forge-02')
@@ -314,13 +424,22 @@ asDeveloper.describe('a developer', () => {
         await expect(main(page).getByRole('button', { name: 'Rename', exact: true })).toHaveCount(0)
     })
 
+    asDeveloper('adding a service from search offers only the servers they can see', async ({ page }) => {
+        await page.goto('/dashboard')
+        await runCommand(page, 'Add a service')
+
+        await expect(pickedServers(page)).toContainText('forge-02')
+        await expect(pickedServers(page)).toContainText('lena-01')
+        await expect(pickedServers(page)).not.toContainText('bench-01')
+    })
+
     asDeveloper('sees only the services they added on a shared server, and can add another', async ({ page }) => {
         await gotoServerTab(page, 'forge-02', 'Services')
 
         await expect(page.getByTestId('services-table').getByRole('link')).toHaveCount(1)
         await expect(page.getByTestId('services-table')).toContainText('lena-runner')
 
-        await page.getByRole('link', { name: 'Add a service' }).click()
+        await main(page).getByRole('link', { name: 'Add a service' }).click()
         await page.getByRole('button', { name: 'Folder, variables and network' }).click()
         await expect(page.getByLabel('Let it reach the local network')).toBeDisabled()
         await expect(page.getByText('Only someone who manages forge-02 can change this.')).toBeVisible()

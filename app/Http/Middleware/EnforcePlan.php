@@ -41,6 +41,7 @@ final class EnforcePlan
         'source-providers.destroy',
         'github-apps.destroy',
         'cloud-providers.destroy',
+        'settings.ai.providers.destroy',
         'settings.sso.destroy',
         'settings.sso.enabled',
         'servers.destroy',

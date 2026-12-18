@@ -15,6 +15,7 @@ use App\Enums\ServerStatus;
 use App\Jobs\KeepPool;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
+use App\Services\Database\MysqlVersions;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\RedisMemory;
 use Database\Factories\ManagedDatabaseFactory;
@@ -169,6 +170,24 @@ class ManagedDatabase extends Model
         return $this->hasMany(SavedQuery::class, 'database_id');
     }
 
+    public function isTestCopy(): bool
+    {
+        return is_array($this->branch) && isset($this->branch['of']);
+    }
+
+    public function testCopySource(): ?self
+    {
+        return $this->isTestCopy() ? self::query()->where('team_id', $this->team_id)->find($this->branch['of']) : null;
+    }
+
+    /**
+     * @return Collection<int, self>
+     */
+    public function testCopies(): Collection
+    {
+        return self::query()->where('team_id', $this->team_id)->where('branch->of', (string) $this->getKey())->orderBy('name')->get();
+    }
+
     public function extraUsers(): HasMany
     {
         return $this->hasMany(DatabaseUser::class, 'database_id')->orderBy('name');
@@ -205,7 +224,11 @@ class ManagedDatabase extends Model
 
     public function versioned(): bool
     {
-        return $this->type === DatabaseType::Postgresql && $this->tunable() && $this->server !== null && PostgresVersions::canChangeOn($this->server);
+        return $this->tunable() && $this->server !== null && match ($this->type) {
+            DatabaseType::Postgresql => PostgresVersions::canChangeOn($this->server),
+            DatabaseType::Mysql => MysqlVersions::canChangeOn($this->server),
+            default => false,
+        };
     }
 
     public function backupsInTrouble(): bool
@@ -217,7 +240,7 @@ class ManagedDatabase extends Model
 
     public function restoring(): bool
     {
-        return (((array) $this->restore)['state'] ?? null) === 'running';
+        return (((array) $this->restore)['state'] ?? null) === 'running' || (((array) $this->branch)['filling'] ?? false) === true;
     }
 
     public function credentialsLock(): Lock
@@ -240,6 +263,7 @@ class ManagedDatabase extends Model
             'backup_trouble_since' => 'datetime',
             'credentials_shown_at' => 'datetime',
             'restore' => 'array',
+            'branch' => 'array',
             'redis_role' => RedisRole::class,
             'redis_written_at' => 'datetime',
             'files' => 'array',

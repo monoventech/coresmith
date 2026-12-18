@@ -131,9 +131,9 @@
 </section>
 
 {#if ai.can_manage}
-    <AiProviderDialog bind:open={connecting} types={ai.types} />
+    <AiProviderDialog bind:open={connecting} types={ai.types} cloud={ai.cloud} />
     {#if editing}
-        <AiProviderDialog bind:open={editOpen} types={ai.types} provider={editing} />
+        <AiProviderDialog bind:open={editOpen} types={ai.types} provider={editing} cloud={ai.cloud} />
     {/if}
 
     <Dialog.Root bind:open={removeOpen}>

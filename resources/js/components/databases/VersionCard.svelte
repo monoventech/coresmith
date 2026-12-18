@@ -27,14 +27,23 @@
     let working = $state(false)
     let errors = $state<Record<string, string>>({})
 
+    const named = (major: number | null) => (major === null ? '' : (version.labels[major] ?? String(major)))
+    const mysql = $derived(version.type === 'mysql')
     const running = $derived(version.state === 'running')
-    const goesBack = $derived(!running && version.kept !== null && !version.back)
+    const goesBack = $derived(!running && version.kept !== null && (!version.back || version.state === 'failed'))
     const step = $derived(
         {
-            installing: `Installing ${version.name} ${version.to} beside ${version.from}.`,
+            checking: 'Checking the server first.',
+            installing: `Installing ${version.name} ${named(version.to)} beside ${named(version.from)}.`,
             backing_up: `Backing up every ${version.name} database.`,
             stopping: 'Stopping apps.',
-            switching: version.back ? 'Switching over.' : 'Copying the data and switching over.',
+            switching: mysql
+                ? version.back
+                    ? 'Putting the data from before the upgrade back.'
+                    : `Keeping a copy of the data and starting ${version.name} ${named(version.to)}.`
+                : version.back
+                  ? 'Switching over.'
+                  : 'Copying the data and switching over.',
             starting: 'Starting apps again.'
         }[version.step ?? ''] ?? 'Waiting to start.'
     )
@@ -77,24 +86,29 @@
     <h3 class="type-h3 m-0 mb-1">Version</h3>
     <p class="m-0 text-[12.5px] text-muted-foreground">
         {server.name} runs {version.name}
-        {version.current}.{version.newer.length > 0 ? ` The newest is ${version.newer[0]}.` : " That's the newest."}
+        {version.current}.{version.newer.length > 0
+            ? ` The newest is ${named(version.newer[0])}.`
+            : " That's the newest."}
     </p>
 
     {#if running}
         <p class="tint-primary m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="status">
-            <span class="font-medium">{version.back ? 'Going back' : 'Upgrading'} to {version.to}.</span>
+            <span class="font-medium">{version.back ? 'Going back' : 'Upgrading'} to {named(version.to)}.</span>
             {step}
         </p>
     {:else if version.state === 'failed'}
         <p class="tint-destructive m-0 mt-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" role="alert">
-            {version.error ?? `The change to ${version.to} stopped before it finished.`}
+            {version.error ?? `The change to ${named(version.to)} stopped before it finished.`}
         </p>
     {/if}
 
     {#if goesBack}
         <p class="m-0 mt-3 text-[12.5px] text-muted-foreground" data-testid="version-kept">
-            Upgraded from {version.kept}{version.when ? ` ${version.when}` : ''}. {version.name}
-            {version.kept} stays on {server.name} until {version.kept_until}, in case you need to go back.
+            Upgraded from {named(version.kept)}{version.when && !version.back ? ` ${version.when}` : ''}.
+            {mysql
+                ? `A copy of the data from ${version.name} ${named(version.kept)}`
+                : `${version.name} ${named(version.kept)}`} stays on {server.name} until {version.kept_until}, in case
+            you need to go back.
         </p>
     {/if}
 
@@ -105,7 +119,7 @@
             {/if}
             {#if goesBack}
                 <Button variant="outline" size="sm" disabled={busy} onclick={() => ask('back')}
-                    >Go back to {version.kept}</Button
+                    >Go back to {named(version.kept)}</Button
                 >
             {/if}
         </div>
@@ -117,13 +131,16 @@
         <form onsubmit={send}>
             <Dialog.Header>
                 <Dialog.Title
-                    >{#if asking === 'back'}Go back to {version.name} {version.kept}?{:else}Upgrade {version.name} on
+                    >{#if asking === 'back'}Go back to {version.name} {named(version.kept)}?{:else}Upgrade {version.name}
+                        on
                         <span class="inline-block max-w-full wrap-break-word">{server.name}</span>{/if}</Dialog.Title
                 >
                 <Dialog.Description
                     >{asking === 'back'
                         ? `Every ${version.name} database on ${server.name} goes back to what it held before the upgrade. Anything written since then is lost.`
-                        : `Every ${version.name} database on ${server.name} moves together. Coresmith backs them up, copies the data into the new version, then switches over. Apps can't reach their databases during the switch, and more data takes longer.`}</Dialog.Description
+                        : mysql
+                          ? `Every ${version.name} database on ${server.name} moves together. Coresmith backs them up, keeps a copy of the data, then starts the new version on it. Apps can't reach their databases while ${version.name} is stopped, and more data takes longer.`
+                          : `Every ${version.name} database on ${server.name} moves together. Coresmith backs them up, copies the data into the new version, then switches over. Apps can't reach their databases during the switch, and more data takes longer.`}</Dialog.Description
                 >
             </Dialog.Header>
             {#if asking === 'upgrade'}
@@ -132,7 +149,7 @@
                     <div class="w-44">
                         <NativeSelect id="engine-version" bind:value={to}>
                             {#each version.newer as newer (newer)}
-                                <option value={String(newer)}>{version.name} {newer}</option>
+                                <option value={String(newer)}>{version.name} {named(newer)}</option>
                             {/each}
                         </NativeSelect>
                     </div>
@@ -152,17 +169,18 @@
                 </div>
             {:else}
                 <p class="m-0 mt-4 text-[12.5px] text-muted-foreground">
-                    The version it runs now stays on {server.name} for a week, so you can go back.
+                    {mysql ? 'A copy of the data as it is now' : 'The version it runs now'} stays on {server.name} for a week,
+                    so you can go back.
                 </p>
             {/if}
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (asking = null)}>Cancel</Button>
                 {#if asking === 'back'}
                     <Button type="submit" variant="destructive" disabled={working || typed !== server.name}
-                        >Go back to {version.kept}</Button
+                        >Go back to {named(version.kept)}</Button
                     >
                 {:else}
-                    <Button type="submit" disabled={working || to === ''}>Upgrade to {to}</Button>
+                    <Button type="submit" disabled={working || to === ''}>Upgrade to {named(Number(to))}</Button>
                 {/if}
             </Dialog.Footer>
         </form>

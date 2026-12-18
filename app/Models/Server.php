@@ -13,9 +13,11 @@ use App\Enums\ServerStatus;
 use App\Models\Concerns\HasHandle;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
+use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Server\SecurityHardening;
 use Database\Factories\ServerFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -173,6 +175,15 @@ class Server extends Model
     public function metrics(): HasMany
     {
         return $this->hasMany(ServerMetric::class);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    public function scopeReadyForNew(Builder $query): void
+    {
+        $query->where('status', ServerStatus::Active)
+            ->where(fn(Builder $task) => $task->whereNull('provider_task')->orWhereNot(fn(Builder $destroying) => $destroying->where('provider_task->type', CloudTask::DESTROY)->where('provider_task->state', CloudTask::RUNNING)));
     }
 
     protected function ipAddress(): Attribute

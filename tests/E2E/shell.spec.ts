@@ -322,6 +322,17 @@ test.describe('the command palette', () => {
 
         await expect(page.locator('html')).not.toHaveClass(/\bdark\b/)
     })
+
+    test('typing dark, light or appearance finds the theme switch', async ({ page }) => {
+        await page.goto('/dashboard')
+        await openPalette(page)
+
+        for (const word of ['dark', 'light', 'appearance']) {
+            await palette(page).getByRole('combobox', { name: 'Search commands' }).fill(word)
+
+            await expect(palette(page).getByRole('option', { name: /^Switch theme/ })).toBeVisible()
+        }
+    })
 })
 
 test.describe('page scrolling', () => {

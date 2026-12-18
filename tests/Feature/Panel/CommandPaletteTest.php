@@ -44,7 +44,7 @@ function paletteItem(User $user, ?Team $team, string $id): ?array
 
 test('a user without a team gets the theme, the pause, the deploys and their own account', function () {
     expect(paletteItems(User::factory()->create(), null))->toBe([
-        ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme'],
+        ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme', 'keywords' => ['dark mode', 'light mode', 'appearance']],
         ['id' => 'action:live', 'kind' => 'action', 'label' => 'Pause live updates', 'icon' => 'pause', 'hint' => 'pages stop refreshing', 'action' => 'live', 'keywords' => ['paused', 'resume', 'refresh', 'freeze']],
         ['id' => 'page:deployments', 'kind' => 'page', 'label' => 'Deployments', 'icon' => 'rocket', 'hint' => 'fleet-wide history', 'href' => route('deployments.index')],
         ['id' => 'page:api-tokens', 'kind' => 'page', 'label' => 'API tokens', 'icon' => 'key-round', 'hint' => 'settings', 'href' => route('api-tokens.index'), 'keywords' => ['keys']],
@@ -343,7 +343,7 @@ test('every page names the thing it is about, so the palette can offer that firs
         ->and($subject(route('dashboard')))->toBeNull();
 });
 
-test('the AI tab is in the palette only on self-hosted Coresmith', function () {
+test('the AI tab is in the palette on self-hosted Coresmith and on Cloud', function () {
     $team = Team::factory()->create();
     $member = paletteMember($team, TeamRole::Member);
 
@@ -351,5 +351,5 @@ test('the AI tab is in the palette only on self-hosted Coresmith', function () {
 
     config(['coresmith.edition' => 'cloud']);
 
-    expect(collect(paletteItems($member, $team))->firstWhere('label', 'AI'))->toBeNull();
+    expect(collect(paletteItems($member, $team))->firstWhere('label', 'AI'))->toMatchArray(['href' => route('settings.ai'), 'hint' => 'settings']);
 });

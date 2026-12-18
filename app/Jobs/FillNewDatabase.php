@@ -8,14 +8,17 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Exceptions\HidingRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
-use App\Models\BackupDestination;
+use App\Exceptions\TestCopyStuck;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
+use App\Services\Database\DatabaseCopies;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RestoreProgress;
+use App\Services\Database\TestCopies\TestCopies;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
@@ -52,7 +55,7 @@ final class FillNewDatabase implements ShouldQueue
         return now()->addHours(6);
     }
 
-    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, OffsiteBackups $offsite): void
+    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, OffsiteBackups $offsite, TestCopies $copies): void
     {
         $server = $this->database->server;
 
@@ -94,10 +97,14 @@ final class FillNewDatabase implements ShouldQueue
             $this->copy($connection, $offsite, $working);
             $databases->assertRoomFor($connection, $this->database, $working);
             $progress->step('restoring');
-            $databases->restore($connections->for($server), $this->database, $working, anotherOwner: true);
+            $copies->load($connections->for($server), $this->database, $working, $progress);
             $progress->finish(true, null);
         } catch (RestoreWouldFillDisk $full) {
             $progress->finish(false, $full->getMessage());
+        } catch (HidingRefused $refused) {
+            $progress->finish(false, $copies->reason($refused, $this->database));
+        } catch (TestCopyStuck $stuck) {
+            $progress->finish(false, $stuck->getMessage());
         } catch (Throwable $e) {
             $reason = SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
             $progress->finish(false, "Coresmith couldn't fill {$name} with the backup from {$progress->when()}, so delete it and try again. {$reason}");
@@ -109,27 +116,16 @@ final class FillNewDatabase implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->progress()->finish(false, "Filling {$this->database->name} stopped before it finished, so delete it and restore the backup again. {$this->source->name} wasn't touched.");
+        $stuck = app(TestCopies::class)->abandoned($this->database);
+
+        $this->progress()->finish(false, $stuck ?? ($this->database->isTestCopy()
+            ? "Making {$this->database->name} stopped before it finished, so delete it and try again. {$this->source->name} wasn't touched."
+            : "Filling {$this->database->name} stopped before it finished, so delete it and restore the backup again. {$this->source->name} wasn't touched."));
     }
 
     private function copy(SSHConnection $connection, OffsiteBackups $offsite, string $working): void
     {
-        $connection->execute('mkdir -p ' . escapeshellarg(dirname($working)), sudo: true)->throw();
-
-        if ($this->key === null) {
-            $source = DatabaseManager::BACKUP_ROOT . "/{$this->source->name}/{$this->source->name}-{$this->stamp}.sql.gz";
-            $connection->execute('cp -p ' . escapeshellarg($source) . ' ' . escapeshellarg($working), sudo: true)->throw();
-
-            return;
-        }
-
-        $destination = $this->source->team?->backupDestination;
-
-        if (!$destination instanceof BackupDestination) {
-            throw new RuntimeException('The team no longer sends backups to S3.');
-        }
-
-        $offsite->fetch($connection, $destination, $this->key, $working, $this->size);
+        DatabaseCopies::bring($connection, $offsite, $this->source, $this->stamp, $this->key, $this->size, $working);
     }
 
     private function progress(): RestoreProgress

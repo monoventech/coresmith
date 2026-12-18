@@ -18,6 +18,7 @@ use App\Enums\PackageSource;
 use App\Enums\PoolMode;
 use App\Enums\ServiceKind;
 use App\Enums\SourceProviderType;
+use App\Http\Requests\Database\TestCopyRequest;
 use App\Http\Requests\Service\ServiceRequest;
 use App\Models\DatabasePool;
 use App\Models\DatabaseReplica;
@@ -26,6 +27,8 @@ use App\Models\SavedQuery;
 use App\Models\Service;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\S3DestinationInput;
+use App\Services\Database\TestCopies\HiddenColumn;
+use App\Services\Database\TestCopies\TestCopies;
 use App\Services\Network\OwnAddress;
 use App\Services\Network\PublicAddress;
 use App\Services\Runtime\AsdfManager;
@@ -186,6 +189,19 @@ final class MoveChecks
             'pool.size' => ['required_with:pool', 'integer', 'between:1,10000'],
             'pool.state' => ['required_with:pool', Rule::in(DatabasePool::RUNNING)],
             'pool.switched_at' => ['nullable', 'date'],
+            'ref' => ['nullable', 'string', 'max:64'],
+            'branch' => ['nullable', 'array'],
+            'branch.of' => ['required_with:branch', 'string', 'max:64'],
+            'branch.of_name' => ['required_with:branch', 'string', 'regex:' . SafeName::DATABASE_PATTERN],
+            'branch.from' => ['nullable', Rule::in(TestCopies::SOURCES)],
+            'branch.hides' => ['sometimes', 'array', 'max:' . TestCopyRequest::MOST_HIDDEN],
+            'branch.hides.*.schema' => ['nullable', 'string', 'max:63'],
+            'branch.hides.*.table' => ['required', 'string', 'max:64'],
+            'branch.hides.*.column' => ['required', 'string', 'max:64'],
+            'branch.hides.*.as' => ['required', Rule::in(HiddenColumn::KINDS)],
+            'branch.filling' => ['nullable', 'boolean'],
+            'branch.made_at' => ['nullable', 'date'],
+            'branch.refreshed_at' => ['nullable', 'date'],
         ];
     }
 

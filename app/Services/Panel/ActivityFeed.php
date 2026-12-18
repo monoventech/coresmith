@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Panel;
 
+use App\Enums\DatabaseType;
 use App\Enums\DeploymentStatus;
 use App\Enums\RedisRole;
 use App\Http\Controllers\ApplicationDeployScriptController;
@@ -26,6 +27,7 @@ use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\Backup;
+use App\Services\Database\MysqlVersions;
 use App\Services\Php\PhpLimits;
 use App\Services\Runtime\Catalog;
 use App\Services\Server\CertificateCheck;
@@ -365,10 +367,10 @@ final class ActivityFeed
             'replica_removed' => [$this->text('Replica of ' . ($properties['engine'] ?? 'a database engine') . ' on '), $this->mono($server?->name), $this->text(' removed from '), $this->mono((string) ($properties['on'] ?? ''))],
             'engine_started' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' started')],
             'engine_settings_changed' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' set to ' . (int) ($properties['memory_mb'] ?? 0) . ' MB of memory and ' . (int) ($properties['max_connections'] ?? 0) . ' connections')],
-            'engine_upgraded' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' upgraded from ' . (int) ($properties['from'] ?? 0) . ' to ' . (int) ($properties['to'] ?? 0))],
-            'engine_upgrade_failed' => [$this->text("Couldn't upgrade " . ($properties['engine'] ?? 'a database engine') . ' on '), $this->mono($server?->name), $this->text(' to ' . (int) ($properties['to'] ?? 0))],
-            'engine_went_back' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' went back from ' . (int) ($properties['from'] ?? 0) . ' to ' . (int) ($properties['to'] ?? 0))],
-            'engine_return_failed' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(" couldn't go back to " . (int) ($properties['to'] ?? 0))],
+            'engine_upgraded' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' upgraded from ' . $this->major($properties, 'from') . ' to ' . $this->major($properties, 'to'))],
+            'engine_upgrade_failed' => [$this->text("Couldn't upgrade " . ($properties['engine'] ?? 'a database engine') . ' on '), $this->mono($server?->name), $this->text(' to ' . $this->major($properties, 'to'))],
+            'engine_went_back' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' went back from ' . $this->major($properties, 'from') . ' to ' . $this->major($properties, 'to'))],
+            'engine_return_failed' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(" couldn't go back to " . $this->major($properties, 'to'))],
             'query_stats_turned_on' => [$this->text(($properties['engine'] ?? 'A database engine') . ' on '), $this->mono($server?->name), $this->text(' set to keep track of its queries')],
             'server_resized' => [$this->mono($server?->name), $this->text(' resized from ' . ($properties['from'] ?? 'its old size') . ' to ' . ($properties['to'] ?? 'a new size'))],
             'server_resize_failed' => [$this->text('Resizing '), $this->mono($server?->name), $this->text(' failed')],
@@ -490,6 +492,8 @@ final class ActivityFeed
             'database_import_failed' => [$this->text("Couldn't import data into "), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' from '), $this->mono((string) ($properties['from'] ?? ''))],
             'sqlite_backups_stopped' => [$this->text('Backups of '), $this->mono((string) ($properties['database'] ?? '')), $this->text(' stopped, its files are gone')],
             'database_copied' => [$this->mono($database?->name), $this->text(' created from a backup of '), $this->mono((string) ($properties['of'] ?? ''))],
+            'database_test_copied' => [$this->mono($database?->name), $this->text(' made as a test copy of '), $this->mono((string) ($properties['of'] ?? '')), $this->text($this->hidden((int) ($properties['hides'] ?? 0)))],
+            'database_test_refreshed' => [$this->mono($database?->name), $this->text(' refreshed from '), $this->mono((string) ($properties['of'] ?? '')), $this->text($this->hidden((int) ($properties['hides'] ?? 0)))],
             'database_deleted' => [$this->text('Database '), $this->mono($database?->name), $this->text(' deleted')],
             'database_filed' => [$this->text('Database '), $this->mono($database?->name), $this->text($this->filing($properties))],
             'database_moved_off_shared_redis' => [$this->mono($database?->name), $this->text(' moved to a Redis of its own on port ' . (int) ($properties['port'] ?? 0))],
@@ -641,6 +645,25 @@ final class ActivityFeed
             'parts' => array_values(array_filter($parts, static fn(array $part): bool => $part['text'] !== '')),
             'href' => $href,
         ];
+    }
+
+    private function hidden(int $columns): string
+    {
+        return match ($columns) {
+            0 => ', nothing hidden',
+            1 => ', 1 column hidden',
+            default => ", {$columns} columns hidden",
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $properties
+     */
+    private function major(array $properties, string $key): string
+    {
+        $major = (int) ($properties[$key] ?? 0);
+
+        return ($properties['type'] ?? null) === DatabaseType::Mysql->value ? MysqlVersions::label($major) : (string) $major;
     }
 
     /**
