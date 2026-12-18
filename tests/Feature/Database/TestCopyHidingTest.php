@@ -27,7 +27,7 @@ function hidingCopy(DatabaseType $type): array
     return [$copy, $transport, (new SSHConnection($server, $transport))->connect()];
 }
 
-test('each kind of hiding gives a stand-in that keeps NULLs, fits the column and never comes from the real value alone', function (DatabaseType $type, array $wanted) {
+test('each kind of hiding gives a stand-in that keeps unset and blank values, fits the column and never comes from the real value alone', function (DatabaseType $type, array $wanted) {
     $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn(null, 'users', 'name', HiddenColumn::TEXT), new HiddenColumn(null, 'users', 'note', HiddenColumn::EMPTY), new HiddenColumn(null, 'users', 'phone', HiddenColumn::EMPTY)];
     $facts = [$hides[0]->key() => ['length' => 20, 'nullable' => false], $hides[1]->key() => ['length' => null, 'nullable' => true], $hides[2]->key() => ['length' => null, 'nullable' => true], $hides[3]->key() => ['length' => 30, 'nullable' => false]];
 
@@ -37,8 +37,8 @@ test('each kind of hiding gives a stand-in that keeps NULLs, fits the column and
 })->with([
     'PostgreSQL' => [DatabaseType::Postgresql, [
         'UPDATE "public"."users" SET',
-        "\"email\" = CASE WHEN \"email\" IS NULL THEN NULL ELSE left('user_' || left(md5('salt' || \"email\"::text), 16) || '@example.invalid', 20) END",
-        "\"name\" = CASE WHEN \"name\" IS NULL THEN NULL ELSE 'hidden_' || left(md5('salt' || \"name\"::text), 16) END",
+        "\"email\" = CASE WHEN \"email\" IS NULL OR \"email\" = '' THEN \"email\" ELSE left('user_' || left(md5('salt' || \"email\"::text), 16) || '@example.invalid', 20) END",
+        "\"name\" = CASE WHEN \"name\" IS NULL OR \"name\" = '' THEN \"name\" ELSE 'hidden_' || left(md5('salt' || \"name\"::text), 16) END",
         '"note" = NULL',
         "\"phone\" = ''",
         "BEGIN;\nSET LOCAL session_replication_role = replica;\n",
@@ -46,8 +46,8 @@ test('each kind of hiding gives a stand-in that keeps NULLs, fits the column and
     ]],
     'MySQL' => [DatabaseType::Mysql, [
         'UPDATE `users` SET',
-        "`email` = CASE WHEN `email` IS NULL THEN NULL ELSE LEFT(CONCAT('user_', LEFT(MD5(CONCAT('salt', `email`)), 16), '@example.invalid'), 20) END",
-        "`name` = CASE WHEN `name` IS NULL THEN NULL ELSE CONCAT('hidden_', LEFT(MD5(CONCAT('salt', `name`)), 16)) END",
+        "`email` = CASE WHEN `email` IS NULL OR `email` = '' THEN `email` ELSE LEFT(CONCAT('user_', LEFT(MD5(CONCAT('salt', `email`)), 16), '@example.invalid'), 20) END",
+        "`name` = CASE WHEN `name` IS NULL OR `name` = '' THEN `name` ELSE CONCAT('hidden_', LEFT(MD5(CONCAT('salt', `name`)), 16)) END",
         '`note` = NULL',
         "`phone` = ''",
         "SET SESSION FOREIGN_KEY_CHECKS = 0;\nSTART TRANSACTION;\n",

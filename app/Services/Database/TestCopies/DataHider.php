@@ -196,6 +196,6 @@ final readonly class DataHider
 
         $value = $facts['length'] === null ? $value : ($postgres ? "left({$value}, {$facts['length']})" : "LEFT({$value}, {$facts['length']})");
 
-        return "CASE WHEN {$column} IS NULL THEN NULL ELSE {$value} END";
+        return "CASE WHEN {$column} IS NULL OR {$column} = '' THEN {$column} ELSE {$value} END";
     }
 }
