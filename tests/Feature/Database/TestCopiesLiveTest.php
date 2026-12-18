@@ -59,7 +59,14 @@ test('a real test copy hides its columns before anyone signs in, refreshes, and 
     $schema = 'CREATE TABLE users (id INT PRIMARY KEY, email VARCHAR(255) NOT NULL UNIQUE, first_name TEXT, phone VARCHAR(20), bio TEXT); '
         . "CREATE TABLE {$odd} (id INT PRIMARY KEY, {$oddColumn} TEXT); "
         . "INSERT INTO users VALUES (1, 'ada@real.example', 'Ada', '+44 20 7946 0001', 'keeps'), (2, 'grace@real.example', NULL, NULL, 'keeps'), (3, 'alan@real.example', 'Alan', '+44 20 7946 0003', NULL); "
-        . "INSERT INTO {$odd} VALUES (1, 'lead@real.example');";
+        . "INSERT INTO {$odd} VALUES (1, 'lead@real.example');"
+        . ($postgres
+            ? 'CREATE TABLE hide_log (who TEXT); CREATE FUNCTION log_who() RETURNS boolean LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.hide_log VALUES (current_user); RETURN true; END $f$; '
+                . 'ALTER TABLE users ADD CONSTRAINT users_logged CHECK (log_who()); CREATE TABLE audit (email TEXT); '
+                . 'CREATE FUNCTION keep_audit() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN INSERT INTO public.audit VALUES (OLD.email); RETURN NEW; END $f$; '
+                . 'CREATE TRIGGER users_audit AFTER UPDATE ON users FOR EACH ROW EXECUTE FUNCTION keep_audit(); CREATE TRIGGER users_always AFTER UPDATE ON users FOR EACH ROW EXECUTE FUNCTION keep_audit(); '
+                . 'ALTER TABLE users ENABLE ALWAYS TRIGGER users_always; CREATE MATERIALIZED VIEW user_emails AS SELECT id, email FROM users; ANALYZE users;'
+            : 'CREATE TABLE audit_log (email VARCHAR(255)); CREATE TRIGGER users_audit AFTER UPDATE ON users FOR EACH ROW INSERT INTO audit_log VALUES (OLD.email);');
     $copies = app(TestCopies::class);
     $copy = null;
 
@@ -67,7 +74,7 @@ test('a real test copy hides its columns before anyone signs in, refreshes, and 
         expect($sql($name, $postgres ? 'SET ROLE ' . $name . '; ' . $schema : $schema))->not->toContain('ERROR');
         $backup = fn(): string => tap(now()->format('YmdHis'), fn(string $stamp) => app(DatabaseManager::class)->backup(app(SSHConnectionManager::class)->fresh($server->fresh()), $source->fresh(), $stamp) && app(DatabaseBackups::class)->forget($source));
         $first = $backup();
-        $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn(null, 'users', 'first_name', HiddenColumn::TEXT), new HiddenColumn(null, 'users', 'phone', HiddenColumn::EMPTY), new HiddenColumn(null, 'Leads.2026', 'Contact E-mail', HiddenColumn::EMAIL)];
+        $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn(null, 'users', 'first_name', HiddenColumn::TEXT), new HiddenColumn(null, 'users', 'phone', HiddenColumn::EMPTY), new HiddenColumn(null, 'Leads.2026', 'Contact E-mail', HiddenColumn::EMAIL), ...($postgres ? [] : [new HiddenColumn(null, 'audit_log', 'email', HiddenColumn::EMAIL)])];
 
         Queue::fake();
         $copy = $copies->make($owner, $source->fresh(), $server, TestCopies::NEWEST, $hides);
@@ -88,6 +95,19 @@ test('a real test copy hides its columns before anyone signs in, refreshes, and 
             ->and($hidden)->not->toContain('real.example')
             ->and($sql((string) $copy->name, "SELECT {$oddColumn} FROM {$odd}"))->toMatch('/^user_[0-9a-f]{16}@example\.invalid$/')
             ->and($signs($copy, (string) $copy->db_password))->toBe('1');
+        $kept = $postgres ? [
+            'who' => $sql((string) $copy->name, "SELECT string_agg(DISTINCT who, ',' ORDER BY who) FROM hide_log WHERE who IN ('postgres', '{$copy->db_user}')"),
+            'audit' => $sql((string) $copy->name, 'SELECT count(*) FROM audit'),
+            'triggers' => $sql((string) $copy->name, "SELECT string_agg(tgname || '=' || tgenabled::text, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid = 'users'::regclass AND NOT tgisinternal"),
+            'view' => $sql((string) $copy->name, "SELECT string_agg(email, ',' ORDER BY id) FROM user_emails"),
+            'stats' => $sql((string) $copy->name, "SELECT coalesce(most_common_vals::text, '') || coalesce(histogram_bounds::text, '') FROM pg_stats WHERE tablename = 'users' AND attname = 'email'"),
+        ] : ['audit' => $sql((string) $copy->name, "SELECT CONCAT(COUNT(*), ' ', IFNULL(GROUP_CONCAT(email), '')) FROM audit_log")];
+        $say('kept elsewhere: ' . json_encode($kept));
+        expect(json_encode($kept))->not->toContain('real.example');
+        $postgres
+            ? expect($kept['who'])->toBe((string) $copy->db_user)->and($kept['audit'])->toBe('0')->and($kept['triggers'])->toBe('users_always=A,users_audit=O')
+                ->and($kept['view'])->toMatch('/^(user_[0-9a-f]{16}@example\.invalid,?){3}$/')->and($kept['stats'])->toContain('example.invalid')
+            : expect($kept['audit'])->toMatch('/^3 (user_[0-9a-f]{16}@example\.invalid,?){3}$/');
 
         $connection = app(SSHConnectionManager::class)->fresh($server->fresh());
         $temporary = app(TestCopyGate::class)->close($connection, $copy);

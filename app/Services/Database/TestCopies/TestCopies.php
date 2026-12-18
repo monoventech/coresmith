@@ -11,6 +11,7 @@ namespace App\Services\Database\TestCopies;
 use App\Enums\DatabaseType;
 use App\Enums\PlanFeature;
 use App\Exceptions\HidingRefused;
+use App\Exceptions\TestCopyStuck;
 use App\Jobs\FillNewDatabase;
 use App\Jobs\GoBackInTime;
 use App\Jobs\MakeTestCopy;
@@ -29,12 +30,12 @@ use App\Services\Database\DataColumn;
 use App\Services\Database\DataTable;
 use App\Services\Database\RestorePlaces;
 use App\Services\Database\RestoreProgress;
+use App\Services\Database\SqlAnswer;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 use Throwable;
 
 final readonly class TestCopies
@@ -78,11 +79,11 @@ final readonly class TestCopies
         $server = $source->server;
         $tables = rescue(fn() => $this->data->tables($this->connections->for($server), $source), null, false);
 
-        if (!is_array($tables)) {
-            return "Coresmith couldn't read {$source->name}'s columns, because {$server?->name} didn't answer. Try again once it does, or use Restore as a new database for a plain copy.";
-        }
-
-        return self::listed($source->type, $tables);
+        return match (true) {
+            is_array($tables) => self::listed($source->type, $tables),
+            $tables instanceof SqlAnswer => "Coresmith couldn't read {$source->name}'s columns. The database said: " . ($tables->error ?? 'nothing') . '. Try again in a moment, or use Restore as a new database for a plain copy.',
+            default => "Coresmith couldn't read {$source->name}'s columns, because {$server?->name} didn't answer. Try again once it does, or use Restore as a new database for a plain copy.",
+        };
     }
 
     /**
@@ -94,7 +95,7 @@ final readonly class TestCopies
         $hideable = array_values(array_filter(array_map(fn(DataTable $table): array => [
             'schema' => $table->schema,
             'name' => $table->name,
-            'columns' => array_values(array_map(fn(DataColumn $column): string => $column->name, array_filter($table->columns, fn(DataColumn $column): bool => !$table->view && DataHider::hideable($type, $column)))),
+            'columns' => array_values(array_map(fn(DataColumn $column): string => $column->name, array_filter($table->columns, fn(DataColumn $column): bool => !$table->view && !$table->foreign && DataHider::hideable($type, $column)))),
         ], $tables), fn(array $table): bool => $table['columns'] !== []));
 
         return ['tables' => $hideable, 'suggested' => array_map(fn(HiddenColumn $hide): array => $hide->toArray(), DataHider::suggest($type, $tables))];
@@ -145,7 +146,10 @@ final readonly class TestCopies
         return $copy;
     }
 
-    public function load(SSHConnection $connection, ManagedDatabase $copy, string $working, RestoreProgress $progress): void
+    /**
+     * @param  list<HiddenColumn>|null  $hides
+     */
+    public function load(SSHConnection $connection, ManagedDatabase $copy, string $working, RestoreProgress $progress, ?array $hides = null): void
     {
         if (!$copy->isTestCopy()) {
             $this->databases->restore($connection, $copy, $working, anotherOwner: true);
@@ -153,35 +157,86 @@ final readonly class TestCopies
             return;
         }
 
-        $password = $this->gate->close($connection, $copy);
+        $hides ??= $this->hides($copy);
+        $this->mark($copy, ['filling' => true]);
+        $loading = false;
 
         try {
+            $password = $this->gate->close($connection, $copy);
+            $loading = true;
             $this->databases->restore($connection, $copy, $working, anotherOwner: true, password: $password);
             $progress->step('hiding');
-            $this->hider->hide($connection, $copy, $this->hides($copy));
+            $this->hider->hide($connection, $copy, $hides, $password);
         } catch (Throwable $e) {
-            try {
-                $this->databases->empty($connection, $copy);
-            } catch (Throwable $stuck) {
-                report($stuck);
+            $stuck = $this->abandon($connection, $copy, $loading);
 
-                throw new RuntimeException("Coresmith couldn't hide {$copy->name}'s data or empty it, so nobody can sign in to it. Delete it, then make it again.", 0, $e);
-            }
-
-            $this->gate->open($connection, $copy);
-
-            throw $e;
+            throw $stuck === null ? $e : new TestCopyStuck($stuck, 0, $e);
         }
 
+        $this->mark($copy, ['filling' => false, 'hides' => array_map(fn(HiddenColumn $hide): array => $hide->toArray(), $hides), 'refreshed_at' => now()->toIso8601String()]);
         $this->gate->open($connection, $copy);
-        $copy->forceFill(['branch' => [...(array) $copy->branch, 'refreshed_at' => now()->toIso8601String()]])->save();
+    }
+
+    public function abandoned(ManagedDatabase $copy): ?string
+    {
+        $copy = $copy->fresh();
+
+        if ($copy?->server === null || (((array) $copy->branch)['filling'] ?? false) !== true) {
+            return null;
+        }
+
+        $this->connections->disconnect($copy->server);
+
+        try {
+            return $this->abandon($this->connections->for($copy->server), $copy, true);
+        } catch (Throwable $e) {
+            report($e);
+
+            return self::stuck($copy);
+        } finally {
+            $this->connections->disconnect($copy->server);
+        }
+    }
+
+    private function abandon(SSHConnection $connection, ManagedDatabase $copy, bool $loaded): ?string
+    {
+        if ($loaded) {
+            try {
+                $this->gate->end($connection, $copy);
+                $this->databases->empty($connection, $copy);
+            } catch (Throwable $e) {
+                report($e);
+
+                return self::stuck($copy);
+            }
+        }
+
+        $this->mark($copy, ['filling' => false]);
+        rescue(fn() => $this->gate->open($connection, $copy));
+
+        return null;
+    }
+
+    private static function stuck(ManagedDatabase $copy): string
+    {
+        return "Coresmith couldn't hide {$copy->name}'s data or empty it, so nobody can sign in to it. Refresh it to try again, or delete it.";
+    }
+
+    /**
+     * @param  array<string, mixed>  $branch
+     */
+    private function mark(ManagedDatabase $copy, array $branch): void
+    {
+        $copy->forceFill(['branch' => [...(array) ($copy->fresh()?->branch ?? $copy->branch), ...$branch]])->save();
     }
 
     public function reason(HidingRefused $refused, ManagedDatabase $copy): string
     {
-        return $refused->missing !== null
-            ? "{$refused->missing} isn't in " . (((array) $copy->branch)['of_name'] ?? 'the source') . "'s data any more, so Coresmith emptied {$copy->name}. Change the hidden columns, then refresh it."
-            : "Coresmith couldn't hide the columns of {$refused->table} in {$copy->name}, so it emptied the copy. The database said: {$refused->reason}. Change how they're hidden, then refresh it.";
+        return match (true) {
+            $refused->missing !== null => "{$refused->missing} isn't in " . (((array) $copy->branch)['of_name'] ?? 'the source') . "'s data any more, so Coresmith emptied {$copy->name}. Change the hidden columns, then refresh it.",
+            $refused->table === null => "Coresmith couldn't hide the data in {$copy->name}, so it emptied the copy. The database said: {$refused->reason}. Refresh it to try again.",
+            default => "Coresmith couldn't hide the columns of {$refused->table} in {$copy->name}, so it emptied the copy. The database said: {$refused->reason}. Change how they're hidden, then refresh it.",
+        };
     }
 
     /**

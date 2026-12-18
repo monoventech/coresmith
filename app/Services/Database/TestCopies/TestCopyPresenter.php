@@ -14,13 +14,15 @@ use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\Database\Backup;
+use App\Services\Database\DatabaseBackups;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 
 final readonly class TestCopyPresenter
 {
-    public function __construct(private TestCopies $copies, private TeamAccess $access) {}
+    public function __construct(private TestCopies $copies, private TeamAccess $access, private DatabaseBackups $backups) {}
 
     /**
      * @return array<string, mixed>|null
@@ -36,9 +38,15 @@ final readonly class TestCopyPresenter
         }
 
         $history = DatabaseHistory::of($server, $database->type);
+        $backups = collect($this->backups->cached($database)->backups ?? [])->sortByDesc('stamp');
 
         return [
             'role' => 'source',
+            'server' => (string) $server->id,
+            'newest' => [
+                'here' => $backups->first()?->at->format('M j, H:i'),
+                'bucket' => $backups->first(fn(Backup $backup): bool => $backup->inS3())?->at->format('M j, H:i'),
+            ],
             'refusal' => $this->copies->refusal($database),
             'copies' => $database->testCopies()->load('server')->filter(fn(ManagedDatabase $copy): bool => $this->access->canSeeDatabase($user, $copy))->values()->map(fn(ManagedDatabase $copy): array => [
                 'id' => (string) $copy->id,

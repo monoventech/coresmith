@@ -72,6 +72,8 @@ export type TestCopyColumns =
 
 export type TestCopySource = {
     role: 'source'
+    server: string
+    newest: { here: string | null; bucket: string | null }
     refusal: string | null
     copies: {
         id: string
@@ -166,6 +168,7 @@ export type DatabaseHistory = {
     can_change: boolean
     can_turn_off: boolean
     can_go_back: boolean
+    test_copy: boolean
     places: RestorePlace[]
 }
 

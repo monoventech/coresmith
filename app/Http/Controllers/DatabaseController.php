@@ -200,7 +200,7 @@ final class DatabaseController extends Controller
         $user = $request->user();
         $restore = $user->can('restore', $database) && $database->takesBackups();
         $sqlite = $database instanceof SqliteDatabase ? $database : null;
-        $import = $restore && $database->importsData() && !app(CoresmithDatabase::class)->holds($database);
+        $import = $restore && $database->importsData() && !$database->isTestCopy() && !app(CoresmithDatabase::class)->holds($database);
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],

@@ -21,7 +21,7 @@ final class DataQueries
     {
         return $type === DatabaseType::Postgresql ? <<<SQL
             SELECT json_build_object(
-                'schema', nullif(n.nspname, 'public'), 'name', c.relname, 'view', c.relkind IN ('v', 'm'),
+                'schema', nullif(n.nspname, 'public'), 'name', c.relname, 'view', c.relkind IN ('v', 'm'), 'foreign', c.relkind = 'f',
                 'rows', CASE WHEN c.relkind = 'p' THEN (SELECT sum(greatest(leaf.reltuples, 0))::bigint FROM pg_partition_tree(c.oid) part JOIN pg_class leaf ON leaf.oid = part.relid WHERE part.isleaf) WHEN c.reltuples >= 0 THEN c.reltuples::bigint END,
                 'bytes', CASE c.relkind WHEN 'p' THEN (SELECT coalesce(sum(pg_total_relation_size(part.relid)), 0)::bigint FROM pg_partition_tree(c.oid) part) WHEN 'v' THEN NULL WHEN 'f' THEN NULL ELSE pg_total_relation_size(c.oid) END,
                 'columns', (SELECT json_agg(json_build_array(a.attname, format_type(a.atttypid, a.atttypmod), (SELECT k.place FROM pg_index i, unnest(i.indkey::int2[]) WITH ORDINALITY k (number, place) WHERE i.indrelid = c.oid AND i.indisprimary AND k.number = a.attnum AND k.place <= i.indnkeyatts)) ORDER BY a.attnum) FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped)

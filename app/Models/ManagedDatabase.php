@@ -240,7 +240,7 @@ class ManagedDatabase extends Model
 
     public function restoring(): bool
     {
-        return (((array) $this->restore)['state'] ?? null) === 'running';
+        return (((array) $this->restore)['state'] ?? null) === 'running' || (((array) $this->branch)['filling'] ?? false) === true;
     }
 
     public function credentialsLock(): Lock

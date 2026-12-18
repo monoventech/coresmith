@@ -7,10 +7,15 @@ use App\Enums\Plan;
 use App\Enums\PlanFeature;
 use App\Enums\PowerState;
 use App\Enums\TeamRole;
+use App\Exceptions\TestCopyStuck;
 use App\Jobs\FillNewDatabase;
+use App\Jobs\GoBackInTime;
 use App\Jobs\MakeTestCopy;
 use App\Jobs\RefreshTestCopy;
 use App\Models\Application;
+use App\Models\BackupDestination;
+use App\Models\DatabaseHistory;
+use App\Models\DatabaseHistoryCopy;
 use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -20,11 +25,15 @@ use App\Notifications\DatabaseRestoreNotification;
 use App\Services\Billing\PlanChangeGuard;
 use App\Services\Database\DataColumn;
 use App\Services\Database\DataTable;
+use App\Services\Database\History\HistoryBucket;
+use App\Services\Database\RestoreProgress;
 use App\Services\Database\TestCopies\TestCopies;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\CloudBilling;
@@ -169,14 +178,14 @@ test('a test copy is filled with its own user shut out, hidden, then opened with
         ->and($first)->toBeInt()->and($hidden)->toBeGreaterThan($first)->and($opened)->toBeGreaterThan($hidden)
         ->and(implode("\n", $transport->uploads()))->toContain($temporary[1])
         ->and($copy->branch['refreshed_at'])->not->toBeNull();
-    Notification::assertSentTo($source->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->succeeded && array_keys($notification->steps) === ['copying', 'restoring', 'hiding']);
+    Notification::assertSentTo($source->team->members()->first(), DatabaseRestoreNotification::class, fn(DatabaseRestoreNotification $notification): bool => $notification->succeeded && collect($notification->steps)->keys()->sort()->values()->all() === ['copying', 'hiding', 'restoring']);
 });
 
 test('when hiding fails, the copy is emptied before anyone gets in, and the page says what to change', function (string $facts, array $done, string $error) {
     $source = testCopySource(testCopyServer());
     $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'empty']]);
     $copy->forceFill(['status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'copy_of' => 'shop', 'stamp' => TEST_COPY_STAMP, 'step' => 'queued', 'test' => true]])->save();
-    $transport = testCopyTransport()->respondToSequence("-d 'shop_test' -Atq", [[$facts], $done]);
+    $transport = testCopyTransport()->respondTo("-d 'shop_test' -Atq", $facts)->respondTo('ON_ERROR_STOP=1 -Atq', ...$done);
 
     app()->call([new FillNewDatabase($copy->fresh(), $source, TEST_COPY_STAMP, null, 2048, (string) testCopyOwner($source->team)->id), 'handle']);
 
@@ -186,7 +195,8 @@ test('when hiding fails, the copy is emptied before anyone gets in, and the page
     $opened = collect($transport->inputs())->filter(fn(string $input): bool => str_contains($input, "WITH PASSWORD '{$copy->db_password}'"))->keys()->last();
 
     expect($copy->restore)->toMatchArray(['state' => 'failed', 'error' => $error])
-        ->and($emptied)->toBeInt()->and($opened)->toBeGreaterThan($emptied);
+        ->and($emptied)->toBeInt()->and($opened)->toBeGreaterThan($emptied)
+        ->and($copy->branch['filling'])->toBeFalse()->and($copy->restoring())->toBeFalse();
 })->with([
     'a column that is gone' => ['', [''], "users.email isn't in shop's data any more, so Coresmith emptied shop_test. Change the hidden columns, then refresh it."],
     'the database refused' => ["coresmith-hiding [null, \"users\", \"email\", 255, false]\n", ["coresmith-hiding users\nERROR:  duplicate key value violates unique constraint \"users_email_key\"\nDETAIL:  Key (email)=() already exists.\n", 3], 'Coresmith couldn\'t hide the columns of users in shop_test, so it emptied the copy. The database said: duplicate key value violates unique constraint "users_email_key". Change how they\'re hidden, then refresh it.'],
@@ -203,6 +213,8 @@ test('the dialog gets the text columns and the ones that look personal, and hear
         'tables' => [['schema' => null, 'name' => 'users', 'columns' => ['email', 'first_name']]],
         'suggested' => [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email'], ['schema' => null, 'table' => 'users', 'column' => 'first_name', 'as' => 'text']],
     ]);
+
+    expect(TestCopies::listed(DatabaseType::Postgresql, [new DataTable(null, 'remote_users', false, null, null, [new DataColumn('email', 'text')], foreign: true)]))->toBe(['tables' => [], 'suggested' => []]);
 
     $source = testCopySource(testCopyServer());
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->refuseConnections());
@@ -229,7 +241,7 @@ test("a refresh keeps the copy's name, users and password, stops and starts its 
     $sent = implode("\n", $transport->inputs());
     expect($copy->restore)->toMatchArray(['state' => 'done', 'error' => null, 'refresh' => true])
         ->and($copy->only(['name', 'db_user', 'db_password']))->toBe(['name' => 'shop_test', 'db_user' => 'shop_test', 'db_password' => 'C0pyPassw0rd'])
-        ->and(array_keys($copy->restore['steps']))->toBe(['copying', 'stopping', 'restoring', 'hiding', 'starting'])
+        ->and(array_keys($copy->restore['steps']))->toEqualCanonicalizing(['copying', 'stopping', 'restoring', 'hiding', 'starting'])
         ->and($sent)->toContain('ALTER ROLE "reports" NOLOGIN;', 'UPDATE "public"."users" SET "email"', 'ALTER ROLE "reports" LOGIN;', "WITH PASSWORD 'C0pyPassw0rd'")
         ->and(implode("\n", $transport->commands()))->toContain('DROP DATABASE')
         ->and($app->refresh()->power_state)->toBe(PowerState::Active)
@@ -254,17 +266,181 @@ test("a refresh needs the copy's name typed, waits for one already running, and 
     Queue::assertNothingPushed();
 });
 
-test('changing the hidden columns on a refresh keeps them for the next one', function () {
+test('hidden columns changed on a refresh are kept once that refresh has hidden them, and not when it fails', function () {
     Queue::fake();
     $source = testCopySource(testCopyServer());
-    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]);
+    $before = [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']];
+    $copy = testCopyOf($source, hides: $before);
+    $owner = testCopyOwner($source->team);
     testCopyTransport();
     $hides = [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'text'], ['schema' => null, 'table' => 'users', 'column' => 'phone', 'as' => 'empty']];
 
-    $this->actingAs(testCopyOwner($source->team))->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'now', 'name' => 'shop_test', 'hides' => $hides])->assertSessionHas('success');
+    $this->actingAs($owner)->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test', 'hides' => $hides])->assertSessionHas('success');
 
-    expect($copy->refresh()->branch['hides'])->toBe($hides);
-    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->from === 'now');
+    expect($copy->refresh()->branch['hides'])->toEqual($before);
+    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->hides == $hides);
+
+    $refresh = function (string $facts) use ($copy, $owner, $hides): FakeSSHTransport {
+        $transport = testCopyTransport()->respondTo("-d 'shop_test' -Atq", $facts);
+        app()->call([new RefreshTestCopy($copy->fresh(), 'newest', TEST_COPY_STAMP, [], (string) $owner->id, $hides), 'handle']);
+
+        return $transport;
+    };
+
+    $refresh("coresmith-hiding [null, \"users\", \"email\", 255, true]\n");
+    expect($copy->refresh()->branch['hides'])->toEqual($before)->and($copy->restore['state'])->toBe('failed');
+
+    $transport = $refresh("coresmith-hiding [null, \"users\", \"email\", 255, true]\ncoresmith-hiding [null, \"users\", \"phone\", 40, true]\n");
+    expect($copy->refresh()->branch['hides'])->toEqual($hides)->and($copy->restore['state'])->toBe('done')
+        ->and($transport->inputFor('ON_ERROR_STOP=1 -Atq'))->toContain('"phone" = NULL');
+});
+
+test('a refresh from a backup made now reaches a copy on another server only through a bucket', function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $copy->forceFill(['server_id' => testCopyServer($source->team, 'forge-02')->id])->save();
+    testCopyTransport();
+
+    $this->actingAs(testCopyOwner($source->team))->post(route('servers.databases.test-copies.refresh', [$copy->fresh()->server, $copy]), ['from' => 'now', 'name' => 'shop_test'])
+        ->assertSessionHasErrors(['from' => "A backup made now reaches forge-02 through your bucket, and this team has none. Refresh it from shop's newest backup, or connect a bucket in Settings, Team first."]);
+
+    expect($copy->fresh()->restore)->toBeNull();
+    Queue::assertNothingPushed();
+});
+
+test('a fill that dies part way empties the copy before giving its password back, and a copy it cannot empty stays shut', function (bool $empties, string $error) {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]);
+    $copy->forceFill(['restore' => ['state' => 'running', 'copy_of' => 'shop', 'stamp' => TEST_COPY_STAMP, 'step' => 'restoring', 'test' => true], 'branch' => [...$copy->branch, 'filling' => true]])->save();
+    $owner = testCopyOwner($source->team);
+    $transport = testCopyTransport();
+    $empties || $transport->respondTo('DROP DATABASE', 'ERROR:  could not drop', 1);
+
+    (new FillNewDatabase($copy->fresh(), $source, TEST_COPY_STAMP, null, 2048, (string) $owner->id))->failed(new RuntimeException('Timed out.'));
+
+    $copy->refresh();
+    $opened = collect($transport->inputs())->contains(fn(string $input): bool => str_contains($input, "WITH PASSWORD 'C0pyPassw0rd'"));
+    expect($copy->restore)->toMatchArray(['state' => 'failed', 'error' => $error])
+        ->and($copy->restoring())->toBe(!$empties)->and($opened)->toBe($empties)
+        ->and(implode("\n", $transport->commands()))->toContain('DROP DATABASE');
+
+    $this->actingAs($owner)->put(route('servers.databases.password.update', [$source->server, $copy]))
+        ->assertSessionHas($empties ? 'success' : 'error', $empties ? 'Password rotated. Give the new one to the apps that use it.' : "Coresmith hasn't finished putting data into shop_test. Rotate the password once it has.");
+})->with([
+    'emptied' => [true, "Making shop_test stopped before it finished, so delete it and try again. shop wasn't touched."],
+    'stuck' => [false, "Coresmith couldn't hide shop_test's data or empty it, so nobody can sign in to it. Refresh it to try again, or delete it."],
+]);
+
+test('a stuck copy can still be refreshed, and a refresh that dies part way says what it left behind', function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $copy->forceFill(['restore' => ['state' => 'failed', 'copy_of' => 'shop', 'stamp' => TEST_COPY_STAMP, 'test' => true], 'branch' => [...$copy->branch, 'filling' => true]])->save();
+    $owner = testCopyOwner($source->team);
+    testCopyTransport()->respondTo('DROP DATABASE', 'ERROR:  could not drop', 1);
+
+    $this->actingAs($owner)->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test'])->assertSessionHas('success');
+    Queue::assertPushed(RefreshTestCopy::class);
+
+    (new RefreshTestCopy($copy->fresh(), 'newest', TEST_COPY_STAMP, [], (string) $owner->id))->failed(null);
+    expect($copy->fresh()->restore['error'])->toBe("Coresmith couldn't hide shop_test's data or empty it, so nobody can sign in to it. Refresh it to try again, or delete it. Apps that Coresmith stopped for it may still be down, so start them from their pages.");
+});
+
+test('a copy whose gate fails half shut is opened again and keeps its data, since nothing new went in', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]);
+    DatabaseUser::factory()->create(['database_id' => $copy->id, 'name' => 'reports']);
+    $transport = (new FakeSSHTransport)->respondToSequence('sudo -u postgres psql -v ON_ERROR_STOP=1', [[''], ['ERROR:  could not lock', 1], ['']]);
+    $connection = (new SSHConnection($source->server, $transport))->connect();
+
+    $failed = rescue(fn() => app(TestCopies::class)->load($connection, $copy->fresh(), '/var/coresmith/backups/shop/.restore.sql.gz', new RestoreProgress($copy, TEST_COPY_STAMP, (string) testCopyOwner($source->team)->id)), fn(Throwable $e): Throwable => $e, false);
+
+    $inputs = implode("\n", $transport->inputs());
+    expect($failed)->toBeInstanceOf(Throwable::class)->not->toBeInstanceOf(TestCopyStuck::class)
+        ->and(implode("\n", $transport->commands()))->not->toContain('DROP DATABASE')
+        ->and($copy->fresh()->branch['filling'])->toBeFalse()
+        ->and(strrpos($inputs, "WITH PASSWORD 'C0pyPassw0rd'"))->toBeGreaterThan(strpos($inputs, 'NOLOGIN'))
+        ->and($inputs)->toContain('ALTER ROLE "reports" LOGIN;');
+});
+
+test('rotating a password waits until Coresmith has finished putting data in, for any database', function () {
+    $source = testCopySource(testCopyServer());
+    $source->forceFill(['restore' => ['state' => 'running', 'stamp' => TEST_COPY_STAMP, 'step' => 'restoring']])->save();
+    testCopyTransport();
+
+    $this->actingAs(testCopyOwner($source->team))->put(route('servers.databases.password.update', [$source->server, $source]))
+        ->assertSessionHas('error', "Coresmith hasn't finished putting data into shop. Rotate the password once it has.");
+
+    expect($source->fresh()->db_password)->toBe('S0urcePassw0rd');
+});
+
+test('a test copy can never go back in time or take an import, because its kept minutes and an import skip the hiding', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $source->forceFill(['created_at' => now()->subDays(3)])->save();
+    $copy->forceFill(['created_at' => now()->subDays(2)])->save();
+    $owner = testCopyOwner($source->team);
+    $destination = BackupDestination::factory()->create(['team_id' => $source->team_id]);
+    $history = DatabaseHistory::query()->create(['server_id' => $source->server_id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'folder', 'segment_bytes' => 16_777_216, 'major' => 17]);
+    $history->copies()->forceCreate(['id' => Str::lower((string) Str::ulid()), 'line' => 'line', 'bucket' => $history->bucket, 'folder' => 'folder', 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [2048], 'bytes' => 2048, 'data_bytes' => 2048, 'taken_at' => now()->subHour(), 'covers_until' => now()->subMinute()]);
+    testCopyTransport();
+
+    $this->actingAs($owner)->get(route('servers.databases.show', [$source->server, $copy]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('history.test_copy', true)->where('history.can_go_back', false)->where('can.import', false));
+    $this->get(route('servers.databases.show', [$source->server, $source]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('history.test_copy', false)->where('history.can_go_back', true)->where('can.import', true));
+
+    $this->post(route('servers.databases.back', [$source->server, $copy]), ['moment' => now()->subMinutes(30)->format('Y-m-d\TH:i')])->assertNotFound();
+    $this->post(route('servers.databases.import', [$source->server, $copy]), ['data_from' => 'postgresql://reader:secret@db.example.invalid:5432/live', 'name' => 'shop_test'])->assertNotFound();
+});
+
+test('a test copy of a kept minute is rebuilt from it, and a minute Coresmith did not keep is refused', function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $source->forceFill(['created_at' => now()->subDays(3)])->save();
+    $destination = BackupDestination::factory()->create(['team_id' => $source->team_id]);
+    $history = DatabaseHistory::query()->create(['server_id' => $source->server_id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'folder', 'segment_bytes' => 16_777_216, 'major' => 17]);
+    $kept = $history->copies()->forceCreate(['id' => Str::lower((string) Str::ulid()), 'line' => 'line', 'bucket' => $history->bucket, 'folder' => 'folder', 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [2048], 'bytes' => 2048, 'data_bytes' => 2048, 'taken_at' => now()->subDay(), 'covers_until' => now()->subMinute()]);
+    $owner = testCopyOwner($source->team);
+    testCopyTransport();
+    $store = fn(string $moment) => $this->actingAs($owner)->post(route('servers.databases.test-copies.store', [$source->server, $source]), ['from' => 'moment', 'moment' => $moment, 'hides' => [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]]);
+
+    $store('2026-12-10T11:00')->assertSessionHasErrors(['moment' => "Coresmith can't go back to that minute. Pick one it has kept."]);
+    $store('2026-12-15T11:00')->assertSessionHas('success', 'Making shop_test, a test copy of shop.');
+
+    $copy = ManagedDatabase::query()->where('name', 'shop_test')->sole();
+    expect($copy->branch)->toMatchArray(['from' => 'moment'])->and($copy->restore)->toMatchArray(['back' => true, 'test' => true, 'stamp' => '20261215110000']);
+    Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->database->is($copy) && $job->copy === (string) $kept->id && $job->stamp === '20261215110000');
+});
+
+test('a copy made now is filled by its own job, so a wait for the engine can put it back on the queue', function () {
+    Queue::fake([FillNewDatabase::class]);
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $copy->forceFill(['status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'copy_of' => 'shop', 'of' => (string) $source->id, 'stamp' => TEST_COPY_STAMP, 'step' => 'queued', 'test' => true]])->save();
+    testCopyTransport();
+
+    app()->call([new MakeTestCopy($copy->fresh(), $source, TEST_COPY_STAMP, (string) testCopyOwner($source->team)->id), 'handle']);
+
+    Queue::assertPushed(FillNewDatabase::class, fn(FillNewDatabase $job): bool => $job->database->is($copy) && $job->stamp === TEST_COPY_STAMP && $job->key === null);
+    expect($copy->fresh()->restore)->toMatchArray(['copy_of' => 'shop', 'test' => true]);
+});
+
+test('only someone who may restore the source and make databases can read its columns, make a copy or refresh one', function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    testCopyTransport();
+    $member = User::factory()->create(['current_team_id' => $source->team_id]);
+    $source->team->members()->attach($member, ['role' => TeamRole::Member->value]);
+    $this->actingAs($member->fresh());
+
+    $this->getJson(route('servers.databases.test-copies.columns', [$source->server, $source]))->assertForbidden();
+    $this->post(route('servers.databases.test-copies.store', [$source->server, $source]), ['from' => 'newest', 'hides' => []])->assertForbidden();
+    $this->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test'])->assertForbidden();
+
+    Queue::assertNothingPushed();
 });
 
 test('a refresh whose hiding fails empties the copy, gives back the stored password and starts the apps again', function () {

@@ -11,13 +11,11 @@
         copies,
         database,
         places,
-        newest,
         busy = false
     }: {
         copies: TestCopySource
         database: string
         places: RestorePlace[]
-        newest: string | null
         busy?: boolean
     } = $props()
 
@@ -62,4 +60,4 @@
     {/if}
 </div>
 
-<TestCopyDialog bind:open={making} {database} {copies} {places} {newest} />
+<TestCopyDialog bind:open={making} {database} {copies} {places} />

@@ -58,7 +58,7 @@ final class MakeTestCopy implements ShouldQueue
             return;
         }
 
-        app()->call([new FillNewDatabase($this->copy, $this->source, $this->stamp, $elsewhere ? $backup->key : null, $backup->size, $this->by), 'handle']);
+        FillNewDatabase::dispatch($this->copy, $this->source, $this->stamp, $elsewhere ? $backup->key : null, $backup->size, $this->by);
     }
 
     public function failed(?Throwable $exception): void

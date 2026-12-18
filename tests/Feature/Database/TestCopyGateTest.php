@@ -35,8 +35,20 @@ test('while a test copy fills, its own user has a password only the job knows an
         ->and(implode("\n", $transport->commands()))->not->toContain($temporary)->not->toContain('St0redPassw0rd')->toContain($ended);
 })->with([
     'PostgreSQL' => [DatabaseType::Postgresql, ['ALTER ROLE "reports" NOLOGIN;'], ['ALTER ROLE "reports" LOGIN;'], "pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '\\''shop_test'\\''"],
-    'MySQL' => [DatabaseType::Mysql, ["ALTER USER 'reports'@'localhost' ACCOUNT LOCK;"], ["ALTER USER 'reports'@'localhost' ACCOUNT UNLOCK;"], 'KILL $id'],
+    'MySQL' => [DatabaseType::Mysql, ["ALTER USER 'reports'@'localhost' ACCOUNT LOCK;"], ["ALTER USER 'reports'@'localhost' ACCOUNT UNLOCK;"], "OR USER IN ('\\''shop_test'\\'', '\\''reports'\\''))"],
 ]);
+
+test('opening a copy gives back the password it has now, not the one it had when the fill began', function () {
+    [$copy, $transport, $connection] = gateCopy(DatabaseType::Postgresql);
+    $gate = app(TestCopyGate::class);
+
+    $gate->close($connection, $copy);
+    ManagedDatabase::query()->find($copy->id)->forceFill(['db_password' => 'R0tatedPassw0rd'])->save();
+    $gate->open($connection, $copy);
+
+    $sent = implode("\n", array_column($transport->sent(), 1));
+    expect($sent)->toContain("WITH PASSWORD 'R0tatedPassw0rd'")->not->toContain('St0redPassw0rd');
+});
 
 test('a restore given the job password loads with it instead of the stored one', function (DatabaseType $type) {
     [$copy, $transport, $connection] = gateCopy($type);

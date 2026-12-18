@@ -17,6 +17,7 @@ use App\Services\Database\DataTable;
 use App\Services\Database\MysqlDriver;
 use App\Services\Database\PostgresDriver;
 use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHResult;
 use Illuminate\Support\Str;
 
 final readonly class DataHider
@@ -35,6 +36,12 @@ final readonly class DataHider
 
     private const MARK = 'coresmith-hiding';
 
+    private const TRIGGER = 'coresmith-trigger';
+
+    private const VIEW = 'coresmith-view';
+
+    private const ENABLE = ['O' => 'ENABLE', 'R' => 'ENABLE REPLICA', 'A' => 'ENABLE ALWAYS'];
+
     public function __construct(private PostgresDriver $postgres, private MysqlDriver $mysql) {}
 
     public static function hideable(DatabaseType $type, DataColumn $column): bool
@@ -51,7 +58,7 @@ final readonly class DataHider
         $suggested = [];
 
         foreach ($tables as $table) {
-            foreach ($table->view ? [] : $table->columns as $column) {
+            foreach ($table->view || $table->foreign ? [] : $table->columns as $column) {
                 $as = match (true) {
                     !self::hideable($type, $column) => null,
                     preg_match(self::EMAILS, $column->name) === 1 => HiddenColumn::EMAIL,
@@ -72,16 +79,22 @@ final readonly class DataHider
     public static function facts(DatabaseType $type, array $hides): string
     {
         $text = fn(string $value): string => DataQueries::text($type, $value);
+        $tables = implode(', ', array_unique(array_map(fn(HiddenColumn $hide): string => $type === DatabaseType::Postgresql ? "({$text($hide->schema ?? 'public')}, {$text($hide->table)})" : $text($hide->table), $hides)));
 
         if ($type === DatabaseType::Postgresql) {
             $wanted = implode(', ', array_map(fn(HiddenColumn $hide): string => "({$text($hide->schema ?? 'public')}, {$text($hide->table)}, {$text($hide->column)})", $hides));
+            $hidden = "SELECT coalesce(p.relid::oid, c.oid) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace LEFT JOIN LATERAL pg_partition_tree(c.oid) p ON true WHERE (n.nspname, c.relname) IN ({$tables})";
 
-            return "SELECT '" . self::MARK . " ' || json_build_array(nullif(c.table_schema, 'public'), c.table_name, c.column_name, c.character_maximum_length, c.is_nullable = 'YES') FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE' WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema') AND c.table_schema !~ '^pg_' AND (c.data_type IN ('text', 'character varying', 'character') OR c.udt_name = 'citext') AND (c.table_schema, c.table_name, c.column_name) IN ({$wanted});";
+            return "SELECT '" . self::MARK . " ' || json_build_array(nullif(c.table_schema, 'public'), c.table_name, c.column_name, c.character_maximum_length, c.is_nullable = 'YES') FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE' WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema') AND c.table_schema !~ '^pg_' AND (c.data_type IN ('text', 'character varying', 'character') OR c.udt_name = 'citext') AND (c.table_schema, c.table_name, c.column_name) IN ({$wanted});\n"
+                . "SELECT '" . self::TRIGGER . " ' || json_build_array(n.nspname, c.relname, t.tgname, t.tgenabled::text) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND t.tgenabled <> 'D' AND t.tgrelid IN ({$hidden}) ORDER BY n.nspname, c.relname, t.tgname;\n"
+                . "WITH RECURSIVE uses (oid, depth) AS (SELECT r.ev_class, 1 FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid WHERE d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass AND d.refobjid IN ({$hidden}) AND r.ev_class <> d.refobjid UNION SELECT r.ev_class, u.depth + 1 FROM uses u JOIN pg_depend d ON d.refclassid = 'pg_class'::regclass AND d.refobjid = u.oid AND d.classid = 'pg_rewrite'::regclass JOIN pg_rewrite r ON r.oid = d.objid WHERE r.ev_class <> u.oid AND u.depth < 50) "
+                . "SELECT '" . self::VIEW . " ' || json_build_array(n.nspname, c.relname) FROM (SELECT oid, max(depth) AS depth FROM uses GROUP BY oid) u JOIN pg_class c ON c.oid = u.oid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'm' AND c.relispopulated ORDER BY u.depth, n.nspname, c.relname;";
         }
 
         $wanted = implode(', ', array_map(fn(HiddenColumn $hide): string => "({$text($hide->table)}, {$text($hide->column)})", $hides));
 
-        return "SELECT CONCAT('" . self::MARK . " ', JSON_ARRAY(NULL, c.TABLE_NAME, c.COLUMN_NAME, c.CHARACTER_MAXIMUM_LENGTH, c.IS_NULLABLE = 'YES')) FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE' WHERE c.TABLE_SCHEMA = DATABASE() AND c.DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext') AND (c.TABLE_NAME, c.COLUMN_NAME) IN ({$wanted});";
+        return "SELECT CONCAT('" . self::MARK . " ', JSON_ARRAY(NULL, c.TABLE_NAME, c.COLUMN_NAME, c.CHARACTER_MAXIMUM_LENGTH, c.IS_NULLABLE = 'YES')) FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE' WHERE c.TABLE_SCHEMA = DATABASE() AND c.DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext') AND (c.TABLE_NAME, c.COLUMN_NAME) IN ({$wanted});\n"
+            . "SELECT CONCAT('" . self::TRIGGER . " ', JSON_ARRAY(NULL, EVENT_OBJECT_TABLE, TRIGGER_NAME, 'O')) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = DATABASE() AND EVENT_MANIPULATION = 'UPDATE' AND EVENT_OBJECT_TABLE IN ({$tables});";
     }
 
     /**
@@ -93,7 +106,7 @@ final readonly class DataHider
         $found = [];
         $fold = fn(string $key): string => $type === DatabaseType::Mysql ? mb_strtolower($key) : $key;
 
-        foreach (preg_split('/\R/', $output) ?: [] as $line) {
+        foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
             $row = str_starts_with($line, self::MARK . ' ') ? json_decode(substr($line, strlen(self::MARK) + 1), true) : null;
 
             if (is_array($row) && count($row) === 5) {
@@ -111,45 +124,84 @@ final readonly class DataHider
     }
 
     /**
+     * @return list<list<mixed>>
+     */
+    public static function marked(string $output, string $mark): array
+    {
+        $rows = [];
+
+        foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
+            $row = str_starts_with($line, $mark . ' ') ? json_decode(substr($line, strlen($mark) + 1), true) : null;
+            is_array($row) && array_is_list($row) && $rows[] = $row;
+        }
+
+        return $rows;
+    }
+
+    /**
      * @param  list<HiddenColumn>  $hides
      * @param  array<string, array{length: int|null, nullable: bool}>  $facts
+     * @param  list<list<mixed>>  $triggers
+     * @param  list<list<mixed>>  $views
      */
-    public static function statements(DatabaseType $type, array $hides, array $facts, string $salt): string
+    public static function statements(DatabaseType $type, array $hides, array $facts, string $salt, array $triggers = [], array $views = []): string
     {
         $postgres = $type === DatabaseType::Postgresql;
+        $quote = fn(mixed $name): string => DataQueries::quote($type, (string) $name);
         $tables = [];
 
         foreach ($hides as $hide) {
             $tables[($hide->schema ?? '') . "\0" . $hide->table][] = $hide;
         }
 
-        $statements = array_map(function (array $columns) use ($type, $postgres, $facts, $salt): string {
-            $first = $columns[0];
-            $table = ($postgres ? DataQueries::quote($type, $first->schema ?? 'public') . '.' : '') . DataQueries::quote($type, $first->table);
-            $sets = implode(', ', array_map(fn(HiddenColumn $hide): string => DataQueries::quote($type, $hide->column) . ' = ' . self::value($type, $hide, $facts[$hide->key()] ?? ['length' => null, 'nullable' => true], $salt), $columns));
-            $mark = DataQueries::text($type, self::MARK . ' ' . $first->table);
+        if (!$postgres) {
+            $fired = array_map(fn(array $trigger): string => mb_strtolower((string) ($trigger[1] ?? '')), $triggers);
+            uasort($tables, fn(array $a, array $b): int => (int) in_array(mb_strtolower($b[0]->table), $fired, true) <=> (int) in_array(mb_strtolower($a[0]->table), $fired, true));
+        }
 
-            return "SELECT {$mark};\nUPDATE {$table} SET {$sets};";
-        }, array_values($tables));
+        $named = array_map(fn(array $columns): string => ($postgres ? $quote($columns[0]->schema ?? 'public') . '.' : '') . $quote($columns[0]->table), array_values($tables));
+        $updates = array_map(function (array $columns, string $table) use ($type, $facts, $salt, $quote): string {
+            $sets = implode(', ', array_map(fn(HiddenColumn $hide): string => $quote($hide->column) . ' = ' . self::value($type, $hide, $facts[$hide->key()] ?? ['length' => null, 'nullable' => true], $salt), $columns));
 
-        return $postgres
-            ? "BEGIN;\nSET LOCAL session_replication_role = replica;\n" . implode("\n", $statements) . "\nCOMMIT;\n"
-            : "SET SESSION FOREIGN_KEY_CHECKS = 0;\nSTART TRANSACTION;\n" . implode("\n", $statements) . "\nCOMMIT;\n";
+            return 'SELECT ' . DataQueries::text($type, self::MARK . ' ' . $columns[0]->table) . ";\nUPDATE {$table} SET {$sets};";
+        }, array_values($tables), $named);
+
+        if (!$postgres) {
+            return "SET SESSION FOREIGN_KEY_CHECKS = 0;\nSTART TRANSACTION;\n" . implode("\n", $updates) . "\nCOMMIT;\n";
+        }
+
+        $relation = fn(array $row): string => $quote($row[0]) . '.' . $quote($row[1]);
+        $off = array_map(fn(array $trigger): string => "ALTER TABLE ONLY {$relation($trigger)} DISABLE TRIGGER {$quote($trigger[2])};", $triggers);
+        $on = array_map(fn(array $trigger): string => "ALTER TABLE ONLY {$relation($trigger)} " . (self::ENABLE[$trigger[3] ?? ''] ?? 'ENABLE') . " TRIGGER {$quote($trigger[2])};", $triggers);
+        $refreshes = array_map(fn(array $view): string => 'SELECT ' . DataQueries::text($type, self::MARK . ' ' . $view[1]) . ";\nREFRESH MATERIALIZED VIEW {$relation($view)};", $views);
+        $analyses = array_map(fn(string $name): string => "ANALYZE {$name};", [...$named, ...array_map($relation, $views)]);
+
+        return implode("\n", [
+            'BEGIN;',
+            'SET LOCAL search_path = pg_catalog;',
+            'SET LOCAL row_security = off;',
+            ...$off,
+            ...$updates,
+            ...$on,
+            ...($refreshes === [] ? [] : ['SET LOCAL search_path TO DEFAULT;', ...$refreshes]),
+            'COMMIT;',
+            ...$analyses,
+        ]) . "\n";
     }
 
     /**
      * @param  list<HiddenColumn>  $hides
      */
-    public function hide(SSHConnection $connection, ManagedDatabase $copy, array $hides): void
+    public function hide(SSHConnection $connection, ManagedDatabase $copy, array $hides, #[\SensitiveParameter] string $password): void
     {
         if ($hides === []) {
             return;
         }
 
         $type = $copy->type;
-        $name = (string) $copy->name;
-        $client = $type === DatabaseType::Postgresql ? $this->postgres->reader($name) . ' -Atq' : $this->mysql->client() . ' -NB -D ' . escapeshellarg($name);
-        $read = $connection->executeWithInput($client, self::facts($type, $hides), sudo: true);
+        $postgres = $type === DatabaseType::Postgresql;
+        $reader = $postgres ? $this->postgres->reader((string) $copy->name) . ' -Atq' : $this->mysql->client() . ' -NBr -D ' . escapeshellarg((string) $copy->name);
+        $read = $connection->executeWithInput($reader, self::facts($type, $hides), sudo: true);
 
         if (!$read->successful()) {
             throw new HidingRefused(null, self::said($read->output));
@@ -162,12 +214,30 @@ final readonly class DataHider
             throw HidingRefused::missing($missing);
         }
 
-        $done = $connection->executeWithInput($client, self::statements($type, $hides, $facts, Str::random(32)), sudo: true, timeout: self::SECONDS);
+        $statements = self::statements($type, $hides, $facts, Str::random(32), self::marked($read->output, self::TRIGGER), $postgres ? self::marked($read->output, self::VIEW) : []);
+        $done = $postgres ? $this->asOwner($connection, $copy, $password, $statements) : $connection->executeWithInput($reader, $statements, sudo: true, timeout: self::SECONDS);
 
         if (!$done->successful()) {
             preg_match_all('/^' . self::MARK . ' (.+)$/m', $done->output, $marks);
 
             throw new HidingRefused(($marks[1] === [] ? null : end($marks[1])) ?: null, self::said($done->output));
+        }
+    }
+
+    private function asOwner(SSHConnection $connection, ManagedDatabase $copy, #[\SensitiveParameter] string $password, string $statements): SSHResult
+    {
+        $name = (string) $copy->name;
+        $user = (string) $copy->db_user;
+        $port = (int) $copy->port;
+        $passfile = trim($connection->execute('mktemp', sudo: true)->throw()->output);
+
+        try {
+            $connection->uploadContent($this->postgres->passfile($name, $user, $port, $password), $passfile);
+            $connection->execute('chown nobody ' . escapeshellarg($passfile), sudo: true)->throw();
+
+            return $connection->executeWithInput($this->postgres->owner($passfile, $port, $user, $name) . ' -Atq', $statements, timeout: self::SECONDS, sudo: true);
+        } finally {
+            $connection->execute('rm -f ' . escapeshellarg($passfile), sudo: true);
         }
     }
 

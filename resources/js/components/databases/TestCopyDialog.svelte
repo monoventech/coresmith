@@ -20,14 +20,12 @@
         open = $bindable(false),
         database,
         copies,
-        places,
-        newest
+        places
     }: {
         open?: boolean
         database: string
         copies: TestCopySource
         places: RestorePlace[]
-        newest: string | null
     } = $props()
 
     let on = $state('')
@@ -38,11 +36,15 @@
     let working = $state(false)
     let errors = $state<Record<string, string>>({})
 
+    const elsewhere = $derived(on !== '' && on !== copies.server)
+    const newest = $derived(elsewhere ? copies.newest.bucket : copies.newest.here)
     const sources = $derived([
         {
             value: 'newest',
             label: 'The newest backup',
-            note: newest ?? `${database} has no backup yet.`,
+            note:
+                newest ??
+                (elsewhere ? `${database} has no backup in your bucket yet.` : `${database} has no backup yet.`),
             disabled: newest === null
         },
         { value: 'now', label: 'A backup made now', note: `Coresmith backs up ${database} first.`, disabled: false },
@@ -64,6 +66,12 @@
             moment = ''
             errors = {}
         })
+    })
+
+    $effect(() => {
+        if (newest === null && untrack(() => from) === 'newest') {
+            from = 'now'
+        }
     })
 
     function send(event: SubmitEvent) {

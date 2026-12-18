@@ -12,6 +12,7 @@ use App\Exceptions\HidingRefused;
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
+use App\Exceptions\TestCopyStuck;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
@@ -120,6 +121,8 @@ final class GoBackInTime implements ShouldQueue
             $progress->finish(false, $refused->getMessage());
         } catch (HidingRefused $refused) {
             $progress->finish(false, $copies->reason($refused, $this->database));
+        } catch (TestCopyStuck $stuck) {
+            $progress->finish(false, $stuck->getMessage());
         } catch (ConnectionException) {
             $progress->finish(false, "Coresmith couldn't reach the bucket. Check it's online, then delete {$name} and try again.");
         } catch (Throwable $e) {
@@ -133,7 +136,7 @@ final class GoBackInTime implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->progress()->finish(false, "Making {$this->database->name} stopped before it finished, so delete it and try again. {$this->of()} wasn't touched.");
+        $this->progress()->finish(false, app(TestCopies::class)->abandoned($this->database) ?? "Making {$this->database->name} stopped before it finished, so delete it and try again. {$this->of()} wasn't touched.");
     }
 
     private function of(): string

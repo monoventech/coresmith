@@ -21,6 +21,7 @@ use App\Services\Database\DatabaseCopies;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RestoreProgress;
+use App\Services\Database\TestCopies\HiddenColumn;
 use App\Services\Database\TestCopies\TestCopies;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -42,8 +43,9 @@ final class RefreshTestCopy implements ShouldQueue
 
     /**
      * @param  list<string>  $stop
+     * @param  list<array{schema: string|null, table: string, column: string, as: string}>|null  $hides
      */
-    public function __construct(public readonly ManagedDatabase $copy, public readonly string $from, public readonly string $stamp, public readonly array $stop, public readonly string $by)
+    public function __construct(public readonly ManagedDatabase $copy, public readonly string $from, public readonly string $stamp, public readonly array $stop, public readonly string $by, public readonly ?array $hides = null)
     {
         $this->onQueue('provisioning');
     }
@@ -82,7 +84,7 @@ final class RefreshTestCopy implements ShouldQueue
             $pause->isEmpty() || $progress->step('stopping');
             $pause->stop();
             $progress->step('restoring');
-            $copies->load($connection, $this->copy, $working, $progress);
+            $copies->load($connection, $this->copy, $working, $progress, $this->hides === null ? null : array_map(HiddenColumn::from(...), $this->hides));
             $error = null;
         } catch (AppWouldNotStop $e) {
             $progress->end('stopping', RestoreSteps::FAILED);
@@ -116,7 +118,11 @@ final class RefreshTestCopy implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->progress()->finish(false, "Refreshing {$this->copy->name} stopped before it finished. Apps that Coresmith stopped for it may still be down, so start them from their pages, then refresh it again.");
+        $stuck = app(TestCopies::class)->abandoned($this->copy);
+
+        $this->progress()->finish(false, $stuck === null
+            ? "Refreshing {$this->copy->name} stopped before it finished. Apps that Coresmith stopped for it may still be down, so start them from their pages, then refresh it again."
+            : "{$stuck} Apps that Coresmith stopped for it may still be down, so start them from their pages.");
     }
 
     private function progress(): RestoreProgress

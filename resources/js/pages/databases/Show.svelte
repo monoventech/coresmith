@@ -921,7 +921,6 @@
                                 copies={test_copies}
                                 database={database.name}
                                 places={restore_places}
-                                newest={backups?.rows[0]?.when ?? null}
                                 busy={unavailable}
                             />
                         {/if}

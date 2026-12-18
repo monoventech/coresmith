@@ -20,6 +20,8 @@ const REFRESH = '/e2e-test-copy-refresh'
 
 const source = {
     role: 'source',
+    server: '01aaaaaaaaaaaaaaaaaaaaaaaa',
+    newest: { here: 'Dec 18, 02:31', bucket: null },
     refusal: null,
     copies: [
         {
@@ -133,6 +135,31 @@ test.describe('making a test copy', () => {
             })
     })
 
+    test('a copy on another server starts from the newest backup in the bucket, or from one made now', async ({
+        page
+    }) => {
+        await showing(page, source, {
+            restore_places: [
+                { id: '01aaaaaaaaaaaaaaaaaaaaaaaa', name: 'forge-01', reason: null },
+                { id: '01bbbbbbbbbbbbbbbbbbbbbbbb', name: 'forge-02', reason: null }
+            ]
+        })
+        await serving(page, listing)
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await card(page).getByRole('button', { name: 'Make a test copy' }).click()
+        const newest = dialog(page).getByRole('radio', { name: 'The newest backup' })
+
+        await expect(newest).toBeChecked()
+        await expect(dialog(page).locator('#test-copy-from-newest-note')).toHaveText('Dec 18, 02:31')
+        await dialog(page).getByLabel('Make it on').selectOption('01bbbbbbbbbbbbbbbbbbbbbbbb')
+
+        await expect(newest).toBeDisabled()
+        await expect(dialog(page).locator('#test-copy-from-newest-note')).toHaveText(
+            'ledger_production has no backup in your bucket yet.'
+        )
+        await expect(dialog(page).getByRole('radio', { name: 'A backup made now' })).toBeChecked()
+    })
+
     test('columns that cannot be read say why, and the copy waits for them', async ({ page }) => {
         const error =
             "Coresmith couldn't read ledger_production's columns, because forge-01 didn't answer. Try again once it does, or use Restore as a new database for a plain copy."
@@ -197,6 +224,46 @@ test.describe("a test copy's page", () => {
         await dialog(page).getByLabel('Type ledger_production to confirm').fill('ledger_production')
         await expect(confirm).toBeEnabled()
         await noSidewaysScroll(page)
+    })
+
+    test('keeps a hidden column the source no longer has until it is unticked, and sends the columns as shown', async ({
+        page
+    }) => {
+        const phone = { schema: null, table: 'users', column: 'phone', as: 'empty', label: 'users.phone' }
+        await showing(page, { ...copy, hides: [...copy.hides, phone] }, { restore: null })
+        await serving(page, listing)
+        let sent: Record<string, unknown> | null = null
+        await page.route(`**${REFRESH}`, async (route) => {
+            sent = route.request().postDataJSON() as Record<string, unknown>
+            await route.abort()
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await page
+            .getByTestId('test-copy-notice')
+            .getByRole('button', { name: 'Refresh from ledger_production' })
+            .click()
+        await dialog(page).getByRole('button', { name: 'Change the hidden columns' }).click()
+        const gone = dialog(page).getByRole('checkbox', { name: 'users.phone Not in ledger_production now' })
+
+        await expect(gone).toBeChecked()
+        await expect(dialog(page).getByTestId('test-copy-refresh-columns-count')).toHaveText('Hides 3 columns.')
+        await gone.uncheck()
+        await expect(gone).not.toBeChecked()
+        await expect(dialog(page).getByTestId('test-copy-refresh-columns-count')).toHaveText('Hides 2 columns.')
+        await dialog(page).getByLabel('Type ledger_production to confirm').fill('ledger_production')
+        await dialog(page).getByRole('button', { name: 'Refresh ledger_production' }).click()
+
+        await expect
+            .poll(() => sent)
+            .toEqual({
+                from: 'newest',
+                name: 'ledger_production',
+                stop: [],
+                hides: [
+                    { schema: null, table: 'users', column: 'email', as: 'email' },
+                    { schema: null, table: 'users', column: 'first_name', as: 'text' }
+                ]
+            })
     })
 
     test('whose source is gone says so and offers no refresh', async ({ page }) => {

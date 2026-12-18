@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Exceptions\HidingRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
+use App\Exceptions\TestCopyStuck;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseCopies;
@@ -102,6 +103,8 @@ final class FillNewDatabase implements ShouldQueue
             $progress->finish(false, $full->getMessage());
         } catch (HidingRefused $refused) {
             $progress->finish(false, $copies->reason($refused, $this->database));
+        } catch (TestCopyStuck $stuck) {
+            $progress->finish(false, $stuck->getMessage());
         } catch (Throwable $e) {
             $reason = SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
             $progress->finish(false, "Coresmith couldn't fill {$name} with the backup from {$progress->when()}, so delete it and try again. {$reason}");
@@ -113,7 +116,11 @@ final class FillNewDatabase implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->progress()->finish(false, "Filling {$this->database->name} stopped before it finished, so delete it and restore the backup again. {$this->source->name} wasn't touched.");
+        $stuck = app(TestCopies::class)->abandoned($this->database);
+
+        $this->progress()->finish(false, $stuck ?? ($this->database->isTestCopy()
+            ? "Making {$this->database->name} stopped before it finished, so delete it and try again. {$this->source->name} wasn't touched."
+            : "Filling {$this->database->name} stopped before it finished, so delete it and restore the backup again. {$this->source->name} wasn't touched."));
     }
 
     private function copy(SSHConnection $connection, OffsiteBackups $offsite, string $working): void

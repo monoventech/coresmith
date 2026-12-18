@@ -264,6 +264,11 @@ final class PostgresDriver
         return $this->client($database) . ' -c ' . escapeshellarg($sql);
     }
 
+    public function owner(string $passfile, int $port, string $user, string $database): string
+    {
+        return 'runuser -u nobody -- env PGPASSFILE=' . escapeshellarg($passfile) . " psql -X -h 127.0.0.1 -p {$port} -U " . escapeshellarg(SafeName::assertDatabaseIdentifier($user)) . ' -d ' . escapeshellarg(SafeName::assertDatabaseIdentifier($database)) . ' -v ON_ERROR_STOP=1';
+    }
+
     public function reader(string $database = 'postgres'): string
     {
         return "sudo -u postgres env PGOPTIONS='-c search_path=pg_catalog' psql -X -v ON_ERROR_STOP=1 -d " . escapeshellarg(SafeName::assertDatabaseIdentifier($database));

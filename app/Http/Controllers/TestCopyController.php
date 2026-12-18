@@ -17,6 +17,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RestorePlaces;
+use App\Services\Database\TestCopies\HiddenColumn;
 use App\Services\Database\TestCopies\TestCopies;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -66,6 +67,11 @@ final class TestCopyController extends Controller
         $refusal = $copies->refusal($source);
         $refusal === null || throw ValidationException::withMessages(['from' => $refusal]);
         $from = (string) $request->validated('from');
+
+        if ($from === TestCopies::NOW && !$server->is($source->server) && $source->team?->backupDestination === null) {
+            throw ValidationException::withMessages(['from' => "A backup made now reaches {$server->name} through your bucket, and this team has none. Refresh it from {$source->name}'s newest backup, or connect a bucket in Settings, Team first."]);
+        }
+
         $stamp = $from === TestCopies::NEWEST ? $copies->newest($source, $server)->stamp : now()->format('YmdHis');
         $by = (string) $request->user()->getKey();
 
@@ -78,8 +84,7 @@ final class TestCopyController extends Controller
         }
 
         $hides = $request->hides();
-        $hides === null || $database->forceFill(['branch' => [...(array) $database->branch, 'hides' => array_map(fn($hide): array => $hide->toArray(), $hides)]])->save();
-        RefreshTestCopy::dispatch($database->fresh() ?? $database, $from, $stamp, $request->stops(), $by);
+        RefreshTestCopy::dispatch($database->fresh() ?? $database, $from, $stamp, $request->stops(), $by, $hides === null ? null : array_map(fn(HiddenColumn $hide): array => $hide->toArray(), $hides));
 
         return back()->with('success', "Refreshing {$database->name} from {$source->name}.");
     }

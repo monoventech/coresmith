@@ -44,20 +44,25 @@
     let status = $state<'loading' | 'ready' | 'failed'>('loading')
     let failure = $state('')
     let columns = $state<Column[]>([])
+    let gone = $state<Column[]>([])
     let suggested = $state<Column[]>([])
     let chosen = $state<Record<string, Kind>>({})
+    let pinned = $state<string[]>([])
     let every = $state(false)
     let query = $state('')
     let page = $state(1)
 
-    const known = $derived(new Map(columns.map((column) => [hiddenKey(column), column])))
+    const all = $derived([...columns, ...gone])
+    const known = $derived(new Map(all.map((column) => [hiddenKey(column), column])))
+    const missing = $derived(new Set(gone.map(hiddenKey)))
     const shortlist = $derived([
         ...suggested,
-        ...columns.filter(
-            (column) => hiddenKey(column) in chosen && !suggested.some((hint) => hiddenKey(hint) === hiddenKey(column))
+        ...all.filter(
+            (column) =>
+                pinned.includes(hiddenKey(column)) && !suggested.some((hint) => hiddenKey(hint) === hiddenKey(column))
         )
     ])
-    const listed = $derived(every ? columns : shortlist)
+    const listed = $derived(every ? all : shortlist)
     const matching = $derived(
         listed.filter((column) => hiddenLabel(column).toLowerCase().includes(query.trim().toLowerCase()))
     )
@@ -82,6 +87,7 @@
 
         if (on) {
             next[key] = next[key] ?? as
+            pinned = pinned.includes(key) ? pinned : [...pinned, key]
         } else {
             delete next[key]
         }
@@ -124,8 +130,13 @@
             columns = body.tables.flatMap((table) =>
                 table.columns.map((column) => ({ schema: table.schema, table: table.name, column }))
             )
+            const listedKeys = new Set(columns.map(hiddenKey))
+            gone = (initial ?? [])
+                .filter((hide) => !listedKeys.has(hiddenKey(hide)))
+                .map(({ schema, table, column }) => ({ schema, table, column }))
             suggested = body.suggested.map(({ schema, table, column }) => ({ schema, table, column }))
             chosen = Object.fromEntries((initial ?? body.suggested).map((hide) => [hiddenKey(hide), hide.as]))
+            pinned = Object.keys(chosen)
             sync()
             status = 'ready'
             onready?.(true)
@@ -142,7 +153,7 @@
     <legend class="mb-1 p-0 text-[13px] font-medium">Hide personal data</legend>
     <p id="{id}-columns-hint" class="m-0 mb-2 text-[12.5px] text-muted-foreground">
         Coresmith ticks the columns that look personal. Hidden emails become addresses that can't receive mail, and
-        hidden text gets a stand-in that stays unique.
+        hidden text becomes a stand-in. Equal values get equal stand-ins, so joins on them still match.
     </p>
 
     {#if status === 'loading'}
@@ -197,8 +208,11 @@
                         />
                         <Label
                             for="{id}-column-{at}"
-                            class="flex min-h-11 min-w-0 flex-1 items-center font-mono text-[12.5px] font-normal"
-                            title={label}><span class="truncate">{label}</span></Label
+                            class="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center font-mono text-[12.5px] font-normal"
+                            title={label}
+                            ><span class="max-w-full truncate">{label}</span>{#if missing.has(key)}<span
+                                    class="font-sans text-[11.5px] text-muted-foreground">Not in {database} now</span
+                                >{/if}</Label
                         >
                         {#if on}
                             <div class="w-28 shrink-0">

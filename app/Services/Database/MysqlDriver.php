@@ -68,12 +68,17 @@ final class MysqlDriver
         return "ALTER USER '{$user}'@'localhost' ACCOUNT " . ($locked ? 'LOCK' : 'UNLOCK') . ';';
     }
 
-    public function endSessions(string $database): string
+    /**
+     * @param  list<string>  $users
+     */
+    public function endSessions(string $database, array $users = []): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
         $client = $this->client();
+        $named = implode(', ', array_map(fn(string $user): string => "'" . SafeName::assertDatabaseIdentifier($user) . "'", $users));
+        $whose = $named === '' ? '' : " OR USER IN ({$named})";
 
-        return "{$client} -NB -e " . escapeshellarg("SELECT ID FROM information_schema.PROCESSLIST WHERE DB = '{$database}' AND ID <> CONNECTION_ID()") . " | while read -r id; do {$client} -e \"KILL \$id\" 2> /dev/null; done; true";
+        return "{$client} -NB -e " . escapeshellarg("SELECT ID FROM information_schema.PROCESSLIST WHERE (DB = '{$database}'{$whose}) AND ID <> CONNECTION_ID()") . " | while read -r id; do {$client} -e \"KILL \$id\" 2> /dev/null; done; true";
     }
 
     public function logsPasswords(SSHConnection $connection): bool
