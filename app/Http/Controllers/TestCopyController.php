@@ -9,7 +9,9 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Enums\Ability;
+use App\Http\Requests\Database\TestCopyRefreshRequest;
 use App\Http\Requests\Database\TestCopyRequest;
+use App\Jobs\RefreshTestCopy;
 use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -49,6 +51,37 @@ final class TestCopyController extends Controller
         $copy = $copies->make($request->user(), $database, $on, $from, $request->hides(), $kept, $moment);
 
         return to_route('servers.databases.show', [$on, $copy])->with('success', "Making {$copy->name}" . ($on->is($server) ? '' : " on {$on->name}") . ", a test copy of {$database->name}.");
+    }
+
+    public function refresh(TestCopyRefreshRequest $request, Server $server, ManagedDatabase $database, TestCopies $copies): RedirectResponse
+    {
+        abort_unless($database->server_id === $server->id && $database->isTestCopy(), 404);
+        $source = $database->testCopySource();
+
+        if ($source === null) {
+            return back()->with('error', ((array) $database->branch)['of_name'] . " is gone, so {$database->name} can't be refreshed.");
+        }
+
+        $this->authorize('restore', $source);
+        $refusal = $copies->refusal($source);
+        $refusal === null || throw ValidationException::withMessages(['from' => $refusal]);
+        $from = (string) $request->validated('from');
+        $stamp = $from === TestCopies::NEWEST ? $copies->newest($source, $server)->stamp : now()->format('YmdHis');
+        $by = (string) $request->user()->getKey();
+
+        $claimed = $database->newQuery()->whereKey($database->getKey())->where(fn($query) => $query->whereNull('restore')->orWhere('restore->state', '!=', 'running'))->update(['restore' => json_encode([
+            'state' => 'running', 'stamp' => $stamp, 'step' => 'queued', 'copy_of' => $source->name, 'of' => (string) $source->getKey(), 'test' => true, 'refresh' => true, 'safety' => null, 'error' => null, 'by' => $by, 'started_at' => now()->toIso8601String(), 'finished_at' => null,
+        ])]);
+
+        if ($claimed === 0) {
+            return back()->with('error', "{$database->name} is already being filled. Try again once it's done.");
+        }
+
+        $hides = $request->hides();
+        $hides === null || $database->forceFill(['branch' => [...(array) $database->branch, 'hides' => array_map(fn($hide): array => $hide->toArray(), $hides)]])->save();
+        RefreshTestCopy::dispatch($database->fresh() ?? $database, $from, $stamp, $request->stops(), $by);
+
+        return back()->with('success', "Refreshing {$database->name} from {$source->name}.");
     }
 
     private function assertSource(Request $request, Server $server, ManagedDatabase $database, TestCopies $copies): void

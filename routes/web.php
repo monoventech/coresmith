@@ -423,6 +423,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/test-copies', [TestCopyController::class, 'store'])
         ->middleware('throttle:6,1,database-test-copy')
         ->name('servers.databases.test-copies.store');
+    Route::post('servers/{server}/databases/{database}/refresh', [TestCopyController::class, 'refresh'])
+        ->middleware('throttle:6,1,database-test-copy')
+        ->name('servers.databases.test-copies.refresh');
     Route::post('servers/{server}/databases/{database}/take-over', DatabaseHandOverController::class)
         ->middleware('throttle:6,1,database-take-over')
         ->name('servers.databases.take-over');

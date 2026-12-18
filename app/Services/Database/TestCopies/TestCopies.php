@@ -192,7 +192,7 @@ final readonly class TestCopies
         return array_map(HiddenColumn::from(...), array_values(array_filter((array) (((array) $copy->branch)['hides'] ?? []), is_array(...))));
     }
 
-    private function newest(ManagedDatabase $source, Server $on): Backup
+    public function newest(ManagedDatabase $source, Server $on): Backup
     {
         $elsewhere = !$on->is($source->server);
         $backups = collect($this->backups->list($source)->backups)->filter(fn(Backup $backup): bool => !$elsewhere || $backup->inS3())->sortByDesc('stamp');

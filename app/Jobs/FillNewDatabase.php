@@ -11,9 +11,9 @@ namespace App\Jobs;
 use App\Exceptions\HidingRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
-use App\Models\BackupDestination;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
+use App\Services\Database\DatabaseCopies;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RestoreProgress;
@@ -118,22 +118,7 @@ final class FillNewDatabase implements ShouldQueue
 
     private function copy(SSHConnection $connection, OffsiteBackups $offsite, string $working): void
     {
-        $connection->execute('mkdir -p ' . escapeshellarg(dirname($working)), sudo: true)->throw();
-
-        if ($this->key === null) {
-            $source = DatabaseManager::BACKUP_ROOT . "/{$this->source->name}/{$this->source->name}-{$this->stamp}.sql.gz";
-            $connection->execute('cp -p ' . escapeshellarg($source) . ' ' . escapeshellarg($working), sudo: true)->throw();
-
-            return;
-        }
-
-        $destination = $this->source->team?->backupDestination;
-
-        if (!$destination instanceof BackupDestination) {
-            throw new RuntimeException('The team no longer sends backups to S3.');
-        }
-
-        $offsite->fetch($connection, $destination, $this->key, $working, $this->size);
+        DatabaseCopies::bring($connection, $offsite, $this->source, $this->stamp, $this->key, $this->size, $working);
     }
 
     private function progress(): RestoreProgress

@@ -5,9 +5,13 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\FillNewDatabase;
 use App\Jobs\MakeTestCopy;
+use App\Jobs\RefreshTestCopy;
+use App\Models\Application;
+use App\Models\DatabaseUser;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
@@ -203,4 +207,81 @@ test('the dialog gets the text columns and the ones that look personal, and hear
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->refuseConnections());
     $this->actingAs(testCopyOwner($source->team))->getJson(route('servers.databases.test-copies.columns', [$source->server, $source]))
         ->assertOk()->assertJson(['error' => "Coresmith couldn't read shop's columns, because forge-01 didn't answer. Try again once it does, or use Restore as a new database for a plain copy."]);
+});
+
+test("a refresh keeps the copy's name, users and password, stops and starts its apps, and hides the data again", function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]);
+    DatabaseUser::factory()->create(['database_id' => $copy->id, 'name' => 'reports']);
+    $app = Application::factory()->for($source->server)->for($source->team)->create(['name' => 'staging', 'power_state' => PowerState::Active, 'current_release' => '20261215-090000']);
+    $owner = testCopyOwner($source->team);
+    testCopyTransport();
+
+    $this->actingAs($owner)->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test', 'stop' => [$app->id]])->assertSessionHas('success', 'Refreshing shop_test from shop.');
+    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->copy->is($copy) && $job->stamp === TEST_COPY_STAMP && $job->stop === [$app->id]);
+
+    $transport = testCopyTransport()->respondToSequence("-d 'shop_test' -Atq", [["coresmith-hiding [null, \"users\", \"email\", 255, true]\n"], ["coresmith-hiding users\n"]]);
+    app()->call([new RefreshTestCopy($copy->fresh(), 'newest', TEST_COPY_STAMP, [$app->id], (string) $owner->id), 'handle']);
+
+    $copy->refresh();
+    $sent = implode("\n", $transport->inputs());
+    expect($copy->restore)->toMatchArray(['state' => 'done', 'error' => null, 'refresh' => true])
+        ->and($copy->only(['name', 'db_user', 'db_password']))->toBe(['name' => 'shop_test', 'db_user' => 'shop_test', 'db_password' => 'C0pyPassw0rd'])
+        ->and(array_keys($copy->restore['steps']))->toBe(['copying', 'stopping', 'restoring', 'hiding', 'starting'])
+        ->and($sent)->toContain('ALTER ROLE "reports" NOLOGIN;', 'UPDATE "public"."users" SET "email"', 'ALTER ROLE "reports" LOGIN;', "WITH PASSWORD 'C0pyPassw0rd'")
+        ->and(implode("\n", $transport->commands()))->toContain('DROP DATABASE')
+        ->and($app->refresh()->power_state)->toBe(PowerState::Active)
+        ->and(Activity::query()->where('description', 'database_test_refreshed')->sole()->properties->all())->toBe(['of' => 'shop', 'hides' => 1]);
+});
+
+test("a refresh needs the copy's name typed, waits for one already running, and stops when the source is gone", function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $owner = testCopyOwner($source->team);
+    testCopyTransport();
+    $refresh = fn(array $asked = []) => $this->actingAs($owner)->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test', ...$asked]);
+
+    $refresh(['name' => 'shop'])->assertSessionHasErrors(['name' => 'Type shop_test to confirm.']);
+    $copy->forceFill(['restore' => ['state' => 'running', 'step' => 'restoring']])->save();
+    $refresh()->assertSessionHas('error', "shop_test is already being filled. Try again once it's done.");
+    $copy->forceFill(['restore' => null])->save();
+    $source->delete();
+    $refresh()->assertSessionHas('error', "shop is gone, so shop_test can't be refreshed.");
+
+    Queue::assertNothingPushed();
+});
+
+test('changing the hidden columns on a refresh keeps them for the next one', function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]);
+    testCopyTransport();
+    $hides = [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'text'], ['schema' => null, 'table' => 'users', 'column' => 'phone', 'as' => 'empty']];
+
+    $this->actingAs(testCopyOwner($source->team))->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'now', 'name' => 'shop_test', 'hides' => $hides])->assertSessionHas('success');
+
+    expect($copy->refresh()->branch['hides'])->toBe($hides);
+    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->from === 'now');
+});
+
+test('a refresh whose hiding fails empties the copy, gives back the stored password and starts the apps again', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'gone', 'as' => 'text']]);
+    $app = Application::factory()->for($source->server)->for($source->team)->create(['name' => 'staging', 'power_state' => PowerState::Active, 'current_release' => '20261215-090000']);
+    $owner = testCopyOwner($source->team);
+    $copy->forceFill(['restore' => ['state' => 'running', 'stamp' => TEST_COPY_STAMP, 'step' => 'queued', 'copy_of' => 'shop', 'test' => true, 'refresh' => true]])->save();
+    $transport = testCopyTransport()->respondTo("-d 'shop_test' -Atq", '');
+
+    app()->call([new RefreshTestCopy($copy->fresh(), 'newest', TEST_COPY_STAMP, [$app->id], (string) $owner->id), 'handle']);
+
+    $copy->refresh();
+    $inputs = $transport->inputs();
+    $emptied = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'DROP DATABASE'))->keys()->last();
+    expect($copy->restore)->toMatchArray(['state' => 'failed', 'error' => "users.gone isn't in the data any more, so Coresmith emptied shop_test. Change the hidden columns, then refresh it."])
+        ->and(array_keys($copy->restore['steps']))->toContain('starting')
+        ->and(collect($inputs)->filter(fn(string $input): bool => str_contains($input, "WITH PASSWORD 'C0pyPassw0rd'"))->keys()->last())->toBeGreaterThan($emptied)
+        ->and($app->refresh()->power_state)->toBe(PowerState::Active)
+        ->and(Activity::query()->where('description', 'database_test_refreshed')->exists())->toBeFalse();
 });
