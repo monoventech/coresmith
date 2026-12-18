@@ -306,8 +306,7 @@ final readonly class ReplicaSwitch
         }
 
         $history->forceFill(['server_id' => $to->getKey()])->save();
-        $cut = ((array) $replica->switch)['reached'] ?? null;
-        app(DatabaseHistories::class)->switched($history->setRelation('server', $to), $cut === null ? null : $this->startsAt($replica), $cut);
+        app(DatabaseHistories::class)->switched($history->setRelation('server', $to), $this->startsAt($replica), ((array) $replica->switch)['reached'] ?? null);
     }
 
     private function installed(Server $server, string $type): void
@@ -350,7 +349,7 @@ final readonly class ReplicaSwitch
         $history = DatabaseHistory::of($now, $replica->type);
 
         if ($history?->state === DatabaseHistory::ON) {
-            rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history, newLine: false, from: ((array) $replica->switch)['reached'] ?? null ? $this->startsAt($replica) : null));
+            rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history, newLine: false, from: $this->startsAt($replica)));
         } elseif ($replica->type === DatabaseType::Postgresql && ($history === null || $history->state === DatabaseHistory::FAILED)) {
             rescue(fn() => app(HistoryEngines::class)->for($replica->type)->turnOffLeftover($this->connections->for($now)));
         }
@@ -362,16 +361,16 @@ final readonly class ReplicaSwitch
         $this->note($replica, ['step' => $step]);
     }
 
+    private function startsAt(DatabaseReplica $replica): ?string
+    {
+        $switch = (array) $replica->switch;
+
+        return is_string($switch['at'] ?? null) && is_string($switch['reached'] ?? null) ? Str::beforeLast($switch['at'], ':') : null;
+    }
+
     /**
      * @param  array<string, mixed>  $more
      */
-    private function startsAt(DatabaseReplica $replica): ?string
-    {
-        $at = ((array) $replica->switch)['at'] ?? null;
-
-        return is_string($at) ? Str::beforeLast($at, ':') : null;
-    }
-
     private function note(DatabaseReplica $replica, array $more): void
     {
         $replica->forceFill(['switch' => [...(array) $replica->switch, ...$more]])->save();
