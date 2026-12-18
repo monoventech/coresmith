@@ -19,6 +19,8 @@ use App\Models\TerminalSession;
 use App\Models\User;
 use App\Services\Teams\TeamInvitations;
 use App\Services\Terminal\TerminalInbox;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
@@ -121,18 +123,42 @@ test('a removal whose account delete fails leaves them on the team with their ac
         ->and(Activity::query()->where('description', 'member_removed')->exists())->toBeFalse();
 });
 
-test("a deleted account's own GitHub goes with it, and none of it becomes the team's", function () {
+test("a deleted account's own GitHub goes with it from every team, each token revoked once, and none of it becomes a team's", function () {
+    Http::fake(['api.github.com/installation/token' => Http::response(null, 204)]);
     $team = removingMembersTeam();
     $developer = removingMembersJoin($team, TeamRole::Developer);
-    $github = GitHubApp::factory()->create(['team_id' => $team->id, 'user_id' => $developer->id]);
-    $own = SourceProvider::factory()->githubApp($github)->create(['team_id' => $team->id, 'user_id' => $developer->id, 'name' => 'lena-b']);
-    $application = Application::factory()->for($team)->create(['source_provider_id' => $own->id, 'repository_id' => '881', 'created_by' => $developer->id]);
+    $before = Team::factory()->create();
+    $own = collect(['ghs_lena_here' => $team, 'ghs_lena_before' => $before])->map(fn(Team $each, string $token): SourceProvider => SourceProvider::factory()
+        ->githubApp(GitHubApp::factory()->create(['team_id' => $each->id, 'user_id' => $developer->id]))
+        ->create(['team_id' => $each->id, 'user_id' => $developer->id, 'access_token' => $token, 'token_expires_at' => now()->addHour()]));
+    $application = Application::factory()->for($team)->create(['source_provider_id' => $own['ghs_lena_here']->id, 'repository_id' => '881', 'created_by' => $developer->id]);
 
     removingMembersRemove($team->owner, $team, $developer)->assertSessionHas('success', 'Member removed and account deleted.');
 
-    expect(SourceProvider::query()->where('team_id', $team->id)->exists())->toBeFalse()
-        ->and(GitHubApp::query()->where('team_id', $team->id)->exists())->toBeFalse()
+    expect(SourceProvider::query()->whereIn('team_id', [$team->id, $before->id])->exists())->toBeFalse()
+        ->and(SourceProvider::onlyTrashed()->whereKey($own->pluck('id'))->get()->map(fn(SourceProvider $gone): ?string => $gone->getRawOriginal('access_token'))->all())->toBe([null, null])
+        ->and(GitHubApp::query()->whereIn('team_id', [$team->id, $before->id])->exists())->toBeFalse()
         ->and($application->fresh()->githubProblem())->toBe('removed');
+    Http::assertSentCount(2);
+    Http::assertSent(fn(Request $request): bool => $request->header('Authorization') === ['Bearer ghs_lena_here']);
+    Http::assertSent(fn(Request $request): bool => $request->header('Authorization') === ['Bearer ghs_lena_before']);
+});
+
+test('a removal that fails part way revokes nothing and leaves their own GitHub as it was', function () {
+    Http::fake();
+    $team = removingMembersTeam();
+    $leaver = removingMembersJoin($team, TeamRole::Developer);
+    Team::factory()->create(['owner_id' => $leaver->id]);
+    $github = GitHubApp::factory()->create(['team_id' => $team->id, 'user_id' => $leaver->id]);
+    $own = SourceProvider::factory()->githubApp($github)->create(['team_id' => $team->id, 'user_id' => $leaver->id, 'access_token' => 'ghs_kept', 'token_expires_at' => now()->addHour()]);
+
+    removingMembersRemove($team->owner, $team, $leaver)->assertServerError();
+
+    expect($own->fresh())->not->toBeNull()
+        ->and($own->fresh()->trashed())->toBeFalse()
+        ->and($own->fresh()->access_token)->toBe('ghs_kept')
+        ->and($github->fresh())->not->toBeNull();
+    Http::assertNothingSent();
 });
 
 test('someone who is also on another team here keeps their account', function () {
