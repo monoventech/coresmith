@@ -10,6 +10,27 @@
 ### Fixed
 - fix: two database dialogs ask for the tables when they open (#384)
 
+## What's new
+
+- **Connect an app from a database's page.** Under **Connected apps**, choose **Connect an app** and pick one. Coresmith gives it the database's connection and restarts it, which takes a few seconds. When the database has no tables yet, it suggests a deploy instead, so the app's migrations can make them. An app on another server reaches the database over a private link between the two. **Disconnect** takes an app off the list and leaves its variables as they are. [Connect an app](https://coresmith.io/docs/databases/databases#connect-an-app)
+- **Replicas for MySQL and MariaDB.** A second server keeps a live copy of every MySQL or MariaDB database, and if the first server dies, the page offers to switch to it. Your apps go on without a deploy. MariaDB may restart once, for a few seconds, before its first copy, and the dialog says so first. It's on Business and in self-hosted Coresmith. [How replicas work](https://coresmith.io/docs/databases/replica)
+- **Databases over the API.** A token can list databases, make one for an app, read its connection, start a backup and make a new database from a backup. Each of these is a separate ability when you create the token, and every password a token reads is in the audit log. [API reference](https://coresmith.io/docs/reference/api)
+
+## Fixed
+
+- **After a switch to a PostgreSQL replica, apps get the new address sooner.** They used to wait until the first server had come back as the replica; now they get it as soon as the second one has taken over.
+- **Go back in time works for MariaDB on Amazon Linux with SELinux enforcing.** It never got its first copy there, so there was nothing to go back to.
+- **Connect an app and Import look at the database when they open.** They used a reading up to five minutes old, so they could treat a database that had just got its tables as empty.
+- **A backup shows in the list only once it's finished.** A large one was listed while it was still being written, and a copy made from it in that time failed.
+- **What you add stays in sight when you see only part of a team.** A database you added or copied, or made by going back in time, could disappear from your view straight away.
+- **Dialogs taller than the screen scroll.** On small phones, the last options in some dialogs, such as the one that creates an API token, were out of reach.
+- **The API always answers in JSON**, errors included, also when a request doesn't ask for it. An ID it can't find gets the same answer whether it doesn't exist or the token can't see it.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+- **A deploy's log over the API now needs the "read logs" ability.** A token without it still gets the deploy, without its log. Create a token with "read logs" if a script of yours reads deploy logs.
+
 ## v0.8.76 (2026-12-17)
 
 ### Added
