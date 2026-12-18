@@ -18,7 +18,7 @@ function aiBlockedStatus(AiOffReason $reason): void
 }
 
 dataset('blocked reasons', [
-    'allowance used' => [AiOffReason::AllowanceUsed, 'Your team has used its 500 AI answers for December. More arrive on 1 January.'],
+    'allowance used' => [AiOffReason::AllowanceUsed, 'Your team has used its 500 Coresmith AI answers for December. More arrive on 1 January.'],
     'paused' => [AiOffReason::Paused, 'AI help is paused for this team. Contact support to turn it back on.'],
     'read-only' => [AiOffReason::ReadOnly, 'Pick a plan to use AI help again.'],
 ]);
@@ -29,9 +29,11 @@ it('shows the failure banner button disabled with the reason to everyone on the 
     aiBlockedStatus($reason);
 
     foreach ([$team->owner, AiFixtures::member($team)] as $viewer) {
+        $href = $reason === AiOffReason::AllowanceUsed && $viewer->is($team->owner) ? route('settings.ai') : null;
+
         $this->actingAs($viewer)
             ->get(route('servers.applications.deployments.show', [$deployment->application->server, $deployment->application, $deployment]))
-            ->assertInertia(fn($page) => $page->where('ai.ask', null)->where('ai.off.message', $message)->where('ai.off.disabled', true)->where('ai.off.href', null));
+            ->assertInertia(fn($page) => $page->where('ai.ask', null)->where('ai.off.message', $message)->where('ai.off.disabled', true)->where('ai.off.href', $href));
     }
 })->with('blocked reasons');
 
