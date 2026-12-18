@@ -14,6 +14,7 @@ use App\Exceptions\ReplicaRefused;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\History\PostgresHistory;
 use App\Services\Database\PostgresRepository;
 use App\Services\Database\PostgresVersions;
 use App\Services\SSH\SSHConnection;
@@ -30,6 +31,21 @@ final class PostgresReplica extends ReplicaEngine
     private const FEWEST_KEPT_MB = 1024;
 
     private const PACKAGES = ['vector' => ['postgresql-%d-pgvector', 'pgvector_%d'], 'postgis' => ['postgresql-%d-postgis-3', null]];
+
+    public function keepHistoryReady(SSHConnection $connection, bool $on, ?int $major = null): void
+    {
+        $work = PostgresReplicaScripts::WORK;
+
+        if ($on) {
+            app(PostgresHistory::class)->prepare($connection);
+            $connection->execute("install -d -m 700 {$work} && install -m 600 /dev/null {$work}/archive", sudo: true)->throw();
+            $connection->uploadContent(PostgresHistory::archiveLines(), "{$work}/archive");
+        } else {
+            $connection->execute("rm -f {$work}/archive", sudo: true)->throw();
+        }
+
+        $major === null || $this->run($connection, PostgresReplicaScripts::READY, self::STEP_SECONDS, (string) $major)->throw();
+    }
 
     public function facts(SSHConnection $connection): EngineFacts
     {

@@ -28,6 +28,9 @@ use App\Notifications\EngineTroubleNotification;
 use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\History\PostgresHistory;
+use App\Services\Database\History\PostgresHistoryScripts;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
 use App\Services\Deployment\AppSettings;
@@ -165,6 +168,36 @@ test('making one copies PostgreSQL with a password that never shows in a command
         ->and(replicaSaid($live, "'replica' '18' '10.206.0.2'"))->toBeTrue();
     Queue::assertPushed(KeepReplica::class);
 });
+
+test('a replica of a server that goes back in time gets its archiving ready, and one of a server that does not has none', function (bool $history) {
+    Queue::fake([KeepReplica::class, LinkServers::class]);
+    [$server, $other] = replicaServers();
+    replicaDatabase($server);
+    $history && DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON]);
+    $replica = replicaOf($server, $other, ['state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null]);
+    $there = (new FakeSSHTransport)->respondTo('@@facts', REPLICA_THERE)->respondTo('echo ~postgres', "/var/lib/postgresql\n");
+    replicaReach(['db-01' => (new FakeSSHTransport)->respondTo('@@facts', REPLICA_FACTS), 'db-02' => $there]);
+
+    app()->call([new StartReplica($replica), 'handle']);
+
+    expect($replica->refresh()->error)->toBeNull()
+        ->and(in_array(PostgresHistory::archiveLines(), $there->uploads(), true))->toBe($history)
+        ->and(in_array(PostgresHistoryScripts::KEEP, $there->uploads(), true))->toBe($history)
+        ->and(replicaSaid($there, 'rm -f /var/coresmith/replica/archive'))->toBe(!$history);
+})->with(['with history' => true, 'without' => false]);
+
+test('turning history on or off reaches the replica too', function (bool $on) {
+    [$server, $other] = replicaServers();
+    replicaOf($server, $other, ['state' => DatabaseReplica::FOLLOWING]);
+    $there = new FakeSSHTransport;
+    replicaReach(['db-02' => $there]);
+
+    app(DatabaseReplicas::class)->historyChanged($server, DatabaseType::Postgresql, $on);
+
+    expect(in_array(PostgresHistory::archiveLines(), $there->uploads(), true))->toBe($on)
+        ->and(replicaSaid($there, "'replica' '18'"))->toBeTrue();
+    app(DatabaseReplicas::class)->historyChanged($server, DatabaseType::Mysql, $on);
+})->with(['on' => true, 'off' => false]);
 
 test('a copy that cannot work is refused before anything changes', function (string $facts, string $there, string $error) {
     [$server, $other] = replicaServers();

@@ -237,7 +237,9 @@ final readonly class ReplicaSwitch
         ReplicaTurn::hold($replica);
 
         try {
-            $this->engines->for($replica->type)->follow($this->connections->for($replica->replicaServer), (int) $replica->major, LinkAddresses::of($replica->server), ((array) $replica->switch)['at'] ?? null);
+            $engine = $this->engines->for($replica->type);
+            $engine->keepHistoryReady($this->connections->for($replica->replicaServer), DatabaseHistory::of($replica->server, $replica->type)?->state === DatabaseHistory::ON);
+            $engine->follow($this->connections->for($replica->replicaServer), (int) $replica->major, LinkAddresses::of($replica->server), ((array) $replica->switch)['at'] ?? null);
             $replica->forceFill(['copied_at' => now()])->save();
         } catch (Throwable $e) {
             $replica->forceFill(['state' => DatabaseReplica::RETURNING, 'error' => $e instanceof ReplicaRefused ? mb_substr($e->getMessage(), 0, 500) : null])->save();

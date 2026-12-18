@@ -9,12 +9,16 @@ use App\Jobs\EndReplica;
 use App\Jobs\KeepReplica;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
+use App\Models\BackupDestination;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\Team;
+use App\Services\Database\History\HistoryBucket;
+use App\Services\Database\History\HistoryEngines;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
@@ -90,7 +94,16 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
     $writes = fn(Server $server) => $root($server, "rm -f /tmp/stop-writing /tmp/wrote-*; cat > /tmp/writer.sh <<'W'\nout=\$1; i=0\nwhile [ ! -e /tmp/stop-writing ]; do i=\$((i+1)); PGPASSWORD=\$2 PGCONNECT_TIMEOUT=2 psql -XAtq -h 127.0.0.1 -U {$name} -d {$name} -c \"INSERT INTO kept (note) VALUES ('\$out-\$i') RETURNING note\" >> /tmp/wrote-\$out 2>/dev/null; done\nW\nfor k in 1 2 3 4; do systemd-run --quiet --collect bash /tmp/writer.sh \$k " . escapeshellarg((string) $shop->fresh()->db_password) . '; done');
     $written = fn(Server $server): int => (int) $root($server, 'touch /tmp/stop-writing; sleep 1; cat /tmp/wrote-* | wc -l');
 
+    $history = getenv('CORESMITH_LIVE_REPLICA_HISTORY') !== false;
+    $postmaster = fn(Server $server): string => $root($server, "sudo -u postgres psql -XAtc 'SELECT pg_postmaster_start_time()'");
+
     try {
+        if ($history) {
+            $destination = BackupDestination::factory()->for($one->team)->create(['endpoint' => 'http://127.0.0.1:9', 'bucket' => 'live-history']);
+            DatabaseHistory::query()->create(['server_id' => $one->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => Str::lower((string) Str::ulid()), 'bucket' => HistoryBucket::mark($destination), 'folder' => 'live', 'segment_bytes' => 16_777_216]);
+            $time('history turned on', fn() => app(HistoryEngines::class)->for(DatabaseType::Postgresql)->turnOn(app(SSHConnectionManager::class)->for($one)));
+        }
+
         $time('started', fn() => app()->call([new StartReplica($replica), 'handle']));
         expect($replica->refresh()->error)->toBeNull()->and($replica->state)->toBe(DatabaseReplica::COPYING);
         expect($time('copied', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING)
@@ -131,8 +144,19 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
 
         $writes($one);
         sleep(3);
+        $before = $postmaster($two);
         $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
         $time('switched', fn() => app()->call([new SwitchToReplica($replica, false), 'handle']));
+
+        if ($history) {
+            $root($two, "sudo -u postgres psql -XAtc 'SELECT pg_switch_wal()'");
+            sleep(3);
+            $archived = $root($two, "sudo -u postgres psql -XAtc 'SELECT archived_count, failed_count FROM pg_stat_archiver'");
+            $say("history after the switch: archive_mode {$root($two, "sudo -u postgres psql -XAtc 'SHOW archive_mode'")}, started {$before} and now {$postmaster($two)}, archived and failed {$archived}");
+            expect($postmaster($two))->toBe($before)
+                ->and($root($two, "sudo -u postgres psql -XAtc 'SHOW archive_mode'"))->toBe('on')
+                ->and((int) explode('|', $archived)[0])->toBeGreaterThan(0);
+        }
         $count = $written($one);
         $replica->refresh();
         $say("switch said: {$replica->switch['error']}; {$count} writes confirmed, " . $sql($two, "SELECT count(*) FROM kept WHERE note ~ '^[1-4]-'") . ' there');
@@ -151,9 +175,11 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
         if (getenv('CORESMITH_LIVE_REPLICA_CUT') !== false) {
             $writes($two);
             sleep(3);
+            $kept = $postmaster($one);
             $say('cut off: ' . trim((string) shell_exec(getenv('CORESMITH_LIVE_REPLICA_CUT') . ' 2>&1 | tail -1')));
             $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
             $time('taken over', fn() => app()->call([new SwitchToReplica($replica, true), 'handle']));
+            $history && expect($postmaster($one))->toBe($kept)->and($root($one, "sudo -u postgres psql -XAtc 'SHOW archive_mode'"))->toBe('on');
             $replica->refresh();
             $say("has every change up to {$replica->current_until}, state {$replica->state}");
             expect($replica->switch['error'])->toBeNull()->and($shop->fresh()->server_id)->toBe($one->id)->and($replica->state)->toBe(DatabaseReplica::RETURNING);
