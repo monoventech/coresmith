@@ -15,6 +15,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Str;
 
 class TeamInvitation extends Model
@@ -37,7 +38,7 @@ class TeamInvitation extends Model
 
     public static function usable(string $token): ?self
     {
-        return self::query()->pending()->where('token_hash', self::hash($token))->whereHas('team')->with(['team', 'inviter'])->first();
+        return self::query()->open()->where('token_hash', self::hash($token))->whereHas('team')->with(['team', 'inviter'])->first();
     }
 
     public function team(): BelongsTo
@@ -58,6 +59,15 @@ class TeamInvitation extends Model
     public function scopePending(Builder $query): void
     {
         $query->whereNull('accepted_at')->where('expires_at', '>', now());
+    }
+
+    public function scopeOpen(Builder $query): void
+    {
+        $query->pending()->whereExists(fn(QueryBuilder $sender) => $sender->selectRaw('1')
+            ->from('team_user')
+            ->whereColumn('team_user.team_id', $query->qualifyColumn('team_id'))
+            ->whereColumn('team_user.user_id', $query->qualifyColumn('invited_by'))
+            ->whereIn('team_user.role', TeamRole::inviting()));
     }
 
     /**

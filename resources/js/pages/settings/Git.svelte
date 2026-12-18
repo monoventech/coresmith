@@ -25,6 +25,7 @@
         connected: boolean
         expires_at: string | null
         connected_at: string | null
+        connected_by: string | null
     }
 
     type Connectable = { type: string; label: string; scopes: string[]; configured: boolean }
@@ -235,6 +236,11 @@
                     Connected as <span class="font-mono text-[12px]">{provider.name}</span> · {provider.scopes.join(
                         ', '
                     )}
+                    {#if provider.connected_by}
+                        <span class="mt-1 block"
+                            >Connected by {provider.connected_by}. It's disconnected if they leave the team.</span
+                        >
+                    {/if}
                 </p>
                 {#if provider.connected}
                     <div class="flex items-center gap-3 rounded-md bg-muted px-3.5 py-2.5 text-[12.5px]">

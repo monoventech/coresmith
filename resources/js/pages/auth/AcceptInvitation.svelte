@@ -32,7 +32,8 @@
             return {
                 title: 'Invitation expired',
                 mark: 'expired',
-                description: 'This invitation has expired or was already used. Ask someone on the team for a new one.'
+                description:
+                    'This invitation has expired, was already used or was cancelled. Ask someone on the team for a new one.'
             }
         }
 

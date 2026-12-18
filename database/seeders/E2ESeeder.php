@@ -95,6 +95,8 @@ final class E2ESeeder extends Seeder
 
     public const ADMIN_EMAIL = 'jonas@coresmith.test';
 
+    public const TIDEWATER_CONNECTOR_EMAIL = 'ivo@coresmith.test';
+
     public const MEMBER_EMAIL = 'member@coresmith.test';
 
     public const SIGNOUT_EMAIL = 'signout@coresmith.test';
@@ -1008,12 +1010,16 @@ final class E2ESeeder extends Seeder
 
         $tidewater = Team::factory()->create(['name' => 'Tidewater Ops', 'slug' => 'tidewater', 'owner_id' => $owner->id]);
         $tidewater->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+        $ivo = User::factory()->create(['name' => 'Ivo Brandt', 'email' => self::TIDEWATER_CONNECTOR_EMAIL]);
+        $tidewater->members()->attach($ivo, ['role' => TeamRole::Admin->value, 'sees_everything' => true]);
         SourceProvider::factory()->for($tidewater)->create([
             'type' => SourceProviderType::GitLab->value,
             'name' => 'tidewater-ops',
             'installation_id' => null,
             'scopes' => SourceProviderType::GitLab->scopes(),
+            'connected_by' => $ivo->id,
         ]);
+        TeamInvitation::factory()->for($tidewater)->create(['email' => 'harbour@coresmith.test', 'role' => TeamRole::Developer, 'invited_by' => $ivo->id]);
 
         $foundry = Team::factory()->create(['name' => 'Foundry', 'slug' => 'foundry', 'owner_id' => $owner->id]);
         $foundry->members()->attach($owner, ['role' => TeamRole::Owner->value]);

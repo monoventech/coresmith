@@ -179,7 +179,9 @@ asGuest.describe('an invitation that cannot be used', () => {
 
         await expect(page.getByRole('heading', { level: 1 })).toHaveText('Invitation expired')
         await expect(
-            page.getByText('This invitation has expired or was already used. Ask someone on the team for a new one.')
+            page.getByText(
+                'This invitation has expired, was already used or was cancelled. Ask someone on the team for a new one.'
+            )
         ).toBeVisible()
         await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
     })

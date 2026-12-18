@@ -1,5 +1,16 @@
 import type { Page } from '@playwright/test'
-import { asMember, dialog, expect, gotoSettings, isMobile, pageData, test } from './support/fixtures'
+import {
+    asMember,
+    backToMonoven,
+    blockingViolations,
+    dialog,
+    expect,
+    gotoSettings,
+    isMobile,
+    pageData,
+    test,
+    useTheme
+} from './support/fixtures'
 
 test.describe('git settings', () => {
     test('the connected GitHub App shows where it is installed and when its token rotates', async ({ page }) => {
@@ -208,4 +219,25 @@ asMember.describe('git settings as a member', () => {
         await expect(page.getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
         await expect(page.getByTestId('github-organization')).toHaveCount(0)
     })
+})
+
+test.describe('git settings on another team', () => {
+    test.afterEach(async ({ page }) => {
+        await backToMonoven(page)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`a GitLab connection says who connected it and when it goes, with no serious or critical violations in ${theme}`, async ({
+            page
+        }) => {
+            await useTheme(page, theme)
+            await page.goto('/tidewater/settings/git')
+
+            await expect(page.getByTestId('provider-card').filter({ hasText: 'GitLab' })).toContainText(
+                "Connected by Ivo Brandt. It's disconnected if they leave the team."
+            )
+
+            expect(await blockingViolations(page)).toEqual([])
+        })
+    }
 })

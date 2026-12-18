@@ -36,6 +36,7 @@
         access: MemberAccess | null
         password_command: string | null
         deletes_account: boolean
+        goes_with: { git: string[]; invitations: number }
     }
 
     type Address = {
@@ -156,6 +157,33 @@
     function ask(member: Member) {
         removing = member
         removeOpen = true
+    }
+
+    function goesWith(member: Member | null): string {
+        if (!member) {
+            return ''
+        }
+
+        const { git, invitations } = member.goes_with
+        const parts: string[] = []
+
+        if (git.length > 0) {
+            const names = git.length === 1 ? git[0] : `${git.slice(0, -1).join(', ')} and ${git[git.length - 1]}`
+
+            parts.push(
+                `${names}, which they connected, ${git.length === 1 ? 'is' : 'are'} disconnected too. Apps keep deploying with their own deploy keys.`
+            )
+        }
+
+        if (invitations > 0) {
+            parts.push(
+                invitations === 1
+                    ? 'The invitation they sent is cancelled.'
+                    : `The ${invitations} invitations they sent are cancelled.`
+            )
+        }
+
+        return parts.join(' ')
     }
 
     function remove() {
@@ -394,6 +422,9 @@
                     their account is deleted too. If you invite them again, they'll create a new account.
                 {:else}
                     They lose access to {team.name} straight away. Their account and anything they deployed stay as they are.
+                {/if}
+                {#if goesWith(removing)}
+                    <span class="mt-2 block">{goesWith(removing)}</span>
                 {/if}
             </Dialog.Description>
         </Dialog.Header>

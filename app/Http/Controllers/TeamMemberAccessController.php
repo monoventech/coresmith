@@ -12,6 +12,7 @@ use App\Enums\TeamRole;
 use App\Jobs\SyncAuthorizedKeys;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Panel\LiveConnections;
 use App\Services\Teams\TeamAccess;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -58,6 +59,7 @@ final class TeamMemberAccessController extends Controller
         }
 
         $access->sync($team, $user, $everything, $servers, $applications, $projects, $databases, $withheldApplications, $withheldDatabases);
+        app(LiveConnections::class)->close($user);
 
         activity()->performedOn($team)->causedBy($request->user())->withProperties([
             'email' => $user->email,
