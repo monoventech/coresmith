@@ -148,7 +148,7 @@ final readonly class DataHider
 
         $type = $copy->type;
         $name = (string) $copy->name;
-        $client = $type === DatabaseType::Postgresql ? $this->postgres->reader($name) . ' -At' : $this->mysql->client() . ' -NB -D ' . escapeshellarg($name);
+        $client = $type === DatabaseType::Postgresql ? $this->postgres->reader($name) . ' -Atq' : $this->mysql->client() . ' -NB -D ' . escapeshellarg($name);
         $read = $connection->executeWithInput($client, self::facts($type, $hides), sudo: true);
 
         if (!$read->successful()) {

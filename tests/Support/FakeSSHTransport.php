@@ -404,6 +404,14 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
         return array_values(array_map(fn(int $index): array => [$this->commands[$index], $this->inputs[$index]], array_keys($this->inputs)));
     }
 
+    /**
+     * @return array<int, string>
+     */
+    public function inputs(): array
+    {
+        return $this->inputs;
+    }
+
     public function inputFor(string $needle): ?string
     {
         foreach ($this->commands as $index => $command) {

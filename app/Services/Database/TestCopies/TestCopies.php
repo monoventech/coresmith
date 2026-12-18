@@ -25,6 +25,8 @@ use App\Services\Database\DatabaseCopies;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseData;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\DataColumn;
+use App\Services\Database\DataTable;
 use App\Services\Database\RestorePlaces;
 use App\Services\Database\RestoreProgress;
 use App\Services\SSH\SSHConnection;
@@ -80,13 +82,22 @@ final readonly class TestCopies
             return "Coresmith couldn't read {$source->name}'s columns, because {$server?->name} didn't answer. Try again once it does, or use Restore as a new database for a plain copy.";
         }
 
-        $hideable = array_values(array_filter(array_map(fn($table): array => [
+        return self::listed($source->type, $tables);
+    }
+
+    /**
+     * @param  list<DataTable>  $tables
+     * @return array{tables: list<array{schema: string|null, name: string, columns: list<string>}>, suggested: list<array{schema: string|null, table: string, column: string, as: string}>}
+     */
+    public static function listed(DatabaseType $type, array $tables): array
+    {
+        $hideable = array_values(array_filter(array_map(fn(DataTable $table): array => [
             'schema' => $table->schema,
             'name' => $table->name,
-            'columns' => array_values(array_map(fn($column): string => $column->name, array_filter($table->columns, fn($column): bool => !$table->view && DataHider::hideable($source->type, $column)))),
+            'columns' => array_values(array_map(fn(DataColumn $column): string => $column->name, array_filter($table->columns, fn(DataColumn $column): bool => !$table->view && DataHider::hideable($type, $column)))),
         ], $tables), fn(array $table): bool => $table['columns'] !== []));
 
-        return ['tables' => $hideable, 'suggested' => array_map(fn(HiddenColumn $hide): array => $hide->toArray(), DataHider::suggest($source->type, $tables))];
+        return ['tables' => $hideable, 'suggested' => array_map(fn(HiddenColumn $hide): array => $hide->toArray(), DataHider::suggest($type, $tables))];
     }
 
     /**
