@@ -375,13 +375,14 @@ test('a refresh stops only the apps the person may change, and the page offers o
     $copy->forceFill(['created_by' => $developer->id])->save();
     $theirs = Application::factory()->for($source->server)->for($source->team)->create(['name' => 'staging']);
     Application::factory()->for($source->server)->for($source->team)->create(['name' => 'preview', 'created_by' => $developer->id]);
-    app(TeamAccess::class)->grant($source->team, $developer, $theirs);
     testCopyTransport();
     $this->actingAs($developer->fresh());
+    $refresh = fn() => $this->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test', 'stop' => [$theirs->id]]);
 
+    $refresh()->assertSessionHasErrors(['stop.0' => "One of those apps isn't one you can see. Reload the page and choose again."]);
+    app(TeamAccess::class)->grant($source->team, $developer, $theirs);
     $this->get(route('servers.databases.show', [$source->server, $copy]))->assertInertia(fn(AssertableInertia $page) => $page->where('apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['preview']));
-    $this->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test', 'stop' => [$theirs->id]])
-        ->assertSessionHasErrors(['stop.0' => "You can't stop staging. Untick it, or ask someone who may change it."]);
+    $refresh()->assertSessionHasErrors(['stop.0' => "You can't stop staging. Untick it, or ask someone who may change it."]);
     Queue::assertNotPushed(RefreshTestCopy::class);
 });
 

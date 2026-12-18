@@ -496,10 +496,11 @@ test('a Developer stops only the apps they may change, and refreshes only copies
     $headers = databaseApiToken($team, [Ability::RestoreDatabase, Ability::UpdateApplication], TeamRole::Developer, $developer);
     $copy = ManagedDatabase::factory()->postgres()->for($server)->for($team)->create(['name' => 'shop_test', 'db_user' => 'shop_test', 'status' => ManagedDatabase::READY, 'created_by' => $developer->id, 'branch' => ['of' => (string) $database->id, 'of_name' => 'shop', 'from' => 'newest', 'hides' => [], 'made_at' => now()->toIso8601String(), 'refreshed_at' => null]]);
     $refresh = fn(array $body) => $this->withHeaders($headers)->postJson("/api/v1/databases/{$copy->id}/refresh", ['from' => 'newest', ...$body]);
-    app(TeamAccess::class)->grant($team, $developer, $app);
 
     $refresh([])->assertForbidden()->assertJsonPath('message', 'You can refresh only the test copies you may restore, of databases you may restore.');
     $database->forceFill(['created_by' => $developer->id])->save();
+    $refresh(['stop' => [$app->id]])->assertUnprocessable()->assertJsonValidationErrors(['stop.0' => 'Only apps on web-01, or connected to shop_test, can be stopped.']);
+    app(TeamAccess::class)->grant($team, $developer, $app);
     $refresh(['stop' => [$app->id]])->assertUnprocessable()->assertJsonValidationErrors(['stop.0' => "You can't stop shop, so leave it out of stop."]);
     $app->forceFill(['created_by' => $developer->id])->save();
     $refresh(['stop' => [$app->id]])->assertAccepted();
