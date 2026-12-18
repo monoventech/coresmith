@@ -27,11 +27,7 @@ final class TestCopyRefreshRequest extends FormRequest
     {
         return [
             'from' => ['required', Rule::in([TestCopies::NEWEST, TestCopies::NOW])],
-            'hides' => ['sometimes', 'array', 'max:' . TestCopyRequest::MOST_HIDDEN],
-            'hides.*.schema' => ['nullable', 'string', 'max:63'],
-            'hides.*.table' => ['required', 'string', 'max:64'],
-            'hides.*.column' => ['required', 'string', 'max:64'],
-            'hides.*.as' => ['required', Rule::in(HiddenColumn::KINDS)],
+            ...TestCopyRequest::hiding('sometimes'),
             ...$this->replacing(),
         ];
     }
@@ -41,7 +37,7 @@ final class TestCopyRefreshRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [...$this->replacingMessages(), 'from.*' => 'Pick where the copy comes from.', 'hides.*' => 'Pick the columns to hide again.'];
+        return [...$this->replacingMessages(), 'from.*' => 'Pick where the copy comes from.', 'hides.*' => 'Pick the columns to hide again.', 'hides.*.*' => 'Pick the columns to hide again.'];
     }
 
     /**

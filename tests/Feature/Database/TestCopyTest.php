@@ -30,6 +30,7 @@ use App\Services\Database\RestoreProgress;
 use App\Services\Database\TestCopies\TestCopies;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -362,6 +363,35 @@ test('a copy whose gate fails half shut is opened again and keeps its data, sinc
         ->and($copy->fresh()->branch['filling'])->toBeFalse()
         ->and(strrpos($inputs, "WITH PASSWORD 'C0pyPassw0rd'"))->toBeGreaterThan(strpos($inputs, 'NOLOGIN'))
         ->and($inputs)->toContain('ALTER ROLE "reports" LOGIN;');
+});
+
+test('a refresh stops only the apps the person may change, and the page offers only those', function () {
+    Queue::fake();
+    $source = testCopySource(testCopyServer());
+    $developer = User::factory()->create(['current_team_id' => $source->team_id]);
+    $source->team->members()->attach($developer, ['role' => TeamRole::Developer->value, 'sees_everything' => true]);
+    $source->forceFill(['created_by' => $developer->id])->save();
+    $copy = testCopyOf($source);
+    $copy->forceFill(['created_by' => $developer->id])->save();
+    $theirs = Application::factory()->for($source->server)->for($source->team)->create(['name' => 'staging']);
+    Application::factory()->for($source->server)->for($source->team)->create(['name' => 'preview', 'created_by' => $developer->id]);
+    testCopyTransport();
+    $this->actingAs($developer->fresh());
+    $refresh = fn() => $this->post(route('servers.databases.test-copies.refresh', [$source->server, $copy]), ['from' => 'newest', 'name' => 'shop_test', 'stop' => [$theirs->id]]);
+
+    $refresh()->assertSessionHasErrors(['stop.0' => "One of those apps isn't one you can see. Reload the page and choose again."]);
+    app(TeamAccess::class)->grant($source->team, $developer, $theirs);
+    $this->get(route('servers.databases.show', [$source->server, $copy]))->assertInertia(fn(AssertableInertia $page) => $page->where('apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['preview']));
+    $refresh()->assertSessionHasErrors(['stop.0' => "You can't stop staging. Untick it, or ask someone who may change it."]);
+    Queue::assertNotPushed(RefreshTestCopy::class);
+});
+
+test("a test copy never names another team's database as its source", function () {
+    $copy = testCopyOf(testCopySource(testCopyServer()));
+    $theirs = testCopySource(testCopyServer(name: 'forge-09'), 'theirs');
+    $copy->forceFill(['branch' => [...$copy->branch, 'of' => (string) $theirs->id]])->save();
+
+    expect($copy->fresh()->testCopySource())->toBeNull()->and($copy->fresh()->isTestCopy())->toBeTrue();
 });
 
 test('rotating a password waits until Coresmith has finished putting data in, for any database', function () {

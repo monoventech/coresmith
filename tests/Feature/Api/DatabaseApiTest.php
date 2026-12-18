@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 use App\Enums\Ability;
 use App\Enums\DatabaseType;
+use App\Enums\Plan;
 use App\Enums\TeamRole;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\FillNewDatabase;
+use App\Jobs\GoBackInTime;
+use App\Jobs\RefreshTestCopy;
 use App\Models\ApiToken;
 use App\Models\Application;
+use App\Models\BackupDestination;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
+use App\Models\DatabaseHistoryCopy;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -21,11 +27,13 @@ use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\History\HistoryBucket;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\CloudBilling;
 use Tests\Support\FakeSSHTransport;
 
 /**
@@ -83,6 +91,7 @@ test('databases are listed with their state, their apps and their last backup', 
             'applications' => [['id' => $app->id, 'name' => 'shop']],
             'last_backup_at' => $database->last_backup_at->toIso8601String(),
             'last_backup_error' => null,
+            'test_copy' => null,
             'created_at' => $database->created_at->toIso8601String(),
         ]);
 
@@ -122,6 +131,9 @@ test('every endpoint asks for its own ability', function (string $method, string
     ['GET', '/databases/{id}/backups', Ability::ViewDatabase],
     ['POST', '/databases/{id}/backups', Ability::BackupDatabase],
     ['POST', '/databases/{id}/copies', Ability::RestoreDatabase],
+    ['GET', '/databases/{id}/test-copies/columns', Ability::RestoreDatabase],
+    ['POST', '/databases/{id}/test-copies', Ability::RestoreDatabase],
+    ['POST', '/databases/{id}/refresh', Ability::RestoreDatabase],
 ]);
 
 test('databases of another team, or kept from someone, are not found', function (string $method, string $path) {
@@ -143,6 +155,9 @@ test('databases of another team, or kept from someone, are not found', function 
     ['GET', '/databases/{id}/backups'],
     ['POST', '/databases/{id}/backups'],
     ['POST', '/databases/{id}/copies'],
+    ['GET', '/databases/{id}/test-copies/columns'],
+    ['POST', '/databases/{id}/test-copies'],
+    ['POST', '/databases/{id}/refresh'],
 ]);
 
 test('one is made for an app, which has the connection before the answer comes', function () {
@@ -394,4 +409,138 @@ test('an app kept from someone is one they cannot add a database to', function (
 
     $this->withHeaders($headers)->postJson('/api/v1/databases', ['type' => 'redis', 'application_id' => $app->id])->assertUnprocessable()->assertJsonPath('errors.application_id.0', 'Pick an app you can change.');
     Queue::assertNothingPushed();
+});
+
+test('a test copy is made over the API with the columns it hides, and its JSON says what it is a copy of', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase, Ability::ViewDatabase]);
+    $hides = [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']];
+
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'newest'])->assertUnprocessable()->assertJsonPath('errors.hides.0', 'Send hides as a list of columns, each with a table, a column and as: email, text or empty.');
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'yesterday', 'hides' => []])->assertUnprocessable()->assertJsonPath('errors.from.0', 'Send newest, now or moment as from.');
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'newest', 'hides' => $hides])->assertAccepted()
+        ->assertJsonPath('data.name', 'shop_test')->assertJsonPath('data.status', 'creating')->assertJsonPath('data.server_id', $server->id)->assertJsonPath('data.state', 'filling');
+
+    Queue::assertPushed(FillNewDatabase::class, 1);
+    $copy = ManagedDatabase::query()->where('name', 'shop_test')->sole();
+    $look = fn() => $this->withHeaders($headers)->getJson("/api/v1/databases/{$copy->id}")->assertOk();
+    $look()->assertJsonPath('data.test_copy.of', $database->id)->assertJsonPath('data.test_copy.of_name', 'shop')
+        ->assertJsonPath('data.test_copy.hides', $hides)->assertJsonPath('data.test_copy.state', 'filling')->assertJsonPath('data.test_copy.error', null)->assertJsonPath('data.test_copy.refreshed_at', null);
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}")->assertJsonPath('data.test_copy', null);
+
+    $copy->forceFill(['restore' => [...$copy->restore, 'state' => 'done']])->save();
+    $look()->assertJsonPath('data.test_copy.state', 'ready');
+    $copy->forceFill(['restore' => [...$copy->restore, 'state' => 'failed', 'error' => "users.email isn't in shop's data any more, so Coresmith emptied shop_test."]])->save();
+    $look()->assertJsonPath('data.test_copy.state', 'failed')->assertJsonPath('data.test_copy.error', "users.email isn't in shop's data any more, so Coresmith emptied shop_test.");
+    $copy->forceFill(['restore' => null, 'branch' => [...$copy->branch, 'filling' => true]])->save();
+    $look()->assertJsonPath('data.test_copy.state', 'failed')->assertJsonPath('data.test_copy.error', "Coresmith couldn't hide shop_test's data or empty it, so nobody can sign in to it. Refresh it to try again, or delete it.");
+
+    $database->delete();
+    $look()->assertJsonPath('data.test_copy.of', null)->assertJsonPath('data.test_copy.of_name', 'shop');
+});
+
+test('a test copy over the API refuses a bad shape of hides, an unknown server and a minute Coresmith never kept', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase]);
+    $make = fn(array $body) => $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'newest', 'hides' => [], ...$body]);
+
+    $make(['hides' => [['table' => 'users', 'column' => 'email', 'as' => 'blur']]])->assertUnprocessable()->assertJsonValidationErrors(['hides.0.as' => 'Send hides as a list of columns, each with a table, a column and as: email, text or empty.']);
+    $make(['hides' => array_fill(0, 201, ['table' => 'users', 'column' => 'email', 'as' => 'email'])])->assertUnprocessable()->assertJsonValidationErrors(['hides' => 'Send 200 columns at most in hides.']);
+    $make(['server_id' => strtolower((string) Str::ulid())])->assertUnprocessable()->assertJsonValidationErrors(['server_id' => 'Pick a server from the list.']);
+    $make(['from' => 'moment', 'moment' => '2026-12-10T11:00'])->assertUnprocessable()->assertJsonValidationErrors(['moment' => "Coresmith can't go back to that minute. Pick one it has kept."]);
+    Queue::assertNothingPushed();
+});
+
+test('a plan without test copies is refused over the API with the same words as the browser', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Starter)->create();
+    $database = ManagedDatabase::factory()->postgres()->for(Server::factory()->for($team)->active())->for($team)->create(['name' => 'shop', 'status' => ManagedDatabase::READY]);
+
+    $this->withHeaders(databaseApiToken($team, [Ability::RestoreDatabase]))->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'now', 'hides' => []])
+        ->assertUnprocessable()->assertJsonPath('message', 'Test copies are part of Pro and Business.');
+    Queue::assertNothingPushed();
+});
+
+test('a test copy over the API from a kept minute is rebuilt from it', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    $database->forceFill(['created_at' => now()->subDays(3)])->save();
+    $destination = BackupDestination::factory()->create(['team_id' => $team->id]);
+    $history = DatabaseHistory::query()->create(['server_id' => $database->server_id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'folder', 'segment_bytes' => 16_777_216, 'major' => 17]);
+    $kept = $history->copies()->forceCreate(['id' => Str::lower((string) Str::ulid()), 'line' => 'line', 'bucket' => $history->bucket, 'folder' => 'folder', 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [2048], 'bytes' => 2048, 'data_bytes' => 2048, 'taken_at' => now()->subDay(), 'covers_until' => now()->subMinute()]);
+    $moment = now()->subHours(2)->utc()->format('Y-m-d\TH:i');
+
+    $this->withHeaders(databaseApiToken($team, [Ability::RestoreDatabase]))->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'moment', 'moment' => $moment, 'hides' => []])->assertAccepted()->assertJsonPath('data.name', 'shop_test');
+
+    Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->copy === (string) $kept->id && $job->database->name === 'shop_test');
+});
+
+test('a backup made now takes a token that may back up, and stopping apps one that may change them', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database, 'app' => $app] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $copy = ManagedDatabase::factory()->postgres()->for($server)->for($team)->create(['name' => 'shop_test', 'db_user' => 'shop_test', 'status' => ManagedDatabase::READY, 'branch' => ['of' => (string) $database->id, 'of_name' => 'shop', 'from' => 'newest', 'hides' => [], 'made_at' => now()->toIso8601String(), 'refreshed_at' => null]]);
+    $restoreOnly = databaseApiToken($team, [Ability::RestoreDatabase]);
+
+    $this->withHeaders($restoreOnly)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'now', 'hides' => []])
+        ->assertForbidden()->assertJsonPath('message', 'This token does not carry the database.backup ability, which a backup made now needs.');
+    $this->withHeaders($restoreOnly)->postJson("/api/v1/databases/{$copy->id}/refresh", ['from' => 'newest', 'stop' => [$app->id]])
+        ->assertForbidden()->assertJsonPath('message', 'This token does not carry the application.update ability, which stopping apps needs.');
+    Queue::assertNothingPushed();
+});
+
+test('a Developer stops only the apps they may change, and refreshes only copies of databases they may restore', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database, 'app' => $app] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $developer = User::factory()->create();
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase, Ability::UpdateApplication], TeamRole::Developer, $developer);
+    $copy = ManagedDatabase::factory()->postgres()->for($server)->for($team)->create(['name' => 'shop_test', 'db_user' => 'shop_test', 'status' => ManagedDatabase::READY, 'created_by' => $developer->id, 'branch' => ['of' => (string) $database->id, 'of_name' => 'shop', 'from' => 'newest', 'hides' => [], 'made_at' => now()->toIso8601String(), 'refreshed_at' => null]]);
+    $refresh = fn(array $body) => $this->withHeaders($headers)->postJson("/api/v1/databases/{$copy->id}/refresh", ['from' => 'newest', ...$body]);
+
+    $refresh([])->assertForbidden()->assertJsonPath('message', 'You can refresh only the test copies you may restore, of databases you may restore.');
+    $database->forceFill(['created_by' => $developer->id])->save();
+    $refresh(['stop' => [$app->id]])->assertUnprocessable()->assertJsonValidationErrors(['stop.0' => 'Only apps on web-01, or connected to shop_test, can be stopped.']);
+    app(TeamAccess::class)->grant($team, $developer, $app);
+    $refresh(['stop' => [$app->id]])->assertUnprocessable()->assertJsonValidationErrors(['stop.0' => "You can't stop shop, so leave it out of stop."]);
+    $app->forceFill(['created_by' => $developer->id])->save();
+    $refresh(['stop' => [$app->id]])->assertAccepted();
+
+    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->stop === [$app->id]);
+});
+
+test('a test copy refreshes over the API without a typed name, once at a time, and only a test copy can', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $copy = ManagedDatabase::factory()->postgres()->for($server)->for($team)->create(['name' => 'shop_test', 'db_user' => 'shop_test', 'status' => ManagedDatabase::READY, 'branch' => ['of' => (string) $database->id, 'of_name' => 'shop', 'from' => 'newest', 'hides' => [], 'made_at' => now()->toIso8601String(), 'refreshed_at' => null]]);
+    $elsewhere = Application::factory()->for($team)->for(Server::factory()->for($team)->active())->create();
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase]);
+    $refresh = fn(array $body, ?ManagedDatabase $on = null) => $this->withHeaders($headers)->postJson('/api/v1/databases/' . ($on ?? $copy)->id . '/refresh', $body);
+
+    $refresh(['from' => 'newest'], $database)->assertUnprocessable()->assertJsonPath('message', "shop isn't a test copy, so there's nothing to refresh it from.");
+    $refresh(['from' => 'newest', 'stop' => [$elsewhere->id]])->assertUnprocessable()->assertJsonValidationErrors(['stop.0' => 'Only apps on web-01, or connected to shop_test, can be stopped.']);
+    $refresh(['from' => 'newest', 'hides' => [['table' => 'users', 'column' => 'email', 'as' => 'text']]])->assertAccepted()->assertJsonPath('data.state', 'filling');
+    $refresh(['from' => 'newest'])->assertConflict()->assertJsonPath('message', "shop_test is already being filled. Try again once it's done.");
+
+    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->copy->is($copy) && $job->from === 'newest' && $job->hides == [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'text']]);
+    $copy->forceFill(['restore' => null])->save();
+    $database->delete();
+    $refresh(['from' => 'newest'])->assertUnprocessable()->assertJsonPath('message', "shop is gone, so shop_test can't be refreshed.");
+});
+
+test('a Developer makes test copies only of the databases they added', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    $developer = User::factory()->create();
+    app(TeamAccess::class)->grant($team, $developer, $database);
+
+    $this->withHeaders(databaseApiToken($team, [Ability::RestoreDatabase], TeamRole::Developer, $developer))->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'now', 'hides' => []])
+        ->assertForbidden()->assertJsonPath('message', 'You can make test copies only of the databases you added.');
+    Queue::assertNothingPushed();
+});
+
+test("a source's columns need its server to answer, and one that does not is a 503 that says so", function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->refuseConnections());
+
+    $this->withHeaders(databaseApiToken($team, [Ability::RestoreDatabase]))->getJson("/api/v1/databases/{$database->id}/test-copies/columns")
+        ->assertStatus(503)->assertJsonPath('message', "Coresmith couldn't read shop's columns, because web-01 didn't answer. Try again once it does, or use Restore as a new database for a plain copy.");
 });

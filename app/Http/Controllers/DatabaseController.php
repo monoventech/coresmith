@@ -255,7 +255,7 @@ final class DatabaseController extends Controller
             'connected_hidden' => fn(): int => $database->usedBy()->reject(fn(Application $application): bool => $access->canSeeApplication($user, $application))->count(),
             'connect_href' => $sqlite === null && $user->can('viewCredentials', $database) ? route('servers.databases.apps.store', [$server, $database]) : null,
             'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
-                ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
+                ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application) && $user->can('update', $application))
                 ->map(fn(Application $application): array => [
                     'id' => $application->id,
                     'name' => $application->name . ($application->server_id === $server->id ? '' : " on {$application->server?->name}"),
