@@ -228,8 +228,11 @@ final readonly class DatabaseHistories
         $this->startLine($history, $destination);
 
         if ($old['line'] !== null && $old['bucket'] === $history->bucket) {
+            $oldest = $history->copies()->min('taken_at');
+            $since = $oldest === null ? PHP_INT_MAX : CarbonImmutable::parse($oldest)->getTimestamp();
+            $links = array_filter((array) $history->successors, fn(array $link): bool => ($link['at'] ?? 0) >= $since);
             $link = ['line' => $history->line, 'folder' => $history->folder, 'last' => $old['last_piece'], 'first' => null, 'at' => now()->getTimestamp()];
-            $history->forceFill(['successors' => [...(array) $history->successors, $old['line'] => $link]])->save();
+            $history->forceFill(['successors' => [...$links, $old['line'] => $link]])->save();
         }
     }
 

@@ -745,6 +745,17 @@ test('a switch links the old stretch to the new one, which carries the old copie
     expect($windows)->toHaveCount($meets ? 1 : 2)->and($windows[0]['until']->format('H:i:s'))->toBe($meets ? '12:20:00' : '11:57:00');
 })->with(['where they meet' => ['000000020000000000000005', true], 'with a hole between' => ['000000020000000000000007', false]]);
 
+test('a switch forgets the links that no copy kept can still reach', function (string $linked, bool $kept) {
+    historyBucket($this->team);
+    $older = '01kb0000000000000000000000';
+    $history = historyOn($this->server, ['successors' => [$older => ['line' => HISTORY_LINE, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000002', 'first' => '000000020000000000000003', 'at' => CarbonImmutable::parse($linked, 'UTC')->getTimestamp()]]]);
+    historyCopy($history, '2026-12-16 11:00:00', '2026-12-16 11:57:00', ['line' => $older]);
+
+    app(DatabaseHistories::class)->switched($history->fresh());
+
+    expect(array_keys($history->refresh()->successors))->toBe($kept ? [$older, HISTORY_LINE] : [HISTORY_LINE]);
+})->with(['older than every copy' => ['2026-12-01 00:00:00', false], 'after the oldest copy' => ['2026-12-16 11:30:00', true]]);
+
 test('a rebuild from before a switch reads on into the stretch after it, with the timeline the switch began', function (string $first, array $names) {
     historyBucket($this->team);
     $after = '01kd0000000000000000000000';
