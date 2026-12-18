@@ -45,7 +45,9 @@
         }
 
         if (path.startsWith('/settings/ai')) {
-            return 'Connect an AI provider, and Coresmith can explain failed deploys and app errors.'
+            return page.props.edition === 'cloud'
+                ? "Coresmith AI answers your team's questions, or you can connect your own provider."
+                : 'Connect an AI provider, and Coresmith can explain failed deploys and app errors.'
         }
 
         if (path.startsWith('/settings/billing')) {

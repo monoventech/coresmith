@@ -73,7 +73,9 @@
         </div>
     {/if}
 
-    <AiProvidersCard {ai} />
+    {#if !(ai.source?.locked && ai.providers.length === 0)}
+        <AiProvidersCard {ai} />
+    {/if}
 
     {#if ai.providers.length > 0}
         <AiModelsCard {ai} />

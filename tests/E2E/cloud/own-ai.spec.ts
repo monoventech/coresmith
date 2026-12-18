@@ -21,14 +21,17 @@ test.describe('your own AI provider on Coresmith Cloud', () => {
             "Coresmith AI isn't answering right now. To use your own key instead, connect a provider and pick a main model below."
         )
         await expect(toggle).toBeDisabled()
+        await expect(
+            page.getByText("Coresmith AI answers your team's questions, or you can connect your own provider.")
+        ).toBeVisible()
 
         await page.getByTestId('ai-providers-card').getByRole('button', { name: 'Connect a provider' }).click()
+        await dialog(page).getByLabel('Provider').selectOption({ label: 'Ollama' })
+        await expect(dialog(page)).toContainText('The address your Ollama answers on.')
         await dialog(page).getByLabel('Provider').selectOption({ label: 'Other OpenAI-compatible server' })
         await expect(dialog(page)).toContainText('Coresmith Cloud reaches it over the internet, so it needs https.')
         await expect(dialog(page).getByLabel('Address')).toHaveAttribute('placeholder', 'https://models.example.com/v1')
-        await dialog(page)
-            .getByLabel('Address')
-            .fill(`${FAKE}/cloud-own-${testInfo.project.name}-${testInfo.retry}/v1`)
+        await dialog(page).getByLabel('Address').fill(`${FAKE}/cloud-own-${testInfo.project.name}-${testInfo.retry}/v1`)
         await dialog(page)
             .getByRole('button', { name: /^Connect/ })
             .click()
@@ -59,6 +62,7 @@ test.describe('your own AI provider on Coresmith Cloud', () => {
         await expect(card).toContainText('AI help is part of Pro and Business.')
         await expect(card.getByRole('switch', { name: 'Use your own provider' })).toBeDisabled()
         await expect(page.getByTestId('ai-source-upgrade')).toHaveText('Switch to Pro')
+        await expect(page.getByTestId('ai-providers-card')).toHaveCount(0)
     })
 
     for (const theme of ['light', 'dark'] as const) {

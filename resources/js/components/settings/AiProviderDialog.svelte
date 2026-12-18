@@ -50,7 +50,9 @@
     )
     const addressHelp = $derived(
         type.value === 'ollama'
-            ? 'The address Ollama listens on, with its port.'
+            ? cloud
+                ? 'The address your Ollama answers on.'
+                : 'The address Ollama listens on, with its port.'
             : 'The address of the server, ending in /v1.'
     )
 </script>
