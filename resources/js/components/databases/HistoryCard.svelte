@@ -170,7 +170,12 @@
             </p>
         {/if}
 
-        {#if history.windows.length === 0}
+        {#if history.test_copy}
+            <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="history-test-copy">
+                Test copies can't go back in time, because their kept minutes include the data from before Coresmith hid
+                it.
+            </p>
+        {:else if history.windows.length === 0}
             <p class="m-0 text-[12.5px] text-muted-foreground" role="status" data-testid="history-first">
                 {#if history.starting_up}
                     Copying {server.name}'s {history.engine} databases to your bucket. Once that's done, you can go back to

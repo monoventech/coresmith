@@ -14,8 +14,8 @@ test('each plan includes exactly the features it sells', function (Plan $plan, P
     $included = [
         Plan::SelfHosted->value => PlanFeature::cases(),
         Plan::Business->value => PlanFeature::cases(),
-        Plan::Pro->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::Agents, PlanFeature::OffsiteBackups],
-        Plan::Trial->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::Agents, PlanFeature::OffsiteBackups],
+        Plan::Pro->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::Agents, PlanFeature::OffsiteBackups, PlanFeature::TestCopies],
+        Plan::Trial->value => [PlanFeature::TeamRoles, PlanFeature::Monitors, PlanFeature::AiHelp, PlanFeature::Agents, PlanFeature::OffsiteBackups, PlanFeature::TestCopies],
         Plan::Starter->value => [],
     ];
 
@@ -70,7 +70,7 @@ test('only starter, pro and business can be bought, in that order', function () 
 test('every plan has its label and summary', function () {
     expect(array_map(fn(Plan $plan): string => $plan->label(), Plan::cases()))->toBe(['Trial', 'Starter', 'Pro', 'Business', 'Self-hosted'])
         ->and(Plan::Starter->summary())->toBe('$9 per month · 3 servers · one person')
-        ->and(Plan::Pro->summary())->toBe('$19 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents')
+        ->and(Plan::Pro->summary())->toBe('$19 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents · test copies of databases')
         ->and(Plan::Business->summary())->toBe('$39 per month · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute · a replica that can take over')
         ->and(Plan::SelfHosted->summary())->toBe('On your own server · you install, update and back it up')
         ->and(Plan::Trial->summary())->toBe('Pro features on 1 server for 14 days');
@@ -81,10 +81,10 @@ test('every plan has its label and summary', function () {
 });
 
 test('pro and business name their AI answers when they have some, and starter never does', function () {
-    expect(Plan::Pro->summary(null, 500))->toBe('$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3 · ready-made AI agents')
+    expect(Plan::Pro->summary(null, 500))->toBe('$19 per month · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3 · ready-made AI agents · test copies of databases')
         ->and(Plan::Business->summary('$29', 2000))->toBe('$29 per month · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute · a replica that can take over · 2,000 AI answers a month')
         ->and(Plan::Starter->summary(null, 100))->toBe('$9 per month · 3 servers · one person')
-        ->and(Plan::Pro->summary(null, 0))->toBe('$19 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents');
+        ->and(Plan::Pro->summary(null, 0))->toBe('$19 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents · test copies of databases');
 });
 
 test('every feature says which plans have it', function () {
@@ -98,6 +98,7 @@ test('every feature says which plans have it', function () {
         'Changing monitor limits is part of Pro and Business.',
         'AI help is part of Pro and Business.',
         'Ready-made agents are part of Pro and Business. Your own commands run on every plan.',
+        'Test copies are part of Pro and Business.',
     ]);
 });
 
@@ -113,7 +114,7 @@ test('every read-only reason says why', function () {
 
 test('a plan can state a price other than the configured one', function () {
     expect(Plan::Starter->summary('$7'))->toBe('$7 per month · 3 servers · one person')
-        ->and(Plan::Pro->summary('$15'))->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents')
+        ->and(Plan::Pro->summary('$15'))->toBe('$15 per month · unlimited servers · teammates and roles · your own alert limits · nightly backups to S3 · ready-made AI agents · test copies of databases')
         ->and(Plan::Business->summary('$29'))->toBe('$29 per month · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute · a replica that can take over');
 });
 
@@ -149,7 +150,7 @@ test('without a yearly price a plan is only billed monthly', function () {
 
 test('a yearly summary shows the price per year and keeps AI answers per month', function () {
     expect(Plan::Starter->summary(null, null, BillingInterval::Yearly))->toBe('$90 per year · 3 servers · one person')
-        ->and(Plan::Pro->summary(null, 500, BillingInterval::Yearly))->toBe('$190 per year · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3 · ready-made AI agents')
+        ->and(Plan::Pro->summary(null, 500, BillingInterval::Yearly))->toBe('$190 per year · unlimited servers · teammates and roles · 500 AI answers a month · your own alert limits · nightly backups to S3 · ready-made AI agents · test copies of databases')
         ->and(Plan::Business->summary('$350', null, BillingInterval::Yearly))->toBe('$350 per year · everything in Pro · single sign-on · hourly backups to S3 · databases back to any minute · a replica that can take over');
 });
 

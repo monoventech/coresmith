@@ -15,6 +15,7 @@ use App\Enums\ServiceKind;
 use App\Models\BackupDestination;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\TeamSsoConnection;
@@ -51,6 +52,7 @@ final class PlanChangeGuard
             $loses(PlanFeature::History) && DatabaseHistory::query()->whereIn('server_id', $team->servers()->select('id'))->exists() ? 'Going back in time stops for your databases.' : null,
             $loses(PlanFeature::Replicas) && DatabaseReplica::query()->whereIn('server_id', $team->servers()->select('id'))->where('state', '!=', DatabaseReplica::LEFT)->exists() ? "The replicas you've added keep running, and you can't add another." : null,
             $loses(PlanFeature::AiHelp) && $this->ai->status($team)->off !== AiOffReason::Unavailable ? 'AI help stops.' : null,
+            $loses(PlanFeature::TestCopies) && ManagedDatabase::query()->where('team_id', $team->getKey())->whereNotNull('branch')->exists() ? "Your test copies stay as they are, and you can't refresh them or make another." : null,
             $loses(PlanFeature::Agents) && $team->services()->whereNot('kind', ServiceKind::Command->value)->exists() ? "The AI agents you've added keep running, and you can't add another." : null,
         ]));
     }
