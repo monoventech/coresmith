@@ -8,9 +8,11 @@ use App\Enums\TerminalStatus;
 use App\Jobs\SyncAuthorizedKeys;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\SourceProvider;
 use App\Models\SshKey;
 use App\Models\Team;
 use App\Models\TerminalSession;
@@ -94,6 +96,45 @@ test('on a self-hosted installation, removing someone from their only team delet
     Queue::assertPushed(SyncAuthorizedKeys::class);
 });
 
+test('nobody can remove someone who is not on the team, so an account outside it is never deleted', function () {
+    $team = removingMembersTeam();
+    $nowhere = User::factory()->create();
+    $elsewhere = User::factory()->create();
+    Team::factory()->owned()->create()->members()->attach($elsewhere, ['role' => TeamRole::Member->value]);
+
+    removingMembersRemove($team->owner, $team, $nowhere)->assertNotFound();
+    removingMembersRemove($team->owner, $team, $elsewhere)->assertNotFound();
+
+    expect(User::query()->whereKey([$nowhere->id, $elsewhere->id])->count())->toBe(2)
+        ->and(Activity::query()->where('description', 'member_removed')->exists())->toBeFalse();
+});
+
+test('a removal whose account delete fails leaves them on the team with their account', function () {
+    $team = removingMembersTeam();
+    $leaver = removingMembersJoin($team, TeamRole::Member);
+    Team::factory()->create(['owner_id' => $leaver->id]);
+
+    removingMembersRemove($team->owner, $team, $leaver)->assertServerError();
+
+    expect(User::query()->whereKey($leaver->id)->exists())->toBeTrue()
+        ->and($leaver->fresh()->belongsToTeam($team))->toBeTrue()
+        ->and(Activity::query()->where('description', 'member_removed')->exists())->toBeFalse();
+});
+
+test("a deleted account's own GitHub goes with it, and none of it becomes the team's", function () {
+    $team = removingMembersTeam();
+    $developer = removingMembersJoin($team, TeamRole::Developer);
+    $github = GitHubApp::factory()->create(['team_id' => $team->id, 'user_id' => $developer->id]);
+    $own = SourceProvider::factory()->githubApp($github)->create(['team_id' => $team->id, 'user_id' => $developer->id, 'name' => 'lena-b']);
+    $application = Application::factory()->for($team)->create(['source_provider_id' => $own->id, 'repository_id' => '881', 'created_by' => $developer->id]);
+
+    removingMembersRemove($team->owner, $team, $developer)->assertSessionHas('success', 'Member removed and account deleted.');
+
+    expect(SourceProvider::query()->where('team_id', $team->id)->exists())->toBeFalse()
+        ->and(GitHubApp::query()->where('team_id', $team->id)->exists())->toBeFalse()
+        ->and($application->fresh()->githubProblem())->toBe('removed');
+});
+
 test('someone who is also on another team here keeps their account', function () {
     $team = removingMembersTeam();
     $member = removingMembersJoin($team, TeamRole::Member);
@@ -158,10 +199,12 @@ test('the team page says whose removal would delete their account', function () 
     removingMembersJoin($team, TeamRole::Member, ['name' => 'Only Here']);
     $elsewhere = removingMembersJoin($team, TeamRole::Member, ['name' => 'Also Elsewhere']);
     Team::factory()->owned()->create()->members()->attach($elsewhere, ['role' => TeamRole::Member->value]);
+    $viewer = removingMembersJoin($team, TeamRole::Member, ['name' => 'Zed Viewer']);
 
-    expect(removingMembersFlags($team->owner))->toBe(['Also Elsewhere' => false, 'Maya Owner' => false, 'Only Here' => true]);
+    expect(removingMembersFlags($team->owner))->toBe(['Also Elsewhere' => false, 'Maya Owner' => false, 'Only Here' => true, 'Zed Viewer' => true])
+        ->and(removingMembersFlags($viewer))->toBe(['Also Elsewhere' => false, 'Maya Owner' => false, 'Only Here' => false, 'Zed Viewer' => false]);
 
     config(['coresmith.edition' => 'cloud']);
 
-    expect(removingMembersFlags($team->owner))->toBe(['Also Elsewhere' => false, 'Maya Owner' => false, 'Only Here' => false]);
+    expect(removingMembersFlags($team->owner))->toBe(['Also Elsewhere' => false, 'Maya Owner' => false, 'Only Here' => false, 'Zed Viewer' => false]);
 });

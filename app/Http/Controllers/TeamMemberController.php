@@ -120,6 +120,8 @@ final class TeamMemberController extends Controller
     {
         $this->authorize('manageMembers', $team);
 
+        abort_unless($user->belongsToTeam($team), 404);
+
         if ($this->refusesOwnerChange($request, $team, $user)) {
             return back()->with('error', self::OWNER_CHANGE);
         }
@@ -128,10 +130,10 @@ final class TeamMemberController extends Controller
             return back()->with('error', self::LAST_OWNER);
         }
 
-        $deletes = $closing->deletedOnRemoval($team, [$user->getKey()], $request->user()) !== [];
-
-        DB::transaction(function () use ($request, $team, $user, $access, $closing, $deletes): void {
+        $deletes = DB::transaction(function () use ($request, $team, $user, $access, $closing): bool {
+            $user = User::query()->lockForUpdate()->findOrFail($user->getKey());
             $team->members()->detach($user->getKey());
+            $deletes = $closing->deletedOnRemoval($team, [$user->getKey()], $request->user()) !== [];
             $access->remove($team, $user);
             AccountGitController::removeOwn($team, (string) $user->getKey());
 
@@ -142,6 +144,8 @@ final class TeamMemberController extends Controller
             if ($deletes) {
                 $closing->delete($user);
             }
+
+            return $deletes;
         });
 
         $this->syncServers($team);
