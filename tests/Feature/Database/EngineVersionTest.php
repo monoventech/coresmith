@@ -679,7 +679,8 @@ function versionedOracle(): array
     file_put_contents("{$root}/os-release", "VERSION_CODENAME=noble\nVERSION_ID=24.04\n");
     file_put_contents("{$root}/bin/apt-get", "#!/bin/sh\necho \"\$*\" >> {$root}/calls\n[ ! -e {$root}/apt/preferences.d/coresmith-mysql-back ] || cat {$root}/apt/preferences.d/coresmith-mysql-back >> {$root}/calls\n");
     file_put_contents("{$root}/bin/apt-cache", "#!/bin/sh\nprintf 'mysql-community-server:\\n  Installed: (none)\\n  Candidate: 8.4.13.1-1ubuntu24.04\\n'\n");
-    array_map(fn(string $tool): bool => chmod("{$root}/bin/{$tool}", 0755), ['apt-get', 'apt-cache']);
+    file_put_contents("{$root}/bin/dpkg-query", "#!/bin/sh\ncat {$root}/dpkg 2> /dev/null\n");
+    array_map(fn(string $tool): bool => chmod("{$root}/bin/{$tool}", 0755), ['apt-get', 'apt-cache', 'dpkg-query']);
     $flavor = str_replace(['/etc/apt/', '/usr/share/keyrings/', '/etc/os-release', '/var/lib/apt/lists/', '/etc/mysql/', '/etc/apparmor.d/'], ["{$root}/apt/", "{$root}/keyrings/", "{$root}/os-release", "{$root}/lists/", "{$root}/etc/mysql/", "{$root}/etc/apparmor.d/"], MysqlUpgrade::flavor(versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04'])));
     $runs = function (string $commands) use ($root, $flavor): string {
         exec('PATH=' . escapeshellarg("{$root}/bin:" . getenv('PATH')) . ' bash -c ' . escapeshellarg(MysqlUpgrade::START . $flavor . "settle() { :; }\n" . $commands) . ' 2>&1', $said, $code);
@@ -713,6 +714,19 @@ test("Oracle's repository is written for the server's own Ubuntu, gives only MyS
         ->and(substr_count($calls, "Pin: release o=Ubuntu\nPin-Priority: 1001\n"))->toBe(2);
     exec('rm -rf ' . escapeshellarg($root));
 });
+
+test('the MySQL that is installed is read the same when its packages are held, and gone ones are left out', function (string $listed, string $installed) {
+    [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/dpkg", $listed);
+
+    expect($runs('echo "$(installed)"'))->toBe($installed);
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    "Ubuntu's 8.0" => ["ii  8.0.46-0ubuntu0.24.04.6\n", '800'],
+    "Ubuntu's 8.0, held" => ["hi  8.0.46-0ubuntu0.24.04.6\n", '800'],
+    "Oracle's 8.4, with Ubuntu's 8.0 removed" => ["ii  8.4.13.1-1ubuntu24.04\nrc  8.0.46-0ubuntu0.24.04.6\n", '804'],
+    'nothing installed' => ["rc  8.4.13.1-1ubuntu24.04\n", ''],
+]);
 
 test("MySQL's own settings and its AppArmor profile are kept before a switch, its settings come back on 8.4, and both come back on 8.0", function () {
     [$root, $runs] = versionedOracle();

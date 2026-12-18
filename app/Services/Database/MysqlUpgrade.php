@@ -89,7 +89,7 @@ final class MysqlUpgrade implements EngineUpgrader
         oracle='mysql-server mysql-client mysql-common mysql-community-server mysql-community-server-core mysql-community-client mysql-community-client-core mysql-community-client-plugins'
         ubuntu='mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-client mysql-client-8.0 mysql-client-core-8.0 mysql-common'
         get() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "$@"; }
-        release() { dpkg-query -W -f '${db:Status-Abbrev} ${Version}\n' mysql-community-server-core mysql-server-core-8.0 2> /dev/null | awk '$1 == "ii" && $2 ~ /^[0-9]+\.[0-9]+/ { sub(/-.*/, "", $2); print $2; exit }'; }
+        release() { dpkg-query -W -f '${db:Status-Abbrev} ${Version}\n' mysql-community-server-core mysql-server-core-8.0 2> /dev/null | awk 'substr($1, 2, 1) == "i" && $2 ~ /^[0-9]+\.[0-9]+/ { sub(/-.*/, "", $2); print $2; exit }'; }
         offered() {
             [ "$(dpkg --print-architecture)" = amd64 ] || { say "arch $(uname -m)"; exit 3; }
             . /etc/os-release

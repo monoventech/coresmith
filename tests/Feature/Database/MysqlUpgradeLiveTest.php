@@ -64,7 +64,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
     [$server, $owner, $say, $root] = mysqlUpgradeLiveServer();
     $ubuntu = $server->os_name === 'ubuntu';
     $held = 'mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-common';
-    $oracle = fn(): string => $root("dpkg-query -W -f '\${db:Status-Abbrev} \${Version}\\n' 2> /dev/null | awk '\$1 == \"ii\" && \$2 ~ /-1ubuntu2[0-9][.]04\$/' | wc -l");
+    $oracle = fn(): string => $root("dpkg-query -W -f '\${db:Status-Abbrev} \${Version}\\n' 2> /dev/null | awk 'substr(\$1, 2, 1) == \"i\" && \$2 ~ /-1ubuntu2[0-9][.]04\$/' | wc -l");
     $defaults = fn(): string => $root('my_print_defaults --mysqld | sort');
     $made = fn(): string => $root("mysql --protocol=socket -NBe 'SELECT @@version_comment'");
     $team = $server->team;
