@@ -357,7 +357,7 @@ test('an owner can remove another owner while one remains', function () {
     $this->actingAs($first)
         ->delete(route('teams.members.destroy', [$team, $second]))
         ->assertRedirect()
-        ->assertSessionHas('success', 'Member removed.');
+        ->assertSessionHas('success', 'Member removed and account deleted.');
 
     expect($team->members()->whereKey($second->getKey())->exists())->toBeFalse()
         ->and($team->members()->whereKey($first->getKey())->exists())->toBeTrue();

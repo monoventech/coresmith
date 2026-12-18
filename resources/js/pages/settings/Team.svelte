@@ -35,6 +35,7 @@
         is_you: boolean
         access: MemberAccess | null
         password_command: string | null
+        deletes_account: boolean
     }
 
     type Address = {
@@ -122,6 +123,7 @@
     }
     let removing = $state<Member | null>(null)
     let removeOpen = $state(false)
+    let removingWorking = $state(false)
     let sharing = $state<Member | null>(null)
     let shareOpen = $state(false)
     let resetting = $state<Member | null>(null)
@@ -161,9 +163,13 @@
             return
         }
 
+        removingWorking = true
         router.delete(route('teams.members.destroy', [team.id, removing.id]), {
             preserveScroll: true,
-            onFinish: () => (removeOpen = false)
+            onFinish: () => {
+                removingWorking = false
+                removeOpen = false
+            }
         })
     }
 </script>
@@ -382,13 +388,20 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Remove {removing?.name}?</Dialog.Title>
-            <Dialog.Description
-                >They lose access to {team.name} straight away. Their account and anything they deployed stay as they are.</Dialog.Description
-            >
+            <Dialog.Description>
+                {#if removing?.deletes_account}
+                    The servers, projects and apps they made stay with {team.name}. This is their only team here, so
+                    their account is deleted too. If you invite them again, they'll create a new account.
+                {:else}
+                    They lose access to {team.name} straight away. Their account and anything they deployed stay as they are.
+                {/if}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (removeOpen = false)}>Keep them</Button>
-            <Button variant="destructive" onclick={remove}>Remove from the team</Button>
+            <Button variant="destructive" disabled={removingWorking} onclick={remove}
+                >{removing?.deletes_account ? 'Remove and delete account' : 'Remove from the team'}</Button
+            >
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
