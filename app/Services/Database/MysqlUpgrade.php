@@ -108,7 +108,12 @@ final class MysqlUpgrade implements EngineUpgrader
         }
         forgo() { rm -f "$list" "$pin" "$key" "$auto" /var/lib/apt/lists/repo.mysql.com_*; }
         settle() { if aa-enabled --quiet 2> /dev/null && [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then apparmor_parser -r -T -W /etc/apparmor.d/usr.sbin.mysqld 2> /dev/null; fi; return 0; }
-        onto() { get install -y --no-install-recommends -o Dpkg::Options::=--force-confnew $(printf "%s=$to " $oracle); }
+        onto() {
+            local own=/etc/apparmor.d/local/usr.sbin.mysqld
+            [ -n "${to:-}" ] || return 1
+            if [ -d /etc/apparmor.d/ ] && ! grep -qE '^[[:space:]]*capability[[:space:]]+dac_read_search[[:space:]]*,' "$own" 2> /dev/null; then mkdir -p "$(dirname "$own")" && printf '  capability dac_read_search,\n' >> "$own"; fi
+            get install -y --no-install-recommends -o Dpkg::Options::=--force-confnew $(printf "%s=$to " $oracle)
+        }
         own() {
             local code=0
             forgo

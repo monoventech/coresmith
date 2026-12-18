@@ -717,6 +717,10 @@ test("Oracle's repository is written for the server's own Ubuntu, gives only MyS
         ->and(file_get_contents("{$root}/calls"))->toContain("update -o Dir::Etc::SourceList={$root}/apt/sources.list.d/coresmith-mysql.list -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0\n")
         ->toContain('install -y --no-install-recommends -o Dpkg::Options::=--force-confnew ' . implode(' ', array_map(fn(string $package): string => "{$package}=8.4.13.1-1ubuntu24.04", explode(' ', $oracle))) . "\n");
 
+    $runs('fetch 804 && onto 804');
+    expect(file_get_contents("{$root}/etc/apparmor.d/local/usr.sbin.mysqld"))->toBe("  capability dac_read_search,\n")
+        ->and($runs('onto 804 || echo refused'))->toBe('refused');
+
     unlink("{$root}/calls");
     $runs('own');
     $calls = (string) file_get_contents("{$root}/calls");
