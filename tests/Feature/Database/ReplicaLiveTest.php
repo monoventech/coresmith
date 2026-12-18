@@ -155,7 +155,8 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
             $say("history after the switch: archive_mode {$root($two, "sudo -u postgres psql -XAtc 'SHOW archive_mode'")}, started {$before} and now {$postmaster($two)}, archived and failed {$archived}");
             expect($postmaster($two))->toBe($before)
                 ->and($root($two, "sudo -u postgres psql -XAtc 'SHOW archive_mode'"))->toBe('on')
-                ->and((int) explode('|', $archived)[0])->toBeGreaterThan(0);
+                ->and((int) explode('|', $archived)[0])->toBeGreaterThan(0)
+                ->and(explode('|', $archived)[1] ?? null)->toBe('0');
         }
         $count = $written($one);
         $replica->refresh();

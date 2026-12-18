@@ -106,8 +106,16 @@ final readonly class DatabaseReplicas
 
     public function historyChanged(Server $server, DatabaseType $type, bool $on): void
     {
-        DatabaseReplica::query()->where('server_id', $server->getKey())->where('type', $type)->where('state', '!=', DatabaseReplica::LEFT)->whereNotNull('major')->with('replicaServer')->get()
-            ->each(fn(DatabaseReplica $replica) => $replica->replicaServer === null || rescue(fn() => $this->engines->for($type)->keepHistoryReady($this->connections->for($replica->replicaServer), $on, (int) $replica->major)));
+        $replicas = DatabaseReplica::query()->where('server_id', $server->getKey())->where('type', $type)->where('state', '!=', DatabaseReplica::LEFT)->whereNotNull('major')->with('replicaServer')->get();
+
+        foreach ($replicas as $replica) {
+            $there = $replica->replicaServer;
+
+            if ($there !== null) {
+                rescue(fn() => $this->engines->for($type)->keepHistoryReady($this->connections->for($there), $on, (int) $replica->major));
+                $this->connections->disconnect($there);
+            }
+        }
     }
 
     public function refused(DatabaseReplica $replica, string $why, ?string $from): void

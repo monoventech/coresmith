@@ -180,7 +180,8 @@ test('a replica of a server that goes back in time is ready to keep its changes 
     expect(replicaCopy())->toStartWith('done ');
     $settings = File::get("{$this->root}/lib/18/main/postgresql.auto.conf");
 
-    expect($settings)->toContain("archive_mode = '{$mode}'")->and(str_contains($settings, 'coresmith-keep-log'))->toBe($history);
+    expect(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'")
+        ->and(Str::afterLast($settings, 'archive_command'))->toStartWith($history ? " = '/usr/local/bin/coresmith-keep-log" : " = '/bin/true'");
 })->with(['with history' => [true, 'on'], 'without' => [false, 'off']]);
 
 test('a server that follows again after a switch keeps the same readiness', function (bool $history, string $mode) {
@@ -191,7 +192,9 @@ test('a server that follows again after a switch keeps the same readiness', func
     replicaBash(PostgresReplicaScripts::FOLLOW, '18', '10.206.0.1');
     $settings = File::get("{$data}/postgresql.auto.conf");
 
-    expect($settings)->toContain("archive_mode = '{$mode}'", "primary_slot_name = 'coresmith_replica'")->and(str_contains($settings, 'coresmith-keep-log'))->toBe($history);
+    expect($settings)->toContain("primary_slot_name = 'coresmith_replica'")
+        ->and(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'")
+        ->and(Str::afterLast($settings, 'archive_command'))->toStartWith($history ? " = '/usr/local/bin/coresmith-keep-log" : " = '/bin/true'");
 })->with(['with history' => [true, 'on'], 'without' => [false, 'off']]);
 
 test('turning history on or off reaches a replica at its next start, and leaves a live server alone', function (bool $standby, bool $history, ?string $mode) {
@@ -200,9 +203,11 @@ test('turning history on or off reaches a replica at its next start, and leaves 
     $history && File::put("{$this->root}/work/archive", PostgresHistory::archiveLines());
 
     replicaBash(PostgresReplicaScripts::READY, '18');
+    replicaBash(PostgresReplicaScripts::READY, '18');
     $settings = File::get("{$data}/postgresql.auto.conf");
 
-    $mode === null ? expect($settings)->not->toContain('archive_mode') : expect(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'");
+    $mode === null ? expect($settings)->not->toContain('archive_mode') : expect(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'")->and(substr_count($settings, 'archive_mode'))->toBe(1)
+        ->and(Str::afterLast($settings, 'archive_command'))->toStartWith($history ? " = '/usr/local/bin/coresmith-keep-log" : " = '/bin/true'");
 })->with([
     'a replica, history on' => [true, true, 'on'],
     'a replica, history off' => [true, false, 'off'],

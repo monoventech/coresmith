@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Database\Replica;
 
+use App\Enums\DatabaseType;
 use App\Exceptions\EngineBusy;
 use App\Exceptions\ReplicaRefused;
 use App\Exceptions\ReplicaUnsettled;
@@ -28,6 +29,7 @@ use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\History\HistoryEngines;
 use App\Services\Database\QueryStats;
 use App\Services\Deployment\AppSettings;
 use App\Services\Links\LinkAddresses;
@@ -302,6 +304,7 @@ final readonly class ReplicaSwitch
         }
 
         $history->forceFill(['server_id' => $to->getKey()])->save();
+        app(DatabaseHistories::class)->switched($history->setRelation('server', $to));
     }
 
     private function installed(Server $server, string $type): void
@@ -342,7 +345,12 @@ final readonly class ReplicaSwitch
 
         ReplicaTurn::hold($replica);
         $history = DatabaseHistory::of($now, $replica->type);
-        $history === null || rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history));
+
+        if ($history?->state === DatabaseHistory::ON) {
+            rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history, newLine: false));
+        } elseif ($replica->type === DatabaseType::Postgresql && ($history === null || $history->state === DatabaseHistory::FAILED)) {
+            rescue(fn() => app(HistoryEngines::class)->for($replica->type)->turnOffLeftover($this->connections->for($now)));
+        }
     }
 
     private function step(DatabaseReplica $replica, string $step): void

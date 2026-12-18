@@ -26,7 +26,7 @@ final class PostgresHistoryScripts
         umask 077
         spool=~postgres/coresmith-log
         mkdir -p "$spool"
-        case "$2" in *.backup) cat "$1" > "$spool/label"; exit 0 ;; esac
+        case "$2" in *.backup) cat "$1" > "$spool/label"; exit 0 ;; *.partial) exit 0 ;; esac
         if [ -e "$spool/gap" ] || [ -e "$spool/$2.gz" ]; then exit 0; fi
         waiting=$(du -sk "$spool" | cut -f 1)
         full=$(df -P "$spool" | awk 'NR == 2 { sub(/%/, "", $5); print $5 }')

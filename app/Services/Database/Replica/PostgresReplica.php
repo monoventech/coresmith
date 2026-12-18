@@ -38,8 +38,9 @@ final class PostgresReplica extends ReplicaEngine
 
         if ($on) {
             app(PostgresHistory::class)->prepare($connection);
-            $connection->execute("install -d -m 700 {$work} && install -m 600 /dev/null {$work}/archive", sudo: true)->throw();
-            $connection->uploadContent(PostgresHistory::archiveLines(), "{$work}/archive");
+            $connection->execute("install -d -m 700 {$work} && install -m 600 /dev/null {$work}/archive.next", sudo: true)->throw();
+            $connection->uploadContent(PostgresHistory::archiveLines(), "{$work}/archive.next");
+            $connection->execute("mv -f {$work}/archive.next {$work}/archive", sudo: true)->throw();
         } else {
             $connection->execute("rm -f {$work}/archive", sudo: true)->throw();
         }
