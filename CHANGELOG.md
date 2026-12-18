@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.8.78 (2026-12-18)
+
+### Added
+- feat: going back in time carries on across a switch to a MySQL or MariaDB replica (#392)
+- feat: going back in time carries on across a switch to a PostgreSQL replica (#391)
+- feat: a switch to a PostgreSQL replica with history on interrupts the apps once, not twice (#390)
+
+### Fixed
+- fix: four small things a usability pass found on a database's page (#388)
+- fix: a PostgreSQL server kept off after a takeover is skipped, not failed (#387)
+- fix: removing someone from their only team on self-hosted deletes their account (#385)
+
+### Changed
+- chore: superforms 3 and formsnap 2.1, now that formsnap allows it (#389)
+
 ## v0.8.77 (2026-12-18)
 
 ### Added
