@@ -245,7 +245,7 @@ final class MysqlHistoryScripts
     public const REBUILD = self::BEGIN . self::TURN . <<<'BASH'
         set -o pipefail
         echo 1000 > /proc/self/oom_score_adj
-        plans=$1 moment=$2 database=$3 out=$4 most=$5 major=$6
+        plans=$1 moment=$2 database=$3 out=$4 most=$5 able=$6
         engine=coresmith-$(basename "$plans")
         work=$home/$engine
         server=$(command -v mariadbd || command -v mysqld || ls /usr/libexec/mariadbd /usr/libexec/mysqld 2> /dev/null | head -n 1)
@@ -260,7 +260,7 @@ final class MysqlHistoryScripts
             systemctl stop "$engine" 2> /dev/null
             rm -rf "/var/lib/mysql-files/coresmith-${plans##*/}"
         }
-        [ "$("$server" --version 2> /dev/null | sed -E 's/.*Ver ([0-9]+)\.([0-9]+).*/\1 \2/' | awk '{ print $1 * 100 + $2 }')" = "$major" ] || stop gone
+        case " $able " in *" $("$server" --version 2> /dev/null | sed -E 's/.*Ver ([0-9]+)\.([0-9]+).*/\1 \2/' | awk '{ print $1 * 100 + $2 }') "*) ;; *) stop gone ;; esac
         clear
         trap 'clear; rm -rf "${plans:?}"' EXIT
         housed
@@ -316,11 +316,12 @@ final class MysqlHistoryScripts
         {
             ! maria || echo "!include $work/data/backup-my.cnf"
             echo '[mysqld]'
-            ask "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('lower_case_table_names', 'innodb_page_size', 'innodb_data_file_path', 'character_set_server', 'collation_server', 'default_storage_engine', 'explicit_defaults_for_timestamp', 'innodb_default_row_format', 'innodb_strict_mode')" | sed 's/\t/ = /'
+            ask "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('lower_case_table_names', 'innodb_page_size', 'innodb_data_file_path', 'character_set_server', 'collation_server', 'default_storage_engine', 'explicit_defaults_for_timestamp', 'innodb_default_row_format', 'innodb_strict_mode', 'lc_messages_dir')" | sed 's/\t/ = /'
             printf '%s\n' "datadir = $work/data" "socket = $work/s" "pid_file = $work/pid" "log_error = $work/said.err" "init_file = $work/first" "secure_file_priv = $work/none" "tmpdir = $work/tmp" \
                 "relay_log = $work/log/relay" "relay_log_index = $work/log/relay.index" 'server_id = 4294967290' 'replicate_same_server_id = ON' 'loose_gtid_mode = OFF_PERMISSIVE' \
                 skip_networking skip_log_bin loose_skip_slave_start loose_skip_replica_start 'event_scheduler = OFF' 'local_infile = OFF' 'loose_mysqlx = OFF' 'loose_persisted_globals_load = OFF' \
                 'performance_schema = OFF' 'max_allowed_packet = 1G' 'loose_replica_max_allowed_packet = 1G' 'loose_slave_max_allowed_packet = 1G' 'max_connections = 10' 'innodb_buffer_pool_size = 128M' 'innodb_flush_log_at_trx_commit = 0' 'innodb_doublewrite = 0'
+            maria || printf '%s\n' 'loose_mysql_native_password = ON' 'loose_restrict_fk_on_non_standard_key = OFF'
         } > "$work/server.cnf"
         systemd-run --quiet --collect --unit="$engine" --property=User=mysql --property=ProtectSystem=strict --property="ReadWritePaths=$work" --property=ProtectHome=yes --property=PrivateTmp=yes --property=PrivateNetwork=yes --property=Nice=10 --property=OOMScoreAdjust=1000 --property=LimitNOFILE=65535 --property=RuntimeMaxSec=2700 "$server" --defaults-file="$work/server.cnf" 2> "$work/why" || broke start
         until as mysql --defaults-file="$work/client" -e 'SELECT 1' > /dev/null 2>&1; do

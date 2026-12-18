@@ -48,7 +48,7 @@ final readonly class RestorePlaces
             ->map(fn(Server $server): array => [
                 'id' => (string) $server->getKey(),
                 'name' => (string) $server->name,
-                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
+                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) && ($majors === null || $database->type === DatabaseType::Postgresql) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
             ])
             ->sortBy(fn(array $place): int => match (true) {
                 $place['id'] === $home->getKey() => 0,
@@ -165,7 +165,7 @@ final readonly class RestorePlaces
 
         return match (true) {
             $wanted !== $there => "has {$there}, and this needs {$wanted}",
-            $needs !== null && $runs !== null && $runs !== $needs => "has {$there} {$runs}, and this needs {$needs}",
+            $major !== null && $runs !== null && !in_array(MysqlVersions::major($version), MysqlVersions::readers($major), true) => "has {$there} {$runs}, and this needs {$needs}",
             $needs !== null && $runs === null && [$home->os_name, $home->os_version] !== [$server->os_name, $server->os_version] => "runs another system than {$home->name}, so its {$there} may be another version",
             default => null,
         };

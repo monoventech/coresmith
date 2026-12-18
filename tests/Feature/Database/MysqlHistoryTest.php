@@ -480,7 +480,7 @@ test('a moment is rebuilt from the copy and the log, and what goes wrong is said
 
     $uploads = $this->ssh->uploads();
     expect($made->fresh()->restore)->toMatchArray($error === '' ? ['state' => 'done', 'error' => null] : ['state' => 'failed', 'error' => $error])
-        ->and(mysqlHistorySaid())->toContain("'/var/coresmith/history-mysql/back-{$made->id}' '{$moment}' 'blog' '/var/coresmith/backups/blog_back/.back-20261216112000.sql.gz' '85' '800'")
+        ->and(mysqlHistorySaid())->toContain("'/var/coresmith/history-mysql/back-{$made->id}' '{$moment}' 'blog' '/var/coresmith/backups/blog_back/.back-20261216112000.sql.gz' '85' '800 804'")
         ->and($uploads["/var/coresmith/history-mysql/back-{$made->id}/log"])->toStartWith("{$piece} " . ($moment + 10) . ' https://s3.example.test/acme/' . MYSQL_HISTORY_FOLDER);
 })->with([
     'it works' => ["@@size 900\n", ''],
@@ -489,6 +489,26 @@ test('a moment is rebuilt from the copy and the log, and what goes wrong is said
     'the changes do not arrive' => ["@@stopped fetch\n", "db-01 couldn't bring MySQL's changes from the bucket. Try again."],
     'a table kept elsewhere in the copy' => ["@@stopped elsewhere\n", "MySQL on db-01 keeps some of its data in other folders, and Coresmith can't copy those yet."],
     'the log does not replay' => ["@@said ERROR 1032 (HY000) at line 9: Can't find record in 'posts'\n@@stopped log\n", "MySQL couldn't replay its changes up to that moment. It said: ERROR 1032 (HY000) at line 9: Can't find record in 'posts'"],
+]);
+
+test('a rebuild is told which versions can read its copy, and its MySQL takes what 8.0 logged', function (string $system, int $major, string $able) {
+    Notification::fake();
+    $this->server->forceFill(['os_name' => $system, 'os_version' => $system === 'debian' ? '13' : '9.8'])->save();
+    $copy = mysqlHistoryCopy(mysqlHistoryOn($this->server, ['major' => $major]), '2026-12-16 02:40:00', '2026-12-16 11:58:55', ['major' => $major]);
+    $made = mysqlHistoryBack($this->server);
+    $moment = CarbonImmutable::parse('2026-12-16 11:20:00', 'UTC')->getTimestamp();
+    Http::fake(['s3.example.test/*' => Http::response(mysqlHistoryListing([mysqlHistoryPiece(12, 5, 0, 900) => $moment + 10]))]);
+    $this->ssh->respondTo("df -P -B1 '/var/lib'", "50000000000\n")->respondTo('innodb_doublewrite = 0', "@@size 900\n");
+
+    app()->call([new GoBackInTime($made, $copy->id, '20261216112000', ''), 'handle']);
+
+    $rebuild = collect($this->ssh->commands())->first(fn(string $command): bool => str_contains($command, 'innodb_doublewrite = 0'));
+    expect($rebuild)->toEndWith("'85' '{$able}'")
+        ->and($rebuild)->toContain('loose_mysql_native_password = ON', 'loose_restrict_fk_on_non_standard_key = OFF');
+})->with([
+    '8.0, which 8.4 can read too' => ['rocky', 800, '800 804'],
+    '8.4' => ['rocky', 804, '804'],
+    'MariaDB' => ['debian', 1108, '1108'],
 ]);
 
 test('a second server gets the tool that unpacks MariaDB before a rebuild, and says so when it cannot', function (int $exit, string $output, ?string $error) {

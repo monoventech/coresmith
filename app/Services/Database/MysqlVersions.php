@@ -51,6 +51,22 @@ final class MysqlVersions
         return $major === null ? null : self::streamFor($server, $major);
     }
 
+    /**
+     * @return list<int>
+     */
+    public static function readers(int $major): array
+    {
+        $later = [];
+
+        foreach (self::UPGRADES as $versions) {
+            foreach ($versions as $upgrades) {
+                $later[] = $upgrades[$major] ?? $major;
+            }
+        }
+
+        return array_values(array_unique([$major, ...$later]));
+    }
+
     public static function streamFor(Server $server, int $major): ?string
     {
         return in_array($major, self::upgradesOn($server), true) ? 'mysql:' . self::label($major) : null;
