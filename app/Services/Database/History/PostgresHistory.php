@@ -174,7 +174,7 @@ final readonly class PostgresHistory extends HistoryEngine
 
     public function continues(DatabaseHistory $history, string $last, string $first): bool
     {
-        return $this->number($history, $first) <= $this->number($history, $last) + 1;
+        return hexdec(substr($first, 0, 8)) > hexdec(substr($last, 0, 8)) && $this->number($history, $first) <= $this->number($history, $last) + 1;
     }
 
     public function precedes(DatabaseHistory $history, string $piece, string $other): bool

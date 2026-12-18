@@ -36,6 +36,7 @@ use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\PostgresHistory;
 use App\Services\Database\History\PostgresHistoryScripts;
 use App\Services\Database\Replica\DatabaseReplicas;
+use App\Services\Database\Replica\PostgresReplicaScripts;
 use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
 use App\Services\Deployment\AppSettings;
@@ -228,6 +229,12 @@ test('a switch starts the next stretch of history at once, and the server that f
         ->and(replicaSaid($there, "find ~postgres/coresmith-log -name '*.gz' -delete"))->toBeFalse()
         ->and($history->successors === null)->toBe(!$kept);
 })->with(['history on' => [DatabaseHistory::ON, true], 'history that failed' => [DatabaseHistory::FAILED, false]]);
+
+test('a server about to take over throws away pieces left from when it was live before, while it still follows', function () {
+    $clears = strpos(PostgresReplicaScripts::PROMOTE, "[ \"\$follows\" = f ] || [ ! -d ~postgres/coresmith-log ] || find ~postgres/coresmith-log -name '*.gz' -delete");
+
+    expect($clears)->not->toBeFalse()->and($clears)->toBeLessThan(strpos(PostgresReplicaScripts::PROMOTE, 'pg_promote(true, 60)'));
+});
 
 test('turning history on or off for the live server reaches its replica', function (bool $on) {
     [$server, $other] = replicaServers();

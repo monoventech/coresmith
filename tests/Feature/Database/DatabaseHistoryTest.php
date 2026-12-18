@@ -640,6 +640,27 @@ test('an upgrade holds the log, then starts over on the new version', function (
     expect($this->ssh->commands())->toHaveCount($before);
 });
 
+test('the daily clear keeps what a copy from before a switch reads on into, until a newer copy is enough', function (string $oldTaken, string $newTaken, string $newState, bool $ended, array $goes) {
+    $after = '01kd0000000000000000000000';
+    $history = historyOn($this->server, ['line' => $ended ? '01ke0000000000000000000000' : $after, 'successors' => [HISTORY_LINE => ['line' => $after, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000004', 'first' => '000000020000000000000005', 'at' => 1797420000]]]);
+    $old = historyCopy($history, $oldTaken, '2026-12-16 11:58:55', ['line' => HISTORY_LINE, 'starts_at' => '000000010000000000000003']);
+    $new = historyCopy($history, $newTaken, '2026-12-16 11:58:55', ['line' => $after, 'starts_at' => '000000020000000000000007', 'state' => $newState]);
+    $names = [
+        'old 3' => HISTORY_LINE . '/log/000000010000000000000003.1.gz', 'old 4' => HISTORY_LINE . '/log/000000010000000000000004.2.gz', 'old copy' => HISTORY_LINE . "/copies/{$old->id}/00001",
+        'turn' => "{$after}/log/00000002.history.3.gz", 'new 5' => "{$after}/log/000000020000000000000005.4.gz", 'new 6' => "{$after}/log/000000020000000000000006.5.gz", 'new 7' => "{$after}/log/000000020000000000000007.6.gz", 'new copy' => "{$after}/copies/{$new->id}/00001",
+    ];
+    $deleted = historyDeletes(array_values($names));
+
+    app()->call([new ClearHistory($history), 'handle']);
+
+    expect($deleted->sort(SORT_STRING)->values()->all())->toBe(collect($goes)->map(fn(string $name): string => $names[$name])->sort(SORT_STRING)->values()->all())
+        ->and($old->fresh() === null)->toBe(in_array('old copy', $goes, true));
+})->with([
+    'the old copy is the one the week needs' => ['2026-12-15 02:40:00', '2026-12-16 02:40:00', DatabaseHistoryCopy::DONE, false, []],
+    'the stretch after ended without a finished copy' => ['2026-12-15 02:40:00', '2026-12-16 02:40:00', DatabaseHistoryCopy::FAILED, true, ['new copy']],
+    'a newer copy is enough' => ['2026-12-05 02:40:00', '2026-12-08 02:40:00', DatabaseHistoryCopy::DONE, false, ['old 3', 'old 4', 'old copy', 'turn', 'new 5', 'new 6']],
+]);
+
 test('once the plan no longer has it, what was kept ages out to the last copy', function () {
     $history = historyOn($this->server, ['state' => DatabaseHistory::FAILED, 'error' => 'Going back in time is part of Business.']);
     historyCopy($history, '2026-12-01 02:40:00', '2026-12-08 11:00:00');
@@ -743,7 +764,30 @@ test('a switch links the old stretch to the new one, which carries the old copie
     $windows = app(DatabaseHistories::class)->windows(historyKeep($history));
 
     expect($windows)->toHaveCount($meets ? 1 : 2)->and($windows[0]['until']->format('H:i:s'))->toBe($meets ? '12:20:00' : '11:57:00');
-})->with(['where they meet' => ['000000020000000000000005', true], 'with a hole between' => ['000000020000000000000007', false]]);
+})->with(['where they meet' => ['000000020000000000000005', true], 'with a hole between' => ['000000020000000000000007', false], 'from an older timeline' => ['000000010000000000000005', false]]);
+
+test('the old server\'s last pieces finish its stretch and fill in where the next one began, but never from the server that is live again', function () {
+    historyBucket($this->team);
+    [$b, $c] = ['01kd0000000000000000000000', '01ke0000000000000000000000'];
+    $history = historyOn($this->server, ['line' => $c, 'successors' => [
+        HISTORY_LINE => ['line' => $b, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000004', 'first' => null, 'at' => 1797420000],
+        $b => ['line' => $c, 'folder' => HISTORY_FOLDER, 'last' => null, 'first' => '000000030000000000000007', 'at' => 1797420600],
+    ]]);
+    $old = Server::factory()->for($this->team)->active()->create(['name' => 'db-02']);
+    $at = now()->getTimestamp();
+    $this->ssh->respondTo('@@engine', historyLook(['000000020000000000000005' => $at - 60, '000000020000000000000006' => $at - 30]))->respondTo('curl --fail-early', "@@sent 000000020000000000000005\n@@sent 000000020000000000000006\n");
+    $histories = app(DatabaseHistories::class);
+    $ended = ['line' => $b, 'bucket' => $history->bucket, 'folder' => HISTORY_FOLDER];
+
+    $histories->finish(app(SSHConnectionManager::class)->for($this->server), $history, $ended);
+    expect($this->ssh->commands())->toBe([]);
+
+    $histories->finish(app(SSHConnectionManager::class)->for($old), $history, $ended);
+    $links = $history->fresh()->successors;
+
+    expect($links[HISTORY_LINE]['first'])->toBe('000000020000000000000005')->and($links[$b]['last'])->toBe('000000020000000000000006')
+        ->and(array_column($histories->after($history->fresh(), HISTORY_LINE), 'line'))->toBe([$b, $c]);
+});
 
 test('a switch forgets the links that no copy kept can still reach', function (string $linked, bool $kept) {
     historyBucket($this->team);
@@ -777,6 +821,18 @@ test('a rebuild from before a switch reads on into the stretch after it, with th
     'where they meet' => ['000000020000000000000005', ['00000002.history', '000000010000000000000003', '000000010000000000000004', '000000020000000000000005', '000000020000000000000006']],
     'with a hole between' => ['000000020000000000000007', ['000000010000000000000003', '000000010000000000000004']],
 ]);
+
+test('a rebuild refuses when the stretch after a switch is gone from the bucket', function () {
+    historyBucket($this->team);
+    $after = '01kd0000000000000000000000';
+    $history = historyOn($this->server, ['line' => $after, 'successors' => [HISTORY_LINE => ['line' => $after, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000004', 'first' => '000000020000000000000005', 'at' => 1797420000]]]);
+    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:59:00', ['line' => HISTORY_LINE]);
+    $moment = CarbonImmutable::parse('2026-12-16 11:58:00', 'UTC')->getTimestamp();
+    Http::fake(fn(Request $request) => Http::response(str_contains(urldecode($request->url()), HISTORY_LINE) ? historyListing(['000000010000000000000003' => $moment - 900, '000000010000000000000004' => $moment - 600]) : historyObjects([])));
+
+    expect(fn() => app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, $moment))
+        ->toThrow(HistoryRefused::class, "Some of PostgreSQL's changes are missing from the bucket, so Coresmith can't rebuild that moment. The last one before the hole is Dec 16, 11:48.");
+});
 
 test('a rebuild across a takeover leaves out what the old server wrote after the replica took over', function (int $wrote) {
     historyBucket($this->team);

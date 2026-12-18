@@ -70,11 +70,16 @@ final readonly class HistoryBucket
         $found = [];
         $turns = [];
         $last = null;
+        $until = 0;
+        $hole = function () use (&$last, &$until, $name): HistoryRefused {
+            return new HistoryRefused("Some of {$name}'s changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === null ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $until) . '.'));
+        };
         $lines = [['folder' => (string) $copy->folder, 'line' => (string) $copy->line], ...app(DatabaseHistories::class)->after($copy->history, (string) $copy->line)];
 
         foreach ($lines as $later => $line) {
             $folder = "{$line['folder']}/{$line['line']}/log/";
             $next = $lines[$later + 1]['first'] ?? null;
+            $read = false;
 
             foreach ($this->offsite->everything($destination, $folder, $later === 0 ? $folder . $copy->starts_at : '', self::PAGES) as $object) {
                 if ($later > 0 && $engine->turn() !== null && preg_match('~/log/(' . $engine->turn() . ')\.(\d+)\.gz$~', $object['key'], $turn) === 1) {
@@ -88,13 +93,14 @@ final readonly class HistoryBucket
                 }
 
                 $step = $engine->step($copy, $last['name'] ?? null, $piece[1]);
+                $read = true;
 
                 if ($step !== LogStep::Again && ($last['at'] ?? 0) >= $moment) {
                     break 2;
                 }
 
                 if ($step === LogStep::Hole) {
-                    throw new HistoryRefused("Some of {$name}'s changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === null ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $until) . '.'));
+                    throw $hole();
                 }
 
                 if ($step === LogStep::Again) {
@@ -102,8 +108,12 @@ final readonly class HistoryBucket
                 }
 
                 $last = ['name' => $piece[1], 'at' => (int) $piece[2], 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES)];
-                $until = max($until ?? 0, $last['at']);
+                $until = max($until, $last['at']);
                 $found[] = $last;
+            }
+
+            if ($later > 0 && !$read) {
+                throw $hole();
             }
         }
 

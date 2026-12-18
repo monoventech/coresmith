@@ -28,6 +28,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -259,7 +260,7 @@ final readonly class DatabaseHistories
     {
         $destination = $connection->server()->team?->backupDestination;
 
-        if ($destination !== null && $ended['bucket'] === HistoryBucket::mark($destination)) {
+        if ($destination !== null && $ended['bucket'] === HistoryBucket::mark($destination) && $history->fresh()?->server_id !== $connection->server()->getKey()) {
             $this->send($connection, (clone $history)->forceFill($ended), $destination, $this->engineOf($history)->look($connection));
         }
     }
@@ -297,13 +298,17 @@ final readonly class DatabaseHistories
         $starts = $history->state === DatabaseHistory::ON && $history->bucket === $mark ? [$history->line => ''] : [];
         $history->copies()->where('bucket', '!=', $mark)->where('state', '!=', DatabaseHistoryCopy::RUNNING)->where(fn($query) => $query->whereNull('covers_until')->orWhere('covers_until', '<', $edge))->delete();
 
-        foreach ($history->copies()->where('bucket', $mark)->orderBy('taken_at')->get()->groupBy('line') as $line => $copies) {
-            $usable = $copies->where('state', DatabaseHistoryCopy::DONE);
-            $over = !isset($starts[$line]) && $usable->max('covers_until') < $edge;
-            $needed = $over ? null : $usable->where('taken_at', '<=', $edge)->last() ?? $usable->first();
+        $chains = $this->chains($history);
 
-            if (!$over) {
-                $starts[$line] = (string) $needed?->starts_at;
+        foreach ($history->copies()->where('bucket', $mark)->orderBy('taken_at')->get()->groupBy(fn(DatabaseHistoryCopy $copy): string => $chains[$copy->line][0] ?? (string) $copy->line) as $head => $copies) {
+            $lines = $chains[$head] ?? [(string) $head];
+            $usable = $copies->where('state', DatabaseHistoryCopy::DONE);
+            $over = array_intersect_key($starts, array_flip($lines)) === [] && $usable->max('covers_until') < $edge;
+            $needed = $over ? null : $usable->where('taken_at', '<=', $edge)->last() ?? $usable->first();
+            $from = $needed === null ? false : array_search($needed->line, $lines, true);
+
+            foreach ($from === false ? [] : array_slice($lines, $from, null, true) as $at => $line) {
+                $starts[$line] = $at === $from ? (string) $needed->starts_at : '';
             }
 
             $copies->filter(fn(DatabaseHistoryCopy $copy): bool => $copy->state === DatabaseHistoryCopy::FAILED || ($copy->state === DatabaseHistoryCopy::DONE && ($over || $copy->taken_at < $needed?->taken_at)))->each->delete();
@@ -424,6 +429,34 @@ final readonly class DatabaseHistories
     }
 
     /**
+     * @return array<string, list<string>>
+     */
+    private function chains(DatabaseHistory $history): array
+    {
+        $next = [];
+
+        foreach ((array) $history->successors as $from => $link) {
+            if (is_array($link) && $this->whole($history, $link)) {
+                $next[(string) $from] = (string) $link['line'];
+            }
+        }
+
+        $chains = [];
+
+        foreach (array_diff(array_keys($next), $next) as $head) {
+            for ($lines = [(string) $head], $at = (string) $head; isset($next[$at]) && count($lines) <= self::MOST_LINKS;) {
+                $lines[] = $at = $next[$at];
+            }
+
+            foreach ($lines as $line) {
+                $chains[$line] = $lines;
+            }
+        }
+
+        return $chains;
+    }
+
+    /**
      * @return list<string>
      */
     private function before(DatabaseHistory $history, string $line): array
@@ -458,27 +491,36 @@ final readonly class DatabaseHistories
     private function noteSent(DatabaseHistory $history, array $sent): void
     {
         $pieces = array_values(array_filter($sent, fn(string $name): bool => preg_match('/^' . $this->engineOf($history)->piece() . '$/', $name) === 1));
-        $fresh = $pieces === [] ? null : DatabaseHistory::query()->find($history->getKey());
 
-        if ($fresh === null) {
+        if ($pieces === []) {
             return;
         }
 
         usort($pieces, strcmp(...));
         $later = fn(?string $one, string $other): string => $one !== null && strcmp($one, $other) > 0 ? $one : $other;
-        $links = (array) $fresh->successors;
 
-        if ($history->line === $fresh->line) {
+        $fresh = DB::transaction(function () use ($history, $pieces, $later): ?DatabaseHistory {
+            $fresh = DatabaseHistory::query()->lockForUpdate()->find($history->getKey());
+            $links = (array) $fresh?->successors;
+
             foreach ($links as $from => $link) {
-                if (($link['line'] ?? null) === $fresh->line && ($link['first'] ?? null) === null) {
+                if (($link['line'] ?? null) === $history->line && ($link['first'] ?? null) === null) {
                     $links[$from]['first'] = $pieces[0];
                 }
             }
 
-            $fresh->forceFill(['last_piece' => $later($fresh->last_piece, end($pieces)), 'successors' => $links === [] ? null : $links])->save();
-        } elseif (isset($links[$history->line])) {
-            $links[$history->line]['last'] = $later($links[$history->line]['last'] ?? null, end($pieces));
-            $fresh->forceFill(['successors' => $links])->save();
+            if (isset($links[$history->line])) {
+                $links[$history->line]['last'] = $later($links[$history->line]['last'] ?? null, end($pieces));
+            }
+
+            $current = $fresh?->line === $history->line;
+            $fresh?->forceFill(['successors' => $links === [] ? null : $links, ...$current ? ['last_piece' => $later($fresh->last_piece, end($pieces))] : []])->save();
+
+            return $fresh;
+        });
+
+        if ($fresh === null) {
+            return;
         }
 
         $history->setAttribute('successors', $fresh->successors)->syncOriginalAttributes(['successors']);
