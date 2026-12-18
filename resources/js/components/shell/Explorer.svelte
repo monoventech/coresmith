@@ -813,7 +813,7 @@
                 aria-labelledby="explorer-services-label"
                 data-testid="explorer-services"
             >
-                <div class="flex h-7 items-center px-2 pointer-coarse:h-11">
+                <div class="flex h-7 items-center justify-between px-2 pointer-coarse:h-11">
                     {@render sectionToggle(
                         'services',
                         'Services',
@@ -821,6 +821,14 @@
                         explorer.services.length,
                         servicesAlerts
                     )}
+                    {#if explorer.can.createService}
+                        <Link
+                            href={route('services.new')}
+                            class="focus-ring inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted pointer-coarse:size-11"
+                            aria-label="Add a service"
+                            title="Add a service"><Plus class="size-3.5" /></Link
+                        >
+                    {/if}
                 </div>
                 {#if opened.services}
                     {#each services.shown as each (each.key)}

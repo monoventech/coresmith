@@ -12,6 +12,7 @@ use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\User;
 use App\Services\SSH\SSHConnectionManager;
 use Inertia\Testing\AssertableInertia;
@@ -45,8 +46,8 @@ test('owning another team offers a Deployer nothing to add on this one', functio
 test('owning another team opens none of the forms that add something to this one', function (string $name) {
     ['server' => $server, 'person' => $person] = addRulesDeployerHereOwnerThere();
 
-    $this->actingAs($person)->get(route($name, $name === 'applications.new' ? [] : $server))->assertForbidden();
-})->with(['applications.new', 'servers.applications.create', 'servers.databases.create', 'servers.services.create']);
+    $this->actingAs($person)->get(route($name, in_array($name, ['applications.new', 'services.new'], true) ? [] : $server))->assertForbidden();
+})->with(['applications.new', 'services.new', 'servers.applications.create', 'servers.databases.create', 'servers.services.create']);
 
 test("owning another team doesn't let a Deployer read a repository or ask AI through this one", function () {
     ['server' => $server, 'person' => $person] = addRulesDeployerHereOwnerThere();
@@ -66,7 +67,7 @@ test('a role counts only in its own team', function (string $model) {
     expect($person->can('create', [$model, $own->team]))->toBeTrue()
         ->and($person->can('create', [$model, $server->team]))->toBeFalse()
         ->and($person->can('create', [$model, null]))->toBeFalse();
-})->with(['apps' => [Application::class], 'databases' => [ManagedDatabase::class]]);
+})->with(['apps' => [Application::class], 'databases' => [ManagedDatabase::class], 'services' => [Service::class]]);
 
 test('the same person still adds to the team they own', function () {
     ['own' => $own, 'person' => $person] = addRulesDeployerHereOwnerThere();

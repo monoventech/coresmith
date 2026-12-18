@@ -76,6 +76,7 @@ test('every page knows its trail', function (Closure $url, Closure $trail) {
     'a project' => [fn($f) => route('projects.show', $f['storefront']), fn($f) => [breadcrumb('Projects', route('projects.index')), breadcrumb('Storefront', null, false, breadcrumbSwitch($f['storefront']))]],
     'provisioning a server' => [fn() => route('servers.create'), fn() => [breadcrumb('Fleet', route('dashboard')), breadcrumb('Provision a server')]],
     'adding an app from anywhere' => [fn() => route('applications.new'), fn() => [breadcrumb('Fleet', route('dashboard')), breadcrumb('Add an app')]],
+    'adding a service from anywhere' => [fn() => route('services.new'), fn() => [breadcrumb('Fleet', route('dashboard')), breadcrumb('Add a service')]],
     'a server' => [fn($f) => route('servers.show', $f['web']), fn($f) => [breadcrumb('Fleet', route('dashboard')), breadcrumb('web', null, true, breadcrumbSwitch($f['web']))]],
     'a server tab' => [fn($f) => route('servers.hardening', $f['web']), fn($f) => [breadcrumb('Fleet', route('dashboard')), breadcrumb('web', route('servers.show', $f['web']), true, breadcrumbSwitch($f['web'])), breadcrumb('Hardening')]],
     'the network tab' => [fn($f) => route('servers.network', $f['web']), fn($f) => [breadcrumb('Fleet', route('dashboard')), breadcrumb('web', route('servers.show', $f['web']), true, breadcrumbSwitch($f['web'])), breadcrumb('Network')]],
