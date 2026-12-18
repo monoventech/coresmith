@@ -26,13 +26,13 @@
         apps = [],
         add_app_href = null,
         postgres = { versions: [], shipped: null, system: '' },
-        holds = null
+        holds = []
     }: {
         server: { id: string; name: string; href: string }
         apps: App[]
         add_app_href: string | null
         postgres?: { versions: number[]; shipped: number | null; system: string }
-        holds?: { server: string; create_href: string | null } | null
+        holds?: { type: string; engine: string; server: string; create_href: string | null }[]
     } = $props()
 
     let engine = $state<Engine>('postgresql')
@@ -41,7 +41,8 @@
     let version = $state(untrack(() => String(postgres.versions[0] ?? '')))
 
     const redis = $derived(engine === 'redis')
-    const taken = $derived(engine === 'postgresql' && holds !== null)
+    const held = $derived(holds.find((each) => each.type === engine))
+    const taken = $derived(held !== undefined)
     const versions = $derived(
         postgres.versions.map((each, index) => ({
             value: String(each),
@@ -135,15 +136,15 @@
                             <FieldError message={errors.type} />
                             {#if taken}
                                 <p class="m-0 mt-1.5 text-[12.5px]" role="status" data-testid="replica-here">
-                                    {server.name} holds the replica of PostgreSQL on {holds?.server}.
-                                    {#if holds?.create_href}
+                                    {server.name} holds the replica of {held?.engine} on {held?.server}.
+                                    {#if held?.create_href}
                                         <Link
-                                            href={holds.create_href}
+                                            href={held.create_href}
                                             class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5 sm:whitespace-nowrap"
-                                            >Create it on {holds.server}</Link
+                                            >Create it on {held.server}</Link
                                         >
                                     {:else}
-                                        Create it on {holds?.server}.
+                                        Create it on {held?.server}.
                                     {/if}
                                 </p>
                             {/if}

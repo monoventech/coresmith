@@ -235,6 +235,7 @@ export type DatabaseReplica = {
     state: 'off' | 'starting' | 'copying' | 'following' | 'switching' | 'returning' | 'stopping' | 'failed'
     stuck: boolean
     plan_note: string | null
+    restarts?: boolean
     places: { id: string; name: string; reason: string | null }[]
     left: string[]
     can_change: boolean

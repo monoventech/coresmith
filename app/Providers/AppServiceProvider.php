@@ -214,9 +214,13 @@ class AppServiceProvider extends ServiceProvider
 
     private function switchedAway(?LaravelRoute $route, ?Server $server, string $value): ?ManagedDatabase
     {
-        $replica = $server === null || $route?->getName() !== 'servers.databases.show' ? null : DatabaseReplica::query()->where('replica_server_id', $server->getKey())->whereNotNull('switched_at')->first();
+        if ($server === null || $route?->getName() !== 'servers.databases.show') {
+            return null;
+        }
 
-        return $replica === null ? null : ManagedDatabase::query()->where('server_id', $replica->server_id)->where('type', $replica->type)->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value)))->first();
+        return DatabaseReplica::query()->where('replica_server_id', $server->getKey())->whereNotNull('switched_at')->get()
+            ->map(fn(DatabaseReplica $replica): ?ManagedDatabase => ManagedDatabase::query()->where('server_id', $replica->server_id)->where('type', $replica->type)->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value)))->first())
+            ->filter()->first();
     }
 
     /**

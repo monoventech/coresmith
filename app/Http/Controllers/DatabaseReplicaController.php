@@ -123,7 +123,7 @@ final class DatabaseReplicaController extends Controller
         }
 
         if ($replica->state === DatabaseReplica::FOLLOWING && $replica->down()) {
-            return back()->with('error', "PostgreSQL on {$server->name} doesn't answer, and {$replica->replicaServer?->name} has its databases. Switch to {$replica->replicaServer?->name} first.");
+            return back()->with('error', "{$replica->engine()} on {$server->name} doesn't answer, and {$replica->replicaServer?->name} has its databases. Switch to {$replica->replicaServer?->name} first.");
         }
 
         $before = $replica->state;
@@ -137,7 +137,7 @@ final class DatabaseReplicaController extends Controller
     {
         $this->authorize('view', $database);
         $this->authorize('update', $server);
-        abort_unless($database->server_id === $server->getKey() && $database->versioned(), 404);
+        abort_unless($database->server_id === $server->getKey() && $database->replicates(), 404);
     }
 
     private function replica(Server $server, ManagedDatabase $database): DatabaseReplica

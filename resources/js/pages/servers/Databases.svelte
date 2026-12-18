@@ -41,7 +41,7 @@
         notes = { external: false, shared_redis: false, sqlite: false, only_sqlite: false },
         can,
         shared_redis = null,
-        holds = null
+        holds = []
     }: {
         server: ServerHeader
         databases: DatabaseRow[]
@@ -49,7 +49,7 @@
         notes?: { external: boolean; shared_redis: boolean; sqlite: boolean; only_sqlite: boolean }
         can: { create: boolean; update: boolean }
         shared_redis?: { databases: number; can_turn_off: boolean } | null
-        holds?: { server: string; href: string | null } | null
+        holds?: { engine: string; server: string; href: string | null }[]
     } = $props()
 
     let turningOff = $state(false)
@@ -103,17 +103,17 @@
     </div>
 {/if}
 
-{#if holds}
+{#each holds as held (held.engine)}
     <p class="m-0 mb-4 text-[13.5px] text-muted-foreground" data-testid="holds-replica">
-        This server holds the replica of PostgreSQL on
-        {#if holds.href}
+        This server holds the replica of {held.engine} on
+        {#if held.href}
             <Link
-                href={holds.href}
+                href={held.href}
                 class="focus-ring rounded-sm font-medium whitespace-nowrap text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
-                >{holds.server}</Link
-            >{:else}<span class="whitespace-nowrap">{holds.server}</span>{/if}. Its databases are listed there.
+                >{held.server}</Link
+            >{:else}<span class="whitespace-nowrap">{held.server}</span>{/if}. Its databases are listed there.
     </p>
-{/if}
+{/each}
 
 {#if databases.length === 0}
     <EmptyState
