@@ -12,6 +12,7 @@ use App\Services\Git\GitHub\ApplicationRelinker;
 use App\Services\Git\GitHub\GitHubAppRegistrar;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\GitHubConnector;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
 
@@ -222,3 +223,30 @@ test('a deployer, who adds no apps, is offered nothing to connect', function () 
         ->where('registration', null)
         ->where('can.connect', false));
 });
+
+test("however a member's own GitHub goes, its token is revoked at GitHub and no copy stays", function (Closure $remove) {
+    Http::fake(['api.github.com/installation/token' => Http::response(null, 204)]);
+    $setup = ownGitHubSetup();
+    $setup['own']->forceFill(['access_token' => 'ghs_lena_own', 'token_expires_at' => now()->addHour()])->save();
+
+    $remove($setup);
+
+    $own = SourceProvider::withTrashed()->findOrFail($setup['own']->id);
+
+    expect($own->trashed())->toBeTrue()
+        ->and([$own->getRawOriginal('access_token'), $own->getRawOriginal('refresh_token'), $own->token_expires_at])->toBe([null, null, null])
+        ->and(GitHubApp::query()->where('user_id', $setup['developer']->id)->exists())->toBeFalse()
+        ->and($setup['team_connection']->fresh()->access_token)->not->toBeNull();
+    Http::assertSentCount(1);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE'
+        && $request->url() === 'https://api.github.com/installation/token'
+        && $request->header('Authorization') === ['Bearer ghs_lena_own']);
+})->with([
+    'its member removes it' => [fn(array $setup) => test()->actingAs($setup['developer'])->delete(route('account.git.destroy'))->assertSessionHas('success')],
+    'an owner removes it' => [fn(array $setup) => test()->actingAs($setup['owner'])->delete(route('source-providers.members.destroy', $setup['own']))->assertSessionHas('success', 'Removed.')],
+    'its member leaves the team' => [function (array $setup) {
+        Team::factory()->create()->members()->attach($setup['developer'], ['role' => TeamRole::Developer->value]);
+
+        test()->actingAs($setup['owner'])->delete(route('teams.members.destroy', [$setup['team'], $setup['developer']]))->assertSessionHas('success', 'Member removed.');
+    }],
+]);

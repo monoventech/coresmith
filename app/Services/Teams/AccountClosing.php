@@ -13,19 +13,26 @@ use App\Jobs\SyncStripeCustomerEmail;
 use App\Models\Deployment;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Git\GitHub\OwnGitHub;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password;
 
 final class AccountClosing
 {
+    public function __construct(private readonly OwnGitHub $ownGitHub) {}
+
     public function delete(User $user): void
     {
         DB::transaction(function () use ($user): void {
             $this->handOver($user);
+            $this->ownGitHub->remove((string) $user->getKey());
             Deployment::query()->where('triggered_by', $user->getKey())->update(['triggered_by' => null]);
             $user->tokens()->delete();
             $user->sshKeys()->delete();
+            $this->signOutEverywhere($user);
+            Password::broker()->deleteToken($user);
             $user->delete();
         });
     }
@@ -95,6 +102,15 @@ final class AccountClosing
                 SyncStripeCustomerEmail::dispatch($team)->afterCommit();
             }
         }
+    }
+
+    private function signOutEverywhere(User $user): void
+    {
+        if (config('session.driver') !== 'database') {
+            return;
+        }
+
+        DB::connection(config('session.connection'))->table((string) config('session.table'))->where('user_id', $user->getKey())->delete();
     }
 
     /**
