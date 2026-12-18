@@ -1,5 +1,16 @@
 import type { Page } from '@playwright/test'
-import { asMember, dialog, expect, gotoSettings, isMobile, pageData, test } from './support/fixtures'
+import {
+    asMember,
+    backToMonoven,
+    blockingViolations,
+    dialog,
+    expect,
+    gotoSettings,
+    isMobile,
+    pageData,
+    test,
+    useTheme
+} from './support/fixtures'
 
 test.describe('git settings', () => {
     test('the connected GitHub App shows where it is installed and when its token rotates', async ({ page }) => {
@@ -25,7 +36,9 @@ test.describe('git settings', () => {
         const card = page.getByTestId('connect-card')
 
         await expect(card.getByRole('link', { name: 'Connect GitLab' })).toBeVisible()
-        await expect(card).toContainText('GitLab and Bitbucket tokens list repositories and register webhooks.')
+        await expect(card).toContainText(
+            "Add GitLab and Bitbucket repositories by address under A Git URL in Add an app. Each app gets its own read-only deploy key. Connecting an account here doesn't list its repositories yet."
+        )
     })
 
     test('card buttons and dialog footers are 44px tall on a phone', async ({ page }, testInfo) => {
@@ -208,4 +221,25 @@ asMember.describe('git settings as a member', () => {
         await expect(page.getByRole('button', { name: 'Disconnect' })).toHaveCount(0)
         await expect(page.getByTestId('github-organization')).toHaveCount(0)
     })
+})
+
+test.describe('git settings on another team', () => {
+    test.afterEach(async ({ page }) => {
+        await backToMonoven(page)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`a GitLab connection says who connected it and when it goes, with no serious or critical violations in ${theme}`, async ({
+            page
+        }) => {
+            await useTheme(page, theme)
+            await page.goto('/tidewater/settings/git')
+
+            await expect(page.getByTestId('provider-card').filter({ hasText: 'GitLab' })).toContainText(
+                'Connected by Ivo Brandt. Coresmith disconnects it if they leave the team.'
+            )
+
+            expect(await blockingViolations(page)).toEqual([])
+        })
+    }
 })

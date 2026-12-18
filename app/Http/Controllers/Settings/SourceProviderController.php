@@ -41,7 +41,7 @@ final class SourceProviderController extends Controller
         $github->recheckSuspended($team);
 
         $applications = app(TeamAccess::class)->applications($request->user(), $team)->with(['server', 'webhookEndpoints'])->orderBy('name')->get();
-        $providers = $team->sourceProviders()->latest()->get();
+        $providers = $team->sourceProviders()->with('connector')->latest()->get();
         $lastDelivery = $applications->flatMap(fn(Application $application) => $application->webhookEndpoints)
             ->concat($providers)
             ->filter(fn(WebhookEndpoint|SourceProvider $source): bool => $source->last_delivered_at !== null)
@@ -80,6 +80,7 @@ final class SourceProviderController extends Controller
                 'connected' => $provider->connected(),
                 'expires_at' => $provider->token_expires_at?->toIso8601String(),
                 'connected_at' => $provider->created_at?->toIso8601String(),
+                'connected_by' => $provider->connector?->name,
             ]),
             'connectable' => collect([SourceProviderType::GitLab, SourceProviderType::Bitbucket])
                 ->map(fn(SourceProviderType $type): array => [
