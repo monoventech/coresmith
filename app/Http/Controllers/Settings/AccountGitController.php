@@ -15,6 +15,7 @@ use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Git\GitHub\GitHubSettingsPresenter;
+use App\Services\Git\GitHub\OwnGitHub;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -50,7 +51,7 @@ final class AccountGitController extends Controller
         ]);
     }
 
-    public function destroy(Request $request): RedirectResponse
+    public function destroy(Request $request, OwnGitHub $own): RedirectResponse
     {
         $team = $this->currentTeam();
 
@@ -59,15 +60,14 @@ final class AccountGitController extends Controller
         $user = $request->user();
         $app = $this->ownApp($team, $user);
 
-        SourceProvider::query()->where('team_id', $team->getKey())->where('user_id', $user->getKey())->get()->each->delete();
-        $app?->delete();
+        $own->remove((string) $user->getKey(), $team);
 
         activity()->performedOn($team)->causedBy($user)->withProperties(['app' => $app?->name])->log('own_github_removed');
 
         return redirect()->route('account.git')->with('success', $app === null ? 'Removed.' : "Removed. Delete {$app->name} from your GitHub account too, at {$app->html_url}.");
     }
 
-    public function destroyMember(Request $request, SourceProvider $sourceProvider): RedirectResponse
+    public function destroyMember(Request $request, SourceProvider $sourceProvider, OwnGitHub $own): RedirectResponse
     {
         $team = $this->currentTeam();
 
@@ -75,17 +75,11 @@ final class AccountGitController extends Controller
         $this->authorize('update', $team);
 
         $member = $sourceProvider->user;
-        self::removeOwn($team, (string) $sourceProvider->user_id);
+        $own->remove((string) $sourceProvider->user_id, $team);
 
         activity()->performedOn($team)->causedBy($request->user())->withProperties(['member' => $member?->email, 'account' => $sourceProvider->name])->log('own_github_removed');
 
         return back()->with('success', 'Removed.');
-    }
-
-    public static function removeOwn(Team $team, string $userId): void
-    {
-        SourceProvider::query()->where('team_id', $team->getKey())->where('user_id', $userId)->get()->each->delete();
-        GitHubApp::query()->where('team_id', $team->getKey())->where('user_id', $userId)->delete();
     }
 
     private function ownApp(Team $team, User $user): ?GitHubApp

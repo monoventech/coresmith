@@ -9,6 +9,7 @@ use App\Enums\TeamRole;
 use App\Enums\TerminalEndReason;
 use App\Jobs\SyncStripeCustomerEmail;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
+use App\Services\Git\GitHub\OwnGitHub;
 use App\Services\Teams\TeamAccess;
 use App\Services\Terminal\TerminalSessions;
 use Database\Factories\UserFactory;
@@ -123,6 +124,8 @@ class User extends Authenticatable
                 app(TerminalSessions::class)->endFor($user, TerminalEndReason::PasswordChanged);
             }
         });
+
+        static::deleting(fn(User $user) => app(OwnGitHub::class)->remove((string) $user->getKey()));
     }
 
     public function ownedTeams(): HasMany

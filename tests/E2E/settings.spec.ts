@@ -240,7 +240,9 @@ asMember.describe('ssh keys as a deployer', () => {
 
         const closing = page.getByTestId('close-account')
 
-        await expect(closing).toContainText('Your teams keep running without you.')
+        await expect(closing).toContainText(
+            'Closing your account signs you out everywhere, removes your SSH keys and API tokens, and disconnects your own GitHub. Your teams keep running without you.'
+        )
 
         await closing.getByRole('button', { name: 'Close your account' }).click()
         await expect(dialog(page)).toContainText('Close your account?')

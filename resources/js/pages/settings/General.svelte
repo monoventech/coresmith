@@ -366,9 +366,9 @@
                 class={cn('flex flex-1 flex-col', (teamDeletion || removal) && 'mt-5 border-t border-border pt-4')}
                 data-testid="close-account"
             >
-                <p class="mb-3 text-[12.5px] text-muted-foreground">
-                    Closing your account signs you out everywhere and removes your SSH keys and API tokens. {account.refusal ??
-                        'Your teams keep running without you.'}
+                <p class="mb-3 text-[12.5px] text-pretty text-muted-foreground">
+                    Closing your account signs you out everywhere, removes your SSH keys and API tokens, and disconnects
+                    your own GitHub. {account.refusal ?? 'Your teams keep running without you.'}
                 </p>
                 <div class="mt-auto self-start pt-3">
                     <Button
