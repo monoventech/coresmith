@@ -44,7 +44,7 @@ function paletteItem(User $user, ?Team $team, string $id): ?array
 
 test('a user without a team gets the theme, the pause, the deploys and their own account', function () {
     expect(paletteItems(User::factory()->create(), null))->toBe([
-        ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme'],
+        ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme', 'keywords' => ['dark mode', 'light mode', 'appearance']],
         ['id' => 'action:live', 'kind' => 'action', 'label' => 'Pause live updates', 'icon' => 'pause', 'hint' => 'pages stop refreshing', 'action' => 'live', 'keywords' => ['paused', 'resume', 'refresh', 'freeze']],
         ['id' => 'page:deployments', 'kind' => 'page', 'label' => 'Deployments', 'icon' => 'rocket', 'hint' => 'fleet-wide history', 'href' => route('deployments.index')],
         ['id' => 'page:api-tokens', 'kind' => 'page', 'label' => 'API tokens', 'icon' => 'key-round', 'hint' => 'settings', 'href' => route('api-tokens.index'), 'keywords' => ['keys']],

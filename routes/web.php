@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AddApplicationController;
+use App\Http\Controllers\AddServiceController;
 use App\Http\Controllers\AiRequestController;
 use App\Http\Controllers\ApplicationAddressController;
 use App\Http\Controllers\ApplicationController;
@@ -111,6 +112,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('audit-log.export');
 
     Route::get('applications/new', AddApplicationController::class)->name('applications.new');
+    Route::get('services/new', AddServiceController::class)->name('services.new');
     Route::get('projects', [ProjectController::class, 'index'])->name('projects.index');
     Route::post('projects', [ProjectController::class, 'store'])->name('projects.store');
     Route::get('projects/{project}', [ProjectController::class, 'show'])->name('projects.show');

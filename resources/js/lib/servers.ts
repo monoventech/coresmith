@@ -4,6 +4,8 @@ import type { ServerMove } from '@/lib/moves'
 
 export type MetricSeries = { now: number | null; series: number[]; detail: string | null }
 
+export type ServerChoice = { id: string; name: string; href: string; state: EntityState; meta: string }
+
 export type ProvisioningPhase = { name: string; desc: string; state: 'done' | 'running' | 'failed' | 'pending' }
 
 export type AuditFinding = {
