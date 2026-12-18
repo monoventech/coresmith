@@ -82,6 +82,7 @@ final class ExplorerPresenter
                 'createProject' => $user->hasTeamAbility($team, Ability::ManageProjects),
                 'createServer' => $user->hasTeamAbility($team, Ability::CreateServer),
                 'createApplication' => $user->hasTeamAbility($team, Ability::CreateApplication),
+                'createService' => $user->can('create', [Service::class, $team]),
             ],
         ];
     }

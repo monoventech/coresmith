@@ -9,6 +9,7 @@ import {
     gotoServer,
     gotoServerTab,
     main,
+    runCommand,
     test,
     useTheme
 } from './support/fixtures'
@@ -19,20 +20,6 @@ function servers(page: Page) {
 
 function fleetAddApp(page: Page) {
     return page.getByTestId('fleet-actions').getByRole('link', { name: 'Add an app' })
-}
-
-function palette(page: Page) {
-    return page.getByRole('dialog', { name: 'Command palette' })
-}
-
-async function runCommand(page: Page, name: string) {
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+K')
-    await expect(palette(page)).toBeVisible()
-    await page.keyboard.type(name)
-    await palette(page)
-        .getByRole('option', { name: new RegExp(`^${name}`) })
-        .click()
 }
 
 test.describe('adding an app', () => {
