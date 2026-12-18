@@ -73,7 +73,7 @@ test('only the guard itself keeps PostgreSQL off, never a guard that is missing 
     expect(Process::input(PostgresReplicaScripts::GUARD)->run(['bash', '-c', $script, 'watch', '18', '10.206.0.2'])->errorOutput())->toBe('');
 
     $guard === null ? unlink("{$this->root}/coresmith-replica-guard") : file_put_contents("{$this->root}/coresmith-replica-guard", $guard);
-    preg_match('/^ExecStartPre=\+\/bin\/bash -c "(.+)"$/m', (string) file_get_contents("{$units}/postgresql@18-main.service.d/coresmith-replica.conf"), $start);
+    preg_match('/^ExecCondition=\+\/bin\/bash -c "(.+)"$/m', (string) file_get_contents("{$units}/postgresql@18-main.service.d/coresmith-replica.conf"), $start);
     preg_match('/^ExecStart=\/bin\/bash -c "(.+)"$/m', (string) file_get_contents("{$units}/coresmith-replica-guard.service"), $watch);
     $run = fn(string $command): ProcessResult => Process::run(['bash', '-c', 'systemctl() { echo "$1"; }; ' . str_replace('$$', '$', $command)]);
 
