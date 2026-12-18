@@ -26,7 +26,7 @@ abstract class ReplicaEngine
 
     abstract public function facts(SSHConnection $connection): EngineFacts;
 
-    public function keepHistoryReady(SSHConnection $connection, bool $on, ?int $major = null): void {}
+    public function keepHistoryReady(SSHConnection $connection, bool $on, ?int $major = null, bool $fresh = false): void {}
 
     abstract public function refusal(EngineFacts $facts, string $server, string $engine): ?string;
 

@@ -32,9 +32,13 @@ final class PostgresReplica extends ReplicaEngine
 
     private const PACKAGES = ['vector' => ['postgresql-%d-pgvector', 'pgvector_%d'], 'postgis' => ['postgresql-%d-postgis-3', null]];
 
-    public function keepHistoryReady(SSHConnection $connection, bool $on, ?int $major = null): void
+    public function keepHistoryReady(SSHConnection $connection, bool $on, ?int $major = null, bool $fresh = false): void
     {
         $work = PostgresReplicaScripts::WORK;
+
+        if ($fresh) {
+            app(PostgresHistory::class)->empty($connection);
+        }
 
         if ($on) {
             app(PostgresHistory::class)->prepare($connection);
