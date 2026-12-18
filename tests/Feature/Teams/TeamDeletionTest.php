@@ -317,7 +317,7 @@ test('the team\'s git tokens are revoked once it is gone', function () {
 
     teamDeletionAsk(CloudBilling::owner($team))->assertRedirect('/start');
 
-    Http::assertSent(fn(ClientRequest $request): bool => str_contains($request->url(), 'gitlab.com/oauth/revoke') && $request['token'] === 'to-be-revoked');
+    Http::assertSent(fn(ClientRequest $request): bool => str_contains($request->url(), 'gitlab.com/oauth/revoke') && $request['token'] === 'also-gone' && $request['token_type_hint'] === 'refresh_token');
     expect(SourceProvider::withTrashed()->where('team_id', $team->id)->exists())->toBeFalse();
 });
 

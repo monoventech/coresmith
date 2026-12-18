@@ -17,6 +17,7 @@ use App\Services\Git\GitHub\OwnGitHub;
 use App\Services\Git\TokenRevocations;
 use App\Services\Panel\LiveConnections;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 
 final class Leaving
 {
@@ -33,20 +34,39 @@ final class Leaving
      */
     public function cleanUp(User $user, ?Team $team = null, ?User $by = null): array
     {
+        $this->live->close($user);
         $this->github->remove((string) $user->getKey(), $team);
         $git = $this->disconnect($user, $team, $by ?? $user);
         $invitations = $this->cancelInvitations($user, $team, $by ?? $user);
-        $this->live->close($user);
 
         return ['git' => $git, 'invitations' => $invitations];
     }
 
-    public function cancelInvitations(User $user, ?Team $team, User $by): int
+    /**
+     * @param  array{git: list<string>, invitations: int}  $gone
+     */
+    public static function confirmation(string $done, array $gone): string
+    {
+        $parts = [$done];
+
+        if ($gone['git'] !== []) {
+            $parts[] = Arr::join($gone['git'], ', ', ' and ') . (count($gone['git']) === 1 ? ' is' : ' are') . ' disconnected.';
+        }
+
+        if ($gone['invitations'] > 0) {
+            $parts[] = $gone['invitations'] === 1 ? 'The invitation they sent is cancelled.' : "The {$gone['invitations']} invitations they sent are cancelled.";
+        }
+
+        return implode(' ', $parts);
+    }
+
+    public function cancelInvitations(User $user, ?Team $team, User $by, bool $lapsedOnly = false): int
     {
         $invitations = TeamInvitation::query()
             ->pending()
             ->where('invited_by', $user->getKey())
             ->when($team !== null, fn(Builder $query): Builder => $query->where('team_id', $team?->getKey()))
+            ->when($lapsedOnly, fn(Builder $query): Builder => $query->whereNotIn('id', TeamInvitation::query()->open()->select('id')))
             ->with('team')
             ->get();
 

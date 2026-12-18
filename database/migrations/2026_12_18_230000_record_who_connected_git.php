@@ -6,6 +6,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\SourceProviderType;
 use App\Models\SourceProvider;
 use App\Models\User;
 use Illuminate\Database\Migrations\Migration;
@@ -31,7 +32,7 @@ return new class extends Migration
             ->whereNull('user_id')
             ->whereNull('connected_by')
             ->whereNull('deleted_at')
-            ->get(['id', 'team_id']);
+            ->get(['id', 'team_id', 'type', 'name']);
 
         foreach ($connections as $connection) {
             $by = DB::table('activity_log')
@@ -46,11 +47,22 @@ return new class extends Migration
                 continue;
             }
 
-            $member = DB::table('team_user')->where('team_id', $connection->team_id)->where('user_id', $by)->exists();
+            if (DB::table('team_user')->where('team_id', $connection->team_id)->where('user_id', $by)->exists()) {
+                DB::table('source_providers')->where('id', $connection->id)->update(['connected_by' => $by]);
 
-            DB::table('source_providers')->where('id', $connection->id)->update($member
-                ? ['connected_by' => $by]
-                : ['access_token' => null, 'refresh_token' => null, 'token_expires_at' => null, 'deleted_at' => now()]);
+                continue;
+            }
+
+            DB::table('source_providers')->where('id', $connection->id)->update(['access_token' => null, 'refresh_token' => null, 'token_expires_at' => null, 'deleted_at' => now()]);
+
+            activity()
+                ->performedOn(SourceProvider::withTrashed()->findOrFail($connection->id))
+                ->withProperties(array_filter([
+                    'type' => SourceProviderType::from((string) $connection->type)->label(),
+                    'name' => $connection->name,
+                    'connected_by' => DB::table('users')->where('id', $by)->value('email'),
+                ]))
+                ->log('source_provider_disconnected');
         }
     }
 

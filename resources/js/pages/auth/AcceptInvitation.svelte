@@ -30,10 +30,9 @@
     const content = $derived.by(() => {
         if (state === 'expired' || invitation === null) {
             return {
-                title: 'Invitation expired',
+                title: "This invitation can't be used",
                 mark: 'expired',
-                description:
-                    'This invitation has expired, was already used or was cancelled. Ask someone on the team for a new one.'
+                description: 'It expired, was already used or was cancelled. Ask someone on the team for a new one.'
             }
         }
 

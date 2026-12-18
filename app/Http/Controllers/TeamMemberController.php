@@ -8,7 +8,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Enums\Ability;
 use App\Enums\Edition;
 use App\Enums\TeamRole;
 use App\Enums\TerminalEndReason;
@@ -24,7 +23,6 @@ use App\Services\Teams\TeamInvitations;
 use App\Services\Terminal\TerminalSessions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -115,12 +113,12 @@ final class TeamMemberController extends Controller
         if ($from !== $role) {
             app(TerminalSessions::class)->endFor($user, TerminalEndReason::RoleChanged, $team);
             app(LiveConnections::class)->close($user);
-            $cancelled = $role->can(Ability::ManageMembers) ? 0 : app(Leaving::class)->cancelInvitations($user, $team, $request->user());
+            $cancelled = app(Leaving::class)->cancelInvitations($user, $team, $request->user(), lapsedOnly: true);
         }
 
         $this->syncServers($team);
 
-        return back()->with('success', $this->withWhatWent('Role updated.', ['git' => [], 'invitations' => $cancelled]));
+        return back()->with('success', Leaving::confirmation('Role updated.', ['git' => [], 'invitations' => $cancelled]));
     }
 
     public function destroy(Request $request, Team $team, User $user, TeamAccess $access, AccountClosing $closing): RedirectResponse
@@ -158,25 +156,7 @@ final class TeamMemberController extends Controller
 
         $this->syncServers($team);
 
-        return back()->with('success', $this->withWhatWent($deletes ? 'Member removed and account deleted.' : 'Member removed.', $gone));
-    }
-
-    /**
-     * @param  array{git: list<string>, invitations: int}  $gone
-     */
-    private function withWhatWent(string $done, array $gone): string
-    {
-        $parts = [$done];
-
-        if ($gone['git'] !== []) {
-            $parts[] = Arr::join($gone['git'], ', ', ' and ') . (count($gone['git']) === 1 ? ' is' : ' are') . ' disconnected.';
-        }
-
-        if ($gone['invitations'] > 0) {
-            $parts[] = $gone['invitations'] === 1 ? 'The invitation they sent is cancelled.' : "The {$gone['invitations']} invitations they sent are cancelled.";
-        }
-
-        return implode(' ', $parts);
+        return back()->with('success', Leaving::confirmation($deletes ? 'Member removed and account deleted.' : 'Member removed.', $gone));
     }
 
     private function invite(Request $request, Team $team, string $email, TeamRole $role, bool $everything, TeamInvitations $invitations): RedirectResponse

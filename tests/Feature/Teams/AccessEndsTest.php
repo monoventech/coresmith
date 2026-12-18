@@ -11,6 +11,7 @@ use App\Models\TeamInvitation;
 use App\Models\User;
 use App\Services\Teams\TeamInvitations;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -81,9 +82,23 @@ test("removing someone disconnects the GitLab and Bitbucket they connected for t
         ->toEqualCanonicalizing([[$gitlab->id, $owner->id, 'ade@example.com'], [$bitbucket->id, $owner->id, 'ade@example.com']]);
     Http::assertSentCount(1);
     Http::assertSent(fn(Request $request): bool => $request->url() === 'https://gitlab.com/oauth/revoke'
-        && $request['token'] === 'gitlab-token-acme'
+        && $request['token'] === 'gitlab-refresh-acme'
+        && $request['token_type_hint'] === 'refresh_token'
         && $request['client_id'] === 'gl-client');
 });
+
+test("GitLab's revoke uses the refresh token, so a connection whose access token expired hours ago is still revoked, and one without falls back to the access token", function (?string $refresh, array $sent) {
+    Http::fake(['gitlab.com/oauth/revoke' => Http::response([], 200)]);
+    [$team, $owner, $admin] = accessEndsTeam();
+    accessEndsConnection($team, $admin)->forceFill(['refresh_token' => $refresh, 'token_expires_at' => now()->subHours(3)])->save();
+
+    $this->actingAs($owner)->from(route('teams.index'))->delete(route('teams.members.destroy', [$team, $admin]))->assertSessionHas('success');
+
+    Http::assertSent(fn(Request $request): bool => Arr::except($request->data(), ['client_id', 'client_secret']) === $sent);
+})->with([
+    'with a refresh token' => ['gitlab-refresh-acme', ['token' => 'gitlab-refresh-acme', 'token_type_hint' => 'refresh_token']],
+    'without one' => [null, ['token' => 'gitlab-token-acme']],
+]);
 
 test('a removal still disconnects when GitLab cannot be reached to revoke the token', function () {
     Http::fake(['gitlab.com/*' => Http::failedConnection()]);
@@ -231,5 +246,49 @@ test('the update records who connected each GitLab and Bitbucket connection, and
         ->and(accessEndsGone($leftBehind))->toBeTrue()
         ->and(accessEndsGone($orphaned))->toBeTrue()
         ->and($unknown->fresh()->connected_by)->toBeNull()
-        ->and($unknown->fresh()->access_token)->toBe('gitlab-token-epsilon');
+        ->and($unknown->fresh()->access_token)->toBe('gitlab-token-epsilon')
+        ->and(Activity::query()->where('description', 'source_provider_disconnected')->orderBy('subject_id')->get()
+            ->map(fn(Activity $entry): array => [$entry->subject_id, $entry->causer_id, $entry->properties->all()])->all())
+        ->toEqualCanonicalizing([
+            [$leftBehind->id, null, ['type' => 'Bitbucket', 'name' => 'ade-bitbucket', 'connected_by' => $left->email]],
+            [$orphaned->id, null, ['type' => 'GitLab', 'name' => 'ade-gitlab']],
+        ]);
+});
+
+test('an Owner invitation lasts only while its sender is an Owner, and moving them to Admin cancels just that one', function () {
+    [$team, $owner] = accessEndsTeam();
+    $second = User::factory()->create();
+    $team->members()->attach($second, ['role' => TeamRole::Owner->value]);
+    $makesOwner = TeamInvitation::factory()->for($team)->create(['invited_by' => $second->id, 'role' => TeamRole::Owner]);
+    $makesAdmin = TeamInvitation::factory()->for($team)->create(['invited_by' => $second->id, 'role' => TeamRole::Admin]);
+
+    $this->actingAs($owner)->from(route('teams.index'))->put(route('teams.members.update', [$team, $second]), ['role' => TeamRole::Admin->value])
+        ->assertSessionHas('success', 'Role updated. The invitation they sent is cancelled.');
+
+    expect(TeamInvitation::query()->whereKey($makesOwner->id)->exists())->toBeFalse()
+        ->and(TeamInvitation::query()->open()->whereKey($makesAdmin->id)->exists())->toBeTrue();
+});
+
+test("an Admin's invitation to see everything lasts only while that Admin sees everything, and narrowing what they see cancels it", function () {
+    [$team, $owner, $admin] = accessEndsTeam();
+    $everything = TeamInvitation::factory()->for($team)->create(['invited_by' => $admin->id, 'sees_everything' => true]);
+    $shared = TeamInvitation::factory()->for($team)->create(['invited_by' => $admin->id, 'sees_everything' => false]);
+
+    $this->actingAs($owner)->from(route('teams.index'))->put(route('teams.members.access.update', [$team, $admin]), ['everything' => false])
+        ->assertSessionHas('success', 'Saved. The invitation they sent is cancelled.');
+
+    expect(TeamInvitation::query()->whereKey($everything->id)->exists())->toBeFalse()
+        ->and(TeamInvitation::query()->open()->whereKey($shared->id)->exists())->toBeTrue();
+});
+
+test('an Owner invitation from someone who is not an Owner cannot be used, until they are one', function () {
+    [$team, , $admin] = accessEndsTeam();
+    $token = 'an-owner-invitation-0000000000000000';
+    TeamInvitation::factory()->for($team)->withToken($token)->create(['role' => TeamRole::Owner, 'invited_by' => $admin->id]);
+
+    expect(TeamInvitation::usable($token))->toBeNull();
+
+    $team->members()->updateExistingPivot($admin->id, ['role' => TeamRole::Owner->value]);
+
+    expect(TeamInvitation::usable($token))->not->toBeNull();
 });

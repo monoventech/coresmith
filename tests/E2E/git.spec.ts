@@ -36,7 +36,9 @@ test.describe('git settings', () => {
         const card = page.getByTestId('connect-card')
 
         await expect(card.getByRole('link', { name: 'Connect GitLab' })).toBeVisible()
-        await expect(card).toContainText('GitLab and Bitbucket tokens list repositories and register webhooks.')
+        await expect(card).toContainText(
+            "Add GitLab and Bitbucket repositories by address under A Git URL in Add an app. Each app gets its own read-only deploy key. Connecting an account here doesn't list its repositories yet."
+        )
     })
 
     test('card buttons and dialog footers are 44px tall on a phone', async ({ page }, testInfo) => {
@@ -234,7 +236,7 @@ test.describe('git settings on another team', () => {
             await page.goto('/tidewater/settings/git')
 
             await expect(page.getByTestId('provider-card').filter({ hasText: 'GitLab' })).toContainText(
-                "Connected by Ivo Brandt. It's disconnected if they leave the team."
+                'Connected by Ivo Brandt. Coresmith disconnects it if they leave the team.'
             )
 
             expect(await blockingViolations(page)).toEqual([])

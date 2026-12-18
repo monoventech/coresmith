@@ -67,7 +67,12 @@ class TeamInvitation extends Model
             ->from('team_user')
             ->whereColumn('team_user.team_id', $query->qualifyColumn('team_id'))
             ->whereColumn('team_user.user_id', $query->qualifyColumn('invited_by'))
-            ->whereIn('team_user.role', TeamRole::inviting()));
+            ->whereIn('team_user.role', TeamRole::inviting())
+            ->where(fn(QueryBuilder $grants) => $grants
+                ->where('team_user.role', TeamRole::Owner->value)
+                ->orWhere(fn(QueryBuilder $admin) => $admin
+                    ->where($query->qualifyColumn('role'), '!=', TeamRole::Owner->value)
+                    ->where(fn(QueryBuilder $sees) => $sees->where($query->qualifyColumn('sees_everything'), false)->orWhere('team_user.sees_everything', true)))));
     }
 
     /**

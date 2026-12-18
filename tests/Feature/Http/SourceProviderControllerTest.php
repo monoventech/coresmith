@@ -166,7 +166,7 @@ test('another teams provider cannot be disconnected', function () {
     expect(SourceProvider::find($source->getKey()))->not->toBeNull();
 });
 
-test('disconnecting revokes the token at the provider and erases it locally', function () {
+test('disconnecting revokes the token at the provider through its refresh token, which outlives the access token, and erases it locally', function () {
     Http::fake(['gitlab.com/oauth/revoke' => Http::response([])]);
     $team = Team::factory()->create();
     $source = SourceProvider::factory()->for($team)->create([
@@ -187,7 +187,7 @@ test('disconnecting revokes the token at the provider and erases it locally', fu
         ->and($trashed->refresh_token)->toBeNull()
         ->and($trashed->token_expires_at)->toBeNull();
 
-    Http::assertSent(fn($request) => str_contains($request->url(), 'oauth/revoke'));
+    Http::assertSent(fn($request) => str_contains($request->url(), 'oauth/revoke') && $request['token'] === 'also-gone' && $request['token_type_hint'] === 'refresh_token');
 });
 
 test('disconnecting a github connection revokes its live installation token and erases it locally', function () {

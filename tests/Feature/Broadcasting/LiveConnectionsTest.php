@@ -3,9 +3,15 @@
 declare(strict_types=1);
 
 use App\Broadcasting\ReverbBroadcaster;
+use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
+use App\Models\AccessGrant;
+use App\Models\Application;
+use App\Models\Project;
+use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Projects\Projects;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\HandlerStack;
@@ -14,16 +20,22 @@ use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Auth\Events\OtherDeviceLogout;
 use Illuminate\Broadcasting\BroadcastManager;
+use Illuminate\Support\Facades\Broadcast;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Psr\Http\Message\RequestInterface;
 use Pusher\Pusher;
 
-function liveConnectionsReverb(bool $reachable = true): ArrayObject
+function liveConnectionsReverb(bool $reachable = true, ?ArrayObject $order = null): ArrayObject
 {
     $sent = new ArrayObject;
-    $stack = HandlerStack::create(fn(RequestInterface $request) => $reachable
-        ? Create::promiseFor(new Response(200, [], '{}'))
-        : Create::rejectionFor(new ConnectException('Connection refused', $request)));
+    $stack = HandlerStack::create(function (RequestInterface $request) use ($reachable, $order) {
+        if ($order !== null && str_contains($request->getUri()->getPath(), '/terminate_connections')) {
+            $order[] = 'reverb';
+        }
+
+        return $reachable ? Create::promiseFor(new Response(200, [], '{}')) : Create::rejectionFor(new ConnectException('Connection refused', $request));
+    });
     $stack->push(Middleware::history($sent));
     $options = ['host' => '127.0.0.1', 'port' => 8080, 'scheme' => 'http', 'useTLS' => false];
 
@@ -117,3 +129,47 @@ test('a removal still goes through when the live updates server cannot be reache
     expect($member->fresh()->belongsToTeam($team))->toBeFalse()
         ->and(liveConnectionsClosed($sent))->toBe(["POST /apps/live-app/users/{$member->id}/terminate_connections"]);
 });
+
+test('Coresmith reaches Reverb through its own broadcaster, so channel authorizations carry the user', function () {
+    config(['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb' => ['driver' => 'reverb', 'key' => 'live-key', 'secret' => 'live-secret', 'app_id' => 'live-app', 'options' => ['host' => '127.0.0.1', 'port' => 8080, 'scheme' => 'http', 'useTLS' => false]]]);
+    app(BroadcastManager::class)->forgetDrivers();
+
+    expect(Broadcast::connection())->toBeInstanceOf(ReverbBroadcaster::class);
+});
+
+test("closing someone's live connections comes before revoking their Git tokens, so a slow Git host never delays it", function () {
+    config(['services.gitlab.client_id' => 'gl-client', 'services.gitlab.client_secret' => 'gl-secret']);
+    $order = new ArrayObject;
+    liveConnectionsReverb(order: $order);
+    Http::fake(['gitlab.com/oauth/revoke' => function () use ($order) {
+        $order[] = 'gitlab';
+
+        return Http::response([], 200);
+    }]);
+    [$team, $owner, $member] = liveConnectionsTeam();
+    SourceProvider::factory()->create(['team_id' => $team->id, 'type' => SourceProviderType::GitLab->value, 'installation_id' => null, 'access_token' => 'gl-token', 'refresh_token' => 'gl-refresh', 'connected_by' => $member->id]);
+
+    $this->actingAs($owner)->from(route('teams.index'))->delete(route('teams.members.destroy', [$team, $member]))->assertSessionHas('success');
+
+    expect($order->getArrayCopy())->toBe(['reverb', 'gitlab']);
+});
+
+test('deleting a project, filing its app elsewhere or taking the app out closes the live connections of whoever saw it through that project', function (Closure $change) {
+    $sent = liveConnectionsReverb();
+    [$team, $owner, $member] = liveConnectionsTeam();
+    $project = Project::factory()->for($team)->create(['created_by' => $owner->id]);
+    $application = Application::factory()->for($team)->create(['project_id' => $project->id]);
+    AccessGrant::query()->create(['team_id' => $team->id, 'user_id' => $member->id, 'project_id' => $project->id]);
+
+    $change($project, $application, $owner);
+    defer()->invoke();
+
+    expect(liveConnectionsClosed($sent))->toEqualCanonicalizing([
+        "POST /apps/live-app/users/{$member->id}/terminate_connections",
+        "POST /apps/live-app/users/{$owner->id}/terminate_connections",
+    ]);
+})->with([
+    'deleting the project' => [fn(Project $project, Application $application, User $by) => app(Projects::class)->delete($project, $by)],
+    'filing the app in another project' => [fn(Project $project, Application $application, User $by) => app(Projects::class)->file(Project::factory()->for($project->team)->create(), [$application], [], $by)],
+    'taking the app out' => [fn(Project $project, Application $application, User $by) => app(Projects::class)->unfile($application, $by)],
+]);

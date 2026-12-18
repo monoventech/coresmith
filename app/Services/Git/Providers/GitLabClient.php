@@ -102,9 +102,11 @@ final class GitLabClient extends OAuthGitClient
 
     public function revoke(): void
     {
-        Http::asForm()->withOptions(self::NO_REDIRECTS)->timeout(20)->post($this->host() . '/oauth/revoke', array_merge($this->credentials(), [
-            'token' => $this->currentToken(),
-        ]));
+        $refresh = (string) ($this->provider->refresh_token ?? '');
+
+        Http::asForm()->withOptions(self::NO_REDIRECTS)->timeout(20)->post($this->host() . '/oauth/revoke', array_merge($this->credentials(), $refresh !== ''
+            ? ['token' => $refresh, 'token_type_hint' => 'refresh_token']
+            : ['token' => $this->currentToken()]));
     }
 
     protected function apiRoot(): string

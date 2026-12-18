@@ -171,7 +171,7 @@
             const names = git.length === 1 ? git[0] : `${git.slice(0, -1).join(', ')} and ${git[git.length - 1]}`
 
             parts.push(
-                `${names}, which they connected, ${git.length === 1 ? 'is' : 'are'} disconnected too. Apps keep deploying with their own deploy keys.`
+                `${names}, which they connected, ${git.length === 1 ? 'is' : 'are'} disconnected. Apps keep deploying with their own deploy keys.`
             )
         }
 

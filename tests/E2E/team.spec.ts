@@ -310,7 +310,7 @@ test.describe('removing someone from another team', () => {
 
             await member(page, 'ivo@coresmith.test').getByRole('button', { name: 'Remove Ivo Brandt' }).click()
             await expect(dialog(page)).toContainText(
-                'GitLab, which they connected, is disconnected too. Apps keep deploying with their own deploy keys. The invitation they sent is cancelled.'
+                'GitLab, which they connected, is disconnected. Apps keep deploying with their own deploy keys. The invitation they sent is cancelled.'
             )
 
             expect(await blockingViolations(page)).toEqual([])

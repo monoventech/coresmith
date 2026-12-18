@@ -17,9 +17,17 @@ final class LiveConnections
 {
     public function close(User $user): void
     {
-        $id = (string) $user->getKey();
+        $this->closeIds([(string) $user->getKey()]);
+    }
 
-        DB::afterCommit(fn() => defer(fn() => $this->terminate($id), "live-connections:{$id}")->always());
+    /**
+     * @param  iterable<string>  $ids
+     */
+    public function closeIds(iterable $ids): void
+    {
+        foreach ($ids as $id) {
+            DB::afterCommit(fn() => defer(fn() => $this->terminate($id), "live-connections:{$id}")->always());
+        }
     }
 
     private function terminate(string $id): void
