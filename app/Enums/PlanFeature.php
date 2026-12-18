@@ -19,6 +19,7 @@ enum PlanFeature: string
     case Monitors = 'monitors';
     case AiHelp = 'ai_help';
     case Agents = 'agents';
+    case TestCopies = 'test_copies';
 
     public function note(): string
     {
@@ -32,6 +33,7 @@ enum PlanFeature: string
             self::Monitors => 'Changing monitor limits is part of Pro and Business.',
             self::AiHelp => 'AI help is part of Pro and Business.',
             self::Agents => 'Ready-made agents are part of Pro and Business. Your own commands run on every plan.',
+            self::TestCopies => 'Test copies are part of Pro and Business.',
         };
     }
 }

@@ -19,7 +19,7 @@ final class DatabaseImportController extends Controller
 {
     public function __invoke(ImportDatabaseRequest $request, Server $server, ManagedDatabase $database, CoresmithDatabase $own): RedirectResponse
     {
-        abort_unless($database->server_id === $server->id && $database->importsData() && !$own->holds($database), 404);
+        abort_unless($database->server_id === $server->id && $database->importsData() && !$database->isTestCopy() && !$own->holds($database), 404);
 
         $source = $request->source();
         $stamp = now()->format('YmdHis');

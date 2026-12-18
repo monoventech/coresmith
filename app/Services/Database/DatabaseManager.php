@@ -388,7 +388,7 @@ final class DatabaseManager
         );
     }
 
-    public function restore(SSHConnection $connection, ManagedDatabase $database, string $source, bool $anotherOwner = false): void
+    public function restore(SSHConnection $connection, ManagedDatabase $database, string $source, bool $anotherOwner = false, #[\SensitiveParameter] ?string $password = null): void
     {
         $this->refuseCoresmithsOwn($database);
 
@@ -415,8 +415,8 @@ final class DatabaseManager
 
         try {
             $connection->uploadContent($database->type === DatabaseType::Mysql
-                ? $this->mysql->credentials($user, (string) $database->db_password)
-                : $this->postgres->passfile($name, $user, $port, (string) $database->db_password), $credentials);
+                ? $this->mysql->credentials($user, $password ?? (string) $database->db_password)
+                : $this->postgres->passfile($name, $user, $port, $password ?? (string) $database->db_password), $credentials);
             $connection->execute('chown nobody ' . escapeshellarg($credentials), sudo: true)->throw();
 
             $this->recreate($connection, $database, $source);
@@ -475,7 +475,13 @@ final class DatabaseManager
         return 'df -P -B1 ' . escapeshellarg($directory) . " | awk 'NR==2 {r = int((\$3 + \$4) * " . self::DISK_LIMIT_PERCENT . " / 100) - \$3; printf \"%.0f\\n\", (r > 0 ? r : 0)}'";
     }
 
-    private function recreate(SSHConnection $connection, ManagedDatabase $database, string $source): void
+    public function empty(SSHConnection $connection, ManagedDatabase $database): void
+    {
+        $this->refuseCoresmithsOwn($database);
+        $this->recreate($connection, $database, null);
+    }
+
+    private function recreate(SSHConnection $connection, ManagedDatabase $database, ?string $source): void
     {
         $name = (string) $database->name;
         $user = (string) $database->db_user;
@@ -498,7 +504,7 @@ final class DatabaseManager
             $this->users->admit($connection, $database, $extra);
         }
 
-        $asked = PostgresDriver::asked($connection->execute($this->postgres->asksFor($source), sudo: true)->output);
+        $asked = $source === null ? [] : PostgresDriver::asked($connection->execute($this->postgres->asksFor($source), sudo: true)->output);
 
         foreach ((array) $database->extensions as $extension) {
             try {

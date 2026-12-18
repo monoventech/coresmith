@@ -25,6 +25,8 @@
     import RestoreDialog from '@/components/databases/RestoreDialog.svelte'
     import RestorePlaceSelect from '@/components/databases/RestorePlaceSelect.svelte'
     import SqliteCard from '@/components/databases/SqliteCard.svelte'
+    import TestCopiesCard from '@/components/databases/TestCopiesCard.svelte'
+    import TestCopyNotice from '@/components/databases/TestCopyNotice.svelte'
     import TunnelCard from '@/components/databases/TunnelCard.svelte'
     import UsersCard from '@/components/databases/UsersCard.svelte'
     import VersionCard from '@/components/databases/VersionCard.svelte'
@@ -53,7 +55,9 @@
         RestorePlace,
         RestoreState,
         SqliteFiles,
-        StoppedEngine
+        StoppedEngine,
+        TestCopyOf,
+        TestCopySource
     } from '@/lib/databases'
     import { databaseState, databaseUrl, firstPlace, listed, some } from '@/lib/databases'
     import type { DatabaseNumbers } from '@/lib/numbers'
@@ -95,7 +99,8 @@
         pool = null,
         numbers = null,
         tunnel = null,
-        import_address = null
+        import_address = null,
+        test_copies = null
     }: {
         server: { id: string; name: string; href: string | null }
         place?: { label: string; href: string | null } | null
@@ -152,6 +157,7 @@
         numbers?: DatabaseNumbers | null
         tunnel?: DatabaseTunnel | null
         import_address?: string | null
+        test_copies?: TestCopySource | TestCopyOf | null
     } = $props()
 
     let deleting = $state(false)
@@ -198,7 +204,7 @@
             : [
                   { id: 'connect', label: 'Connect' },
                   ...(health || numbers || (queries && !stopped) ? [{ id: 'health', label: 'Health' }] : []),
-                  ...((takesBackups && schedule) || history || replica || can.import
+                  ...((takesBackups && schedule) || history || replica || can.import || test_copies?.role === 'source'
                       ? [{ id: 'backups', label: 'Backups' }]
                       : []),
                   ...(tuned ? [{ id: 'settings', label: 'Settings' }] : [])
@@ -225,7 +231,7 @@
         const timer = setInterval(
             () => {
                 polls += backups ? 0 : 1
-                router.reload({ only: ['backups', 'restore'] })
+                router.reload({ only: ['backups', 'restore', 'test_copies'] })
             },
             running ? 3000 : 2000
         )
@@ -657,7 +663,9 @@
     />
 {/if}
 
-{#if restore?.copy_of}
+{#if test_copies?.role === 'copy'}
+    <TestCopyNotice copy={test_copies} {restore} database={database.name} {apps} />
+{:else if restore?.copy_of}
     <CopyNotice {restore} {server} {database} />
 {/if}
 
@@ -907,6 +915,14 @@
                                     onclick={() => (importing = true)}>Import data</Button
                                 >
                             </div>
+                        {/if}
+                        {#if test_copies?.role === 'source'}
+                            <TestCopiesCard
+                                copies={test_copies}
+                                database={database.name}
+                                places={restore_places}
+                                busy={unavailable}
+                            />
                         {/if}
                     </div>
                 </div>
