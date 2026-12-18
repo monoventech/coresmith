@@ -64,6 +64,7 @@ use App\Services\Database\Replica\ReplicaPresenter;
 use App\Services\Database\RestorePlaces;
 use App\Services\Database\RestoreSources;
 use App\Services\Database\SharedRedis;
+use App\Services\Database\TestCopies\TestCopyPresenter;
 use App\Services\Deployment\AppSettings;
 use App\Services\Links\ServerLinks;
 use App\Services\Network\ServerAddresses;
@@ -240,6 +241,7 @@ final class DatabaseController extends Controller
             'history' => fn(): ?array => app(HistoryPresenter::class)->for($user, $server, $database),
             'numbers' => fn(): ?array => app(NumbersPresenter::class)->for($database),
             'replica' => fn(): ?array => app(ReplicaPresenter::class)->for($user, $server, $database),
+            'test_copies' => fn(): ?array => $sqlite === null ? app(TestCopyPresenter::class)->for($user, $server, $database) : null,
             'pool' => fn(): ?array => app(PoolPresenter::class)->for($user, $database),
             'extensions' => fn(): ?array => app(PostgresExtensions::class)->present($user, $database, $health->cached($database), app(ExtensionChange::class)->of($database)),
             'needed_extension' => $this->neededExtension($request, $user, $database),

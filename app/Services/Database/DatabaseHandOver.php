@@ -166,7 +166,7 @@ final readonly class DatabaseHandOver
      */
     private function apps(User $user, ManagedDatabase $copy): Collection
     {
-        return collect($this->source($copy)?->applications()->withPivot(['switching_to', 'switching_at', 'switch_error'])->whereHas('server')->with('server')->orderBy('name')->get())
+        return collect($copy->isTestCopy() ? [] : $this->source($copy)?->applications()->withPivot(['switching_to', 'switching_at', 'switch_error'])->whereHas('server')->with('server')->orderBy('name')->get())
             ->filter(fn(Application $application): bool => $user->can('manageEnvironment', $application))
             ->values();
     }
