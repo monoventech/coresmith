@@ -15,6 +15,7 @@ use App\Exceptions\EngineSettingsRefused;
 use App\Exceptions\ReplicaRefused;
 use App\Jobs\StartReplica;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\Server;
 use App\Models\User;
@@ -97,9 +98,24 @@ final readonly class DatabaseReplicas
         ReplicaTurn::hold($replica);
         $engine->watch($live, (int) $facts->major, LinkAddresses::of($other));
         $engine->watch($there, (int) $facts->major, LinkAddresses::of($server));
+        $engine->keepHistoryReady($there, DatabaseHistory::of($server, $replica->type)?->state === DatabaseHistory::ON, fresh: true);
         $engine->copy($there, $facts, LinkAddresses::of($server), ServerMemory::mb($other), $password, $word, $aside, $tight);
 
         $replica->forceFill(['state' => DatabaseReplica::COPYING, 'error' => null, 'trouble_since' => null, 'checked_at' => now()])->save();
+    }
+
+    public function historyChanged(Server $server, DatabaseType $type, bool $on): void
+    {
+        $replicas = DatabaseReplica::query()->where('server_id', $server->getKey())->where('type', $type)->where('state', '!=', DatabaseReplica::LEFT)->whereNotNull('major')->with('replicaServer')->get();
+
+        foreach ($replicas as $replica) {
+            $there = $replica->replicaServer;
+
+            if ($there !== null) {
+                rescue(fn() => $this->engines->for($type)->keepHistoryReady($this->connections->for($there), $on, (int) $replica->major, fresh: true));
+                $this->connections->disconnect($there);
+            }
+        }
     }
 
     public function refused(DatabaseReplica $replica, string $why, ?string $from): void

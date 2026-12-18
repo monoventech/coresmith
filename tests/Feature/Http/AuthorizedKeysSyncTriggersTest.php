@@ -167,7 +167,7 @@ test('removing a member syncs the teams active servers', function () {
     $this->actingAs(keySyncJoin($team, TeamRole::Owner))
         ->delete(route('teams.members.destroy', [$team, $admin]))
         ->assertRedirect()
-        ->assertSessionHas('success', 'Member removed.');
+        ->assertSessionHas('success', 'Member removed and account deleted.');
 
     expect(keySyncQueued())->toBe(keySyncIds($server));
 });

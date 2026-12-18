@@ -47,6 +47,7 @@ final class PostgresReplicaScripts
             return 1
         }
         comes_up() { local began=$SECONDS; until answers 4; do ! systemctl is-failed --quiet "$(unit "$1")" && [ $((SECONDS - began)) -lt "$2" ] || return 1; done; }
+        archives() { if [ -s "$work/archive" ]; then cat "$work/archive"; else printf "archive_mode = 'off'\narchive_command = '/bin/true'\n"; fi; }
 
         BASH;
 
@@ -180,7 +181,8 @@ final class PostgresReplicaScripts
         {
             echo
             cat "$least"
-            printf "archive_mode = 'off'\nhot_standby = 'on'\nhot_standby_feedback = 'on'\n"
+            archives
+            printf "hot_standby = 'on'\nhot_standby_feedback = 'on'\n"
             printf "primary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")"
         } >> "$next/postgresql.auto.conf"
         install -o postgres -g postgres -m 600 /dev/null "$next/standby.signal"
@@ -231,7 +233,7 @@ final class PostgresReplicaScripts
         one=$(unit "$major"); bin=$(bins "$major"); data=$(held "$major")
         cat > "$guard.next" && chmod 755 "$guard.next" && lasting "$guard.next" "$guard" || exit 1
         mkdir -p "$units/$one.service.d"
-        printf '[Service]\nExecStartPre=+/bin/bash -c "[ ! -s %s ] || /bin/bash %s %s %s %s 8; [ $$? -ne 77 ]"\n' "$guard" "$guard" "$bin" "$data" "$other" > "$units/$one.service.d/coresmith-replica.next"
+        printf '[Service]\nExecCondition=+/bin/bash -c "[ ! -s %s ] || /bin/bash %s %s %s %s 8; [ $$? -ne 77 ] || exit 77"\n' "$guard" "$guard" "$bin" "$data" "$other" > "$units/$one.service.d/coresmith-replica.next"
         for drop in "$units"/postgresql*.service.d/coresmith-replica.conf; do [ ! -e "$drop" ] || [ "$drop" = "$units/$one.service.d/coresmith-replica.conf" ] || rm -f "$drop"; done
         lasting "$units/$one.service.d/coresmith-replica.next" "$units/$one.service.d/coresmith-replica.conf"
         printf '[Unit]\nDescription=Keep PostgreSQL off after another server took over\n\n[Service]\nType=oneshot\nExecStart=/bin/bash -c "[ -s %s ] && systemctl is-active --quiet %s || exit 0; /bin/bash %s %s %s %s 1; [ $$? -ne 77 ] || systemctl stop %s"\n' "$guard" "$one" "$guard" "$bin" "$data" "$other" "$one" > "$units/coresmith-replica-guard.service"
@@ -282,6 +284,7 @@ final class PostgresReplicaScripts
             for try in $(seq 120); do [ "$(ask -d postgres -c "SELECT pg_last_wal_replay_lsn() > '$upto'::pg_lsn")" = t ] && break; sleep 0.5; done
             [ "$(ask -d postgres -c "SELECT pg_last_wal_replay_lsn() > '$upto'::pg_lsn")" = t ] || { say behind; exit 3; }
         fi
+        [ "$follows" = f ] || [ ! -d ~postgres/coresmith-log ] || find ~postgres/coresmith-log -name '*.gz' -delete
         [ "$follows" = f ] || [ "$(ask -d postgres -c 'SELECT pg_promote(true, 60)')" = t ] || { say "refused $(logged "$major" "$(($(date +%s) - 150))")"; exit 3; }
         last=$(ask -d postgres -c 'SELECT coalesce(extract(epoch FROM pg_last_xact_replay_timestamp()), 0)::bigint')
         ask -d postgres -c 'ALTER SYSTEM RESET primary_conninfo' -c 'ALTER SYSTEM RESET primary_slot_name' -c 'ALTER SYSTEM RESET hot_standby_feedback' -c "ALTER SYSTEM SET max_slot_wal_keep_size = '${keep}MB'" -c 'SELECT pg_reload_conf()' -c "SELECT pg_create_physical_replication_slot('coresmith_replica', true) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'coresmith_replica')" > /dev/null
@@ -296,11 +299,22 @@ final class PostgresReplicaScripts
         answers 240 || { say down; exit 3; }
         BASH;
 
+    public const READY = <<<'BASH'
+        data=$(held "$1")
+        [ -e "$data/standby.signal" ] || exit 0
+        wanted=$(archives)
+        [ "$(tail -n "$(wc -l <<< "$wanted")" "$data/postgresql.auto.conf")" = "$wanted" ] || { echo; echo "$wanted"; } >> "$data/postgresql.auto.conf"
+        BASH;
+
     public const FOLLOW = <<<'BASH'
         major=$1 host=$2
         data=$(held "$major") pass=$(echo ~postgres)/coresmith-replica.pass began=$(date +%s)
         mkdir -p "$work" && echo "$major" > "$work/ours"
-        printf "\narchive_mode = 'off'\nhot_standby_feedback = 'on'\nprimary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")" >> "$data/postgresql.auto.conf"
+        {
+            echo
+            archives
+            printf "hot_standby_feedback = 'on'\nprimary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")"
+        } >> "$data/postgresql.auto.conf"
         install -o postgres -g postgres -m 600 /dev/null "$data/standby.signal"
         systemctl start "$(unit "$major")"
         answers 240 || { say "refused $(logged "$major" "$began")"; exit 3; }
@@ -332,7 +346,8 @@ final class PostgresReplicaScripts
         for version in $versions; do uninstalls "$version"; done
         rm -f /etc/systemd/system/postgresql*.service.d/coresmith-replica.conf /etc/systemd/system/coresmith-replica-guard.service /etc/systemd/system/coresmith-replica-guard.timer /usr/local/bin/coresmith-replica-guard
         systemctl daemon-reload
-        rm -f "$(echo ~postgres)/coresmith-replica.pass" /var/coresmith/replica/ours /var/coresmith/replica/said /var/coresmith/replica/log /var/coresmith/replica/least /var/coresmith/replica/copy
+        rm -f "$(echo ~postgres)/coresmith-replica.pass" /var/coresmith/replica/ours /var/coresmith/replica/said /var/coresmith/replica/log /var/coresmith/replica/least /var/coresmith/replica/copy /var/coresmith/replica/archive /usr/local/bin/coresmith-keep-log
+        rm -rf /var/coresmith/history
         rmdir /var/coresmith/replica 2> /dev/null
         exit 0
         BASH;

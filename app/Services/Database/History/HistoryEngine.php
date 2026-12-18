@@ -12,6 +12,7 @@ use App\Enums\DatabaseType;
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\Server;
 use App\Services\SSH\SSHConnection;
@@ -40,13 +41,58 @@ abstract readonly class HistoryEngine
 
     abstract public function version(int $major): string;
 
-    abstract public function turnOn(SSHConnection $connection): ?int;
+    abstract public function turnOn(SSHConnection $connection, ?string $from = null): ?int;
 
     abstract public function turnOff(SSHConnection $connection): void;
 
     abstract public function turnOnElsewhere(SSHConnection $connection): ?int;
 
     abstract public function turnOffLeftover(SSHConnection $connection): void;
+
+    /**
+     * @param  array{last: string, first: string, start?: ?string, cut?: ?string}  $link
+     */
+    public function continues(DatabaseHistory $history, array $link): bool
+    {
+        return false;
+    }
+
+    /**
+     * @param  array{first: string, cut?: ?string}  $link
+     */
+    public function cut(DatabaseHistory $history, string $piece, array $link): LogCut
+    {
+        return LogCut::Keep;
+    }
+
+    /**
+     * @param  array{last?: ?string, cut?: ?string}  $link
+     */
+    public function passed(array $link): bool
+    {
+        return false;
+    }
+
+    /**
+     * @param  array{cut?: ?string}  $link
+     */
+    public function trim(array $link): ?int
+    {
+        return null;
+    }
+
+    /**
+     * @param  array{first: string}  $link
+     */
+    public function joins(DatabaseHistoryCopy $copy, ?string $last, string $name, array $link): LogStep
+    {
+        return $this->step($copy, $last, $name);
+    }
+
+    public function turn(): ?string
+    {
+        return null;
+    }
 
     abstract public function look(SSHConnection $connection): HistoryReading;
 

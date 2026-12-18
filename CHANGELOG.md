@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.8.78 (2026-12-18)
+
+### Added
+- feat: going back in time carries on across a switch to a MySQL or MariaDB replica (#392)
+- feat: going back in time carries on across a switch to a PostgreSQL replica (#391)
+- feat: a switch to a PostgreSQL replica with history on interrupts the apps once, not twice (#390)
+
+### Fixed
+- fix: four small things a usability pass found on a database's page (#388)
+- fix: a PostgreSQL server kept off after a takeover is skipped, not failed (#387)
+- fix: removing someone from their only team on self-hosted deletes their account (#385)
+
+### Changed
+- chore: superforms 3 and formsnap 2.1, now that formsnap allows it (#389)
+
+## What's new
+
+- **Go back in time carries on across a switch to a replica.** After a switch with both servers up, the card shows one window across it, and you can make a database as it was just before the switch or just after it. It works for PostgreSQL, MySQL and MariaDB. After a switch while the first server was gone, the card still leaves out the time from the last change it sent to the new server's first full copy. [What carries on after a switch](https://coresmith.io/docs/databases/replica#what-carries-on-after-a-switch)
+
+## Fixed
+
+- **A switch to a PostgreSQL replica with Go back in time on interrupts your apps once.** The new server used to restart PostgreSQL a few seconds after it took over, so apps lost their database a second time.
+- **Go back in time on MySQL 8 works past a restart.** Rebuilding a moment after a restart, from a full copy taken before it, could stop partway with an error.
+- **A server whose replica took over keeps PostgreSQL off without marking it as failed,** so monitoring that watches the server's services stays quiet.
+- **Someone you remove and invite again can get back in on self-hosted Coresmith.** Their old account used to stay behind, and someone whose address was never confirmed, as happens when email is off, had to sign in with its old password to come back. Removing someone from their only team now deletes their account, so a new invitation lets them make a fresh one. The remove dialog says so first.
+- **Small fixes on a database's page.** The connection string wraps after `:`, `/`, `@`, `?` and `&` instead of inside names. The Go back in time card's link says "Connect one in Settings, Team". The note under the password says "audit log", as the rail does. In Connect an app, the restart switch waits until Coresmith has checked for tables.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+- **Self-hosted: removing someone from their only team now deletes their account,** with their SSH keys, API tokens and own Git connections. Servers, projects, apps and databases they made stay with the team and keep running. Someone on another team keeps their account, and so does anyone who removes themselves. On Coresmith Cloud, removal never deletes an account.
+
 ## v0.8.77 (2026-12-18)
 
 ### Added

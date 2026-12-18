@@ -10,6 +10,7 @@ namespace App\Services\Database\History;
 
 use App\Enums\DatabaseType;
 use App\Exceptions\HistoryRefused;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
@@ -20,6 +21,8 @@ use App\Services\SSH\SSHConnection;
 
 final readonly class PostgresHistory extends HistoryEngine
 {
+    private const ARCHIVE = ['archive_mode' => 'on', 'archive_timeout' => '60', 'archive_command' => PostgresHistoryScripts::TOOL . ' "%p" "%f" ' . PostgresHistoryScripts::MOST_WAITING_KB];
+
     private const STATE = "SELECT 'history ' || current_setting('archive_mode') || ' ' || current_setting('wal_level') || ' ' || (SELECT setting FROM pg_settings WHERE name = 'wal_segment_size') || ' ' || (SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')) || ' ' || current_setting('archive_command')";
 
     public function __construct(private EngineTuner $tuner, private PostgresDriver $postgres) {}
@@ -49,7 +52,7 @@ final readonly class PostgresHistory extends HistoryEngine
         return (string) $major;
     }
 
-    public function turnOn(SSHConnection $connection): int
+    public function turnOn(SSHConnection $connection, ?string $from = null): int
     {
         $server = (string) $connection->server()->name;
         $output = $connection->execute($this->postgres->reader() . ' -Atc ' . escapeshellarg(self::STATE), sudo: true)->throw()->output;
@@ -67,16 +70,21 @@ final readonly class PostgresHistory extends HistoryEngine
             default => null,
         };
 
-        $connection->execute('install -d -m 700 ' . escapeshellarg(PostgresHistoryScripts::WORK) . ' && install -d -o postgres -g postgres -m 700 ~postgres/coresmith-log && rm -f ~postgres/coresmith-log/gap && install -m 755 /dev/null ' . escapeshellarg(PostgresHistoryScripts::TOOL), sudo: true)->throw();
-        $connection->uploadContent(PostgresHistoryScripts::KEEP, PostgresHistoryScripts::TOOL);
-
-        $this->tuner->set($connection, $this->postgres->tune([
-            'archive_mode' => 'on',
-            'archive_timeout' => '60',
-            'archive_command' => PostgresHistoryScripts::TOOL . ' "%p" "%f" ' . PostgresHistoryScripts::MOST_WAITING_KB,
-        ], []), "SELECT current_setting('archive_mode') = 'on'", restart: $mode === 'off');
+        $this->prepare($connection);
+        $this->tuner->set($connection, $this->postgres->tune(self::ARCHIVE, []), "SELECT current_setting('archive_mode') = 'on'", restart: $mode === 'off');
 
         return (int) $segment;
+    }
+
+    public function prepare(SSHConnection $connection): void
+    {
+        $connection->execute('install -d -m 700 ' . escapeshellarg(PostgresHistoryScripts::WORK) . ' && install -d -o postgres -g postgres -m 700 ~postgres/coresmith-log && rm -f ~postgres/coresmith-log/gap && install -m 755 /dev/null ' . escapeshellarg(PostgresHistoryScripts::TOOL), sudo: true)->throw();
+        $connection->uploadContent(PostgresHistoryScripts::KEEP, PostgresHistoryScripts::TOOL);
+    }
+
+    public static function archiveLines(): string
+    {
+        return implode('', array_map(fn(string $name, string $value): string => "{$name} = '{$value}'\n", array_keys(self::ARCHIVE), self::ARCHIVE));
     }
 
     public function turnOff(SSHConnection $connection): void
@@ -159,15 +167,34 @@ final readonly class PostgresHistory extends HistoryEngine
         return '[0-9A-F]{24}';
     }
 
+    public function turn(): string
+    {
+        return '[0-9A-F]{8}\.history';
+    }
+
+    public function continues(DatabaseHistory $history, array $link): bool
+    {
+        return hexdec(substr($link['first'], 0, 8)) > hexdec(substr($link['last'], 0, 8)) && $this->number($history, $link['first']) <= $this->number($history, $link['last']) + 1;
+    }
+
+    public function cut(DatabaseHistory $history, string $piece, array $link): LogCut
+    {
+        return $this->number($history, $piece) < $this->number($history, $link['first']) ? LogCut::Keep : LogCut::Drop;
+    }
+
     public function step(DatabaseHistoryCopy $copy, ?string $last, string $name): LogStep
     {
-        $each = intdiv(0x100000000, max(1, (int) $copy->history->segment_bytes));
-        $number = fn(string $segment): int => (int) hexdec(substr($segment, 8, 8)) * $each + (int) hexdec(substr($segment, 16, 8));
+        $number = fn(string $segment): int => $this->number($copy->history, $segment);
 
         return match ($number($name) - ($last === null ? $number((string) $copy->starts_at) - 1 : $number($last))) {
             0 => LogStep::Again,
             1 => LogStep::Next,
             default => LogStep::Hole,
         };
+    }
+
+    private function number(DatabaseHistory $history, string $segment): int
+    {
+        return (int) hexdec(substr($segment, 8, 8)) * intdiv(0x100000000, max(1, (int) $history->segment_bytes)) + (int) hexdec(substr($segment, 16, 8));
     }
 }

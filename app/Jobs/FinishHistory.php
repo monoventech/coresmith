@@ -22,7 +22,7 @@ final class FinishHistory implements ShouldQueue
 
     public bool $deleteWhenMissingModels = true;
 
-    public int $tries = 1;
+    public int $tries = 20;
 
     public int $timeout = 900;
 
@@ -39,7 +39,9 @@ final class FinishHistory implements ShouldQueue
         $connection = $connections->brief($this->server, KeepHistory::CONNECT_SECONDS);
 
         try {
-            $histories->finish($connection, $this->history, $this->ended);
+            if (!$histories->finish($connection, $this->history, $this->ended) && $this->attempts() < $this->tries) {
+                $this->release(30);
+            }
         } catch (RuntimeException) {
             return;
         } finally {

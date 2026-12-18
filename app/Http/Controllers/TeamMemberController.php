@@ -16,11 +16,13 @@ use App\Jobs\SyncAuthorizedKeys;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Billing\PlanGate;
+use App\Services\Teams\AccountClosing;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamInvitations;
 use App\Services\Terminal\TerminalSessions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -114,9 +116,11 @@ final class TeamMemberController extends Controller
         return back()->with('success', 'Role updated.');
     }
 
-    public function destroy(Request $request, Team $team, User $user, TeamAccess $access): RedirectResponse
+    public function destroy(Request $request, Team $team, User $user, TeamAccess $access, AccountClosing $closing): RedirectResponse
     {
         $this->authorize('manageMembers', $team);
+
+        abort_unless($user->belongsToTeam($team), 404);
 
         if ($this->refusesOwnerChange($request, $team, $user)) {
             return back()->with('error', self::OWNER_CHANGE);
@@ -126,17 +130,27 @@ final class TeamMemberController extends Controller
             return back()->with('error', self::LAST_OWNER);
         }
 
-        $team->members()->detach($user->getKey());
-        $access->remove($team, $user);
-        AccountGitController::removeOwn($team, (string) $user->getKey());
+        $deletes = DB::transaction(function () use ($request, $team, $user, $access, $closing): bool {
+            $user = User::query()->lockForUpdate()->findOrFail($user->getKey());
+            $team->members()->detach($user->getKey());
+            $deletes = $closing->deletedOnRemoval($team, [$user->getKey()], $request->user()) !== [];
+            $access->remove($team, $user);
+            AccountGitController::removeOwn($team, (string) $user->getKey());
 
-        activity()->performedOn($team)->causedBy($request->user())->withProperties(['email' => $user->email])->log('member_removed');
+            activity()->performedOn($team)->causedBy($request->user())->withProperties(['email' => $user->email, ...($deletes ? ['account_deleted' => true] : [])])->log('member_removed');
 
-        app(TerminalSessions::class)->endFor($user, TerminalEndReason::LeftTeam, $team);
+            app(TerminalSessions::class)->endFor($user, TerminalEndReason::LeftTeam, $team);
+
+            if ($deletes) {
+                $closing->delete($user);
+            }
+
+            return $deletes;
+        });
 
         $this->syncServers($team);
 
-        return back()->with('success', 'Member removed.');
+        return back()->with('success', $deletes ? 'Member removed and account deleted.' : 'Member removed.');
     }
 
     private function invite(Request $request, Team $team, string $email, TeamRole $role, bool $everything, TeamInvitations $invitations): RedirectResponse

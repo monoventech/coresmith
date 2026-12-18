@@ -240,7 +240,8 @@ final class E2ESeeder extends Seeder
         $this->application('forge-copy', 9970, ['env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_PORT=5432\nDB_DATABASE=forge\nDB_USERNAME=forge\nDB_PASSWORD=copied-from-forge"]);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {
-            User::factory()->create(['name' => 'Invitee ' . $code, 'email' => "invitee-{$code}@coresmith.test", 'password' => $password]);
+            $invitee = User::factory()->create(['name' => 'Invitee ' . $code, 'email' => "invitee-{$code}@coresmith.test", 'password' => $password]);
+            Team::factory()->create(['name' => 'Invitee ' . $code, 'slug' => 'invitee-' . $code, 'owner_id' => $invitee->id])->members()->attach($invitee, ['role' => TeamRole::Owner->value]);
             $this->team->members()->attach(User::factory()->create(['name' => 'Narrow ' . $code, 'email' => "narrow-{$code}@coresmith.test", 'password' => $password]), ['role' => TeamRole::Member->value]);
 
             $newPassword = User::factory()->create(['name' => 'New password ' . $code, 'email' => "new-password-{$code}@coresmith.test", 'password' => $password]);

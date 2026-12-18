@@ -277,6 +277,7 @@
         return () => clearTimeout(timer)
     })
     const dsn = $derived(databaseUrl(database, password))
+    const dsnParts = $derived(dsn.split(/(?<=[:/@?&])/))
     const HEALTH_POLLS = 10
     let healthPolls = $state(0)
 
@@ -731,15 +732,15 @@
                             {/if}
                         </div>
                         <pre
-                            class="terminal mt-3 text-[11.5px] break-all whitespace-pre-wrap"
-                            data-testid="database-url">{dsn}</pre>
+                            class="terminal mt-3 text-[11.5px] wrap-anywhere whitespace-pre-wrap"
+                            data-testid="database-url">{#each dsnParts as part, at (at)}{part}<wbr />{/each}</pre>
                         {#if database.has_password && made}
                             <p class="mt-2 text-[12px] text-muted-foreground" data-testid="database-password-note">
                                 {password !== null
                                     ? "Copy it now. It isn't shown again; rotate it if you lose it."
                                     : database.password_shown
                                       ? 'The password was shown once and is encrypted at rest. Rotate it if you lose it.'
-                                      : 'The password can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'}
+                                      : 'The password can be shown once, then only rotating gives you a new one. Both are recorded in the audit log.'}
                             </p>
                             {#if can.viewCredentials}
                                 <div class="mt-3 flex flex-wrap gap-2">

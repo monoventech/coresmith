@@ -10,13 +10,44 @@ namespace App\Services\Teams;
 
 use App\Enums\Edition;
 use App\Jobs\SyncStripeCustomerEmail;
+use App\Models\Deployment;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 final class AccountClosing
 {
+    public function delete(User $user): void
+    {
+        DB::transaction(function () use ($user): void {
+            $this->handOver($user);
+            Deployment::query()->where('triggered_by', $user->getKey())->update(['triggered_by' => null]);
+            $user->tokens()->delete();
+            $user->sshKeys()->delete();
+            $user->delete();
+        });
+    }
+
+    /**
+     * @param  list<string>  $people
+     * @return list<string>
+     */
+    public function deletedOnRemoval(Team $team, array $people, User $remover): array
+    {
+        if (!Edition::current()->isSelfHosted()) {
+            return [];
+        }
+
+        return User::query()
+            ->whereKey($people)
+            ->whereKeyNot($remover->getKey())
+            ->whereDoesntHave('teams', fn(Builder $teams) => $teams->whereKeyNot($team->getKey()))
+            ->pluck('id')
+            ->all();
+    }
+
     public function refusal(User $user): ?string
     {
         foreach ($this->teams($user) as $team) {
@@ -49,7 +80,7 @@ final class AccountClosing
         return false;
     }
 
-    public function handOver(User $user): void
+    private function handOver(User $user): void
     {
         foreach (Team::query()->where('owner_id', $user->getKey())->get() as $team) {
             $successor = $this->successor($team, $user);

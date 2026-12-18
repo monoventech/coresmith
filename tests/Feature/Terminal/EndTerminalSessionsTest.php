@@ -107,6 +107,7 @@ test('removing someone from the team ends their sessions there', function () {
     $owner = endTerminalsMember($server->team);
     $other = endTerminalsMember($server->team);
     $session = endTerminalsSession($other, $server);
+    Team::factory()->create()->members()->attach($other, ['role' => TeamRole::Member->value]);
 
     $this->actingAs($owner)->delete(route('teams.members.destroy', [$server->team, $other]));
 

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Database\History\PostgresHistory;
 use App\Services\Database\Replica\PostgresReplicaScripts;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
@@ -168,4 +169,47 @@ test('databases Coresmith did not put there are never touched', function (int $d
     'it holds a database' => [1, 'online', false],
     'it is stopped, so nobody can tell' => [0, 'down', false],
     'it is empty' => [0, 'online', true],
+]);
+
+test('a replica of a server that goes back in time is ready to keep its changes the moment it takes over', function (bool $history, string $mode) {
+    replicaCluster(18, 'old', standby: true);
+    File::put("{$this->root}/work/ours", "18\n");
+    $history && File::put("{$this->root}/work/archive", PostgresHistory::archiveLines());
+    replicaCopies(true);
+
+    expect(replicaCopy())->toStartWith('done ');
+    $settings = File::get("{$this->root}/lib/18/main/postgresql.auto.conf");
+
+    expect(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'")
+        ->and(Str::afterLast($settings, 'archive_command'))->toStartWith($history ? " = '/usr/local/bin/coresmith-keep-log" : " = '/bin/true'");
+})->with(['with history' => [true, 'on'], 'without' => [false, 'off']]);
+
+test('a server that follows again after a switch keeps the same readiness', function (bool $history, string $mode) {
+    $data = replicaCluster(18, 'old');
+    File::put("{$data}/postgresql.auto.conf", "max_connections = '100'\n");
+    $history && File::put("{$this->root}/work/archive", PostgresHistory::archiveLines());
+
+    replicaBash(PostgresReplicaScripts::FOLLOW, '18', '10.206.0.1');
+    $settings = File::get("{$data}/postgresql.auto.conf");
+
+    expect($settings)->toContain("primary_slot_name = 'coresmith_replica'")
+        ->and(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'")
+        ->and(Str::afterLast($settings, 'archive_command'))->toStartWith($history ? " = '/usr/local/bin/coresmith-keep-log" : " = '/bin/true'");
+})->with(['with history' => [true, 'on'], 'without' => [false, 'off']]);
+
+test('turning history on or off reaches a replica at its next start, and leaves a live server alone', function (bool $standby, bool $history, ?string $mode) {
+    $data = replicaCluster(18, 'old', standby: $standby);
+    File::put("{$data}/postgresql.auto.conf", "max_connections = '100'\n");
+    $history && File::put("{$this->root}/work/archive", PostgresHistory::archiveLines());
+
+    replicaBash(PostgresReplicaScripts::READY, '18');
+    replicaBash(PostgresReplicaScripts::READY, '18');
+    $settings = File::get("{$data}/postgresql.auto.conf");
+
+    $mode === null ? expect($settings)->not->toContain('archive_mode') : expect(Str::afterLast($settings, 'archive_mode'))->toStartWith(" = '{$mode}'")->and(substr_count($settings, 'archive_mode'))->toBe(1)
+        ->and(Str::afterLast($settings, 'archive_command'))->toStartWith($history ? " = '/usr/local/bin/coresmith-keep-log" : " = '/bin/true'");
+})->with([
+    'a replica, history on' => [true, true, 'on'],
+    'a replica, history off' => [true, false, 'off'],
+    'the live server' => [false, true, null],
 ]);

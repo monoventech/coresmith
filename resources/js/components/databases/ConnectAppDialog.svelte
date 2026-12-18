@@ -240,6 +240,7 @@
                             </div>
                             <Switch
                                 bind:checked={() => restart, (on) => (chosen = on)}
+                                disabled={waits}
                                 aria-labelledby="{uid}-restart"
                                 aria-describedby="{uid}-restart-note"
                             />
