@@ -48,7 +48,7 @@ final readonly class RestorePlaces
             ->map(fn(Server $server): array => [
                 'id' => (string) $server->getKey(),
                 'name' => (string) $server->name,
-                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
+                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) && ($majors === null || $database->type === DatabaseType::Postgresql) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
             ])
             ->sortBy(fn(array $place): int => match (true) {
                 $place['id'] === $home->getKey() => 0,

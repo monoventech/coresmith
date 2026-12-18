@@ -198,6 +198,26 @@ test('a MySQL minute after an upgrade starts a new Rocky 9 server on 8.4, and on
     expect(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, "install -y 'mysql-server'")))->toContain("dnf -y -q module enable 'mysql:8.4' && ");
 });
 
+test('a minute MySQL 8.0 kept can be made on a server with 8.4, and the home server is checked against the minute too', function () {
+    Queue::fake();
+    elsewhereBucket($this->team);
+    $home = elsewhereRuns(elsewhereServer($this->team, 'my-01', ['os_name' => 'rocky', 'os_version' => '9.8']), '8.0.46', DatabaseType::Mysql);
+    $newer = elsewhereRuns(elsewhereServer($this->team, 'my-84', ['os_name' => 'rocky', 'os_version' => '10.1']), '8.4.7', DatabaseType::Mysql);
+    $blog = ManagedDatabase::factory()->for($home)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false, 'created_at' => '2026-12-01 00:00:00']);
+    $history = DatabaseHistory::query()->create(['server_id' => $home->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::ON, 'line' => '01kc4444444444444444444444', 'bucket' => HistoryBucket::mark($this->team->backupDestination), 'folder' => 'history/my-01', 'major' => 800]);
+
+    foreach ([['01kc2222222222222222222222', 800, '2026-12-13 02:40:00', '2026-12-14 09:00:00'], ['01kc3333333333333333333333', 804, '2026-12-14 09:10:00', '2026-12-15 08:00:00'], ['01kc4444444444444444444444', 800, '2026-12-15 08:10:00', '2026-12-15 11:58:00']] as [$line, $major, $taken, $covers]) {
+        $history->copies()->forceCreate(['line' => $line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => $major, 'starts_at' => '0000000012', 'sizes' => [1024], 'bytes' => 1024, 'data_bytes' => 1024, 'taken_at' => $taken, 'covers_until' => $covers]);
+    }
+
+    $back = fn(string $moment, Server $on) => $this->actingAs($this->owner)->post(route('servers.databases.back', [$home, $blog]), ['moment' => $moment, 'on' => $on->id]);
+
+    $back('2026-12-14T08:00', $newer)->assertSessionHas('success', 'Making blog_back on my-84 as blog was at Dec 14, 08:00 UTC.');
+    $back('2026-12-15T07:00', $home)->assertSessionHasErrors(['on' => 'my-01 has MySQL 8.0, and this needs 8.4.']);
+    $back('2026-12-15T11:00', $home)->assertSessionHas('success');
+    Queue::assertPushed(GoBackInTime::class, 2);
+});
+
 test('a backup in S3 becomes a database on another server, on a version that can load it', function () {
     Queue::fake();
     elsewhereBucket($this->team);

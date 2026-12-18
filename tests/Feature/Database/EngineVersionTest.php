@@ -470,7 +470,8 @@ test('MySQL goes from 8.0 to 8.4 on Rocky and Alma 9, from their own packages, a
     $server = versionedServer(['os_name' => $system, 'os_version' => $version]);
 
     expect(MysqlVersions::newerThan($server, $runs))->toBe($newer)
-        ->and(MysqlVersions::major('8.0.46'))->toBe(800)->and(MysqlVersions::label(804))->toBe('8.4');
+        ->and(MysqlVersions::major('8.0.46'))->toBe(800)->and(MysqlVersions::label(804))->toBe('8.4')
+        ->and(MysqlVersions::readers(800))->toBe([800, 804])->and(MysqlVersions::readers(804))->toBe([804])->and(MysqlVersions::readers(1108))->toBe([1108]);
 })->with([
     'Rocky 9 on 8.0' => ['rocky', '9.8', '8.0.46', [804]],
     'Alma 9 on 8.0' => ['almalinux', '9.7', '8.0.44', [804]],
