@@ -8,15 +8,18 @@ use App\Enums\TeamRole;
 use App\Jobs\ApplyEngineSettings;
 use App\Jobs\BackupDatabase;
 use App\Jobs\ChangeEngineVersion;
+use App\Jobs\EndHistory;
 use App\Jobs\EndReplica;
 use App\Jobs\FinishHistory;
 use App\Jobs\KeepReplica;
 use App\Jobs\LinkServers;
 use App\Jobs\RenewApplication;
+use App\Jobs\StartHistory;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\BackupDestination;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
@@ -28,6 +31,10 @@ use App\Notifications\EngineTroubleNotification;
 use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
+use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\History\PostgresHistory;
+use App\Services\Database\History\PostgresHistoryScripts;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\Database\Replica\ReplicaSwitch;
 use App\Services\Database\Replica\ReplicaTurn;
 use App\Services\Deployment\AppSettings;
@@ -164,6 +171,87 @@ test('making one copies PostgreSQL with a password that never shows in a command
         ->and(replicaSaid($there, "'18' '10.206.0.1'"))->toBeTrue()
         ->and(replicaSaid($live, "'replica' '18' '10.206.0.2'"))->toBeTrue();
     Queue::assertPushed(KeepReplica::class);
+});
+
+test('a replica of a server that goes back in time gets its archiving ready, and one of a server that does not has none', function (bool $history) {
+    Queue::fake([KeepReplica::class, LinkServers::class]);
+    [$server, $other] = replicaServers();
+    replicaDatabase($server);
+    $history && DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON]);
+    $replica = replicaOf($server, $other, ['state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null]);
+    $there = (new FakeSSHTransport)->respondTo('@@facts', REPLICA_THERE)->respondTo('echo ~postgres', "/var/lib/postgresql\n");
+    replicaReach(['db-01' => (new FakeSSHTransport)->respondTo('@@facts', REPLICA_FACTS), 'db-02' => $there]);
+
+    app()->call([new StartReplica($replica), 'handle']);
+
+    expect($replica->refresh()->error)->toBeNull()
+        ->and(in_array(PostgresHistory::archiveLines(), $there->uploads(), true))->toBe($history)
+        ->and(in_array(PostgresHistoryScripts::KEEP, $there->uploads(), true))->toBe($history)
+        ->and(replicaSaid($there, 'rm -f /var/coresmith/replica/archive'))->toBe(!$history);
+})->with(['with history' => true, 'without' => false]);
+
+test('turning history on or off reaches the replica too', function (bool $on) {
+    [$server, $other] = replicaServers();
+    replicaOf($server, $other, ['state' => DatabaseReplica::FOLLOWING]);
+    $there = new FakeSSHTransport;
+    replicaReach(['db-02' => $there]);
+
+    app(DatabaseReplicas::class)->historyChanged($server, DatabaseType::Postgresql, $on);
+
+    expect(in_array(PostgresHistory::archiveLines(), $there->uploads(), true))->toBe($on)
+        ->and(replicaSaid($there, "'replica' '18'"))->toBeTrue();
+    $said = count($there->commands());
+    replicaOf($server, $other, ['type' => DatabaseType::Mysql, 'state' => DatabaseReplica::FOLLOWING]);
+    app(DatabaseReplicas::class)->historyChanged($server, DatabaseType::Mysql, $on);
+    expect(count($there->commands()))->toBe($said);
+})->with(['on' => true, 'off' => false]);
+
+test('a switch starts the next stretch of history at once, and the server that follows again is ready to keep its changes', function (string $state, bool $kept) {
+    [$server, $other] = replicaServers();
+    replicaDatabase($server);
+    BackupDestination::factory()->for($server->team)->create();
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => $state, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder']);
+    $replica = replicaOf($server, $other, ['state' => DatabaseReplica::SWITCHING]);
+    $live = (new FakeSSHTransport)->respondTo('@@live', REPLICA_FOLLOWED)->respondTo('say "stopped', "coresmith-replica: stopped 0/D257098\n")->respondTo('say follows', "coresmith-replica: follows\n");
+    $there = (new FakeSSHTransport)->respondTo('@@facts', REPLICA_THERE)->respondTo('pg_promote', "coresmith-replica: live 1797490000\n")->respondTo('still-kept', "still-kept\n");
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new SwitchToReplica($replica, false), 'handle']);
+
+    expect($replica->refresh()->switch['error'])->toBeNull()
+        ->and($history->refresh()->server_id)->toBe($other->id)
+        ->and($history->line !== 'line')->toBe($kept)
+        ->and(in_array(PostgresHistory::archiveLines(), $live->uploads(), true))->toBe($kept)
+        ->and(replicaSaid($there, 'still-kept'))->toBe(!$kept);
+})->with(['history on' => [DatabaseHistory::ON, true], 'history that failed' => [DatabaseHistory::FAILED, false]]);
+
+test('turning history on or off for the live server reaches its replica', function (bool $on) {
+    [$server, $other] = replicaServers();
+    BackupDestination::factory()->for($server->team)->create();
+    replicaOf($server, $other, ['state' => DatabaseReplica::FOLLOWING]);
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => $on ? DatabaseHistory::STARTING : DatabaseHistory::ON, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder']);
+    $there = new FakeSSHTransport;
+    replicaReach(['db-01' => (new FakeSSHTransport)->respondTo('wal_segment_size', "history off replica 16777216 0 \n"), 'db-02' => $there]);
+
+    app()->call([$on ? new StartHistory($history) : new EndHistory($history), 'handle']);
+
+    expect(in_array(PostgresHistory::archiveLines(), $there->uploads(), true))->toBe($on)
+        ->and(replicaSaid($there, 'rm -f /var/coresmith/replica/archive'))->toBe(!$on)
+        ->and(replicaSaid($there, "'replica' '18'"))->toBeTrue();
+})->with(['on' => true, 'off' => false]);
+
+test('history Coresmith had to turn off is turned off on the replica too', function () {
+    [$server, $other] = replicaServers();
+    replicaOf($server, $other, ['state' => DatabaseReplica::FOLLOWING]);
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder']);
+    $there = new FakeSSHTransport;
+    replicaReach(['db-01' => new FakeSSHTransport, 'db-02' => $there]);
+
+    app(DatabaseHistories::class)->keep(app(SSHConnectionManager::class)->for($server), $history);
+
+    expect($history->refresh()->state)->toBe(DatabaseHistory::FAILED)
+        ->and(replicaSaid($there, 'rm -f /var/coresmith/replica/archive'))->toBeTrue()
+        ->and(replicaSaid($there, "'replica' '18'"))->toBeTrue();
 });
 
 test('a copy that cannot work is refused before anything changes', function (string $facts, string $there, string $error) {

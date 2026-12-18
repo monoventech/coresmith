@@ -106,3 +106,16 @@ test('the locale that is missing is read from what PostgreSQL logged', function 
     'a newer one' => ["FATAL:  database locale is incompatible with operating system\nDETAIL:  The database was initialized with LC_CTYPE \"de_AT.utf8\", which is not recognized by setlocale().\n", 'de_AT.utf8'],
     'something else' => ["FATAL:  the database system is starting up\n", ''],
 ]);
+
+test('the last piece of the old timeline that a takeover archives is never kept, and the new timeline is', function (string $name, bool $kept) {
+    $root = test()->root;
+    file_put_contents("{$root}/segment", 'changes');
+    file_put_contents("{$root}/keep", str_replace('~postgres', $root, PostgresHistoryScripts::KEEP));
+
+    expect(Process::run(['bash', "{$root}/keep", "{$root}/segment", $name, '2097152'])->exitCode())->toBe(0)
+        ->and(file_exists("{$root}/coresmith-log/{$name}.gz"))->toBe($kept);
+})->with([
+    'the old timeline, cut off at the takeover' => ['000000010000000000000005.partial', false],
+    'the new timeline' => ['000000020000000000000005', true],
+    'what the new timeline came from' => ['00000002.history', true],
+]);

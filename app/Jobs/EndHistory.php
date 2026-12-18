@@ -14,6 +14,7 @@ use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryEngines;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -64,6 +65,7 @@ final class EndHistory implements ShouldQueue
 
             $engines->for($this->history->type)->turnOff($connections->for($on));
             $connections->disconnect($on);
+            app(DatabaseReplicas::class)->historyChanged($on, $this->history->type, false);
         }
 
         if (!$histories->end($this->history)) {

@@ -20,6 +20,8 @@ use App\Services\SSH\SSHConnection;
 
 final readonly class PostgresHistory extends HistoryEngine
 {
+    private const ARCHIVE = ['archive_mode' => 'on', 'archive_timeout' => '60', 'archive_command' => PostgresHistoryScripts::TOOL . ' "%p" "%f" ' . PostgresHistoryScripts::MOST_WAITING_KB];
+
     private const STATE = "SELECT 'history ' || current_setting('archive_mode') || ' ' || current_setting('wal_level') || ' ' || (SELECT setting FROM pg_settings WHERE name = 'wal_segment_size') || ' ' || (SELECT count(*) FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')) || ' ' || current_setting('archive_command')";
 
     public function __construct(private EngineTuner $tuner, private PostgresDriver $postgres) {}
@@ -67,16 +69,21 @@ final readonly class PostgresHistory extends HistoryEngine
             default => null,
         };
 
-        $connection->execute('install -d -m 700 ' . escapeshellarg(PostgresHistoryScripts::WORK) . ' && install -d -o postgres -g postgres -m 700 ~postgres/coresmith-log && rm -f ~postgres/coresmith-log/gap && install -m 755 /dev/null ' . escapeshellarg(PostgresHistoryScripts::TOOL), sudo: true)->throw();
-        $connection->uploadContent(PostgresHistoryScripts::KEEP, PostgresHistoryScripts::TOOL);
-
-        $this->tuner->set($connection, $this->postgres->tune([
-            'archive_mode' => 'on',
-            'archive_timeout' => '60',
-            'archive_command' => PostgresHistoryScripts::TOOL . ' "%p" "%f" ' . PostgresHistoryScripts::MOST_WAITING_KB,
-        ], []), "SELECT current_setting('archive_mode') = 'on'", restart: $mode === 'off');
+        $this->prepare($connection);
+        $this->tuner->set($connection, $this->postgres->tune(self::ARCHIVE, []), "SELECT current_setting('archive_mode') = 'on'", restart: $mode === 'off');
 
         return (int) $segment;
+    }
+
+    public function prepare(SSHConnection $connection): void
+    {
+        $connection->execute('install -d -m 700 ' . escapeshellarg(PostgresHistoryScripts::WORK) . ' && install -d -o postgres -g postgres -m 700 ~postgres/coresmith-log && rm -f ~postgres/coresmith-log/gap && install -m 755 /dev/null ' . escapeshellarg(PostgresHistoryScripts::TOOL), sudo: true)->throw();
+        $connection->uploadContent(PostgresHistoryScripts::KEEP, PostgresHistoryScripts::TOOL);
+    }
+
+    public static function archiveLines(): string
+    {
+        return implode('', array_map(fn(string $name, string $value): string => "{$name} = '{$value}'\n", array_keys(self::ARCHIVE), self::ARCHIVE));
     }
 
     public function turnOff(SSHConnection $connection): void

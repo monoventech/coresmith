@@ -47,6 +47,7 @@ final class PostgresReplicaScripts
             return 1
         }
         comes_up() { local began=$SECONDS; until answers 4; do ! systemctl is-failed --quiet "$(unit "$1")" && [ $((SECONDS - began)) -lt "$2" ] || return 1; done; }
+        archives() { if [ -s "$work/archive" ]; then cat "$work/archive"; else printf "archive_mode = 'off'\narchive_command = '/bin/true'\n"; fi; }
 
         BASH;
 
@@ -180,7 +181,8 @@ final class PostgresReplicaScripts
         {
             echo
             cat "$least"
-            printf "archive_mode = 'off'\nhot_standby = 'on'\nhot_standby_feedback = 'on'\n"
+            archives
+            printf "hot_standby = 'on'\nhot_standby_feedback = 'on'\n"
             printf "primary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")"
         } >> "$next/postgresql.auto.conf"
         install -o postgres -g postgres -m 600 /dev/null "$next/standby.signal"
@@ -296,11 +298,22 @@ final class PostgresReplicaScripts
         answers 240 || { say down; exit 3; }
         BASH;
 
+    public const READY = <<<'BASH'
+        data=$(held "$1")
+        [ -e "$data/standby.signal" ] || exit 0
+        wanted=$(archives)
+        [ "$(tail -n "$(wc -l <<< "$wanted")" "$data/postgresql.auto.conf")" = "$wanted" ] || { echo; echo "$wanted"; } >> "$data/postgresql.auto.conf"
+        BASH;
+
     public const FOLLOW = <<<'BASH'
         major=$1 host=$2
         data=$(held "$major") pass=$(echo ~postgres)/coresmith-replica.pass began=$(date +%s)
         mkdir -p "$work" && echo "$major" > "$work/ours"
-        printf "\narchive_mode = 'off'\nhot_standby_feedback = 'on'\nprimary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")" >> "$data/postgresql.auto.conf"
+        {
+            echo
+            archives
+            printf "hot_standby_feedback = 'on'\nprimary_conninfo = 'host=%s port=5432 user=coresmith_replica application_name=coresmith_replica connect_timeout=10 sslmode=disable keepalives_idle=10 keepalives_interval=5 keepalives_count=3 passfile=%s%s'\nprimary_slot_name = 'coresmith_replica'\n" "$host" "$pass" "$(proven "$major")"
+        } >> "$data/postgresql.auto.conf"
         install -o postgres -g postgres -m 600 /dev/null "$data/standby.signal"
         systemctl start "$(unit "$major")"
         answers 240 || { say "refused $(logged "$major" "$began")"; exit 3; }
@@ -332,7 +345,8 @@ final class PostgresReplicaScripts
         for version in $versions; do uninstalls "$version"; done
         rm -f /etc/systemd/system/postgresql*.service.d/coresmith-replica.conf /etc/systemd/system/coresmith-replica-guard.service /etc/systemd/system/coresmith-replica-guard.timer /usr/local/bin/coresmith-replica-guard
         systemctl daemon-reload
-        rm -f "$(echo ~postgres)/coresmith-replica.pass" /var/coresmith/replica/ours /var/coresmith/replica/said /var/coresmith/replica/log /var/coresmith/replica/least /var/coresmith/replica/copy
+        rm -f "$(echo ~postgres)/coresmith-replica.pass" /var/coresmith/replica/ours /var/coresmith/replica/said /var/coresmith/replica/log /var/coresmith/replica/least /var/coresmith/replica/copy /var/coresmith/replica/archive /usr/local/bin/coresmith-keep-log
+        rm -rf /var/coresmith/history
         rmdir /var/coresmith/replica 2> /dev/null
         exit 0
         BASH;
