@@ -16,9 +16,11 @@ import {
 } from './support/fixtures'
 
 const version = {
+    type: 'postgresql',
     name: 'PostgreSQL',
     current: '16.11',
     newer: [19, 18, 17],
+    labels: {},
     state: null,
     back: false,
     step: null,
@@ -142,6 +144,59 @@ test.describe('PostgreSQL versions', () => {
             await card(page).getByRole('button', { name: 'Go back to 16' }).click()
             await expect(dialog(page)).toBeVisible()
             expect(await blockingViolations(page), `going back in ${theme}`).toEqual([])
+        })
+    }
+})
+
+const mysql = { type: 'mysql', name: 'MySQL', current: '8.0.46', newer: [804], labels: { 800: '8.0', 804: '8.4' } }
+
+test.describe('MySQL versions', () => {
+    test('an upgrade to 8.4 names the version as people know it and says a copy of the data stays', async ({
+        page
+    }) => {
+        await versionShowing(page, mysql)
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await expect(card(page)).toContainText('forge-01 runs MySQL 8.0.46. The newest is 8.4.')
+        await card(page).getByRole('button', { name: 'Upgrade' }).click()
+
+        await expect(dialog(page).getByRole('heading', { name: 'Upgrade MySQL on forge-01' })).toBeVisible()
+        await expect(dialog(page)).toContainText('keeps a copy of the data, then starts the new version on it')
+        await expect(dialog(page)).toContainText('A copy of the data as it is now stays on forge-01 for a week')
+        await expect(dialog(page).getByLabel('Upgrade to').locator('option')).toHaveText(['MySQL 8.4'])
+        await expect(dialog(page).getByRole('button', { name: 'Upgrade to 8.4' })).toBeEnabled()
+        await noSidewaysScroll(page)
+    })
+
+    test('while it switches, the card says it keeps a copy and starts 8.4', async ({ page }) => {
+        await versionShowing(page, { ...mysql, state: 'running', step: 'switching', from: 800, to: 804 })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(card(page).getByRole('status')).toContainText(
+            'Upgrading to 8.4. Keeping a copy of the data and starting MySQL 8.4.'
+        )
+    })
+
+    test('after the upgrade, the card names the copy it keeps and offers to go back to 8.0', async ({ page }) => {
+        await versionShowing(page, { ...mysql, ...upgraded, current: '8.4.13', from: 800, to: 804, kept: 800 })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(page.getByTestId('version-kept')).toContainText(
+            'Upgraded from 8.0 today 10:20. A copy of the data from MySQL 8.0 stays on forge-01 until Dec 23, in case you need to go back.'
+        )
+        await expect(card(page).getByRole('button', { name: 'Go back to 8.0' })).toBeVisible()
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`the MySQL card and its question have no serious or critical violations in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await versionShowing(page, mysql)
+            await gotoDatabase(page, 'forge-01', 'ledger_production')
+            await expect(card(page)).toBeVisible()
+            expect(await blockingViolations(page), `the card in ${theme}`).toEqual([])
+
+            await card(page).getByRole('button', { name: 'Upgrade' }).click()
+            await expect(dialog(page)).toBeVisible()
+            expect(await blockingViolations(page), `upgrading in ${theme}`).toEqual([])
         })
     }
 })

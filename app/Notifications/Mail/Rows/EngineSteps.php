@@ -19,6 +19,7 @@ final class EngineSteps
     public const FAILED = 'failed';
 
     private const LABELS = [
+        'checking' => 'Check first',
         'installing' => 'Install it',
         'backing_up' => 'Back up first',
         'stopping' => 'Stop apps',
@@ -26,7 +27,7 @@ final class EngineSteps
         'starting' => 'Start apps',
     ];
 
-    private const ONLY_WHEN_RUN = ['installing', 'backing_up', 'stopping', 'starting'];
+    private const ONLY_WHEN_RUN = ['checking', 'installing', 'backing_up', 'stopping', 'starting'];
 
     /**
      * @param  array<string, string>  $states

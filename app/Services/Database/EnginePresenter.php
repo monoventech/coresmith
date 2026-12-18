@@ -42,7 +42,7 @@ final class EnginePresenter
     }
 
     /**
-     * @return array{name: string, current: string, newer: list<int>, state: string|null, back: bool, step: string|null, to: int|null, from: int|null, error: string|null, when: string|null, kept: int|null, kept_until: string|null, apps: list<array{id: string, name: string, uses: bool, running: bool}>, can_change: bool}|null
+     * @return array{type: string, name: string, current: string, newer: list<int>, labels: array<int, string>, state: string|null, back: bool, step: string|null, to: int|null, from: int|null, error: string|null, when: string|null, kept: int|null, kept_until: string|null, apps: list<array{id: string, name: string, uses: bool, running: bool}>, can_change: bool}|null
      */
     public function version(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -56,11 +56,16 @@ final class EnginePresenter
         $state = $engine->upgrading() && !$engine->changing() ? EngineUpgrade::FAILED : ($upgrade['state'] ?? null);
         $at = fn(string $key): ?CarbonImmutable => is_string($upgrade[$key] ?? null) ? CarbonImmutable::parse($upgrade[$key]) : null;
         $mayChange = $user->can('update', $server);
+        $newer = EngineUpgraders::newer($engine->type, $server, $engine->version);
+        $upgrader = app(EngineUpgraders::class)->for($engine->type);
+        $majors = array_filter([...$newer, $upgrade['from'] ?? null, $upgrade['to'] ?? null, $upgrade['kept'] ?? null], is_int(...));
 
         return [
+            'type' => $engine->type->value,
             'name' => $engine->name(),
             'current' => $engine->version,
-            'newer' => PostgresVersions::newerThan($engine->version),
+            'newer' => $newer,
+            'labels' => array_combine($majors, array_map($upgrader->label(...), $majors)),
             'state' => $state,
             'back' => (bool) ($upgrade['back'] ?? false),
             'step' => $upgrade['step'] ?? null,
@@ -70,7 +75,7 @@ final class EnginePresenter
             'when' => Formats::when($at('finished_at')),
             'kept' => $upgrade['kept'] ?? null,
             'kept_until' => $at('kept_until')?->format('M j'),
-            'apps' => $mayChange ? $this->apps($user, $server) : [],
+            'apps' => $mayChange ? $this->apps($user, $server, $engine->type) : [],
             'can_change' => $mayChange,
         ];
     }
@@ -78,9 +83,9 @@ final class EnginePresenter
     /**
      * @return list<array{id: string, name: string, uses: bool, running: bool}>
      */
-    private function apps(User $user, Server $server): array
+    private function apps(User $user, Server $server, DatabaseType $type): array
     {
-        $users = DB::table('application_database')->whereIn('database_id', ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->select('id'))->pluck('application_id')->all();
+        $users = DB::table('application_database')->whereIn('database_id', ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', $type)->select('id'))->pluck('application_id')->all();
 
         return Application::query()->near((string) $server->getKey())->with('server')->orderBy('name')->get()->filter(fn(Application $application): bool => app(TeamAccess::class)->canSeeApplication($user, $application))->map(fn(Application $application): array => [
             'id' => (string) $application->getKey(),

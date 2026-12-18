@@ -15,7 +15,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHResult;
 use Illuminate\Support\Str;
 
-final class PostgresUpgrade
+final class PostgresUpgrade implements EngineUpgrader
 {
     public const INSTALL_SECONDS = 900;
 
@@ -124,6 +124,11 @@ final class PostgresUpgrade
     public function goBack(SSHConnection $connection, int $now, int $back): string
     {
         return $this->version($this->run($connection, self::GO_BACK, PostgresRedHat::GO_BACK, self::SWITCH_SECONDS, $back, (string) $now, (string) $back, DatabaseManager::LOCK, DatabaseManager::LOAD_LOCK, (string) self::BUSY_SECONDS), $back);
+    }
+
+    public function label(int $major): string
+    {
+        return (string) $major;
     }
 
     public function forget(SSHConnection $connection, int $old): void

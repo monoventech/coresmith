@@ -206,9 +206,11 @@ export type EngineSettings = {
 }
 
 export type EngineVersion = {
+    type: string
     name: string
     current: string
     newer: number[]
+    labels: Record<number, string>
     state: 'running' | 'done' | 'failed' | null
     back: boolean
     step: string | null

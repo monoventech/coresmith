@@ -83,7 +83,7 @@ final readonly class EngineUpgrade
         $now = (array) $this->engine->upgrade;
         $began = isset($now['steps']['switching'], $now['started_at']) && now()->subDay()->lt((string) $now['started_at']);
 
-        if (!$began || !in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || PostgresVersions::major($version) !== ($now['to'] ?? 0)) {
+        if (!$began || !in_array($now['state'] ?? null, [self::RUNNING, self::FAILED], true) || EngineUpgraders::major($this->engine->type, $version) !== ($now['to'] ?? 0)) {
             return;
         }
 

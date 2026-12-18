@@ -80,6 +80,23 @@ test('making one copies MySQL or MariaDB with a password that never shows in a c
     'MariaDB, whose log is off' => ['debian', str_replace(['800 0', ' ROW', '8.0.44'], ['1108 0', ' off', '11.8.3-MariaDB'], MYSQL_REPLICA_FACTS), ['mysql', '/etc/mysql/mariadb.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '1073741824', '/etc/mysql/mariadb.conf.d/coresmith-carried.cnf'], true],
 ]);
 
+test('a replica of MySQL 8.4 on Rocky or Alma 9 turns on the same stream before it installs, and one of 8.0 keeps the usual', function (string $release, bool $stream) {
+    Queue::fake([KeepReplica::class, LinkServers::class]);
+    [$server, $other] = mysqlReplicaServers('rocky');
+    collect([$server, $other])->each(fn(Server $each) => $each->forceFill(['os_version' => '9.8'])->save());
+    $replica = mysqlReplicaOf($server, $other, ['state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null]);
+    $live = (new FakeSSHTransport)->respondTo('@@facts', str_replace('release 8.0.44', "release {$release}", MYSQL_REPLICA_FACTS))->respondTo('say "allowed', "coresmith-replica: allowed 1\n");
+    $there = (new FakeSSHTransport)->respondTo('@@facts', MYSQL_REPLICA_THERE);
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new StartReplica($replica), 'handle']);
+
+    $enable = array_key_first(preg_grep('/module enable/', $there->commands()) ?: []);
+    $install = array_key_first(preg_grep('/install.*mysql-server/', $there->commands()) ?: []);
+    expect($enable !== null)->toBe($stream)->and($install)->not->toBeNull()
+        ->and($stream ? $enable < $install && str_contains($there->commands()[$enable], "'mysql:8.4'") : true)->toBeTrue();
+})->with(['8.4' => ['8.4.13', true], '8.0' => ['8.0.44', false]]);
+
 test('the second port is open only while MariaDB is copied', function () {
     Queue::fake();
     [$server, $other] = mysqlReplicaServers('debian');
