@@ -67,9 +67,14 @@ class SourceProvider extends Model
 
     public function disconnect(): void
     {
-        $this->forceFill(['access_token' => null, 'refresh_token' => null, 'token_expires_at' => null])->save();
+        $this->forgetTokens();
 
         $this->delete();
+    }
+
+    public function forgetTokens(): void
+    {
+        $this->forceFill(['access_token' => null, 'refresh_token' => null, 'token_expires_at' => null])->save();
     }
 
     public function markUninstalled(): void
