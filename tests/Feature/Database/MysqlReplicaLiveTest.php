@@ -6,19 +6,27 @@ use App\Enums\DatabaseType;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\EndReplica;
+use App\Jobs\FinishHistory;
+use App\Jobs\GoBackInTime;
 use App\Jobs\KeepReplica;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
+use App\Models\BackupDestination;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\Team;
+use App\Services\Database\DatabaseManager;
+use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\MysqlDriver;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -30,7 +38,7 @@ beforeEach(function () {
 
     $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
     Notification::fake();
-    Queue::fake([BackupDatabase::class, KeepReplica::class, StartReplica::class]);
+    Queue::fake([BackupDatabase::class, KeepReplica::class, StartReplica::class, FinishHistory::class]);
 });
 
 /**
@@ -97,8 +105,25 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
     $events = fn(Server $server): string => $admin($server, "SELECT CONCAT(STATUS, ' ', IF(@@global.event_scheduler IN ('ON', '1'), 'on', 'off')) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '{$name}'");
     $settings = fn(Server $server): string => $admin($server, 'SELECT @@global.sql_mode, @@global.max_allowed_packet, @@global.time_zone');
     $total = (int) $sql($one, 'SELECT COUNT(*) FROM kept');
+    $bucket = str_contains((string) getenv('CORESMITH_LIVE_REPLICA_HISTORY'), '|') ? explode('|', (string) getenv('CORESMITH_LIVE_REPLICA_HISTORY')) : null;
+    $histories = app(DatabaseHistories::class);
 
     try {
+        if ($bucket !== null) {
+            Http::allowStrayRequests();
+            [$endpoint, $bucketName, $key, $secret] = $bucket;
+            BackupDestination::factory()->for($one->team)->create(['endpoint' => $endpoint, 'region' => 'us-east-1', 'bucket' => $bucketName, 'prefix' => 'live-' . Str::lower(Str::random(6)), 'path_style' => true, 'access_key_id' => $key, 'secret_access_key' => $secret]);
+            $kept = DatabaseHistory::query()->create(['server_id' => $one->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
+            $time('history turned on', fn() => $histories->begin(app(SSHConnectionManager::class)->for($one), $kept));
+            $time('first copy kept', function () use ($histories, $kept, $one): void {
+                for ($check = 0; $check < 90 && $kept->refresh()->copies()->usable()->doesntExist(); $check++) {
+                    sleep(5);
+                    $histories->keep(app(SSHConnectionManager::class)->for($one->fresh()), $kept->refresh());
+                }
+            });
+            expect($kept->copies()->usable()->exists())->toBeTrue((string) $kept->error);
+        }
+
         $began = $events($one);
         $time('started', fn() => app()->call([new StartReplica($replica), 'handle']));
         expect($replica->refresh()->error)->toBeNull()->and($replica->state)->toBe(DatabaseReplica::COPYING);
@@ -159,6 +184,34 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
         $sql($two, "INSERT INTO kept (note) VALUES ('after the switch')");
         sleep(2);
         expect($sql($one, 'SELECT note FROM kept ORDER BY id DESC LIMIT 1'))->toBe('after the switch');
+
+        if ($bucket !== null) {
+            $finish = Queue::pushed(FinishHistory::class)->last();
+            $finish === null || $time('the old server sent its last changes', fn() => app()->call([$finish, 'handle']));
+            $kept = DatabaseHistory::of($two, DatabaseType::Mysql);
+            $sql($two, "INSERT INTO kept (note) VALUES ('after the switch, kept')");
+            sleep(2);
+            $moment = CarbonImmutable::now()->setMicrosecond(0);
+            sleep(2);
+            $sql($two, "INSERT INTO kept (note) VALUES ('too late')");
+            $time('history carried across the switch', function () use ($histories, $kept, $two, $moment): void {
+                for ($check = 0; $check < 60 && $histories->copyFor($kept->refresh(), $moment) === null; $check++) {
+                    sleep(5);
+                    $histories->keep(app(SSHConnectionManager::class)->for($two->fresh()), $kept->refresh());
+                }
+            });
+            $found = $histories->copyFor($kept->refresh(), $moment);
+            $say('history after the switch: ' . json_encode($kept->successors) . ', the copy from ' . ($found?->line ?? 'none'));
+            expect($found)->not->toBeNull()->and($found->line)->not->toBe($kept->line);
+
+            $back = ManagedDatabase::factory()->for($two)->for($two->team)->create(['restore' => ['copy_of' => $name, 'back' => true], 'type' => DatabaseType::Mysql, 'name' => "{$name}_back", 'db_user' => "{$name}_back", 'db_password' => DatabaseManager::generatePassword(), 'port' => 3306, 'privilege_level' => 'standard', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+            $time('rebuilt from before the switch to after it', fn() => app()->call([new GoBackInTime($back, $found->id, $moment->format('YmdHis'), ''), 'handle']));
+            $rebuilt = $root($two, 'mysql --protocol=socket -NB -D ' . escapeshellarg("{$name}_back") . " -e \"SELECT CONCAT(SUM(note = 'after the switch, kept'), ' ', SUM(note = 'too late'), ' ', SUM(note REGEXP '^[1-4]-')) FROM kept\" 2>&1 | tail -1");
+            $say("rebuilt: {$rebuilt}");
+            expect($back->fresh()->restore['state'])->toBe('done', (string) ($back->fresh()->restore['error'] ?? ''))
+                ->and(implode(' ', array_slice(explode(' ', $rebuilt), 0, 2)))->toBe('1 0')
+                ->and(explode(' ', $rebuilt)[2] ?? null)->toBe((string) $rows($two));
+        }
 
         if (getenv('CORESMITH_LIVE_REPLICA_CUT') !== false) {
             $writes($two);

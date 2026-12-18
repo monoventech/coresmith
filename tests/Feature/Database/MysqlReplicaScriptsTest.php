@@ -85,15 +85,16 @@ function mysqlReplicaStop(int $reads = 0, int $applied = 157, bool $busy = false
     return mysqlReplicaRun(MysqlReplicaScripts::START . MysqlReplicaScripts::STOP, $stubs, 'mysql', "{$root}/conf", "{$root}/locks/one", "{$root}/locks/two", '5');
 }
 
-function mysqlReplicaPromote(string $status, string $after = '', string $enabled = '-', string $patience = '1200', bool $answers = true): ProcessResult
+function mysqlReplicaPromote(string $status, string $after = '', string $enabled = '-', string $patience = '1200', bool $answers = true, bool $flushes = true, string $stopped = ''): ProcessResult
 {
     $root = test()->root;
     File::put("{$root}/conf", "[mysqld]\nserver_id = 2\nread_only = ON\n");
     File::put("{$root}/status", $status);
     File::put("{$root}/status-after", $after === '' ? $status : $after);
+    File::put("{$root}/status-stopped", $stopped === '' ? ($after === '' ? $status : $after) : $stopped);
     File::put("{$root}/said", '');
     $stubs = [
-        'mysql' => "case \"\$*\" in *'SELECT 1'*) " . ($answers ? 'exit 0' : 'exit 1') . " ;; *--force*) cat >> {$root}/said ;; *'MASTER STATUS'*) printf 'binlog.000003\\t157\\n' ;; *'REPLICA STATUS'*) if [ -e {$root}/restarted ]; then cat {$root}/status-after; else cat {$root}/status; fi ;; *SQL_THREAD*) touch {$root}/restarted; echo \"\$*\" >> {$root}/said ;; *applier_status_by_worker*) echo 0 ;; *CONCAT*) echo \"\$*\" >> {$root}/said; echo 'ALTER EVENT one ENABLE;' ;; *) echo \"\$*\" >> {$root}/said ;; esac",
+        'mysql' => "case \"\$*\" in *'SELECT 1'*) " . ($answers ? 'exit 0' : 'exit 1') . " ;; *'FLUSH BINARY LOGS'*) echo \"\$*\" >> {$root}/said; " . ($flushes ? 'exit 0' : 'exit 1') . " ;; *--force*) cat >> {$root}/said ;; *'MASTER STATUS'*) printf 'binlog.000003\\t157\\n' ;; *'REPLICA STATUS'*) if [ -e {$root}/stopped ]; then cat {$root}/status-stopped; elif [ -e {$root}/restarted ]; then cat {$root}/status-after; else cat {$root}/status; fi ;; *'STOP REPLICA') touch {$root}/stopped; echo \"\$*\" >> {$root}/said ;; *SQL_THREAD*) touch {$root}/restarted; echo \"\$*\" >> {$root}/said ;; *applier_status_by_worker*) echo 0 ;; *CONCAT*) echo \"\$*\" >> {$root}/said; echo 'ALTER EVENT one ENABLE;' ;; *) echo \"\$*\" >> {$root}/said ;; esac",
         'systemctl' => "echo \"\$*\" >> {$root}/said",
     ];
 
@@ -312,14 +313,24 @@ test('a live server stops taking writes only once its replica has everything, an
     'it takes no writes already' => [1, 157, false, true, 3, 'elsewhere', false],
 ]);
 
+test('a replica that takes over starts a new log file before it takes writes, and says where it got to in the old server\'s log once it has stopped', function (bool $flushes, string $says) {
+    $run = mysqlReplicaPromote("  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", flushes: $flushes, stopped: "  Replica_SQL_Running: No\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 640\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 640\n");
+    $said = File::get("{$this->root}/said");
+
+    expect([$run->exitCode(), trim($run->output())])->toBe([0, "coresmith-replica: {$says}"])
+        ->and(strpos($said, 'STOP REPLICA'))->toBeLessThan(strpos($said, 'RESET REPLICA ALL'))
+        ->and(strpos($said, 'RESET REPLICA ALL'))->toBeLessThan(strpos($said, 'FLUSH BINARY LOGS'))
+        ->and(strpos($said, 'FLUSH BINARY LOGS'))->toBeLessThan(strpos($said, 'SET GLOBAL read_only = OFF'));
+})->with(['it does' => [true, 'live 0 binlog.000003:157 binlog.000009:640'], 'it cannot' => [false, 'live 0 binlog.000003:157 -']]);
+
 test('a replica takes over once it has applied all it received, and says what stops it', function (string $status, string $after, string $patience, bool $answers, int $exit, string $says) {
     $run = mysqlReplicaPromote($status, $after, '-', $patience, $answers);
 
     expect([$run->exitCode(), trim($run->output())])->toBe([$exit, "coresmith-replica: {$says}"])
         ->and(str_contains(File::get("{$this->root}/said"), 'RESET REPLICA ALL'))->toBe($exit === 0);
 })->with([
-    'it has everything' => ["  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '1200', true, 0, 'live 0 binlog.000003:157'],
-    'its applier stopped on its own' => ["  Replica_SQL_Running: No\n  Last_SQL_Error: \n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", "  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '1200', true, 0, 'live 0 binlog.000003:157'],
+    'it has everything' => ["  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '1200', true, 0, 'live 0 binlog.000003:157 binlog.000009:500'],
+    'its applier stopped on its own' => ["  Replica_SQL_Running: No\n  Last_SQL_Error: \n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", "  Replica_SQL_Running: Yes\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 500\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '1200', true, 0, 'live 0 binlog.000003:157 binlog.000009:500'],
     'a change it cannot apply' => ["  Replica_SQL_Running: No\n  Last_SQL_Error: Could not execute Write_rows event on table shop.orders\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '1200', true, 3, 'stuck Could not execute Write_rows event on table shop.orders'],
     'it runs out of time' => ["  Replica_SQL_Running: Yes\n  Replica_SQL_Running_State: Reading event from the relay log\n  Relay_Source_Log_File: binlog.000009\n  Exec_Source_Log_Pos: 400\n  Source_Log_File: binlog.000009\n  Read_Source_Log_Pos: 500\n", '', '0', true, 3, 'stalled'],
     'it will not start' => ['', '', '1200', false, 3, 'down'],

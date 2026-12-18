@@ -41,7 +41,7 @@ abstract readonly class HistoryEngine
 
     abstract public function version(int $major): string;
 
-    abstract public function turnOn(SSHConnection $connection): ?int;
+    abstract public function turnOn(SSHConnection $connection, ?string $from = null): ?int;
 
     abstract public function turnOff(SSHConnection $connection): void;
 
@@ -49,14 +49,44 @@ abstract readonly class HistoryEngine
 
     abstract public function turnOffLeftover(SSHConnection $connection): void;
 
-    public function continues(DatabaseHistory $history, string $last, string $first): bool
+    /**
+     * @param  array{last: string, first: string, start?: ?string, cut?: ?string}  $link
+     */
+    public function continues(DatabaseHistory $history, array $link): bool
     {
         return false;
     }
 
-    public function precedes(DatabaseHistory $history, string $piece, string $other): bool
+    /**
+     * @param  array{first: string, cut?: ?string}  $link
+     */
+    public function cut(DatabaseHistory $history, string $piece, array $link): LogCut
     {
-        return strcmp($piece, $other) < 0;
+        return LogCut::Keep;
+    }
+
+    /**
+     * @param  array{last?: ?string, cut?: ?string}  $link
+     */
+    public function passed(array $link): bool
+    {
+        return false;
+    }
+
+    /**
+     * @param  array{cut?: ?string}  $link
+     */
+    public function trim(array $link): ?int
+    {
+        return null;
+    }
+
+    /**
+     * @param  array{first: string}  $link
+     */
+    public function joins(DatabaseHistoryCopy $copy, ?string $last, string $name, array $link): LogStep
+    {
+        return $this->step($copy, $last, $name);
     }
 
     public function turn(): ?string
