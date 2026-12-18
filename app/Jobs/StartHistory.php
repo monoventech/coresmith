@@ -14,6 +14,7 @@ use App\Exceptions\HistoryRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseHistory;
 use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -56,6 +57,7 @@ final class StartHistory implements ShouldQueue
 
         try {
             $histories->begin($connections->for($server), $this->history);
+            app(DatabaseReplicas::class)->historyChanged($server, $this->history->type, true);
             activity()->performedOn($server)->withProperties(['engine' => $this->history->engine()])->log('history_turned_on');
         } catch (EngineBusy) {
             $this->refuse("A backup or a restore is running on {$server->name}, so nothing changed. Try again once it's done.");

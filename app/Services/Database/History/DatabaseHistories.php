@@ -23,6 +23,7 @@ use App\Notifications\HistoryTroubleNotification;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\Billing\TeamBilling;
+use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
@@ -108,6 +109,7 @@ final readonly class DatabaseHistories
         if ($refused !== null || $destination === null) {
             $engine->turnOff($connection);
             $history->forceFill(['state' => DatabaseHistory::FAILED, 'error' => $refused, 'trouble_since' => null, 'checked_at' => now()])->save();
+            app(DatabaseReplicas::class)->historyChanged($server, $history->type, false);
 
             return;
         }
@@ -200,13 +202,22 @@ final readonly class DatabaseHistories
         return $history->usable()->where('taken_at', '<=', $moment)->where('covers_until', '>=', $moment)->orderByDesc('taken_at')->first();
     }
 
-    public function restart(SSHConnection $connection, DatabaseHistory $held): void
+    public function restart(SSHConnection $connection, DatabaseHistory $held, bool $newLine = true): void
     {
         $history = $held->fresh();
         $destination = $connection->server()->team?->backupDestination;
 
         if ($history?->state === DatabaseHistory::ON && $destination !== null) {
             $history->forceFill(['segment_bytes' => $this->engineOf($history)->turnOnElsewhere($connection), 'major' => null]);
+            $newLine ? $this->startLine($history, $destination) : $history->save();
+        }
+    }
+
+    public function switched(DatabaseHistory $history): void
+    {
+        $destination = $history->server?->team?->backupDestination;
+
+        if ($history->state === DatabaseHistory::ON && $destination !== null) {
             $this->startLine($history, $destination);
         }
     }
