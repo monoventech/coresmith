@@ -18,21 +18,21 @@ final readonly class ReplicaReach
 {
     public const CONNECT_SECONDS = 15;
 
-    public function __construct(private PostgresReplica $engine, private SSHConnectionManager $connections) {}
+    public function __construct(private ReplicaEngines $engines, private SSHConnectionManager $connections) {}
 
     public static function gone(?Server $server): bool
     {
         return $server === null || $server->trashed();
     }
 
-    public function live(?Server $server): ?ReplicaReading
+    public function live(DatabaseReplica $replica): ?ReplicaReading
     {
-        return $this->briefly($server, fn(SSHConnection $connection): ReplicaReading => $this->engine->look($connection));
+        return $this->briefly($replica->server, fn(SSHConnection $connection): ReplicaReading => $this->engines->for($replica->type)->look($connection));
     }
 
     public function copy(DatabaseReplica $replica): ?CopyReading
     {
-        return $this->briefly($replica->replicaServer, fn(SSHConnection $connection): CopyReading => $this->engine->lookAtReplica($connection, (int) $replica->major));
+        return $this->briefly($replica->replicaServer, fn(SSHConnection $connection): CopyReading => $this->engines->for($replica->type)->lookAtReplica($connection, (int) $replica->major));
     }
 
     /**

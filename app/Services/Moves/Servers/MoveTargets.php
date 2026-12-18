@@ -125,7 +125,7 @@ final readonly class MoveTargets
     private function clash(Application $application, Server $server): ?string
     {
         $databases = $application->databases()->where('server_id', $application->server_id)->with('extraUsers')->get()->reject(fn(ManagedDatabase $database): bool => $database->onSharedRedis());
-        $held = $databases->contains(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Postgresql && !$database->is_external) ? DatabaseReplica::heldBy($server, DatabaseType::Postgresql) : null;
+        $held = $databases->reject(fn(ManagedDatabase $database): bool => $database->is_external)->pluck('type')->unique()->map(fn(DatabaseType $type): ?DatabaseReplica => DatabaseReplica::heldBy($server, $type))->filter()->first();
 
         if ($held !== null) {
             return "{$server->name} {$held->holding()}, so it can't take {$application->name}'s database.";

@@ -28,7 +28,8 @@ const read = {
 
 const kept = { size: '4 MB', on_server: true, in_s3: false }
 
-async function importShowing(page: Page, props: Record<string, unknown> = {}) {
+async function importShowing(page: Page, props: Record<string, unknown> = {}, empty: boolean | null = false) {
+    await page.route(/\/databases\/[\w.-]+\/tables$/, (route) => route.fulfill({ json: { empty } }))
     await withProps(page, /\/databases\/[\w.-]+$/, (current) => {
         current.backups = { rows: [], server_error: null, s3_error: null }
         current.restore = null
@@ -84,7 +85,7 @@ test.describe('importing data into a database', () => {
     })
 
     test('a database without tables asks for no confirmation', async ({ page }) => {
-        await importShowing(page, { health: { ...read, tables: [] } })
+        await importShowing(page, { health: { ...read, tables: [] } }, true)
         await gotoDatabase(page, 'forge-01', 'ledger_production')
         await page.getByTestId('import-card').getByRole('button', { name: 'Import data' }).click()
         await expect(dialog(page)).toContainText('ledger_production has no tables yet, so nothing is replaced.')
@@ -99,6 +100,23 @@ test.describe('importing data into a database', () => {
             stop: ['app-ledger']
         })
     })
+
+    for (const [what, empty] of [
+        ['one that got tables since the page was read', false],
+        ['one that cannot be asked', null]
+    ] as const) {
+        test(`${what} is never called empty, and still wants its name`, async ({ page }) => {
+            await importShowing(page, { health: { ...read, tables: [] } }, empty)
+            await gotoDatabase(page, 'forge-01', 'ledger_production')
+            await page.getByTestId('import-card').getByRole('button', { name: 'Import data' }).click()
+            await dialog(page).getByLabel('Where the data is').fill('postgres://ledger:secret@db.example.com/ledger')
+            await expect(dialog(page)).toContainText('It replaces everything in ledger_production.')
+            await dialog(page).getByRole('button', { name: 'Continue' }).click()
+            await expect(
+                dialog(page).getByRole('heading', { name: 'Type ledger_production to replace its data.' })
+            ).toBeVisible()
+        })
+    }
 
     test('the page says where the data is coming from, and what could not come along', async ({ page }) => {
         const importing = { when: 'Dec 16, 08:00', step: 'bringing', error: null, copy_of: null, left: [] }

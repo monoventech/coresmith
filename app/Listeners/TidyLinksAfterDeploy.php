@@ -9,14 +9,23 @@ declare(strict_types=1);
 namespace App\Listeners;
 
 use App\Events\DeploymentSucceeded;
+use App\Models\ManagedDatabase;
+use App\Services\Database\DatabaseConnections;
+use App\Services\Database\DatabaseHealth;
 use App\Services\Links\ServerLinks;
 
 final readonly class TidyLinksAfterDeploy
 {
-    public function __construct(private ServerLinks $links) {}
+    public function __construct(private ServerLinks $links, private DatabaseConnections $databases, private DatabaseHealth $health) {}
 
     public function handle(DeploymentSucceeded $event): void
     {
-        $event->deployment->application === null || $this->links->tidy($event->deployment->application);
+        $application = $event->deployment->application;
+
+        if ($application !== null) {
+            $this->databases->tidy($application);
+            $this->links->tidy($application);
+            $application->databases()->get()->each(fn(ManagedDatabase $database) => $this->health->forget($database));
+        }
     }
 }

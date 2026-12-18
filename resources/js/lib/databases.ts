@@ -26,7 +26,9 @@ export type ConnectedApp = {
     away?: boolean
     runs?: boolean
     settings?: AppSettings | null
+    left?: boolean
     can_restart?: boolean
+    disconnect_href?: string | null
     link?: { state: 'linking' | 'linked' | 'failed'; error: string | null; retry: string | null } | null
 }
 
@@ -233,6 +235,7 @@ export type DatabaseReplica = {
     state: 'off' | 'starting' | 'copying' | 'following' | 'switching' | 'returning' | 'stopping' | 'failed'
     stuck: boolean
     plan_note: string | null
+    restarts?: boolean
     places: { id: string; name: string; reason: string | null }[]
     left: string[]
     can_change: boolean
@@ -348,4 +351,20 @@ export function tablePlusUrl(tunnel: DatabaseTunnel, database: Connectable, pass
     const name = encodeURIComponent(database.name)
 
     return `${scheme}+ssh://${encodeURIComponent(tunnel.user)}@${host}:${tunnel.port}/${rest}?name=${name}&usePrivateKey=true`
+}
+
+const CHECK_TABLES = 5000
+
+export async function hasNoTables(href: string): Promise<boolean | null> {
+    try {
+        const response = await fetch(href, {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+            signal: AbortSignal.timeout(CHECK_TABLES)
+        })
+
+        return response.ok ? ((await response.json()) as { empty: boolean | null }).empty : null
+    } catch {
+        return null
+    }
 }

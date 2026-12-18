@@ -221,7 +221,7 @@ test('a backup copies each file as the app, then records what it holds', functio
         ->files->toBe([['path' => 'database/database.sqlite', 'bytes' => 20480]])
         ->last_backup_error->toBeNull()
         ->last_backup_at->not->toBeNull()
-        ->and($script)->toContain("> '/var/coresmith/backups/storefront.sqlite/storefront.sqlite-" . SQLITE_STAMP . ".tar.gz'")
+        ->and($script)->toContain("> '/var/coresmith/backups/storefront.sqlite/storefront.sqlite-" . SQLITE_STAMP . ".tar.gz.part'", "mv -f '/var/coresmith/backups/storefront.sqlite/storefront.sqlite-" . SQLITE_STAMP . ".tar.gz.part' '/var/coresmith/backups/storefront.sqlite/storefront.sqlite-" . SQLITE_STAMP . ".tar.gz'")
         ->toContain('runuser -u coresmith-storefront -- bash -c')
         ->toContain('umask 077');
 });

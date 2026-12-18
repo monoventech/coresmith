@@ -18,16 +18,16 @@ use RuntimeException;
 
 final readonly class ReplicaRemoval
 {
-    public function __construct(private PostgresReplica $engine, private ReplicaReach $reach, private ServerLinks $links, private SSHConnectionManager $connections) {}
+    public function __construct(private ReplicaEngines $engines, private ReplicaReach $reach, private ServerLinks $links, private SSHConnectionManager $connections) {}
 
     public function end(DatabaseReplica $replica): void
     {
         if ((int) $replica->major !== 0) {
-            if ($this->reach->live($replica->server)?->live !== true) {
-                throw new ReplicaRefused("PostgreSQL on {$replica->server?->name} doesn't answer, and {$replica->replicaServer?->name} has a copy of its databases, so nothing was removed. Switch to {$replica->replicaServer?->name}, or bring {$replica->server?->name} back first.");
+            if ($this->reach->live($replica)?->live !== true) {
+                throw new ReplicaRefused("{$replica->engine()} on {$replica->server?->name} doesn't answer, and {$replica->replicaServer?->name} has a copy of its databases, so nothing was removed. Switch to {$replica->replicaServer?->name}, or bring {$replica->server?->name} back first.");
             }
 
-            $this->engine->release($this->connections->for($replica->server));
+            $this->engines->for($replica->type)->release($this->connections->for($replica->server));
         }
 
         $replica->forceFill(['state' => DatabaseReplica::LEFT, 'error' => null])->save();
@@ -64,8 +64,8 @@ final readonly class ReplicaRemoval
             return false;
         }
 
-        ReplicaTurn::hold($replica, PostgresReplica::INSTALL_SECONDS + ReplicaTurn::SECONDS);
-        $this->engine->forget($this->connections->for($other), $major, left: $replica->leftBehind());
+        ReplicaTurn::hold($replica, ReplicaEngine::INSTALL_SECONDS + ReplicaTurn::SECONDS);
+        $this->engines->for($replica->type)->forget($this->connections->for($other), $major, left: $replica->leftBehind());
 
         return true;
     }
@@ -77,8 +77,8 @@ final readonly class ReplicaRemoval
         }
 
         try {
-            $this->engine->forbid($this->connections->for($server), $major);
-            $this->engine->sweep($this->connections->for($server), $major, 0);
+            $this->engines->for($replica->type)->forbid($this->connections->for($server), $major);
+            $this->engines->for($replica->type)->sweep($this->connections->for($server), $major, 0);
         } catch (RuntimeException $e) {
             report($e);
 

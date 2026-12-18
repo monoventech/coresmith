@@ -96,7 +96,7 @@ final class KeepReplica implements ShouldQueue
             $replicas->notSwitched($replica, $refused->getMessage());
         } catch (Throwable $e) {
             report($e);
-            $switch->lost($replica) && $replicas->notSwitched($replica, "Coresmith lost touch with {$replica->server?->name} during the switch. If PostgreSQL is stopped there, Coresmith starts it once the server answers. You can also switch without it.");
+            $switch->lost($replica) && $replicas->notSwitched($replica, "Coresmith lost touch with {$replica->server?->name} during the switch. If {$replica->engine()} is stopped there, Coresmith starts it once the server answers. You can also switch without it.");
         }
     }
 }

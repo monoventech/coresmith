@@ -11,6 +11,7 @@ namespace App\Jobs;
 use App\Events\FleetChanged;
 use App\Exceptions\SettingsTurnedDown;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Services\Deployment\AppRestart;
 use App\Services\Deployment\AppSettings;
 use DateTimeInterface;
@@ -53,7 +54,7 @@ final class RenewApplication implements ShouldQueue
     /**
      * @param  list<string>|null  $names
      */
-    public function __construct(public readonly Application $application, public readonly ?array $names = null)
+    public function __construct(public readonly Application $application, public readonly ?array $names = null, public readonly ?ManagedDatabase $left = null)
     {
         $this->token = Str::random(24);
         $this->onQueue('deployments');
@@ -124,7 +125,7 @@ final class RenewApplication implements ShouldQueue
         Cache::put(self::mark($this->application), ['token' => $this->token, 'owner' => $lock->owner()], self::LOCK_SECONDS);
 
         try {
-            $restart->with($this->application, $this->names);
+            $restart->with($this->application, $this->names, $this->left);
         } finally {
             Cache::forget(self::mark($this->application));
             $lock->release();

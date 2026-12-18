@@ -7,7 +7,7 @@
     import { Input } from '@/components/ui/input'
     import { Label } from '@/components/ui/label'
     import type { RestoreApp } from '@/lib/databases'
-    import { appsToStop } from '@/lib/databases'
+    import { appsToStop, hasNoTables } from '@/lib/databases'
     import { router } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
 
@@ -15,14 +15,14 @@
         open = $bindable(false),
         server,
         database,
-        empty,
+        tablesHref,
         address = null,
         apps
     }: {
         open: boolean
         server: { id: string; name: string }
         database: { id: string; name: string; type: string }
-        empty: boolean
+        tablesHref: string
         address?: string | null
         apps: RestoreApp[]
     } = $props()
@@ -33,6 +33,8 @@
     let typed = $state('')
     let processing = $state(false)
     let errors = $state<Record<string, string>>({})
+    let checking = $state(true)
+    let empty = $state(false)
 
     const scheme = $derived(database.type === 'mysql' ? 'mysql' : 'postgres')
     const files = $derived(database.type === 'mysql' ? '.sql or .sql.gz file' : '.sql, .sql.gz or pg_dump file')
@@ -44,8 +46,16 @@
             typed = ''
             errors = {}
             stop = untrack(() => appsToStop(apps))
+            void check()
         }
     })
+
+    async function check() {
+        checking = true
+        empty = false
+        empty = (await hasNoTables(tablesHref)) === true
+        checking = false
+    }
 
     function start(confirmed: string) {
         processing = true
@@ -82,9 +92,11 @@
             <Dialog.Header>
                 <Dialog.Title>Import data into {database.name}</Dialog.Title>
                 <Dialog.Description
-                    >{empty
-                        ? `${database.name} has no tables yet, so nothing is replaced.`
-                        : `It replaces everything in ${database.name}. Coresmith backs up what's there first, so you can go back.`}</Dialog.Description
+                    >{checking
+                        ? `Checking what's in ${database.name}…`
+                        : empty
+                          ? `${database.name} has no tables yet, so nothing is replaced.`
+                          : `It replaces everything in ${database.name}. Coresmith backs up what's there first, so you can go back.`}</Dialog.Description
                 >
             </Dialog.Header>
             <form class="mt-4" onsubmit={next}>
@@ -112,7 +124,7 @@
                 <StopApps id="import" {apps} bind:stop {errors} />
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (open = false)}>Cancel</Button>
-                    <Button type="submit" disabled={processing || from.trim() === ''}
+                    <Button type="submit" disabled={processing || checking || from.trim() === ''}
                         >{empty ? 'Import data' : 'Continue'}</Button
                     >
                 </Dialog.Footer>

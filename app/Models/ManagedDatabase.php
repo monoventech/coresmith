@@ -106,7 +106,12 @@ class ManagedDatabase extends Model
 
     public function applications(): BelongsToMany
     {
-        return $this->belongsToMany(Application::class, 'application_database', 'database_id', 'application_id')->withTimestamps();
+        return $this->belongsToMany(Application::class, 'application_database', 'database_id', 'application_id')->withTimestamps()->wherePivotNull('left_at');
+    }
+
+    public function leftBy(): BelongsToMany
+    {
+        return $this->belongsToMany(Application::class, 'application_database', 'database_id', 'application_id')->withTimestamps()->wherePivotNotNull('left_at');
     }
 
     public function application(): BelongsTo
@@ -191,6 +196,11 @@ class ManagedDatabase extends Model
     public function tunable(): bool
     {
         return $this->importsData() && !$this->is_external;
+    }
+
+    public function replicates(): bool
+    {
+        return $this->versioned() || ($this->type === DatabaseType::Mysql && $this->tunable());
     }
 
     public function versioned(): bool

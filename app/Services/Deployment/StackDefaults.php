@@ -49,6 +49,9 @@ final class StackDefaults
      */
     public function fill(string $environment, array $values): string
     {
+        $json = str_starts_with(ltrim($environment), '{') ? app(EnvironmentFile::class)->parse($environment) : [];
+        $environment = $json === [] ? $environment : app(EnvironmentFile::class)->render($json);
+
         foreach ($values as $name => $value) {
             $line = $name . '="' . addcslashes($value, '\\"$`') . '"';
             $pattern = '/^[ \t]*(?:export[ \t]+)?' . preg_quote($name, '/') . '[ \t]*=.*$/m';

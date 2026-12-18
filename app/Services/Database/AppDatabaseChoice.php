@@ -22,6 +22,7 @@ use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Links\ServerLinks;
 use App\Services\Runtime\RepositoryFacts;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Builder;
 
 final readonly class AppDatabaseChoice
@@ -132,20 +133,22 @@ final readonly class AppDatabaseChoice
     public function create(Application $application, DatabaseType $type, PrivilegeLevel $privileges = PrivilegeLevel::Standard, ?Server $on = null): ManagedDatabase
     {
         $server = $on ?? $application->server;
-        $name = $this->creator->freeName($server, $type === DatabaseType::Redis ? $application->slug . '_redis' : (string) $application->slug, $type);
 
-        return $this->creator->create($server, $type === DatabaseType::Redis
+        return $this->creator->named($server, $type === DatabaseType::Redis ? $application->slug . '_redis' : (string) $application->slug, $type, fn(string $name): ManagedDatabase => $this->creator->create($server, $type === DatabaseType::Redis
             ? ['type' => $type, 'name' => $name, 'project_id' => $application->project_id]
-            : ['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => $privileges->value, 'project_id' => $application->project_id]);
+            : ['type' => $type, 'name' => $name, 'db_user' => $name, 'privilege_level' => $privileges->value, 'project_id' => $application->project_id]));
     }
 
     /**
      * @return array{sql: ?string, redis: ?string}
      */
-    public static function uses(Application $application): array
+    public static function uses(User $user, Application $application): array
     {
-        $connected = $application->databases;
-        $named = fn(bool $redis): ?string => $connected->first(fn(ManagedDatabase $database): bool => ($database->type === DatabaseType::Redis) === $redis)?->name;
+        $named = function (bool $redis) use ($user, $application): ?string {
+            $database = $application->databases->first(fn(ManagedDatabase $database): bool => ($database->type === DatabaseType::Redis) === $redis);
+
+            return $database === null || app(TeamAccess::class)->canSeeDatabase($user, $database) ? $database?->name : 'another database';
+        };
 
         return ['sql' => $named(false), 'redis' => $named(true)];
     }

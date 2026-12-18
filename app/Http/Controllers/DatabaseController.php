@@ -49,6 +49,7 @@ use App\Services\Database\DataPresenter;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
+use App\Services\Database\NewDatabase;
 use App\Services\Database\NumbersPresenter;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\Pool\PoolPresenter;
@@ -75,6 +76,7 @@ use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -154,7 +156,7 @@ final class DatabaseController extends Controller
                     'id' => $application->id,
                     'name' => (string) $application->name,
                     'server' => $application->server_id === $server->id ? null : (string) $partners[$application->server_id]->name,
-                    'uses' => AppDatabaseChoice::uses($application),
+                    'uses' => AppDatabaseChoice::uses($request->user(), $application),
                     'names' => $application->server_id !== $server->id ? null : [
                         'postgresql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Postgresql),
                         'mysql' => $creator->freeName($server, (string) $application->slug, DatabaseType::Mysql),
@@ -168,18 +170,17 @@ final class DatabaseController extends Controller
         ]);
     }
 
-    public function store(StoreDatabaseRequest $request, Server $server, AppDatabaseChoice $choice, DatabaseConnections $connections): RedirectResponse
+    public function store(StoreDatabaseRequest $request, Server $server, NewDatabase $new): RedirectResponse
     {
         $application = $request->application();
-        DatabaseEngine::startOn($server, $request->version());
 
         try {
-            $database = $choice->create($application, $request->type(), $request->privileges(), $server);
+            $database = $new->make($application, $server, $request->type(), $request->privileges(), $request->version());
+        } catch (QueryException $e) {
+            throw $e;
         } catch (RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         }
-
-        $connections->connect($application, $database);
 
         return to_route('servers.databases.index', $server)
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");
@@ -245,7 +246,12 @@ final class DatabaseController extends Controller
             'import_address' => $import ? (collect(ServerAddresses::targets($server->public_addresses))->firstWhere('type', 'A')['value'] ?? null) : null,
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'link_host' => $server->link_address,
-            'connected' => $this->connected($user, $server, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
+            'connected' => [
+                ...$this->connected($user, $server, $database, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
+                ...($sqlite === null ? $this->left($user, $server, $database) : []),
+            ],
+            'connected_hidden' => fn(): int => $database->usedBy()->reject(fn(Application $application): bool => $access->canSeeApplication($user, $application))->count(),
+            'connect_href' => $sqlite === null && $user->can('viewCredentials', $database) ? route('servers.databases.apps.store', [$server, $database]) : null,
             'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))
                 ->map(fn(Application $application): array => [
@@ -258,14 +264,19 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{server: string, href: string|null, create_href: string|null}|null
+     * @return list<array{type: string, engine: string, server: string, href: string|null, create_href: string|null}>
      */
-    private function holds(User $user, Server $server): ?array
+    private function holds(User $user, Server $server): array
     {
-        $live = DatabaseReplica::heldBy($server, DatabaseType::Postgresql)?->server;
-        $sees = $live !== null && $user->can('view', $live);
-
-        return $live === null ? null : ['server' => (string) $live->name, 'href' => $sees ? route('servers.databases.index', $live) : null, 'create_href' => $sees ? route('servers.databases.create', $live) : null];
+        return DatabaseReplica::query()->where('replica_server_id', $server->getKey())->with('server')->orderBy('type')->get()
+            ->filter(fn(DatabaseReplica $held): bool => $held->server !== null)
+            ->map(fn(DatabaseReplica $held): array => [
+                'type' => $held->type->value,
+                'engine' => $held->engine(),
+                'server' => (string) $held->server->name,
+                'href' => $user->can('view', $held->server) ? route('servers.databases.index', $held->server) : null,
+                'create_href' => $user->can('view', $held->server) ? route('servers.databases.create', $held->server) : null,
+            ])->values()->all();
     }
 
     /**
@@ -320,16 +331,16 @@ final class DatabaseController extends Controller
 
     /**
      * @param  Collection<int, Application>  $applications
-     * @return list<array{name: string, href: string, server: string|null, link: array{state: string, error: string|null, retry: string|null}|null}>
+     * @return list<array{name: string, href: string, server: string|null, disconnect_href: string|null, link: array{state: string, error: string|null, retry: string|null}|null}>
      */
-    private function connected(User $user, Server $server, Collection $applications): array
+    private function connected(User $user, Server $server, ManagedDatabase $database, Collection $applications): array
     {
         $elsewhere = Server::query()->whereKey($applications->pluck('server_id')->unique())->whereKeyNot($server->getKey())->get()->keyBy('id');
         $links = $elsewhere->isEmpty() ? collect() : ServerLink::query()->where('database_server_id', $server->getKey())->get()->keyBy('app_server_id');
 
         $settings = app(AppSettings::class);
 
-        return $applications->map(function (Application $application) use ($user, $server, $elsewhere, $links, $settings): array {
+        return $applications->map(function (Application $application) use ($user, $server, $database, $elsewhere, $links, $settings): array {
             $apps = $elsewhere[$application->server_id] ?? null;
             $link = $links[$application->server_id] ?? null;
 
@@ -341,6 +352,7 @@ final class DatabaseController extends Controller
                 'runs' => $settings->restarts($application),
                 'settings' => $settings->state($application),
                 'can_restart' => $user->can('update', $application),
+                'disconnect_href' => !$database instanceof SqliteDatabase && $user->can('manageEnvironment', $application) ? route('servers.databases.apps.destroy', [$server, $database, $application]) : null,
                 'link' => $apps === null || $link === null || $apps->unreachable_since !== null ? null : [
                     'state' => $link->state,
                     'error' => $link->error,
@@ -348,6 +360,16 @@ final class DatabaseController extends Controller
                 ],
             ];
         })->values()->all();
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function left(User $user, Server $server, ManagedDatabase $database): array
+    {
+        $apps = app(DatabaseConnections::class)->runningWith($database)->filter(fn(Application $application): bool => app(TeamAccess::class)->canSeeApplication($user, $application));
+
+        return array_map(fn(array $row): array => [...$row, 'left' => true, 'settings' => null, 'disconnect_href' => null, 'link' => null], $this->connected($user, $server, $database, $apps));
     }
 
     /**

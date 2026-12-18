@@ -12,11 +12,9 @@ use App\Enums\Ability;
 use App\Enums\DatabaseType;
 use App\Enums\PrivilegeLevel;
 use App\Models\Application;
-use App\Models\DatabaseReplica;
 use App\Models\Server;
-use App\Services\Database\AppDatabaseChoice;
+use App\Services\Database\NewDatabase;
 use App\Services\Database\PostgresVersions;
-use App\Services\Links\ServerLinks;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -55,35 +53,8 @@ final class StoreDatabaseRequest extends FormRequest
                 return;
             }
 
-            $application = $this->application();
-
-            if ($application === null || !$this->user()->can('manageEnvironment', $application)) {
-                $validator->errors()->add('application_id', 'Pick an app you can change.');
-
-                return;
-            }
-
-            $held = DatabaseReplica::refusesNew($this->route('server'), $this->type());
-
-            if ($held !== null) {
-                $validator->errors()->add('type', $held);
-
-                return;
-            }
-
-            $refused = $application->server === null ? null : app(ServerLinks::class)->refusal($this->user(), $this->route('server'), $application->server);
-
-            if ($refused !== null) {
-                $validator->errors()->add('application_id', $refused);
-
-                return;
-            }
-
-            $uses = AppDatabaseChoice::uses($application)[$this->type() === DatabaseType::Redis ? 'redis' : 'sql'];
-
-            if ($uses !== null) {
-                $validator->errors()->add('application_id', "{$application->name} already uses {$uses}.");
-            }
+            $refused = app(NewDatabase::class)->refusal($this->user(), $this->route('server'), $this->application(), $this->type());
+            $refused === null || $validator->errors()->add($refused['field'], $refused['message']);
         }];
     }
 

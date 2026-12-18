@@ -88,7 +88,7 @@ final class DatabaseBackups
         Cache::forget($this->cacheKey($database));
     }
 
-    public function find(ManagedDatabase $database, string $stamp): Backup
+    public function find(ManagedDatabase $database, string $stamp, ?string $missing = null): Backup
     {
         $listing = $this->list($database);
 
@@ -98,7 +98,7 @@ final class DatabaseBackups
             }
         }
 
-        throw BackupNotListed::in($listing);
+        throw BackupNotListed::in($listing, $missing);
     }
 
     private function cacheKey(ManagedDatabase $database): string

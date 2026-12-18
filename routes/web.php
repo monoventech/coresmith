@@ -42,6 +42,7 @@ use App\Http\Controllers\DatabasePoolController;
 use App\Http\Controllers\DatabaseQueriesController;
 use App\Http\Controllers\DatabaseReplicaController;
 use App\Http\Controllers\DatabaseRestoreController;
+use App\Http\Controllers\DatabaseTablesController;
 use App\Http\Controllers\DatabaseUsersController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
@@ -445,7 +446,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')
         ->name('servers.databases.password.show');
-    Route::post('servers/{server}/databases/{database}/apps/restart', DatabaseAppsController::class)
+    Route::get('servers/{server}/databases/{database}/tables', DatabaseTablesController::class)
+        ->middleware('throttle:30,1,database-tables')
+        ->name('servers.databases.tables');
+    Route::get('servers/{server}/databases/{database}/apps', [DatabaseAppsController::class, 'index'])
+        ->middleware('throttle:120,1,database-apps')
+        ->name('servers.databases.apps.index');
+    Route::post('servers/{server}/databases/{database}/apps', [DatabaseAppsController::class, 'store'])
+        ->middleware('throttle:20,1,database-connect')
+        ->name('servers.databases.apps.store');
+    Route::delete('servers/{server}/databases/{database}/apps/{application}', [DatabaseAppsController::class, 'destroy'])
+        ->middleware('throttle:20,1,database-connect')
+        ->name('servers.databases.apps.destroy');
+    Route::post('servers/{server}/databases/{database}/apps/restart', [DatabaseAppsController::class, 'restart'])
         ->middleware('throttle:20,1,process-restart')
         ->name('servers.databases.apps.restart');
     Route::put('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'update'])
