@@ -35,7 +35,7 @@ final class OwnGitHub
 
         GitHubApp::query()->tap($theirs)->delete();
 
-        DB::afterCommit(fn() => $this->revoke($clients));
+        DB::afterCommit(fn() => defer(fn() => $this->revoke($clients))->always());
     }
 
     /**

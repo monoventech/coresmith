@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\TeamRole;
+use App\Jobs\SyncAuthorizedKeys;
 use App\Jobs\SyncStripeCustomerEmail;
 use App\Models\GitHubApp;
+use App\Models\Server;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
@@ -257,3 +259,30 @@ test('a connection of your own that an earlier removal left holding its token lo
     expect(SourceProvider::onlyTrashed()->findOrFail($left->id)->getRawOriginal('access_token'))->toBeNull();
     Http::assertNothingSent();
 });
+
+test("a departing account's SSH key leaves the servers before GitHub is asked to revoke anything", function (Closure $end) {
+    Queue::fake();
+    $queuedFirst = null;
+    Http::fake(function () use (&$queuedFirst) {
+        $queuedFirst = Queue::pushed(SyncAuthorizedKeys::class)->isNotEmpty();
+
+        return Http::response(null, 204);
+    });
+    $owner = User::factory()->create();
+    $team = accountClosingTeam($owner);
+    $member = accountClosingJoin($team, TeamRole::Developer, '-1 year');
+    Server::factory()->for($team)->active()->create();
+    SourceProvider::factory()->githubApp(GitHubApp::factory()->create(['team_id' => $team->id, 'user_id' => $member->id]))
+        ->create(['team_id' => $team->id, 'user_id' => $member->id, 'access_token' => 'ghs_lena_last', 'token_expires_at' => now()->addHour()]);
+
+    $end($member, $team, $owner);
+
+    expect($queuedFirst)->toBeTrue();
+})->with([
+    'closing it' => [fn(User $member) => accountClosingAsk($member)->assertRedirect('/')],
+    'removing it from its only team on a self-hosted panel' => [function (User $member, Team $team, User $owner) {
+        config(['coresmith.edition' => 'self-hosted', 'mail.default' => 'array']);
+
+        test()->actingAs($owner)->delete(route('teams.members.destroy', [$team, $member]))->assertSessionHas('success', 'Member removed and account deleted.');
+    }],
+]);
