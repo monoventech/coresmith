@@ -39,17 +39,25 @@ final class MysqlUpgrade implements EngineUpgrader
         errors=/var/log/mysql/mysqld.log
         logged() { stat -c %s "$errors" 2> /dev/null || echo 0; }
         refusal() { tail -c +$(($1 + 1)) "$errors" 2> /dev/null | grep -m 1 '\[ERROR\]' | sed -E 's/^.*\[ERROR\] *(\[[^]]*\] *)*//'; }
-        packages="mysql-server mysql mysql-common mysql-errmsg"
-        data=/var/lib/mysql kept=/var/lib/mysql.coresmith- native=/etc/my.cnf.d/zz-coresmith-native-password.cnf
+        release() { rpm -q --qf '%{VERSION}\n' mysql-server 2> /dev/null | grep -m 1 -E '^[0-9]+\.[0-9]+'; }
+        installed() { release | awk -F . '{ print $1 * 100 + $2 }'; }
+        data=/var/lib/mysql kept=/var/lib/mysql-upgrade- native=/etc/my.cnf.d/zz-coresmith-native-password.cnf
+        whole() {
+            [ ! -L "$data" ] && ! mountpoint -q "$data" || return 1
+            [ -z "$(find "$data" -mindepth 1 -maxdepth 2 \( -type l -o -type d -exec mountpoint -q {} \; \) -print -quit)" ] || return 1
+            [ "$(ask "SELECT COUNT(*) FROM information_schema.FILES WHERE FILE_NAME LIKE '/%' AND FILE_TYPE <> 'TEMPORARY'")" = 0 ] || return 1
+            case "$(ask 'SELECT @@innodb_log_group_home_dir')" in ./* | "$data" | "$data"/*) ;; *) return 1 ;; esac
+            case "$(ask "SELECT IFNULL(@@log_bin_basename, '')")" in '' | "$data"/*) ;; *) return 1 ;; esac
+        }
         log=$(mktemp)
         trap 'rm -f "$log"' EXIT
 
-        BASH;
+        BASH . 'packages="' . MysqlVersions::PACKAGES . "\"\n";
 
     private const PREPARE = <<<'BASH'
         old=$1; new=$2; spare=$3; share=$4
-        [ "$(version)" = "$old" ] || { say elsewhere; exit 3; }
-        [ "$(ask 'SELECT @@datadir')" = "$data/" ] || { say folders; exit 3; }
+        [ "$(version)" = "$old" ] && [ "$(installed)" = "$old" ] || { say elsewhere; exit 3; }
+        [ "$(ask 'SELECT @@datadir')" = "$data/" ] && whole || { say folders; exit 3; }
         dnf -q module list mysql 2> /dev/null | awk '$1 == "mysql" { print $2 }' | grep -qx "$(stream "$new")" || { say system; exit 3; }
         need=$(du -sb "$data" | cut -f 1)
         room=$(df -P -B1 "$data" | awk -v share="$share" 'NR == 2 { r = int(($3 + $4) * share / 100) - $3; printf "%.0f\n", (r > 0 ? r : 0) }')
@@ -61,6 +69,7 @@ final class MysqlUpgrade implements EngineUpgrader
     private const UPGRADE = <<<'BASH'
         old=$1; new=$2; locks "$3" "$4" "$5"
         [ "$(version)" = "$old" ] || { say elsewhere; exit 3; }
+        whole || { say folders; exit 3; }
         users=$(ask "SELECT CONCAT(user, '@', host) FROM mysql.user WHERE plugin = 'mysql_native_password' AND user NOT LIKE 'mysql.%'" | tr '\n' ' ')
         back() {
             systemctl stop mysqld 2> /dev/null
@@ -75,8 +84,11 @@ final class MysqlUpgrade implements EngineUpgrader
         if ! cp -a "$data" "$kept$old"; then rm -rf "$kept$old"; { systemctl start mysqld && up; } || say down; say 'refused the copy of its data failed'; exit 3; fi
         [ -z "$users" ] || printf '[mysqld]\nmysql_native_password = ON\n' > "$native"
         if ! { dnf -y module enable "mysql:$(stream "$new")" && dnf -y distro-sync $packages; } > "$log" 2>&1; then
-            said=$(grep -m 1 -E '^(Error|Problem)' "$log"); back; say "install $said"; exit 3
+            said=$(grep -m 1 -E '^(Error|Problem)' "$log"); had=$(release); back
+            case "$said" in *'No packages marked'*) say "stayed $had" ;; *) say "install $said" ;; esac
+            exit 3
         fi
+        [ "$(installed)" = "$new" ] || { said=$(release); back; say "stayed $said"; exit 3; }
         before=$(logged)
         if ! { systemctl start mysqld && up; }; then said=$(refusal "$before"); back; say "refused $said"; exit 3; fi
         [ -z "$users" ] || say "native $users"
@@ -97,8 +109,11 @@ final class MysqlUpgrade implements EngineUpgrader
         }
         systemctl stop mysqld || { say 'refused MySQL would not stop'; exit 3; }
         if ! { dnf -y module reset mysql && dnf -y distro-sync $packages; } > "$log" 2>&1; then
-            said=$(grep -m 1 -E '^(Error|Problem)' "$log"); forward; say "install $said"; exit 3
+            said=$(grep -m 1 -E '^(Error|Problem)' "$log"); had=$(release); forward
+            case "$said" in *'No packages marked'*) say "stayed $had" ;; *) say "install $said" ;; esac
+            exit 3
         fi
+        [ "$(installed)" = "$back" ] || { said=$(release); forward; say "stayed $said"; exit 3; }
         rm -rf "$kept$now"
         mv "$data" "$kept$now" && mv "$kept$back" "$data" || { forward; say 'refused its data would not move'; exit 3; }
         [ ! -f "$native" ] || mv "$native" "$native.off"
@@ -159,13 +174,14 @@ final class MysqlUpgrade implements EngineUpgrader
     private function reason(string $output, string $server, int $to, bool $down): string
     {
         $version = MysqlVersions::label($to);
-        $said = preg_match_all('/^' . self::SAYS . ' (elsewhere|folders|system|room|setting|install|refused|gone) ?(.*)$/m', $output, $lines, PREG_SET_ORDER) > 0 ? end($lines) : [null, '', ''];
+        $said = preg_match_all('/^' . self::SAYS . ' (elsewhere|folders|system|room|setting|install|stayed|refused|gone) ?(.*)$/m', $output, $lines, PREG_SET_ORDER) > 0 ? end($lines) : [null, '', ''];
         $detail = Str::limit(trim(preg_replace('/^(?:Error|Problem):\s*/', '', $said[2]) ?? ''), 200);
         $detail = $detail === '' ? '' : " It said: {$detail}";
 
         return match ($down ? 'down' : $said[1]) {
             'down' => "MySQL on {$server} couldn't be changed to {$version} and didn't start again, so its databases are down. Choose Start on the database's page, or read its log on {$server}.{$detail}",
-            'folders' => "MySQL on {$server} keeps its data somewhere other than /var/lib/mysql, so Coresmith won't change its version.",
+            'folders' => "MySQL on {$server} keeps some of its data outside /var/lib/mysql, or on a disk of its own, so Coresmith can't keep a copy to go back to. Nothing changed.",
+            'stayed' => "MySQL's packages on {$server} " . ($said[2] === '' ? "didn't change" : "stayed on {$said[2]}") . ", so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again.",
             'system' => "{$server}'s system doesn't offer MySQL {$version} yet, so nothing changed.",
             'elsewhere' => "MySQL on {$server} isn't the version Coresmith expected, so it left everything as it was.",
             'room' => $this->room($said[2], $server),

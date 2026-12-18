@@ -26,10 +26,12 @@ use App\Services\Database\PostgresRedHat;
 use App\Services\Database\PostgresRepository;
 use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\PostgresVersions;
+use App\Services\Database\Replica\MysqlReplicaScripts;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -508,7 +510,7 @@ test('the MySQL upgrade checks, backs up, stops apps, keeps a copy and starts 8.
     $upgrade = $engine->refresh()->upgrade;
 
     expect($order)->toBe(['check', 'back up', 'switch'])
-        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-upgrade:'))->every(fn(string $command): bool => preg_match('/ EXIT\n+(old|now)=\$1;/', $command) === 1))->toBeTrue()
+        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-upgrade:'))->every(fn(string $command): bool => preg_match('/ EXIT\npackages="' . MysqlVersions::PACKAGES . '"\n(old|now)=\$1;/', $command) === 1))->toBeTrue()
         ->and($engine->version)->toBe('8.4.13')
         ->and($upgrade)->toMatchArray(['state' => 'done', 'error' => null, 'kept' => 800, 'steps' => ['checking' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done']])
         ->and($app->refresh()->power_state)->toBe(PowerState::Active);
@@ -531,7 +533,7 @@ test('a MySQL upgrade that is refused says why in plain words', function (string
     'too little room' => ["coresmith-upgrade: room 5368709120 1073741824\n", "The upgrade needs 5\u{00A0}GB free on forge-01, for a copy of the data to go back to, and 1\u{00A0}GB is free below the 85% where Coresmith stops. Free some space first."],
     'a setting 8.4 refuses' => ["coresmith-upgrade: setting default_authentication_plugin\n", "MySQL 8.4 won't start with default_authentication_plugin, which is set on forge-01. Take it out of MySQL's settings, then try again. Nothing changed."],
     'no 8.4 on the system' => ["coresmith-upgrade: system\n", "forge-01's system doesn't offer MySQL 8.4 yet, so nothing changed."],
-    'data elsewhere' => ["coresmith-upgrade: folders\n", "MySQL on forge-01 keeps its data somewhere other than /var/lib/mysql, so Coresmith won't change its version."],
+    'data elsewhere' => ["coresmith-upgrade: folders\n", "MySQL on forge-01 keeps some of its data outside /var/lib/mysql, or on a disk of its own, so Coresmith can't keep a copy to go back to. Nothing changed."],
 ]);
 
 test('a MySQL upgrade that fails on the server puts 8.0 back, or says when nothing came back', function (string $output, string $error) {
@@ -546,6 +548,8 @@ test('a MySQL upgrade that fails on the server puts 8.0 back, or says when nothi
     expect($engine->refresh()->upgrade)->toMatchArray(['state' => 'failed', 'error' => $error]);
 })->with([
     'it would not start' => ["coresmith-upgrade: refused unknown variable 'query_cache_size=0'.\n", "MySQL couldn't be changed to 8.4 on forge-01, so it runs the version it had. It said: unknown variable 'query_cache_size=0'."],
+    'its packages stayed on 8.0' => ["coresmith-upgrade: stayed 8.0.46\n", "MySQL's packages on forge-01 stayed on 8.0.46, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
+    'its packages said nothing' => ["coresmith-upgrade: stayed \n", "MySQL's packages on forge-01 didn't change, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
     'nothing came back' => ["coresmith-upgrade: down\ncoresmith-upgrade: refused Table 'mysql.plugin' doesn't exist\n", "MySQL on forge-01 couldn't be changed to 8.4 and didn't start again, so its databases are down. Choose Start on the database's page, or read its log on forge-01. It said: Table 'mysql.plugin' doesn't exist"],
 ]);
 
@@ -588,3 +592,20 @@ test("MySQL 8.0's copy goes after a week, and stays while 8.0 runs again", funct
 
     expect(str_contains(implode("\n", $transport->commands()), 'rm -rf "${kept:?}$old"'))->toBe($forgets)->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull();
 })->with(['on 8.4' => ['8.4.13', true], 'back on 8.0' => ['8.0.46', false]]);
+
+test("MySQL 8.0's copy is out of reach of what a replica sweeps away", function () {
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server, '8.4.13', ['state' => 'done', 'back' => false, 'from' => 800, 'to' => 804, 'kept' => 800, 'kept_until' => now()->subDay()->toIso8601String()]);
+    $transport = versionedTransport(new FakeSSHTransport);
+    app()->call([new RemoveOldEngine($engine), 'handle']);
+    preg_match('/ kept=\/var\/lib\/(\S+-) /', implode("\n", $transport->commands()), $named);
+    $root = sys_get_temp_dir() . '/coresmith-sweep-' . Str::lower(Str::random(8));
+    [$copy, $aside] = ["{$root}/{$named[1]}800", "{$root}/mysql.coresmith-1797490000"];
+    array_map(fn(string $folder): bool => mkdir($folder, 0700, true) && touch($folder, now()->subMonth()->getTimestamp()), ["{$root}/mysql", $copy, $aside]);
+
+    exec('bash -c ' . escapeshellarg("data={$root}/mysql\n" . MysqlReplicaScripts::SWEEP) . ' sweep 0', result_code: $code);
+    [$kept, $swept] = [is_dir($copy), !is_dir($aside)];
+    exec('rm -rf ' . escapeshellarg($root));
+
+    expect($code)->toBe(0)->and($kept)->toBeTrue()->and($swept)->toBeTrue();
+});

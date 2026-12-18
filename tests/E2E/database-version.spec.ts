@@ -186,6 +186,29 @@ test.describe('MySQL versions', () => {
         await expect(card(page).getByRole('button', { name: 'Go back to 8.0' })).toBeVisible()
     })
 
+    test('going back that failed says why and can be tried again', async ({ page }) => {
+        const error =
+            "MySQL's packages on forge-01 stayed on 8.4.13, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."
+        await versionShowing(page, {
+            ...mysql,
+            ...upgraded,
+            current: '8.4.13',
+            state: 'failed',
+            back: true,
+            from: 804,
+            to: 800,
+            kept: 800,
+            error
+        })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(card(page).getByRole('alert')).toHaveText(error)
+        await expect(page.getByTestId('version-kept')).toContainText(
+            'Upgraded from 8.0. A copy of the data from MySQL 8.0 stays on forge-01 until Dec 23'
+        )
+        await expect(card(page).getByRole('button', { name: 'Go back to 8.0' })).toBeEnabled()
+    })
+
     for (const theme of ['light', 'dark'] as const) {
         test(`the MySQL card and its question have no serious or critical violations in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)

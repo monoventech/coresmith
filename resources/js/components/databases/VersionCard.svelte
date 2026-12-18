@@ -30,7 +30,7 @@
     const named = (major: number | null) => (major === null ? '' : (version.labels[major] ?? String(major)))
     const mysql = $derived(version.type === 'mysql')
     const running = $derived(version.state === 'running')
-    const goesBack = $derived(!running && version.kept !== null && !version.back)
+    const goesBack = $derived(!running && version.kept !== null && (!version.back || version.state === 'failed'))
     const step = $derived(
         {
             checking: 'Checking the server first.',
@@ -104,7 +104,7 @@
 
     {#if goesBack}
         <p class="m-0 mt-3 text-[12.5px] text-muted-foreground" data-testid="version-kept">
-            Upgraded from {named(version.kept)}{version.when ? ` ${version.when}` : ''}.
+            Upgraded from {named(version.kept)}{version.when && !version.back ? ` ${version.when}` : ''}.
             {mysql
                 ? `A copy of the data from ${version.name} ${named(version.kept)}`
                 : `${version.name} ${named(version.kept)}`} stays on {server.name} until {version.kept_until}, in case

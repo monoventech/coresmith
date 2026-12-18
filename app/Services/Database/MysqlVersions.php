@@ -12,6 +12,8 @@ use App\Models\Server;
 
 final class MysqlVersions
 {
+    public const PACKAGES = 'mysql-server mysql mysql-common mysql-errmsg';
+
     private const UPGRADES = [
         'rocky' => ['9' => [800 => 804]],
         'almalinux' => ['9' => [800 => 804]],
@@ -46,7 +48,12 @@ final class MysqlVersions
     {
         $major = self::major($version);
 
-        return $major !== null && in_array($major, self::upgradesOn($server), true) ? 'mysql:' . self::label($major) : null;
+        return $major === null ? null : self::streamFor($server, $major);
+    }
+
+    public static function streamFor(Server $server, int $major): ?string
+    {
+        return in_array($major, self::upgradesOn($server), true) ? 'mysql:' . self::label($major) : null;
     }
 
     /**

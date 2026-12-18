@@ -18,6 +18,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\History\HistoryBucket;
+use App\Services\Database\MysqlVersions;
 use App\Services\Links\ServerLinks;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
@@ -80,7 +81,7 @@ test('making one copies MySQL or MariaDB with a password that never shows in a c
     'MariaDB, whose log is off' => ['debian', str_replace(['800 0', ' ROW', '8.0.44'], ['1108 0', ' off', '11.8.3-MariaDB'], MYSQL_REPLICA_FACTS), ['mysql', '/etc/mysql/mariadb.conf.d/zz-coresmith-replica.cnf', '10.206.0.1', '0', '0', '2', 'ON', '1073741824', '/etc/mysql/mariadb.conf.d/coresmith-carried.cnf'], true],
 ]);
 
-test('a replica of MySQL 8.4 on Rocky or Alma 9 turns on the same stream before it installs, and one of 8.0 keeps the usual', function (string $release, bool $stream) {
+test('a replica of MySQL 8.4 on Rocky or Alma 9 turns on the same stream before it installs and brings an older one up to it, and one of 8.0 goes back to the usual', function (string $release, bool $stream) {
     Queue::fake([KeepReplica::class, LinkServers::class]);
     [$server, $other] = mysqlReplicaServers('rocky');
     collect([$server, $other])->each(fn(Server $each) => $each->forceFill(['os_version' => '9.8'])->save());
@@ -92,10 +93,28 @@ test('a replica of MySQL 8.4 on Rocky or Alma 9 turns on the same stream before 
     app()->call([new StartReplica($replica), 'handle']);
 
     $enable = array_key_first(preg_grep('/module enable/', $there->commands()) ?: []);
+    $reset = array_key_first(preg_grep('/module reset mysql/', $there->commands()) ?: []);
     $install = array_key_first(preg_grep('/install.*mysql-server/', $there->commands()) ?: []);
-    expect($enable !== null)->toBe($stream)->and($install)->not->toBeNull()
-        ->and($stream ? $enable < $install && str_contains($there->commands()[$enable], "'mysql:8.4'") : true)->toBeTrue();
+    expect($enable !== null)->toBe($stream)->and($reset !== null)->toBe(!$stream)->and($install)->not->toBeNull()
+        ->and($stream ? $enable < $install && str_contains($there->commands()[$enable], "'mysql:8.4'") : $reset < $install)->toBeTrue()
+        ->and(str_contains($there->commands()[$install], 'distro-sync ' . MysqlVersions::PACKAGES))->toBe($stream);
 })->with(['8.4' => ['8.4.13', true], '8.0' => ['8.0.44', false]]);
+
+test("after a switch, what MySQL kept from before an upgrade goes from the old server with MySQL's own steps", function () {
+    Queue::fake();
+    [$server, $other] = mysqlReplicaServers('rocky');
+    collect([$server, $other])->each(fn(Server $each) => $each->forceFill(['os_version' => '9.8'])->save());
+    $replica = mysqlReplicaOf($server, $other, ['major' => 804, 'switch' => ['step' => null, 'stopped' => false, 'old' => 800]]);
+    [$live, $there] = [(new FakeSSHTransport)->respondTo('@@live', "@@live 1 804\n@@follows streaming 0 0\n"), new FakeSSHTransport];
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new KeepReplica($replica), 'handle']);
+
+    expect(replicaSaid($there, 'rm -rf "${kept:?}$old"'))->toBeTrue()
+        ->and(replicaSaid($there, "'upgrade' '800'"))->toBeTrue()
+        ->and(replicaSaid($there, 'pg_lsclusters'))->toBeFalse()
+        ->and($replica->refresh()->switch['old'])->toBeNull();
+});
 
 test('the second port is open only while MariaDB is copied', function () {
     Queue::fake();

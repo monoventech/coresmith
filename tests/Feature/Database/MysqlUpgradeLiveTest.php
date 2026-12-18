@@ -15,6 +15,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\MysqlUpgrade;
 use App\Services\Database\MysqlVersions;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
@@ -41,6 +42,7 @@ test('MySQL on a real Rocky or Alma 9 server goes up to 8.4 and back to 8.0, kee
     $server = Server::factory()->for($team)->active()->create(['name' => 'db-01', 'ip_address' => '127.0.0.1', 'ssh_port' => (int) $port, 'ssh_user' => (string) getenv('CORESMITH_LIVE_DB_SSH_USER'), 'ssh_private_key' => (string) file_get_contents((string) getenv('CORESMITH_LIVE_DB_SSH_KEY')), 'host_key_fingerprint' => null, 'os_name' => $os, 'os_version' => $version, 'meta' => ['memory_mb' => 2048]]);
     $say = fn(string $line) => fwrite(STDERR, "  {$line}\n");
     $root = fn(string $command): string => trim(app(SSHConnectionManager::class)->fresh($server->fresh())->execute('bash -c ' . escapeshellarg("cd /; {$command}"), sudo: true, timeout: 600)->output);
+    $root('command -v mysql || true') === '' || $server->forceFill(['meta' => [...$server->meta, 'installed_databases' => ['mysql']]])->save();
     $name = 'live_upgrade_' . Str::lower(Str::random(5));
     $password = Str::random(24);
     $shop = ManagedDatabase::factory()->for($server)->for($team)->create(['type' => DatabaseType::Mysql, 'name' => $name, 'db_user' => $name, 'db_password' => $password, 'port' => 3306, 'privilege_level' => 'standard', 'status' => ManagedDatabase::CREATING, 'is_external' => false]);
@@ -56,14 +58,26 @@ test('MySQL on a real Rocky or Alma 9 server goes up to 8.4 and back to 8.0, kee
     $say("runs {$engine->version}, settings {$before}, the app sees {$seen()}");
     expect(MysqlVersions::newerThan($server, $engine->version))->toBe([804]);
 
-    $change = function (int $from, int $to, bool $back) use ($engine, $owner, $say): void {
+    $change = function (int $from, int $to, bool $back, string $ends = 'done') use ($engine, $owner, $say): void {
         expect(EngineUpgrade::claim($engine->refresh(), $from, $to, $back, (string) $owner->id))->toBeTrue();
         $began = microtime(true);
         ChangeEngineVersion::dispatchSync($engine->refresh(), $from, $to, $back, []);
         $engine->refresh();
-        $say(sprintf('%s in %.1f s: %s, %s', $back ? 'went back' : 'upgraded', microtime(true) - $began, $engine->version, json_encode($engine->upgrade['steps'] ?? [])));
-        expect($engine->upgrade['state'])->toBe('done', (string) ($engine->upgrade['error'] ?? ''));
+        $say(sprintf('%s in %.1f s: %s, %s %s', $back ? 'went back' : 'upgraded', microtime(true) - $began, $engine->version, json_encode($engine->upgrade['steps'] ?? []), $engine->upgrade['error'] ?? ''));
+        expect($engine->upgrade['state'])->toBe($ends, (string) ($engine->upgrade['error'] ?? ''));
     };
+
+    $root('mount --bind /var/lib/mysql /var/lib/mysql');
+    $refused = rescue(fn() => app(MysqlUpgrade::class)->prepare(app(SSHConnectionManager::class)->fresh($server->fresh()), 800, 804), fn(Throwable $e): string => $e->getMessage(), false);
+    $root('umount -l /var/lib/mysql');
+    $say("with its data on a disk of its own: {$refused}");
+    expect($refused)->toContain('on a disk of its own');
+
+    $root('dnf -y -q install python3-dnf-plugin-versionlock > /dev/null 2>&1; dnf -q versionlock add ' . MysqlVersions::PACKAGES);
+    $change(800, 804, false, 'failed');
+    $root('dnf -q versionlock delete ' . MysqlVersions::PACKAGES);
+    expect($engine->upgrade['error'])->toContain('stayed on 8.0.')->and($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')
+        ->and($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0');
 
     $change(800, 804, false);
     $say("after the upgrade: settings {$settings()}, the app sees {$seen()}");
@@ -75,5 +89,6 @@ test('MySQL on a real Rocky or Alma 9 server goes up to 8.4 and back to 8.0, kee
     expect($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')->and($settings())->toBe($before);
 
     app()->call([new RemoveOldEngine($engine->refresh()), 'handle']);
-    expect($root('ls -d /var/lib/mysql.coresmith-* 2>/dev/null | wc -l'))->toBe('0')->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull();
+    expect($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull()
+        ->and($root('ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true'))->toBe('0');
 });
