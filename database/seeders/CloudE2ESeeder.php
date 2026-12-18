@@ -97,6 +97,7 @@ final class CloudE2ESeeder extends Seeder
             $this->partingTeam($code);
             $this->moveTeams($tenant->owner, $code);
             $this->arrivingTeams($tenant->owner, $code);
+            $this->ownAiTeam($tenant->owner, $code);
         }
 
         $this->movingTeam($tenant->owner, 'Moved Away', 'moved-away');
@@ -139,6 +140,11 @@ final class CloudE2ESeeder extends Seeder
             'last_connected_at' => now(),
             'created_by' => $developer->id,
         ]);
+    }
+
+    private function ownAiTeam(User $owner, string $code): void
+    {
+        Subscription::factory()->for($this->ownedTeam($owner, "Own AI {$code}", "own-ai-{$code}"), 'owner')->plan(Plan::Pro)->create();
     }
 
     private function moveTeams(User $owner, string $code): void
