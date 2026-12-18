@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\DatabaseType;
+use App\Exceptions\HidingRefused;
+use App\Models\ManagedDatabase;
+use App\Models\Server;
+use App\Services\Database\DataColumn;
+use App\Services\Database\DataTable;
+use App\Services\Database\TestCopies\DataHider;
+use App\Services\Database\TestCopies\HiddenColumn;
+use App\Services\SSH\SSHConnection;
+use Tests\Support\FakeSSHTransport;
+
+function hidingTable(string $name, array $columns, ?string $schema = null, bool $view = false): DataTable
+{
+    return new DataTable($schema, $name, $view, 10, 8192, array_map(fn(array $column): DataColumn => new DataColumn(...$column), $columns));
+}
+
+function hidingCopy(DatabaseType $type): array
+{
+    $server = Server::factory()->active()->create(['name' => 'forge-01']);
+    $copy = ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => $type, 'name' => 'shop_test', 'db_user' => 'shop_test', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+    $transport = new FakeSSHTransport;
+
+    return [$copy, $transport, (new SSHConnection($server, $transport))->connect()];
+}
+
+test('each kind of hiding gives a stand-in that keeps NULLs, fits the column and never comes from the real value alone', function (DatabaseType $type, array $wanted) {
+    $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn(null, 'users', 'name', HiddenColumn::TEXT), new HiddenColumn(null, 'users', 'note', HiddenColumn::EMPTY), new HiddenColumn(null, 'users', 'phone', HiddenColumn::EMPTY)];
+    $facts = [$hides[0]->key() => ['length' => 20, 'nullable' => false], $hides[1]->key() => ['length' => null, 'nullable' => true], $hides[2]->key() => ['length' => null, 'nullable' => true], $hides[3]->key() => ['length' => 30, 'nullable' => false]];
+
+    $sql = DataHider::statements($type, $hides, $facts, 'salt');
+
+    expect($sql)->toContain(...$wanted)->and(substr_count($sql, 'UPDATE '))->toBe(1);
+})->with([
+    'PostgreSQL' => [DatabaseType::Postgresql, [
+        'UPDATE "public"."users" SET',
+        "\"email\" = CASE WHEN \"email\" IS NULL THEN NULL ELSE left('user_' || left(md5('salt' || \"email\"::text), 16) || '@example.invalid', 20) END",
+        "\"name\" = CASE WHEN \"name\" IS NULL THEN NULL ELSE 'hidden_' || left(md5('salt' || \"name\"::text), 16) END",
+        '"note" = NULL',
+        "\"phone\" = ''",
+        "BEGIN;\nSET LOCAL session_replication_role = replica;\n",
+        "\nCOMMIT;\n",
+    ]],
+    'MySQL' => [DatabaseType::Mysql, [
+        'UPDATE `users` SET',
+        "`email` = CASE WHEN `email` IS NULL THEN NULL ELSE LEFT(CONCAT('user_', LEFT(MD5(CONCAT('salt', `email`)), 16), '@example.invalid'), 20) END",
+        "`name` = CASE WHEN `name` IS NULL THEN NULL ELSE CONCAT('hidden_', LEFT(MD5(CONCAT('salt', `name`)), 16)) END",
+        '`note` = NULL',
+        "`phone` = ''",
+        "SET SESSION FOREIGN_KEY_CHECKS = 0;\nSTART TRANSACTION;\n",
+    ]],
+]);
+
+test('every table runs after its own mark, in one transaction, and odd names are quoted rather than trusted', function (DatabaseType $type, array $wanted) {
+    $hides = [new HiddenColumn('sales', 'we"ird', 'back`tick', HiddenColumn::TEXT), new HiddenColumn(null, 'dot.ted', 'naïve', HiddenColumn::EMAIL), new HiddenColumn('sales', 'we"ird', "o'brien", HiddenColumn::EMPTY)];
+
+    $sql = DataHider::statements($type, $hides, [], 'salt');
+
+    expect($sql)->toContain(...$wanted)->and(substr_count($sql, 'UPDATE '))->toBe(2)->and(substr_count($sql, 'coresmith-hiding '))->toBe(2);
+})->with([
+    'PostgreSQL' => [DatabaseType::Postgresql, ['UPDATE "sales"."we""ird" SET "back`tick" = ', ', "o\'brien" = NULL;', 'UPDATE "public"."dot.ted" SET "naïve" = ', "SELECT 'coresmith-hiding we\"ird';"]],
+    'MySQL' => [DatabaseType::Mysql, ['UPDATE `we"ird` SET `back``tick` = ', ', `o\'brien` = NULL;', 'UPDATE `dot.ted` SET `naïve` = ', "SELECT 'coresmith-hiding we\"ird';"]],
+]);
+
+test('the facts asked for are exactly the hidden columns, and the answer leaves out the ones that are gone', function () {
+    $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn('crm', 'leads', "o'brien", HiddenColumn::TEXT), new HiddenColumn(null, 'users', 'gone', HiddenColumn::TEXT)];
+
+    expect(DataHider::facts(DatabaseType::Postgresql, $hides))->toContain("('public', 'users', 'email'), ('crm', 'leads', 'o''brien'), ('public', 'users', 'gone')")
+        ->and(DataHider::facts(DatabaseType::Mysql, $hides))->toContain("('users', 'email'), ('leads', 'o''brien'), ('users', 'gone')", 'TABLE_SCHEMA = DATABASE()');
+
+    $read = DataHider::read(DatabaseType::Postgresql, $hides, "NOTICE: hello\ncoresmith-hiding [null, \"users\", \"email\", 255, true]\ncoresmith-hiding [\"crm\", \"leads\", \"o'brien\", null, false]\n");
+    $folded = DataHider::read(DatabaseType::Mysql, [new HiddenColumn(null, 'Users', 'Email', HiddenColumn::EMAIL)], "coresmith-hiding [null, \"users\", \"email\", 191, 1]\n");
+
+    expect($read)->toBe([$hides[0]->key() => ['length' => 255, 'nullable' => true], $hides[1]->key() => ['length' => null, 'nullable' => false]])
+        ->and(array_values($folded))->toBe([['length' => 191, 'nullable' => true]]);
+});
+
+test('emails are suggested anywhere, names and phones only in tables of people, and never keys, views, arrays or numbers', function () {
+    $tables = [
+        hidingTable('users', [['id', 'bigint', 1], ['email', 'character varying(255)'], ['first_name', 'character varying(100)'], ['password', 'character varying(255)'], ['remember_token', 'character varying(100)'], ['tags', 'text[]'], ['age', 'integer']]),
+        hidingTable('orders', [['id', 'bigint', 1], ['billing_email', 'text'], ['name', 'text']]),
+        hidingTable('wp_users', [['user_email', 'character varying(100)'], ['display_name', 'citext']]),
+        hidingTable('products', [['name', 'text'], ['phone', 'text']]),
+        hidingTable('customer_emails', [['email', 'text']], view: true),
+        hidingTable('auth_user', [['email', 'text', 1], ['last_name', 'character(40)']], schema: 'django'),
+    ];
+
+    expect(array_map(fn(HiddenColumn $hide): string => "{$hide->label()} {$hide->as}", DataHider::suggest(DatabaseType::Postgresql, $tables)))->toBe([
+        'users.email email', 'users.first_name text', 'orders.billing_email email', 'wp_users.user_email email', 'wp_users.display_name text', 'django.auth_user.last_name text',
+    ])->and(DataHider::hideable(DatabaseType::Mysql, new DataColumn('bio', 'mediumtext')))->toBeTrue()
+        ->and(DataHider::hideable(DatabaseType::Mysql, new DataColumn('state', "enum('a','b')")))->toBeFalse();
+});
+
+test('hiding stops before changing anything when a hidden column is gone, and names the table and the error, never a row', function (string $facts, string $done, string $message) {
+    [$copy, $transport, $connection] = hidingCopy(DatabaseType::Postgresql);
+    $transport->respondToSequence("-d 'shop_test' -At", [[$facts], [$done, 3]]);
+    $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn(null, 'users', 'username', HiddenColumn::EMPTY)];
+
+    $refused = rescue(fn() => app(DataHider::class)->hide($connection, $copy, $hides), fn(HidingRefused $e): HidingRefused => $e, false);
+
+    expect($refused)->toBeInstanceOf(HidingRefused::class)->and($refused->getMessage())->toBe($message)
+        ->and(count($transport->commands()))->toBe($message === 'users.username is missing' ? 1 : 2);
+})->with([
+    'a column that is gone' => ["coresmith-hiding [null, \"users\", \"email\", 255, true]\n", '', 'users.username is missing'],
+    'an update the engine refused' => ["coresmith-hiding [null, \"users\", \"email\", 255, true]\ncoresmith-hiding [null, \"users\", \"username\", 40, false]\n", "BEGIN\nSET\ncoresmith-hiding users\nERROR:  duplicate key value violates unique constraint \"users_username_key\"\nDETAIL:  Key (username)=(ada@real.example) already exists.\n", 'users: duplicate key value violates unique constraint "users_username_key"'],
+]);
+
+test('hiding sends its statements on stdin, with a fresh salt each time, to the copy only', function () {
+    [$copy, $transport, $connection] = hidingCopy(DatabaseType::Mysql);
+    $transport->respondTo("-D 'shop_test'", "coresmith-hiding [null, \"users\", \"email\", 255, 1]\n");
+    $hide = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL)];
+
+    app(DataHider::class)->hide($connection, $copy, $hide);
+    app(DataHider::class)->hide($connection, $copy, $hide);
+
+    $sent = array_values(array_filter(array_column($transport->sent(), 1), fn(string $input): bool => str_contains($input, 'UPDATE')));
+    preg_match_all("/MD5\\(CONCAT\\('([^']+)'/", implode("\n", $sent), $salts);
+    expect($sent)->toHaveCount(2)->and(array_unique($salts[1]))->toHaveCount(2)
+        ->and(implode("\n", $transport->commands()))->not->toContain('UPDATE')->toContain("mysql --protocol=socket -NB -D 'shop_test'");
+});
