@@ -96,7 +96,7 @@ export type ExplorerProps = {
     servers: ExplorerServer[]
     running: ExplorerRunning | null
     attention: AttentionItem[]
-    can: { createProject: boolean; createServer: boolean; createApplication: boolean }
+    can: { createProject: boolean; createServer: boolean; createApplication: boolean; createService: boolean }
 }
 
 export type CrumbSwitch = { kind: 'server' | 'application' | 'project'; id: string }

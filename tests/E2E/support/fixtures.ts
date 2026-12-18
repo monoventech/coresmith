@@ -151,7 +151,7 @@ export function dialog(page: Page): Locator {
     return page.getByRole('dialog')
 }
 
-export async function runCommand(page: Page, label: string) {
+export async function searchFor(page: Page, text: string): Promise<Locator> {
     const palette = page.getByRole('dialog', { name: 'Command palette' })
 
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
@@ -162,7 +162,14 @@ export async function runCommand(page: Page, label: string) {
         await page.keyboard.press('ControlOrMeta+K')
     }
 
-    await palette.getByRole('combobox', { name: 'Search commands' }).fill(label)
+    await palette.getByRole('combobox', { name: 'Search commands' }).fill(text)
+
+    return palette
+}
+
+export async function runCommand(page: Page, label: string) {
+    const palette = await searchFor(page, label)
+
     await palette.getByRole('option', { name: label }).click()
     await expect(palette).toHaveCount(0)
 }

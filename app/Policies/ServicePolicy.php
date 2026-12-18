@@ -12,6 +12,7 @@ use App\Enums\Ability;
 use App\Enums\TeamRole;
 use App\Models\Server;
 use App\Models\Service;
+use App\Models\Team;
 use App\Models\User;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Auth\Access\Response;
@@ -23,9 +24,13 @@ final class ServicePolicy
         return $this->within($user, $service, Ability::ViewApplication);
     }
 
-    public function create(User $user, Server $server): Response|bool
+    public function create(User $user, Server|Team|null $place): Response|bool
     {
-        return app(TeamAccess::class)->hidesServer($user, $server) ? Response::denyAsNotFound() : $user->hasTeamAbility($server->team, Ability::CreateApplication);
+        if (!$place instanceof Server) {
+            return $user->hasTeamAbility($place, Ability::CreateApplication);
+        }
+
+        return app(TeamAccess::class)->hidesServer($user, $place) ? Response::denyAsNotFound() : $user->hasTeamAbility($place->team, Ability::CreateApplication);
     }
 
     public function update(User $user, Service $service): Response|bool

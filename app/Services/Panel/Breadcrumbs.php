@@ -76,6 +76,7 @@ final class Breadcrumbs
             $name === 'projects.index' => [$fleet, self::crumb('Projects')],
             $name === 'servers.create' => [$fleet, self::crumb('Provision a server')],
             $name === 'applications.new' => [$fleet, self::crumb('Add an app')],
+            $name === 'services.new' => [$fleet, self::crumb('Add a service')],
             $name === 'deployments.index' => [self::crumb('Deployments')],
             $name === 'releases.index' => [self::crumb('Releases')],
             $name === 'audit-log.index' => [self::crumb('Audit log')],

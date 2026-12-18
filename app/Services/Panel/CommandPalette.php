@@ -72,6 +72,7 @@ final class CommandPalette
             $running === null || $application === null ? null : self::action('watch', 'Watch the running deploy', 'rocket', implode(' · ', array_filter([$application->name, $running->branch, $running->commit_hash === null ? null : substr($running->commit_hash, 0, 7)])), route('servers.applications.deployments.show', [app(RouteKeys::class)->server($application->server_id), $application, $running])),
             $this->rollback(),
             $this->can(Ability::CreateApplication) ? self::action('add-app', 'Add an app', 'plus', 'from a repository', route('applications.new')) : null,
+            $this->user->can('create', [Service::class, $this->team]) ? self::action('add-service', 'Add a service', 'plus', 'a bot, worker or agent', route('services.new'), ['agent', 'worker', 'bot']) : null,
             $this->can(Ability::CreateServer) ? self::action('provision', 'Provision a server', 'plus', 'about six minutes', route('servers.create')) : null,
             $this->can(Ability::ManageProjects) ? self::action('create-project', 'Create a project', 'folder', 'group apps and databases', route('projects.index', ['create' => 1])) : null,
             ['id' => 'action:theme', 'kind' => 'action', 'label' => 'Switch theme', 'icon' => 'sun-moon', 'hint' => 'light / dark', 'action' => 'theme'],
@@ -274,11 +275,12 @@ final class CommandPalette
     }
 
     /**
+     * @param  list<string>  $keywords
      * @return array<string, mixed>
      */
-    private static function action(string $id, string $label, string $icon, string $hint, string $href): array
+    private static function action(string $id, string $label, string $icon, string $hint, string $href, array $keywords = []): array
     {
-        return ['id' => 'action:' . $id, 'kind' => 'action', 'label' => $label, 'icon' => $icon, 'hint' => $hint, 'href' => $href];
+        return ['id' => 'action:' . $id, 'kind' => 'action', 'label' => $label, 'icon' => $icon, 'hint' => $hint, 'href' => $href, ...($keywords === [] ? [] : ['keywords' => $keywords])];
     }
 
     /**
