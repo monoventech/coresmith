@@ -177,7 +177,7 @@ class ManagedDatabase extends Model
 
     public function testCopySource(): ?self
     {
-        return $this->isTestCopy() ? self::query()->find($this->branch['of']) : null;
+        return $this->isTestCopy() ? self::query()->where('team_id', $this->team_id)->find($this->branch['of']) : null;
     }
 
     /**
