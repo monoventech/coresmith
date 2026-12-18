@@ -735,6 +735,14 @@ test('a switch links the old stretch to the new one, which carries the old copie
 
     expect($history->successors[HISTORY_LINE]['first'])->toBe($first)->and($history->last_piece)->toBe($first)
         ->and($old->refresh()->covers_until->gt(CarbonImmutable::parse('2026-12-16 11:57:00', 'UTC')))->toBe($meets);
+
+    historyCopy($history, '2026-12-16 11:59:30', null);
+    $next = substr($first, 0, -1) . ((int) substr($first, -1) + 1);
+    $later = CarbonImmutable::parse('2026-12-16 12:20:00', 'UTC')->getTimestamp();
+    $this->ssh->respondToSequence('@@engine', [[historyLook([$next => $later])], [historyLook()]])->respondTo('curl --fail-early', "@@sent {$next}\n");
+    $windows = app(DatabaseHistories::class)->windows(historyKeep($history));
+
+    expect($windows)->toHaveCount($meets ? 1 : 2)->and($windows[0]['until']->format('H:i:s'))->toBe($meets ? '12:20:00' : '11:57:00');
 })->with(['where they meet' => ['000000020000000000000005', true], 'with a hole between' => ['000000020000000000000007', false]]);
 
 test('a rebuild from before a switch reads on into the stretch after it, with the timeline the switch began', function (string $first, array $names) {
