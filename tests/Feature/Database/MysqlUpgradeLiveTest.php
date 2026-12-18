@@ -63,8 +63,8 @@ function mysqlUpgradeLiveServer(): array
 function mysqlUpgradeLiveDenials(Server $server): string
 {
     return $server->os_name === 'ubuntu'
-        ? "journalctl -k -b --no-pager 2> /dev/null | grep 'apparmor=\"DENIED\"' | grep -c mysqld || true"
-        : 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true';
+        ? "journalctl -k -b --no-pager 2> /dev/null | grep 'apparmor=\"DENIED\"' | grep mysqld | tail -n 3 || true"
+        : 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep denied | tail -n 3 || true';
 }
 
 test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back to 8.0, keeping its data, its user and its settings', function () {
@@ -125,7 +125,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
 
     app()->call([new RemoveOldEngine($engine->refresh()), 'handle']);
     expect($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull()
-        ->and($root(mysqlUpgradeLiveDenials($server)))->toBe('0');
+        ->and($root(mysqlUpgradeLiveDenials($server)))->toBe('');
 });
 
 test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy and the log 8.0 kept, here and on another server', function () {
@@ -206,7 +206,7 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
 
             expect($restore['state'])->toBe('done', (string) ($restore['error'] ?? ''))
                 ->and($rows)->toBe('before the copy,just before 3 1')
-                ->and($as(mysqlUpgradeLiveDenials($on)))->toBe('0');
+                ->and($as(mysqlUpgradeLiveDenials($on)))->toBe('');
         }
     } finally {
         $connection = app(SSHConnectionManager::class)->for($server->fresh());
