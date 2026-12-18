@@ -228,8 +228,11 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
             $kept = $postmaster($one);
             $say('cut off: ' . trim((string) shell_exec(getenv('CORESMITH_LIVE_REPLICA_CUT') . ' 2>&1 | tail -1')));
             $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
+            $stale = '~postgres/coresmith-log/000000010000000000000001.gz';
+            $history && expect($root($one, "[ -d ~postgres/coresmith-log ] && install -o postgres -g postgres -m 600 /dev/null {$stale} && echo planted"))->toBe('planted');
             $time('taken over', fn() => app()->call([new SwitchToReplica($replica, true), 'handle']));
-            $history && expect($postmaster($one))->toBe($kept)->and($root($one, "sudo -u postgres psql -XAtc 'SHOW archive_mode'"))->toBe('on');
+            $history && expect($postmaster($one))->toBe($kept)->and($root($one, "sudo -u postgres psql -XAtc 'SHOW archive_mode'"))->toBe('on')
+                ->and($root($one, "[ -e {$stale} ] && echo stale || echo cleared"))->toBe('cleared');
             $replica->refresh();
             $say("has every change up to {$replica->current_until}, state {$replica->state}");
             expect($replica->switch['error'])->toBeNull()->and($shop->fresh()->server_id)->toBe($one->id)->and($replica->state)->toBe(DatabaseReplica::RETURNING);
