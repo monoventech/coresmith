@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/mysql-upgrade.yml'
+      - 'app/Services/Database/DatabaseManager.php'
+      - 'app/Services/Database/MysqlOracle.php'
       - 'app/Services/Database/MysqlUpgrade.php'
       - 'app/Services/Database/MysqlVersions.php'
       - 'resources/server/mysql-apt.asc'
@@ -70,20 +72,17 @@ jobs:
           AWS_ACCESS_KEY_ID=coresmith AWS_SECRET_ACCESS_KEY="$secret" aws --endpoint-url http://127.0.0.1:7070 --region us-east-1 s3 mb s3://live
           echo "CORESMITH_LIVE_MYSQL_UPGRADE_BUCKET=http://127.0.0.1:7070|live|coresmith|$secret" >> "$GITHUB_ENV"
 
+      - name: Start a fresh server on Oracle's MySQL 8.4
+        run: |
+          . /etc/os-release
+          export CORESMITH_LIVE_MYSQL_UPGRADE="22|ubuntu|$VERSION_ID" CORESMITH_LIVE_DB_SSH_USER="$(whoami)" CORESMITH_LIVE_DB_SSH_KEY="$HOME/.ssh/coresmith-live"
+          php artisan test tests/Feature/Database/MysqlUpgradeLiveTest.php --filter='a fresh Ubuntu server'
+
       - name: Upgrade MySQL to 8.4 and go back to 8.0
         run: |
           . /etc/os-release
           export CORESMITH_LIVE_MYSQL_UPGRADE="22|ubuntu|$VERSION_ID" CORESMITH_LIVE_DB_SSH_USER="$(whoami)" CORESMITH_LIVE_DB_SSH_KEY="$HOME/.ssh/coresmith-live"
           php artisan test tests/Feature/Database/MysqlUpgradeLiveTest.php --filter='goes up to 8.4'
-
-      - name: Say how this machine reaches GitHub after the upgrade
-        run: |
-          getent ahosts github.com | head -3 || true
-          curl -sS -o /dev/null --max-time 20 -w 'github.com from %{remote_ip}: %{http_code}\n' https://github.com || true
-          ip route | head -5
-          sudo nft list ruleset 2> /dev/null | head -40 || true
-          sudo iptables -S 2> /dev/null | head -20 || true
-          grep -v '^#' /etc/hosts | grep -v '^$' || true
 
       - name: Bring back a minute from before the upgrade on 8.4
         run: |
