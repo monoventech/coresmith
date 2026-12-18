@@ -72,6 +72,12 @@ test('server events are described in plain words', function (string $description
     'reboot accepted by the provider' => ['server_reboot_requested', ['via' => 'Hetzner Cloud'], 'Hetzner Cloud accepted a reboot of web-1'],
     'reboot accepted by a provider it cannot name' => ['server_reboot_requested', [], 'Its provider accepted a reboot of web-1'],
     'removed apps cleared' => ['removed_apps_cleared', ['apps' => 3], 'Folders cleared on web-1 for 3 apps removed over 7 days ago'],
+    'PostgreSQL upgraded' => ['engine_upgraded', ['engine' => 'PostgreSQL', 'type' => 'postgresql', 'from' => 16, 'to' => 18], 'PostgreSQL on web-1 upgraded from 16 to 18'],
+    'PostgreSQL upgraded before versions had a type' => ['engine_upgraded', ['engine' => 'PostgreSQL', 'from' => 16, 'to' => 18], 'PostgreSQL on web-1 upgraded from 16 to 18'],
+    'MySQL upgraded' => ['engine_upgraded', ['engine' => 'MySQL', 'type' => 'mysql', 'from' => 800, 'to' => 804], 'MySQL on web-1 upgraded from 8.0 to 8.4'],
+    'MySQL upgrade failed' => ['engine_upgrade_failed', ['engine' => 'MySQL', 'type' => 'mysql', 'from' => 800, 'to' => 804], "Couldn't upgrade MySQL on web-1 to 8.4"],
+    'MySQL went back' => ['engine_went_back', ['engine' => 'MySQL', 'type' => 'mysql', 'from' => 804, 'to' => 800], 'MySQL on web-1 went back from 8.4 to 8.0'],
+    'MySQL could not go back' => ['engine_return_failed', ['engine' => 'MySQL', 'type' => 'mysql', 'from' => 804, 'to' => 800], "MySQL on web-1 couldn't go back to 8.0"],
 ]);
 
 test('application events are described in plain words and link to the application', function (string $description, array $properties, string $sentence) {

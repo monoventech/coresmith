@@ -22,10 +22,10 @@ use App\Services\Database\AppPause;
 use App\Services\Database\DatabaseHealth;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
+use App\Services\Database\EngineUpgraders;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\PostgresHistory;
-use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\QueryStats;
 use App\Services\Database\Replica\DatabaseReplicas;
 use App\Services\SSH\SSHConnection;
@@ -54,12 +54,14 @@ final class ChangeEngineVersion implements ShouldQueue
         $this->onQueue('provisioning');
     }
 
-    public function handle(SSHConnectionManager $connections, PostgresUpgrade $upgrade, DatabaseManager $databases, EngineWatch $watch): void
+    public function handle(SSHConnectionManager $connections, EngineUpgraders $upgraders, DatabaseManager $databases, EngineWatch $watch): void
     {
         $server = $this->engine->server;
+        $type = $this->engine->type;
+        $upgrade = $upgraders->for($type);
         $progress = new EngineUpgrade($this->engine);
         $pause = AppPause::of($server?->getKey(), $this->stop);
-        $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('type', DatabaseType::Postgresql)->where('state', DatabaseHistory::ON)->first();
+        $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('type', $type)->where('state', DatabaseHistory::ON)->first();
         $held = null;
         $error = null;
         $version = null;
@@ -68,7 +70,7 @@ final class ChangeEngineVersion implements ShouldQueue
             $connection = $connections->for($server);
 
             if (!$this->back) {
-                $progress->step('installing');
+                $progress->step($type === DatabaseType::Postgresql ? 'installing' : 'checking');
                 $upgrade->prepare($connection, $this->from, $this->to);
                 $progress->step('backing_up');
                 $this->backUp($connection, $databases);
@@ -81,7 +83,7 @@ final class ChangeEngineVersion implements ShouldQueue
 
             $progress->step('switching');
             $held = $history;
-            $held === null || app(PostgresHistory::class)->hold($connections->for($server));
+            $held === null || $type !== DatabaseType::Postgresql || app(PostgresHistory::class)->hold($connections->for($server));
             $version = $this->back ? $upgrade->goBack($connections->for($server), $this->from, $this->to) : $upgrade->upgrade($connections->for($server), $this->from, $this->to);
         } catch (EngineBusy) {
             $error = "A backup or a restore is running on {$server->name}, so nothing changed. Try again once it's done.";
@@ -118,14 +120,15 @@ final class ChangeEngineVersion implements ShouldQueue
             app(QueryStats::class)->forget($database);
         });
         $progress->finish($error, $version);
-        $error === null && app(DatabaseReplicas::class)->makeAgain($server, DatabaseType::Postgresql);
+        $error === null && app(DatabaseReplicas::class)->makeAgain($server, $type);
         rescue(fn() => $watch->check($connections->for($server)), report: false);
         $connections->disconnect($server);
     }
 
     public function failed(?Throwable $exception): void
     {
-        (new EngineUpgrade($this->engine))->finish("The change to {$this->engine->name()} {$this->to} stopped before it finished, and apps Coresmith stopped may still be stopped. Open {$this->engine->server?->name}'s databases to see which version runs.");
+        $to = app(EngineUpgraders::class)->for($this->engine->type)->label($this->to);
+        (new EngineUpgrade($this->engine))->finish("The change to {$this->engine->name()} {$to} stopped before it finished, and apps Coresmith stopped may still be stopped. Open {$this->engine->server?->name}'s databases to see which version runs.");
     }
 
     private function backUp(SSHConnection $connection, DatabaseManager $databases): void
@@ -149,6 +152,6 @@ final class ChangeEngineVersion implements ShouldQueue
      */
     private function databases(): Collection
     {
-        return ManagedDatabase::query()->where('server_id', $this->engine->server_id)->where('type', DatabaseType::Postgresql)->where('status', ManagedDatabase::READY)->where('is_external', false)->orderBy('name')->get();
+        return ManagedDatabase::query()->where('server_id', $this->engine->server_id)->where('type', $this->engine->type)->where('status', ManagedDatabase::READY)->where('is_external', false)->orderBy('name')->get();
     }
 }

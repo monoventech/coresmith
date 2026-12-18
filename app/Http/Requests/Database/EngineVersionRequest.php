@@ -12,7 +12,7 @@ use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
-use App\Services\Database\PostgresVersions;
+use App\Services\Database\EngineUpgraders;
 use App\Services\Teams\TeamAccess;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -45,7 +45,7 @@ final class EngineVersionRequest extends FormRequest
         $engine = DatabaseEngine::of($server, $this->route('database')->type);
 
         return [
-            ...($back ? ['name' => ['required', 'string', Rule::in([$server->name])]] : ['to' => ['required', 'integer', Rule::in(PostgresVersions::newerThan($engine->version))]]),
+            ...($back ? ['name' => ['required', 'string', Rule::in([$server->name])]] : ['to' => ['required', 'integer', Rule::in(EngineUpgraders::newer($engine->type, $server, $engine->version))]]),
             'stop' => ['array'],
             'stop.*' => ['string', $this->near(...), $this->seen(...)],
         ];

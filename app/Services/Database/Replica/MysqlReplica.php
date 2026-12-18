@@ -19,6 +19,7 @@ use App\Services\Database\EngineTuner;
 use App\Services\Database\History\MysqlHistory;
 use App\Services\Database\History\MysqlHistoryScripts;
 use App\Services\Database\MysqlDriver;
+use App\Services\Database\MysqlVersions;
 use App\Services\Server\PackageManagerFactory;
 use App\Services\Server\PackageNames;
 use App\Services\Server\ServerMemory;
@@ -100,9 +101,16 @@ final class MysqlReplica extends ReplicaEngine
             throw new ReplicaRefused("{$engine} on {$server->name} wasn't installed by Coresmith or already holds databases, so {$server->name} can't keep a replica. Pick another server.");
         }
 
+        $stream = MysqlVersions::stream($server, $facts->notes['release'] ?? null);
+        $modules = match (true) {
+            $stream !== null => 'dnf -y -q module enable ' . escapeshellarg($stream),
+            MysqlVersions::canChangeOn($server) => 'dnf -y -q module reset mysql',
+            default => null,
+        };
+        $modules === null || $connection->execute($modules, sudo: true, timeout: self::INSTALL_SECONDS)->throw();
         $package = (string) PackageNames::on($server, 'mysql-server');
         $install = PackageManagerFactory::for($server)->install([$package]);
-        $result = $connection->execute($install, sudo: true, timeout: self::INSTALL_SECONDS);
+        $result = $connection->execute($stream === null ? $install : "{$install} && dnf -y -q distro-sync " . MysqlVersions::PACKAGES, sudo: true, timeout: self::INSTALL_SECONDS);
 
         if (!$result->successful()) {
             throw new ReplicaRefused("Coresmith couldn't install {$engine} on {$server->name}. It said: " . Str::limit(trim((string) Str::afterLast(trim($result->output), "\n")), 200));

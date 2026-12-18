@@ -10,8 +10,7 @@ namespace App\Jobs;
 
 use App\Models\DatabaseEngine;
 use App\Services\Database\EngineUpgrade;
-use App\Services\Database\PostgresUpgrade;
-use App\Services\Database\PostgresVersions;
+use App\Services\Database\EngineUpgraders;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -39,7 +38,7 @@ final class RemoveOldEngine implements ShouldBeUnique, ShouldQueue
         return (string) $this->engine->getKey();
     }
 
-    public function handle(SSHConnectionManager $connections, PostgresUpgrade $upgrade): void
+    public function handle(SSHConnectionManager $connections, EngineUpgraders $upgraders): void
     {
         $engine = $this->engine->fresh();
         $kept = ((array) $engine?->upgrade)['kept'] ?? null;
@@ -48,14 +47,14 @@ final class RemoveOldEngine implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        if (PostgresVersions::major($engine->version) === $kept) {
+        if (EngineUpgraders::major($engine->type, $engine->version) === $kept) {
             (new EngineUpgrade($engine))->forgot();
 
             return;
         }
 
         try {
-            $upgrade->forget($connections->for($engine->server), $kept);
+            $upgraders->for($engine->type)->forget($connections->for($engine->server), $kept);
             (new EngineUpgrade($engine))->forgot();
         } finally {
             $connections->disconnect($engine->server);

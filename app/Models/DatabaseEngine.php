@@ -13,6 +13,7 @@ use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\MysqlDriver;
+use App\Services\Database\MysqlVersions;
 use App\Services\Database\PostgresVersions;
 use Database\Factories\DatabaseEngineFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
@@ -54,8 +55,16 @@ class DatabaseEngine extends Model
         return self::query()->where('server_id', $server->getKey())->when($type !== null, fn($query) => $query->where('type', $type))->get()->first(fn(self $engine): bool => $engine->changing());
     }
 
-    public static function startOn(Server $server, ?int $major): void
+    public static function startOn(Server $server, ?int $major, DatabaseType $type = DatabaseType::Postgresql): void
     {
+        if ($type === DatabaseType::Mysql) {
+            if ($major !== null && MysqlVersions::canChangeOn($server)) {
+                self::of($server, $type)->forceFill(['starts_on' => MysqlVersions::streamFor($server, $major) === null ? null : $major])->save();
+            }
+
+            return;
+        }
+
         if ($major !== null && in_array($major, PostgresVersions::toStartOn($server), true)) {
             self::of($server, DatabaseType::Postgresql)->forceFill(['starts_on' => $major === PostgresVersions::usualOn($server) ? null : $major])->save();
         }

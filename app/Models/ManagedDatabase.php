@@ -15,6 +15,7 @@ use App\Enums\ServerStatus;
 use App\Jobs\KeepPool;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
+use App\Services\Database\MysqlVersions;
 use App\Services\Database\PostgresVersions;
 use App\Services\Database\RedisMemory;
 use Database\Factories\ManagedDatabaseFactory;
@@ -205,7 +206,11 @@ class ManagedDatabase extends Model
 
     public function versioned(): bool
     {
-        return $this->type === DatabaseType::Postgresql && $this->tunable() && $this->server !== null && PostgresVersions::canChangeOn($this->server);
+        return $this->tunable() && $this->server !== null && match ($this->type) {
+            DatabaseType::Postgresql => PostgresVersions::canChangeOn($this->server),
+            DatabaseType::Mysql => MysqlVersions::canChangeOn($this->server),
+            default => false,
+        };
     }
 
     public function backupsInTrouble(): bool
