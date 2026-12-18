@@ -74,6 +74,7 @@ final readonly class HistoryBucket
 
         foreach ($lines as $later => $line) {
             $folder = "{$line['folder']}/{$line['line']}/log/";
+            $next = $lines[$later + 1]['first'] ?? null;
 
             foreach ($this->offsite->everything($destination, $folder, $later === 0 ? $folder . $copy->starts_at : '', self::PAGES) as $object) {
                 if ($later > 0 && $engine->turn() !== null && preg_match('~/log/(' . $engine->turn() . ')\.(\d+)\.gz$~', $object['key'], $turn) === 1) {
@@ -82,7 +83,7 @@ final readonly class HistoryBucket
                     continue;
                 }
 
-                if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1) {
+                if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1 || ($next !== null && !$engine->precedes($copy->history, $piece[1], $next))) {
                     continue;
                 }
 

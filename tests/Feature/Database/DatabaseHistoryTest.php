@@ -777,3 +777,23 @@ test('a rebuild from before a switch reads on into the stretch after it, with th
     'where they meet' => ['000000020000000000000005', ['00000002.history', '000000010000000000000003', '000000010000000000000004', '000000020000000000000005', '000000020000000000000006']],
     'with a hole between' => ['000000020000000000000007', ['000000010000000000000003', '000000010000000000000004']],
 ]);
+
+test('a rebuild across a takeover leaves out what the old server wrote after the replica took over', function (int $wrote) {
+    historyBucket($this->team);
+    $after = '01kd0000000000000000000000';
+    $history = historyOn($this->server, ['line' => $after, 'successors' => [HISTORY_LINE => ['line' => $after, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000006', 'first' => '000000020000000000000005', 'at' => 1797420000]]]);
+    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:59:00', ['line' => HISTORY_LINE]);
+    $moment = CarbonImmutable::parse('2026-12-16 11:58:00', 'UTC')->getTimestamp();
+    $listed = [
+        HISTORY_LINE => ['000000010000000000000003' => $moment - 900, '000000010000000000000004' => $moment - 600, '000000010000000000000005' => $moment + $wrote, '000000010000000000000006' => $moment + $wrote + 30],
+        $after => ['00000002.history' => $moment - 590, '000000020000000000000005' => $moment - 300, '000000020000000000000006' => $moment + 60],
+    ];
+    Http::fake(function (Request $request) use ($listed) {
+        $line = Str::betweenFirst(urldecode($request->url()), HISTORY_FOLDER . '/', '/log/');
+
+        return Http::response(historyObjects(array_map(fn(string $name, int $at): string => "{$name}.{$at}.gz", array_keys($listed[$line] ?? []), $listed[$line] ?? []), HISTORY_FOLDER . "/{$line}/log/"));
+    });
+
+    expect(array_column(app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, $moment), 'name'))
+        ->toBe(['00000002.history', '000000010000000000000003', '000000010000000000000004', '000000020000000000000005', '000000020000000000000006']);
+})->with(['before the moment' => -200, 'after the moment' => 10]);

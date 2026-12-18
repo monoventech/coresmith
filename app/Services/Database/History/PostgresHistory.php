@@ -177,6 +177,11 @@ final readonly class PostgresHistory extends HistoryEngine
         return $this->number($history, $first) <= $this->number($history, $last) + 1;
     }
 
+    public function precedes(DatabaseHistory $history, string $piece, string $other): bool
+    {
+        return $this->number($history, $piece) < $this->number($history, $other);
+    }
+
     public function step(DatabaseHistoryCopy $copy, ?string $last, string $name): LogStep
     {
         $number = fn(string $segment): int => $this->number($copy->history, $segment);

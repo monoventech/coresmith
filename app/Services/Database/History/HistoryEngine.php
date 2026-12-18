@@ -54,6 +54,11 @@ abstract readonly class HistoryEngine
         return false;
     }
 
+    public function precedes(DatabaseHistory $history, string $piece, string $other): bool
+    {
+        return strcmp($piece, $other) < 0;
+    }
+
     public function turn(): ?string
     {
         return null;

@@ -237,7 +237,7 @@ final readonly class DatabaseHistories
     }
 
     /**
-     * @return list<array{line: string, folder: string}>
+     * @return list<array{line: string, folder: string, first: string}>
      */
     public function after(DatabaseHistory $history, string $line): array
     {
@@ -245,7 +245,7 @@ final readonly class DatabaseHistories
         $chain = [];
 
         while (isset($links[$line]) && count($chain) < self::MOST_LINKS && $this->whole($history, $links[$line])) {
-            $chain[] = ['line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder']];
+            $chain[] = ['line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder'], 'first' => (string) $links[$line]['first']];
             $line = (string) $links[$line]['line'];
         }
 
