@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\DatabaseType;
+use App\Models\Concerns\IgnoresJsonKeyOrder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DatabaseHistory extends Model
 {
-    use HasFactory, HasUlids;
+    use HasFactory, HasUlids, IgnoresJsonKeyOrder;
 
     public const STARTING = 'starting';
 
@@ -69,6 +70,7 @@ class DatabaseHistory extends Model
             'told_at' => 'datetime',
             'checked_at' => 'datetime',
             'cleared_at' => 'datetime',
+            'successors' => 'array',
         ];
     }
 }

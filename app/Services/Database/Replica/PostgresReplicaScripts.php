@@ -284,6 +284,7 @@ final class PostgresReplicaScripts
             for try in $(seq 120); do [ "$(ask -d postgres -c "SELECT pg_last_wal_replay_lsn() > '$upto'::pg_lsn")" = t ] && break; sleep 0.5; done
             [ "$(ask -d postgres -c "SELECT pg_last_wal_replay_lsn() > '$upto'::pg_lsn")" = t ] || { say behind; exit 3; }
         fi
+        [ "$follows" = f ] || [ ! -d ~postgres/coresmith-log ] || find ~postgres/coresmith-log -name '*.gz' -delete
         [ "$follows" = f ] || [ "$(ask -d postgres -c 'SELECT pg_promote(true, 60)')" = t ] || { say "refused $(logged "$major" "$(($(date +%s) - 150))")"; exit 3; }
         last=$(ask -d postgres -c 'SELECT coalesce(extract(epoch FROM pg_last_xact_replay_timestamp()), 0)::bigint')
         ask -d postgres -c 'ALTER SYSTEM RESET primary_conninfo' -c 'ALTER SYSTEM RESET primary_slot_name' -c 'ALTER SYSTEM RESET hot_standby_feedback' -c "ALTER SYSTEM SET max_slot_wal_keep_size = '${keep}MB'" -c 'SELECT pg_reload_conf()' -c "SELECT pg_create_physical_replication_slot('coresmith_replica', true) WHERE NOT EXISTS (SELECT FROM pg_replication_slots WHERE slot_name = 'coresmith_replica')" > /dev/null
