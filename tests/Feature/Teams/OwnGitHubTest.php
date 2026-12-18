@@ -12,6 +12,7 @@ use App\Services\Git\GitHub\ApplicationRelinker;
 use App\Services\Git\GitHub\GitHubAppRegistrar;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\GitHubConnector;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Inertia\Testing\AssertableInertia;
 
@@ -221,4 +222,56 @@ test('a deployer, who adds no apps, is offered nothing to connect', function () 
     $this->actingAs($deployer)->get(route('account.git'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
         ->where('registration', null)
         ->where('can.connect', false));
+});
+
+test("however a member's own GitHub goes from a team, its token is revoked at GitHub and no copy stays, and its other teams keep theirs", function (Closure $remove) {
+    Http::fake(['api.github.com/installation/token' => Http::response(null, 204)]);
+    $setup = ownGitHubSetup();
+    $setup['own']->forceFill(['access_token' => 'ghs_lena_own', 'token_expires_at' => now()->addHour()])->save();
+    $elsewhere = Team::factory()->create();
+    $elsewhere->members()->attach($setup['developer'], ['role' => TeamRole::Developer->value]);
+    $kept = SourceProvider::factory()->githubApp(GitHubApp::factory()->create(['team_id' => $elsewhere->id, 'user_id' => $setup['developer']->id]))
+        ->create(['team_id' => $elsewhere->id, 'user_id' => $setup['developer']->id, 'access_token' => 'ghs_lena_elsewhere', 'token_expires_at' => now()->addHour()]);
+
+    $remove($setup);
+
+    $own = SourceProvider::withTrashed()->findOrFail($setup['own']->id);
+
+    expect($own->trashed())->toBeTrue()
+        ->and([$own->getRawOriginal('access_token'), $own->getRawOriginal('refresh_token'), $own->token_expires_at])->toBe([null, null, null])
+        ->and(GitHubApp::query()->where('user_id', $setup['developer']->id)->pluck('team_id')->all())->toBe([$elsewhere->id])
+        ->and($kept->fresh()->access_token)->toBe('ghs_lena_elsewhere')
+        ->and($setup['team_connection']->fresh()->access_token)->not->toBeNull();
+    Http::assertSentCount(1);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE'
+        && $request->url() === 'https://api.github.com/installation/token'
+        && $request->header('Authorization') === ['Bearer ghs_lena_own']);
+})->with([
+    'its member removes it' => [fn(array $setup) => test()->actingAs($setup['developer'])->delete(route('account.git.destroy'))->assertSessionHas('success')],
+    'an owner removes it' => [fn(array $setup) => test()->actingAs($setup['owner'])->delete(route('source-providers.members.destroy', $setup['own']))->assertSessionHas('success', 'Removed.')],
+    'its member leaves the team' => [fn(array $setup) => test()->actingAs($setup['owner'])->delete(route('teams.members.destroy', [$setup['team'], $setup['developer']]))->assertSessionHas('success', 'Member removed.')],
+]);
+
+test("a member's own GitHub still goes when GitHub can't be reached to revoke its token", function () {
+    Http::fake(['api.github.com/*' => Http::failedConnection()]);
+    ['developer' => $developer, 'own' => $own] = ownGitHubSetup();
+
+    test()->actingAs($developer)->delete(route('account.git.destroy'))->assertSessionHas('success');
+
+    $gone = SourceProvider::withTrashed()->findOrFail($own->id);
+
+    expect($gone->trashed())->toBeTrue()
+        ->and($gone->getRawOriginal('access_token'))->toBeNull()
+        ->and(GitHubApp::query()->where('user_id', $developer->id)->exists())->toBeFalse();
+    Http::assertSentCount(1);
+});
+
+test('an account deleted any way at all takes its own GitHub with it, so no team inherits it', function () {
+    ['team' => $team, 'developer' => $developer, 'own' => $own, 'team_connection' => $teamConnection] = ownGitHubSetup();
+
+    $developer->delete();
+
+    expect(SourceProvider::query()->where('team_id', $team->id)->pluck('id')->all())->toBe([$teamConnection->id])
+        ->and(SourceProvider::withTrashed()->findOrFail($own->id)->getRawOriginal('access_token'))->toBeNull()
+        ->and(collect(app(GitHubApps::class)->available($team))->pluck('key')->all())->toBe([$teamConnection->github_app_id]);
 });
