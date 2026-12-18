@@ -15,6 +15,8 @@ use App\Exceptions\TestCopyStuck;
 use App\Jobs\FillNewDatabase;
 use App\Jobs\GoBackInTime;
 use App\Jobs\MakeTestCopy;
+use App\Jobs\RefreshTestCopy;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
@@ -28,6 +30,7 @@ use App\Services\Database\DatabaseData;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\DataColumn;
 use App\Services\Database\DataTable;
+use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RestorePlaces;
 use App\Services\Database\RestoreProgress;
 use App\Services\Database\SqlAnswer;
@@ -60,6 +63,7 @@ final readonly class TestCopies
         private TestCopyGate $gate,
         private SSHConnectionManager $connections,
         private TeamBilling $billing,
+        private DatabaseHistories $histories,
     ) {}
 
     public function refusal(ManagedDatabase $source): ?string
@@ -144,6 +148,50 @@ final readonly class TestCopies
         };
 
         return $copy;
+    }
+
+    public function kept(Server $server, ManagedDatabase $source, ?CarbonImmutable $moment): DatabaseHistoryCopy
+    {
+        $history = DatabaseHistory::of($server, $source->type);
+        $kept = $moment === null || $history === null || $this->histories->refusal($server) !== null || $moment->lt($source->created_at) ? null : $this->histories->copyFor($history, $moment);
+
+        return $kept ?? throw ValidationException::withMessages(['moment' => "Coresmith can't go back to that minute. Pick one it has kept."]);
+    }
+
+    /**
+     * @param  list<string>  $stop
+     * @param  list<HiddenColumn>|null  $hides
+     */
+    public function refresh(User $user, ManagedDatabase $copy, string $from, array $stop, ?array $hides): ?string
+    {
+        $source = $copy->testCopySource();
+
+        if ($source === null) {
+            return ((array) $copy->branch)['of_name'] . " is gone, so {$copy->name} can't be refreshed.";
+        }
+
+        $server = $copy->server;
+        $refusal = $this->refusal($source);
+        $refusal === null || throw ValidationException::withMessages(['from' => $refusal]);
+
+        if ($from === self::NOW && !$server?->is($source->server) && $source->team?->backupDestination === null) {
+            throw ValidationException::withMessages(['from' => "A backup made now reaches {$server?->name} through your bucket, and this team has none. Refresh it from {$source->name}'s newest backup, or connect a bucket in Settings, Team first."]);
+        }
+
+        $stamp = $from === self::NEWEST ? $this->newest($source, $server)->stamp : now()->format('YmdHis');
+        $by = (string) $user->getKey();
+
+        $claimed = $copy->newQuery()->whereKey($copy->getKey())->where(fn($query) => $query->whereNull('restore')->orWhere('restore->state', '!=', 'running'))->update(['restore' => json_encode([
+            'state' => 'running', 'stamp' => $stamp, 'step' => 'queued', 'copy_of' => $source->name, 'of' => (string) $source->getKey(), 'test' => true, 'refresh' => true, 'safety' => null, 'error' => null, 'by' => $by, 'started_at' => now()->toIso8601String(), 'finished_at' => null,
+        ])]);
+
+        if ($claimed === 0) {
+            return "{$copy->name} is already being filled. Try again once it's done.";
+        }
+
+        RefreshTestCopy::dispatch($copy->fresh() ?? $copy, $from, $stamp, $stop, $by, $hides === null ? null : array_map(fn(HiddenColumn $hide): array => $hide->toArray(), $hides));
+
+        return null;
     }
 
     /**

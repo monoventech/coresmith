@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\DatabaseBackupApiController;
 use App\Http\Controllers\Api\DeploymentApiController;
 use App\Http\Controllers\Api\ProjectApiController;
 use App\Http\Controllers\Api\ServerApiController;
+use App\Http\Controllers\Api\TestCopyApiController;
 use App\Http\Controllers\CaddyAskController;
 use App\Http\Controllers\CheckInCallController;
 use App\Http\Controllers\GitHubWebhookController;
@@ -88,6 +89,12 @@ Route::prefix('v1')->middleware(['auth:sanctum', 'throttle:120,1,api-v1', 'plan'
         ->middleware(['token.can:database.backup', 'throttle:10,1,database-backup'])->name('api.databases.backups.store');
     Route::post('databases/{database}/copies', [DatabaseBackupApiController::class, 'copy'])
         ->middleware(['token.can:database.restore', 'throttle:6,1,database-copy'])->name('api.databases.copies.store');
+    Route::get('databases/{database}/test-copies/columns', [TestCopyApiController::class, 'columns'])
+        ->middleware(['token.can:database.restore', 'throttle:30,1,api-test-copy-columns'])->name('api.databases.test-copies.columns');
+    Route::post('databases/{database}/test-copies', [TestCopyApiController::class, 'store'])
+        ->middleware(['token.can:database.restore', 'throttle:6,1,api-test-copy'])->name('api.databases.test-copies.store');
+    Route::post('databases/{database}/refresh', [TestCopyApiController::class, 'refresh'])
+        ->middleware(['token.can:database.restore', 'throttle:6,1,api-test-copy'])->name('api.databases.refresh');
 
     Route::get('applications/{application}/deployments', [DeploymentApiController::class, 'index'])
         ->middleware('token.can:application.view')->name('api.deployments.index');

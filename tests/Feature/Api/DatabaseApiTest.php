@@ -8,6 +8,7 @@ use App\Enums\TeamRole;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\FillNewDatabase;
+use App\Jobs\RefreshTestCopy;
 use App\Models\ApiToken;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
@@ -83,6 +84,7 @@ test('databases are listed with their state, their apps and their last backup', 
             'applications' => [['id' => $app->id, 'name' => 'shop']],
             'last_backup_at' => $database->last_backup_at->toIso8601String(),
             'last_backup_error' => null,
+            'test_copy' => null,
             'created_at' => $database->created_at->toIso8601String(),
         ]);
 
@@ -122,6 +124,9 @@ test('every endpoint asks for its own ability', function (string $method, string
     ['GET', '/databases/{id}/backups', Ability::ViewDatabase],
     ['POST', '/databases/{id}/backups', Ability::BackupDatabase],
     ['POST', '/databases/{id}/copies', Ability::RestoreDatabase],
+    ['GET', '/databases/{id}/test-copies/columns', Ability::RestoreDatabase],
+    ['POST', '/databases/{id}/test-copies', Ability::RestoreDatabase],
+    ['POST', '/databases/{id}/refresh', Ability::RestoreDatabase],
 ]);
 
 test('databases of another team, or kept from someone, are not found', function (string $method, string $path) {
@@ -394,4 +399,63 @@ test('an app kept from someone is one they cannot add a database to', function (
 
     $this->withHeaders($headers)->postJson('/api/v1/databases', ['type' => 'redis', 'application_id' => $app->id])->assertUnprocessable()->assertJsonPath('errors.application_id.0', 'Pick an app you can change.');
     Queue::assertNothingPushed();
+});
+
+test('a test copy is made over the API with the columns it hides, and its JSON says what it is a copy of', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase, Ability::ViewDatabase]);
+    $hides = [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']];
+
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'newest'])->assertUnprocessable()->assertJsonPath('errors.hides.0', 'Send hides as a list of columns, each with a table, a column and as: email, text or empty.');
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'yesterday', 'hides' => []])->assertUnprocessable()->assertJsonPath('errors.from.0', 'Send newest, now or moment as from.');
+    $this->withHeaders($headers)->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'newest', 'hides' => $hides])->assertAccepted()
+        ->assertJsonPath('data.name', 'shop_test')->assertJsonPath('data.status', 'creating')->assertJsonPath('data.server_id', $server->id);
+
+    Queue::assertPushed(FillNewDatabase::class, 1);
+    $copy = ManagedDatabase::query()->where('name', 'shop_test')->sole();
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$copy->id}")->assertOk()
+        ->assertJsonPath('data.test_copy.of', $database->id)->assertJsonPath('data.test_copy.of_name', 'shop')
+        ->assertJsonPath('data.test_copy.hides', $hides)->assertJsonPath('data.test_copy.filling', false)->assertJsonPath('data.test_copy.refreshed_at', null);
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$database->id}")->assertJsonPath('data.test_copy', null);
+
+    $database->delete();
+    $this->withHeaders($headers)->getJson("/api/v1/databases/{$copy->id}")->assertJsonPath('data.test_copy.of', null)->assertJsonPath('data.test_copy.of_name', 'shop');
+});
+
+test('a test copy refreshes over the API without a typed name, once at a time, and only a test copy can', function () {
+    ['team' => $team, 'server' => $server, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo('-maxdepth 1 -type f', "shop-20261217020000.sql.gz\t2048\n"));
+    $copy = ManagedDatabase::factory()->postgres()->for($server)->for($team)->create(['name' => 'shop_test', 'db_user' => 'shop_test', 'status' => ManagedDatabase::READY, 'branch' => ['of' => (string) $database->id, 'of_name' => 'shop', 'from' => 'newest', 'hides' => [], 'made_at' => now()->toIso8601String(), 'refreshed_at' => null]]);
+    $elsewhere = Application::factory()->for($team)->for(Server::factory()->for($team)->active())->create();
+    $headers = databaseApiToken($team, [Ability::RestoreDatabase]);
+    $refresh = fn(array $body, ?ManagedDatabase $on = null) => $this->withHeaders($headers)->postJson('/api/v1/databases/' . ($on ?? $copy)->id . '/refresh', $body);
+
+    $refresh(['from' => 'newest'], $database)->assertUnprocessable()->assertJsonPath('message', "shop isn't a test copy, so there's nothing to refresh it from.");
+    $refresh(['from' => 'newest', 'stop' => [$elsewhere->id]])->assertUnprocessable()->assertJsonValidationErrors(['stop.0' => 'Only apps on web-01, or connected to shop_test, can be stopped.']);
+    $refresh(['from' => 'newest', 'hides' => [['table' => 'users', 'column' => 'email', 'as' => 'text']]])->assertAccepted()->assertJsonPath('data.status', 'refreshing');
+    $refresh(['from' => 'newest'])->assertConflict()->assertJsonPath('message', "shop_test is already being filled. Try again once it's done.");
+
+    Queue::assertPushed(RefreshTestCopy::class, fn(RefreshTestCopy $job): bool => $job->copy->is($copy) && $job->from === 'newest' && $job->hides == [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'text']]);
+    $copy->forceFill(['restore' => null])->save();
+    $database->delete();
+    $refresh(['from' => 'newest'])->assertUnprocessable()->assertJsonPath('message', "shop is gone, so shop_test can't be refreshed.");
+});
+
+test('a Developer makes test copies only of the databases they added', function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    $developer = User::factory()->create();
+    app(TeamAccess::class)->grant($team, $developer, $database);
+
+    $this->withHeaders(databaseApiToken($team, [Ability::RestoreDatabase], TeamRole::Developer, $developer))->postJson("/api/v1/databases/{$database->id}/test-copies", ['from' => 'now', 'hides' => []])
+        ->assertForbidden()->assertJsonPath('message', 'You can make test copies only of the databases you added.');
+    Queue::assertNothingPushed();
+});
+
+test("a source's columns come over the API, and a server that does not answer is a 503 that says so", function () {
+    ['team' => $team, 'database' => $database] = databaseApiSetup();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->refuseConnections());
+
+    $this->withHeaders(databaseApiToken($team, [Ability::RestoreDatabase]))->getJson("/api/v1/databases/{$database->id}/test-copies/columns")
+        ->assertStatus(503)->assertJsonPath('message', "Coresmith couldn't read shop's columns, because web-01 didn't answer. Try again once it does, or use Restore as a new database for a plain copy.");
 });

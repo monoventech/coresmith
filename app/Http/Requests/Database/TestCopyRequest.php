@@ -28,12 +28,27 @@ final class TestCopyRequest extends FormRequest
             'on' => ['nullable', 'string'],
             'from' => ['required', Rule::in(TestCopies::SOURCES)],
             'moment' => ['required_if:from,' . TestCopies::MOMENT, 'nullable', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s'],
-            'hides' => ['present', 'array', 'max:' . self::MOST_HIDDEN],
+            ...self::hiding('present'),
+        ];
+    }
+
+    /**
+     * @return array<string, array<mixed>>
+     */
+    public static function hiding(string $presence): array
+    {
+        return [
+            'hides' => [$presence, 'array', 'max:' . self::MOST_HIDDEN],
             'hides.*.schema' => ['nullable', 'string', 'max:63'],
             'hides.*.table' => ['required', 'string', 'max:64'],
             'hides.*.column' => ['required', 'string', 'max:64'],
             'hides.*.as' => ['required', Rule::in(HiddenColumn::KINDS)],
         ];
+    }
+
+    public static function at(mixed $value): ?CarbonImmutable
+    {
+        return is_string($value) ? CarbonImmutable::createFromFormat(strlen($value) === 16 ? '!Y-m-d\TH:i' : '!Y-m-d\TH:i:s', $value, 'UTC') ?: null : null;
     }
 
     /**
@@ -59,8 +74,6 @@ final class TestCopyRequest extends FormRequest
 
     public function moment(): ?CarbonImmutable
     {
-        $value = $this->validated('moment');
-
-        return is_string($value) ? CarbonImmutable::createFromFormat(strlen($value) === 16 ? '!Y-m-d\TH:i' : '!Y-m-d\TH:i:s', $value, 'UTC') ?: null : null;
+        return self::at($this->validated('moment'));
     }
 }

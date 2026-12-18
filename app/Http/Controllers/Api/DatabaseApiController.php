@@ -18,6 +18,8 @@ use App\Models\Server;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\NewDatabase;
 use App\Services\Database\PostgresVersions;
+use App\Services\Database\TestCopies\HiddenColumn;
+use App\Services\Database\TestCopies\TestCopies;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
@@ -142,6 +144,24 @@ final class DatabaseApiController extends ApiController
     }
 
     /**
+     * @param  list<string>  $sources
+     * @return array{of: string|null, of_name: string, hides: list<array{schema: string|null, table: string, column: string, as: string}>, filling: bool, made_at: string|null, refreshed_at: string|null}
+     */
+    private function testCopy(ManagedDatabase $copy, array $sources): array
+    {
+        $branch = (array) $copy->branch;
+
+        return [
+            'of' => in_array($branch['of'], $sources, true) ? (string) $branch['of'] : null,
+            'of_name' => (string) ($branch['of_name'] ?? ''),
+            'hides' => array_map(fn(HiddenColumn $hide): array => $hide->toArray(), app(TestCopies::class)->hides($copy)),
+            'filling' => ($branch['filling'] ?? false) === true,
+            'made_at' => is_string($branch['made_at'] ?? null) ? $branch['made_at'] : null,
+            'refreshed_at' => is_string($branch['refreshed_at'] ?? null) ? $branch['refreshed_at'] : null,
+        ];
+    }
+
+    /**
      * @param  Collection<int, ManagedDatabase>  $databases
      * @return list<array<string, mixed>>
      */
@@ -150,6 +170,7 @@ final class DatabaseApiController extends ApiController
         $databases = ManagedDatabase::query()->getModel()->newCollection($databases->all())->load(['server', 'applications']);
         $stopped = DatabaseEngine::stoppedOn($databases->pluck('server_id'));
         $seen = app(TeamAccess::class)->applications($request->user(), $this->team($request))->whereIn('applications.id', $databases->flatMap(fn(ManagedDatabase $database): array => $database->applications->modelKeys()))->pluck('applications.id')->all();
+        $sources = ManagedDatabase::query()->whereIn('id', $databases->filter(fn(ManagedDatabase $database): bool => $database->isTestCopy())->map(fn(ManagedDatabase $database): string => (string) $database->branch['of']))->pluck('id')->all();
 
         return $databases->map(fn(ManagedDatabase $database): array => [
             'id' => $database->id,
@@ -162,6 +183,7 @@ final class DatabaseApiController extends ApiController
             'applications' => $database->applications->whereIn('id', $seen)->sortBy('name')->map(fn(Application $application): array => ['id' => $application->id, 'name' => $application->name])->values()->all(),
             'last_backup_at' => $database->last_backup_at?->toIso8601String(),
             'last_backup_error' => $database->last_backup_error,
+            'test_copy' => $database->isTestCopy() ? $this->testCopy($database, $sources) : null,
             'created_at' => $database->created_at?->toIso8601String(),
         ])->values()->all();
     }

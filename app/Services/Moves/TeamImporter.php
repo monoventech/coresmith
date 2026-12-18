@@ -220,9 +220,12 @@ final class TeamImporter
             }
         }
 
+        $databases = [];
+
         foreach ($this->records($payload, 'databases') as $record) {
             $database = (new ManagedDatabase)->forceFill(['team_id' => $team->id, 'server_id' => $servers[(string) $record['server']]->id, 'project_id' => $projects[(string) ($record['project'] ?? '')] ?? $environments[(string) ($record['environment'] ?? '')]['project'] ?? null, ...MoveColumns::pick($record, MoveColumns::DATABASES)]);
             $database->save();
+            $databases[(string) ($record['ref'] ?? $database->id)] = [$database, is_array($record['branch'] ?? null) ? $record['branch'] : null];
 
             $database->applications()->attach(array_values(array_intersect_key($applications, array_flip(array_filter((array) ($record['applications'] ?? []), is_string(...))))));
 
@@ -238,6 +241,11 @@ final class TeamImporter
                 $pool = MoveColumns::pick($record['pool'], MoveColumns::DATABASE_POOL);
                 (new DatabasePool)->forceFill(['database_id' => $database->getKey(), ...$pool, ...($pool['state'] === DatabasePool::ON ? ['switched_at' => null] : [])])->save();
             }
+        }
+
+        foreach ($databases as [$database, $branch]) {
+            $of = is_array($branch) && isset($branch['of']) ? ($databases[(string) $branch['of']][0] ?? null) : null;
+            $branch === null || $database->forceFill(['branch' => $of === null ? $branch : [...$branch, 'of' => (string) $of->id]])->save();
         }
 
         foreach ($this->records($payload, 'services') as $record) {
