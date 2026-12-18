@@ -408,7 +408,7 @@ test.describe('database passwords', () => {
 
         await expect(page.getByTestId('database-password')).toHaveCount(0)
         await expect(page.getByTestId('database-password-note')).toHaveText(
-            'The password can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'
+            'The password can be shown once, then only rotating gives you a new one. Both are recorded in the audit log.'
         )
 
         const password = await showPassword(page)
@@ -447,7 +447,7 @@ test.describe('database passwords', () => {
         await expect(dialog(page)).toHaveCount(0)
         await expect(page.getByTestId('database-password')).toHaveCount(0)
         await expect(page.getByTestId('database-password-note')).toHaveText(
-            'The password can be shown once, then only rotating gives you a new one. Both are recorded in the activity log.'
+            'The password can be shown once, then only rotating gives you a new one. Both are recorded in the audit log.'
         )
     })
 

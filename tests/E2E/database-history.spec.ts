@@ -198,7 +198,7 @@ test.describe('going back in time', () => {
     test('without a bucket or the plan, the card says what it needs and offers nothing else', async ({ page }) => {
         const current = await showing(page, { ...OFF, needs_bucket: true })
         await expect(card(page).getByTestId('history-bucket')).toContainText('It needs a bucket.')
-        await expect(card(page).getByRole('link', { name: 'Connect one in Settings' })).toHaveAttribute(
+        await expect(card(page).getByRole('link', { name: 'Connect one in Settings, Team' })).toHaveAttribute(
             'href',
             /\/settings\/team$/
         )
