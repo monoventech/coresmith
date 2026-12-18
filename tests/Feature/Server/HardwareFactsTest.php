@@ -9,23 +9,25 @@ use Carbon\CarbonImmutable;
 use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
-test("the facts read a machine's processor, its cores, the system's own name and the memory installed in it", function () {
-    $facts = (new HardwareFacts)->parse("cpu_model=AMD Ryzen 7 6800H with Radeon Graphics\ncpu_cores=8\nos=Ubuntu 24.04.5 LTS\ninstalled_mb=32768\n");
+test("the facts read a machine's processor, its cores, the system's own name, the memory installed in it and the kind of processor", function () {
+    $facts = (new HardwareFacts)->parse("cpu_model=AMD Ryzen 7 6800H with Radeon Graphics\ncpu_cores=8\nos=Ubuntu 24.04.5 LTS\ninstalled_mb=32768\narch=x86_64\n");
 
     expect($facts)->toBe([
         'cpu_model' => 'AMD Ryzen 7 6800H with Radeon Graphics',
         'cpu_physical_cores' => 8,
         'os_pretty' => 'Ubuntu 24.04.5 LTS',
         'memory_installed_mb' => 32768,
+        'arch' => 'x86_64',
     ]);
 });
 
 test('a fact the machine does not report is left unknown rather than guessed', function () {
-    expect((new HardwareFacts)->parse("cpu_model=\ncpu_cores=0\nos=Debian GNU/Linux 12 (bookworm)\ninstalled_mb=0\n"))->toBe([
+    expect((new HardwareFacts)->parse("cpu_model=\ncpu_cores=0\nos=Debian GNU/Linux 12 (bookworm)\ninstalled_mb=0\narch=x86 64; rm\n"))->toBe([
         'cpu_model' => null,
         'cpu_physical_cores' => null,
         'os_pretty' => 'Debian GNU/Linux 12 (bookworm)',
         'memory_installed_mb' => null,
+        'arch' => null,
     ]);
 });
 
@@ -63,7 +65,7 @@ test('the facts are read with root, since the firmware tables need it', function
 test('facts are stored with when they were read, leaving out what is unknown', function () {
     $this->travelTo(CarbonImmutable::parse('2026-11-10 18:00:00'));
 
-    expect((new HardwareFacts)->toMeta(['cpu_model' => 'Neoverse-N1', 'cpu_physical_cores' => null, 'os_pretty' => null, 'memory_installed_mb' => null]))
+    expect((new HardwareFacts)->toMeta(['cpu_model' => 'Neoverse-N1', 'cpu_physical_cores' => null, 'os_pretty' => null, 'memory_installed_mb' => null, 'arch' => null]))
         ->toBe(['cpu_model' => 'Neoverse-N1', 'facts_at' => '2026-11-10T18:00:00+00:00']);
 });
 

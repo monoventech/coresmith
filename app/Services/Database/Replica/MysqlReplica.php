@@ -104,7 +104,7 @@ final class MysqlReplica extends ReplicaEngine
         $stream = MysqlVersions::stream($server, $facts->notes['release'] ?? null);
         $modules = match (true) {
             $stream !== null => 'dnf -y -q module enable ' . escapeshellarg($stream),
-            MysqlVersions::canChangeOn($server) => 'dnf -y -q module reset mysql',
+            MysqlVersions::modular($server) => 'dnf -y -q module reset mysql',
             default => null,
         };
         $modules === null || $connection->execute($modules, sudo: true, timeout: self::INSTALL_SECONDS)->throw();
