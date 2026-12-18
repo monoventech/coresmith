@@ -258,6 +258,19 @@ test.describe('the team', () => {
         })
     }
 
+    test('the remove dialog says nothing more for someone who connected nothing and sent no invitations', async ({
+        page
+    }) => {
+        await gotoSettings(page, 'Team')
+
+        await member(page, 'rowan@coresmith.test').getByRole('button', { name: 'Remove Rowan Hale' }).click()
+        await expect(dialog(page)).toContainText(ONLY_TEAM)
+        await expect(dialog(page)).not.toContainText('which they connected')
+        await expect(dialog(page)).not.toContainText('they sent')
+        await dialog(page).getByRole('button', { name: 'Keep them' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
     test('the remove dialog keeps the name until it has closed', async ({ page }) => {
         await gotoSettings(page, 'Team')
 
@@ -281,6 +294,32 @@ test.describe('the team', () => {
         expect(await titles.evaluate((seen) => [...seen])).toEqual(['Remove Rowan Hale?'])
         await expect(member(page, 'rowan@coresmith.test')).toHaveCount(1)
     })
+})
+
+test.describe('removing someone from another team', () => {
+    test.afterEach(async ({ page }) => {
+        await backToMonoven(page)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`the remove dialog says what goes with someone who connected GitLab and sent an invitation, with no serious or critical violations in ${theme}`, async ({
+            page
+        }) => {
+            await useTheme(page, theme)
+            await page.goto('/tidewater/settings/team')
+
+            await member(page, 'ivo@coresmith.test').getByRole('button', { name: 'Remove Ivo Brandt' }).click()
+            await expect(dialog(page)).toContainText(
+                'GitLab, which they connected, is disconnected. Apps keep deploying with their own deploy keys. The invitation they sent is cancelled.'
+            )
+
+            expect(await blockingViolations(page)).toEqual([])
+
+            await dialog(page).getByRole('button', { name: 'Keep them' }).click()
+            await expect(dialog(page)).toHaveCount(0)
+            await expect(member(page, 'ivo@coresmith.test')).toHaveCount(1)
+        })
+    }
 })
 
 test.describe('resetting a password while Coresmith cannot send email', () => {

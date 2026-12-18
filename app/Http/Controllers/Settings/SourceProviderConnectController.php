@@ -173,6 +173,7 @@ final class SourceProviderConnectController extends Controller
                 'installation_id' => null,
                 'token_expires_at' => $tokens['expires_in'] === null ? null : now()->addSeconds($tokens['expires_in']),
                 'scopes' => $provider->scopes(),
+                'connected_by' => $user->getKey(),
             ],
         );
 

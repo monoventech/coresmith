@@ -12,6 +12,7 @@ use App\Enums\TeamRole;
 use App\Models\Team;
 use App\Models\TeamInvitation;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -30,8 +31,28 @@ class TeamInvitationFactory extends Factory
             'role' => TeamRole::Member,
             'token_hash' => TeamInvitation::hash(Str::random(TeamInvitation::TOKEN_LENGTH)),
             'link_offered' => false,
+            'invited_by' => fn(array $attributes): ?string => self::sender((string) $attributes['team_id']),
             'expires_at' => now()->addDays(TeamInvitation::VALID_DAYS),
         ];
+    }
+
+    private static function sender(string $teamId): ?string
+    {
+        $member = DB::table('team_user')->where('team_id', $teamId)->whereIn('role', TeamRole::inviting())->orderBy('created_at')->orderBy('user_id')->value('user_id');
+
+        if ($member !== null) {
+            return (string) $member;
+        }
+
+        $team = Team::query()->find($teamId);
+
+        if ($team === null || $team->owner_id === null) {
+            return null;
+        }
+
+        $team->members()->syncWithoutDetaching([$team->owner_id => ['role' => TeamRole::Owner->value]]);
+
+        return (string) $team->owner_id;
     }
 
     public function offered(): static

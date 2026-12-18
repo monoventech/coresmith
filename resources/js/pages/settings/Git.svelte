@@ -25,6 +25,7 @@
         connected: boolean
         expires_at: string | null
         connected_at: string | null
+        connected_by: string | null
     }
 
     type Connectable = { type: string; label: string; scopes: string[]; configured: boolean }
@@ -235,6 +236,11 @@
                     Connected as <span class="font-mono text-[12px]">{provider.name}</span> · {provider.scopes.join(
                         ', '
                     )}
+                    {#if provider.connected_by}
+                        <span class="mt-1 block"
+                            >Connected by {provider.connected_by}. Coresmith disconnects it if they leave the team.</span
+                        >
+                    {/if}
                 </p>
                 {#if provider.connected}
                     <div class="flex items-center gap-3 rounded-md bg-muted px-3.5 py-2.5 text-[12.5px]">
@@ -268,8 +274,8 @@
             <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="connect-card">
                 <h3 class="type-h3 m-0 mb-1">Connect a Git provider</h3>
                 <p class="mb-3 text-[12.5px] text-muted-foreground">
-                    GitLab and Bitbucket tokens list repositories and register webhooks. They clone with a separate
-                    read-only deploy key per app.
+                    Add GitLab and Bitbucket repositories by address under A Git URL in Add an app. Each app gets its
+                    own read-only deploy key. Connecting an account here doesn't list its repositories yet.
                 </p>
                 {#each unconnected as option (option.type)}
                     <div class="flex min-h-11 flex-wrap items-center gap-3 border-t border-border text-[13px]">

@@ -450,7 +450,7 @@ test('a link is only offered while it still opens the invitation', function () {
         ->and($invitations->issuedLink($emailed, ['id' => $emailed->id, 'token' => 'an-emailed-token-00000000000000000000000']))->toBeNull();
 });
 
-test("the link never reaches a deployer's page", function () {
+test("the link never reaches a deployer's page, and a sender who can no longer invite leaves no invitation open", function () {
     teamInvitationsWithoutMail();
     $team = teamInvitationsTeam();
     $admin = teamInvitationsMember($team, TeamRole::Admin);
@@ -473,7 +473,7 @@ test("the link never reaches a deployer's page", function () {
     $team->members()->updateExistingPivot($admin->id, ['role' => TeamRole::Member->value]);
 
     $this->actingAs($admin->fresh())->get(route('teams.index'))
-        ->assertInertia(fn($page) => $page->where('invitations.1.email', 'other@example.com')->where('invitations.1.link', null))
+        ->assertInertia(fn($page) => $page->has('invitations', 0))
         ->assertDontSee($other);
 });
 

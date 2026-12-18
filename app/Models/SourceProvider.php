@@ -47,6 +47,14 @@ class SourceProvider extends Model
         return $this->belongsTo(User::class);
     }
 
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function connector(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'connected_by');
+    }
+
     public function usableBy(User $user, Team $team): bool
     {
         if ($this->team_id !== $team->getKey()) {
