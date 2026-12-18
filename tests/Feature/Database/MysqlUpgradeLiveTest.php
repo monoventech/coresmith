@@ -148,7 +148,7 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
     $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
     $engine = null;
     $made = [];
-    $until = function (CarbonImmutable $moment) use ($histories, $history, $server): DatabaseHistoryCopy {
+    $until = function (CarbonImmutable $moment) use ($histories, $history, $server, $root): DatabaseHistoryCopy {
         for ($check = 0; $check < 60; $check++) {
             $histories->keep(app(SSHConnectionManager::class)->for($server->fresh()), $history->refresh());
             $copy = $histories->copyFor($history, $moment);
@@ -160,7 +160,10 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
             sleep(3);
         }
 
-        throw new RuntimeException("Nothing covers {$moment}: " . ($history->refresh()->error ?? 'no error'));
+        $copies = json_encode($history->copies()->get()->map->only(['state', 'error', 'major', 'taken_at', 'covers_until'])->all());
+        $there = $root('ls -la /var/coresmith/history-mysql 2>&1 | tail -20; for file in said gap at; do [ ! -e "/var/coresmith/history-mysql/$file" ] || echo "$file: $(tail -c 400 "/var/coresmith/history-mysql/$file")"; done; systemctl list-units --all --no-legend "coresmith-history*" 2>&1 | head -5');
+
+        throw new RuntimeException("Nothing covers {$moment}: " . ($history->refresh()->error ?? 'no error') . " in state {$history->state}, copies {$copies}\n{$there}");
     };
 
     try {
