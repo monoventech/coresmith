@@ -126,20 +126,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('settings/cloud-providers/{cloudProvider}', [CloudProviderController::class, 'destroy'])
         ->name('cloud-providers.destroy');
 
-    Route::middleware('self-hosted')->group(function (): void {
-        Route::get('settings/ai', [AiSettingsController::class, 'show'])->name('settings.ai');
-        Route::put('settings/ai', [AiSettingsController::class, 'update'])
-            ->middleware('throttle:20,1,ai-settings')
-            ->name('settings.ai.update');
-        Route::post('settings/ai/providers', [AiProviderController::class, 'store'])
-            ->middleware('throttle:10,1,ai-provider-connect')
-            ->name('settings.ai.providers.store');
-        Route::put('settings/ai/providers/{aiProvider}', [AiProviderController::class, 'update'])
-            ->middleware('throttle:10,1,ai-provider-update')
-            ->name('settings.ai.providers.update');
-        Route::delete('settings/ai/providers/{aiProvider}', [AiProviderController::class, 'destroy'])
-            ->name('settings.ai.providers.destroy');
-    });
+    Route::get('settings/ai', [AiSettingsController::class, 'show'])->name('settings.ai');
+    Route::put('settings/ai', [AiSettingsController::class, 'update'])
+        ->middleware('throttle:20,1,ai-settings')
+        ->name('settings.ai.update');
+    Route::post('settings/ai/providers', [AiProviderController::class, 'store'])
+        ->middleware('throttle:10,1,ai-provider-connect')
+        ->name('settings.ai.providers.store');
+    Route::put('settings/ai/providers/{aiProvider}', [AiProviderController::class, 'update'])
+        ->middleware('throttle:10,1,ai-provider-update')
+        ->name('settings.ai.providers.update');
+    Route::delete('settings/ai/providers/{aiProvider}', [AiProviderController::class, 'destroy'])
+        ->name('settings.ai.providers.destroy');
 
     Route::get('settings/notifications', [NotificationSettingsController::class, 'edit'])->name('settings.notifications');
     Route::put('settings/notifications', [NotificationSettingsController::class, 'update'])->name('settings.notifications.update');

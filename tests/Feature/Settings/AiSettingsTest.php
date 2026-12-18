@@ -2,31 +2,149 @@
 
 declare(strict_types=1);
 
+use App\Enums\AiOffReason;
 use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
+use App\Enums\Plan;
 use App\Enums\TeamRole;
 use App\Models\AiProvider;
 use App\Models\AiRequest;
+use App\Models\AiSetting;
 use App\Models\Team;
+use App\Services\Ai\AiStatus;
 use App\Services\Ai\CheckAgent;
+use App\Services\Ai\ModelChoice;
+use App\Services\Ai\ModelSource;
+use App\Services\Ai\OwnProviderFirst;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
 use Laravel\Ai\Exceptions\ProviderOverloadedException;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\AiFixtures;
+use Tests\Support\CloudBilling;
 
 function aiSettingsAnthropicModels(): void
 {
     Http::fake(['api.anthropic.com/v1/models*' => Http::response(['data' => [['id' => 'claude-opus-5-5'], ['id' => 'claude-haiku-5-5']]])]);
 }
 
-it('is a 404 on Cloud', function () {
-    config(['coresmith.edition' => 'cloud']);
-    $team = Team::factory()->owned()->create();
+function aiSettingsCoresmith(AiStatus $status): void
+{
+    app()->bind(ModelSource::class, fn() => new class($status) implements ModelSource
+    {
+        public function __construct(private readonly AiStatus $status) {}
 
-    $this->actingAs($team->owner)->followingRedirects()->get(route('settings.ai'))->assertNotFound();
-    $this->actingAs($team->owner)->followingRedirects()->post(route('settings.ai.providers.store'), ['type' => 'anthropic', 'api_key' => 'sk-ant-key-123456'])->assertNotFound();
+        public function status(Team $team): AiStatus
+        {
+            return $this->status;
+        }
 
-    expect(AiProvider::count())->toBe(0);
+        public function choose(Team $team, AiTask $task, int $inputTokens, array $avoid = []): array
+        {
+            return [];
+        }
+
+        public function refused(ModelChoice $choice): void {}
+    });
+}
+
+it('opens on Cloud, where only owners can change it', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $member = AiFixtures::member($team);
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertOk()
+        ->assertInertia(fn($page) => $page->component('settings/Ai')->where('ai.cloud', true)->where('ai.can_manage', true));
+    $this->actingAs($member)->get(route('settings.ai'))->assertOk()->assertInertia(fn($page) => $page->where('ai.can_manage', false));
+    $this->actingAs($member)->post(route('settings.ai.providers.store'), ['type' => 'anthropic', 'api_key' => 'sk-ant-key-123456'])->assertForbidden();
+    aiSettingsAnthropicModels();
+    $this->actingAs($team->owner)->post(route('settings.ai.providers.store'), ['type' => 'anthropic', 'api_key' => 'sk-ant-key-123456'])->assertSessionHas('success');
+
+    expect(AiProvider::count())->toBe(1);
+});
+
+it('switches a Cloud team to its own provider once its model answers, and back to Coresmith AI with the switch', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $provider = AiProvider::factory()->for($team)->create();
+    CheckAgent::fake([['answer' => 'ok']]);
+
+    $this->actingAs($team->owner)->put(route('settings.ai.update'), ['main_provider_id' => $provider->id, 'main_model' => 'claude-opus-5-5'])->assertSessionHas('success', 'Saved.');
+
+    expect(OwnProviderFirst::chosen($team))->toBeTrue();
+
+    $this->actingAs($team->owner)->put(route('settings.ai.update'), ['enabled' => false])->assertSessionHas('success', 'Saved.');
+
+    expect(OwnProviderFirst::chosen($team))->toBeFalse();
+});
+
+it('tells a Cloud team where its answers come from', function (?AiStatus $coresmith, ?string $model, bool $own, string $description) {
+    CloudBilling::enable();
+    aiSettingsCoresmith($coresmith ?? AiStatus::on());
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+
+    if ($model !== null) {
+        $provider = AiProvider::factory()->openai()->for($team)->create();
+        AiSetting::factory()->for($team)->create(['enabled' => $own, 'main_provider_id' => $provider->id, 'main_model' => $model]);
+    }
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.source.description', $description)->where('ai.source.locked', false)->where('ai.source.upgrade', null));
+})->with([
+    'Coresmith AI, nothing connected' => [AiStatus::on()->withAllowance(12, 500, CarbonImmutable::parse('2027-01-01')), null, false, "Coresmith AI answers your team's questions, with 12 of 500 answers used this month. To use your own key instead, connect a provider and pick a main model below."],
+    'Coresmith AI, a model ready' => [AiStatus::on()->withAllowance(12, 500, CarbonImmutable::parse('2027-01-01')), 'gpt-6.2-sol', false, "Coresmith AI answers your team's questions, with 12 of 500 answers used this month. Turn this on to use gpt-6.2-sol from your own provider instead."],
+    'its own provider' => [null, 'gpt-6.2-sol', true, "Your own provider answers with gpt-6.2-sol. Coresmith AI isn't used, so these answers don't count toward your plan."],
+    'answers used up' => [AiStatus::off(AiOffReason::AllowanceUsed)->withAllowance(500, 500, CarbonImmutable::parse('2027-01-01')), 'gpt-6.2-sol', false, 'Your team has used its 500 Coresmith AI answers for December. More arrive on 1 January. Turn this on to use gpt-6.2-sol from your own provider instead.'],
+    'paused' => [AiStatus::off(AiOffReason::Paused), null, false, 'Coresmith AI is paused for this team. Contact support to turn it back on. To use your own key instead, connect a provider and pick a main model below.'],
+    'not answering' => [AiStatus::off(AiOffReason::Unavailable), null, false, "Coresmith AI isn't answering right now. To use your own key instead, connect a provider and pick a main model below."],
+]);
+
+it('says when a Cloud team\'s own key was refused', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $provider = AiProvider::factory()->openai()->for($team)->create(['refused_at' => now()]);
+    AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'gpt-6.2-sol']);
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.source.description', 'OpenAI refused the key. Replace it below, or turn this off to go back to Coresmith AI.'));
+});
+
+it('keeps AI help to Pro and Business on Cloud, with a way to switch for the owner', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Starter)->owned()->create();
+    $member = AiFixtures::member($team);
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.source.description', 'AI help is part of Pro and Business.')
+            ->where('ai.source.locked', true)
+            ->where('ai.source.upgrade', ['label' => 'Switch to Pro', 'href' => route('settings.billing', ['plan' => Plan::Pro->value])]));
+    $this->actingAs($member)->get(route('settings.ai'))->assertInertia(fn($page) => $page->where('ai.source.upgrade', null));
+});
+
+it('asks a lapsed Cloud team to pick a plan', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->trialEnded()->owned()->create();
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.source.description', 'Pick a plan to use AI help again.')->where('ai.source.locked', true));
+});
+
+it('leaves Coresmith AI out of a Cloud team\'s usage', function () {
+    CloudBilling::enable();
+    $team = AiFixtures::team();
+    $provider = $team->aiProviders()->first();
+    AiRequest::factory()->for($team)->create(['task' => AiTask::ExplainDeploy, 'status' => AiRequestStatus::Done, 'attempts' => [['ref' => 'coresmith-model', 'model' => 'claude-haiku-5-5', 'outcome' => 'answered', 'input' => 100, 'output' => 10]]]);
+    AiRequest::factory()->for($team)->create(['task' => AiTask::ExplainDeploy, 'status' => AiRequestStatus::Done, 'attempts' => [['ref' => $provider->id, 'model' => 'claude-opus-5-5', 'outcome' => 'answered', 'input' => 4000, 'output' => 300]]]);
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.usage', [['model' => 'claude-opus-5-5', 'label' => 'Claude Opus 5.5', 'answers' => 1, 'input' => 4000, 'output' => 300]]));
+});
+
+it('has no Cloud card on self-hosted', function () {
+    $team = AiFixtures::team();
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))->assertInertia(fn($page) => $page->where('ai.cloud', false)->where('ai.source', null));
 });
 
 it('lets an owner connect a provider after listing its models', function () {
@@ -200,4 +318,29 @@ it('shows this month\'s answers and tokens per model', function () {
     $this->actingAs($team->owner)
         ->get(route('settings.ai'))
         ->assertInertia(fn($page) => $page->where('ai.usage', [['model' => 'claude-opus-5-5', 'label' => 'Claude Opus 5.5', 'answers' => 2, 'input' => 11000, 'output' => 900]]));
+});
+
+it('names the small-jobs model too when a Cloud team uses its own provider', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $provider = AiProvider::factory()->openai()->for($team)->create();
+    AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'gpt-6.2-sol', 'small_provider_id' => $provider->id, 'small_model' => 'gpt-6-luna']);
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.source.description', "Your own provider answers with gpt-6.2-sol, and gpt-6-luna for small jobs. Coresmith AI isn't used, so these answers don't count toward your plan."));
+});
+
+it('goes back to Coresmith AI on Cloud when the main model\'s provider is removed', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $provider = AiProvider::factory()->openai()->for($team)->create();
+    AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'gpt-6.2-sol']);
+
+    expect(OwnProviderFirst::chosen($team))->toBeTrue();
+
+    $this->actingAs($team->owner)->delete(route('settings.ai.providers.destroy', $provider))->assertSessionHas('success');
+
+    expect(OwnProviderFirst::chosen($team))->toBeFalse();
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.enabled', false)->where('ai.source.description', "Coresmith AI isn't answering right now. To use your own key instead, connect a provider and pick a main model below."));
 });

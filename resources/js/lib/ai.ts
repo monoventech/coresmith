@@ -44,7 +44,15 @@ export type AiOff = {
     resets_at: string | null
 }
 
+export type AiSource = {
+    description: string
+    locked: boolean
+    upgrade: AiUpgrade | null
+}
+
 export type AiSettings = {
+    cloud: boolean
+    source: AiSource | null
     can_manage: boolean
     enabled: boolean
     status: AiOff
