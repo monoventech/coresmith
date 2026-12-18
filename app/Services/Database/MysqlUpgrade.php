@@ -119,7 +119,7 @@ final class MysqlUpgrade implements EngineUpgrader
             return $code
         }
         said() { grep -m 1 '^E:' "$log"; }
-        held() { case "$1" in *'Held packages'*) return 0 ;; esac; return 1; }
+        held() { case "$1" in *[Hh]eld*packages*) return 0 ;; esac; return 1; }
 
         BASH;
 
@@ -143,7 +143,7 @@ final class MysqlUpgrade implements EngineUpgrader
         back() {
             systemctl stop "$unit" 2> /dev/null
             rm -f "$native"
-            lay "$kept$old.etc"
+            lay "$kept$old.etc" && rm -rf "$kept$old.etc"
             [ ! -d "$kept$old" ] || { rm -rf "$data" && mv "$kept$old" "$data"; }
             own > /dev/null 2>&1
             { systemctl start "$unit" && up; } || say down
@@ -177,7 +177,8 @@ final class MysqlUpgrade implements EngineUpgrader
             if [ -d "$kept$now" ]; then { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; fi
             [ ! -f "$native.off" ] || mv "$native.off" "$native"
             { fetch "$now" && onto "$now"; } > /dev/null 2>&1
-            lay "$kept$now.etc" && systemctl stop "$unit" 2> /dev/null
+            lay "$kept$now.etc" && rm -rf "$kept$now.etc"
+            systemctl stop "$unit" 2> /dev/null
             { systemctl start "$unit" && up; } || say down
         }
         systemctl stop "$unit" || { say 'refused MySQL would not stop'; exit 3; }
@@ -193,7 +194,7 @@ final class MysqlUpgrade implements EngineUpgrader
         fi
         [ "$(installed)" = "$back" ] || { said=$(release); forward; say "stayed $said"; exit 3; }
         if ! { systemctl start "$unit" && up; }; then said=$(refusal "$before"); forward; say "refused $said"; exit 3; fi
-        rm -f "$native.off"
+        rm -rf "$native.off" "$kept$back.etc"
         say "done $(ask 'SELECT VERSION()')"
         BASH;
 

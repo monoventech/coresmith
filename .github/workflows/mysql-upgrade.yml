@@ -64,9 +64,28 @@ jobs:
           export CORESMITH_LIVE_MYSQL_UPGRADE="22|ubuntu|$VERSION_ID" CORESMITH_LIVE_DB_SSH_USER="$(whoami)" CORESMITH_LIVE_DB_SSH_KEY="$HOME/.ssh/coresmith-live"
           php artisan test tests/Feature/Database/MysqlUpgradeLiveTest.php --filter='goes up to 8.4'
 
+      - name: Start a bucket on this machine
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/s3.tgz" https://github.com/versity/versitygw/releases/download/v1.12.0/versitygw_v1.12.0_Linux_x86_64.tar.gz
+          echo "15b44981a0e50e3c96eaa44c416b396a12122fe3f625e71f2db1c26cf36d508e  $RUNNER_TEMP/s3.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/s3.tgz" -C "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/s3"
+          secret=$(openssl rand -hex 16)
+          ROOT_ACCESS_KEY=coresmith ROOT_SECRET_KEY="$secret" nohup "$RUNNER_TEMP/versitygw_v1.12.0_Linux_x86_64/versitygw" --port 127.0.0.1:7070 posix "$RUNNER_TEMP/s3" > "$RUNNER_TEMP/s3.log" 2>&1 &
+          for try in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:7070 && break; sleep 1; done
+          AWS_ACCESS_KEY_ID=coresmith AWS_SECRET_ACCESS_KEY="$secret" aws --endpoint-url http://127.0.0.1:7070 --region us-east-1 s3 mb s3://live
+          echo "CORESMITH_LIVE_MYSQL_UPGRADE_BUCKET=http://127.0.0.1:7070|live|coresmith|$secret" >> "$GITHUB_ENV"
+
+      - name: Bring back a minute from before the upgrade on 8.4
+        run: |
+          . /etc/os-release
+          export CORESMITH_LIVE_MYSQL_UPGRADE="22|ubuntu|$VERSION_ID" CORESMITH_LIVE_DB_SSH_USER="$(whoami)" CORESMITH_LIVE_DB_SSH_KEY="$HOME/.ssh/coresmith-live"
+          php artisan test tests/Feature/Database/MysqlUpgradeLiveTest.php --filter='a minute from before'
+
       - name: Show what MySQL said
         if: failure()
         run: |
           sudo tail -n 80 /var/log/mysql/error.log || true
           sudo journalctl -u mysql --no-pager -n 80 || true
           dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' 'mysql*' 2> /dev/null || true
+          tail -n 40 "$RUNNER_TEMP/s3.log" 2> /dev/null || true

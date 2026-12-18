@@ -60,6 +60,13 @@ function mysqlUpgradeLiveServer(): array
     return [$server, $owner, $say, $root];
 }
 
+function mysqlUpgradeLiveDenials(Server $server): string
+{
+    return $server->os_name === 'ubuntu'
+        ? "journalctl -k -b --no-pager 2> /dev/null | grep 'apparmor=\"DENIED\"' | grep -c mysqld || true"
+        : 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true';
+}
+
 test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back to 8.0, keeping its data, its user and its settings', function () {
     [$server, $owner, $say, $root] = mysqlUpgradeLiveServer();
     $ubuntu = $server->os_name === 'ubuntu';
@@ -118,7 +125,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
 
     app()->call([new RemoveOldEngine($engine->refresh()), 'handle']);
     expect($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull()
-        ->and($root($ubuntu ? "journalctl -k -b --no-pager 2> /dev/null | grep 'apparmor=\"DENIED\"' | grep -c mysqld || true" : 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true'))->toBe('0');
+        ->and($root(mysqlUpgradeLiveDenials($server)))->toBe('0');
 });
 
 test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy and the log 8.0 kept, here and on another server', function () {
@@ -196,7 +203,7 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
 
             expect($restore['state'])->toBe('done', (string) ($restore['error'] ?? ''))
                 ->and($rows)->toBe('before the copy,just before 3 1')
-                ->and($as('ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true'))->toBe('0');
+                ->and($as(mysqlUpgradeLiveDenials($on)))->toBe('0');
         }
     } finally {
         $connection = app(SSHConnectionManager::class)->for($server->fresh());

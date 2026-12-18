@@ -662,6 +662,18 @@ test('an upgrade on Ubuntu that Oracle cannot serve says why before anything cha
     'its packages are held' => ['users=$(ask', "coresmith-upgrade: stayed 8.0.46\n", "MySQL's packages on forge-01 stayed on 8.0.46, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
 ]);
 
+test("apt's ways of saying MySQL's packages are held all count as held", function (string $said, bool $held) {
+    [$root, $runs] = versionedOracle();
+
+    expect($runs('held ' . escapeshellarg($said) . ' && echo held || echo not'))->toBe($held ? 'held' : 'not');
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    'held packages changed' => ['E: Held packages were changed and -y was used without --allow-change-held-packages.', true],
+    'held packages broke the plan' => ['E: Error, pkgProblemResolver::Resolve generated breaks, this may be caused by held packages.', true],
+    'held broken packages' => ['E: Unable to correct problems, you have held broken packages.', true],
+    'a download failed' => ['E: Failed to fetch https://repo.mysql.com/apt/ubuntu/pool/mysql-8.4-lts/m/mysql-community/mysql-common_8.4.13.1-1ubuntu24.04_amd64.deb  404  Not Found', false],
+]);
+
 test('the MySQL upgrade scripts parse on both kinds of system', function (string $system, string $script) {
     $server = versionedServer($system === 'ubuntu' ? ['os_name' => 'ubuntu', 'os_version' => '24.04'] : ['os_name' => 'rocky', 'os_version' => '9.8']);
     $file = tempnam(sys_get_temp_dir(), 'mysql');
