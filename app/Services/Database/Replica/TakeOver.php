@@ -12,5 +12,5 @@ use Carbon\CarbonImmutable;
 
 final readonly class TakeOver
 {
-    public function __construct(public ?CarbonImmutable $lastChange = null, public ?string $at = null) {}
+    public function __construct(public ?CarbonImmutable $lastChange = null, public ?string $at = null, public ?string $reached = null) {}
 }

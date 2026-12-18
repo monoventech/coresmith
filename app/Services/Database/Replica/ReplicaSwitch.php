@@ -40,6 +40,7 @@ use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Throwable;
 
 final readonly class ReplicaSwitch
@@ -91,7 +92,7 @@ final readonly class ReplicaSwitch
             $this->step($replica, self::SWITCHING);
             ReplicaTurn::hold($replica, ReplicaEngine::TAKEOVER_SECONDS + ReplicaTurn::SECONDS);
             $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, $end, $disk, $replica->enabled_events);
-            $this->note($replica, ['at' => $took->at]);
+            $this->note($replica, ['at' => $took->at, 'reached' => $took->reached]);
         } catch (Throwable $e) {
             if ($this->tookOver($replica) !== true) {
                 $this->startAgain($replica);
@@ -125,6 +126,7 @@ final readonly class ReplicaSwitch
         ReplicaTurn::hold($replica, ReplicaEngine::TAKEOVER_SECONDS + ReplicaTurn::SECONDS);
         $took = $this->engines->for($replica->type)->promote($this->connections->for($other), $major, null, $disk, $replica->enabled_events);
         $took->lastChange === null || $replica->forceFill(['current_until' => $took->lastChange])->save();
+        $this->note($replica, ['at' => $took->at, 'reached' => $took->reached]);
         $this->finish($replica, follows: false);
     }
 
@@ -304,7 +306,8 @@ final readonly class ReplicaSwitch
         }
 
         $history->forceFill(['server_id' => $to->getKey()])->save();
-        app(DatabaseHistories::class)->switched($history->setRelation('server', $to));
+        $cut = ((array) $replica->switch)['reached'] ?? null;
+        app(DatabaseHistories::class)->switched($history->setRelation('server', $to), $cut === null ? null : $this->startsAt($replica), $cut);
     }
 
     private function installed(Server $server, string $type): void
@@ -347,7 +350,7 @@ final readonly class ReplicaSwitch
         $history = DatabaseHistory::of($now, $replica->type);
 
         if ($history?->state === DatabaseHistory::ON) {
-            rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history, newLine: false));
+            rescue(fn() => app(DatabaseHistories::class)->restart($this->connections->for($now), $history, newLine: false, from: ((array) $replica->switch)['reached'] ?? null ? $this->startsAt($replica) : null));
         } elseif ($replica->type === DatabaseType::Postgresql && ($history === null || $history->state === DatabaseHistory::FAILED)) {
             rescue(fn() => app(HistoryEngines::class)->for($replica->type)->turnOffLeftover($this->connections->for($now)));
         }
@@ -362,6 +365,13 @@ final readonly class ReplicaSwitch
     /**
      * @param  array<string, mixed>  $more
      */
+    private function startsAt(DatabaseReplica $replica): ?string
+    {
+        $at = ((array) $replica->switch)['at'] ?? null;
+
+        return is_string($at) ? Str::beforeLast($at, ':') : null;
+    }
+
     private function note(DatabaseReplica $replica, array $more): void
     {
         $replica->forceFill(['switch' => [...(array) $replica->switch, ...$more]])->save();

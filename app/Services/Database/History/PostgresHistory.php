@@ -52,7 +52,7 @@ final readonly class PostgresHistory extends HistoryEngine
         return (string) $major;
     }
 
-    public function turnOn(SSHConnection $connection): int
+    public function turnOn(SSHConnection $connection, ?string $from = null): int
     {
         $server = (string) $connection->server()->name;
         $output = $connection->execute($this->postgres->reader() . ' -Atc ' . escapeshellarg(self::STATE), sudo: true)->throw()->output;
@@ -172,14 +172,14 @@ final readonly class PostgresHistory extends HistoryEngine
         return '[0-9A-F]{8}\.history';
     }
 
-    public function continues(DatabaseHistory $history, string $last, string $first): bool
+    public function continues(DatabaseHistory $history, array $link): bool
     {
-        return hexdec(substr($first, 0, 8)) > hexdec(substr($last, 0, 8)) && $this->number($history, $first) <= $this->number($history, $last) + 1;
+        return hexdec(substr($link['first'], 0, 8)) > hexdec(substr($link['last'], 0, 8)) && $this->number($history, $link['first']) <= $this->number($history, $link['last']) + 1;
     }
 
-    public function precedes(DatabaseHistory $history, string $piece, string $other): bool
+    public function cut(DatabaseHistory $history, string $piece, array $link): LogCut
     {
-        return $this->number($history, $piece) < $this->number($history, $other);
+        return $this->number($history, $piece) < $this->number($history, $link['first']) ? LogCut::Keep : LogCut::Drop;
     }
 
     public function step(DatabaseHistoryCopy $copy, ?string $last, string $name): LogStep

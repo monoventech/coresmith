@@ -338,6 +338,85 @@ test('only the log up to the moment is brought back, with the longer of two piec
     expect(fn() => app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, $moment + 60))->toThrow(HistoryRefused::class, "Some of MySQL's changes are missing from the bucket, so Coresmith can't rebuild that moment. The last one before the hole is Dec 16, 11:20.");
 });
 
+/**
+ * @return array{DatabaseHistory, DatabaseHistoryCopy, int, int}
+ */
+function mysqlHistoryAcross(Server $server, int $moment): array
+{
+    $switched = $moment - 300;
+    $history = mysqlHistoryOn($server, ['line' => '01kd0000000000000000000000', 'successors' => [MYSQL_HISTORY_LINE => [
+        'line' => '01kd0000000000000000000000', 'folder' => MYSQL_HISTORY_FOLDER, 'last' => mysqlHistoryPiece(14, 9, 2000, 2600), 'first' => mysqlHistoryPiece(20, 1, 0, 800),
+        'at' => $switched, 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500',
+    ]]]);
+    $copy = mysqlHistoryCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:58:00', ['line' => MYSQL_HISTORY_LINE]);
+    $listed = [
+        MYSQL_HISTORY_LINE => [mysqlHistoryPiece(12, 5, 0, 900) => $moment - 600, mysqlHistoryPiece(13, 6, 0, 1000) => $moment - 500, mysqlHistoryPiece(14, 7, 0, 600) => $moment - 400, mysqlHistoryPiece(14, 8, 600, 2000) => $switched + 100, mysqlHistoryPiece(14, 9, 2000, 2600) => $switched + 120],
+        '01kd0000000000000000000000' => [mysqlHistoryPiece(20, 1, 0, 800) => $moment - 240, mysqlHistoryPiece(20, 2, 800, 1400) => $moment + 30],
+    ];
+    Http::fake(function (Request $request) use ($listed) {
+        $line = Str::betweenFirst(urldecode($request->url()), MYSQL_HISTORY_FOLDER . '/', '/log/');
+
+        return Http::response('<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' . implode('', array_map(fn(string $name, int $at): string => '<Contents><Key>' . MYSQL_HISTORY_FOLDER . "/{$line}/log/{$name}.{$at}.gz</Key><Size>400</Size></Contents>", array_keys($listed[$line] ?? []), $listed[$line] ?? [])) . '</ListBucketResult>');
+    });
+
+    return [$history, $copy, $switched, $moment];
+}
+
+test('a rebuild across a switch reads the old server up to where the replica took over, then the new one from its first file', function (int $before, array $names, array $trims) {
+    [, $copy, $switched, $moment] = mysqlHistoryAcross($this->server, CarbonImmutable::parse('2026-12-16 11:50:00', 'UTC')->getTimestamp());
+
+    $log = app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, $moment - $before);
+
+    expect(array_map(fn(array $piece): string => implode(' ', array_slice(array_map(intval(...), preg_split('/[.-]/', $piece['name'])), 0, 2)), $log))->toBe($names)
+        ->and(array_column($log, 'trim'))->toBe($trims)
+        ->and(array_column($log, 'line'))->toBe(array_map(fn(string $name): int => str_starts_with($name, '20 ') ? 1 : 0, $names))
+        ->and(array_column($log, 'at')[3])->toBe($switched);
+})->with([
+    'a moment after the switch' => [0, ['12 5', '13 6', '14 7', '14 8', '20 1', '20 2'], [null, null, null, 1500, null, null]],
+    'a moment before it' => [350, ['12 5', '13 6', '14 7', '14 8'], [null, null, null, 1500]],
+]);
+
+test('the rebuild plan says where the old server\'s log stops and which stretch each piece is from', function () {
+    Notification::fake();
+    [$history, $copy, , $moment] = mysqlHistoryAcross($this->server, CarbonImmutable::parse('2026-12-16 11:50:00', 'UTC')->getTimestamp());
+    $made = mysqlHistoryBack($this->server);
+    $this->ssh->respondTo("df -P -B1 '/var/lib'", "50000000000\n")->respondTo('innodb_doublewrite = 0', "@@size 900\n");
+
+    app()->call([new GoBackInTime($made, $copy->id, CarbonImmutable::createFromTimestamp($moment)->format('YmdHis'), ''), 'handle']);
+
+    $plan = array_map(fn(string $row): string => implode(' ', [Str::before($row, ' '), ...array_slice(explode(' ', $row), -2)]), array_filter(explode("\n", $this->ssh->uploads()["/var/coresmith/history-mysql/back-{$made->id}/log"])));
+    expect(array_values($plan))->toBe([
+        mysqlHistoryPiece(12, 5, 0, 900) . ' - 0', mysqlHistoryPiece(13, 6, 0, 1000) . ' - 0', mysqlHistoryPiece(14, 7, 0, 600) . ' - 0', mysqlHistoryPiece(14, 8, 600, 2000) . ' 1500 0',
+        mysqlHistoryPiece(20, 1, 0, 800) . ' - 1', mysqlHistoryPiece(20, 2, 800, 1400) . ' - 1',
+    ])->and($made->fresh()->restore['state'])->toBe('done');
+});
+
+test('what the old server logs after the switch carries its copies only up to the switch', function () {
+    $switched = now()->subMinutes(5)->getTimestamp();
+    $history = mysqlHistoryOn($this->server, ['line' => '01kd0000000000000000000000', 'successors' => [MYSQL_HISTORY_LINE => ['line' => '01kd0000000000000000000000', 'folder' => MYSQL_HISTORY_FOLDER, 'last' => mysqlHistoryPiece(14, 8, 600, 2000), 'first' => null, 'at' => $switched, 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500']]]);
+    $copy = mysqlHistoryCopy($history, '2026-12-16 02:40:00', CarbonImmutable::createFromTimestamp($switched - 60)->toDateTimeString(), ['line' => MYSQL_HISTORY_LINE]);
+    $old = Server::factory()->for($this->team)->active()->create(['name' => 'db-02', 'os_name' => 'ubuntu']);
+    $piece = mysqlHistoryPiece(14, 9, 2000, 2600);
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook([$piece => [600, $switched + 100]]))->respondTo('curl --fail-early', "@@sent {$piece}\n");
+
+    app(DatabaseHistories::class)->finish(app(SSHConnectionManager::class)->for($old), $history, ['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER]);
+
+    expect($copy->refresh()->covers_until->getTimestamp())->toBe($switched)->and($history->fresh()->successors[MYSQL_HISTORY_LINE]['last'])->toBe($piece);
+});
+
+test('a switch joins the two stretches only where the old server\'s log reached the replica\'s and the new one began at its first file', function (array $change, bool $whole) {
+    $link = ['last' => mysqlHistoryPiece(14, 9, 2000, 2600), 'first' => mysqlHistoryPiece(20, 1, 0, 800), 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500', ...$change];
+
+    expect(app(MysqlHistory::class)->continues(mysqlHistoryOn($this->server), $link))->toBe($whole);
+})->with([
+    'it all meets' => [[], true],
+    'the last piece ends at the point' => [['last' => mysqlHistoryPiece(14, 8, 600, 1500)], true],
+    'the old log stops short' => [['last' => mysqlHistoryPiece(14, 7, 0, 600)], false],
+    'the new log began later' => [['first' => mysqlHistoryPiece(21, 1, 0, 800)], false],
+    'the new log began mid-file' => [['first' => mysqlHistoryPiece(20, 1, 400, 800)], false],
+    'where the replica got to is unknown' => [['cut' => null], false],
+]);
+
 test('a moment is rebuilt from the copy and the log, and what goes wrong is said in plain words', function (string $output, string $error) {
     Notification::fake();
     $copy = mysqlHistoryCopy(mysqlHistoryOn($this->server), '2026-12-16 02:40:00', '2026-12-16 11:58:55');

@@ -10,6 +10,7 @@ namespace App\Services\Database\History;
 
 use App\Enums\DatabaseType;
 use App\Exceptions\HistoryRefused;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
@@ -63,7 +64,7 @@ final readonly class MysqlHistory extends HistoryEngine
         return intdiv($major, 100) . '.' . $major % 100;
     }
 
-    public function turnOn(SSHConnection $connection): null
+    public function turnOn(SSHConnection $connection, ?string $from = null): null
     {
         $server = (string) $connection->server()->name;
         $os = $connection->server()->os_name;
@@ -97,7 +98,7 @@ final readonly class MysqlHistory extends HistoryEngine
             $this->tuner->record($connection, $this->mysql->historyFile($os), self::SETTINGS, 'SELECT @@log_bin', restart: $starts);
         }
 
-        $this->startOver($connection);
+        $this->startOver($connection, $from);
 
         return null;
     }
@@ -133,9 +134,9 @@ final readonly class MysqlHistory extends HistoryEngine
         return $this->sent($connection, $addresses, $this->run($connection, MysqlHistoryScripts::SHIP, [$file], self::SHIP_SECONDS)->output);
     }
 
-    public function startOver(SSHConnection $connection): void
+    public function startOver(SSHConnection $connection, ?string $from = null): void
     {
-        $this->run($connection, MysqlHistoryScripts::START, [], self::LOOK_SECONDS)->throw();
+        $this->run($connection, MysqlHistoryScripts::START, [(string) $from], self::LOOK_SECONDS)->throw();
     }
 
     public function sweep(SSHConnection $connection): void
@@ -153,7 +154,7 @@ final readonly class MysqlHistory extends HistoryEngine
         MysqlDriver::isMariaDb($connection->server()->os_name) && $this->install($connection);
         $plans = $this->plan($connection, MysqlHistoryScripts::WORK, $token, [
             'copy' => implode('', array_map(fn(array $piece): string => "{$piece['size']} {$piece['url']}\n", $copy)),
-            'log' => implode('', array_map(fn(array $piece): string => "{$piece['name']} {$piece['at']} {$piece['url']}\n", $log)),
+            'log' => implode('', array_map(fn(array $piece): string => "{$piece['name']} {$piece['at']} {$piece['url']} " . ($piece['trim'] ?? '-') . ' ' . ($piece['line'] ?? 0) . "\n", $log)),
         ]);
 
         $this->rebuildWith($connection, MysqlHistoryScripts::REBUILD, [$plans, (string) $moment, SafeName::assertDatabaseIdentifier($database), $destination, (string) DatabaseManager::DISK_LIMIT_PERCENT, (string) $major], $database, $major);
@@ -179,6 +180,51 @@ final readonly class MysqlHistory extends HistoryEngine
             $piece === $lastPiece + 1 && ($file === $lastFile ? $from === $lastTo : $file > $lastFile && $from === 0) => LogStep::Next,
             default => LogStep::Hole,
         };
+    }
+
+    public function continues(DatabaseHistory $history, array $link): bool
+    {
+        $cut = self::spot($link['cut'] ?? null);
+        $start = preg_match('/\.(\d+)$/', (string) ($link['start'] ?? ''), $number) === 1 ? (int) $number[1] : null;
+
+        if ($cut === null || $start === null) {
+            return false;
+        }
+
+        [$file, , , $to] = $this->parts($link['last']);
+        [$first, , $from] = $this->parts($link['first']);
+
+        return ($file > $cut[0] || ($file === $cut[0] && $to >= $cut[1])) && $first === $start && $from === 0;
+    }
+
+    public function cut(DatabaseHistory $history, string $piece, array $link): LogCut
+    {
+        [$cutFile, $cutAt] = self::spot($link['cut'] ?? null) ?? [PHP_INT_MAX, PHP_INT_MAX];
+        [$file, , $from, $to] = $this->parts($piece);
+
+        return match (true) {
+            $file < $cutFile || ($file === $cutFile && $to <= $cutAt) => LogCut::Keep,
+            $file === $cutFile && $from < $cutAt => LogCut::Trim,
+            default => LogCut::Drop,
+        };
+    }
+
+    public function trim(array $link): ?int
+    {
+        return self::spot($link['cut'] ?? null)[1] ?? null;
+    }
+
+    public function joins(DatabaseHistoryCopy $copy, ?string $last, string $name, array $link): LogStep
+    {
+        return $name === $link['first'] ? LogStep::Next : LogStep::Hole;
+    }
+
+    /**
+     * @return array{int, int}|null
+     */
+    private static function spot(?string $position): ?array
+    {
+        return preg_match('/\.(\d+):(\d+)$/', (string) $position, $spot) === 1 ? [(int) $spot[1], (int) $spot[2]] : null;
     }
 
     private function install(SSHConnection $connection): void

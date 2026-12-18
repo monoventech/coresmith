@@ -407,10 +407,14 @@ final class MysqlReplicaScripts
             [ $((SECONDS - moved)) -lt 120 ] && [ $((SECONDS - began)) -lt "$patience" ] || { say stalled; exit 3; }
             sleep 1
         done
+        reached=-
+        ! shows || reached=$(applied)
+        case "$reached" in *.[0-9]*:[0-9]*) ;; *) reached=- ;; esac
         said=$(ask -e "STOP $word; RESET $word ALL" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
-        at=$(position)
         writes "$(setting server_id)" live
         maria || ask -e 'SET GLOBAL super_read_only = OFF'
+        ask -e 'FLUSH BINARY LOGS' 2> /dev/null || reached=-
+        at=$(position)
         ask -e 'SET GLOBAL read_only = OFF' || { say 'refused it stays read-only'; exit 3; }
         wanted= q=\' b=\\
         if [ "$enabled" != - ]; then
@@ -426,9 +430,9 @@ final class MysqlReplicaScripts
         fi
         ask -e "SET GLOBAL event_scheduler = $(cat "$work/events" 2> /dev/null || echo ON)" 2> /dev/null
         rm -f /var/coresmith/replica-mysql/said /var/coresmith/replica-mysql/current
-        echo "${last:-0} $at" > "$work/took"
+        echo "${last:-0} $at $reached" > "$work/took"
         sync
-        say "live ${last:-0} $at"
+        say "live ${last:-0} $at $reached"
         BASH;
 
     public const AGAIN = <<<'BASH'

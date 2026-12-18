@@ -61,7 +61,7 @@ final readonly class HistoryBucket
     }
 
     /**
-     * @return list<array{name: string, at: int, url: string}>
+     * @return list<array{name: string, at: int, url: string, line?: int, trim?: ?int}>
      */
     public function logUpTo(BackupDestination $destination, DatabaseHistoryCopy $copy, int $moment): array
     {
@@ -78,7 +78,7 @@ final readonly class HistoryBucket
 
         foreach ($lines as $later => $line) {
             $folder = "{$line['folder']}/{$line['line']}/log/";
-            $next = $lines[$later + 1]['first'] ?? null;
+            $next = $lines[$later + 1] ?? null;
             $read = false;
 
             foreach ($this->offsite->everything($destination, $folder, $later === 0 ? $folder . $copy->starts_at : '', self::PAGES) as $object) {
@@ -88,11 +88,17 @@ final readonly class HistoryBucket
                     continue;
                 }
 
-                if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1 || ($next !== null && !$engine->precedes($copy->history, $piece[1], $next))) {
+                if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1) {
                     continue;
                 }
 
-                $step = $engine->step($copy, $last['name'] ?? null, $piece[1]);
+                $cut = $next === null ? LogCut::Keep : $engine->cut($copy->history, $piece[1], $next);
+
+                if ($cut === LogCut::Drop) {
+                    continue;
+                }
+
+                $step = $later > 0 && !$read ? $engine->joins($copy, $last['name'] ?? null, $piece[1], $line) : $engine->step($copy, $last['name'] ?? null, $piece[1]);
                 $read = true;
 
                 if ($step !== LogStep::Again && ($last['at'] ?? 0) >= $moment) {
@@ -107,7 +113,12 @@ final readonly class HistoryBucket
                     array_pop($found);
                 }
 
-                $last = ['name' => $piece[1], 'at' => (int) $piece[2], 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES)];
+                $at = match (true) {
+                    $next === null => (int) $piece[2],
+                    $cut === LogCut::Trim => $next['at'],
+                    default => min((int) $piece[2], $next['at']),
+                };
+                $last = ['name' => $piece[1], 'at' => $at, 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES), 'line' => $later, 'trim' => $cut === LogCut::Trim ? $engine->trim($next) : null];
                 $until = max($until, $last['at']);
                 $found[] = $last;
             }

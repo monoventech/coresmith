@@ -205,19 +205,19 @@ final readonly class DatabaseHistories
         return $history->usable()->where('taken_at', '<=', $moment)->where('covers_until', '>=', $moment)->orderByDesc('taken_at')->first();
     }
 
-    public function restart(SSHConnection $connection, DatabaseHistory $held, bool $newLine = true): void
+    public function restart(SSHConnection $connection, DatabaseHistory $held, bool $newLine = true, ?string $from = null): void
     {
         $history = $held->fresh();
         $destination = $connection->server()->team?->backupDestination;
 
         if ($history?->state === DatabaseHistory::ON && $destination !== null) {
             $engine = $this->engineOf($history);
-            $history->forceFill(['segment_bytes' => $newLine ? $engine->turnOnElsewhere($connection) : $engine->turnOn($connection), 'major' => null]);
+            $history->forceFill(['segment_bytes' => $newLine ? $engine->turnOnElsewhere($connection) : $engine->turnOn($connection, $from), 'major' => null]);
             $newLine ? $this->startLine($history, $destination) : $history->save();
         }
     }
 
-    public function switched(DatabaseHistory $history): void
+    public function switched(DatabaseHistory $history, ?string $start = null, ?string $cut = null): void
     {
         $destination = $history->server?->team?->backupDestination;
 
@@ -232,13 +232,13 @@ final readonly class DatabaseHistories
             $oldest = $history->copies()->min('taken_at');
             $since = $oldest === null ? PHP_INT_MAX : CarbonImmutable::parse($oldest)->getTimestamp();
             $links = array_filter((array) $history->successors, fn(array $link): bool => ($link['at'] ?? 0) >= $since);
-            $link = ['line' => $history->line, 'folder' => $history->folder, 'last' => $old['last_piece'], 'first' => null, 'at' => now()->getTimestamp()];
+            $link = ['line' => $history->line, 'folder' => $history->folder, 'last' => $old['last_piece'], 'first' => null, 'at' => now()->getTimestamp(), 'start' => $start, 'cut' => $cut];
             $history->forceFill(['successors' => [...$links, $old['line'] => $link]])->save();
         }
     }
 
     /**
-     * @return list<array{line: string, folder: string, first: string}>
+     * @return list<array{line: string, folder: string, last: string, first: string, at: int, start?: ?string, cut?: ?string}>
      */
     public function after(DatabaseHistory $history, string $line): array
     {
@@ -246,7 +246,7 @@ final readonly class DatabaseHistories
         $chain = [];
 
         while (isset($links[$line]) && count($chain) < self::MOST_LINKS && $this->whole($history, $links[$line])) {
-            $chain[] = ['line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder'], 'first' => (string) $links[$line]['first']];
+            $chain[] = [...$links[$line], 'line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder'], 'at' => (int) ($links[$line]['at'] ?? 0)];
             $line = (string) $links[$line]['line'];
         }
 
@@ -410,7 +410,7 @@ final readonly class DatabaseHistories
 
             $gone = array_filter($reading->pieces, fn(array $piece): bool => in_array($piece['name'], $sent, true));
             $this->noteSent($history, $sent);
-            $until = max(array_column($gone, 'at'));
+            $until = min(max(array_column($gone, 'at')), (int) (((array) $history->successors)[$history->line]['at'] ?? PHP_INT_MAX));
             $until > 0 && $this->cover($history, $until);
             $this->latest($history)?->increment('log_bytes', array_sum(array_column($gone, 'size')));
             $reading = $engine->look($connection);
@@ -478,11 +478,11 @@ final readonly class DatabaseHistories
     }
 
     /**
-     * @param  array{line?: string, folder?: string, last?: ?string, first?: ?string}  $link
+     * @param  array{line?: string, folder?: string, last?: ?string, first?: ?string, at?: int, start?: ?string, cut?: ?string}  $link
      */
     private function whole(DatabaseHistory $history, array $link): bool
     {
-        return is_string($link['last'] ?? null) && is_string($link['first'] ?? null) && $this->engineOf($history)->continues($history, $link['last'], $link['first']);
+        return is_string($link['last'] ?? null) && is_string($link['first'] ?? null) && $this->engineOf($history)->continues($history, $link);
     }
 
     /**
