@@ -6,6 +6,7 @@ use App\Enums\DatabaseType;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
 use App\Jobs\EndReplica;
+use App\Jobs\GoBackInTime;
 use App\Jobs\KeepReplica;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
@@ -17,12 +18,16 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\Team;
+use App\Services\Database\DatabaseManager;
+use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\HistoryEngines;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -95,13 +100,30 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
     $written = fn(Server $server): int => (int) $root($server, 'touch /tmp/stop-writing; sleep 1; cat /tmp/wrote-* | wc -l');
 
     $history = getenv('CORESMITH_LIVE_REPLICA_HISTORY') !== false;
+    $bucket = $history && str_contains((string) getenv('CORESMITH_LIVE_REPLICA_HISTORY'), '|') ? explode('|', (string) getenv('CORESMITH_LIVE_REPLICA_HISTORY')) : null;
     $postmaster = fn(Server $server): string => $root($server, "sudo -u postgres psql -XAtc 'SELECT pg_postmaster_start_time()'");
+    $histories = app(DatabaseHistories::class);
 
     try {
-        if ($history) {
+        if ($history && $bucket === null) {
             $destination = BackupDestination::factory()->for($one->team)->create(['endpoint' => 'http://127.0.0.1:9', 'bucket' => 'live-history']);
             DatabaseHistory::query()->create(['server_id' => $one->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => Str::lower((string) Str::ulid()), 'bucket' => HistoryBucket::mark($destination), 'folder' => 'live', 'segment_bytes' => 16_777_216]);
             $time('history turned on', fn() => app(HistoryEngines::class)->for(DatabaseType::Postgresql)->turnOn(app(SSHConnectionManager::class)->for($one)));
+        }
+
+        if ($bucket !== null) {
+            Http::allowStrayRequests();
+            [$endpoint, $bucketName, $key, $secret] = $bucket;
+            BackupDestination::factory()->for($one->team)->create(['endpoint' => $endpoint, 'region' => 'us-east-1', 'bucket' => $bucketName, 'prefix' => 'live-' . Str::lower(Str::random(6)), 'path_style' => true, 'access_key_id' => $key, 'secret_access_key' => $secret]);
+            $kept = DatabaseHistory::query()->create(['server_id' => $one->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::STARTING]);
+            $time('history turned on', fn() => $histories->begin(app(SSHConnectionManager::class)->for($one), $kept));
+            $time('first copy kept', function () use ($histories, $kept, $one): void {
+                for ($check = 0; $check < 60 && $kept->refresh()->copies()->usable()->doesntExist(); $check++) {
+                    sleep(5);
+                    $histories->keep(app(SSHConnectionManager::class)->for($one->fresh()), $kept->refresh());
+                }
+            });
+            expect($kept->copies()->usable()->exists())->toBeTrue((string) $kept->error);
         }
 
         $time('started', fn() => app()->call([new StartReplica($replica), 'handle']));
@@ -157,6 +179,33 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
                 ->and($root($two, "sudo -u postgres psql -XAtc 'SHOW archive_mode'"))->toBe('on')
                 ->and((int) explode('|', $archived)[0])->toBeGreaterThan(0)
                 ->and(explode('|', $archived)[1] ?? null)->toBe('0');
+        }
+
+        if ($bucket !== null) {
+            $kept = DatabaseHistory::of($two, DatabaseType::Postgresql);
+            $sql($two, "INSERT INTO kept (note) VALUES ('after the switch, kept')");
+            sleep(2);
+            $moment = CarbonImmutable::now()->setMicrosecond(0);
+            sleep(2);
+            $sql($two, "INSERT INTO kept (note) VALUES ('too late')");
+            $root($two, "sudo -u postgres psql -XAtc 'SELECT pg_switch_wal()'");
+            $time('history carried across the switch', function () use ($histories, $kept, $two, $moment): void {
+                for ($check = 0; $check < 60 && $histories->copyFor($kept->refresh(), $moment) === null; $check++) {
+                    sleep(5);
+                    $histories->keep(app(SSHConnectionManager::class)->for($two->fresh()), $kept->refresh());
+                }
+            });
+            $found = $histories->copyFor($kept->refresh(), $moment);
+            $say('history after the switch: ' . json_encode($kept->successors) . ', the copy from ' . ($found?->line ?? 'none'));
+            expect($found)->not->toBeNull()->and($found->line)->not->toBe($kept->line);
+
+            $back = ManagedDatabase::factory()->for($two)->for($two->team)->create(['restore' => ['copy_of' => $name, 'back' => true], 'type' => DatabaseType::Postgresql, 'name' => "{$name}_back", 'db_user' => "{$name}_back", 'db_password' => DatabaseManager::generatePassword(), 'port' => 5432, 'privilege_level' => 'standard', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+            $time('rebuilt from before the switch to after it', fn() => app()->call([new GoBackInTime($back, $found->id, $moment->format('YmdHis'), ''), 'handle']));
+            $rebuilt = $root($two, 'sudo -u postgres psql -XAtq -d ' . escapeshellarg("{$name}_back") . " -c \"SELECT count(*) FILTER (WHERE note = 'after the switch, kept') || ' ' || count(*) FILTER (WHERE note = 'too late') || ' ' || count(*) FILTER (WHERE note ~ '^[1-4]-') FROM kept\"");
+            $say("rebuilt: {$rebuilt}");
+            expect($back->fresh()->restore['state'])->toBe('done', (string) ($back->fresh()->restore['error'] ?? ''))
+                ->and(implode(' ', array_slice(explode(' ', $rebuilt), 0, 2)))->toBe('1 0')
+                ->and(explode(' ', $rebuilt)[2] ?? null)->toBe($sql($two, "SELECT count(*) FROM kept WHERE note ~ '^[1-4]-'"));
         }
         $count = $written($one);
         $replica->refresh();
