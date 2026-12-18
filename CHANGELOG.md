@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.80 (2026-12-18)
+
+### Added
+- feat: a second Ubuntu server starts on Oracle's MySQL 8.4 when a replica or a restore needs it (#405)
+- feat: MySQL 8.0 to 8.4 on Ubuntu 22.04 and 24.04, from Oracle's packages (#404)
+
+### Fixed
+- fix: someone who leaves a team takes the GitLab or Bitbucket they connected, their invitations and their live updates with them (#406)
+
 ## v0.8.79 (2026-12-18)
 
 ### Added
