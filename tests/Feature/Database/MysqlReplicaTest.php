@@ -302,3 +302,20 @@ test('one pair of servers can hold a replica of each kind', function () {
     $this->get(route('servers.databases.show', [$server, 'shop']))->assertRedirect(route('servers.databases.show', [$other, $shop]));
     $this->get(route('servers.databases.show', [$server, 'blog']))->assertRedirect(route('servers.databases.show', [$other, $blog]));
 });
+
+test("a replica on Ubuntu of a server on Oracle's 8.4 gets Oracle's 8.4, kept to this machine before it starts, and one of 8.0 gets Ubuntu's own with Oracle's repository cleared", function (string $release, bool $oracle) {
+    Queue::fake([KeepReplica::class, LinkServers::class]);
+    [$server, $other] = mysqlReplicaServers('ubuntu');
+    $replica = mysqlReplicaOf($server, $other, ['state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null]);
+    $live = (new FakeSSHTransport)->respondTo('@@facts', str_replace('release 8.0.44', "release {$release}", MYSQL_REPLICA_FACTS))->respondTo('say "allowed', "coresmith-replica: allowed 1\n");
+    $there = (new FakeSSHTransport)->respondTo('@@facts', MYSQL_REPLICA_THERE);
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new StartReplica($replica), 'handle']);
+
+    $install = (string) collect($there->commands())->first(fn(string $command): bool => str_contains($command, 'repo.mysql.com') || str_contains($command, "install -y --no-install-recommends 'mysql-server'"));
+    expect(str_contains($install, 'fetch 804 && onto 804'))->toBe($oracle)
+        ->and(str_contains($install, 'mkdir -p /etc/mysql/conf.d && '))->toBe($oracle)
+        ->and(str_contains($install, "install -y --no-install-recommends 'mysql-server'"))->toBe(!$oracle)
+        ->and(collect($there->commands())->contains(fn(string $command): bool => str_contains($command, 'dnf -y -q module')))->toBeFalse();
+})->with(['8.4' => ['8.4.13', true], '8.0' => ['8.0.44', false]]);

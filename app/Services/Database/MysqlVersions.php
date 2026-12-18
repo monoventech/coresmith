@@ -60,6 +60,16 @@ final class MysqlVersions
         return $to === null ? [] : [$to];
     }
 
+    public static function startsOn(Server $server, int $major): bool
+    {
+        return in_array($major, self::upgradesOn($server), true);
+    }
+
+    public static function reachableOn(Server $server, int $major): bool
+    {
+        return array_key_exists($major, self::system(self::ORACLE, $server) + self::system(self::MODULES, $server)) || self::startsOn($server, $major);
+    }
+
     public static function note(Server $server, ?string $version): ?string
     {
         $to = self::system(self::ORACLE, $server)[self::major($version) ?? 0] ?? null;

@@ -58,8 +58,8 @@ class DatabaseEngine extends Model
     public static function startOn(Server $server, ?int $major, DatabaseType $type = DatabaseType::Postgresql): void
     {
         if ($type === DatabaseType::Mysql) {
-            if ($major !== null && MysqlVersions::modular($server)) {
-                self::of($server, $type)->forceFill(['starts_on' => MysqlVersions::streamFor($server, $major) === null ? null : $major])->save();
+            if ($major !== null && MysqlVersions::canChangeOn($server)) {
+                self::of($server, $type)->forceFill(['starts_on' => MysqlVersions::startsOn($server, $major) ? $major : null])->save();
             }
 
             return;

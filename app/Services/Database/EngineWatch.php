@@ -36,6 +36,8 @@ final class EngineWatch
 
     public const SETTLE_EVERY = 3600;
 
+    public const KEY_EVERY = 86400;
+
     private const CLEAR = ['trouble' => null, 'trouble_since' => null, 'last_check' => null, 'bad_checks' => 0, 'start_error' => null];
 
     private const RESTARTS = "[Unit]\nStartLimitIntervalSec=60\nStartLimitBurst=5\n\n[Service]\nRestart=on-failure\nRestartSec=3\n";
@@ -81,6 +83,10 @@ final class EngineWatch
                     $this->settle($connection, $type);
                 }
             }
+        }
+
+        if (in_array(DatabaseType::Mysql, $types, true) && MysqlVersions::fromOracle($server) && Cache::add("oracle-key:{$server->getKey()}", true, self::KEY_EVERY)) {
+            rescue(fn() => $connection->execute(MysqlOracle::refreshKey(), sudo: true, timeout: self::SECONDS), report: false);
         }
     }
 
