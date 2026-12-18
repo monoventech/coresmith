@@ -1,0 +1,100 @@
+name: MySQL upgrades on Ubuntu
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/mysql-upgrade.yml'
+      - 'app/Services/Database/MysqlUpgrade.php'
+      - 'app/Services/Database/MysqlVersions.php'
+      - 'resources/server/mysql-apt.asc'
+      - 'tests/Feature/Database/MysqlUpgradeLiveTest.php'
+  workflow_dispatch:
+
+concurrency:
+  group: mysql-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ubuntu:
+    name: MySQL 8.0 to 8.4 and back on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: mbstring, xml, curl, zip, bcmath, gd, sqlite3, intl, redis
+          coverage: none
+
+      - name: Install PHP dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress --no-scripts
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan package:discover --ansi
+          php artisan key:generate --force
+          echo "CORESMITH_VAULT_KEY=$(openssl rand -base64 32)" >> .env
+
+      - name: Let Coresmith reach this machine over SSH
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q openssh-server
+          sudo systemctl start ssh
+          ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/coresmith-live
+          cat ~/.ssh/coresmith-live.pub >> ~/.ssh/authorized_keys
+          chmod 600 ~/.ssh/authorized_keys
+
+      - name: Take away the MySQL the image comes with
+        run: |
+          sudo systemctl stop mysql || true
+          sudo apt-get purge -y -q mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-client mysql-client-8.0 mysql-client-core-8.0
+          sudo rm -rf /var/lib/mysql /var/log/mysql /etc/mysql/debian.cnf /etc/mysql/mysql.conf.d
+
+      - name: Start a bucket on this machine
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 20 -o "$RUNNER_TEMP/s3.tgz" https://github.com/versity/versitygw/releases/download/v1.12.0/versitygw_v1.12.0_Linux_x86_64.tar.gz
+          echo "15b44981a0e50e3c96eaa44c416b396a12122fe3f625e71f2db1c26cf36d508e  $RUNNER_TEMP/s3.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/s3.tgz" -C "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/s3"
+          secret=$(openssl rand -hex 16)
+          ROOT_ACCESS_KEY=coresmith ROOT_SECRET_KEY="$secret" nohup "$RUNNER_TEMP/versitygw_v1.12.0_Linux_x86_64/versitygw" --port 127.0.0.1:7070 posix "$RUNNER_TEMP/s3" > "$RUNNER_TEMP/s3.log" 2>&1 &
+          for try in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:7070 && break; sleep 1; done
+          AWS_ACCESS_KEY_ID=coresmith AWS_SECRET_ACCESS_KEY="$secret" aws --endpoint-url http://127.0.0.1:7070 --region us-east-1 s3 mb s3://live
+          echo "CORESMITH_LIVE_MYSQL_UPGRADE_BUCKET=http://127.0.0.1:7070|live|coresmith|$secret" >> "$GITHUB_ENV"
+
+      - name: Upgrade MySQL to 8.4 and go back to 8.0
+        run: |
+          . /etc/os-release
+          export CORESMITH_LIVE_MYSQL_UPGRADE="22|ubuntu|$VERSION_ID" CORESMITH_LIVE_DB_SSH_USER="$(whoami)" CORESMITH_LIVE_DB_SSH_KEY="$HOME/.ssh/coresmith-live"
+          php artisan test tests/Feature/Database/MysqlUpgradeLiveTest.php --filter='goes up to 8.4'
+
+      - name: Say how this machine reaches GitHub after the upgrade
+        run: |
+          getent ahosts github.com | head -3 || true
+          curl -sS -o /dev/null --max-time 20 -w 'github.com from %{remote_ip}: %{http_code}\n' https://github.com || true
+          ip route | head -5
+          sudo nft list ruleset 2> /dev/null | head -40 || true
+          sudo iptables -S 2> /dev/null | head -20 || true
+          grep -v '^#' /etc/hosts | grep -v '^$' || true
+
+      - name: Bring back a minute from before the upgrade on 8.4
+        run: |
+          . /etc/os-release
+          export CORESMITH_LIVE_MYSQL_UPGRADE="22|ubuntu|$VERSION_ID" CORESMITH_LIVE_DB_SSH_USER="$(whoami)" CORESMITH_LIVE_DB_SSH_KEY="$HOME/.ssh/coresmith-live"
+          php artisan test tests/Feature/Database/MysqlUpgradeLiveTest.php --filter='a minute from before'
+
+      - name: Show what MySQL said
+        if: failure()
+        run: |
+          sudo tail -n 80 /var/log/mysql/error.log || true
+          sudo journalctl -u mysql --no-pager -n 80 || true
+          dpkg-query -W -f '${db:Status-Abbrev} ${Package} ${Version}\n' 'mysql*' 2> /dev/null || true
+          tail -n 40 "$RUNNER_TEMP/s3.log" 2> /dev/null || true
