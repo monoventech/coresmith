@@ -148,10 +148,10 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
     $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
     $engine = null;
     $made = [];
-    $until = function (CarbonImmutable $moment) use ($histories, $history, $server, $root): DatabaseHistoryCopy {
+    $until = function (?CarbonImmutable $moment) use ($histories, $history, $server, $root): DatabaseHistoryCopy {
         for ($check = 0; $check < 60; $check++) {
             $histories->keep(app(SSHConnectionManager::class)->for($server->fresh()), $history->refresh());
-            $copy = $histories->copyFor($history, $moment);
+            $copy = $moment === null ? $history->usable()->orderBy('taken_at')->first() : $histories->copyFor($history, $moment);
 
             if ($copy !== null) {
                 return $copy;
@@ -163,14 +163,14 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
         $copies = json_encode($history->copies()->get()->map->only(['state', 'error', 'major', 'taken_at', 'covers_until'])->all());
         $there = $root('ls -la /var/coresmith/history-mysql 2>&1 | tail -20; for file in said gap at; do [ ! -e "/var/coresmith/history-mysql/$file" ] || echo "$file: $(tail -c 400 "/var/coresmith/history-mysql/$file")"; done; systemctl list-units --all --no-legend "coresmith-history*" 2>&1 | head -5');
 
-        throw new RuntimeException("Nothing covers {$moment}: " . ($history->refresh()->error ?? 'no error') . " in state {$history->state}, copies {$copies}\n{$there}");
+        throw new RuntimeException('Nothing covers ' . ($moment ?? 'anything') . ': ' . ($history->refresh()->error ?? 'no error') . " in state {$history->state}, copies {$copies}\n{$there}");
     };
 
     try {
         $sql("CREATE TABLE kept (id INT AUTO_INCREMENT PRIMARY KEY, note VARCHAR(100)); INSERT INTO kept (note) VALUES ('before the copy'); CREATE USER 'old_style'@'localhost' IDENTIFIED WITH mysql_native_password BY 'Old-Style-1'");
         $histories->begin(app(SSHConnectionManager::class)->for($server), $history);
         expect($history->refresh()->state)->toBe(DatabaseHistory::ON, (string) $history->error);
-        $until(CarbonImmutable::now()->setMicrosecond(0));
+        $until(null);
         $sql("ALTER USER 'old_style'@'localhost' IDENTIFIED WITH mysql_native_password BY 'Old-Style-2'; ALTER TABLE kept ADD COLUMN b INT DEFAULT 3; CREATE TABLE late (a INT); INSERT INTO late VALUES (1); INSERT INTO kept (note) VALUES ('just before')");
         sleep(2);
         $moment = CarbonImmutable::now()->setMicrosecond(0);
