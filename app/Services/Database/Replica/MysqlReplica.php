@@ -194,8 +194,8 @@ final class MysqlReplica extends ReplicaEngine
     {
         $result = $this->run($connection, MysqlReplicaScripts::PROMOTE, self::TAKEOVER_SECONDS, $upTo ?? '-', $events ?? '-', (string) self::PATIENCE_SECONDS);
 
-        if (preg_match('/^' . PostgresReplicaScripts::SAYS . ' live (\d+) (' . self::POSITION . ')$/m', $result->output, $took) === 1) {
-            return new TakeOver($took[1] === '0' ? null : CarbonImmutable::createFromTimestamp((int) $took[1]), $took[2]);
+        if (preg_match('/^' . PostgresReplicaScripts::SAYS . ' live (\d+) (' . self::POSITION . ')(?: (' . self::POSITION . '|-))?$/m', $result->output, $took) === 1) {
+            return new TakeOver($took[1] === '0' ? null : CarbonImmutable::createFromTimestamp((int) $took[1]), $took[2], ($took[3] ?? '-') === '-' ? null : $took[3]);
         }
 
         $server = $connection->server();

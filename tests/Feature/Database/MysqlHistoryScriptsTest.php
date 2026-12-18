@@ -47,7 +47,7 @@ function mysqlScript(string $script, array $arguments, ?array $logs, string $bas
     $listed = $logs === null ? 'exit 1' : 'printf ' . escapeshellarg(implode('', array_map(fn(string $name, int $size): string => "{$name}\t{$size}\tNo\n", array_keys($logs), $logs)));
     $variables = "log_bin\tON\nbinlog_format\tROW\nlog_bin_basename\t{$root}/data/{$base}\ndatadir\t{$root}/data\nversion\t10.11.6-MariaDB\n";
     $stubs = [
-        'mysql' => "case \"\$*\" in *'GLOBAL VARIABLES'*) printf " . escapeshellarg($variables) . " ;; *'SHOW BINARY LOGS'*) {$listed} ;; *PURGE*) echo \"\$*\" | grep -o 'PURGE.*' >> {$root}/purged ;; esac",
+        'mysql' => "case \"\$*\" in *'GLOBAL VARIABLES'*) printf " . escapeshellarg($variables) . " ;; *'SHOW BINARY LOGS'*) {$listed} ;; *PURGE*) echo \"\$*\" | grep -o 'PURGE.*' >> {$root}/purged ;; *FLUSH*) echo flushed >> {$root}/flushed ;; esac",
         'systemctl' => 'echo "$*" >> ' . $root . '/systemctl; exit 3',
         'df' => "printf 'Filesystem 1K-blocks Used Available Capacity Mounted\\n/dev/vda1 100 {$disk} 60 {$disk}%% /\\n'",
         'curl' => $curl,
@@ -121,6 +121,20 @@ describe('on a server', function () {
             "0000000006.0000000012.000000000000-000000000300 300 {$now[1]}",
         ])->and($said)->toContain("@@waiting 5\n")->toContain('@@engine 1 0 0 1011 ')->not->toContain('@@gap');
     });
+
+    test('the stretch after a switch starts at the file the new server began, and any other starts a new file', function (string $from, string $starts, bool $flushed) {
+        mysqlScriptLog('coresmith-log.000004', 900, 1_797_410_000, began: 1_797_400_100);
+        mysqlScriptLog('coresmith-log.000005', 300, 1_797_420_000, began: 1_797_400_200);
+
+        mysqlScript(MysqlHistoryScripts::START, [$from], ['coresmith-log.000004' => 900, 'coresmith-log.000005' => 300]);
+
+        expect(file_get_contents(test()->root . '/work/at'))->toBe("{$starts} 0 " . ($starts === 'coresmith-log.000004' ? 1_797_400_100 : 1_797_400_200) . " 0\n")
+            ->and(file_exists(test()->root . '/flushed'))->toBe($flushed);
+    })->with([
+        'the file it began' => ['coresmith-log.000004', 'coresmith-log.000004', false],
+        'a file it no longer has' => ['coresmith-log.000003', 'coresmith-log.000005', true],
+        'none' => ['', 'coresmith-log.000005', true],
+    ]);
 
     test('a list that cannot be read is not an empty one', function () {
         mysqlScriptLog('coresmith-log.000004', 900, 1_797_410_000);

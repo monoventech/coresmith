@@ -28,6 +28,7 @@ use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -51,6 +52,8 @@ final readonly class DatabaseHistories
     public const QUIET_HOURS = [1, 2, 3, 4];
 
     private const MOST_LINKS = 20;
+
+    private const SETTLE_MINUTES = 10;
 
     public function __construct(private HistoryEngines $engines, private HistoryBucket $bucket, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections) {}
 
@@ -140,7 +143,7 @@ final readonly class DatabaseHistories
         $crowded = $reading->gap && $reading->disk >= HistoryScripts::DISK_AGAIN;
         $held = $crowded || ($reading->gap && $reading->waiting > 0);
 
-        if ($reading->gap && !$held) {
+        if ($reading->gap && !$held && !$this->settling($history)) {
             $this->startLine($history, $destination);
             $engine->startOver($connection);
         }
@@ -205,19 +208,19 @@ final readonly class DatabaseHistories
         return $history->usable()->where('taken_at', '<=', $moment)->where('covers_until', '>=', $moment)->orderByDesc('taken_at')->first();
     }
 
-    public function restart(SSHConnection $connection, DatabaseHistory $held, bool $newLine = true): void
+    public function restart(SSHConnection $connection, DatabaseHistory $held, bool $newLine = true, ?string $from = null): void
     {
         $history = $held->fresh();
         $destination = $connection->server()->team?->backupDestination;
 
         if ($history?->state === DatabaseHistory::ON && $destination !== null) {
             $engine = $this->engineOf($history);
-            $history->forceFill(['segment_bytes' => $newLine ? $engine->turnOnElsewhere($connection) : $engine->turnOn($connection), 'major' => null]);
+            $history->forceFill(['segment_bytes' => $newLine ? $engine->turnOnElsewhere($connection) : $engine->turnOn($connection, $from), 'major' => null]);
             $newLine ? $this->startLine($history, $destination) : $history->save();
         }
     }
 
-    public function switched(DatabaseHistory $history): void
+    public function switched(DatabaseHistory $history, ?string $start = null, ?string $cut = null, bool $linked = true): void
     {
         $destination = $history->server?->team?->backupDestination;
 
@@ -228,17 +231,17 @@ final readonly class DatabaseHistories
         $old = $history->only(['line', 'bucket', 'last_piece']);
         $this->startLine($history, $destination);
 
-        if ($old['line'] !== null && $old['bucket'] === $history->bucket) {
+        if ($linked && $old['line'] !== null && $old['bucket'] === $history->bucket) {
             $oldest = $history->copies()->min('taken_at');
             $since = $oldest === null ? PHP_INT_MAX : CarbonImmutable::parse($oldest)->getTimestamp();
             $links = array_filter((array) $history->successors, fn(array $link): bool => ($link['at'] ?? 0) >= $since);
-            $link = ['line' => $history->line, 'folder' => $history->folder, 'last' => $old['last_piece'], 'first' => null, 'at' => now()->getTimestamp()];
+            $link = ['line' => $history->line, 'folder' => $history->folder, 'last' => $old['last_piece'], 'first' => null, 'at' => now()->getTimestamp(), 'start' => $start, 'cut' => $cut];
             $history->forceFill(['successors' => [...$links, $old['line'] => $link]])->save();
         }
     }
 
     /**
-     * @return list<array{line: string, folder: string, first: string}>
+     * @return list<array{line: string, folder: string, last: string, first: string, at: int, start?: ?string, cut?: ?string}>
      */
     public function after(DatabaseHistory $history, string $line): array
     {
@@ -246,7 +249,7 @@ final readonly class DatabaseHistories
         $chain = [];
 
         while (isset($links[$line]) && count($chain) < self::MOST_LINKS && $this->whole($history, $links[$line])) {
-            $chain[] = ['line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder'], 'first' => (string) $links[$line]['first']];
+            $chain[] = [...$links[$line], 'line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder'], 'at' => (int) ($links[$line]['at'] ?? 0)];
             $line = (string) $links[$line]['line'];
         }
 
@@ -256,13 +259,28 @@ final readonly class DatabaseHistories
     /**
      * @param  array{line: string, bucket: string, folder: string}  $ended
      */
-    public function finish(SSHConnection $connection, DatabaseHistory $history, array $ended): void
+    public function finish(SSHConnection $connection, DatabaseHistory $history, array $ended): bool
     {
         $destination = $connection->server()->team?->backupDestination;
 
-        if ($destination !== null && $ended['bucket'] === HistoryBucket::mark($destination) && $history->fresh()?->server_id !== $connection->server()->getKey()) {
-            $this->send($connection, (clone $history)->forceFill($ended), $destination, $this->engineOf($history)->look($connection));
+        if ($destination === null || $ended['bucket'] !== HistoryBucket::mark($destination) || $history->fresh()?->server_id === $connection->server()->getKey()) {
+            return true;
         }
+
+        $reading = $this->engineOf($history)->look($connection);
+
+        if (!$reading->answers && $reading->pieces === []) {
+            return false;
+        }
+
+        $done = function () use ($history, $connection, $ended): bool {
+            $fresh = $history->fresh();
+
+            return $fresh === null || $fresh->server_id === $connection->server()->getKey() || $this->engineOf($fresh)->passed((array) (((array) $fresh->successors)[$ended['line']] ?? []));
+        };
+        $this->send($connection, (clone $history)->forceFill($ended), $destination, $reading, $done);
+
+        return true;
     }
 
     public function leave(Server $server): void
@@ -383,12 +401,12 @@ final readonly class DatabaseHistories
         return $reading;
     }
 
-    private function send(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading): HistoryReading
+    private function send(SSHConnection $connection, DatabaseHistory $history, BackupDestination $destination, HistoryReading $reading, ?Closure $done = null): HistoryReading
     {
         $stop = now()->addSeconds(self::SHIP_SECONDS);
         $engine = $this->engineOf($history);
 
-        for ($round = 0; $reading->pieces !== [] && $round < self::ROUNDS && now()->lt($stop); $round++) {
+        for ($round = 0; $reading->pieces !== [] && $round < self::ROUNDS && now()->lt($stop) && !($done !== null && $done()); $round++) {
             $addresses = [];
             $bytes = 0;
 
@@ -410,7 +428,7 @@ final readonly class DatabaseHistories
 
             $gone = array_filter($reading->pieces, fn(array $piece): bool => in_array($piece['name'], $sent, true));
             $this->noteSent($history, $sent);
-            $until = max(array_column($gone, 'at'));
+            $until = min(max(array_column($gone, 'at')), (int) (((array) $history->successors)[$history->line]['at'] ?? PHP_INT_MAX));
             $until > 0 && $this->cover($history, $until);
             $this->latest($history)?->increment('log_bytes', array_sum(array_column($gone, 'size')));
             $reading = $engine->look($connection);
@@ -426,6 +444,17 @@ final readonly class DatabaseHistories
         $history->copies()->whereIn('line', [$history->line, ...$this->before($history, (string) $history->line)])->where('state', DatabaseHistoryCopy::DONE)
             ->where(fn($query) => $query->whereNull('covers_until')->orWhere('covers_until', '<', $at))
             ->update(['covers_until' => $at]);
+    }
+
+    private function settling(DatabaseHistory $history): bool
+    {
+        foreach ((array) $history->successors as $link) {
+            if (($link['line'] ?? null) === $history->line && ($link['first'] ?? null) === null && is_string($link['start'] ?? null) && ($link['at'] ?? 0) >= now()->subMinutes(self::SETTLE_MINUTES)->getTimestamp()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -478,11 +507,11 @@ final readonly class DatabaseHistories
     }
 
     /**
-     * @param  array{line?: string, folder?: string, last?: ?string, first?: ?string}  $link
+     * @param  array{line?: string, folder?: string, last?: ?string, first?: ?string, at?: int, start?: ?string, cut?: ?string}  $link
      */
     private function whole(DatabaseHistory $history, array $link): bool
     {
-        return is_string($link['last'] ?? null) && is_string($link['first'] ?? null) && $this->engineOf($history)->continues($history, $link['last'], $link['first']);
+        return is_string($link['last'] ?? null) && is_string($link['first'] ?? null) && $this->engineOf($history)->continues($history, $link);
     }
 
     /**

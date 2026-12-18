@@ -825,9 +825,9 @@ test('a rebuild from before a switch reads on into the stretch after it, with th
 test('a rebuild refuses when the stretch after a switch is gone from the bucket', function () {
     historyBucket($this->team);
     $after = '01kd0000000000000000000000';
-    $history = historyOn($this->server, ['line' => $after, 'successors' => [HISTORY_LINE => ['line' => $after, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000004', 'first' => '000000020000000000000005', 'at' => 1797420000]]]);
-    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:59:00', ['line' => HISTORY_LINE]);
     $moment = CarbonImmutable::parse('2026-12-16 11:58:00', 'UTC')->getTimestamp();
+    $history = historyOn($this->server, ['line' => $after, 'successors' => [HISTORY_LINE => ['line' => $after, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000004', 'first' => '000000020000000000000005', 'at' => $moment - 480]]]);
+    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:59:00', ['line' => HISTORY_LINE]);
     Http::fake(fn(Request $request) => Http::response(str_contains(urldecode($request->url()), HISTORY_LINE) ? historyListing(['000000010000000000000003' => $moment - 900, '000000010000000000000004' => $moment - 600]) : historyObjects([])));
 
     expect(fn() => app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, $moment))

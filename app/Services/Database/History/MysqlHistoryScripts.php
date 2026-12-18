@@ -86,8 +86,9 @@ final class MysqlHistoryScripts
         flock -w 20 9 || exit 1
         if ls /etc/systemd/system/*.service.d/coresmith-history.conf > /dev/null 2>&1; then rm -f /etc/systemd/system/*.service.d/coresmith-history.conf; systemctl daemon-reload; fi
         ! ours || ask 'SET GLOBAL expire_logs_days = 2'
-        ask 'FLUSH BINARY LOGS' || exit 1
-        file=$(newest)
+        from=${1:-} file=
+        [ -z "$from" ] || ! ask 'SHOW BINARY LOGS' | cut -f 1 | grep -qxF -- "$from" || file=$from
+        [ -n "$file" ] || { ask 'FLUSH BINARY LOGS' || exit 1; file=$(newest); }
         [ -n "$file" ] || exit 1
         echo "$file 0 $(born "$file") 0" > "$work/at"
         rm -f /var/coresmith/history-mysql/gap /var/coresmith/history-mysql/said
@@ -273,29 +274,35 @@ final class MysqlHistoryScripts
         : > "$plans/piece"
         [ -z "$(find "$work/data" \( -name '*.isl' -o -type l \) -print -quit)" ] || stop elsewhere
         for file in server.cnf client first why said.err log/relay.index; do install -o mysql -g mysql -m 600 /dev/null "$work/$file"; done
-        last= sure=4 until=0
+        last= sure=4 until=0 seen= number=0 ends=()
         exec 3< "$plans/log"
         while :; do
             names=() raw=0
             : > "$plans/next"
-            while [ ${#names[@]} -lt 32 ] && [ $raw -lt 268435456 ] && read -r name at url <&3; do
+            while [ ${#names[@]} -lt 32 ] && [ $raw -lt 268435456 ] && read -r name at url trim line <&3; do
                 printf 'next\nurl = "%s"\noutput = "%s/piece.%d"\nfail\nsilent\nshow-error\nretry = 5\nconnect-timeout = 20\nspeed-limit = 1\nspeed-time = 120\n' "$url" "$plans" ${#names[@]} >> "$plans/next"
-                names+=("$name $at") span=${name##*.} raw=$((raw + 10#${span#*-} - 10#${span%-*}))
+                names+=("$name $at ${trim:--} ${line:-0}") span=${name##*.} raw=$((raw + 10#${span#*-} - 10#${span%-*}))
             done
             [ ${#names[@]} -gt 0 ] || break
             [ "$(room "$work")" != 0 ] || stop full
             curl --fail-early --config <(tail -n +2 "$plans/next") || stop fetch
             for ((each = 0; each < ${#names[@]}; each++)); do
-                read -r name at <<< "${names[each]}"
-                file=relay.$(printf '%06d' "$((10#${name%%.*}))") span=${name##*.}
+                read -r name at trim line <<< "${names[each]}"
+                if [ "$line ${name%%.*}" != "$seen" ]; then
+                    seen="$line ${name%%.*}"
+                    if [ "$line" = 0 ]; then number=$((10#${name%%.*})); else number=$((number + 1)); fi
+                fi
+                file=relay.$(printf '%06d' "$number") span=${name##*.}
                 if [ "$file" != "$last" ]; then
+                    [ -z "$last" ] || ends+=("$last")
                     last=$file sure=4
                     install -o mysql -g mysql -m 600 /dev/null "$work/log/$file"
                     echo "$work/log/$file" >> "$work/log/relay.index"
                 fi
                 gunzip -c "$plans/piece.$each" >> "$work/log/$file" || stop fetch
                 [ "$(stat -c %s "$work/log/$file")" = "$((10#${span#*-}))" ] || stop fetch
-                [ "$at" = 0 ] || [ "$at" -ge "$moment" ] || sure=$((10#${span#*-}))
+                [ "$trim" = - ] || truncate -s "$trim" "$work/log/$file" || stop fetch
+                [ "$at" = 0 ] || [ "$at" -ge "$moment" ] || sure=$(stat -c %s "$work/log/$file")
                 until=$at
             done
         done
@@ -328,10 +335,11 @@ final class MysqlHistoryScripts
         fi
         case "$position" in '' | *[!0-9]*) broke start ;; esac
         file=relay.${file##*.}
-        if [ "$file" != "$last" ] || [ "$position" -lt "$end" ]; then
-            [ -s "$work/log/$file" ] || stop fetch
-            there "CHANGE $change = 'none', RELAY_LOG_FILE = '$file', RELAY_LOG_POS = $position; START $replica SQL_THREAD UNTIL RELAY_LOG_FILE = '$last', RELAY_LOG_POS = $end" > /dev/null || broke log
-            state() { awk -v name="$1" '{ key = $1; sub(/^(Slave|Replica)_/, "", key); if (key == name ":") { sub(/^ *[^:]*: ?/, ""); print; exit } }' <<< "$shown"; }
+        state() { awk -v name="$1" '{ key = $1; sub(/^(Slave|Replica)_/, "", key); if (key == name ":") { sub(/^ *[^:]*: ?/, ""); print; exit } }' <<< "$shown"; }
+        replay() {
+            [ -s "$work/log/$1" ] || stop fetch
+            [ "$2" -le "$(stat -c %s "$work/log/$1")" ] || stop log
+            there "CHANGE $change = 'none', RELAY_LOG_FILE = '$1', RELAY_LOG_POS = $2; START $replica SQL_THREAD UNTIL RELAY_LOG_FILE = '$3', RELAY_LOG_POS = $4" > /dev/null || broke log
             while :; do
                 [ "$(room "$work")" != 0 ] || stop full
                 systemctl is-active --quiet "$engine" || broke start
@@ -340,10 +348,18 @@ final class MysqlHistoryScripts
                     said=$(state Last_SQL_Error)
                     case "$said" in '') break ;; Coordinator*) broke log ;; *) echo "@@said $said"; stop log ;; esac
                 fi
-                [ "$(state Relay_Log_File)" != "$last" ] || [ "$(state Relay_Log_Pos)" -lt "$end" ] || break
+                [ "$(state Relay_Log_File)" != "$3" ] || [ "$(state Relay_Log_Pos)" -lt "$4" ] || break
                 sleep 0.5
             done
             there "STOP $replica SQL_THREAD" > /dev/null || broke log
+        }
+        for edge in "${ends[@]}"; do
+            [ "$((10#${edge#relay.}))" -ge "$((10#${file#relay.}))" ] || continue
+            replay "$file" "$position" "$edge" "$(stat -c %s "$work/log/$edge")"
+            file=relay.$(printf '%06d' "$((10#${edge#relay.} + 1))") position=4
+        done
+        if [ "$file" != "$last" ] || [ "$position" -lt "$end" ]; then
+            replay "$file" "$position" "$last" "$end"
         fi
         [ "$(there "SELECT COUNT(*) FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = '$database'")" = 1 ] || stop missing
         free=$(room "$(dirname "$out")") && free=${free:-9000000000000000}
