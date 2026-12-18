@@ -133,7 +133,7 @@ final class MysqlUpgrade implements EngineUpgrader
             rm -f "$native"
             snap "$kept$new.etc"
             lay "$kept$old.etc"
-            if [ -d "$kept$old" ]; then { rm -rf "$kept$new" && mv "$data" "$kept$new" && mv "$kept$old" "$data"; } || { say 'stuck data'; say down; return; }; fi
+            if [ -d "$kept$old" ]; then { rm -rf "$kept$new" && mv "$data" "$kept$new" && mv "$kept$old" "$data"; } || { systemctl disable "$unit" 2> /dev/null; say 'stuck data'; say down; return; }; fi
             own > "$log" 2>&1
             is=$(installed)
             if [ "$is" != "$old" ]; then
@@ -178,7 +178,7 @@ final class MysqlUpgrade implements EngineUpgrader
         forward() {
             local is
             systemctl stop "$unit" 2> /dev/null
-            if [ -d "$kept$now" ]; then { { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; } || { say 'stuck data'; say down; return; }; fi
+            if [ -d "$kept$now" ]; then { { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; } || { systemctl disable "$unit" 2> /dev/null; say 'stuck data'; say down; return; }; fi
             [ ! -f "$native.off" ] || mv "$native.off" "$native"
             { fetch "$now" && onto "$now"; } > "$log" 2>&1
             is=$(installed)

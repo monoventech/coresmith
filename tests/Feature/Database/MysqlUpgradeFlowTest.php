@@ -26,7 +26,8 @@ function mysqlFlowSandbox(string $system = 'ubuntu'): array
         'dpkg-query' => "v=\$(cat {$state}/installed)\nshift 3\nfor p in \"\$@\"; do case \"\$p:\$v\" in mysql-community-server-core:8.4* | mysql-server-core-8.0:8.0*) echo \"ii  \$v\" ;; esac; done",
         'dnf' => "echo \"\$*\" >> {$state}/dnf\ncase \"\$*\" in\n  *'module enable'*) echo 8.4 > {$state}/stream ;;\n  *'module reset'*) rm -f {$state}/stream ;;\n  *distro-sync*)\n    if [ -e {$state}/dnf-sticks ]; then [ ! -e {$state}/stream ] || echo 8.4.13 > {$state}/installed; echo 'Error: dnf said no'; exit 1; fi\n    if [ -e {$state}/stream ]; then echo 8.4.13 > {$state}/installed; echo 'from 8.4' > {$root}/var/lib/mysql/marker; else echo 8.0.46 > {$state}/installed; fi ;;\nesac\nexit 0",
         'rpm' => "cat {$state}/installed",
-        'apt-get' => "echo \"\$*\" >> {$state}/apt\ncase \"\$*\" in\n  *' install '*mysql-community-server=*)\n    [ ! -e {$state}/oracle-fails ] || { echo 'E: Oracle said no'; exit 100; }\n    echo 8.4.13.1-1ubuntu24.04 > {$state}/installed; echo oracle > {$root}/etc/mysql/mysql.conf.d/mysqld.cnf; echo oracle > {$root}/etc/apparmor.d/usr.sbin.mysqld; echo 'from 8.4' > {$root}/var/lib/mysql/marker\n    [ ! -e {$state}/oracle-breaks ] || { echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; } ;;\n  *' install '*mysql-server-8.0*)\n    [ ! -e {$state}/ubuntu-fails ] || { echo 'E: Ubuntu said no'; exit 100; }\n    [ ! -e {$state}/ubuntu-removes ] || { echo none > {$state}/installed; echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; }\n    echo 8.0.46-0ubuntu0.24.04.6 > {$state}/installed\n    [ ! -e {$state}/ubuntu-breaks ] || { echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; } ;;\nesac\nexit 0",
+        'apt-get' => "echo \"\$*\" >> {$state}/apt\ncase \"\$*\" in\n  *' install '*mysql-community-server=*)\n    [ ! -e {$state}/oracle-fails ] || { echo 'E: Oracle said no'; exit 100; }\n    echo 8.4.13.1-1ubuntu24.04 > {$state}/installed; echo oracle > {$root}/etc/mysql/mysql.conf.d/mysqld.cnf; echo oracle > {$root}/etc/apparmor.d/usr.sbin.mysqld; echo 'from 8.4' > {$root}/var/lib/mysql/marker\n    [ ! -e {$state}/oracle-locks-folders ] || { chmod 555 {$root}/var/lib; echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; }
+    [ ! -e {$state}/oracle-breaks ] || { echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; } ;;\n  *' install '*mysql-server-8.0*)\n    [ ! -e {$state}/ubuntu-fails ] || { echo 'E: Ubuntu said no'; exit 100; }\n    [ ! -e {$state}/ubuntu-removes ] || { echo none > {$state}/installed; echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; }\n    echo 8.0.46-0ubuntu0.24.04.6 > {$state}/installed\n    [ ! -e {$state}/ubuntu-breaks ] || { echo 'E: Sub-process /usr/bin/dpkg returned an error code (1)'; exit 100; } ;;\nesac\nexit 0",
     ];
 
     foreach ($tools as $tool => $body) {
@@ -214,5 +215,20 @@ test('on Rocky, an upgrade and going back still work end to end, with nothing of
         ->and(mysqlFlowRead($root, 'var/lib/mysql/marker'))->toBe('from 8.0')
         ->and(mysqlFlowRead($root, 'var/lib/mysql-upgrade-804/marker'))->toBe('from 8.4')
         ->and(glob("{$root}/var/lib/mysql-upgrade-800*"))->toBe([]);
+    exec('rm -rf ' . escapeshellarg($root));
+});
+
+test("an upgrade whose data can't be moved back leaves both copies where they are and keeps MySQL from starting by itself", function () {
+    [$root, $run] = mysqlFlowSandbox();
+    mysqlFlowAt($root, '8.0.46-0ubuntu0.24.04.6', 'from 8.0', ['oracle-locks-folders']);
+
+    $said = $run(MysqlUpgrade::UPGRADE, '800', '804');
+    chmod("{$root}/var/lib", 0755);
+
+    expect($said)->toContain('coresmith-upgrade: stuck data')->toContain('coresmith-upgrade: down')
+        ->and(mysqlFlowRead($root, 'var/lib/mysql/marker'))->toBe('from 8.4')
+        ->and(mysqlFlowRead($root, 'var/lib/mysql-upgrade-800/marker'))->toBe('from 8.0')
+        ->and(is_file("{$root}/state/disabled"))->toBeTrue()
+        ->and(is_file("{$root}/state/running"))->toBeFalse();
     exec('rm -rf ' . escapeshellarg($root));
 });
