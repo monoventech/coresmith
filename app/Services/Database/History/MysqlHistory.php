@@ -16,6 +16,7 @@ use App\Models\Server;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineTuner;
 use App\Services\Database\MysqlDriver;
+use App\Services\Database\MysqlVersions;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Str;
@@ -157,7 +158,7 @@ final readonly class MysqlHistory extends HistoryEngine
             'log' => implode('', array_map(fn(array $piece): string => "{$piece['name']} {$piece['at']} {$piece['url']} " . ($piece['trim'] ?? '-') . ' ' . ($piece['line'] ?? 0) . "\n", $log)),
         ]);
 
-        $this->rebuildWith($connection, MysqlHistoryScripts::REBUILD, [$plans, (string) $moment, SafeName::assertDatabaseIdentifier($database), $destination, (string) DatabaseManager::DISK_LIMIT_PERCENT, (string) $major], $database, $major);
+        $this->rebuildWith($connection, MysqlHistoryScripts::REBUILD, [$plans, (string) $moment, SafeName::assertDatabaseIdentifier($database), $destination, (string) DatabaseManager::DISK_LIMIT_PERCENT, implode(' ', MysqlVersions::readers($major))], $database, $major);
     }
 
     public function piece(): string
