@@ -18,8 +18,10 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Database\DatabaseManager;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\RestorePlaces;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Http;
@@ -167,6 +169,32 @@ test('a minute from before an upgrade needs the version that kept it', function 
     $back('2026-12-14T08:00', $seventeen)->assertSessionHas('success', 'Making shop_back on forge-17 as shop was at Dec 14, 08:00 UTC.');
     $back('2026-12-14T08:00', $empty)->assertSessionHas('success');
     expect(DatabaseEngine::query()->where('server_id', $empty->id)->sole()->starts_on)->toBe(17);
+});
+
+test('a MySQL minute after an upgrade starts a new Rocky 9 server on 8.4, and one from before it on 8.0', function () {
+    Queue::fake();
+    elsewhereBucket($this->team);
+    $home = elsewhereRuns(elsewhereServer($this->team, 'my-01', ['os_name' => 'rocky', 'os_version' => '9.8']), '8.4.7', DatabaseType::Mysql);
+    $empty = elsewhereServer($this->team, 'my-new', ['os_name' => 'rocky', 'os_version' => '9.8']);
+    $blog = ManagedDatabase::factory()->for($home)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false, 'created_at' => '2026-12-01 00:00:00']);
+    $history = DatabaseHistory::query()->create(['server_id' => $home->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::ON, 'line' => '01kc3333333333333333333333', 'bucket' => HistoryBucket::mark($this->team->backupDestination), 'folder' => 'history/my-01', 'major' => 804]);
+
+    foreach ([['01kc2222222222222222222222', 800, '2026-12-13 02:40:00', '2026-12-14 09:00:00'], ['01kc3333333333333333333333', 804, '2026-12-14 09:10:00', '2026-12-15 11:58:00']] as [$line, $major, $taken, $covers]) {
+        $history->copies()->forceCreate(['line' => $line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => $major, 'starts_at' => '0000000012', 'sizes' => [1024], 'bytes' => 1024, 'data_bytes' => 1024, 'taken_at' => $taken, 'covers_until' => $covers]);
+    }
+
+    $starts = function (string $moment) use ($home, $blog, $empty): ?int {
+        $this->actingAs($this->owner)->post(route('servers.databases.back', [$home, $blog]), ['moment' => $moment, 'on' => $empty->id])->assertSessionHas('success');
+
+        return DatabaseEngine::query()->where('server_id', $empty->id)->where('type', DatabaseType::Mysql)->sole()->starts_on;
+    };
+
+    expect($starts('2026-12-15T11:20'))->toBe(804)->and($starts('2026-12-14T08:00'))->toBeNull();
+
+    $starts('2026-12-15T11:20');
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active --quiet', '', 3);
+    app(DatabaseManager::class)->ensureServerInstalled((new SSHConnection($empty, $transport))->connect(), DatabaseType::Mysql);
+    expect(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, "install -y 'mysql-server'")))->toContain("dnf -y -q module enable 'mysql:8.4' && ");
 });
 
 test('a backup in S3 becomes a database on another server, on a version that can load it', function () {

@@ -116,6 +116,10 @@ final class DatabaseManager
                 [$there, $install] = $this->postgresPackages($server, $there, $install);
             }
 
+            if ($type === DatabaseType::Mysql) {
+                $install = $this->mysqlPackages($server, $install);
+            }
+
             $connection->execute("{$there} || { {$install} && " . self::UNTIL_SYSTEMD_ANSWERS . '; }', sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
 
             if (!in_array($type->value, $installed, true)) {
@@ -168,6 +172,14 @@ final class DatabaseManager
             $this->debian($server->os_name) ? 'ls /usr/lib/postgresql/*/bin/postgres >/dev/null 2>&1' : "{ {$there} || ls " . PostgresRedHat::MADE . '; } >/dev/null 2>&1',
             $major === null || (int) $major === PostgresVersions::shippedOn($server) ? $install : PostgresVersions::install($server, (int) $major),
         ];
+    }
+
+    private function mysqlPackages(Server $server, string $install): string
+    {
+        $major = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Mysql)->value('starts_on');
+        $stream = $major === null ? null : MysqlVersions::streamFor($server, (int) $major);
+
+        return $stream === null ? $install : 'dnf -y -q module enable ' . escapeshellarg($stream) . " && {$install}";
     }
 
     private function fitToServer(SSHConnection $connection, DatabaseType $type): void

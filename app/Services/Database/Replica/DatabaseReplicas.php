@@ -26,7 +26,7 @@ use App\Services\Billing\TeamBilling;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\EngineTuner;
-use App\Services\Database\PostgresUpgrade;
+use App\Services\Database\EngineUpgraders;
 use App\Services\Links\LinkAddresses;
 use App\Services\Links\ServerLinks;
 use App\Services\Panel\Formats;
@@ -60,7 +60,7 @@ final readonly class DatabaseReplicas
         private ReplicaEngines $engines,
         private ReplicaReach $reach,
         private ReplicaSwitch $switch,
-        private PostgresUpgrade $versions,
+        private EngineUpgraders $versions,
         private ServerLinks $links,
         private TeamBilling $billing,
         private TeamNotifier $notifier,
@@ -264,7 +264,7 @@ final readonly class DatabaseReplicas
         $old = ((array) $replica->switch)['old'] ?? null;
 
         if (is_int($old)) {
-            rescue(fn() => $this->versions->forget($this->connections->for($replica->replicaServer), $old));
+            rescue(fn() => $this->versions->for($replica->type)->forget($this->connections->for($replica->replicaServer), $old));
             $replica->forceFill(['switch' => [...(array) $replica->switch, 'old' => null]])->save();
         }
     }

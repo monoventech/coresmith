@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\DatabaseType;
 use App\Jobs\BackupDatabase;
+use App\Jobs\ChangeEngineVersion;
 use App\Jobs\CreateDatabase;
 use App\Jobs\EndReplica;
 use App\Jobs\FinishHistory;
@@ -12,6 +13,7 @@ use App\Jobs\KeepReplica;
 use App\Jobs\StartReplica;
 use App\Jobs\SwitchToReplica;
 use App\Models\BackupDestination;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
@@ -19,8 +21,11 @@ use App\Models\Server;
 use App\Models\ServerLink;
 use App\Models\Team;
 use App\Services\Database\DatabaseManager;
+use App\Services\Database\EngineUpgrade;
+use App\Services\Database\EngineWatch;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\MysqlDriver;
+use App\Services\Database\MysqlVersions;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\Phpseclib3Transport;
 use App\Services\SSH\SSHConnectionManager;
@@ -269,4 +274,51 @@ test('a replica is made, taken over to and taken back, and a server that dies lo
 
     Cache::flush();
     $admin($live, "DROP DATABASE {$name}; DROP USER '{$name}'@'localhost'");
+});
+
+test('an upgraded MySQL keeps its old-style sign-ins on a replica and after a switch, and its copy from before the upgrade goes', function () {
+    ['one' => $one, 'two' => $two, 'shop' => $shop, 'name' => $name, 'replica' => $replica, 'say' => $say, 'root' => $root, 'admin' => $admin, 'time' => $time, 'keep' => $keep] = mysqlReplicaPair();
+    expect(MysqlVersions::canChangeOn($one))->toBeTrue('This story needs Rocky or Alma 9.');
+    $replica->delete();
+    $secret = Str::random(20);
+    $admin($one, "CREATE USER 'old_style'@'%' IDENTIFIED WITH mysql_native_password BY '{$secret}'; GRANT SELECT, INSERT ON {$name}.* TO 'old_style'@'%'");
+    $signs = fn(Server $server, string $query = 'SELECT VERSION()'): string => $root($server, 'MYSQL_PWD=' . escapeshellarg($secret) . ' mysql --protocol=tcp -h 127.0.0.1 -u old_style -NB -e ' . escapeshellarg($query) . ' 2>&1 | tail -1');
+    app(EngineWatch::class)->check(app(SSHConnectionManager::class)->fresh($one->fresh()));
+    $engine = DatabaseEngine::of($one, DatabaseType::Mysql);
+    expect(EngineUpgrade::claim($engine, 800, 804, false, ''))->toBeTrue();
+    $time('upgraded', fn() => ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []));
+    $say('the first runs ' . $admin($one, 'SELECT VERSION()') . ', and the old-style user sees ' . $signs($one));
+    expect($engine->refresh()->upgrade['state'])->toBe('done', (string) ($engine->upgrade['error'] ?? ''))->and($signs($one))->toStartWith('8.4.');
+
+    try {
+        $two->forceFill(['meta' => [...$two->meta, 'installed_databases' => ['mysql']]])->save();
+        $time('an empty MySQL installed on the second', fn() => app(DatabaseManager::class)->ensureServerInstalled(app(SSHConnectionManager::class)->fresh($two->fresh()), DatabaseType::Mysql));
+        $say('the second runs ' . $admin($two, 'SELECT VERSION()'));
+        expect($admin($two, 'SELECT VERSION()'))->toStartWith('8.0.');
+
+        $replica = DatabaseReplica::factory()->create(['type' => DatabaseType::Mysql, 'server_id' => $one->id, 'replica_server_id' => $two->id, 'state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null, 'current_until' => null]);
+        $time('started', fn() => app()->call([new StartReplica($replica), 'handle']));
+        expect($replica->refresh()->error)->toBeNull();
+        expect($time('copied', fn(): string => $keep($replica)))->toBe(DatabaseReplica::FOLLOWING);
+        $say('the replica runs ' . $admin($two, 'SELECT VERSION()') . ', and the old-style user sees ' . $signs($two));
+        expect($admin($two, 'SELECT VERSION()'))->toStartWith('8.4.')->and($signs($two))->toStartWith('8.4.');
+
+        $replica->forceFill(['state' => DatabaseReplica::SWITCHING])->save();
+        $time('switched', fn() => app()->call([new SwitchToReplica($replica, false), 'handle']));
+        $replica->refresh();
+        expect($replica->switch['error'])->toBeNull()->and($replica->server_id)->toBe($two->id)->and($replica->switch['old'] ?? null)->toBe(800)
+            ->and($signs($two, "INSERT INTO {$name}.kept (note) VALUES ('old style'); SELECT COUNT(*) FROM {$name}.kept WHERE note = 'old style'"))->toBe('1');
+
+        expect($keep($replica))->toBe(DatabaseReplica::FOLLOWING)
+            ->and($replica->refresh()->switch['old'] ?? null)->toBeNull()
+            ->and($root($one, 'ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')
+            ->and($root($one, 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true') . ' ' . $root($two, 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true'))->toBe('0 0');
+    } finally {
+        $left = DatabaseReplica::query()->first();
+        $left?->forceFill(['state' => DatabaseReplica::STOPPING])->save();
+        $left === null || $time('removed', fn() => app()->call([new EndReplica($left), 'handle']));
+    }
+
+    Cache::flush();
+    $admin($shop->fresh()->server, "DROP DATABASE {$name}; DROP USER '{$name}'@'localhost'; DROP USER 'old_style'@'%'");
 });

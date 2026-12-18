@@ -83,6 +83,12 @@ final readonly class RestorePlaces
 
     public function startOn(Server $home, Server $server, DatabaseType $type, ?int $exact = null): void
     {
+        if ($type === DatabaseType::Mysql) {
+            DatabaseEngine::startOn($server, $exact ?? ($server->is($home) ? null : MysqlVersions::major($this->version($home, $type))), $type);
+
+            return;
+        }
+
         $wanted = $exact ?? ($server->is($home) ? null : PostgresVersions::major($this->version($home, $type)));
 
         if ($type === DatabaseType::Postgresql && $wanted !== null) {

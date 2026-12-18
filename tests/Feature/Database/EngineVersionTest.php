@@ -10,6 +10,7 @@ use App\Jobs\RemoveOldEngine;
 use App\Models\Application;
 use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
+use App\Models\DatabaseReplica;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
@@ -18,16 +19,19 @@ use App\Notifications\EngineUpgradeNotification;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\MysqlVersions;
 use App\Services\Database\PostgresDriver;
 use App\Services\Database\PostgresExtensions;
 use App\Services\Database\PostgresRedHat;
 use App\Services\Database\PostgresRepository;
 use App\Services\Database\PostgresUpgrade;
 use App\Services\Database\PostgresVersions;
+use App\Services\Database\Replica\MysqlReplicaScripts;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -453,4 +457,155 @@ test("the system's packages with the same names stay out, and only for versions 
     array_map(unlink(...), glob("{$folder}/coresmith-*"));
     expect($runs('apart'))->toBe($system)->and(is_file($daily))->toBeFalse();
     exec('rm -rf ' . escapeshellarg($folder));
+});
+
+function versionedMysql(Server $server, string $version = '8.0.46', array $upgrade = []): DatabaseEngine
+{
+    ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'db_user' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false]);
+
+    return DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Mysql, 'version' => $version, 'upgrade' => $upgrade === [] ? null : $upgrade]);
+}
+
+test('MySQL goes from 8.0 to 8.4 on Rocky and Alma 9, from their own packages, and nowhere else yet', function (string $system, string $version, string $runs, array $newer) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $version]);
+
+    expect(MysqlVersions::newerThan($server, $runs))->toBe($newer)
+        ->and(MysqlVersions::major('8.0.46'))->toBe(800)->and(MysqlVersions::label(804))->toBe('8.4');
+})->with([
+    'Rocky 9 on 8.0' => ['rocky', '9.8', '8.0.46', [804]],
+    'Alma 9 on 8.0' => ['almalinux', '9.7', '8.0.44', [804]],
+    'Rocky 9 already on 8.4' => ['rocky', '9.8', '8.4.13', []],
+    'Rocky 10' => ['rocky', '10.3', '8.4.13', []],
+    'Ubuntu 24.04' => ['ubuntu', '24.04', '8.0.46', []],
+    'Debian, which runs MariaDB' => ['debian', '13', '11.8.9', []],
+]);
+
+test("a MySQL database's page offers 8.4 with its name, only on a system that has it", function (string $system, bool $offered) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $system === 'rocky' ? '9.8' : '24.04']);
+    versionedMysql($server);
+    $database = ManagedDatabase::query()->where('type', DatabaseType::Mysql)->sole();
+
+    $this->actingAs(versionedOwner($server))->get(route('servers.databases.show', [$server, $database]))->assertInertia(fn(AssertableInertia $page) => $offered
+        ? $page->where('version.type', 'mysql')->where('version.newer', [804])->where('version.labels', ['804' => '8.4'])->etc()
+        : $page->where('version', null)->etc());
+})->with(['Rocky 9' => ['rocky', true], 'Ubuntu' => ['ubuntu', false]]);
+
+test('the MySQL upgrade checks, backs up, stops apps, keeps a copy and starts 8.4, then says so', function () {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server);
+    $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'blog', 'power_state' => PowerState::Active, 'current_release' => '20261216-090000']);
+    $owner = versionedOwner($server);
+    EngineUpgrade::claim($engine, 800, 804, false, (string) $owner->id);
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('module enable "mysql:', "coresmith-upgrade: done 8.4.13\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.4.13\n"));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, [$app->id]);
+
+    $order = array_values(array_filter(array_map(fn(string $command): ?string => match (true) {
+        str_contains($command, 'module list mysql') => 'check',
+        str_contains($command, 'mysqldump') => 'back up',
+        str_contains($command, 'module enable "mysql:') => 'switch',
+        default => null,
+    }, $transport->commands())));
+    $upgrade = $engine->refresh()->upgrade;
+
+    expect($order)->toBe(['check', 'back up', 'switch'])
+        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-upgrade:'))->every(fn(string $command): bool => preg_match('/ EXIT\npackages="' . MysqlVersions::PACKAGES . '"\n(old|now)=\$1;/', $command) === 1))->toBeTrue()
+        ->and($engine->version)->toBe('8.4.13')
+        ->and($upgrade)->toMatchArray(['state' => 'done', 'error' => null, 'kept' => 800, 'steps' => ['checking' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done']])
+        ->and($app->refresh()->power_state)->toBe(PowerState::Active);
+    Notification::assertSentTo($owner, EngineUpgradeNotification::class, fn(EngineUpgradeNotification $notification): bool => $notification->toMail($owner)->subject === 'MySQL on forge-01 now runs 8.4'
+        && str_contains(implode(' ', $notification->toMail($owner)->introLines), "A copy of MySQL 8.0's data stays on forge-01"));
+});
+
+test('a MySQL upgrade that is refused says why in plain words', function (string $output, string $error) {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server);
+    $owner = versionedOwner($server);
+    EngineUpgrade::claim($engine, 800, 804, false, (string) $owner->id);
+    versionedTransport((new FakeSSHTransport)->respondTo('module list mysql', $output, 3));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
+
+    expect($engine->refresh()->upgrade)->toMatchArray(['state' => 'failed', 'error' => $error])->and($engine->version)->toBe('8.0.46');
+})->with([
+    'too little room' => ["coresmith-upgrade: room 5368709120 1073741824\n", "The upgrade needs 5\u{00A0}GB free on forge-01, for a copy of the data to go back to, and 1\u{00A0}GB is free below the 85% where Coresmith stops. Free some space first."],
+    'a setting 8.4 refuses' => ["coresmith-upgrade: setting default_authentication_plugin\n", "MySQL 8.4 won't start with default_authentication_plugin, which is set on forge-01. Take it out of MySQL's settings, then try again. Nothing changed."],
+    'no 8.4 on the system' => ["coresmith-upgrade: system\n", "forge-01's system doesn't offer MySQL 8.4 yet, so nothing changed."],
+    'data elsewhere' => ["coresmith-upgrade: folders\n", "MySQL on forge-01 keeps some of its data outside /var/lib/mysql, or on a disk of its own, so Coresmith can't keep a copy to go back to. Nothing changed."],
+]);
+
+test('a MySQL upgrade that fails on the server puts 8.0 back, or says when nothing came back', function (string $output, string $error) {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server);
+    EngineUpgrade::claim($engine, 800, 804, false, (string) versionedOwner($server)->id);
+    versionedTransport((new FakeSSHTransport)->respondTo('module enable "mysql:', $output, 3));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
+
+    expect($engine->refresh()->upgrade)->toMatchArray(['state' => 'failed', 'error' => $error]);
+})->with([
+    'it would not start' => ["coresmith-upgrade: refused unknown variable 'query_cache_size=0'.\n", "MySQL couldn't be changed to 8.4 on forge-01, so it runs the version it had. It said: unknown variable 'query_cache_size=0'."],
+    'its packages stayed on 8.0' => ["coresmith-upgrade: stayed 8.0.46\n", "MySQL's packages on forge-01 stayed on 8.0.46, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
+    'its packages said nothing' => ["coresmith-upgrade: stayed \n", "MySQL's packages on forge-01 didn't change, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
+    'nothing came back' => ["coresmith-upgrade: down\ncoresmith-upgrade: refused Table 'mysql.plugin' doesn't exist\n", "MySQL on forge-01 couldn't be changed to 8.4 and didn't start again, so its databases are down. Choose Start on the database's page, or read its log on forge-01. It said: Table 'mysql.plugin' doesn't exist"],
+]);
+
+test('going back to MySQL 8.0 asks for the server by name and puts the copy from before the upgrade back', function () {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server, '8.4.13', ['state' => 'done', 'back' => false, 'from' => 800, 'to' => 804, 'kept' => 800, 'kept_until' => now()->addDays(3)->toIso8601String()]);
+    $database = ManagedDatabase::query()->where('type', DatabaseType::Mysql)->sole();
+    $owner = versionedOwner($server);
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('module reset mysql', "coresmith-upgrade: done 8.0.46\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.0.46\n"));
+
+    $this->actingAs($owner)->post(route('servers.databases.engine.version.back', [$server, $database]), ['name' => 'forge-01'])->assertSessionHas('success', 'Going back to MySQL 8.0.');
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 804, 800, true, []);
+
+    expect($engine->refresh()->version)->toBe('8.0.46')
+        ->and($engine->upgrade)->toMatchArray(['state' => 'done', 'back' => true, 'kept' => 804])
+        ->and(implode("\n", $transport->commands()))->not->toContain('mysqldump');
+    Notification::assertSentTo($owner, EngineUpgradeNotification::class, fn(EngineUpgradeNotification $notification): bool => $notification->toMail($owner)->subject === 'MySQL on forge-01 is back on 8.0');
+});
+
+test('a MySQL version change waits for its replica to go, and only takes a version the system has', function () {
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    versionedMysql($server);
+    $database = ManagedDatabase::query()->where('type', DatabaseType::Mysql)->sole();
+    $owner = versionedOwner($server);
+    $address = route('servers.databases.engine.version.update', [$server, $database]);
+
+    $this->actingAs($owner)->put($address, ['to' => 805])->assertSessionHasErrors('to');
+
+    DatabaseReplica::factory()->create(['type' => DatabaseType::Mysql, 'server_id' => $server->id, 'replica_server_id' => Server::factory()->for($server->team)->active()->create(['name' => 'forge-02'])->id, 'state' => DatabaseReplica::FOLLOWING]);
+    $this->put($address, ['to' => 804])->assertSessionHas('error', 'Remove the replica on forge-02 first, since it would stay on the version it runs. Add it again once MySQL runs 8.4.');
+});
+
+test("MySQL 8.0's copy goes after a week, and stays while 8.0 runs again", function (string $runs, bool $forgets) {
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server, $runs, ['state' => 'done', 'back' => false, 'from' => 800, 'to' => 804, 'kept' => 800, 'kept_until' => now()->subDay()->toIso8601String()]);
+    $transport = versionedTransport(new FakeSSHTransport);
+
+    app()->call([new RemoveOldEngine($engine), 'handle']);
+
+    expect(str_contains(implode("\n", $transport->commands()), 'rm -rf "${kept:?}$old"'))->toBe($forgets)->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull();
+})->with(['on 8.4' => ['8.4.13', true], 'back on 8.0' => ['8.0.46', false]]);
+
+test("MySQL 8.0's copy is out of reach of what a replica sweeps away", function () {
+    $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
+    $engine = versionedMysql($server, '8.4.13', ['state' => 'done', 'back' => false, 'from' => 800, 'to' => 804, 'kept' => 800, 'kept_until' => now()->subDay()->toIso8601String()]);
+    $transport = versionedTransport(new FakeSSHTransport);
+    app()->call([new RemoveOldEngine($engine), 'handle']);
+    preg_match('/ kept=\/var\/lib\/(\S+-) /', implode("\n", $transport->commands()), $named);
+    $root = sys_get_temp_dir() . '/coresmith-sweep-' . Str::lower(Str::random(8));
+    [$copy, $aside] = ["{$root}/{$named[1]}800", "{$root}/mysql.coresmith-1797490000"];
+    array_map(fn(string $folder): bool => mkdir($folder, 0700, true) && touch($folder, now()->subMonth()->getTimestamp()), ["{$root}/mysql", $copy, $aside]);
+
+    exec('bash -c ' . escapeshellarg("data={$root}/mysql\n" . MysqlReplicaScripts::SWEEP) . ' sweep 0', result_code: $code);
+    [$kept, $swept] = [is_dir($copy), !is_dir($aside)];
+    exec('rm -rf ' . escapeshellarg($root));
+
+    expect($code)->toBe(0)->and($kept)->toBeTrue()->and($swept)->toBeTrue();
 });
