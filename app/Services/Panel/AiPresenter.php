@@ -11,7 +11,6 @@ namespace App\Services\Panel;
 use App\Enums\AiOffReason;
 use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
-use App\Enums\Edition;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
 use App\Models\AiRequest;
@@ -80,7 +79,7 @@ final class AiPresenter
                 return null;
             }
 
-            $linked = $viewer->can('manageAi', $team) && Edition::current()->isSelfHosted() && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
+            $linked = $viewer->can('manageAi', $team) && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
             [$lead, $action] = $linked ? explode('. ', $message, 2) + [1 => ''] : [$message, ''];
             $upgrade = self::upgrade($status, $viewer, $team);
 
@@ -135,7 +134,11 @@ final class AiPresenter
      */
     private static function upgrade(AiStatus $status, User $viewer, Team $team): ?array
     {
-        return $status->off === AiOffReason::NotInPlan ? self::switchToPro($viewer, $team) : null;
+        return match (true) {
+            $status->off === AiOffReason::NotInPlan => self::switchToPro($viewer, $team),
+            $status->off === AiOffReason::AllowanceUsed && $viewer->can('manageAi', $team) => ['label' => 'Use your own provider', 'href' => route('settings.ai')],
+            default => null,
+        };
     }
 
     /**
