@@ -34,6 +34,7 @@ final class TestCopyController extends Controller
     {
         $this->assertSource($request, $server, $database, $copies);
         $from = (string) $request->validated('from');
+        $from === TestCopies::NOW && $this->authorize('backup', $database);
         $moment = $from === TestCopies::MOMENT ? $request->moment() : null;
         $kept = $from === TestCopies::MOMENT ? $copies->kept($server, $database, $moment) : null;
 
@@ -47,8 +48,10 @@ final class TestCopyController extends Controller
     {
         abort_unless($database->server_id === $server->id && $database->isTestCopy(), 404);
         $source = $database->testCopySource();
+        $from = (string) $request->validated('from');
         $source === null || $this->authorize('restore', $source);
-        $refused = $copies->refresh($request->user(), $database, (string) $request->validated('from'), $request->stops(), $request->hides());
+        $source !== null && $from === TestCopies::NOW && $this->authorize('backup', $source);
+        $refused = $copies->refresh($request->user(), $database, $from, $request->stops(), $request->hides());
 
         return $refused === null ? back()->with('success', "Refreshing {$database->name} from {$source?->name}.") : back()->with('error', $refused);
     }

@@ -60,7 +60,7 @@ final class TestCopyRequest extends FormRequest
             'from.*' => 'Pick where the copy comes from.',
             'moment.*' => 'Pick a day and a time.',
             'hides.max' => 'Hide ' . self::MOST_HIDDEN . ' columns at most.',
-            'hides.*' => 'Pick the columns to hide again.',
+            'hides.*' => 'Pick the columns to hide again.', 'hides.*.*' => 'Pick the columns to hide again.',
         ];
     }
 

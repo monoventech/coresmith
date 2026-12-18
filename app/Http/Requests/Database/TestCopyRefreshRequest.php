@@ -37,7 +37,7 @@ final class TestCopyRefreshRequest extends FormRequest
      */
     public function messages(): array
     {
-        return [...$this->replacingMessages(), 'from.*' => 'Pick where the copy comes from.', 'hides.*' => 'Pick the columns to hide again.'];
+        return [...$this->replacingMessages(), 'from.*' => 'Pick where the copy comes from.', 'hides.*' => 'Pick the columns to hide again.', 'hides.*.*' => 'Pick the columns to hide again.'];
     }
 
     /**

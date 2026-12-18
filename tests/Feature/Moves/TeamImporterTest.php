@@ -187,6 +187,27 @@ test('a test copy still knows its source after a move, and one whose source stay
         ->and($source->isTestCopy())->toBeFalse();
 });
 
+test('a test copy whose branch in the file is not valid stops the import, and one moved while shut stays shut', function (array $branch, ?string $refused) {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $payload = teamImporterPayload();
+    $payload['databases'][0]['ref'] = '01kold0000000000000000acme';
+    $payload['databases'][] = [...$payload['databases'][0], 'ref' => '01kold000000000000000copy1', 'name' => 'acme_test', 'db_user' => 'acme_test', 'branch' => ['of' => '01kold0000000000000000acme', 'of_name' => 'acme', 'from' => 'newest', 'hides' => [], 'made_at' => '2026-12-18T10:00:00+00:00', 'refreshed_at' => null, ...$branch]];
+
+    if ($refused !== null) {
+        expect(teamImporterRefusal($payload, teamImporterCode($owner), $owner))->toBe($refused);
+
+        return;
+    }
+
+    $copy = app(TeamImporter::class)->import($payload, teamImporterCode($owner), $owner)->databases()->where('name', 'acme_test')->sole();
+    expect($copy->restoring())->toBeTrue()->and($copy->testCopySource()?->name)->toBe('acme');
+})->with([
+    'a name that is not a name' => [['of_name' => ['acme']], "The acme_test database's settings in the file aren't valid. Download the move file again."],
+    'a time that is not a time' => [['made_at' => 'yesterday-ish'], "The acme_test database's settings in the file aren't valid. Download the move file again."],
+    'a way of hiding that does not exist' => [['hides' => [['table' => 'users', 'column' => 'email', 'as' => 'blur']]], "The acme_test database's settings in the file aren't valid. Download the move file again."],
+    'shut while it filled' => [['filling' => true], null],
+]);
+
 test('a replica goes on following for the moved team', function () {
     $owner = User::factory()->create(['email' => 'owner@acme.test']);
     $team = app(TeamImporter::class)->import(teamImporterPayload(['replicas' => [['server' => 's2', 'replica_server' => 's1', 'type' => 'postgresql', 'state' => 'following', 'password' => 'ReplicaPasswordThatMoves1', 'major' => 18, 'bytes' => 1024, 'copied_at' => '2026-12-16T10:00:00Z', 'switched_at' => null]]]), teamImporterCode($owner), $owner);

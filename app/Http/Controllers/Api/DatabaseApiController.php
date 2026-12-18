@@ -145,17 +145,24 @@ final class DatabaseApiController extends ApiController
 
     /**
      * @param  list<string>  $sources
-     * @return array{of: string|null, of_name: string, hides: list<array{schema: string|null, table: string, column: string, as: string}>, filling: bool, made_at: string|null, refreshed_at: string|null}
+     * @return array{of: string|null, of_name: string, hides: list<array{schema: string|null, table: string, column: string, as: string}>, state: string, error: string|null, made_at: string|null, refreshed_at: string|null}
      */
     private function testCopy(ManagedDatabase $copy, array $sources): array
     {
         $branch = (array) $copy->branch;
+        $restore = (array) $copy->restore;
+        $state = match (true) {
+            ($restore['state'] ?? null) === 'running' => 'filling',
+            ($restore['state'] ?? null) === 'failed' || ($branch['filling'] ?? false) === true => 'failed',
+            default => 'ready',
+        };
 
         return [
             'of' => in_array($branch['of'], $sources, true) ? (string) $branch['of'] : null,
             'of_name' => (string) ($branch['of_name'] ?? ''),
             'hides' => array_map(fn(HiddenColumn $hide): array => $hide->toArray(), app(TestCopies::class)->hides($copy)),
-            'filling' => ($branch['filling'] ?? false) === true,
+            'state' => $state,
+            'error' => $state !== 'failed' ? null : (is_string($restore['error'] ?? null) ? $restore['error'] : TestCopies::stuck($copy)),
             'made_at' => is_string($branch['made_at'] ?? null) ? $branch['made_at'] : null,
             'refreshed_at' => is_string($branch['refreshed_at'] ?? null) ? $branch['refreshed_at'] : null,
         ];
@@ -170,7 +177,7 @@ final class DatabaseApiController extends ApiController
         $databases = ManagedDatabase::query()->getModel()->newCollection($databases->all())->load(['server', 'applications']);
         $stopped = DatabaseEngine::stoppedOn($databases->pluck('server_id'));
         $seen = app(TeamAccess::class)->applications($request->user(), $this->team($request))->whereIn('applications.id', $databases->flatMap(fn(ManagedDatabase $database): array => $database->applications->modelKeys()))->pluck('applications.id')->all();
-        $sources = ManagedDatabase::query()->whereIn('id', $databases->filter(fn(ManagedDatabase $database): bool => $database->isTestCopy())->map(fn(ManagedDatabase $database): string => (string) $database->branch['of']))->pluck('id')->all();
+        $sources = app(TeamAccess::class)->databases($request->user(), $this->team($request))->whereIn('databases.id', $databases->filter(fn(ManagedDatabase $database): bool => $database->isTestCopy())->map(fn(ManagedDatabase $database): string => (string) $database->branch['of']))->pluck('databases.id')->all();
 
         return $databases->map(fn(ManagedDatabase $database): array => [
             'id' => $database->id,

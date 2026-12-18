@@ -265,7 +265,7 @@ final readonly class TestCopies
         return null;
     }
 
-    private static function stuck(ManagedDatabase $copy): string
+    public static function stuck(ManagedDatabase $copy): string
     {
         return "Coresmith couldn't hide {$copy->name}'s data or empty it, so nobody can sign in to it. Refresh it to try again, or delete it.";
     }

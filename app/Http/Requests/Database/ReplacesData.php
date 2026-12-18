@@ -68,6 +68,8 @@ trait ReplacesData
 
         if ($application instanceof Application && $user instanceof User && !app(TeamAccess::class)->canSeeApplication($user, $application)) {
             $fail("One of those apps isn't one you can see. Reload the page and choose again.");
+        } elseif ($application instanceof Application && $user instanceof User && !$user->can('update', $application)) {
+            $fail("You can't stop {$application->name}. Untick it, or ask someone who may change it.");
         }
     }
 

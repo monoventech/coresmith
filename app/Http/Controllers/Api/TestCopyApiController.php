@@ -10,6 +10,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\Ability;
 use App\Http\Requests\Database\TestCopyRequest;
+use App\Models\ApiToken;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Services\Database\RestorePlaces;
@@ -25,6 +26,8 @@ use Illuminate\Validation\ValidationException;
 final class TestCopyApiController extends ApiController
 {
     private const HIDES = 'Send hides as a list of columns, each with a table, a column and as: email, text or empty.';
+
+    private const MESSAGES = ['hides.max' => 'Send ' . TestCopyRequest::MOST_HIDDEN . ' columns at most in hides.', 'hides.*' => self::HIDES, 'hides.*.*' => self::HIDES];
 
     public function columns(Request $request, ManagedDatabase $database, TestCopies $copies): JsonResponse
     {
@@ -42,8 +45,9 @@ final class TestCopyApiController extends ApiController
             'moment' => ['required_if:from,' . TestCopies::MOMENT, 'nullable', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s'],
             'server_id' => ['nullable', 'string'],
             ...TestCopyRequest::hiding('present'),
-        ], ['from.*' => 'Send newest, now or moment as from.', 'moment.*' => 'Send the moment as 2026-12-18T09:30, in UTC.', 'hides.*' => self::HIDES]);
+        ], ['from.*' => 'Send newest, now or moment as from.', 'moment.*' => 'Send the moment as 2026-12-18T09:30, in UTC.', ...self::MESSAGES]);
         $from = (string) $asked['from'];
+        $from === TestCopies::NOW && $this->backsUp($request, $database);
         $moment = $from === TestCopies::MOMENT ? TestCopyRequest::at($asked['moment'] ?? null) : null;
         $kept = $from === TestCopies::MOMENT ? $copies->kept($database->server, $database, $moment) : null;
         $user = $request->user();
@@ -56,7 +60,7 @@ final class TestCopyApiController extends ApiController
 
         $copy = $copies->make($user, $database, $on, $from, self::hides($asked), $kept, $moment);
 
-        return response()->json(['data' => ['id' => $copy->id, 'name' => $copy->name, 'server_id' => $copy->server_id, 'status' => $copy->status]], 202);
+        return response()->json(['data' => ['id' => $copy->id, 'name' => $copy->name, 'server_id' => $copy->server_id, 'status' => $copy->status, 'state' => 'filling']], 202);
     }
 
     public function refresh(Request $request, ManagedDatabase $database, TestCopies $copies): JsonResponse
@@ -71,14 +75,30 @@ final class TestCopyApiController extends ApiController
             'stop' => ['array'],
             'stop.*' => ['string', fn(string $attribute, mixed $value, Closure $fail) => $this->stoppable($request, $database, $value, $fail)],
             ...TestCopyRequest::hiding('sometimes'),
-        ], ['from.*' => 'Send newest or now as from.', 'hides.*' => self::HIDES]);
-        $refused = $copies->refresh($user, $database, (string) $asked['from'], array_values(array_map(strval(...), (array) ($asked['stop'] ?? []))), array_key_exists('hides', $asked) ? self::hides($asked) : null);
+        ], ['from.*' => 'Send newest or now as from.', ...self::MESSAGES]);
+        $stop = array_values(array_map(strval(...), (array) ($asked['stop'] ?? [])));
+        $stop === [] || $this->carries($request, Ability::UpdateApplication, 'stopping apps');
+        $source !== null && $asked['from'] === TestCopies::NOW && $this->backsUp($request, $source);
+        $refused = $copies->refresh($user, $database, (string) $asked['from'], $stop, array_key_exists('hides', $asked) ? self::hides($asked) : null);
 
         if ($refused !== null) {
             return response()->json(['message' => $refused], $source === null ? 422 : 409);
         }
 
-        return response()->json(['data' => ['id' => $database->id, 'name' => $database->name, 'status' => 'refreshing']], 202);
+        return response()->json(['data' => ['id' => $database->id, 'name' => $database->name, 'state' => 'filling']], 202);
+    }
+
+    private function backsUp(Request $request, ManagedDatabase $source): void
+    {
+        $this->carries($request, Ability::BackupDatabase, 'a backup made now');
+        abort_unless($request->user()->can('backup', $source), 403, "You can't back up {$source->name}, so pick its newest backup instead.");
+    }
+
+    private function carries(Request $request, Ability $ability, string $for): void
+    {
+        $token = $request->user()->currentAccessToken();
+        abort_unless($token instanceof ApiToken && $token->can($ability->value), 403, "This token does not carry the {$ability->value} ability, which {$for} needs.");
+        abort_unless($request->user()->hasTeamAbility($this->team($request), $ability), 403, 'Your role in this team does not allow that, so no token can.');
     }
 
     private function source(Request $request, ManagedDatabase $database, TestCopies $copies): void
@@ -97,6 +117,8 @@ final class TestCopyApiController extends ApiController
 
         if ($application === null || !app(TeamAccess::class)->canSeeApplication($request->user(), $application)) {
             $fail("Only apps on {$database->server?->name}, or connected to {$database->name}, can be stopped.");
+        } elseif (!$request->user()->can('update', $application)) {
+            $fail("You can't stop {$application->name}, so leave it out of stop.");
         }
     }
 
