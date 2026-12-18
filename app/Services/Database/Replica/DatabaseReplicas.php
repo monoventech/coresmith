@@ -98,7 +98,7 @@ final readonly class DatabaseReplicas
         ReplicaTurn::hold($replica);
         $engine->watch($live, (int) $facts->major, LinkAddresses::of($other));
         $engine->watch($there, (int) $facts->major, LinkAddresses::of($server));
-        $engine->keepHistoryReady($there, DatabaseHistory::of($server, $replica->type)?->state === DatabaseHistory::ON);
+        $engine->keepHistoryReady($there, DatabaseHistory::of($server, $replica->type)?->state === DatabaseHistory::ON, fresh: true);
         $engine->copy($there, $facts, LinkAddresses::of($server), ServerMemory::mb($other), $password, $word, $aside, $tight);
 
         $replica->forceFill(['state' => DatabaseReplica::COPYING, 'error' => null, 'trouble_since' => null, 'checked_at' => now()])->save();
@@ -112,7 +112,7 @@ final readonly class DatabaseReplicas
             $there = $replica->replicaServer;
 
             if ($there !== null) {
-                rescue(fn() => $this->engines->for($type)->keepHistoryReady($this->connections->for($there), $on, (int) $replica->major));
+                rescue(fn() => $this->engines->for($type)->keepHistoryReady($this->connections->for($there), $on, (int) $replica->major, fresh: true));
                 $this->connections->disconnect($there);
             }
         }

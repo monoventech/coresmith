@@ -67,39 +67,50 @@ final readonly class HistoryBucket
     {
         $engine = $this->engines->for($copy->history->type);
         $name = $engine->nameOn($copy->history->server);
-        $folder = "{$copy->folder}/{$copy->line}/log/";
         $found = [];
+        $turns = [];
         $last = null;
+        $lines = [['folder' => (string) $copy->folder, 'line' => (string) $copy->line], ...app(DatabaseHistories::class)->after($copy->history, (string) $copy->line)];
 
-        foreach ($this->offsite->everything($destination, $folder, $folder . $copy->starts_at, self::PAGES) as $object) {
-            if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1) {
-                continue;
+        foreach ($lines as $later => $line) {
+            $folder = "{$line['folder']}/{$line['line']}/log/";
+
+            foreach ($this->offsite->everything($destination, $folder, $later === 0 ? $folder . $copy->starts_at : '', self::PAGES) as $object) {
+                if ($later > 0 && $engine->turn() !== null && preg_match('~/log/(' . $engine->turn() . ')\.(\d+)\.gz$~', $object['key'], $turn) === 1) {
+                    $turns[] = ['name' => $turn[1], 'at' => (int) $turn[2], 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES)];
+
+                    continue;
+                }
+
+                if (preg_match('~/log/(' . $engine->piece() . ')\.(\d+)\.gz$~', $object['key'], $piece) !== 1) {
+                    continue;
+                }
+
+                $step = $engine->step($copy, $last['name'] ?? null, $piece[1]);
+
+                if ($step !== LogStep::Again && ($last['at'] ?? 0) >= $moment) {
+                    break 2;
+                }
+
+                if ($step === LogStep::Hole) {
+                    throw new HistoryRefused("Some of {$name}'s changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === null ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $until) . '.'));
+                }
+
+                if ($step === LogStep::Again) {
+                    array_pop($found);
+                }
+
+                $last = ['name' => $piece[1], 'at' => (int) $piece[2], 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES)];
+                $until = max($until ?? 0, $last['at']);
+                $found[] = $last;
             }
-
-            $step = $engine->step($copy, $last['name'] ?? null, $piece[1]);
-
-            if ($step !== LogStep::Again && ($last['at'] ?? 0) >= $moment) {
-                break;
-            }
-
-            if ($step === LogStep::Hole) {
-                throw new HistoryRefused("Some of {$name}'s changes are missing from the bucket, so Coresmith can't rebuild that moment. " . ($last === null ? 'Pick a later one.' : 'The last one before the hole is ' . gmdate('M j, H:i', $until) . '.'));
-            }
-
-            if ($step === LogStep::Again) {
-                array_pop($found);
-            }
-
-            $last = ['name' => $piece[1], 'at' => (int) $piece[2], 'url' => $this->offsite->presignedGet($destination, $object['key'], self::COPY_MINUTES)];
-            $until = max($until ?? 0, $last['at']);
-            $found[] = $last;
         }
 
         if ($found === []) {
             throw new HistoryRefused("{$name}'s changes from that time aren't in the bucket any more, so Coresmith can't rebuild it. Pick a later moment.");
         }
 
-        return $found;
+        return [...$turns, ...$found];
     }
 
     /**

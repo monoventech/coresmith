@@ -32,6 +32,7 @@ use App\Notifications\ReplicaNotification;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\EngineSettings;
 use App\Services\Database\History\DatabaseHistories;
+use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\PostgresHistory;
 use App\Services\Database\History\PostgresHistoryScripts;
 use App\Services\Database\Replica\DatabaseReplicas;
@@ -187,7 +188,8 @@ test('a replica of a server that goes back in time gets its archiving ready, and
     expect($replica->refresh()->error)->toBeNull()
         ->and(in_array(PostgresHistory::archiveLines(), $there->uploads(), true))->toBe($history)
         ->and(in_array(PostgresHistoryScripts::KEEP, $there->uploads(), true))->toBe($history)
-        ->and(replicaSaid($there, 'rm -f /var/coresmith/replica/archive'))->toBe(!$history);
+        ->and(replicaSaid($there, 'rm -f /var/coresmith/replica/archive'))->toBe(!$history)
+        ->and(replicaSaid($there, "find ~postgres/coresmith-log -name '*.gz' -delete"))->toBeTrue();
 })->with(['with history' => true, 'without' => false]);
 
 test('turning history on or off reaches the replica too', function (bool $on) {
@@ -209,8 +211,8 @@ test('turning history on or off reaches the replica too', function (bool $on) {
 test('a switch starts the next stretch of history at once, and the server that follows again is ready to keep its changes', function (string $state, bool $kept) {
     [$server, $other] = replicaServers();
     replicaDatabase($server);
-    BackupDestination::factory()->for($server->team)->create();
-    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => $state, 'line' => 'line', 'bucket' => 'bucket', 'folder' => 'folder']);
+    $destination = BackupDestination::factory()->for($server->team)->create();
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => $state, 'line' => 'line', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'folder']);
     $replica = replicaOf($server, $other, ['state' => DatabaseReplica::SWITCHING]);
     $live = (new FakeSSHTransport)->respondTo('@@live', REPLICA_FOLLOWED)->respondTo('say "stopped', "coresmith-replica: stopped 0/D257098\n")->respondTo('say follows', "coresmith-replica: follows\n");
     $there = (new FakeSSHTransport)->respondTo('@@facts', REPLICA_THERE)->respondTo('pg_promote', "coresmith-replica: live 1797490000\n")->respondTo('still-kept', "still-kept\n");
@@ -222,7 +224,9 @@ test('a switch starts the next stretch of history at once, and the server that f
         ->and($history->refresh()->server_id)->toBe($other->id)
         ->and($history->line !== 'line')->toBe($kept)
         ->and(in_array(PostgresHistory::archiveLines(), $live->uploads(), true))->toBe($kept)
-        ->and(replicaSaid($there, 'still-kept'))->toBe(!$kept);
+        ->and(replicaSaid($there, 'still-kept'))->toBe(!$kept)
+        ->and(replicaSaid($there, "find ~postgres/coresmith-log -name '*.gz' -delete"))->toBeFalse()
+        ->and($history->successors === null)->toBe(!$kept);
 })->with(['history on' => [DatabaseHistory::ON, true], 'history that failed' => [DatabaseHistory::FAILED, false]]);
 
 test('turning history on or off for the live server reaches its replica', function (bool $on) {

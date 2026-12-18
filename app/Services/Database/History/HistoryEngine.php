@@ -12,6 +12,7 @@ use App\Enums\DatabaseType;
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\DatabaseEngine;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\Server;
 use App\Services\SSH\SSHConnection;
@@ -47,6 +48,16 @@ abstract readonly class HistoryEngine
     abstract public function turnOnElsewhere(SSHConnection $connection): ?int;
 
     abstract public function turnOffLeftover(SSHConnection $connection): void;
+
+    public function continues(DatabaseHistory $history, string $last, string $first): bool
+    {
+        return false;
+    }
+
+    public function turn(): ?string
+    {
+        return null;
+    }
 
     abstract public function look(SSHConnection $connection): HistoryReading;
 

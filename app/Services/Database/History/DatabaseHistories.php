@@ -49,6 +49,8 @@ final readonly class DatabaseHistories
 
     public const QUIET_HOURS = [1, 2, 3, 4];
 
+    private const MOST_LINKS = 20;
+
     public function __construct(private HistoryEngines $engines, private HistoryBucket $bucket, private TeamBilling $billing, private TeamNotifier $notifier, private SSHConnectionManager $connections) {}
 
     public function refusal(Server $server): ?string
@@ -208,7 +210,8 @@ final readonly class DatabaseHistories
         $destination = $connection->server()->team?->backupDestination;
 
         if ($history?->state === DatabaseHistory::ON && $destination !== null) {
-            $history->forceFill(['segment_bytes' => $this->engineOf($history)->turnOnElsewhere($connection), 'major' => null]);
+            $engine = $this->engineOf($history);
+            $history->forceFill(['segment_bytes' => $newLine ? $engine->turnOnElsewhere($connection) : $engine->turnOn($connection), 'major' => null]);
             $newLine ? $this->startLine($history, $destination) : $history->save();
         }
     }
@@ -217,9 +220,33 @@ final readonly class DatabaseHistories
     {
         $destination = $history->server?->team?->backupDestination;
 
-        if ($history->state === DatabaseHistory::ON && $destination !== null) {
-            $this->startLine($history, $destination);
+        if ($history->state !== DatabaseHistory::ON || $destination === null) {
+            return;
         }
+
+        $old = $history->only(['line', 'bucket', 'last_piece']);
+        $this->startLine($history, $destination);
+
+        if ($old['line'] !== null && $old['bucket'] === $history->bucket) {
+            $link = ['line' => $history->line, 'folder' => $history->folder, 'last' => $old['last_piece'], 'first' => null, 'at' => now()->getTimestamp()];
+            $history->forceFill(['successors' => [...(array) $history->successors, $old['line'] => $link]])->save();
+        }
+    }
+
+    /**
+     * @return list<array{line: string, folder: string}>
+     */
+    public function after(DatabaseHistory $history, string $line): array
+    {
+        $links = (array) $history->successors;
+        $chain = [];
+
+        while (isset($links[$line]) && count($chain) < self::MOST_LINKS && $this->whole($history, $links[$line])) {
+            $chain[] = ['line' => (string) $links[$line]['line'], 'folder' => (string) $links[$line]['folder']];
+            $line = (string) $links[$line]['line'];
+        }
+
+        return $chain;
     }
 
     /**
@@ -331,6 +358,7 @@ final readonly class DatabaseHistories
             'state' => DatabaseHistory::ON,
             'error' => null,
             'line' => Str::lower((string) Str::ulid(now())),
+            'last_piece' => null,
             'bucket' => $mark,
             'folder' => $folder ?? HistoryBucket::folder($destination, $history),
         ])->save();
@@ -373,6 +401,7 @@ final readonly class DatabaseHistories
             }
 
             $gone = array_filter($reading->pieces, fn(array $piece): bool => in_array($piece['name'], $sent, true));
+            $this->noteSent($history, $sent);
             $until = max(array_column($gone, 'at'));
             $until > 0 && $this->cover($history, $until);
             $this->latest($history)?->increment('log_bytes', array_sum(array_column($gone, 'size')));
@@ -386,9 +415,74 @@ final readonly class DatabaseHistories
     {
         $at = CarbonImmutable::createFromTimestamp($until);
 
-        $history->copies()->where('line', $history->line)->where('state', DatabaseHistoryCopy::DONE)
+        $history->copies()->whereIn('line', [$history->line, ...$this->before($history, (string) $history->line)])->where('state', DatabaseHistoryCopy::DONE)
             ->where(fn($query) => $query->whereNull('covers_until')->orWhere('covers_until', '<', $at))
             ->update(['covers_until' => $at]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function before(DatabaseHistory $history, string $line): array
+    {
+        $links = (array) $history->successors;
+        $lines = [];
+
+        for ($at = $line; count($lines) < self::MOST_LINKS;) {
+            $from = array_search($at, array_map(fn(array $link): ?string => $link['line'] ?? null, $links), true);
+
+            if (!is_string($from) || !$this->whole($history, $links[$from])) {
+                break;
+            }
+
+            $lines[] = $at = $from;
+        }
+
+        return $lines;
+    }
+
+    /**
+     * @param  array{line?: string, folder?: string, last?: ?string, first?: ?string}  $link
+     */
+    private function whole(DatabaseHistory $history, array $link): bool
+    {
+        return is_string($link['last'] ?? null) && is_string($link['first'] ?? null) && $this->engineOf($history)->continues($history, $link['last'], $link['first']);
+    }
+
+    /**
+     * @param  list<string>  $sent
+     */
+    private function noteSent(DatabaseHistory $history, array $sent): void
+    {
+        $pieces = array_values(array_filter($sent, fn(string $name): bool => preg_match('/^' . $this->engineOf($history)->piece() . '$/', $name) === 1));
+        $fresh = $pieces === [] ? null : DatabaseHistory::query()->find($history->getKey());
+
+        if ($fresh === null) {
+            return;
+        }
+
+        usort($pieces, strcmp(...));
+        $later = fn(?string $one, string $other): string => $one !== null && strcmp($one, $other) > 0 ? $one : $other;
+        $links = (array) $fresh->successors;
+
+        if ($history->line === $fresh->line) {
+            foreach ($links as $from => $link) {
+                if (($link['line'] ?? null) === $fresh->line && ($link['first'] ?? null) === null) {
+                    $links[$from]['first'] = $pieces[0];
+                }
+            }
+
+            $fresh->forceFill(['last_piece' => $later($fresh->last_piece, end($pieces)), 'successors' => $links === [] ? null : $links])->save();
+        } elseif (isset($links[$history->line])) {
+            $links[$history->line]['last'] = $later($links[$history->line]['last'] ?? null, end($pieces));
+            $fresh->forceFill(['successors' => $links])->save();
+        }
+
+        $history->setAttribute('successors', $fresh->successors)->syncOriginalAttributes(['successors']);
+
+        if ($history->line === $fresh->line) {
+            $history->setAttribute('last_piece', $fresh->last_piece)->syncOriginalAttributes(['last_piece']);
+        }
     }
 
     private function behind(DatabaseHistory $history): bool

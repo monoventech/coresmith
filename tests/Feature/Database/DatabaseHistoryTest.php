@@ -717,3 +717,44 @@ function historyObjects(array $names, string $folder = HISTORY_FOLDER . '/'): st
 {
     return '<?xml version="1.0"?><ListBucketResult><IsTruncated>false</IsTruncated>' . implode('', array_map(fn(string $name): string => "<Contents><Key>{$folder}{$name}</Key><Size>16384</Size></Contents>", $names)) . '</ListBucketResult>';
 }
+
+test('a switch links the old stretch to the new one, which carries the old copies on once the two meet', function (string $first, bool $meets) {
+    historyBucket($this->team);
+    $history = historyOn($this->server, ['last_piece' => '000000010000000000000004']);
+    $old = historyCopy($history, '2026-12-16 11:00:00', '2026-12-16 11:57:00');
+
+    app(DatabaseHistories::class)->switched($history->fresh());
+    $history->refresh();
+
+    expect($history->line)->not->toBe(HISTORY_LINE)->and($history->last_piece)->toBeNull()
+        ->and($history->successors[HISTORY_LINE])->toMatchArray(['line' => $history->line, 'last' => '000000010000000000000004', 'first' => null]);
+
+    $at = CarbonImmutable::parse('2026-12-16 11:59:10', 'UTC')->getTimestamp();
+    $this->ssh->respondToSequence('@@engine', [[historyLook(['00000002.history' => $at - 5, $first => $at])], [historyLook()]])->respondTo('curl --fail-early', "@@sent 00000002.history\n@@sent {$first}\n");
+    historyKeep($history);
+
+    expect($history->successors[HISTORY_LINE]['first'])->toBe($first)->and($history->last_piece)->toBe($first)
+        ->and($old->refresh()->covers_until->gt(CarbonImmutable::parse('2026-12-16 11:57:00', 'UTC')))->toBe($meets);
+})->with(['where they meet' => ['000000020000000000000005', true], 'with a hole between' => ['000000020000000000000007', false]]);
+
+test('a rebuild from before a switch reads on into the stretch after it, with the timeline the switch began', function (string $first, array $names) {
+    historyBucket($this->team);
+    $after = '01kd0000000000000000000000';
+    $history = historyOn($this->server, ['line' => $after, 'successors' => [HISTORY_LINE => ['line' => $after, 'folder' => HISTORY_FOLDER, 'last' => '000000010000000000000004', 'first' => $first, 'at' => 1797420000]]]);
+    $copy = historyCopy($history, '2026-12-16 02:40:00', '2026-12-16 11:59:00', ['line' => HISTORY_LINE]);
+    $moment = CarbonImmutable::parse('2026-12-16 11:58:00', 'UTC')->getTimestamp();
+    $listed = [
+        HISTORY_LINE => ['000000010000000000000003' => $moment - 900, '000000010000000000000004' => $moment - 600],
+        $after => ['00000002.history' => $moment - 590, $first => $moment - 300, '000000020000000000000006' => $moment + 60],
+    ];
+    Http::fake(function (Request $request) use ($listed) {
+        $line = Str::betweenFirst(urldecode($request->url()), HISTORY_FOLDER . '/', '/log/');
+
+        return Http::response(historyObjects(array_map(fn(string $name, int $at): string => "{$name}.{$at}.gz", array_keys($listed[$line] ?? []), $listed[$line] ?? []), HISTORY_FOLDER . "/{$line}/log/"));
+    });
+
+    expect(array_column(app(HistoryBucket::class)->logUpTo($this->team->backupDestination()->first(), $copy, $moment), 'name'))->toBe($names);
+})->with([
+    'where they meet' => ['000000020000000000000005', ['00000002.history', '000000010000000000000003', '000000010000000000000004', '000000020000000000000005', '000000020000000000000006']],
+    'with a hole between' => ['000000020000000000000007', ['000000010000000000000003', '000000010000000000000004']],
+]);

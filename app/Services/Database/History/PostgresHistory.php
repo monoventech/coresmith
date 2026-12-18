@@ -10,6 +10,7 @@ namespace App\Services\Database\History;
 
 use App\Enums\DatabaseType;
 use App\Exceptions\HistoryRefused;
+use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\Server;
 use App\Services\Database\DatabaseManager;
@@ -166,15 +167,29 @@ final readonly class PostgresHistory extends HistoryEngine
         return '[0-9A-F]{24}';
     }
 
+    public function turn(): string
+    {
+        return '[0-9A-F]{8}\.history';
+    }
+
+    public function continues(DatabaseHistory $history, string $last, string $first): bool
+    {
+        return $this->number($history, $first) <= $this->number($history, $last) + 1;
+    }
+
     public function step(DatabaseHistoryCopy $copy, ?string $last, string $name): LogStep
     {
-        $each = intdiv(0x100000000, max(1, (int) $copy->history->segment_bytes));
-        $number = fn(string $segment): int => (int) hexdec(substr($segment, 8, 8)) * $each + (int) hexdec(substr($segment, 16, 8));
+        $number = fn(string $segment): int => $this->number($copy->history, $segment);
 
         return match ($number($name) - ($last === null ? $number((string) $copy->starts_at) - 1 : $number($last))) {
             0 => LogStep::Again,
             1 => LogStep::Next,
             default => LogStep::Hole,
         };
+    }
+
+    private function number(DatabaseHistory $history, string $segment): int
+    {
+        return (int) hexdec(substr($segment, 8, 8)) * intdiv(0x100000000, max(1, (int) $history->segment_bytes)) + (int) hexdec(substr($segment, 16, 8));
     }
 }
