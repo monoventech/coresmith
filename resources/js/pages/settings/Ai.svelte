@@ -1,4 +1,5 @@
 <script lang="ts">
+    import AiUpgradeLink from '@/components/ai/AiUpgradeLink.svelte'
     import AppHead from '@/components/AppHead.svelte'
     import AiModelsCard from '@/components/settings/AiModelsCard.svelte'
     import AiProvidersCard from '@/components/settings/AiProvidersCard.svelte'
@@ -39,18 +40,38 @@
         </p>
     {/if}
 
-    <div class="rounded-xl border border-border bg-card px-5.5 py-1.5 max-sm:px-4" data-testid="ai-help-card">
-        <ToggleRow
-            label="AI help"
-            {description}
-            checked={ai.enabled}
-            {busy}
-            disabled={!ai.can_manage || (!ready && !ai.enabled)}
-            onchange={change}
-            bordered="none"
-            testid="ai-enabled"
-        />
-    </div>
+    {#if ai.source}
+        <div class="rounded-xl border border-border bg-card px-5.5 py-1.5 max-sm:px-4" data-testid="ai-source-card">
+            <ToggleRow
+                label="Use your own provider"
+                description={ai.source.description}
+                checked={ai.enabled}
+                {busy}
+                disabled={!ai.can_manage || (!ai.enabled && (ai.source.locked || !ready))}
+                onchange={change}
+                bordered="none"
+                testid="ai-own"
+            />
+            {#if ai.source.upgrade}
+                <p class="mt-0 mb-3.5 text-[13px]" data-testid="ai-source-upgrade">
+                    <AiUpgradeLink upgrade={ai.source.upgrade} />
+                </p>
+            {/if}
+        </div>
+    {:else}
+        <div class="rounded-xl border border-border bg-card px-5.5 py-1.5 max-sm:px-4" data-testid="ai-help-card">
+            <ToggleRow
+                label="AI help"
+                {description}
+                checked={ai.enabled}
+                {busy}
+                disabled={!ai.can_manage || (!ready && !ai.enabled)}
+                onchange={change}
+                bordered="none"
+                testid="ai-enabled"
+            />
+        </div>
+    {/if}
 
     <AiProvidersCard {ai} />
 

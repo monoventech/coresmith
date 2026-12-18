@@ -343,7 +343,7 @@ test('every page names the thing it is about, so the palette can offer that firs
         ->and($subject(route('dashboard')))->toBeNull();
 });
 
-test('the AI tab is in the palette only on self-hosted Coresmith', function () {
+test('the AI tab is in the palette on self-hosted Coresmith and on Cloud', function () {
     $team = Team::factory()->create();
     $member = paletteMember($team, TeamRole::Member);
 
@@ -351,5 +351,5 @@ test('the AI tab is in the palette only on self-hosted Coresmith', function () {
 
     config(['coresmith.edition' => 'cloud']);
 
-    expect(collect(paletteItems($member, $team))->firstWhere('label', 'AI'))->toBeNull();
+    expect(collect(paletteItems($member, $team))->firstWhere('label', 'AI'))->toMatchArray(['href' => route('settings.ai'), 'hint' => 'settings']);
 });

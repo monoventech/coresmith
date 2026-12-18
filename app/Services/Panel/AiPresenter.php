@@ -135,9 +135,15 @@ final class AiPresenter
      */
     private static function upgrade(AiStatus $status, User $viewer, Team $team): ?array
     {
-        return $status->off === AiOffReason::NotInPlan && $viewer->can('manageBilling', $team)
-            ? ['label' => 'Switch to Pro', 'href' => route('settings.billing', ['plan' => Plan::Pro->value])]
-            : null;
+        return $status->off === AiOffReason::NotInPlan ? self::switchToPro($viewer, $team) : null;
+    }
+
+    /**
+     * @return array{label: string, href: string}|null
+     */
+    public static function switchToPro(User $viewer, Team $team): ?array
+    {
+        return $viewer->can('manageBilling', $team) ? ['label' => 'Switch to Pro', 'href' => route('settings.billing', ['plan' => Plan::Pro->value])] : null;
     }
 
     private static function blockedFor(AiStatus $status, User $viewer, Team $team): ?string

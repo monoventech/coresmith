@@ -15,8 +15,9 @@
     let {
         open = $bindable(false),
         types,
-        provider = null
-    }: { open?: boolean; types: AiProviderTypeOption[]; provider?: AiProviderRow | null } = $props()
+        provider = null,
+        cloud = false
+    }: { open?: boolean; types: AiProviderTypeOption[]; provider?: AiProviderRow | null; cloud?: boolean } = $props()
 
     let chosen = $state('anthropic')
 
@@ -38,7 +39,15 @@
               : 'Coresmith checks the new key before it replaces the old one.'
     )
     const target = $derived(type.value === 'openai_compatible' ? 'your model server' : type.name)
-    const placeholder = $derived(type.value === 'ollama' ? 'http://10.0.0.12:11434' : 'http://10.0.0.12:8000/v1')
+    const placeholder = $derived(
+        cloud
+            ? type.value === 'ollama'
+                ? 'https://ollama.example.com'
+                : 'https://models.example.com/v1'
+            : type.value === 'ollama'
+              ? 'http://10.0.0.12:11434'
+              : 'http://10.0.0.12:8000/v1'
+    )
     const addressHelp = $derived(
         type.value === 'ollama'
             ? 'The address Ollama listens on, with its port.'
@@ -94,7 +103,10 @@
                             />
                             <FieldError message={errors.base_url} />
                             <p id="ai-address-help" class="mt-2 mb-0 text-[12px] text-muted-foreground">
-                                {addressHelp} Coresmith must be able to reach it from this machine.
+                                {addressHelp}
+                                {cloud
+                                    ? 'Coresmith Cloud reaches it over the internet, so it needs https.'
+                                    : 'Coresmith must be able to reach it from this machine.'}
                             </p>
                         </div>
                     {/if}

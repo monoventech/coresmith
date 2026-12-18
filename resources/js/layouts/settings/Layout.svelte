@@ -23,9 +23,7 @@
             href: route('cloud-providers.index'),
             current: path.startsWith('/settings/cloud-providers')
         },
-        ...(page.props.edition === 'cloud'
-            ? []
-            : [{ label: 'AI', href: route('settings.ai'), current: path.startsWith('/settings/ai') }]),
+        { label: 'AI', href: route('settings.ai'), current: path.startsWith('/settings/ai') },
         {
             label: 'Notifications',
             href: route('settings.notifications'),
