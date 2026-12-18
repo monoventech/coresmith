@@ -63,18 +63,23 @@ test('with no server ready, it says so and offers provisioning to people who can
         ->assertInertia(fn(AssertableInertia $page) => $page->component('services/ChooseServer')->where('servers', [])->where('can.createServer', true));
 });
 
-test('a developer is offered the servers shared with them and their own', function () {
+test('a developer is offered the servers shared with them and their own, counting only the services they can see', function () {
     $team = Team::factory()->owned()->create();
     $shared = Server::factory()->for($team)->create(['name' => 'shared', 'status' => ServerStatus::Active]);
     Server::factory()->for($team)->create(['name' => 'theirs', 'status' => ServerStatus::Active]);
     $developer = addServicePerson($team, TeamRole::Developer, everything: false);
     $own = Server::factory()->for($team)->create(['name' => 'lena', 'status' => ServerStatus::Active, 'created_by' => $developer->id]);
     app(TeamAccess::class)->sync($team, $developer, false, [$shared->id], []);
+    Service::factory()->for($team)->for($shared)->create(['created_by' => $developer->id]);
+    Service::factory()->for($team)->for($shared)->create(['created_by' => $team->owner->id]);
 
     $this->actingAs($developer)->get(route('services.new'))
         ->assertInertia(fn(AssertableInertia $page) => $page
             ->component('services/ChooseServer')
-            ->where('servers', fn($servers): bool => collect($servers)->pluck('href')->all() === [route('servers.services.create', $own), route('servers.services.create', $shared)]));
+            ->where('servers', fn($servers): bool => collect($servers)->map(fn(array $server): array => [$server['href'], $server['meta']])->all() === [
+                [route('servers.services.create', $own), '0 services'],
+                [route('servers.services.create', $shared), '1 service'],
+            ]));
 });
 
 test('people who cannot add services are refused', function () {

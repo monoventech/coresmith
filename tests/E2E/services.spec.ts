@@ -66,7 +66,7 @@ test.describe('services', () => {
         await gotoServerTab(page, 'anvil-01', 'Services')
 
         await expect(page.getByText('No services on this server.')).toBeVisible()
-        await page.getByRole('link', { name: 'Add a service' }).click()
+        await main(page).getByRole('link', { name: 'Add a service' }).click()
         await expect(page.getByRole('heading', { name: 'Add a service' })).toBeVisible()
     })
 
@@ -439,7 +439,7 @@ asDeveloper.describe('a developer', () => {
         await expect(page.getByTestId('services-table').getByRole('link')).toHaveCount(1)
         await expect(page.getByTestId('services-table')).toContainText('lena-runner')
 
-        await page.getByRole('link', { name: 'Add a service' }).click()
+        await main(page).getByRole('link', { name: 'Add a service' }).click()
         await page.getByRole('button', { name: 'Folder, variables and network' }).click()
         await expect(page.getByLabel('Let it reach the local network')).toBeDisabled()
         await expect(page.getByText('Only someone who manages forge-02 can change this.')).toBeVisible()

@@ -18,7 +18,7 @@ use Inertia\Response;
 
 final class AddServiceController extends Controller
 {
-    public function __invoke(Request $request, ServerChoice $choice): Response|RedirectResponse
+    public function __invoke(Request $request): Response|RedirectResponse
     {
         $team = $this->currentTeam();
 
@@ -28,7 +28,8 @@ final class AddServiceController extends Controller
 
         $this->authorize('create', [Service::class, $team]);
 
-        $servers = $choice->ready($request->user(), $team, 'services');
+        $choice = ServerChoice::forServices();
+        $servers = $choice->ready($request->user(), $team);
 
         if ($servers->isEmpty() && $servers->currentPage() > 1) {
             return redirect()->to($servers->url($servers->lastPage()));
@@ -38,6 +39,6 @@ final class AddServiceController extends Controller
             return to_route('servers.services.create', $servers->first());
         }
 
-        return Inertia::render('services/ChooseServer', $choice->props($request->user(), $team, $servers, 'service', fn(Server $server): string => route('servers.services.create', $server)));
+        return Inertia::render('services/ChooseServer', $choice->props($request->user(), $team, $servers, fn(Server $server): string => route('servers.services.create', $server)));
     }
 }

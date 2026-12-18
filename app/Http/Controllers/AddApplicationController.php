@@ -18,7 +18,7 @@ use Inertia\Response;
 
 final class AddApplicationController extends Controller
 {
-    public function __invoke(Request $request, ServerChoice $choice): Response|RedirectResponse
+    public function __invoke(Request $request): Response|RedirectResponse
     {
         $team = $this->currentTeam();
 
@@ -29,7 +29,8 @@ final class AddApplicationController extends Controller
         $this->authorize('create', [Application::class, $team]);
 
         $project = is_string($request->query('project')) ? ['project' => $request->query('project')] : [];
-        $servers = $choice->ready($request->user(), $team, 'applications');
+        $choice = ServerChoice::forApps();
+        $servers = $choice->ready($request->user(), $team);
 
         if ($servers->isEmpty() && $servers->currentPage() > 1) {
             return redirect()->to($servers->url($servers->lastPage()));
@@ -39,6 +40,6 @@ final class AddApplicationController extends Controller
             return to_route('servers.applications.create', [$servers->first(), ...$project]);
         }
 
-        return Inertia::render('applications/ChooseServer', $choice->props($request->user(), $team, $servers, 'app', fn(Server $server): string => route('servers.applications.create', [$server, ...$project])));
+        return Inertia::render('applications/ChooseServer', $choice->props($request->user(), $team, $servers, fn(Server $server): string => route('servers.applications.create', [$server, ...$project])));
     }
 }

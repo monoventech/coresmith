@@ -14,6 +14,8 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Teams\TeamAccess;
 use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Str;
 
@@ -21,17 +23,32 @@ final class ServerChoice
 {
     public const PER_PAGE = 50;
 
-    public function __construct(private readonly TeamAccess $access) {}
+    /**
+     * @param  Closure(TeamAccess, User, Team): HasMany  $visible
+     */
+    private function __construct(private readonly string $held, private readonly string $noun, private readonly Closure $visible) {}
+
+    public static function forApps(): self
+    {
+        return new self('applications', 'app', fn(TeamAccess $access, User $user, Team $team): HasMany => $access->applications($user, $team));
+    }
+
+    public static function forServices(): self
+    {
+        return new self('services', 'service', fn(TeamAccess $access, User $user, Team $team): HasMany => $access->services($user, $team));
+    }
 
     /**
-     * @param  'applications'|'services'  $held
      * @return LengthAwarePaginator<int, Server>
      */
-    public function ready(User $user, Team $team, string $held): LengthAwarePaginator
+    public function ready(User $user, Team $team): LengthAwarePaginator
     {
-        return $this->access->servers($user, $team)
+        $access = app(TeamAccess::class);
+        $visible = ($this->visible)($access, $user, $team)->select('id');
+
+        return $access->servers($user, $team)
             ->readyForNew()
-            ->withCount("{$held} as held_count")
+            ->withCount(["{$this->held} as held_count" => fn(Builder $held) => $held->whereIn($held->qualifyColumn('id'), $visible)])
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(self::PER_PAGE)
@@ -43,12 +60,12 @@ final class ServerChoice
      * @param  Closure(Server): string  $href
      * @return array{servers: list<array<string, mixed>>, pages: array<string, mixed>, can: array{createServer: bool}}
      */
-    public function props(User $user, Team $team, LengthAwarePaginator $servers, string $noun, Closure $href): array
+    public function props(User $user, Team $team, LengthAwarePaginator $servers, Closure $href): array
     {
         $fleet = new FleetSnapshot($team, $user);
 
         return [
-            'servers' => $servers->getCollection()->map(function (Server $server) use ($fleet, $noun, $href): array {
+            'servers' => $servers->getCollection()->map(function (Server $server) use ($fleet, $href): array {
                 $count = (int) $server->getAttribute('held_count');
 
                 return [
@@ -56,7 +73,7 @@ final class ServerChoice
                     'name' => $server->name,
                     'href' => $href($server),
                     'state' => $fleet->state($server),
-                    'meta' => $count . ' ' . Str::plural($noun, $count),
+                    'meta' => $count . ' ' . Str::plural($this->noun, $count),
                 ];
             })->values()->all(),
             'pages' => Paging::present($servers),
