@@ -5,12 +5,16 @@ declare(strict_types=1);
 use App\Enums\AiOffReason;
 use App\Enums\AiRequestStatus;
 use App\Enums\AiTask;
+use App\Enums\Plan;
 use App\Events\AiRequestFinished;
 use App\Jobs\RunAiTask;
 use App\Models\AiRequest;
+use App\Models\Subscription;
 use App\Models\Team;
 use App\Services\Ai\AiAgent;
+use App\Services\Ai\AiStatus;
 use App\Services\Ai\AskAi;
+use App\Services\Ai\ModelChoice;
 use App\Services\Ai\ModelSource;
 use App\Services\Ai\PinnedRequests;
 use GuzzleHttp\Psr7\Response as Psr7Response;
@@ -26,6 +30,7 @@ use Laravel\Ai\Responses\Data\TextUsage;
 use Laravel\Ai\Responses\StructuredAgentResponse;
 use Laravel\Ai\Responses\StructuredTextResponse;
 use Tests\Support\AiFixtures;
+use Tests\Support\CloudBilling;
 use Tests\Support\FakeModelSource;
 
 function askAiAnswer(array $overrides = []): array
@@ -199,4 +204,44 @@ it('pins requests to a server you run only while its call lasts', function () {
         ->and(fn() => PinnedRequests::during('http://10.0.0.12:11434', fn() => throw new RuntimeException('call failed')))->toThrow(RuntimeException::class)
         ->and(PinnedRequests::options())->toBe([])
         ->and(Http::globalOptions(fn(): array => PinnedRequests::options()))->not->toBeNull();
+});
+
+it('stops at a Cloud team\'s refused key and never asks Coresmith AI', function () {
+    CloudBilling::enable();
+    $coresmith = new class implements ModelSource
+    {
+        public int $asked = 0;
+
+        public function status(Team $team): AiStatus
+        {
+            $this->asked++;
+
+            return AiStatus::on();
+        }
+
+        public function choose(Team $team, AiTask $task, int $inputTokens, array $avoid = []): array
+        {
+            $this->asked++;
+
+            return [];
+        }
+
+        public function refused(ModelChoice $choice): void
+        {
+            $this->asked++;
+        }
+    };
+    app()->bind(ModelSource::class, fn() => $coresmith);
+    $team = AiFixtures::team();
+    Subscription::factory()->for($team, 'owner')->plan(Plan::Pro)->create();
+    $provider = $team->aiProviders()->first();
+    AiAgent::fake(fn() => throw new InvalidApiKeyException('anthropic', new Response(new Psr7Response(401, [], '{"error":{"type":"authentication_error"}}'))));
+
+    $request = askAiRequest($team);
+    app(AskAi::class)->run($request);
+
+    expect($request->fresh())->status->toBe(AiRequestStatus::Failed)->error->toBe('key_refused')
+        ->and($provider->fresh()->refused_at)->not->toBeNull()
+        ->and(app(ModelSource::class)->status($team)->off)->toBe(AiOffReason::KeyRefused)
+        ->and($coresmith->asked)->toBe(0);
 });

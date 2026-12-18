@@ -4,17 +4,24 @@ declare(strict_types=1);
 
 use App\Enums\AiOffReason;
 use App\Enums\AiTask;
+use App\Enums\Plan;
 use App\Models\AiSetting;
+use App\Models\Subscription;
 use App\Models\Team;
 use App\Services\Ai\ModelSource;
 use Tests\Support\AiFixtures;
+use Tests\Support\CloudBilling;
 
-it('is unavailable on Cloud whatever the team has saved', function () {
-    config(['coresmith.edition' => 'cloud']);
-    $team = AiFixtures::team('anthropic', 'claude-opus-5-5');
+it('answers from a provider a Cloud team saved only within its plan', function () {
+    CloudBilling::enable();
+    $lapsed = AiFixtures::team('anthropic', 'claude-opus-5-5');
+    $pro = AiFixtures::team('anthropic', 'claude-opus-5-5');
+    Subscription::factory()->for($pro, 'owner')->plan(Plan::Pro)->create();
 
-    expect(app(ModelSource::class)->status($team)->off)->toBe(AiOffReason::Unavailable)
-        ->and(app(ModelSource::class)->choose($team, AiTask::ExplainDeploy, 1000))->toBe([]);
+    expect(app(ModelSource::class)->status($lapsed)->off)->toBe(AiOffReason::ReadOnly)
+        ->and(app(ModelSource::class)->choose($lapsed, AiTask::ExplainDeploy, 1000))->toBe([])
+        ->and(app(ModelSource::class)->status($pro)->isOn())->toBeTrue()
+        ->and(app(ModelSource::class)->choose($pro, AiTask::ExplainDeploy, 1000)[0]->model)->toBe('claude-opus-5-5');
 });
 
 it('is on for a self-hosted team with a model', function () {

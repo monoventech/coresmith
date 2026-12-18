@@ -14,6 +14,7 @@ use App\Enums\AiTask;
 use App\Enums\Edition;
 use App\Enums\Plan;
 use App\Enums\PlanFeature;
+use App\Models\AiProvider;
 use App\Models\AiRequest;
 use App\Models\Application;
 use App\Models\Deployment;
@@ -80,7 +81,7 @@ final class AiPresenter
                 return null;
             }
 
-            $linked = $viewer->can('manageAi', $team) && Edition::current()->isSelfHosted() && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
+            $linked = $viewer->can('manageAi', $team) && in_array($status->off, [AiOffReason::NotSetUp, AiOffReason::KeyRefused], true);
             [$lead, $action] = $linked ? explode('. ', $message, 2) + [1 => ''] : [$message, ''];
             $upgrade = self::upgrade($status, $viewer, $team);
 
@@ -135,9 +136,19 @@ final class AiPresenter
      */
     private static function upgrade(AiStatus $status, User $viewer, Team $team): ?array
     {
-        return $status->off === AiOffReason::NotInPlan && $viewer->can('manageBilling', $team)
-            ? ['label' => 'Switch to Pro', 'href' => route('settings.billing', ['plan' => Plan::Pro->value])]
-            : null;
+        return match (true) {
+            $status->off === AiOffReason::NotInPlan => self::switchToPro($viewer, $team),
+            $status->off === AiOffReason::AllowanceUsed && $viewer->can('manageAi', $team) => ['label' => 'Use your own provider', 'href' => route('settings.ai')],
+            default => null,
+        };
+    }
+
+    /**
+     * @return array{label: string, href: string}|null
+     */
+    public static function switchToPro(User $viewer, Team $team): ?array
+    {
+        return $viewer->can('manageBilling', $team) ? ['label' => 'Switch to Pro', 'href' => route('settings.billing', ['plan' => Plan::Pro->value])] : null;
     }
 
     private static function blockedFor(AiStatus $status, User $viewer, Team $team): ?string
@@ -155,7 +166,7 @@ final class AiPresenter
             AiOffReason::ReadOnly => 'Pick a plan to use AI help again.',
             AiOffReason::NotInPlan => PlanFeature::AiHelp->note(),
             AiOffReason::Paused => 'AI help is paused for this team. Contact support to turn it back on.',
-            AiOffReason::AllowanceUsed => $status->limit === null || $status->resetsAt === null ? null : "Your team has used its {$status->limit} AI answers for {$status->resetsAt->subMonth()->format('F')}. More arrive on {$status->resetsAt->format('j F')}.",
+            AiOffReason::AllowanceUsed => $status->limit === null || $status->resetsAt === null ? null : "Your team has used its {$status->limit} Coresmith AI answers for {$status->resetsAt->subMonth()->format('F')}. More arrive on {$status->resetsAt->format('j F')}.",
             default => null,
         };
     }
@@ -167,7 +178,7 @@ final class AiPresenter
 
         return match ($request->error) {
             null => $request->status === AiRequestStatus::Refused ? self::declined($request->task) : null,
-            'key_refused' => self::keyRefused($provider, $team !== null && $viewer->can('manageAi', $team)),
+            'key_refused' => self::ownKey($request) ? self::keyRefused($provider, $team !== null && $viewer->can('manageAi', $team)) : "AI couldn't answer this time. Ask again in a minute.",
             'busy' => "{$provider} is busy right now. Ask again in a minute.",
             'failed' => match (in_array('unchecked', array_column((array) $request->attempts, 'outcome'), true) ? $request->task : null) {
                 AiTask::WriteCron => "AI couldn't turn that into a schedule. Try other words, or pick one below.",
@@ -196,6 +207,17 @@ final class AiPresenter
             AiTask::WriteQuery => 'The AI declined to write that.',
             default => 'The AI declined to read this log. That can happen when a log quotes attacks or exploits.',
         };
+    }
+
+    private static function ownKey(AiRequest $request): bool
+    {
+        if (Edition::current()->isSelfHosted()) {
+            return true;
+        }
+
+        $ref = (string) (collect((array) $request->attempts)->last(fn(mixed $attempt): bool => is_array($attempt) && ($attempt['outcome'] ?? null) === 'key_refused')['ref'] ?? '');
+
+        return $ref !== '' && AiProvider::withTrashed()->where('team_id', $request->team_id)->whereKey($ref)->exists();
     }
 
     private static function keyRefused(string $provider, bool $owner): string

@@ -23,9 +23,7 @@
             href: route('cloud-providers.index'),
             current: path.startsWith('/settings/cloud-providers')
         },
-        ...(page.props.edition === 'cloud'
-            ? []
-            : [{ label: 'AI', href: route('settings.ai'), current: path.startsWith('/settings/ai') }]),
+        { label: 'AI', href: route('settings.ai'), current: path.startsWith('/settings/ai') },
         {
             label: 'Notifications',
             href: route('settings.notifications'),
@@ -47,7 +45,9 @@
         }
 
         if (path.startsWith('/settings/ai')) {
-            return 'Connect an AI provider, and Coresmith can explain failed deploys and app errors.'
+            return page.props.edition === 'cloud'
+                ? 'AI help answers with Coresmith AI or with your own provider.'
+                : 'Connect an AI provider, and Coresmith can explain failed deploys and app errors.'
         }
 
         if (path.startsWith('/settings/billing')) {
