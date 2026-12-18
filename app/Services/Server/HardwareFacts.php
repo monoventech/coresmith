@@ -20,6 +20,7 @@ final class HardwareFacts
         LC_ALL=C lscpu 2>/dev/null | awk -F: '/^Model name:/ { sub(/^[ \t]+/, "", $2); print "cpu_model=" $2; exit }'
         LC_ALL=C lscpu -p=core,socket 2>/dev/null | grep -v '^#' | sort -u | awk 'END { print "cpu_cores=" NR }'
         awk -F= '$1 == "PRETTY_NAME" { gsub(/"/, "", $2); print "os=" $2 }' /etc/os-release
+        echo "arch=$(uname -m)"
         dmidecode -t 17 2>/dev/null | awk '$1 == "Size:" && $2 ~ /^[0-9]+$/ { mb += ($3 == "TB" ? $2 * 1048576 : ($3 == "GB" ? $2 * 1024 : $2)) } END { print "installed_mb=" mb + 0 }'
         SH;
 
@@ -31,7 +32,7 @@ final class HardwareFacts
     }
 
     /**
-     * @return array{cpu_model: ?string, cpu_physical_cores: ?int, os_pretty: ?string, memory_installed_mb: ?int}
+     * @return array{cpu_model: ?string, cpu_physical_cores: ?int, os_pretty: ?string, memory_installed_mb: ?int, arch: ?string}
      */
     public function read(SSHConnection $connection): array
     {
@@ -39,14 +40,14 @@ final class HardwareFacts
     }
 
     /**
-     * @return array{cpu_model: ?string, cpu_physical_cores: ?int, os_pretty: ?string, memory_installed_mb: ?int}
+     * @return array{cpu_model: ?string, cpu_physical_cores: ?int, os_pretty: ?string, memory_installed_mb: ?int, arch: ?string}
      */
     public function parse(string $output): array
     {
         $values = [];
 
         foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
-            if (preg_match('/^(cpu_model|cpu_cores|os|installed_mb)=(.*)$/', trim($line), $matches) === 1) {
+            if (preg_match('/^(cpu_model|cpu_cores|os|installed_mb|arch)=(.*)$/', trim($line), $matches) === 1) {
                 $values[$matches[1]] ??= $matches[2];
             }
         }
@@ -59,11 +60,12 @@ final class HardwareFacts
             'cpu_physical_cores' => $cores > 0 ? $cores : null,
             'os_pretty' => $this->text($values['os'] ?? null),
             'memory_installed_mb' => $installed > 0 ? $installed : null,
+            'arch' => preg_match('/^[a-z0-9_]+$/', $values['arch'] ?? '') === 1 ? $values['arch'] : null,
         ];
     }
 
     /**
-     * @param  array{cpu_model: ?string, cpu_physical_cores: ?int, os_pretty: ?string, memory_installed_mb: ?int}  $facts
+     * @param  array{cpu_model: ?string, cpu_physical_cores: ?int, os_pretty: ?string, memory_installed_mb: ?int, arch: ?string}  $facts
      * @return array<string, int|string>
      */
     public function toMeta(array $facts): array

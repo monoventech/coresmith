@@ -20,6 +20,7 @@ const version = {
     name: 'PostgreSQL',
     current: '16.11',
     newer: [19, 18, 17],
+    note: null,
     labels: {},
     state: null,
     back: false,
@@ -150,6 +151,9 @@ test.describe('PostgreSQL versions', () => {
 
 const mysql = { type: 'mysql', name: 'MySQL', current: '8.0.46', newer: [804], labels: { 800: '8.0', 804: '8.4' } }
 
+const arm =
+    'Oracle makes MySQL 8.4 for Ubuntu only for x86_64 servers, and forge-01 is an Arm server. To run 8.4, restore a backup as a new database on a server with Ubuntu 26.04, which comes with it.'
+
 test.describe('MySQL versions', () => {
     test('an upgrade to 8.4 names the version as people know it and says a copy of the data stays', async ({
         page
@@ -209,7 +213,25 @@ test.describe('MySQL versions', () => {
         await expect(card(page).getByRole('button', { name: 'Go back to 8.0' })).toBeEnabled()
     })
 
+    test('on an Arm server with Ubuntu, the card says why it stays on 8.0 and offers no upgrade', async ({ page }) => {
+        await versionShowing(page, { ...mysql, newer: [], note: arm })
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+
+        await expect(card(page)).toContainText(`forge-01 runs MySQL 8.0.46. ${arm}`)
+        await expect(card(page)).not.toContainText("That's the newest.")
+        await expect(card(page).getByRole('button')).toHaveCount(0)
+        await noSidewaysScroll(page)
+    })
+
     for (const theme of ['light', 'dark'] as const) {
+        test(`the MySQL card on an Arm server has no serious or critical violations in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await versionShowing(page, { ...mysql, newer: [], note: arm })
+            await gotoDatabase(page, 'forge-01', 'ledger_production')
+            await expect(card(page)).toContainText('Oracle makes MySQL 8.4')
+            expect(await blockingViolations(page), `the card in ${theme}`).toEqual([])
+        })
+
         test(`the MySQL card and its question have no serious or critical violations in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)
             await versionShowing(page, mysql)
