@@ -492,6 +492,8 @@ final class ActivityFeed
             'database_import_failed' => [$this->text("Couldn't import data into "), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' from '), $this->mono((string) ($properties['from'] ?? ''))],
             'sqlite_backups_stopped' => [$this->text('Backups of '), $this->mono((string) ($properties['database'] ?? '')), $this->text(' stopped, its files are gone')],
             'database_copied' => [$this->mono($database?->name), $this->text(' created from a backup of '), $this->mono((string) ($properties['of'] ?? ''))],
+            'database_test_copied' => [$this->mono($database?->name), $this->text(' made as a test copy of '), $this->mono((string) ($properties['of'] ?? '')), $this->text($this->hidden((int) ($properties['hides'] ?? 0)))],
+            'database_test_refreshed' => [$this->mono($database?->name), $this->text(' refreshed from '), $this->mono((string) ($properties['of'] ?? '')), $this->text($this->hidden((int) ($properties['hides'] ?? 0)))],
             'database_deleted' => [$this->text('Database '), $this->mono($database?->name), $this->text(' deleted')],
             'database_filed' => [$this->text('Database '), $this->mono($database?->name), $this->text($this->filing($properties))],
             'database_moved_off_shared_redis' => [$this->mono($database?->name), $this->text(' moved to a Redis of its own on port ' . (int) ($properties['port'] ?? 0))],
@@ -643,6 +645,15 @@ final class ActivityFeed
             'parts' => array_values(array_filter($parts, static fn(array $part): bool => $part['text'] !== '')),
             'href' => $href,
         ];
+    }
+
+    private function hidden(int $columns): string
+    {
+        return match ($columns) {
+            0 => ', nothing hidden',
+            1 => ', 1 column hidden',
+            default => ", {$columns} columns hidden",
+        };
     }
 
     /**

@@ -24,7 +24,7 @@ final readonly class HistoryPresenter
     public function __construct(private DatabaseHistories $histories, private HistoryEngines $engines, private RestorePlaces $places) {}
 
     /**
-     * @return array{engine: string, restarts: bool, state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_turn_off: bool, can_go_back: bool, places: list<array{id: string, name: string, reason: string|null}>}|null
+     * @return array{engine: string, restarts: bool, state: string, error: string|null, plan_note: string|null, needs_bucket: bool, windows: list<array{from: string, until: string}>, starting_up: bool, room: string|null, can_change: bool, can_turn_off: bool, can_go_back: bool, test_copy: bool, places: list<array{id: string, name: string, reason: string|null}>}|null
      */
     public function for(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -42,7 +42,7 @@ final readonly class HistoryPresenter
         $refusal = $this->histories->refusal($server);
         $planNote = $this->histories->planNote($server);
         $windows = $history === null ? [] : $this->histories->windows($history, $database->created_at);
-        $canGoBack = $windows !== [] && $refusal === null && $user->can('restore', $database) && $user->hasTeamAbility($server->team, Ability::CreateDatabase);
+        $canGoBack = $windows !== [] && $refusal === null && !$database->isTestCopy() && $user->can('restore', $database) && $user->hasTeamAbility($server->team, Ability::CreateDatabase);
         $largest = $history?->copies()->where('bucket', $history->bucket)->where('state', DatabaseHistoryCopy::DONE)->latest('taken_at')->first();
 
         return [
@@ -58,6 +58,7 @@ final readonly class HistoryPresenter
             'can_change' => $mayChange,
             'can_turn_off' => $mayChange && $history?->line !== null,
             'can_go_back' => $canGoBack,
+            'test_copy' => $database->isTestCopy(),
             'places' => $canGoBack ? $this->places->for($user, $database, $this->histories->majors($history)) : [],
         ];
     }

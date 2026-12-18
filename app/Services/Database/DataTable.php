@@ -20,6 +20,7 @@ final readonly class DataTable
         public ?int $rows,
         public ?int $bytes,
         public array $columns,
+        public bool $foreign = false,
     ) {}
 
     /**
@@ -34,6 +35,7 @@ final readonly class DataTable
             is_numeric($kept['rows'] ?? null) ? (int) $kept['rows'] : null,
             is_numeric($kept['bytes'] ?? null) ? (int) $kept['bytes'] : null,
             array_map(fn(array $column): DataColumn => new DataColumn((string) $column[0], (string) $column[1], is_numeric($column[2] ?? null) ? (int) $column[2] : null), array_values((array) ($kept['columns'] ?? []))),
+            (bool) ($kept['foreign'] ?? false),
         );
     }
 
@@ -49,6 +51,7 @@ final readonly class DataTable
             'rows' => $this->rows,
             'bytes' => $this->bytes,
             'columns' => array_map(fn(DataColumn $column): array => [$column->name, $column->type, $column->key], $this->columns),
+            ...($this->foreign ? ['foreign' => true] : []),
         ];
     }
 

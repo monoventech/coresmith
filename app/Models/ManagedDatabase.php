@@ -170,6 +170,24 @@ class ManagedDatabase extends Model
         return $this->hasMany(SavedQuery::class, 'database_id');
     }
 
+    public function isTestCopy(): bool
+    {
+        return is_array($this->branch) && isset($this->branch['of']);
+    }
+
+    public function testCopySource(): ?self
+    {
+        return $this->isTestCopy() ? self::query()->find($this->branch['of']) : null;
+    }
+
+    /**
+     * @return Collection<int, self>
+     */
+    public function testCopies(): Collection
+    {
+        return self::query()->where('team_id', $this->team_id)->where('branch->of', (string) $this->getKey())->orderBy('name')->get();
+    }
+
     public function extraUsers(): HasMany
     {
         return $this->hasMany(DatabaseUser::class, 'database_id')->orderBy('name');
@@ -222,7 +240,7 @@ class ManagedDatabase extends Model
 
     public function restoring(): bool
     {
-        return (((array) $this->restore)['state'] ?? null) === 'running';
+        return (((array) $this->restore)['state'] ?? null) === 'running' || (((array) $this->branch)['filling'] ?? false) === true;
     }
 
     public function credentialsLock(): Lock
@@ -245,6 +263,7 @@ class ManagedDatabase extends Model
             'backup_trouble_since' => 'datetime',
             'credentials_shown_at' => 'datetime',
             'restore' => 'array',
+            'branch' => 'array',
             'redis_role' => RedisRole::class,
             'redis_written_at' => 'datetime',
             'files' => 'array',

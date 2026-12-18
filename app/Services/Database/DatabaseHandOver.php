@@ -70,6 +70,7 @@ final readonly class DatabaseHandOver
         $move = ApplicationMove::query()->whereIn('state', ApplicationMove::BEFORE_CUT_OVER)->whereIn('application_id', $apps->pluck('id'))->with(['application', 'toServer'])->first();
 
         return match (true) {
+            $copy->isTestCopy() => "{$copy->name} is a test copy, so apps don't switch to it.",
             $apps->isEmpty() => null,
             $copy->server?->unreachable_since !== null => "{$copy->server->name} isn't answering, so no app can switch to {$copy->name} now.",
             $move !== null => "{$move->application?->name} is moving to {$move->toServer?->name}. Switch once it's there.",
@@ -166,7 +167,7 @@ final readonly class DatabaseHandOver
      */
     private function apps(User $user, ManagedDatabase $copy): Collection
     {
-        return collect($this->source($copy)?->applications()->withPivot(['switching_to', 'switching_at', 'switch_error'])->whereHas('server')->with('server')->orderBy('name')->get())
+        return collect($copy->isTestCopy() ? [] : $this->source($copy)?->applications()->withPivot(['switching_to', 'switching_at', 'switch_error'])->whereHas('server')->with('server')->orderBy('name')->get())
             ->filter(fn(Application $application): bool => $user->can('manageEnvironment', $application))
             ->values();
     }

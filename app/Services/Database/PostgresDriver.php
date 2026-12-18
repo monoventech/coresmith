@@ -95,6 +95,13 @@ final class PostgresDriver
         return "ALTER ROLE \"{$user}\" WITH PASSWORD {$this->quoteLiteral($password)};";
     }
 
+    public function lockUser(string $user, bool $locked): string
+    {
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return "ALTER ROLE \"{$user}\" " . ($locked ? 'NOLOGIN' : 'LOGIN') . ';';
+    }
+
     public function grant(string $database, string $user, PrivilegeLevel $level): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
@@ -255,6 +262,11 @@ final class PostgresDriver
     public function command(string $sql, ?string $database = null): string
     {
         return $this->client($database) . ' -c ' . escapeshellarg($sql);
+    }
+
+    public function owner(string $passfile, int $port, string $user, string $database): string
+    {
+        return 'runuser -u nobody -- env PGPASSFILE=' . escapeshellarg($passfile) . " psql -X -h 127.0.0.1 -p {$port} -U " . escapeshellarg(SafeName::assertDatabaseIdentifier($user)) . ' -d ' . escapeshellarg(SafeName::assertDatabaseIdentifier($database)) . ' -v ON_ERROR_STOP=1';
     }
 
     public function reader(string $database = 'postgres'): string
