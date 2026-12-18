@@ -338,6 +338,7 @@ final class MysqlHistoryScripts
         state() { awk -v name="$1" '{ key = $1; sub(/^(Slave|Replica)_/, "", key); if (key == name ":") { sub(/^ *[^:]*: ?/, ""); print; exit } }' <<< "$shown"; }
         replay() {
             [ -s "$work/log/$1" ] || stop fetch
+            [ "$2" -le "$(stat -c %s "$work/log/$1")" ] || stop log
             there "CHANGE $change = 'none', RELAY_LOG_FILE = '$1', RELAY_LOG_POS = $2; START $replica SQL_THREAD UNTIL RELAY_LOG_FILE = '$3', RELAY_LOG_POS = $4" > /dev/null || broke log
             while :; do
                 [ "$(room "$work")" != 0 ] || stop full

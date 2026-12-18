@@ -184,17 +184,28 @@ final readonly class MysqlHistory extends HistoryEngine
 
     public function continues(DatabaseHistory $history, array $link): bool
     {
-        $cut = self::spot($link['cut'] ?? null);
         $start = preg_match('/\.(\d+)$/', (string) ($link['start'] ?? ''), $number) === 1 ? (int) $number[1] : null;
 
-        if ($cut === null || $start === null) {
+        if ($start === null || !$this->passed($link)) {
+            return false;
+        }
+
+        [$first, , $from] = $this->parts($link['first']);
+
+        return $first === $start && $from === 0;
+    }
+
+    public function passed(array $link): bool
+    {
+        $cut = self::spot($link['cut'] ?? null);
+
+        if ($cut === null || !is_string($link['last'] ?? null)) {
             return false;
         }
 
         [$file, , , $to] = $this->parts($link['last']);
-        [$first, , $from] = $this->parts($link['first']);
 
-        return ($file > $cut[0] || ($file === $cut[0] && $to >= $cut[1])) && $first === $start && $from === 0;
+        return $file > $cut[0] || ($file === $cut[0] && $to >= $cut[1]);
     }
 
     public function cut(DatabaseHistory $history, string $piece, array $link): LogCut
@@ -216,7 +227,7 @@ final readonly class MysqlHistory extends HistoryEngine
 
     public function joins(DatabaseHistoryCopy $copy, ?string $last, string $name, array $link): LogStep
     {
-        return $name === $link['first'] ? LogStep::Next : LogStep::Hole;
+        return $last !== null && $this->passed([...$link, 'last' => $last]) && $name === $link['first'] ? LogStep::Next : LogStep::Hole;
     }
 
     /**

@@ -306,7 +306,7 @@ final readonly class ReplicaSwitch
         }
 
         $history->forceFill(['server_id' => $to->getKey()])->save();
-        app(DatabaseHistories::class)->switched($history->setRelation('server', $to), $this->startsAt($replica), ((array) $replica->switch)['reached'] ?? null);
+        app(DatabaseHistories::class)->switched($history->setRelation('server', $to), $this->startsAt($replica), ((array) $replica->switch)['reached'] ?? null, linked: $follows);
     }
 
     private function installed(Server $server, string $type): void

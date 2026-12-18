@@ -163,6 +163,20 @@ test('with history on, a switch links the old stretch at the point the replica r
         ->and(replicaSaid($there, "'binlog.000002'"))->toBe($cut !== null);
 })->with(['it says where it got to' => [' binlog.000012:4711', 'binlog.000012:4711'], 'an older replica that does not' => ['', null], 'one that could not start a new file' => [' -', null]]);
 
+test('a takeover starts the next stretch of history without joining it to the old one', function () {
+    Queue::fake();
+    [$server, $other] = mysqlReplicaServers();
+    $destination = BackupDestination::factory()->for($server->team)->create();
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::ON, 'line' => 'line', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'folder', 'last_piece' => '0000000012.0000000009.000000000600-000000004711']);
+    $replica = mysqlReplicaOf($server, $other, ['state' => DatabaseReplica::SWITCHING]);
+    $server->forceFill(['unreachable_since' => now()->subMinutes(4)])->save();
+    replicaReach(['db-01' => (new FakeSSHTransport)->refuseConnections(), 'db-02' => (new FakeSSHTransport)->respondTo('@@facts', MYSQL_REPLICA_THERE)->respondTo('RESET $word ALL', "coresmith-replica: live 1797490000 binlog.000002:157 binlog.000012:4711\n")->respondTo('echo "@@log $(value log_bin)', "@@log ON ROW\n")]);
+
+    app()->call([new SwitchToReplica($replica, true), 'handle']);
+
+    expect($history->refresh()->server_id)->toBe($other->id)->and($history->line)->not->toBe('line')->and($history->successors)->toBeNull();
+});
+
 test('a replica that lacks the last changes never takes over: the first server takes writes again', function () {
     Queue::fake();
     [$server, $other, $shop] = mysqlReplicaServers();

@@ -394,11 +394,11 @@ test('the rebuild plan says where the old server\'s log stops and which stretch 
 
 test('what the old server logs after the switch carries its copies only up to the switch', function () {
     $switched = now()->subMinutes(5)->getTimestamp();
-    $history = mysqlHistoryOn($this->server, ['line' => '01kd0000000000000000000000', 'successors' => [MYSQL_HISTORY_LINE => ['line' => '01kd0000000000000000000000', 'folder' => MYSQL_HISTORY_FOLDER, 'last' => mysqlHistoryPiece(14, 8, 600, 2000), 'first' => null, 'at' => $switched, 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500']]]);
+    $history = mysqlHistoryOn($this->server, ['line' => '01kd0000000000000000000000', 'successors' => [MYSQL_HISTORY_LINE => ['line' => '01kd0000000000000000000000', 'folder' => MYSQL_HISTORY_FOLDER, 'last' => mysqlHistoryPiece(14, 7, 0, 600), 'first' => null, 'at' => $switched, 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500']]]);
     $copy = mysqlHistoryCopy($history, '2026-12-16 02:40:00', CarbonImmutable::createFromTimestamp($switched - 60)->toDateTimeString(), ['line' => MYSQL_HISTORY_LINE]);
     $old = Server::factory()->for($this->team)->active()->create(['name' => 'db-02', 'os_name' => 'ubuntu']);
-    $piece = mysqlHistoryPiece(14, 9, 2000, 2600);
-    $this->ssh->respondTo('@@engine', mysqlHistoryLook([$piece => [600, $switched + 100]]))->respondTo('curl --fail-early', "@@sent {$piece}\n");
+    $piece = mysqlHistoryPiece(14, 8, 600, 2000);
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook([$piece => [1400, $switched + 100]]))->respondTo('curl --fail-early', "@@sent {$piece}\n");
 
     app(DatabaseHistories::class)->finish(app(SSHConnectionManager::class)->for($old), $history, ['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER]);
 
@@ -417,6 +417,41 @@ test('the old server is asked again for its last changes while its engine is off
 })->with([
     'it is off' => ['@@now 1797422400' . "\n@@waiting 0\n@@disk 40\n", true],
     'it answers with nothing new' => [mysqlHistoryLook(), false],
+]);
+
+test('while a switch settles, the new server waits for its log place instead of starting another stretch', function (int $ago, bool $waits) {
+    $after = '01kd0000000000000000000000';
+    $history = mysqlHistoryOn($this->server, ['line' => $after, 'successors' => [MYSQL_HISTORY_LINE => ['line' => $after, 'folder' => MYSQL_HISTORY_FOLDER, 'last' => mysqlHistoryPiece(14, 8, 600, 2000), 'first' => null, 'at' => now()->subSeconds($ago)->getTimestamp(), 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500']]]);
+    $this->ssh->respondTo('@@engine', mysqlHistoryLook(more: "@@gap\n"));
+
+    mysqlHistoryKeep($history);
+
+    expect($history->line === $after)->toBe($waits)->and(str_contains(mysqlHistorySaid(), 'from=${1:-} file='))->toBe(!$waits);
+})->with(['just after the switch' => [30, true], 'long after it' => [900, false]]);
+
+test('the old server stops sending once its log has passed where the replica took over', function () {
+    $history = mysqlHistoryOn($this->server, ['line' => '01kd0000000000000000000000', 'successors' => [MYSQL_HISTORY_LINE => ['line' => '01kd0000000000000000000000', 'folder' => MYSQL_HISTORY_FOLDER, 'last' => mysqlHistoryPiece(14, 7, 0, 600), 'first' => null, 'at' => now()->subMinute()->getTimestamp(), 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500']]]);
+    $old = Server::factory()->for($this->team)->active()->create(['name' => 'db-02', 'os_name' => 'ubuntu']);
+    [$passes, $later] = [mysqlHistoryPiece(14, 8, 600, 2000), mysqlHistoryPiece(14, 9, 2000, 2600)];
+    $this->ssh->respondToSequence('@@engine', [[mysqlHistoryLook([$passes => [1400, now()->getTimestamp()]])], [mysqlHistoryLook([$later => [600, now()->getTimestamp()]])], [mysqlHistoryLook()]])
+        ->respondToSequence('curl --fail-early', [["@@sent {$passes}\n"], ["@@sent {$later}\n"]]);
+
+    app(DatabaseHistories::class)->finish(app(SSHConnectionManager::class)->for($old), $history, ['line' => MYSQL_HISTORY_LINE, 'bucket' => $history->bucket, 'folder' => MYSQL_HISTORY_FOLDER]);
+
+    expect(collect($this->ssh->commands())->filter(fn(string $command): bool => str_contains($command, 'curl --fail-early'))->count())->toBe(1)
+        ->and($history->fresh()->successors[MYSQL_HISTORY_LINE]['last'])->toBe($passes);
+});
+
+test('the next stretch joins on only after the old one reached where the replica took over', function (?string $last, LogStep $step) {
+    $link = ['first' => mysqlHistoryPiece(20, 1, 0, 800), 'start' => 'coresmith-log.000020', 'cut' => 'coresmith-log.000014:1500'];
+    $copy = mysqlHistoryCopy(mysqlHistoryOn($this->server), '2026-12-16 02:40:00', '2026-12-16 11:58:00');
+
+    expect(app(MysqlHistory::class)->joins($copy, $last, mysqlHistoryPiece(20, 1, 0, 800), $link))->toBe($step);
+})->with([
+    'the piece that spans it' => [mysqlHistoryPiece(14, 8, 600, 2000), LogStep::Next],
+    'a piece that ends on it' => [mysqlHistoryPiece(14, 8, 600, 1500), LogStep::Next],
+    'one that stops short' => [mysqlHistoryPiece(14, 7, 0, 600), LogStep::Hole],
+    'nothing of the old one' => [null, LogStep::Hole],
 ]);
 
 test('a switch joins the two stretches only where the old server\'s log reached the replica\'s and the new one began at its first file', function (array $change, bool $whole) {

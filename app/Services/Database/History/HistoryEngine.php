@@ -66,6 +66,14 @@ abstract readonly class HistoryEngine
     }
 
     /**
+     * @param  array{last?: ?string, cut?: ?string}  $link
+     */
+    public function passed(array $link): bool
+    {
+        return false;
+    }
+
+    /**
      * @param  array{cut?: ?string}  $link
      */
     public function trim(array $link): ?int

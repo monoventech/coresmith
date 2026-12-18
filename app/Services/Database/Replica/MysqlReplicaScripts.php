@@ -407,10 +407,11 @@ final class MysqlReplicaScripts
             [ $((SECONDS - moved)) -lt 120 ] && [ $((SECONDS - began)) -lt "$patience" ] || { say stalled; exit 3; }
             sleep 1
         done
+        said=$(ask -e "STOP $word" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
         reached=-
         ! shows || reached=$(applied)
         case "$reached" in *.[0-9]*:[0-9]*) ;; *) reached=- ;; esac
-        said=$(ask -e "STOP $word; RESET $word ALL" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
+        said=$(ask -e "RESET $word ALL" 2>&1) || { say "refused $(grep -m 1 ERROR <<< "$said")"; exit 3; }
         writes "$(setting server_id)" live
         maria || ask -e 'SET GLOBAL super_read_only = OFF'
         ask -e 'FLUSH BINARY LOGS' 2> /dev/null || reached=-
