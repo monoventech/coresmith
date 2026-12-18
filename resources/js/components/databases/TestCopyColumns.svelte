@@ -201,14 +201,15 @@
                             title={label}><span class="truncate">{label}</span></Label
                         >
                         {#if on}
-                            <NativeSelect
-                                class="w-28 shrink-0"
-                                aria-label="How to hide {label}"
-                                value={chosen[key]}
-                                onchange={(event: Event) =>
-                                    kind(column, (event.currentTarget as HTMLSelectElement).value)}
-                                options={KINDS}
-                            />
+                            <div class="w-28 shrink-0">
+                                <NativeSelect
+                                    aria-label="How to hide {label}"
+                                    value={chosen[key]}
+                                    onchange={(event: Event) =>
+                                        kind(column, (event.currentTarget as HTMLSelectElement).value)}
+                                    options={KINDS}
+                                />
+                            </div>
                         {/if}
                     </li>
                 {/each}

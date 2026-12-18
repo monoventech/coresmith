@@ -25,6 +25,7 @@ use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\CloudBilling;
 use Tests\Support\FakeSSHTransport;
@@ -124,7 +125,7 @@ test('a copy made now backs up first, and reaches another server only through a 
     testCopyTransport();
     $store = fn(?Server $on) => $this->actingAs($owner)->post(route('servers.databases.test-copies.store', [$source->server, $source]), ['from' => 'now', 'on' => $on?->id, 'hides' => []]);
 
-    $store($other)->assertSessionHasErrors(['from' => 'A backup made now reaches another server through your bucket, and this team has none. Make the copy on forge-01, or connect a bucket in Settings first.']);
+    $store($other)->assertSessionHasErrors(['from' => 'A backup made now reaches another server through your bucket, and this team has none. Make the copy on forge-01, or connect a bucket in Settings, Team first.']);
     $store(null)->assertSessionHas('success');
 
     Queue::assertPushed(MakeTestCopy::class, fn(MakeTestCopy $job): bool => $job->source->is($source) && $job->copy->name === 'shop_test' && strlen($job->stamp) === 14);
@@ -137,7 +138,7 @@ test('a source with no backup, a Starter team, or one with no tables to copy is 
     $store = fn(ManagedDatabase $database, ?User $as = null) => $this->actingAs($as ?? $owner)->post(route('servers.databases.test-copies.store', [$database->server, $database]), ['from' => 'newest', 'hides' => []]);
 
     testCopyTransport('');
-    $store($source)->assertSessionHasErrors(['from' => 'shop has no finished backup yet. Choose A backup made now.']);
+    $store($source)->assertSessionHasErrors(['from' => 'shop has no finished backup yet. Make the copy from a backup made now.']);
     $store(ManagedDatabase::factory()->for($source->server)->for($source->team)->create(['type' => DatabaseType::Redis, 'name' => 'cache', 'status' => ManagedDatabase::READY]))->assertSessionHasErrors(['from' => 'Test copies are for PostgreSQL, MySQL and MariaDB databases.']);
 
     CloudBilling::enable();
@@ -187,7 +188,7 @@ test('when hiding fails, the copy is emptied before anyone gets in, and the page
     expect($copy->restore)->toMatchArray(['state' => 'failed', 'error' => $error])
         ->and($emptied)->toBeInt()->and($opened)->toBeGreaterThan($emptied);
 })->with([
-    'a column that is gone' => ['', [''], "users.email isn't in the data any more, so Coresmith emptied shop_test. Change the hidden columns, then refresh it."],
+    'a column that is gone' => ['', [''], "users.email isn't in shop's data any more, so Coresmith emptied shop_test. Change the hidden columns, then refresh it."],
     'the database refused' => ["coresmith-hiding [null, \"users\", \"email\", 255, false]\n", ["coresmith-hiding users\nERROR:  duplicate key value violates unique constraint \"users_email_key\"\nDETAIL:  Key (email)=() already exists.\n", 3], 'Coresmith couldn\'t hide the columns of users in shop_test, so it emptied the copy. The database said: duplicate key value violates unique constraint "users_email_key". Change how they\'re hidden, then refresh it.'],
 ]);
 
@@ -279,9 +280,64 @@ test('a refresh whose hiding fails empties the copy, gives back the stored passw
     $copy->refresh();
     $inputs = $transport->inputs();
     $emptied = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'DROP DATABASE'))->keys()->last();
-    expect($copy->restore)->toMatchArray(['state' => 'failed', 'error' => "users.gone isn't in the data any more, so Coresmith emptied shop_test. Change the hidden columns, then refresh it."])
+    expect($copy->restore)->toMatchArray(['state' => 'failed', 'error' => "users.gone isn't in shop's data any more, so Coresmith emptied shop_test. Change the hidden columns, then refresh it."])
         ->and(array_keys($copy->restore['steps']))->toContain('starting')
         ->and(collect($inputs)->filter(fn(string $input): bool => str_contains($input, "WITH PASSWORD 'C0pyPassw0rd'"))->keys()->last())->toBeGreaterThan($emptied)
         ->and($app->refresh()->power_state)->toBe(PowerState::Active)
         ->and(Activity::query()->where('description', 'database_test_refreshed')->exists())->toBeFalse();
+});
+
+test('the source page lists its test copies and where to make one, and only for those who may', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email']]);
+    $elsewhere = testCopyOf($source, 'shop_test_2');
+    $elsewhere->forceFill(['server_id' => testCopyServer($source->team, 'forge-02')->id])->save();
+    testCopyTransport();
+    $page = fn(User $user) => $this->actingAs($user)->get(route('servers.databases.show', [$source->server, $source]));
+
+    $page(testCopyOwner($source->team))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('test_copies.role', 'source')
+        ->where('test_copies.refusal', null)
+        ->where('test_copies.store_href', route('servers.databases.test-copies.store', [$source->server, $source]))
+        ->where('test_copies.copies', [
+            ['id' => (string) $copy->id, 'name' => 'shop_test', 'href' => route('servers.databases.show', [$source->server, $copy]), 'server' => null, 'hides' => 1, 'when' => 'Made now', 'state' => 'done'],
+            ['id' => (string) $elsewhere->id, 'name' => 'shop_test_2', 'href' => route('servers.databases.show', [$elsewhere->fresh()->server, $elsewhere]), 'server' => 'forge-02', 'hides' => 0, 'when' => 'Made now', 'state' => 'done'],
+        ]));
+
+    $member = User::factory()->create(['current_team_id' => $source->team_id]);
+    $source->team->members()->attach($member, ['role' => TeamRole::Member->value]);
+    $page($member->fresh())->assertInertia(fn(AssertableInertia $page) => $page->where('test_copies', null));
+});
+
+test('a copy\'s page says what it is a copy of and what it hides, and offers Refresh until the source is gone', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source, hides: [['schema' => null, 'table' => 'users', 'column' => 'email', 'as' => 'email'], ['schema' => 'crm', 'table' => 'leads', 'column' => 'name', 'as' => 'text']]);
+    $owner = testCopyOwner($source->team);
+    testCopyTransport();
+    $page = fn() => $this->actingAs($owner)->get(route('servers.databases.show', [$source->server, $copy]));
+
+    $page()->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('test_copies.role', 'copy')
+        ->where('test_copies.source', ['name' => 'shop', 'href' => route('servers.databases.show', [$source->server, $source])])
+        ->where('test_copies.hides.0.label', 'users.email')
+        ->where('test_copies.hides.1.label', 'crm.leads.name')
+        ->where('test_copies.refresh_href', route('servers.databases.test-copies.refresh', [$source->server, $copy]))
+        ->where('test_copies.columns_href', route('servers.databases.test-copies.columns', [$source->server, $source])));
+
+    $source->delete();
+    $page()->assertInertia(fn(AssertableInertia $page) => $page->where('test_copies.source', null)->where('test_copies.source_name', 'shop')->where('test_copies.refresh_href', null));
+});
+
+test('the apps of the source never move to a test copy', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $copy->forceFill(['restore' => ['state' => 'done', 'copy_of' => 'shop', 'of' => (string) $source->id, 'stamp' => TEST_COPY_STAMP, 'test' => true, 'finished_at' => now()->toIso8601String()]])->save();
+    $app = Application::factory()->for($source->server)->for($source->team)->create(['name' => 'shop']);
+    $source->applications()->attach($app);
+    testCopyTransport();
+
+    $this->actingAs(testCopyOwner($source->team))->post(route('servers.databases.take-over', [$source->server, $copy]))->assertSessionHas('error', "shop_test is a test copy, so apps don't switch to it.");
+
+    expect($source->applications()->first()?->pivot->switching_to)->toBeNull();
+    $this->get(route('servers.databases.show', [$source->server, $copy]))->assertInertia(fn(AssertableInertia $page) => $page->where('restore.apps', []));
 });

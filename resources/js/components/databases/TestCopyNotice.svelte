@@ -85,7 +85,7 @@
 <div class="mb-4 rounded-xl border border-border bg-card px-4.5 py-3.5 text-[13.5px]" data-testid="test-copy-notice">
     {#if running && restore}
         <p class="m-0 flex items-start gap-2" role="status">
-            <Spinner class="mt-0.5 size-4 shrink-0" />
+            <Spinner role="presentation" aria-hidden="true" class="mt-0.5 size-4 shrink-0" />
             <span
                 ><span class="font-medium"
                     >{restore.step === 'queued' ? 'Waiting to start.' : `Filling ${database} from ${source}.`}</span

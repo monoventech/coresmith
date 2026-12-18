@@ -74,7 +74,7 @@ final class RefreshTestCopy implements ShouldQueue
             }
 
             $backup = $backups->find($source, $this->stamp);
-            $elsewhere && !$backup->inS3() && throw new RuntimeException("The backup of {$source->name} isn't in your bucket, so it can't reach {$server?->name}, and {$name} wasn't touched. " . ($source->fresh()?->last_offsite_error ?? ''));
+            $elsewhere && !$backup->inS3() && throw new RuntimeException("The new backup of {$source->name} didn't reach your bucket, so {$server?->name} can't get it. {$name} wasn't touched. " . ($source->fresh()?->last_offsite_error ?? ''));
             $connection = $connections->for($server);
             $progress->step('copying');
             DatabaseCopies::bring($connection, $offsite, $source, $this->stamp, $elsewhere || !$backup->onServer() ? $backup->key : null, $backup->size, $working);
@@ -116,7 +116,7 @@ final class RefreshTestCopy implements ShouldQueue
 
     public function failed(?Throwable $exception): void
     {
-        $this->progress()->finish(false, "Refreshing {$this->copy->name} stopped before it finished, so apps Coresmith stopped may still be stopped. Refresh it again.");
+        $this->progress()->finish(false, "Refreshing {$this->copy->name} stopped before it finished. Apps that Coresmith stopped for it may still be down, so start them from their pages, then refresh it again.");
     }
 
     private function progress(): RestoreProgress

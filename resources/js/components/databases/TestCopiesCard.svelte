@@ -35,7 +35,7 @@
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="test-copies-card">
     <h3 class="type-h3 m-0 mb-1">Test copies</h3>
     <p class="m-0 text-[12.5px] text-muted-foreground">
-        A copy of {database} to test with, with personal data hidden. Refresh it from {database} whenever you need newer data.
+        A copy of {database} to test with, its personal data hidden. Refresh it from {database} whenever you need newer data.
     </p>
 
     {#if copies.copies.length > 0}

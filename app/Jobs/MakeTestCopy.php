@@ -53,7 +53,7 @@ final class MakeTestCopy implements ShouldQueue
         $backup = rescue(fn() => $backups->find($this->source, $this->stamp), null, false);
 
         if ($backup === null || ($elsewhere && !$backup->inS3())) {
-            $progress->finish(false, "Coresmith couldn't send the new backup of {$this->source->name} to your bucket, so it can't reach {$this->copy->server?->name}. " . ($this->source->fresh()?->last_offsite_error ?? "Check the bucket in Settings, then delete {$this->copy->name} and try again."));
+            $progress->finish(false, "Coresmith couldn't send the new backup of {$this->source->name} to your bucket, so {$this->copy->server?->name} can't get it. " . ($this->source->fresh()?->last_offsite_error ?? "Check the bucket in Settings, Team, then delete {$this->copy->name} and try again."));
 
             return;
         }

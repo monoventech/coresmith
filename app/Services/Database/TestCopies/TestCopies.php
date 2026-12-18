@@ -110,7 +110,7 @@ final readonly class TestCopies
         $back = $from === self::MOMENT && $kept !== null && $moment !== null;
 
         if ($from === self::NOW && !$on->is($server) && $source->team?->backupDestination === null) {
-            throw ValidationException::withMessages(['from' => "A backup made now reaches another server through your bucket, and this team has none. Make the copy on {$server->name}, or connect a bucket in Settings first."]);
+            throw ValidationException::withMessages(['from' => "A backup made now reaches another server through your bucket, and this team has none. Make the copy on {$server->name}, or connect a bucket in Settings, Team first."]);
         }
 
         $this->places->startOn($server, $on, $source->type, $back && !$on->is($server) ? (int) $kept->major : null);
@@ -180,7 +180,7 @@ final readonly class TestCopies
     public function reason(HidingRefused $refused, ManagedDatabase $copy): string
     {
         return $refused->missing !== null
-            ? "{$refused->missing} isn't in the data any more, so Coresmith emptied {$copy->name}. Change the hidden columns, then refresh it."
+            ? "{$refused->missing} isn't in " . (((array) $copy->branch)['of_name'] ?? 'the source') . "'s data any more, so Coresmith emptied {$copy->name}. Change the hidden columns, then refresh it."
             : "Coresmith couldn't hide the columns of {$refused->table} in {$copy->name}, so it emptied the copy. The database said: {$refused->reason}. Change how they're hidden, then refresh it.";
     }
 
@@ -198,7 +198,7 @@ final readonly class TestCopies
         $backups = collect($this->backups->list($source)->backups)->filter(fn(Backup $backup): bool => !$elsewhere || $backup->inS3())->sortByDesc('stamp');
 
         return $backups->first() ?? throw ValidationException::withMessages(['from' => $elsewhere
-            ? "{$source->name} has no backup in your bucket yet, so a copy can't go to {$on->name} from one. Choose A backup made now, or make the copy on {$source->server?->name}."
-            : "{$source->name} has no finished backup yet. Choose A backup made now."]);
+            ? "{$source->name} has no backup in your bucket yet, so a copy on {$on->name} has nothing to start from. Make it from a backup made now, or on {$source->server?->name}."
+            : "{$source->name} has no finished backup yet. Make the copy from a backup made now."]);
     }
 }

@@ -139,7 +139,7 @@ export function restoreStep(step: string | null, database: string, copy = false,
         case 'stopping':
             return 'Stopping apps.'
         case 'hiding':
-            return 'Hiding personal data. Nobody can sign in to the copy until that is done.'
+            return "Hiding personal data. Nobody can sign in to the copy until it's done."
         case 'restoring':
             return back
                 ? 'Loading it into the new database.'

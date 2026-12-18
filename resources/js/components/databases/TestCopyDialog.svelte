@@ -47,7 +47,7 @@
         },
         { value: 'now', label: 'A backup made now', note: `Coresmith backs up ${database} first.`, disabled: false },
         ...(copies.moment
-            ? [{ value: 'moment', label: 'A moment', note: 'Any minute Coresmith kept.', disabled: false }]
+            ? [{ value: 'moment', label: 'A moment', note: 'Any minute Coresmith has kept.', disabled: false }]
             : [])
     ])
 
