@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.77 (2026-12-18)
+
+### Added
+- feat: replicas for MySQL and MariaDB (#382)
+- feat: databases over the API (#383)
+- feat: connect an app from a database's page (#381)
+
+### Fixed
+- fix: two database dialogs ask for the tables when they open (#384)
+
 ## v0.8.76 (2026-12-17)
 
 ### Added
