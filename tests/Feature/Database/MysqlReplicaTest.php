@@ -19,7 +19,9 @@ use App\Models\Server;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\MysqlVersions;
+use App\Services\Database\Replica\MysqlReplica;
 use App\Services\Links\ServerLinks;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -302,3 +304,31 @@ test('one pair of servers can hold a replica of each kind', function () {
     $this->get(route('servers.databases.show', [$server, 'shop']))->assertRedirect(route('servers.databases.show', [$other, $shop]));
     $this->get(route('servers.databases.show', [$server, 'blog']))->assertRedirect(route('servers.databases.show', [$other, $blog]));
 });
+
+test("a replica on Ubuntu of a server on Oracle's 8.4 gets Oracle's 8.4, kept to this machine before it starts, and one of 8.0 gets Ubuntu's own with Oracle's repository cleared", function (string $release, bool $oracle) {
+    Queue::fake([KeepReplica::class, LinkServers::class]);
+    [$server, $other] = mysqlReplicaServers('ubuntu');
+    $replica = mysqlReplicaOf($server, $other, ['state' => DatabaseReplica::STARTING, 'password' => null, 'major' => null, 'copied_at' => null]);
+    $live = (new FakeSSHTransport)->respondTo('@@facts', str_replace('release 8.0.44', "release {$release}", MYSQL_REPLICA_FACTS))->respondTo('say "allowed', "coresmith-replica: allowed 1\n");
+    $there = (new FakeSSHTransport)->respondTo('@@facts', MYSQL_REPLICA_THERE);
+    replicaReach(['db-01' => $live, 'db-02' => $there]);
+
+    app()->call([new StartReplica($replica), 'handle']);
+
+    $install = (string) collect($there->commands())->first(fn(string $command): bool => str_contains($command, 'repo.mysql.com') || str_contains($command, "install -y --no-install-recommends 'mysql-server'"));
+    expect(str_contains($install, 'fetch 804 && onto 804'))->toBe($oracle)
+        ->and(str_contains($install, 'dpkg --print-architecture'))->toBe($oracle)
+        ->and(str_contains($install, "install -y --no-install-recommends 'mysql-server'"))->toBe(!$oracle)
+        ->and(collect($there->commands())->contains(fn(string $command): bool => str_contains($command, 'dnf -y -q module')))->toBeFalse();
+})->with(['8.4' => ['8.4.13', true], '8.0' => ['8.0.44', false]]);
+
+test("removing a replica that ran Oracle's 8.4 also removes Oracle's packages and repository, and leaves other systems as they were", function (string $version, bool $oracle) {
+    [$server, $other] = mysqlReplicaServers('ubuntu');
+    $other->forceFill(['os_version' => $version])->save();
+    $transport = new FakeSSHTransport;
+
+    app(MysqlReplica::class)->forget((new SSHConnection($other->fresh(), $transport))->connect(), 804, true);
+
+    $command = (string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'autoremove --purge'));
+    expect(str_contains($command, 'leave() {'))->toBe($oracle)->and($command)->toContain('! declare -F leave > /dev/null || leave');
+})->with(['Ubuntu 24.04' => ['24.04', true], 'Ubuntu 26.04' => ['26.04', false]]);

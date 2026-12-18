@@ -24,8 +24,6 @@ final class MysqlUpgrade implements EngineUpgrader
 
     public const SPARE_BYTES = 1073741824;
 
-    public const ORACLE_KEY = 'server/mysql-apt.asc';
-
     private const BUSY_SECONDS = 20;
 
     private const SAYS = 'coresmith-upgrade:';
@@ -85,35 +83,19 @@ final class MysqlUpgrade implements EngineUpgrader
     public const UBUNTU = <<<'BASH'
         unit=mysql errors=/var/log/mysql/error.log native=/etc/mysql/mysql.conf.d/zz-coresmith-native-password.cnf settings=/etc/mysql
         confs='/etc/mysql/mysql.conf.d/mysqld.cnf /etc/apparmor.d/usr.sbin.mysqld' stock=/etc/mysql/mysql.conf.d/mysqld.cnf
-        list=/etc/apt/sources.list.d/coresmith-mysql.list pin=/etc/apt/preferences.d/coresmith-mysql key=/usr/share/keyrings/coresmith-mysql.asc auto=/etc/apt/apt.conf.d/52coresmith-mysql
-        oracle='mysql-server mysql-client mysql-common mysql-community-server mysql-community-server-core mysql-community-client mysql-community-client-core mysql-community-client-plugins'
         ubuntu='mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-client mysql-client-8.0 mysql-client-core-8.0 mysql-common'
-        get() { DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=300 "$@"; }
         release() { dpkg-query -W -f '${db:Status-Abbrev} ${Version}\n' mysql-community-server-core mysql-server-core-8.0 2> /dev/null | awk 'substr($1, 2, 1) == "i" && $2 ~ /^[0-9]+\.[0-9]+/ { sub(/-.*/, "", $2); print $2; exit }'; }
         offered() {
+            local proxy=
             [ "$(dpkg --print-architecture)" = amd64 ] || { say "arch $(uname -m)"; exit 3; }
             . /etc/os-release
             case "${VERSION_CODENAME:-}:$1" in jammy:804 | noble:804) ;; *) return 1 ;; esac
-            curl -fsS --max-time 60 -o /dev/null "https://repo.mysql.com/apt/ubuntu/dists/$VERSION_CODENAME/InRelease" || { say reach; exit 3; }
+            eval "$(apt-config shell proxy Acquire::http::Proxy 2> /dev/null)"
+            eval "$(apt-config shell proxy Acquire::https::Proxy 2> /dev/null)"
+            case "$proxy" in DIRECT | false) proxy= ;; esac
+            curl -fsS --max-time 60 ${proxy:+--proxy "$proxy"} -o /dev/null "https://repo.mysql.com/apt/ubuntu/dists/$VERSION_CODENAME/InRelease" || { say reach; exit 3; }
         }
-        fetch() {
-            . /etc/os-release
-            printf '%s\n' "$signed" > "$key" && chmod 644 "$key" || return 1
-            printf 'deb [signed-by=%s] https://repo.mysql.com/apt/ubuntu %s mysql-%s-lts\n' "$key" "$VERSION_CODENAME" "$(stream "$1")" > "$list"
-            printf 'Package: *\nPin: origin repo.mysql.com\nPin-Priority: -1\n\nPackage: %s\nPin: origin repo.mysql.com\nPin-Priority: 500\n' "$oracle" > "$pin"
-            printf 'Unattended-Upgrade::Origins-Pattern { "origin=MySQL"; };\n' > "$auto"
-            get update --error-on=any -o Dir::Etc::SourceList="$list" -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0 || return 1
-            to=$(apt-cache policy mysql-community-server | awk '$1 == "Candidate:" { print $2 }')
-            case "$to" in "$(stream "$1")".*) ;; *) echo "E: repo.mysql.com has no MySQL $(stream "$1") for Ubuntu ${VERSION_ID:-}"; return 1 ;; esac
-        }
-        forgo() { rm -f "$list" "$pin" "$key" "$auto" /var/lib/apt/lists/repo.mysql.com_*; }
         settle() { if aa-enabled --quiet 2> /dev/null && [ -f /etc/apparmor.d/usr.sbin.mysqld ]; then apparmor_parser -r -T -W /etc/apparmor.d/usr.sbin.mysqld 2> /dev/null; fi; return 0; }
-        onto() {
-            local own=/etc/apparmor.d/local/usr.sbin.mysqld
-            [ -n "${to:-}" ] || return 1
-            if [ -d /etc/apparmor.d/ ] && ! grep -qE '^[[:space:]]*capability[[:space:]]+dac_read_search[[:space:]]*,' "$own" 2> /dev/null; then mkdir -p "$(dirname "$own")" && printf '  capability dac_read_search,\n' >> "$own"; fi
-            get install -y --no-install-recommends -o Dpkg::Options::=--force-confnew $(printf "%s=$to " $oracle)
-        }
         own() {
             local code=0
             forgo
@@ -146,11 +128,27 @@ final class MysqlUpgrade implements EngineUpgrader
         whole || { say folders; exit 3; }
         users=$(ask "SELECT CONCAT(user, '@', host) FROM mysql.user WHERE plugin = 'mysql_native_password' AND user NOT LIKE 'mysql.%'" | tr '\n' ' ')
         back() {
+            local is
             systemctl stop "$unit" 2> /dev/null
             rm -f "$native"
-            lay "$kept$old.etc" && rm -rf "$kept$old.etc"
-            [ ! -d "$kept$old" ] || { rm -rf "$data" && mv "$kept$old" "$data"; }
-            own > /dev/null 2>&1
+            snap "$kept$new.etc"
+            lay "$kept$old.etc"
+            if [ -d "$kept$old" ]; then { rm -rf "$kept$new" && mv "$data" "$kept$new" && mv "$kept$old" "$data"; } || { systemctl disable "$unit" 2> /dev/null; say 'stuck data'; say down; return; }; fi
+            own > "$log" 2>&1
+            is=$(installed)
+            if [ "$is" != "$old" ]; then
+                if [ "$is" = "$new" ] && [ -d "$kept$new" ] && mv "$data" "$kept$old" && mv "$kept$new" "$data"; then
+                    lay "$kept$new.etc" && rm -rf "$kept$new.etc"
+                    [ -z "$users" ] || printf '[mysqld]\nmysql_native_password = ON\n' > "$native"
+                    say "stuck $new $(said)"
+                else
+                    systemctl disable "$unit" 2> /dev/null
+                    say "stuck 0 $(said)"
+                fi
+                say down
+                return
+            fi
+            rm -rf "$kept$new" "$kept$new.etc" "$kept$old.etc"
             { systemctl start "$unit" && up; } || say down
         }
         if ! fetch "$new" > "$log" 2>&1; then said=$(said); forgo; say "install $said"; exit 3; fi
@@ -178,10 +176,24 @@ final class MysqlUpgrade implements EngineUpgrader
         [ -d "$kept$back" ] || { say gone; exit 3; }
         [ "$(version)" = "$now" ] || { say elsewhere; exit 3; }
         forward() {
+            local is
             systemctl stop "$unit" 2> /dev/null
-            if [ -d "$kept$now" ]; then { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; fi
+            if [ -d "$kept$now" ]; then { { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; } || { systemctl disable "$unit" 2> /dev/null; say 'stuck data'; say down; return; }; fi
             [ ! -f "$native.off" ] || mv "$native.off" "$native"
-            { fetch "$now" && onto "$now"; } > /dev/null 2>&1
+            { fetch "$now" && onto "$now"; } > "$log" 2>&1
+            is=$(installed)
+            if [ "$is" != "$now" ]; then
+                if [ "$is" = "$back" ] && [ -d "$kept$back" ] && mv "$data" "$kept$now" && mv "$kept$back" "$data"; then
+                    lay "$kept$back.etc" && rm -rf "$kept$back.etc"
+                    [ ! -f "$native" ] || mv "$native" "$native.off"
+                    say "stuck $back $(said)"
+                else
+                    systemctl disable "$unit" 2> /dev/null
+                    say "stuck 0 $(said)"
+                fi
+                say down
+                return
+            fi
             lay "$kept$now.etc" && rm -rf "$kept$now.etc"
             systemctl stop "$unit" 2> /dev/null
             { systemctl start "$unit" && up; } || say down
@@ -236,9 +248,7 @@ final class MysqlUpgrade implements EngineUpgrader
 
     public static function flavor(Server $server): string
     {
-        return MysqlVersions::fromOracle($server)
-            ? self::UBUNTU . 'signed=' . escapeshellarg(trim((string) file_get_contents(resource_path(self::ORACLE_KEY)))) . "\n"
-            : self::RED_HAT . 'packages="' . MysqlVersions::PACKAGES . "\"\n";
+        return MysqlVersions::fromOracle($server) ? self::UBUNTU . MysqlOracle::functions() : self::RED_HAT . 'packages="' . MysqlVersions::PACKAGES . "\"\n";
     }
 
     private function run(SSHConnection $connection, string $script, int $seconds, int $to, string ...$arguments): SSHResult
@@ -266,6 +276,17 @@ final class MysqlUpgrade implements EngineUpgrader
         $said = preg_match_all('/^' . self::SAYS . ' (elsewhere|folders|system|arch|reach|room|setting|install|stayed|refused|gone) ?(.*)$/m', $output, $lines, PREG_SET_ORDER) > 0 ? end($lines) : [null, '', ''];
         $detail = Str::limit(trim(preg_replace('/^(?:Error|Problem|E):\s*/', '', $said[2]) ?? ''), 200);
         $detail = $detail === '' ? '' : " It said: {$detail}";
+
+        if (preg_match('/^' . self::SAYS . ' stuck (data|\d+) ?(.*)$/m', $output, $stuck) === 1) {
+            $why = Str::limit(trim(preg_replace('/^(?:Error|Problem|E):\s*/', '', $stuck[2]) ?? ''), 200);
+            $why = $why === '' ? '' : " It said: {$why}";
+
+            return match ($stuck[1]) {
+                'data' => "MySQL on {$name} is stopped, because Coresmith couldn't move its data folders back after the change to {$version} failed. Nothing was deleted: the data is in /var/lib/mysql and the mysql-upgrade folders beside it. Move the one for the MySQL that's installed to /var/lib/mysql, then choose Start on the database's page.",
+                '0' => "MySQL on {$name} is stopped, because its packages were left half changed after the change to {$version} failed. Its data from before the change is in /var/lib/mysql, and MySQL won't start by itself until its packages are fixed. Fix them on {$name}, then choose Start on the database's page.{$why}",
+                default => "MySQL on {$name} is stopped, because its packages didn't change back after the change to {$version} failed, so it keeps MySQL " . MysqlVersions::label((int) $stuck[1]) . " and the data for it. The copy for the other version is kept too. Fix MySQL's packages on {$name}, then choose Start on the database's page.{$why}",
+            };
+        }
 
         return match ($down ? 'down' : $said[1]) {
             'down' => "MySQL on {$name} couldn't be changed to {$version} and didn't start again, so its databases are down. Choose Start on the database's page, or read its log on {$name}.{$detail}",

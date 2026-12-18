@@ -345,3 +345,25 @@ test('only a finished copy takes the apps over, and only for someone who may cha
     $take(elsewherePerson($this->team, TeamRole::Member))->assertForbidden();
     expect($this->shop->applications()->count())->toBe(1);
 });
+
+test("a MySQL minute after an upgrade on Ubuntu starts a fresh x86 server on Oracle's 8.4, and an Arm server can't have it", function () {
+    Queue::fake();
+    elsewhereBucket($this->team);
+    $home = elsewhereRuns(elsewhereServer($this->team, 'my-01'), '8.4.13', DatabaseType::Mysql);
+    $intel = elsewhereServer($this->team, 'my-x86', ['meta' => ['arch' => 'x86_64']]);
+    $arm = elsewhereServer($this->team, 'my-arm', ['meta' => ['arch' => 'aarch64']]);
+    $blog = ManagedDatabase::factory()->for($home)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false, 'created_at' => '2026-12-01 00:00:00']);
+    $history = DatabaseHistory::query()->create(['server_id' => $home->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::ON, 'line' => '01kc3333333333333333333333', 'bucket' => HistoryBucket::mark($this->team->backupDestination), 'folder' => 'history/my-01', 'major' => 804]);
+    $history->copies()->forceCreate(['line' => '01kc3333333333333333333333', 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => 804, 'starts_at' => '0000000012', 'sizes' => [1024], 'bytes' => 1024, 'data_bytes' => 1024, 'taken_at' => '2026-12-14 09:10:00', 'covers_until' => '2026-12-15 11:58:00']);
+
+    $this->actingAs($this->owner)->post(route('servers.databases.back', [$home, $blog]), ['moment' => '2026-12-15T11:20', 'on' => $arm->id])
+        ->assertSessionHasErrors(['on' => "my-arm can't have MySQL 8.4, which this needs."]);
+    $this->post(route('servers.databases.back', [$home, $blog]), ['moment' => '2026-12-15T11:20', 'on' => $intel->id])->assertSessionHas('success');
+
+    $transport = (new FakeSSHTransport)->respondTo("{ systemctl is-active --quiet 'mysql'", '', 3);
+    app(DatabaseManager::class)->ensureServerInstalled((new SSHConnection($intel, $transport))->connect(), DatabaseType::Mysql);
+
+    expect(DatabaseEngine::query()->where('server_id', $intel->id)->where('type', DatabaseType::Mysql)->sole()->starts_on)->toBe(804)
+        ->and(DatabaseEngine::query()->where('server_id', $arm->id)->where('type', DatabaseType::Mysql)->value('starts_on'))->toBeNull()
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'fetch 804 && onto 804')))->toBeTrue();
+});

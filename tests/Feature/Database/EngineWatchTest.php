@@ -15,6 +15,8 @@ use App\Models\User;
 use App\Notifications\EngineRunningAgainNotification;
 use App\Notifications\EngineTroubleNotification;
 use App\Services\Database\DatabaseHealth;
+use App\Services\Database\DatabaseManager;
+use App\Services\Database\EngineTuner;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\QueryStats;
 use App\Services\Panel\ExplorerPresenter;
@@ -25,6 +27,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 use Symfony\Component\Process\Process;
@@ -341,3 +344,21 @@ test('starting it says so when it runs, and why when it does not', function (str
     'it says it the way MySQL does' => ["coresmith-engine: [ERROR] [MY-000067] [Server] unknown variable 'pool=banana'.\n", 3, "PostgreSQL didn't start on forge-01. It said: unknown variable 'pool=banana'.", 'down'],
     'it is still going through its data' => ["coresmith-engine: starting\n", 4, 'PostgreSQL is still starting on forge-01. After a crash, that can take a few minutes for a big database.', 'down'],
 ]);
+
+test("starting MySQL also enables it, so one a failed change kept from starting by itself comes back at boot, and PostgreSQL's start is left as it was", function (DatabaseType $type, bool $enables) {
+    $root = sys_get_temp_dir() . '/coresmith-start-' . Str::lower(Str::random(8));
+    mkdir("{$root}/bin", 0777, true);
+    foreach (['systemctl' => "echo \"\$*\" >> {$root}/calls", 'flock' => 'exit 0', 'mysqladmin' => 'exit 0', 'pg_isready' => 'exit 0'] as $tool => $body) {
+        file_put_contents("{$root}/bin/{$tool}", "#!/bin/sh\n{$body}\n");
+        chmod("{$root}/bin/{$tool}", 0755);
+    }
+    $transport = new FakeSSHTransport;
+    app(EngineTuner::class)->start((new SSHConnection(watchedServer(), $transport))->connect(), $type);
+    $command = str_replace(DatabaseManager::LOCK, "{$root}/lock", (string) preg_replace('/^sudo /', '', $transport->commands()[0]));
+
+    exec('PATH=' . escapeshellarg("{$root}/bin:" . getenv('PATH')) . ' ' . $command . ' 2>&1', $said, $code);
+    $calls = (string) file_get_contents("{$root}/calls");
+    exec('rm -rf ' . escapeshellarg($root));
+
+    expect($code)->toBe(0, implode("\n", $said))->and(str_contains($calls, 'enable --quiet'))->toBe($enables)->and($calls)->toContain('start --no-block');
+})->with(['MySQL' => [DatabaseType::Mysql, true], 'PostgreSQL' => [DatabaseType::Postgresql, false]]);

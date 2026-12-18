@@ -22,6 +22,7 @@ use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\MysqlHistory;
+use App\Services\Database\MysqlOracle;
 use App\Services\Database\MysqlUpgrade;
 use App\Services\Database\MysqlVersions;
 use App\Services\SSH\Contracts\SSHTransport;
@@ -72,7 +73,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
     $ubuntu = $server->os_name === 'ubuntu';
     $held = 'mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-common';
     $oracle = fn(): string => $root("dpkg-query -W -f '\${db:Status-Abbrev} \${Version}\\n' 2> /dev/null | awk 'substr(\$1, 2, 1) == \"i\" && \$2 ~ /-1ubuntu2[0-9][.]04\$/' | wc -l");
-    $defaults = fn(): string => $root('my_print_defaults --mysqld | sort');
+    $defaults = fn(): string => $root("my_print_defaults --mysqld | grep -vE '^--(loose-)?(mysqlx-)?bind-address=127.0.0.1\$' | sort -u");
     $made = fn(): string => $root("mysql --protocol=socket -NBe 'SELECT @@version_comment'");
     $repository = fn(): string => $ubuntu ? $root('ls /etc/apt/sources.list.d/coresmith-mysql.list /etc/apt/preferences.d/coresmith-mysql* /usr/share/keyrings/coresmith-mysql.asc /etc/apt/apt.conf.d/52coresmith-mysql /var/lib/apt/lists/repo.mysql.com_* 2> /dev/null | wc -l') : '0';
     $team = $server->team;
@@ -224,5 +225,36 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
             ChangeEngineVersion::dispatchSync($engine->refresh(), 804, 800, true, []);
             $say("went back to {$engine->refresh()->version} for the next run");
         }
+    }
+});
+
+test("a fresh Ubuntu server asked for MySQL 8.4 gets Oracle's, kept to this machine from its first start", function () {
+    [$server, $owner, $say, $root] = mysqlUpgradeLiveServer();
+
+    if ($server->os_name !== 'ubuntu') {
+        $this->markTestSkipped("Oracle's repository is for Ubuntu 22.04 and 24.04.");
+    }
+
+    expect($root('command -v mysqld || true'))->toBe('', 'This test needs a machine without MySQL.');
+    $name = 'live_fresh_' . Str::lower(Str::random(5));
+    $shop = ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => DatabaseType::Mysql, 'name' => $name, 'db_user' => $name, 'db_password' => Str::random(24), 'port' => 3306, 'privilege_level' => 'standard', 'status' => ManagedDatabase::CREATING, 'is_external' => false]);
+    DatabaseEngine::startOn($server, 804, DatabaseType::Mysql);
+
+    try {
+        app()->call([new CreateDatabase($shop), 'handle']);
+        $runs = $root("mysql --protocol=socket -NBe 'SELECT VERSION(), @@version_comment, @@bind_address'");
+        $listens = $root("ss -ltnH '( sport = :3306 or sport = :33060 )' | awk '{ print \$4 }' | sort | paste -sd ' ' -");
+        $bound = $root("grep -o \"Bind-address: '[^']*'\" /var/log/mysql/error.log | sort -u | paste -sd ' ' -");
+        $say("a fresh server got {$runs}, listening on {$listens}, logged {$bound}");
+
+        expect($shop->fresh()->status)->toBe(ManagedDatabase::READY)
+            ->and($runs)->toStartWith('8.4.')->toContain('Community')->toContain('127.0.0.1')
+            ->and($listens)->toBe('127.0.0.1:3306 127.0.0.1:33060')
+            ->and($bound)->toBe("Bind-address: '127.0.0.1'")
+            ->and($root("dpkg-query -W -f '\${db:Status-Abbrev}' libmysqlclient24 2> /dev/null | cut -c2"))->not->toBe('i')
+            ->and($root(mysqlUpgradeLiveDenials($server)))->toBe('');
+    } finally {
+        $root('systemctl stop mysql 2> /dev/null; DEBIAN_FRONTEND=noninteractive apt-get purge -y -q mysql-server mysql-client mysql-common mysql-community-server mysql-community-server-core mysql-community-client mysql-community-client-core mysql-community-client-plugins > /dev/null 2>&1; rm -rf /var/lib/mysql /var/log/mysql /etc/mysql/mysql.conf.d /etc/mysql/debian.cnf /etc/mysql/conf.d/coresmith-*.cnf; true');
+        $root(MysqlOracle::clear());
     }
 });
