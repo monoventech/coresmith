@@ -61,6 +61,21 @@ final class MysqlDriver
         return "ALTER USER '{$user}'@'localhost' IDENTIFIED BY {$this->secret($password, $hashed)};";
     }
 
+    public function lockUser(string $user, bool $locked): string
+    {
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return "ALTER USER '{$user}'@'localhost' ACCOUNT " . ($locked ? 'LOCK' : 'UNLOCK') . ';';
+    }
+
+    public function endSessions(string $database): string
+    {
+        $database = SafeName::assertDatabaseIdentifier($database);
+        $client = $this->client();
+
+        return "{$client} -NB -e " . escapeshellarg("SELECT ID FROM information_schema.PROCESSLIST WHERE DB = '{$database}' AND ID <> CONNECTION_ID()") . " | while read -r id; do {$client} -e \"KILL \$id\" 2> /dev/null; done; true";
+    }
+
     public function logsPasswords(SSHConnection $connection): bool
     {
         return preg_match('/^1$/m', $connection->execute($this->client() . ' -NBe ' . escapeshellarg(self::LOGS_PASSWORDS), sudo: true)->output) === 1;

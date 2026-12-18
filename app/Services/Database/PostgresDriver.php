@@ -95,6 +95,13 @@ final class PostgresDriver
         return "ALTER ROLE \"{$user}\" WITH PASSWORD {$this->quoteLiteral($password)};";
     }
 
+    public function lockUser(string $user, bool $locked): string
+    {
+        $user = SafeName::assertDatabaseIdentifier($user);
+
+        return "ALTER ROLE \"{$user}\" " . ($locked ? 'NOLOGIN' : 'LOGIN') . ';';
+    }
+
     public function grant(string $database, string $user, PrivilegeLevel $level): string
     {
         $database = SafeName::assertDatabaseIdentifier($database);
