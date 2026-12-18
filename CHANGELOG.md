@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.8.79 (2026-12-18)
+
+### Added
+- feat: Coresmith Cloud teams can use their own AI provider, with Coresmith AI as the default (#401)
+- feat: test copies over the API, and kept across team moves (#400)
+- feat: search and the explorer add a service, and server pickers come in pages (#398)
+- feat: test copies of a database with personal data hidden, which refresh from their source (#396)
+- feat: minutes from before a MySQL upgrade come back on 8.4, from the copy 8.0 kept (#395)
+- feat: upgrade MySQL 8.0 to 8.4 on Rocky Linux and AlmaLinux 9, and go back within a week (#394)
+
+### Fixed
+- fix: Reverb 1.15, past four advisories for the live updates server (#402)
+- fix: a deleted account's own GitHub goes with it, token and keys, instead of passing to the team (#397)
+
 ## v0.8.78 (2026-12-18)
 
 ### Added
