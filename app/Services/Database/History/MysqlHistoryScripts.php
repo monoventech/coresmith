@@ -245,7 +245,7 @@ final class MysqlHistoryScripts
     public const REBUILD = self::BEGIN . self::TURN . <<<'BASH'
         set -o pipefail
         echo 1000 > /proc/self/oom_score_adj
-        plans=$1 moment=$2 database=$3 out=$4 most=$5 major=$6
+        plans=$1 moment=$2 database=$3 out=$4 most=$5 able=$6
         engine=coresmith-$(basename "$plans")
         work=$home/$engine
         server=$(command -v mariadbd || command -v mysqld || ls /usr/libexec/mariadbd /usr/libexec/mysqld 2> /dev/null | head -n 1)
@@ -260,7 +260,7 @@ final class MysqlHistoryScripts
             systemctl stop "$engine" 2> /dev/null
             rm -rf "/var/lib/mysql-files/coresmith-${plans##*/}"
         }
-        [ "$("$server" --version 2> /dev/null | sed -E 's/.*Ver ([0-9]+)\.([0-9]+).*/\1 \2/' | awk '{ print $1 * 100 + $2 }')" = "$major" ] || stop gone
+        case " $able " in *" $("$server" --version 2> /dev/null | sed -E 's/.*Ver ([0-9]+)\.([0-9]+).*/\1 \2/' | awk '{ print $1 * 100 + $2 }') "*) ;; *) stop gone ;; esac
         clear
         trap 'clear; rm -rf "${plans:?}"' EXIT
         housed

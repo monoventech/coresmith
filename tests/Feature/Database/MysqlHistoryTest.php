@@ -480,7 +480,7 @@ test('a moment is rebuilt from the copy and the log, and what goes wrong is said
 
     $uploads = $this->ssh->uploads();
     expect($made->fresh()->restore)->toMatchArray($error === '' ? ['state' => 'done', 'error' => null] : ['state' => 'failed', 'error' => $error])
-        ->and(mysqlHistorySaid())->toContain("'/var/coresmith/history-mysql/back-{$made->id}' '{$moment}' 'blog' '/var/coresmith/backups/blog_back/.back-20261216112000.sql.gz' '85' '800'")
+        ->and(mysqlHistorySaid())->toContain("'/var/coresmith/history-mysql/back-{$made->id}' '{$moment}' 'blog' '/var/coresmith/backups/blog_back/.back-20261216112000.sql.gz' '85' '800 804'")
         ->and($uploads["/var/coresmith/history-mysql/back-{$made->id}/log"])->toStartWith("{$piece} " . ($moment + 10) . ' https://s3.example.test/acme/' . MYSQL_HISTORY_FOLDER);
 })->with([
     'it works' => ["@@size 900\n", ''],

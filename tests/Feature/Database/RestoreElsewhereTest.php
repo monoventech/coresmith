@@ -101,16 +101,17 @@ test('every server of the team says whether the copy can go there', function () 
     expect(array_key_first($places(false)))->toBe('forge-01')->and($places(false)['forge-01'])->toBe("isn't answering");
 });
 
-test('MySQL and MariaDB stay apart, and going back in time needs the same version', function () {
+test('MySQL and MariaDB stay apart, and going back in time needs the same version or the one it upgrades to', function () {
     $home = elsewhereRuns(elsewhereServer($this->team, 'my-01'), '8.0.43', DatabaseType::Mysql);
     elsewhereRuns(elsewhereServer($this->team, 'my-02'), '8.0.44', DatabaseType::Mysql);
     elsewhereRuns(elsewhereServer($this->team, 'my-03'), '8.4.7', DatabaseType::Mysql);
     elsewhereRuns(elsewhereServer($this->team, 'my-04', ['os_name' => 'debian', 'os_version' => '13']), '11.8.3', DatabaseType::Mysql);
     $database = ManagedDatabase::factory()->for($home)->for($this->team)->create(['type' => DatabaseType::Mysql, 'name' => 'blog', 'status' => ManagedDatabase::READY, 'is_external' => false]);
-    $places = fn(bool $exact): array => array_column(app(RestorePlaces::class)->for($this->owner, $database->fresh(), $exact ? [800] : null), 'reason', 'name');
+    $places = fn(?int $major): array => array_column(app(RestorePlaces::class)->for($this->owner, $database->fresh(), $major === null ? null : [$major]), 'reason', 'name');
 
-    expect($places(false))->toMatchArray(['my-02' => null, 'my-03' => null, 'my-04' => 'has MariaDB, and this needs MySQL'])
-        ->and($places(true))->toMatchArray(['my-02' => null, 'my-03' => 'has MySQL 8.4, and this needs 8.0']);
+    expect($places(null))->toMatchArray(['my-02' => null, 'my-03' => null, 'my-04' => 'has MariaDB, and this needs MySQL'])
+        ->and($places(800))->toMatchArray(['my-02' => null, 'my-03' => null])
+        ->and($places(804))->toMatchArray(['my-02' => 'has MySQL 8.0, and this needs 8.4', 'my-03' => null]);
 });
 
 test('a server whose engine is being changed, or that cannot have an extension, says so', function () {

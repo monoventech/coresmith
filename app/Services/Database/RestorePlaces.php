@@ -165,7 +165,7 @@ final readonly class RestorePlaces
 
         return match (true) {
             $wanted !== $there => "has {$there}, and this needs {$wanted}",
-            $needs !== null && $runs !== null && $runs !== $needs => "has {$there} {$runs}, and this needs {$needs}",
+            $major !== null && $runs !== null && !in_array(MysqlVersions::major($version), MysqlVersions::readers($major), true) => "has {$there} {$runs}, and this needs {$needs}",
             $needs !== null && $runs === null && [$home->os_name, $home->os_version] !== [$server->os_name, $server->os_version] => "runs another system than {$home->name}, so its {$there} may be another version",
             default => null,
         };
