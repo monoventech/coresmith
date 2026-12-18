@@ -22,16 +22,22 @@ final class ReplicaLinks
      */
     public function all(): Collection
     {
-        return DatabaseReplica::query()->where('state', '!=', DatabaseReplica::STOPPING)->get()->flatMap(function (DatabaseReplica $replica): array {
-            $pair = fn(string $databases, string $apps): array => ['databases' => $databases, 'apps' => $apps, 'port' => $replica->type === DatabaseType::Postgresql ? PostgresDriver::PORT : MysqlDriver::PORT];
+        return DatabaseReplica::query()->where('state', '!=', DatabaseReplica::STOPPING)->with('server')->get()->flatMap(function (DatabaseReplica $replica): array {
+            $pair = fn(string $databases, string $apps, ?int $port = null): array => ['databases' => $databases, 'apps' => $apps, 'port' => $port ?? ($replica->type === DatabaseType::Postgresql ? PostgresDriver::PORT : MysqlDriver::PORT)];
             $both = [(string) $replica->server_id, (string) $replica->replica_server_id];
 
             return [
                 $pair(...$both),
                 $pair(...array_reverse($both)),
+                ...($this->streams($replica) ? [$pair($both[0], $both[1], MysqlReplicaScripts::STREAM_PORT)] : []),
                 ...array_map(fn(string $apps): array => $pair($both[1], $apps), $this->appServers($replica, $both)),
             ];
         })->values();
+    }
+
+    private function streams(DatabaseReplica $replica): bool
+    {
+        return $replica->type === DatabaseType::Mysql && MysqlDriver::isMariaDb($replica->server?->os_name) && !in_array($replica->state, [DatabaseReplica::FOLLOWING, DatabaseReplica::SWITCHING, DatabaseReplica::LEFT], true);
     }
 
     public function wants(string $databases, string $apps): bool

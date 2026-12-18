@@ -121,6 +121,7 @@ test('an owner gives a narrowed member everything again', function () {
 test('removing someone takes what was shared with them, so being invited back starts from nothing', function () {
     ['team' => $team, 'owner' => $owner, 'member' => $member, 'web' => $web, 'api' => $api] = memberAccessTeam();
     app(TeamAccess::class)->sync($team, $member, false, [$web->id], [$api->id]);
+    Team::factory()->create()->members()->attach($member, ['role' => TeamRole::Member->value]);
 
     $this->actingAs($owner)->delete(route('teams.members.destroy', [$team, $member]))->assertSessionHas('success', 'Member removed.');
 
