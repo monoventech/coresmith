@@ -16,6 +16,10 @@ final class AddressRules
 {
     private const METADATA = "That address belongs to your cloud provider's internal services. Use your model server's address.";
 
+    private const HTTPS = 'Coresmith Cloud only connects to model servers over https. Use an address that starts with https://.';
+
+    private const PRIVATE = "That address is on a private network, which Coresmith Cloud can't reach. Use your model server's public address.";
+
     public static function problem(string $url): ?string
     {
         $parts = parse_url(trim($url));
@@ -38,11 +42,21 @@ final class AddressRules
             return 'Write the address as a name, or as an IP address like 10.0.0.12.';
         }
 
-        if (ProviderMetadata::is($host, self::addresses($host))) {
+        $addresses = self::addresses($host);
+
+        if (ProviderMetadata::is($host, $addresses)) {
             return self::METADATA;
         }
 
-        return null;
+        if (!app(AddressPolicy::class)->publicOnly()) {
+            return null;
+        }
+
+        if ($scheme !== 'https') {
+            return self::HTTPS;
+        }
+
+        return self::private($addresses) ? self::PRIVATE : null;
     }
 
     /**
@@ -68,6 +82,10 @@ final class AddressRules
             throw AiProviderRefused::because("Coresmith couldn't find {$host}. Check the address.");
         }
 
+        if (app(AddressPolicy::class)->publicOnly() && self::private($addresses)) {
+            throw AiProviderRefused::because(self::PRIVATE);
+        }
+
         $port = parse_url(trim($url), PHP_URL_PORT) ?: (strtolower((string) parse_url(trim($url), PHP_URL_SCHEME)) === 'https' ? 443 : 80);
         $pinned = implode(',', array_map(fn(string $address): string => str_contains($address, ':') ? "[{$address}]" : $address, $addresses));
 
@@ -81,6 +99,14 @@ final class AddressRules
         $host = str_contains($host, ':') && !str_starts_with($host, '[') ? "[{$host}]" : $host;
 
         return rtrim(($parts['scheme'] ?? 'http') . '://' . $host . (isset($parts['port']) ? ':' . $parts['port'] : '') . ($parts['path'] ?? ''), '/');
+    }
+
+    /**
+     * @param  list<string>  $addresses
+     */
+    private static function private(array $addresses): bool
+    {
+        return array_filter($addresses, fn(string $address): bool => filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false) !== [];
     }
 
     private static function host(string $url): string
