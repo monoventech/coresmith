@@ -73,7 +73,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
     $ubuntu = $server->os_name === 'ubuntu';
     $held = 'mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-common';
     $oracle = fn(): string => $root("dpkg-query -W -f '\${db:Status-Abbrev} \${Version}\\n' 2> /dev/null | awk 'substr(\$1, 2, 1) == \"i\" && \$2 ~ /-1ubuntu2[0-9][.]04\$/' | wc -l");
-    $defaults = fn(): string => $root('my_print_defaults --mysqld | sort');
+    $defaults = fn(): string => $root("my_print_defaults --mysqld | grep -vE '^--(loose-)?(mysqlx-)?bind-address=127.0.0.1\$' | sort -u");
     $made = fn(): string => $root("mysql --protocol=socket -NBe 'SELECT @@version_comment'");
     $repository = fn(): string => $ubuntu ? $root('ls /etc/apt/sources.list.d/coresmith-mysql.list /etc/apt/preferences.d/coresmith-mysql* /usr/share/keyrings/coresmith-mysql.asc /etc/apt/apt.conf.d/52coresmith-mysql /var/lib/apt/lists/repo.mysql.com_* 2> /dev/null | wc -l') : '0';
     $team = $server->team;

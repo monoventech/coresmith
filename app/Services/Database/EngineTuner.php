@@ -76,7 +76,7 @@ final class EngineTuner
         up() { if [ "$kind" = mysql ]; then mysqladmin --protocol=socket --connect-timeout=3 ping >/dev/null 2>&1; else pg_isready -q -t 3; fi; }
         stuck() { [ -n "$(systemctl list-units --state=failed,auto-restart --plain --no-legend "${units[@]}")" ] || systemctl show -p NRestarts --value "${units[@]}" 2>/dev/null | grep -q '^[1-9]'; }
         began=$(date +%s); since=$(date -u +%FT%T)
-        systemctl reset-failed "${units[@]}" 2>/dev/null; systemctl start --no-block "$unit"
+        systemctl reset-failed "${units[@]}" 2>/dev/null; [ "$kind" != mysql ] || systemctl enable --quiet "$unit" 2>/dev/null; systemctl start --no-block "$unit"
         left=60
         while [ $left -gt 0 ]; do up && exit 0; if stuck && [ $left -gt 4 ]; then left=4; fi; left=$((left - 1)); sleep 1; done
         stuck || { echo 'coresmith-engine: starting'; exit 4; }

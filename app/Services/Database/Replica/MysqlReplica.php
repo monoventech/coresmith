@@ -114,7 +114,7 @@ final class MysqlReplica extends ReplicaEngine
         $package = (string) PackageNames::on($server, 'mysql-server');
         $install = PackageManagerFactory::for($server)->install([$package]);
         $install = match (true) {
-            MysqlVersions::fromOracle($server) && $major !== null && MysqlVersions::startsOn($server, $major) => 'mkdir -p /etc/mysql/conf.d && ' . $this->mysql->bindFirst(MysqlDriver::DEBIAN_UNIT) . ' && ' . MysqlOracle::install($major),
+            MysqlVersions::fromOracle($server) && $major !== null && MysqlVersions::startsOn($server, $major) => MysqlOracle::install($major),
             MysqlVersions::fromOracle($server) => MysqlOracle::clear() . " && {$install}",
             $stream !== null => "{$install} && dnf -y -q distro-sync " . MysqlVersions::PACKAGES,
             default => $install,
@@ -263,7 +263,7 @@ final class MysqlReplica extends ReplicaEngine
     {
         $debian = in_array($connection->server()->os_name, ['ubuntu', 'debian'], true);
         $names = $debian ? ['mysql-server*', 'mysql-client*', 'default-mysql-server*', 'mariadb-server*', 'mariadb-backup'] : ['mysql*-server', 'mariadb*-server', 'mariadb*-backup'];
-        $result = $this->run($connection, MysqlReplicaScripts::FORGET, self::INSTALL_SECONDS, $left ? '1' : '0', ...$names);
+        $result = $this->run($connection, (MysqlVersions::fromOracle($connection->server()) ? MysqlOracle::functions() : '') . MysqlReplicaScripts::FORGET, self::INSTALL_SECONDS, $left ? '1' : '0', ...$names);
 
         if (!$result->successful() && !$this->says($result->output, 'elsewhere')) {
             $result->throw();

@@ -29,17 +29,30 @@ final class MysqlOracle
         }
         forgo() { rm -f "$list" "$pin" "$key" "$auto" /var/lib/apt/lists/repo.mysql.com_*; }
         onto() {
-            local own=/etc/apparmor.d/local/usr.sbin.mysqld
+            local own=/etc/apparmor.d/local/usr.sbin.mysqld bind=/etc/mysql/conf.d/coresmith-bind.cnf
             [ -n "${to:-}" ] || return 1
+            [ -e "$bind" ] || { mkdir -p "$(dirname "$bind")" && printf "$loopback" > "$bind"; } || return 1
             if [ -d /etc/apparmor.d/ ] && ! grep -qE '^[[:space:]]*capability[[:space:]]+dac_read_search[[:space:]]*,' "$own" 2> /dev/null; then mkdir -p "$(dirname "$own")" && printf '  capability dac_read_search,\n' >> "$own"; fi
             get install -y --no-install-recommends -o Dpkg::Options::=--force-confnew $(printf "%s=$to " $oracle)
         }
+        leave() {
+            local left
+            left=$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' $oracle 2> /dev/null | awk 'substr($1, 2, 1) != "n" && $2 != "mysql-common" { print $2 }')
+            [ -z "$left" ] || dpkg --purge $left > /dev/null 2>&1
+            if dpkg-query -W -f '${Version}' mysql-common 2> /dev/null | grep -qE -- '-1ubuntu2[0-9][.]04$'; then
+                printf 'Package: mysql-common\nPin: release o=Ubuntu\nPin-Priority: 1001\n' > "$pin-back"
+                get install -y --allow-downgrades mysql-common > /dev/null 2>&1
+                rm -f "$pin-back"
+            fi
+            forgo
+        }
+        oracle_runs() { dpkg-query -W -f '${db:Status-Abbrev}' mysql-community-server-core 2> /dev/null | grep -q '^.i'; }
 
         BASH;
 
     public static function functions(): string
     {
-        return self::FUNCTIONS . 'signed=' . escapeshellarg(self::key()) . "\n";
+        return self::FUNCTIONS . 'signed=' . escapeshellarg(self::key()) . "\nloopback=" . escapeshellarg(MysqlDriver::LOOPBACK) . "\n";
     }
 
     public static function key(): string
@@ -49,7 +62,9 @@ final class MysqlOracle
 
     public static function install(int $major): string
     {
-        return 'bash -c ' . escapeshellarg("set -u\n" . self::functions() . "fetch {$major} && onto {$major}");
+        $only = 'E: Oracle makes MySQL ' . MysqlVersions::label($major) . ' for Ubuntu only for x86_64 servers.';
+
+        return 'bash -c ' . escapeshellarg("set -u\n" . self::functions() . '[ "$(dpkg --print-architecture)" = amd64 ] || { echo ' . escapeshellarg($only) . "; exit 1; }\nfetch {$major} && onto {$major} || { code=\$?; forgo; exit \$code; }");
     }
 
     public static function refreshKey(): string
@@ -59,6 +74,6 @@ final class MysqlOracle
 
     public static function clear(): string
     {
-        return 'bash -c ' . escapeshellarg(self::FUNCTIONS . 'forgo');
+        return 'bash -c ' . escapeshellarg(self::FUNCTIONS . 'oracle_runs || forgo');
     }
 }

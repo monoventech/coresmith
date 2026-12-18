@@ -180,7 +180,7 @@ final class DatabaseManager
 
         if (MysqlVersions::fromOracle($server)) {
             return $major !== null && MysqlVersions::startsOn($server, (int) $major)
-                ? 'mkdir -p /etc/mysql/conf.d && ' . $this->mysql->bindFirst(MysqlDriver::DEBIAN_UNIT) . ' && ' . MysqlOracle::install((int) $major)
+                ? MysqlOracle::install((int) $major)
                 : MysqlOracle::clear() . " && {$install}";
         }
 

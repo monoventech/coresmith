@@ -19,7 +19,9 @@ use App\Models\Server;
 use App\Notifications\ServerUnreachableNotification;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\MysqlVersions;
+use App\Services\Database\Replica\MysqlReplica;
 use App\Services\Links\ServerLinks;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -315,7 +317,18 @@ test("a replica on Ubuntu of a server on Oracle's 8.4 gets Oracle's 8.4, kept to
 
     $install = (string) collect($there->commands())->first(fn(string $command): bool => str_contains($command, 'repo.mysql.com') || str_contains($command, "install -y --no-install-recommends 'mysql-server'"));
     expect(str_contains($install, 'fetch 804 && onto 804'))->toBe($oracle)
-        ->and(str_contains($install, 'mkdir -p /etc/mysql/conf.d && '))->toBe($oracle)
+        ->and(str_contains($install, 'dpkg --print-architecture'))->toBe($oracle)
         ->and(str_contains($install, "install -y --no-install-recommends 'mysql-server'"))->toBe(!$oracle)
         ->and(collect($there->commands())->contains(fn(string $command): bool => str_contains($command, 'dnf -y -q module')))->toBeFalse();
 })->with(['8.4' => ['8.4.13', true], '8.0' => ['8.0.44', false]]);
+
+test("removing a replica that ran Oracle's 8.4 also removes Oracle's packages and repository, and leaves other systems as they were", function (string $version, bool $oracle) {
+    [$server, $other] = mysqlReplicaServers('ubuntu');
+    $other->forceFill(['os_version' => $version])->save();
+    $transport = new FakeSSHTransport;
+
+    app(MysqlReplica::class)->forget((new SSHConnection($other->fresh(), $transport))->connect(), 804, true);
+
+    $command = (string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'autoremove --purge'));
+    expect(str_contains($command, 'leave() {'))->toBe($oracle)->and($command)->toContain('! declare -F leave > /dev/null || leave');
+})->with(['Ubuntu 24.04' => ['24.04', true], 'Ubuntu 26.04' => ['26.04', false]]);

@@ -25,7 +25,7 @@ final class MysqlDriver
 
     public const LOG = 'coresmith-log';
 
-    private const LOOPBACK = '[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n';
+    public const LOOPBACK = '[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n';
 
     public const WITHOUT_DEFINERS = '/^(\/\*!|CREATE )/s/DEFINER=`[^`]+`@`[^`]+`//g';
 

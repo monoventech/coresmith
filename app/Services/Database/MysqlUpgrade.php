@@ -128,13 +128,27 @@ final class MysqlUpgrade implements EngineUpgrader
         whole || { say folders; exit 3; }
         users=$(ask "SELECT CONCAT(user, '@', host) FROM mysql.user WHERE plugin = 'mysql_native_password' AND user NOT LIKE 'mysql.%'" | tr '\n' ' ')
         back() {
+            local is
             systemctl stop "$unit" 2> /dev/null
             rm -f "$native"
+            snap "$kept$new.etc"
             lay "$kept$old.etc"
-            if [ -d "$kept$old" ]; then { rm -rf "$kept$new" && mv "$data" "$kept$new" && mv "$kept$old" "$data"; } || { say stuck; say down; return; }; fi
+            if [ -d "$kept$old" ]; then { rm -rf "$kept$new" && mv "$data" "$kept$new" && mv "$kept$old" "$data"; } || { say 'stuck data'; say down; return; }; fi
             own > "$log" 2>&1
-            [ "$(installed)" = "$old" ] || { say "stuck $(said)"; say down; return; }
-            rm -rf "$kept$new" "$kept$old.etc"
+            is=$(installed)
+            if [ "$is" != "$old" ]; then
+                if [ "$is" = "$new" ] && [ -d "$kept$new" ] && mv "$data" "$kept$old" && mv "$kept$new" "$data"; then
+                    lay "$kept$new.etc" && rm -rf "$kept$new.etc"
+                    [ -z "$users" ] || printf '[mysqld]\nmysql_native_password = ON\n' > "$native"
+                    say "stuck $new $(said)"
+                else
+                    systemctl disable "$unit" 2> /dev/null
+                    say "stuck 0 $(said)"
+                fi
+                say down
+                return
+            fi
+            rm -rf "$kept$new" "$kept$new.etc" "$kept$old.etc"
             { systemctl start "$unit" && up; } || say down
         }
         if ! fetch "$new" > "$log" 2>&1; then said=$(said); forgo; say "install $said"; exit 3; fi
@@ -162,11 +176,24 @@ final class MysqlUpgrade implements EngineUpgrader
         [ -d "$kept$back" ] || { say gone; exit 3; }
         [ "$(version)" = "$now" ] || { say elsewhere; exit 3; }
         forward() {
+            local is
             systemctl stop "$unit" 2> /dev/null
-            if [ -d "$kept$now" ]; then { { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; } || { say stuck; say down; return; }; fi
+            if [ -d "$kept$now" ]; then { { [ ! -e "$data" ] || mv "$data" "$kept$back"; } && mv "$kept$now" "$data"; } || { say 'stuck data'; say down; return; }; fi
             [ ! -f "$native.off" ] || mv "$native.off" "$native"
             { fetch "$now" && onto "$now"; } > "$log" 2>&1
-            [ "$(installed)" = "$now" ] || { say "stuck $(said)"; say down; return; }
+            is=$(installed)
+            if [ "$is" != "$now" ]; then
+                if [ "$is" = "$back" ] && [ -d "$kept$back" ] && mv "$data" "$kept$now" && mv "$kept$back" "$data"; then
+                    lay "$kept$back.etc" && rm -rf "$kept$back.etc"
+                    [ ! -f "$native" ] || mv "$native" "$native.off"
+                    say "stuck $back $(said)"
+                else
+                    systemctl disable "$unit" 2> /dev/null
+                    say "stuck 0 $(said)"
+                fi
+                say down
+                return
+            fi
             lay "$kept$now.etc" && rm -rf "$kept$now.etc"
             systemctl stop "$unit" 2> /dev/null
             { systemctl start "$unit" && up; } || say down
@@ -250,10 +277,15 @@ final class MysqlUpgrade implements EngineUpgrader
         $detail = Str::limit(trim(preg_replace('/^(?:Error|Problem|E):\s*/', '', $said[2]) ?? ''), 200);
         $detail = $detail === '' ? '' : " It said: {$detail}";
 
-        if (preg_match('/^' . self::SAYS . ' stuck ?(.*)$/m', $output, $stuck) === 1) {
-            $why = Str::limit(trim(preg_replace('/^(?:Error|Problem|E):\s*/', '', $stuck[1]) ?? ''), 200);
+        if (preg_match('/^' . self::SAYS . ' stuck (data|\d+) ?(.*)$/m', $output, $stuck) === 1) {
+            $why = Str::limit(trim(preg_replace('/^(?:Error|Problem|E):\s*/', '', $stuck[2]) ?? ''), 200);
+            $why = $why === '' ? '' : " It said: {$why}";
 
-            return "MySQL on {$name} is stopped, because its packages didn't change back after the change to {$version} failed. Its databases hold what they held before this change. Fix MySQL's packages on {$name}, then choose Start on the database's page." . ($why === '' ? '' : " It said: {$why}");
+            return match ($stuck[1]) {
+                'data' => "MySQL on {$name} is stopped, because Coresmith couldn't move its data folders back after the change to {$version} failed. Nothing was deleted: the data is in /var/lib/mysql and the mysql-upgrade folders beside it. Move the one for the MySQL that's installed to /var/lib/mysql, then choose Start on the database's page.",
+                '0' => "MySQL on {$name} is stopped, because its packages were left half changed after the change to {$version} failed. Its data from before the change is in /var/lib/mysql, and MySQL won't start by itself until its packages are fixed. Fix them on {$name}, then choose Start on the database's page.{$why}",
+                default => "MySQL on {$name} is stopped, because its packages didn't change back after the change to {$version} failed, so it keeps MySQL " . MysqlVersions::label((int) $stuck[1]) . " and the data for it. The copy for the other version is kept too. Fix MySQL's packages on {$name}, then choose Start on the database's page.{$why}",
+            };
         }
 
         return match ($down ? 'down' : $said[1]) {
