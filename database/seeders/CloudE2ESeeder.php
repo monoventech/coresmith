@@ -15,6 +15,8 @@ use App\Enums\DeploymentStatus;
 use App\Enums\Plan;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\AiProvider;
+use App\Models\AiSetting;
 use App\Models\Application;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
@@ -145,6 +147,13 @@ final class CloudE2ESeeder extends Seeder
     private function ownAiTeam(User $owner, string $code): void
     {
         Subscription::factory()->for($this->ownedTeam($owner, "Own AI {$code}", "own-ai-{$code}"), 'owner')->plan(Plan::Pro)->create();
+
+        $team = $this->ownedTeam($owner, "Own AI cron {$code}", "own-ai-cron-{$code}");
+        Subscription::factory()->for($team, 'owner')->plan(Plan::Pro)->create();
+        $server = Server::factory()->for($team)->active()->create(['name' => "own-ai-cron-{$code}-01", 'host_key_fingerprint' => 'SHA256:' . substr(base64_encode(hash('sha256', "own-ai-cron-{$code}", true)), 0, 43)]);
+        Application::factory()->for($team)->for($server)->create(['name' => "own-ai-cron-{$code}-site", 'slug' => "own-ai-cron-{$code}-site", 'system_user' => "coresmith-app-oc{$code}"]);
+        $provider = AiProvider::factory()->compatible(str_replace('/v1', "/cloud-cron-{$code}/v1", E2ESeeder::aiFake()))->for($team)->create(['models' => ['fake-large', 'fake-small']]);
+        AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'fake-large']);
     }
 
     private function moveTeams(User $owner, string $code): void

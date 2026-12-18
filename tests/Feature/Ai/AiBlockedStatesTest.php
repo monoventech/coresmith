@@ -18,7 +18,7 @@ function aiBlockedStatus(AiOffReason $reason): void
 }
 
 dataset('blocked reasons', [
-    'allowance used' => [AiOffReason::AllowanceUsed, 'Your team has used its 500 AI answers for December. More arrive on 1 January.'],
+    'allowance used' => [AiOffReason::AllowanceUsed, 'Your team has used its 500 Coresmith AI answers for December. More arrive on 1 January.'],
     'paused' => [AiOffReason::Paused, 'AI help is paused for this team. Contact support to turn it back on.'],
     'read-only' => [AiOffReason::ReadOnly, 'Pick a plan to use AI help again.'],
 ]);

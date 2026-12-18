@@ -75,6 +75,7 @@ final class AiSettingsPresenter
         $billing = app(TeamBilling::class)->status($team);
         $locked = $billing->readOnly() || !$billing->allows(PlanFeature::AiHelp);
         $model = $setting?->main_model === null || $setting->mainProvider === null ? null : ModelLabels::for((string) $setting->main_model);
+        $small = $setting?->small_model === null || $setting->smallProvider === null || $setting->small_model === $setting->main_model ? null : ModelLabels::for((string) $setting->small_model);
         $status = app(ModelSource::class)->status($team);
 
         $description = match (true) {
@@ -82,7 +83,7 @@ final class AiSettingsPresenter
             $locked => PlanFeature::AiHelp->note(),
             OwnProviderFirst::chosen($team) => $status->off === AiOffReason::KeyRefused
                 ? "{$status->provider} refused the key. Replace it below, or turn this off to go back to Coresmith AI."
-                : "Your own provider answers with {$model}. Coresmith AI isn't used, so these answers don't count toward your plan.",
+                : "Your own provider answers with {$model}" . ($small === null ? '' : ", and {$small} for small jobs") . ". Coresmith AI isn't used, so these answers don't count toward your plan.",
             default => self::coresmith($status) . ' ' . ($model === null
                 ? 'To use your own key instead, connect a provider and pick a main model below.'
                 : "Turn this on to use {$model} from your own provider instead."),

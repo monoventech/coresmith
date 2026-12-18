@@ -46,7 +46,7 @@
 
         if (path.startsWith('/settings/ai')) {
             return page.props.edition === 'cloud'
-                ? "Coresmith AI answers your team's questions, or you can connect your own provider."
+                ? 'AI help answers with Coresmith AI or with your own provider.'
                 : 'Connect an AI provider, and Coresmith can explain failed deploys and app errors.'
         }
 

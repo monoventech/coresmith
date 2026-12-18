@@ -11,6 +11,8 @@ use App\Enums\TeamRole;
 use App\Exceptions\PlanRefusal;
 use App\Http\Middleware\EnforcePlan;
 use App\Jobs\RunCloudTask;
+use App\Models\AiProvider;
+use App\Models\AiSetting;
 use App\Models\ApiToken;
 use App\Models\Application;
 use App\Models\BackupDestination;
@@ -221,6 +223,14 @@ test('a read-only team can still leave, secure itself, shrink and pay', function
         $test->delete(route('cloud-providers.destroy', $account))->assertRedirect();
 
         expect(CloudProvider::query()->find($account->id))->toBeNull();
+    }],
+    'remove an AI provider' => [function ($test, Team $team, User $owner) {
+        $provider = AiProvider::factory()->openai()->for($team)->create();
+        AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'gpt-6.2-sol']);
+
+        $test->delete(route('settings.ai.providers.destroy', $provider))->assertRedirect();
+
+        expect(AiProvider::query()->find($provider->id))->toBeNull();
     }],
     'destroy a provider server' => [function ($test, Team $team, User $owner) {
         $server = Server::factory()->for($team)->create(['status' => ServerStatus::Active]);

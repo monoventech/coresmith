@@ -110,12 +110,12 @@ it('offers a Cloud owner their own provider once Coresmith AI answers run out, a
     $show = route('servers.applications.deployments.show', [$deployment->application->server, $deployment->application, $deployment]);
 
     $this->actingAs($team->owner)->get($show)->assertInertia(fn($page) => $page
-        ->where('ai.off.message', 'Your team has used its 500 AI answers for December. More arrive on 1 January.')
+        ->where('ai.off.message', 'Your team has used its 500 Coresmith AI answers for December. More arrive on 1 January.')
         ->where('ai.off.action', 'Use your own provider')
         ->where('ai.off.href', route('settings.ai')));
 
     $this->actingAs(AiFixtures::member($team))->get($show)->assertInertia(fn($page) => $page
-        ->where('ai.off.message', 'Your team has used its 500 AI answers for December. More arrive on 1 January.')
+        ->where('ai.off.message', 'Your team has used its 500 Coresmith AI answers for December. More arrive on 1 January.')
         ->where('ai.off.action', null)
         ->where('ai.off.href', null));
 });

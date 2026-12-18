@@ -57,7 +57,7 @@ final readonly class OwnProviderFirst implements ModelSource
 
     public function refused(ModelChoice $choice): void
     {
-        if ($choice->ref !== null && AiProvider::query()->whereKey($choice->ref)->exists()) {
+        if ($choice->ref !== '' && AiProvider::query()->whereKey($choice->ref)->exists()) {
             $this->own->refused($choice);
 
             return;

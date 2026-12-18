@@ -8,6 +8,7 @@ use App\Services\Ai\AddressRules;
 use App\Services\Ai\E2eAddressPolicy;
 use App\Services\Ai\EditionAddressPolicy;
 use App\Services\Network\AddressResolver;
+use App\Services\Network\LocalAddresses;
 
 it('allows loopback and private addresses but refuses metadata, other schemes and credentials in the URL', function (string $url, bool $allowed) {
     expect(AddressRules::problem($url) === null)->toBe($allowed);
@@ -139,6 +140,11 @@ it('refuses private addresses on Coresmith Cloud, however they are written', fun
     'loopback' => [[], 'https://127.0.0.1:11434'],
     'nothing' => [[], 'https://0.0.0.0/'],
     'documentation IPv6' => [[], 'https://[2001:db8::1]/'],
+    'NAT64' => [['64:ff9b::a00:1'], 'https://models.example.invalid/v1'],
+    'IPv4-compatible IPv6' => [['::a00:1'], 'https://models.example.invalid/v1'],
+    'site-local IPv6' => [['fec0::1'], 'https://models.example.invalid/v1'],
+    'IPv6 multicast' => [['ff02::1'], 'https://models.example.invalid/v1'],
+    'IPv4 multicast' => [['224.0.0.1'], 'https://models.example.invalid/v1'],
 ]);
 
 it('lets Coresmith Cloud reach a model server on the internet', function () {
@@ -173,4 +179,33 @@ it('reaches only public addresses on Cloud and any address on self-hosted or in 
 
     expect(app(EditionAddressPolicy::class)->publicOnly())->toBeTrue()
         ->and(app(AddressPolicy::class)->publicOnly())->toBeTrue();
+});
+
+it('refuses Coresmith Cloud\'s own addresses', function () {
+    config(['coresmith.edition' => 'cloud']);
+    addressRulesResolving([['93.184.216.34']]);
+    app()->instance(LocalAddresses::class, new class implements LocalAddresses
+    {
+        public function all(): array
+        {
+            return ['93.184.216.34', '10.0.0.2'];
+        }
+    });
+
+    expect(AddressRules::problem('https://models.example.invalid/v1'))
+        ->toBe("That address belongs to Coresmith Cloud. Use your model server's address.");
+});
+
+it('asks Cloud owners for an https address and a name, not a private one', function () {
+    config(['coresmith.edition' => 'cloud']);
+
+    expect(AddressRules::problem('ftp://models.example.com/'))->toBe('Use an address that starts with https://.')
+        ->and(AddressRules::problem('https://2852039166/'))->toBe('Write the address as a name, such as models.example.com.');
+});
+
+it('refuses to pin a name that turned into a metadata address after it was checked', function () {
+    addressRulesResolving([['93.184.216.34'], ['169.254.169.254']]);
+
+    expect(fn() => AddressRules::pin('http://models.example.invalid:11434'))
+        ->toThrow(AiProviderRefused::class, "That address belongs to your cloud provider's internal services. Use your model server's address.");
 });

@@ -1,5 +1,15 @@
 import type { Page, TestInfo } from '@playwright/test'
-import { blockingViolations, dialog, expect, noSidewaysScroll, own, test, toast, useTheme } from '../support/fixtures'
+import {
+    blockingViolations,
+    dialog,
+    expect,
+    gotoApplication,
+    noSidewaysScroll,
+    own,
+    test,
+    toast,
+    useTheme
+} from '../support/fixtures'
 
 const FAKE = `http://127.0.0.1:${process.env.E2E_AI_PORT ?? 8128}`
 
@@ -8,11 +18,25 @@ async function openOwnAi(page: Page, testInfo: TestInfo) {
     await expect(page.getByTestId('ai-source-card')).toBeVisible()
 }
 
+async function removeProviders(page: Page) {
+    const rows = page.getByTestId('ai-provider-row')
+
+    for (let left = await rows.count(); left > 0; left--) {
+        await rows
+            .first()
+            .getByRole('button', { name: /^Remove / })
+            .click()
+        await dialog(page).getByRole('button', { name: 'Remove provider' }).click()
+        await expect(rows).toHaveCount(left - 1)
+    }
+}
+
 test.describe('your own AI provider on Coresmith Cloud', () => {
     test('a Pro team connects its own model server, uses it once it answers, and goes back to Coresmith AI', async ({
         page
     }, testInfo) => {
         await openOwnAi(page, testInfo)
+        await removeProviders(page)
 
         const card = page.getByTestId('ai-source-card')
         const toggle = card.getByRole('switch', { name: 'Use your own provider' })
@@ -21,9 +45,7 @@ test.describe('your own AI provider on Coresmith Cloud', () => {
             "Coresmith AI isn't answering right now. To use your own key instead, connect a provider and pick a main model below."
         )
         await expect(toggle).toBeDisabled()
-        await expect(
-            page.getByText("Coresmith AI answers your team's questions, or you can connect your own provider.")
-        ).toBeVisible()
+        await expect(page.getByText('AI help answers with Coresmith AI or with your own provider.')).toBeVisible()
 
         await page.getByTestId('ai-providers-card').getByRole('button', { name: 'Connect a provider' }).click()
         await dialog(page).getByLabel('Provider').selectOption({ label: 'Ollama' })
@@ -31,7 +53,7 @@ test.describe('your own AI provider on Coresmith Cloud', () => {
         await dialog(page).getByLabel('Provider').selectOption({ label: 'Other OpenAI-compatible server' })
         await expect(dialog(page)).toContainText('Coresmith Cloud reaches it over the internet, so it needs https.')
         await expect(dialog(page).getByLabel('Address')).toHaveAttribute('placeholder', 'https://models.example.com/v1')
-        await dialog(page).getByLabel('Address').fill(`${FAKE}/cloud-own-${testInfo.project.name}-${testInfo.retry}/v1`)
+        await dialog(page).getByLabel('Address').fill(`${FAKE}/cloud-own-${testInfo.project.name}/v1`)
         await dialog(page)
             .getByRole('button', { name: /^Connect/ })
             .click()
@@ -63,6 +85,22 @@ test.describe('your own AI provider on Coresmith Cloud', () => {
         await expect(card.getByRole('switch', { name: 'Use your own provider' })).toBeDisabled()
         await expect(page.getByTestId('ai-source-upgrade')).toHaveText('Switch to Pro')
         await expect(page.getByTestId('ai-providers-card')).toHaveCount(0)
+    })
+
+    test('a team that uses its own provider gets a cron schedule written by it', async ({
+        page,
+        isMobile
+    }, testInfo) => {
+        test.skip(isMobile, 'The cron card is hidden on phones, as in the phone prototype')
+
+        const team = own(testInfo, 'own-ai-cron')
+
+        await gotoApplication(page, `${team}-01`, `${team}-site`, team)
+        await page.getByTestId('cron-jobs').getByRole('button', { name: 'Add cron job' }).click()
+        await page.getByLabel('Describe when it runs').fill('every weekday at 6am')
+        await page.getByRole('button', { name: 'Write the schedule' }).click()
+
+        await expect(page.getByLabel('Expression')).toHaveValue('0 6 * * 1-5')
     })
 
     for (const theme of ['light', 'dark'] as const) {

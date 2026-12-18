@@ -319,3 +319,28 @@ it('shows this month\'s answers and tokens per model', function () {
         ->get(route('settings.ai'))
         ->assertInertia(fn($page) => $page->where('ai.usage', [['model' => 'claude-opus-5-5', 'label' => 'Claude Opus 5.5', 'answers' => 2, 'input' => 11000, 'output' => 900]]));
 });
+
+it('names the small-jobs model too when a Cloud team uses its own provider', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $provider = AiProvider::factory()->openai()->for($team)->create();
+    AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'gpt-6.2-sol', 'small_provider_id' => $provider->id, 'small_model' => 'gpt-6-luna']);
+
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.source.description', "Your own provider answers with gpt-6.2-sol, and gpt-6-luna for small jobs. Coresmith AI isn't used, so these answers don't count toward your plan."));
+});
+
+it('goes back to Coresmith AI on Cloud when the main model\'s provider is removed', function () {
+    CloudBilling::enable();
+    $team = Team::factory()->subscribed(Plan::Pro)->owned()->create();
+    $provider = AiProvider::factory()->openai()->for($team)->create();
+    AiSetting::factory()->for($team)->create(['main_provider_id' => $provider->id, 'main_model' => 'gpt-6.2-sol']);
+
+    expect(OwnProviderFirst::chosen($team))->toBeTrue();
+
+    $this->actingAs($team->owner)->delete(route('settings.ai.providers.destroy', $provider))->assertSessionHas('success');
+
+    expect(OwnProviderFirst::chosen($team))->toBeFalse();
+    $this->actingAs($team->owner)->get(route('settings.ai'))
+        ->assertInertia(fn($page) => $page->where('ai.enabled', false)->where('ai.source.description', "Coresmith AI isn't answering right now. To use your own key instead, connect a provider and pick a main model below."));
+});
