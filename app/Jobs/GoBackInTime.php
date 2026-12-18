@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Exceptions\HidingRefused;
 use App\Exceptions\HistoryRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
@@ -18,6 +19,7 @@ use App\Services\Database\DatabaseManager;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\Database\History\HistoryEngines;
 use App\Services\Database\RestoreProgress;
+use App\Services\Database\TestCopies\TestCopies;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
@@ -63,7 +65,7 @@ final class GoBackInTime implements ShouldQueue
         return now()->addHours(6);
     }
 
-    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, HistoryEngines $engines, HistoryBucket $bucket): void
+    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, HistoryEngines $engines, HistoryBucket $bucket, TestCopies $copies): void
     {
         $on = $this->database->server;
 
@@ -112,10 +114,12 @@ final class GoBackInTime implements ShouldQueue
             $engines->for($this->database->type)->rebuild($connection, Str::lower((string) $this->database->getKey()), $bucket->copyPieces($destination, $copy), $bucket->logUpTo($destination, $copy, $moment), $moment, (int) $copy->major, $this->of(), $working);
             $databases->assertRoomFor($connections->for($on), $this->database, $working);
             $progress->step('restoring');
-            $databases->restore($connections->for($on), $this->database, $working, anotherOwner: true);
+            $copies->load($connections->for($on), $this->database, $working, $progress);
             $progress->finish(true, null);
         } catch (RestoreWouldFillDisk | HistoryRefused $refused) {
             $progress->finish(false, $refused->getMessage());
+        } catch (HidingRefused $refused) {
+            $progress->finish(false, $copies->reason($refused, $this->database));
         } catch (ConnectionException) {
             $progress->finish(false, "Coresmith couldn't reach the bucket. Check it's online, then delete {$name} and try again.");
         } catch (Throwable $e) {

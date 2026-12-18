@@ -68,8 +68,8 @@ test('every table runs after its own mark, in one transaction, and odd names are
 test('the facts asked for are exactly the hidden columns, and the answer leaves out the ones that are gone', function () {
     $hides = [new HiddenColumn(null, 'users', 'email', HiddenColumn::EMAIL), new HiddenColumn('crm', 'leads', "o'brien", HiddenColumn::TEXT), new HiddenColumn(null, 'users', 'gone', HiddenColumn::TEXT)];
 
-    expect(DataHider::facts(DatabaseType::Postgresql, $hides))->toContain("('public', 'users', 'email'), ('crm', 'leads', 'o''brien'), ('public', 'users', 'gone')")
-        ->and(DataHider::facts(DatabaseType::Mysql, $hides))->toContain("('users', 'email'), ('leads', 'o''brien'), ('users', 'gone')", 'TABLE_SCHEMA = DATABASE()');
+    expect(DataHider::facts(DatabaseType::Postgresql, $hides))->toContain("('public', 'users', 'email'), ('crm', 'leads', 'o''brien'), ('public', 'users', 'gone')", "t.table_type = 'BASE TABLE'", "c.table_schema NOT IN ('pg_catalog', 'information_schema') AND c.table_schema !~ '^pg_'", "c.udt_name = 'citext'")
+        ->and(DataHider::facts(DatabaseType::Mysql, $hides))->toContain("('users', 'email'), ('leads', 'o''brien'), ('users', 'gone')", 'c.TABLE_SCHEMA = DATABASE()', "t.TABLE_TYPE = 'BASE TABLE'", "c.DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext')");
 
     $read = DataHider::read(DatabaseType::Postgresql, $hides, "NOTICE: hello\ncoresmith-hiding [null, \"users\", \"email\", 255, true]\ncoresmith-hiding [\"crm\", \"leads\", \"o'brien\", null, false]\n");
     $folded = DataHider::read(DatabaseType::Mysql, [new HiddenColumn(null, 'Users', 'Email', HiddenColumn::EMAIL)], "coresmith-hiding [null, \"users\", \"email\", 191, 1]\n");
@@ -107,6 +107,15 @@ test('hiding stops before changing anything when a hidden column is gone, and na
     'a column that is gone' => ["coresmith-hiding [null, \"users\", \"email\", 255, true]\n", '', 'users.username is missing'],
     'an update the engine refused' => ["coresmith-hiding [null, \"users\", \"email\", 255, true]\ncoresmith-hiding [null, \"users\", \"username\", 40, false]\n", "BEGIN\nSET\ncoresmith-hiding users\nERROR:  duplicate key value violates unique constraint \"users_username_key\"\nDETAIL:  Key (username)=(ada@real.example) already exists.\n", 'users: duplicate key value violates unique constraint "users_username_key"'],
 ]);
+
+test('a system catalog, a view or a column that is not text never gets an UPDATE, because the copy reports no such column', function () {
+    [$copy, $transport, $connection] = hidingCopy(DatabaseType::Postgresql);
+    $transport->respondTo("-d 'shop_test' -At", '');
+
+    $refused = rescue(fn() => app(DataHider::class)->hide($connection, $copy, [new HiddenColumn('pg_catalog', 'pg_authid', 'rolname', HiddenColumn::TEXT)]), fn(HidingRefused $e): HidingRefused => $e, false);
+
+    expect($refused?->missing)->toBe('pg_catalog.pg_authid.rolname')->and(collect($transport->sent())->filter(fn(array $sent): bool => str_contains($sent[1], 'UPDATE')))->toBeEmpty();
+});
 
 test('hiding sends its statements on stdin, with a fresh salt each time, to the copy only', function () {
     [$copy, $transport, $connection] = hidingCopy(DatabaseType::Mysql);

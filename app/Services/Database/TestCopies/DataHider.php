@@ -76,12 +76,12 @@ final readonly class DataHider
         if ($type === DatabaseType::Postgresql) {
             $wanted = implode(', ', array_map(fn(HiddenColumn $hide): string => "({$text($hide->schema ?? 'public')}, {$text($hide->table)}, {$text($hide->column)})", $hides));
 
-            return "SELECT '" . self::MARK . " ' || json_build_array(nullif(table_schema, 'public'), table_name, column_name, character_maximum_length, is_nullable = 'YES') FROM information_schema.columns WHERE (table_schema, table_name, column_name) IN ({$wanted});";
+            return "SELECT '" . self::MARK . " ' || json_build_array(nullif(c.table_schema, 'public'), c.table_name, c.column_name, c.character_maximum_length, c.is_nullable = 'YES') FROM information_schema.columns c JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name AND t.table_type = 'BASE TABLE' WHERE c.table_schema NOT IN ('pg_catalog', 'information_schema') AND c.table_schema !~ '^pg_' AND (c.data_type IN ('text', 'character varying', 'character') OR c.udt_name = 'citext') AND (c.table_schema, c.table_name, c.column_name) IN ({$wanted});";
         }
 
         $wanted = implode(', ', array_map(fn(HiddenColumn $hide): string => "({$text($hide->table)}, {$text($hide->column)})", $hides));
 
-        return "SELECT CONCAT('" . self::MARK . " ', JSON_ARRAY(NULL, TABLE_NAME, COLUMN_NAME, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE = 'YES')) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME, COLUMN_NAME) IN ({$wanted});";
+        return "SELECT CONCAT('" . self::MARK . " ', JSON_ARRAY(NULL, c.TABLE_NAME, c.COLUMN_NAME, c.CHARACTER_MAXIMUM_LENGTH, c.IS_NULLABLE = 'YES')) FROM information_schema.COLUMNS c JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = c.TABLE_SCHEMA AND t.TABLE_NAME = c.TABLE_NAME AND t.TABLE_TYPE = 'BASE TABLE' WHERE c.TABLE_SCHEMA = DATABASE() AND c.DATA_TYPE IN ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext') AND (c.TABLE_NAME, c.COLUMN_NAME) IN ({$wanted});";
     }
 
     /**

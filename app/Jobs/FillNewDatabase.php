@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Exceptions\HidingRefused;
 use App\Exceptions\RestoreWouldFillDisk;
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\BackupDestination;
@@ -16,6 +17,7 @@ use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\RestoreProgress;
+use App\Services\Database\TestCopies\TestCopies;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use DateTimeInterface;
@@ -52,7 +54,7 @@ final class FillNewDatabase implements ShouldQueue
         return now()->addHours(6);
     }
 
-    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, OffsiteBackups $offsite): void
+    public function handle(SSHConnectionManager $connections, DatabaseManager $databases, OffsiteBackups $offsite, TestCopies $copies): void
     {
         $server = $this->database->server;
 
@@ -94,10 +96,12 @@ final class FillNewDatabase implements ShouldQueue
             $this->copy($connection, $offsite, $working);
             $databases->assertRoomFor($connection, $this->database, $working);
             $progress->step('restoring');
-            $databases->restore($connections->for($server), $this->database, $working, anotherOwner: true);
+            $copies->load($connections->for($server), $this->database, $working, $progress);
             $progress->finish(true, null);
         } catch (RestoreWouldFillDisk $full) {
             $progress->finish(false, $full->getMessage());
+        } catch (HidingRefused $refused) {
+            $progress->finish(false, $copies->reason($refused, $this->database));
         } catch (Throwable $e) {
             $reason = SSHCommandFailedException::reason($e instanceof RuntimeException ? $e : new RuntimeException($e->getMessage(), 0, $e));
             $progress->finish(false, "Coresmith couldn't fill {$name} with the backup from {$progress->when()}, so delete it and try again. {$reason}");
