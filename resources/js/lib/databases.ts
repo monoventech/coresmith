@@ -64,6 +64,51 @@ export function some(names: string[], shown = 4): string {
 
 export type RestorePlace = { id: string; name: string; reason: string | null }
 
+export type HiddenColumn = { schema: string | null; table: string; column: string; as: 'email' | 'text' | 'empty' }
+
+export type TestCopyColumns =
+    | { tables: { schema: string | null; name: string; columns: string[] }[]; suggested: HiddenColumn[] }
+    | { error: string }
+
+export type TestCopySource = {
+    role: 'source'
+    server: string
+    newest: { here: string | null; bucket: string | null }
+    refusal: string | null
+    copies: {
+        id: string
+        name: string
+        href: string
+        server: string | null
+        hides: number
+        when: string | null
+        state: string
+    }[]
+    columns_href: string
+    store_href: string
+    moment: boolean
+}
+
+export type TestCopyOf = {
+    role: 'copy'
+    source: { name: string; href: string | null } | null
+    source_name: string
+    hides: (HiddenColumn & { label: string })[]
+    when: string | null
+    refusal: string | null
+    elsewhere: boolean
+    refresh_href: string | null
+    columns_href: string | null
+}
+
+export function hiddenKey(hide: Pick<HiddenColumn, 'schema' | 'table' | 'column'>): string {
+    return [hide.schema ?? '', hide.table, hide.column].join('\u0000')
+}
+
+export function hiddenLabel(hide: Pick<HiddenColumn, 'schema' | 'table' | 'column'>): string {
+    return [hide.schema, hide.table, hide.column].filter((part) => part !== null).join('.')
+}
+
 export function firstPlace(places: RestorePlace[]): string {
     return places.find((place) => place.reason === null)?.id ?? ''
 }
@@ -95,6 +140,8 @@ export function restoreStep(step: string | null, database: string, copy = false,
             return 'Rebuilding that moment from the copies in your bucket. The more data there is, the longer it takes.'
         case 'stopping':
             return 'Stopping apps.'
+        case 'hiding':
+            return "Hiding personal data. Nobody can sign in to the copy until it's done."
         case 'restoring':
             return back
                 ? 'Loading it into the new database.'
@@ -121,6 +168,7 @@ export type DatabaseHistory = {
     can_change: boolean
     can_turn_off: boolean
     can_go_back: boolean
+    test_copy: boolean
     places: RestorePlace[]
 }
 

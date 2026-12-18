@@ -9,17 +9,40 @@ declare(strict_types=1);
 namespace App\Services\Database;
 
 use App\Jobs\FillNewDatabase;
+use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
+use App\Services\SSH\SSHConnection;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 
 final readonly class DatabaseCopies
 {
     public const USER_LENGTH = 32;
 
     public function __construct(private DatabaseCreator $creator, private RestorePlaces $places) {}
+
+    public static function bring(SSHConnection $connection, OffsiteBackups $offsite, ManagedDatabase $source, string $stamp, ?string $key, int $size, string $working): void
+    {
+        $connection->execute('mkdir -p ' . escapeshellarg(dirname($working)), sudo: true)->throw();
+
+        if ($key === null) {
+            $from = DatabaseManager::BACKUP_ROOT . "/{$source->name}/{$source->name}-{$stamp}.sql.gz";
+            $connection->execute('cp -p ' . escapeshellarg($from) . ' ' . escapeshellarg($working), sudo: true)->throw();
+
+            return;
+        }
+
+        $destination = $source->team?->backupDestination;
+
+        if (!$destination instanceof BackupDestination) {
+            throw new RuntimeException('The team no longer sends backups to S3.');
+        }
+
+        $offsite->fetch($connection, $destination, $key, $working, $size);
+    }
 
     public function make(User $user, ManagedDatabase $database, Backup $backup, Server $on): ManagedDatabase
     {

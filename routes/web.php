@@ -91,6 +91,7 @@ use App\Http\Controllers\TeamMemberController;
 use App\Http\Controllers\TeamMemberPasswordLinkController;
 use App\Http\Controllers\TerminalController;
 use App\Http\Controllers\TerminalSessionController;
+use App\Http\Controllers\TestCopyController;
 use App\Http\Controllers\ThisMachineController;
 use App\Http\Controllers\ThisMachineSshController;
 use App\Http\Controllers\WriteQueryAiController;
@@ -416,6 +417,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
         ->name('servers.databases.copy');
+    Route::get('servers/{server}/databases/{database}/test-copies/columns', [TestCopyController::class, 'columns'])
+        ->middleware('throttle:20,1,database-test-copy-columns')
+        ->name('servers.databases.test-copies.columns');
+    Route::post('servers/{server}/databases/{database}/test-copies', [TestCopyController::class, 'store'])
+        ->middleware('throttle:6,1,database-test-copy')
+        ->name('servers.databases.test-copies.store');
+    Route::post('servers/{server}/databases/{database}/refresh', [TestCopyController::class, 'refresh'])
+        ->middleware('throttle:6,1,database-test-copy')
+        ->name('servers.databases.test-copies.refresh');
     Route::post('servers/{server}/databases/{database}/take-over', DatabaseHandOverController::class)
         ->middleware('throttle:6,1,database-take-over')
         ->name('servers.databases.take-over');
