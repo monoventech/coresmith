@@ -74,6 +74,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
     $oracle = fn(): string => $root("dpkg-query -W -f '\${db:Status-Abbrev} \${Version}\\n' 2> /dev/null | awk 'substr(\$1, 2, 1) == \"i\" && \$2 ~ /-1ubuntu2[0-9][.]04\$/' | wc -l");
     $defaults = fn(): string => $root('my_print_defaults --mysqld | sort');
     $made = fn(): string => $root("mysql --protocol=socket -NBe 'SELECT @@version_comment'");
+    $repository = fn(): string => $ubuntu ? $root('ls /etc/apt/sources.list.d/coresmith-mysql.list /etc/apt/preferences.d/coresmith-mysql* /usr/share/keyrings/coresmith-mysql.asc /etc/apt/apt.conf.d/52coresmith-mysql /var/lib/apt/lists/repo.mysql.com_* 2> /dev/null | wc -l') : '0';
     $team = $server->team;
     $name = 'live_upgrade_' . Str::lower(Str::random(5));
     $password = Str::random(24);
@@ -110,7 +111,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
     $change(800, 804, false, 'failed');
     $root($ubuntu ? "apt-mark unhold {$held} > /dev/null" : 'dnf -q versionlock delete ' . MysqlVersions::PACKAGES);
     expect($engine->upgrade['error'])->toContain('stayed on 8.0.')->and($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')
-        ->and($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0');
+        ->and($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($repository())->toBe('0');
 
     $change(800, 804, false);
     $say("after the upgrade: {$made()}, settings {$settings()}, the app sees {$seen()}");
@@ -121,7 +122,7 @@ test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back t
     $change(804, 800, true);
     $say("after going back: {$made()}, settings {$settings()}, the app sees {$seen()}");
     expect($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')->and($settings())->toBe($before)->and($defaults())->toBe($read)
-        ->and($ubuntu ? [$oracle(), $root('ls /etc/apt/sources.list.d/coresmith-mysql.list /etc/apt/preferences.d/coresmith-mysql* /usr/share/keyrings/coresmith-mysql.asc 2> /dev/null | wc -l')] : ['0', '0'])->toBe(['0', '0']);
+        ->and($ubuntu ? $oracle() : '0')->toBe('0')->and($repository())->toBe('0');
 
     app()->call([new RemoveOldEngine($engine->refresh()), 'handle']);
     expect($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull()

@@ -102,7 +102,7 @@ final class MysqlUpgrade implements EngineUpgrader
             printf 'deb [signed-by=%s] https://repo.mysql.com/apt/ubuntu %s mysql-%s-lts\n' "$key" "$VERSION_CODENAME" "$(stream "$1")" > "$list"
             printf 'Package: *\nPin: origin repo.mysql.com\nPin-Priority: -1\n\nPackage: %s\nPin: origin repo.mysql.com\nPin-Priority: 500\n' "$oracle" > "$pin"
             printf 'Unattended-Upgrade::Origins-Pattern { "origin=MySQL"; };\n' > "$auto"
-            get update -o Dir::Etc::SourceList="$list" -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0 || return 1
+            get update --error-on=any -o Dir::Etc::SourceList="$list" -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0 || return 1
             to=$(apt-cache policy mysql-community-server | awk '$1 == "Candidate:" { print $2 }')
             case "$to" in "$(stream "$1")".*) ;; *) echo "E: repo.mysql.com has no MySQL $(stream "$1") for Ubuntu ${VERSION_ID:-}"; return 1 ;; esac
         }
@@ -123,8 +123,8 @@ final class MysqlUpgrade implements EngineUpgrader
             rm -f "$pin-back"
             return $code
         }
-        said() { grep -m 1 '^E:' "$log"; }
-        held() { case "$1" in *[Hh]eld*packages*) return 0 ;; esac; return 1; }
+        said() { grep -m 1 -E '^ +[^ ]+ : (Pre)?(Depends|Conflicts|Breaks): ' "$log" || grep -m 1 '^E:' "$log"; }
+        held() { apt-mark showhold 2> /dev/null | grep -qxF -f <(printf '%s\n' $oracle $ubuntu); }
 
         BASH;
 

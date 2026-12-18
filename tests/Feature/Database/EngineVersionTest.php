@@ -662,16 +662,28 @@ test('an upgrade on Ubuntu that Oracle cannot serve says why before anything cha
     'its packages are held' => ['users=$(ask', "coresmith-upgrade: stayed 8.0.46\n", "MySQL's packages on forge-01 stayed on 8.0.46, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
 ]);
 
-test("apt's ways of saying MySQL's packages are held all count as held", function (string $said, bool $held) {
+test("MySQL's packages count as held only when apt holds one of them, whatever apt's message says", function (string $holds, bool $held) {
     [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/holds", $holds);
 
-    expect($runs('held ' . escapeshellarg($said) . ' && echo held || echo not'))->toBe($held ? 'held' : 'not');
+    expect($runs("held 'E: Unable to correct problems, you have held broken packages.' && echo held || echo not"))->toBe($held ? 'held' : 'not');
     exec('rm -rf ' . escapeshellarg($root));
 })->with([
-    'held packages changed' => ['E: Held packages were changed and -y was used without --allow-change-held-packages.', true],
-    'held packages broke the plan' => ['E: Error, pkgProblemResolver::Resolve generated breaks, this may be caused by held packages.', true],
-    'held broken packages' => ['E: Unable to correct problems, you have held broken packages.', true],
-    'a download failed' => ['E: Failed to fetch https://repo.mysql.com/apt/ubuntu/pool/mysql-8.4-lts/m/mysql-community/mysql-common_8.4.13.1-1ubuntu24.04_amd64.deb  404  Not Found', false],
+    "Ubuntu's server" => ["mysql-server-8.0\n", true],
+    'the common package' => ["linux-image-generic\nmysql-common\n", true],
+    'only something else' => ["linux-image-generic\n", false],
+    'nothing' => ['', false],
+]);
+
+test("apt's own reason is what an upgrade that won't install reports, its dependency line first", function (string $log, string $said) {
+    [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/apt.log", $log);
+
+    expect($runs("log={$root}/apt.log; said"))->toBe($said);
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    'a package in the way' => ["Some packages could not be installed.\nThe following packages have unmet dependencies:\n mysql-community-server : Depends: mysql-client (= 8.4.13.1-1ubuntu24.04) but it is not going to be installed\nE: Unable to correct problems, you have held broken packages.\n", ' mysql-community-server : Depends: mysql-client (= 8.4.13.1-1ubuntu24.04) but it is not going to be installed'],
+    'a download failed' => ["Err:1 https://repo.mysql.com/apt/ubuntu noble/mysql-8.4-lts amd64 Packages\nE: Failed to fetch https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease  Could not resolve 'repo.mysql.com'\n", "E: Failed to fetch https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease  Could not resolve 'repo.mysql.com'"],
 ]);
 
 test('the MySQL upgrade scripts parse on both kinds of system', function (string $system, string $script) {
@@ -691,8 +703,9 @@ function versionedOracle(): array
     file_put_contents("{$root}/os-release", "VERSION_CODENAME=noble\nVERSION_ID=24.04\n");
     file_put_contents("{$root}/bin/apt-get", "#!/bin/sh\necho \"\$*\" >> {$root}/calls\n[ ! -e {$root}/apt/preferences.d/coresmith-mysql-back ] || cat {$root}/apt/preferences.d/coresmith-mysql-back >> {$root}/calls\n");
     file_put_contents("{$root}/bin/apt-cache", "#!/bin/sh\nprintf 'mysql-community-server:\\n  Installed: (none)\\n  Candidate: 8.4.13.1-1ubuntu24.04\\n'\n");
-    file_put_contents("{$root}/bin/dpkg-query", "#!/bin/sh\ncat {$root}/dpkg 2> /dev/null\n");
-    array_map(fn(string $tool): bool => chmod("{$root}/bin/{$tool}", 0755), ['apt-get', 'apt-cache', 'dpkg-query']);
+    file_put_contents("{$root}/bin/dpkg-query", "#!/bin/sh\nshift 3\nfor package in \"\$@\"; do cat \"{$root}/dpkg/\$package\" 2> /dev/null; done\n");
+    file_put_contents("{$root}/bin/apt-mark", "#!/bin/sh\n[ \"\$1\" = showhold ] && cat {$root}/holds 2> /dev/null\nexit 0\n");
+    array_map(fn(string $tool): bool => chmod("{$root}/bin/{$tool}", 0755), ['apt-get', 'apt-cache', 'dpkg-query', 'apt-mark']);
     $flavor = str_replace(['/etc/apt/', '/usr/share/keyrings/', '/etc/os-release', '/var/lib/apt/lists/', '/etc/mysql/', '/etc/apparmor.d/'], ["{$root}/apt/", "{$root}/keyrings/", "{$root}/os-release", "{$root}/lists/", "{$root}/etc/mysql/", "{$root}/etc/apparmor.d/"], MysqlUpgrade::flavor(versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04'])));
     $runs = function (string $commands) use ($root, $flavor): string {
         exec('PATH=' . escapeshellarg("{$root}/bin:" . getenv('PATH')) . ' bash -c ' . escapeshellarg(MysqlUpgrade::START . $flavor . "settle() { :; }\n" . $commands) . ' 2>&1', $said, $code);
@@ -714,7 +727,7 @@ test("Oracle's repository is written for the server's own Ubuntu, gives only MyS
         ->and(file_get_contents("{$root}/keyrings/coresmith-mysql.asc"))->toBe(file_get_contents(resource_path(MysqlUpgrade::ORACLE_KEY)))
         ->and(file_get_contents("{$root}/apt/preferences.d/coresmith-mysql"))->toBe("Package: *\nPin: origin repo.mysql.com\nPin-Priority: -1\n\nPackage: {$oracle}\nPin: origin repo.mysql.com\nPin-Priority: 500\n")
         ->and(file_get_contents("{$root}/apt/apt.conf.d/52coresmith-mysql"))->toBe("Unattended-Upgrade::Origins-Pattern { \"origin=MySQL\"; };\n")
-        ->and(file_get_contents("{$root}/calls"))->toContain("update -o Dir::Etc::SourceList={$root}/apt/sources.list.d/coresmith-mysql.list -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0\n")
+        ->and(file_get_contents("{$root}/calls"))->toContain("update --error-on=any -o Dir::Etc::SourceList={$root}/apt/sources.list.d/coresmith-mysql.list -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0\n")
         ->toContain('install -y --no-install-recommends -o Dpkg::Options::=--force-confnew ' . implode(' ', array_map(fn(string $package): string => "{$package}=8.4.13.1-1ubuntu24.04", explode(' ', $oracle))) . "\n");
 
     $runs('fetch 804 && onto 804');
@@ -731,17 +744,21 @@ test("Oracle's repository is written for the server's own Ubuntu, gives only MyS
     exec('rm -rf ' . escapeshellarg($root));
 });
 
-test('the MySQL that is installed is read the same when its packages are held, and gone ones are left out', function (string $listed, string $installed) {
+test('the MySQL that is installed is read from its server package, the same when it is held, and gone ones are left out', function (array $packages, string $installed) {
     [$root, $runs] = versionedOracle();
-    file_put_contents("{$root}/dpkg", $listed);
+    mkdir("{$root}/dpkg");
+    foreach ($packages as $package => $line) {
+        file_put_contents("{$root}/dpkg/{$package}", $line);
+    }
 
     expect($runs('echo "$(installed)"'))->toBe($installed);
     exec('rm -rf ' . escapeshellarg($root));
 })->with([
-    "Ubuntu's 8.0" => ["ii  8.0.46-0ubuntu0.24.04.6\n", '800'],
-    "Ubuntu's 8.0, held" => ["hi  8.0.46-0ubuntu0.24.04.6\n", '800'],
-    "Oracle's 8.4, with Ubuntu's 8.0 removed" => ["ii  8.4.13.1-1ubuntu24.04\nrc  8.0.46-0ubuntu0.24.04.6\n", '804'],
-    'nothing installed' => ["rc  8.4.13.1-1ubuntu24.04\n", ''],
+    "Ubuntu's 8.0" => [['mysql-server-core-8.0' => "ii  8.0.46-0ubuntu0.24.04.6\n"], '800'],
+    "Ubuntu's 8.0, held" => [['mysql-server-core-8.0' => "hi  8.0.46-0ubuntu0.24.04.6\n"], '800'],
+    "Oracle's 8.4, with Ubuntu's 8.0 removed" => [['mysql-community-server-core' => "ii  8.4.13.1-1ubuntu24.04\n", 'mysql-server-core-8.0' => "rc  8.0.46-0ubuntu0.24.04.6\n"], '804'],
+    'only a client' => [['mysql-client-core-8.0' => "ii  8.0.46-0ubuntu0.24.04.6\n"], ''],
+    'nothing installed' => [['mysql-community-server-core' => "rc  8.4.13.1-1ubuntu24.04\n"], ''],
 ]);
 
 test("MySQL's own settings and its AppArmor profile are kept before a switch, its settings come back on 8.4, and both come back on 8.0", function () {
