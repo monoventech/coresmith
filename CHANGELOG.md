@@ -1,5 +1,34 @@
 # Changelog
 
+## v0.8.80 (2026-12-19)
+
+### Added
+- feat: a second Ubuntu server starts on Oracle's MySQL 8.4 when a replica or a restore needs it (#405)
+- feat: MySQL 8.0 to 8.4 on Ubuntu 22.04 and 24.04, from Oracle's packages (#404)
+
+### Fixed
+- fix: someone who leaves a team takes the GitLab or Bitbucket they connected, their invitations and their live updates with them (#406)
+
+## What's new
+
+- **Upgrade MySQL 8.0 to 8.4 on Ubuntu 22.04 and 24.04.** On x86_64 servers, the Version card on a MySQL database's page offers 8.4 from Oracle's own packages, keeps a copy of the data, and lets you go back to 8.0 for a week, as on Rocky Linux and AlmaLinux. Patch releases of 8.4 arrive with the server's automatic updates. Arm servers on those releases stay on 8.0, and the card says why. A replica of an upgraded database, or a restore of it onto another Ubuntu server on x86_64, gets 8.4 as well. [Upgrade MySQL](https://coresmith.io/docs/databases/look-after#upgrade-mysql)
+
+## Changed
+
+- **Settings, Git says who connected GitLab or Bitbucket,** since the connection uses their account. It also says plainly that GitLab and Bitbucket apps come in by address, with a deploy key each: connecting an account doesn't list its repositories yet, and the docs no longer say it does.
+
+## Fixed
+
+- **Removing someone takes away what was theirs.** A team's GitLab or Bitbucket connection uses the account of whoever connected it, and it kept working after they left the team. Removing them, or closing their account, now disconnects it. Apps keep deploying with their own deploy keys. Invitations they sent stop working, and pages they had open stop getting live updates. An invitation also stops working once its sender couldn't send it any more, such as an Owner invitation from someone who is now an Admin. The remove dialog says what goes with them. [Remove someone](https://coresmith.io/docs/teams/people#remove-someone)
+- **A MySQL upgrade that fails and can't put its packages back leaves MySQL stopped, with both copies of the data.** On Rocky Linux and AlmaLinux 9, Coresmith could start 8.4 on 8.0's copy in that case, which used it up. Now MySQL keeps the data for whichever version is installed, and the message says what the package manager reported. Choose **Start** on the database's page once the packages are fixed.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+- **If whoever connected your team's GitLab or Bitbucket has already left the team, the update disconnects it.** Apps keep deploying with their own deploy keys.
+- **Invitations from someone who has left the team, or who couldn't send them any more, stop working.** Send them again if you still want those people to join.
+- **Self-hosted: if someone closed their account before 0.8.79,** their own GitHub may still be listed among your team's GitHub Apps under **Settings**, **Git**. Disconnect its installation there, then remove its app.
+
 ## v0.8.79 (2026-12-18)
 
 ### Added
@@ -37,6 +66,7 @@
 ## Upgrading
 
 - Update from **Settings**, **General**. Your apps keep running.
+- **Self-hosted: if someone closed their account before 0.8.79,** their own GitHub may still be listed among your team's GitHub Apps under **Settings**, **Git**. Disconnect its installation there, then remove its app.
 
 ## v0.8.78 (2026-12-18)
 

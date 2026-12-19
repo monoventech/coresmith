@@ -240,21 +240,24 @@ test('a provider that refuses the code exchange stores nothing', function () {
     expect(SourceProvider::count())->toBe(0);
 });
 
-test('reconnecting replaces the stored credentials rather than piling up connections', function () {
+test('reconnecting replaces the stored credentials rather than piling up connections, and records who connected it now', function () {
     configureGitLab();
     Http::fake([
         'gitlab.com/oauth/token' => Http::response(['access_token' => 'at-second', 'refresh_token' => 'rt-second', 'expires_in' => 7200]),
         'gitlab.com/api/v4/user' => Http::response(['username' => 'ose-ughu']),
     ]);
     $team = Team::factory()->create();
-    SourceProvider::factory()->for($team)->create(['type' => 'gitlab', 'access_token' => 'at-first']);
+    $first = connector($team, TeamRole::Admin);
+    SourceProvider::factory()->for($team)->create(['type' => 'gitlab', 'access_token' => 'at-first', 'connected_by' => $first->id]);
+    $owner = connector($team, TeamRole::Owner);
 
-    $this->actingAs(connector($team, TeamRole::Owner))
+    $this->actingAs($owner)
         ->withSession([SourceProviderConnectController::STATE_KEY => ['state' => 'ok', 'type' => 'gitlab', 'team' => $team->getKey()]])
         ->get(route('source-providers.callback', 'gitlab') . '?code=c&state=ok');
 
     expect(SourceProvider::count())->toBe(1)
-        ->and(SourceProvider::first()->access_token)->toBe('at-second');
+        ->and(SourceProvider::first()->access_token)->toBe('at-second')
+        ->and(SourceProvider::first()->connected_by)->toBe($owner->id);
 });
 
 test('a callback naming a team the user has left is refused', function () {

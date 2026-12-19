@@ -42,7 +42,7 @@ final class EnginePresenter
     }
 
     /**
-     * @return array{type: string, name: string, current: string, newer: list<int>, labels: array<int, string>, state: string|null, back: bool, step: string|null, to: int|null, from: int|null, error: string|null, when: string|null, kept: int|null, kept_until: string|null, apps: list<array{id: string, name: string, uses: bool, running: bool}>, can_change: bool}|null
+     * @return array{type: string, name: string, current: string, newer: list<int>, note: string|null, labels: array<int, string>, state: string|null, back: bool, step: string|null, to: int|null, from: int|null, error: string|null, when: string|null, kept: int|null, kept_until: string|null, apps: list<array{id: string, name: string, uses: bool, running: bool}>, can_change: bool}|null
      */
     public function version(User $user, Server $server, ManagedDatabase $database): ?array
     {
@@ -65,6 +65,7 @@ final class EnginePresenter
             'name' => $engine->name(),
             'current' => $engine->version,
             'newer' => $newer,
+            'note' => $newer === [] && $engine->type === DatabaseType::Mysql ? MysqlVersions::note($server, $engine->version) : null,
             'labels' => array_combine($majors, array_map($upgrader->label(...), $majors)),
             'state' => $state,
             'back' => (bool) ($upgrade['back'] ?? false),

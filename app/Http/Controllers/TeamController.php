@@ -14,6 +14,7 @@ use App\Models\BackupDestination;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\TeamDomain;
 use App\Models\TeamInvitation;
@@ -22,6 +23,7 @@ use App\Services\Billing\TeamBilling;
 use App\Services\Panel\Formats;
 use App\Services\Sso\SsoConnections;
 use App\Services\Teams\AccountClosing;
+use App\Services\Teams\Leaving;
 use App\Services\Teams\PasswordLinks;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamDomains;
@@ -61,6 +63,8 @@ final class TeamController extends Controller
         $links = PasswordLinks::offers() && $user->can('createPasswordLinks', $team);
         $outside = $links ? PasswordLinks::inTeamsOutside($user, $members->modelKeys()) : [];
         $deleting = $manages ? app(AccountClosing::class)->deletedOnRemoval($team, $members->modelKeys(), $user) : [];
+        $connected = $manages ? $team->sourceProviders()->whereNull('user_id')->whereIn('type', Leaving::PERSONAL_TOKENS)->whereNotNull('connected_by')->get(['connected_by', 'type'])->groupBy('connected_by') : collect();
+        $invited = $manages ? $team->invitations()->open()->get(['invited_by'])->countBy('invited_by') : collect();
 
         return Inertia::render('settings/Team', [
             'team' => ['id' => $team->id, 'name' => $team->name, 'slug' => $team->slug],
@@ -84,6 +88,10 @@ final class TeamController extends Controller
                 'access' => $shares && $member->pivot->role !== TeamRole::Owner->value ? $access->summary($team, $member) : null,
                 'password_command' => in_array($member->id, $outside, true) ? PasswordLinks::command($member->email) : null,
                 'deletes_account' => in_array($member->id, $deleting, true),
+                'goes_with' => [
+                    'git' => $connected->get($member->id, collect())->map(fn(SourceProvider $provider): string => $provider->type->label())->unique()->sort()->values()->all(),
+                    'invitations' => (int) $invited->get($member->id, 0),
+                ],
             ]),
             'shareable' => $shares ? $this->shareable($team, $user, $access) : null,
             'invitations' => $this->invitations($request, $team, $user, $manages),
@@ -112,7 +120,7 @@ final class TeamController extends Controller
         $issued = $request->session()->get(TeamInvitations::ISSUED);
         $invitations = app(TeamInvitations::class);
 
-        return $team->invitations()->pending()->orderBy('email')->get()->map(fn(TeamInvitation $invitation): array => [
+        return $team->invitations()->open()->orderBy('email')->get()->map(fn(TeamInvitation $invitation): array => [
             'id' => (string) $invitation->id,
             'email' => $invitation->email,
             'role' => $invitation->role->value,

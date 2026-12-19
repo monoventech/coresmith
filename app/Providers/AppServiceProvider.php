@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Broadcasting\ReverbBroadcaster;
 use App\Enums\Edition;
 use App\Http\Middleware\StartSession;
 use App\Models\ApiToken;
@@ -42,14 +43,17 @@ use App\Services\Updates\CompiledCodeCache;
 use App\Services\Updates\UpdatePaths;
 use App\Services\VaultEncryptor;
 use Carbon\CarbonImmutable;
+use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Mail\MailManager as LaravelMailManager;
 use Illuminate\Mail\Markdown;
 use Illuminate\Routing\Route as LaravelRoute;
+use Illuminate\Support\Facades\Broadcast;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -124,6 +128,8 @@ class AppServiceProvider extends ServiceProvider
         Sanctum::usePersonalAccessTokenModel(ApiToken::class);
 
         Markdown::withSecuredEncoding();
+
+        Broadcast::extend('reverb', fn(Container $app, array $config): ReverbBroadcaster => new ReverbBroadcaster($app->make(BroadcastManager::class)->pusher($config)));
 
         $this->bindReadableKeys();
 

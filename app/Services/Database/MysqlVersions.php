@@ -14,14 +14,30 @@ final class MysqlVersions
 {
     public const PACKAGES = 'mysql-server mysql mysql-common mysql-errmsg';
 
-    private const UPGRADES = [
+    public const ORACLE_ARCH = 'x86_64';
+
+    private const MODULES = [
         'rocky' => ['9' => [800 => 804]],
         'almalinux' => ['9' => [800 => 804]],
     ];
 
+    private const ORACLE = [
+        'ubuntu' => ['22' => [800 => 804], '24' => [800 => 804]],
+    ];
+
     public static function canChangeOn(Server $server): bool
     {
-        return !MysqlDriver::isMariaDb($server->os_name) && self::upgradesOn($server) !== [];
+        return !MysqlDriver::isMariaDb($server->os_name) && (self::modular($server) || self::fromOracle($server));
+    }
+
+    public static function modular(Server $server): bool
+    {
+        return self::system(self::MODULES, $server) !== [];
+    }
+
+    public static function fromOracle(Server $server): bool
+    {
+        return self::system(self::ORACLE, $server) !== [];
     }
 
     public static function major(?string $version): ?int
@@ -44,6 +60,36 @@ final class MysqlVersions
         return $to === null ? [] : [$to];
     }
 
+    public static function startsOn(Server $server, int $major): bool
+    {
+        return in_array($major, self::upgradesOn($server), true);
+    }
+
+    public static function reachableOn(Server $server, int $major): bool
+    {
+        return array_key_exists($major, self::system(self::ORACLE, $server) + self::system(self::MODULES, $server)) || self::startsOn($server, $major);
+    }
+
+    public static function note(Server $server, ?string $version): ?string
+    {
+        $to = self::system(self::ORACLE, $server)[self::major($version) ?? 0] ?? null;
+        $arch = self::arch($server);
+
+        return $to === null || $arch === null || $arch === self::ORACLE_ARCH ? null : self::onlyOnX86($server->name, $arch, $to);
+    }
+
+    public static function onlyOnX86(string $name, string $arch, int $to): string
+    {
+        $label = self::label($to);
+        $kind = match ($arch) {
+            'aarch64' => 'an Arm server',
+            '' => 'not one',
+            default => "a {$arch} server",
+        };
+
+        return "Oracle makes MySQL {$label} for Ubuntu only for x86_64 servers, and {$name} is {$kind}. To run {$label}, restore a backup as a new database on a server with Ubuntu 26.04, which comes with it.";
+    }
+
     public static function stream(Server $server, ?string $version): ?string
     {
         $major = self::major($version);
@@ -58,7 +104,7 @@ final class MysqlVersions
     {
         $later = [];
 
-        foreach (self::UPGRADES as $versions) {
+        foreach ([...self::MODULES, ...self::ORACLE] as $versions) {
             foreach ($versions as $upgrades) {
                 $later[] = $upgrades[$major] ?? $major;
             }
@@ -69,7 +115,7 @@ final class MysqlVersions
 
     public static function streamFor(Server $server, int $major): ?string
     {
-        return in_array($major, self::upgradesOn($server), true) ? 'mysql:' . self::label($major) : null;
+        return in_array($major, self::system(self::MODULES, $server), true) ? 'mysql:' . self::label($major) : null;
     }
 
     /**
@@ -77,6 +123,28 @@ final class MysqlVersions
      */
     private static function upgradesOn(Server $server): array
     {
-        return self::UPGRADES[(string) $server->os_name][(string) (int) $server->os_version] ?? [];
+        $arch = self::arch($server);
+
+        return match (true) {
+            self::modular($server) => self::system(self::MODULES, $server),
+            $arch === null || $arch === self::ORACLE_ARCH => self::system(self::ORACLE, $server),
+            default => [],
+        };
+    }
+
+    /**
+     * @param  array<string, array<string, array<int, int>>>  $systems
+     * @return array<int, int>
+     */
+    private static function system(array $systems, Server $server): array
+    {
+        return $systems[(string) $server->os_name][(string) (int) $server->os_version] ?? [];
+    }
+
+    private static function arch(Server $server): ?string
+    {
+        $arch = ((array) $server->meta)['arch'] ?? null;
+
+        return is_string($arch) && $arch !== '' ? $arch : null;
     }
 }

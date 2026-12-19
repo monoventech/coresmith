@@ -12,6 +12,8 @@ use App\Enums\TeamRole;
 use App\Jobs\SyncAuthorizedKeys;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Panel\LiveConnections;
+use App\Services\Teams\Leaving;
 use App\Services\Teams\TeamAccess;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -58,6 +60,8 @@ final class TeamMemberAccessController extends Controller
         }
 
         $access->sync($team, $user, $everything, $servers, $applications, $projects, $databases, $withheldApplications, $withheldDatabases);
+        app(LiveConnections::class)->close($user);
+        $cancelled = app(Leaving::class)->cancelInvitations($user, $team, $request->user(), lapsedOnly: true);
 
         activity()->performedOn($team)->causedBy($request->user())->withProperties([
             'email' => $user->email,
@@ -74,7 +78,7 @@ final class TeamMemberAccessController extends Controller
             SyncAuthorizedKeys::dispatchForServers(SyncAuthorizedKeys::activeServersOf([$team->getKey()]));
         }
 
-        return back()->with('success', 'Saved.');
+        return back()->with('success', Leaving::confirmation('Saved.', ['git' => [], 'invitations' => $cancelled]));
     }
 
     /**

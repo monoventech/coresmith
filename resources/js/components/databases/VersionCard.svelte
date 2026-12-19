@@ -88,7 +88,9 @@
         {server.name} runs {version.name}
         {version.current}.{version.newer.length > 0
             ? ` The newest is ${named(version.newer[0])}.`
-            : " That's the newest."}
+            : version.note
+              ? ` ${version.note}`
+              : " That's the newest."}
     </p>
 
     {#if running}

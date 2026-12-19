@@ -88,7 +88,7 @@ final class TeamInvitations
             $pending = TeamInvitation::query()
                 ->whereKey($invitation->getKey())
                 ->where('token_hash', $invitation->token_hash)
-                ->pending()
+                ->open()
                 ->lockForUpdate()
                 ->first();
 

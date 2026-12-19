@@ -22,6 +22,7 @@ use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\History\MysqlHistory;
+use App\Services\Database\MysqlOracle;
 use App\Services\Database\MysqlUpgrade;
 use App\Services\Database\MysqlVersions;
 use App\Services\SSH\Contracts\SSHTransport;
@@ -35,7 +36,7 @@ use Illuminate\Support\Str;
 
 beforeEach(function () {
     if (getenv('CORESMITH_LIVE_MYSQL_UPGRADE') === false) {
-        $this->markTestSkipped('No live server configured. Set CORESMITH_LIVE_MYSQL_UPGRADE as "SSH port|os name|os version" for a fresh Rocky or Alma 9 machine, plus CORESMITH_LIVE_DB_SSH_USER and CORESMITH_LIVE_DB_SSH_KEY.');
+        $this->markTestSkipped('No live server configured. Set CORESMITH_LIVE_MYSQL_UPGRADE as "SSH port|os name|os version" for a fresh Rocky or Alma 9 machine, or Ubuntu 22.04 or 24.04 on x86_64, plus CORESMITH_LIVE_DB_SSH_USER and CORESMITH_LIVE_DB_SSH_KEY.');
     }
 
     $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
@@ -60,8 +61,21 @@ function mysqlUpgradeLiveServer(): array
     return [$server, $owner, $say, $root];
 }
 
-test('MySQL on a real Rocky or Alma 9 server goes up to 8.4 and back to 8.0, keeping its data, its user and its settings', function () {
+function mysqlUpgradeLiveDenials(Server $server): string
+{
+    return $server->os_name === 'ubuntu'
+        ? "journalctl -k -b --no-pager 2> /dev/null | grep 'apparmor=\"DENIED\"' | grep mysqld | tail -n 3 || true"
+        : 'ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep denied | tail -n 3 || true';
+}
+
+test('MySQL on a real Rocky or Alma 9 or Ubuntu server goes up to 8.4 and back to 8.0, keeping its data, its user and its settings', function () {
     [$server, $owner, $say, $root] = mysqlUpgradeLiveServer();
+    $ubuntu = $server->os_name === 'ubuntu';
+    $held = 'mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-common';
+    $oracle = fn(): string => $root("dpkg-query -W -f '\${db:Status-Abbrev} \${Version}\\n' 2> /dev/null | awk 'substr(\$1, 2, 1) == \"i\" && \$2 ~ /-1ubuntu2[0-9][.]04\$/' | wc -l");
+    $defaults = fn(): string => $root("my_print_defaults --mysqld | grep -vE '^--(loose-)?(mysqlx-)?bind-address=127.0.0.1\$' | sort -u");
+    $made = fn(): string => $root("mysql --protocol=socket -NBe 'SELECT @@version_comment'");
+    $repository = fn(): string => $ubuntu ? $root('ls /etc/apt/sources.list.d/coresmith-mysql.list /etc/apt/preferences.d/coresmith-mysql* /usr/share/keyrings/coresmith-mysql.asc /etc/apt/apt.conf.d/52coresmith-mysql /var/lib/apt/lists/repo.mysql.com_* 2> /dev/null | wc -l') : '0';
     $team = $server->team;
     $name = 'live_upgrade_' . Str::lower(Str::random(5));
     $password = Str::random(24);
@@ -75,7 +89,8 @@ test('MySQL on a real Rocky or Alma 9 server goes up to 8.4 and back to 8.0, kee
     app(EngineWatch::class)->check(app(SSHConnectionManager::class)->fresh($server->fresh()));
     $engine = DatabaseEngine::of($server, DatabaseType::Mysql);
     $before = $settings();
-    $say("runs {$engine->version}, settings {$before}, the app sees {$seen()}");
+    $read = $defaults();
+    $say("runs {$engine->version} ({$made()}), settings {$before}, the app sees {$seen()}");
     expect(MysqlVersions::newerThan($server, $engine->version))->toBe([804]);
 
     $change = function (int $from, int $to, bool $back, string $ends = 'done') use ($engine, $owner, $say): void {
@@ -93,24 +108,26 @@ test('MySQL on a real Rocky or Alma 9 server goes up to 8.4 and back to 8.0, kee
     $say("with its data on a disk of its own: {$refused}");
     expect($refused)->toContain('on a disk of its own');
 
-    $root('dnf -y -q install python3-dnf-plugin-versionlock > /dev/null 2>&1; dnf -q versionlock add ' . MysqlVersions::PACKAGES);
+    $root($ubuntu ? "apt-mark hold {$held} > /dev/null" : 'dnf -y -q install python3-dnf-plugin-versionlock > /dev/null 2>&1; dnf -q versionlock add ' . MysqlVersions::PACKAGES);
     $change(800, 804, false, 'failed');
-    $root('dnf -q versionlock delete ' . MysqlVersions::PACKAGES);
+    $root($ubuntu ? "apt-mark unhold {$held} > /dev/null" : 'dnf -q versionlock delete ' . MysqlVersions::PACKAGES);
     expect($engine->upgrade['error'])->toContain('stayed on 8.0.')->and($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')
-        ->and($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0');
+        ->and($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($repository())->toBe('0');
 
     $change(800, 804, false);
-    $say("after the upgrade: settings {$settings()}, the app sees {$seen()}");
-    expect($engine->version)->toStartWith('8.4.')->and($seen())->toBe('before')->and($settings())->toBe($before);
+    $say("after the upgrade: {$made()}, settings {$settings()}, the app sees {$seen()}");
+    expect($engine->version)->toStartWith('8.4.')->and($seen())->toBe('before')->and($settings())->toBe($before)->and($defaults())->toBe($read)
+        ->and($ubuntu ? [$oracle(), str_contains($made(), 'Community')] : ['8', true])->toBe(['8', true]);
     $sql("INSERT INTO kept (note) VALUES ('after the upgrade')");
 
     $change(804, 800, true);
-    $say("after going back: settings {$settings()}, the app sees {$seen()}");
-    expect($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')->and($settings())->toBe($before);
+    $say("after going back: {$made()}, settings {$settings()}, the app sees {$seen()}");
+    expect($engine->version)->toStartWith('8.0.')->and($seen())->toBe('before')->and($settings())->toBe($before)->and($defaults())->toBe($read)
+        ->and($ubuntu ? $oracle() : '0')->toBe('0')->and($repository())->toBe('0');
 
     app()->call([new RemoveOldEngine($engine->refresh()), 'handle']);
     expect($root('ls -d /var/lib/mysql-upgrade-* 2>/dev/null | wc -l'))->toBe('0')->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull()
-        ->and($root('ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true'))->toBe('0');
+        ->and($root(mysqlUpgradeLiveDenials($server)))->toBe('');
 });
 
 test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy and the log 8.0 kept, here and on another server', function () {
@@ -133,10 +150,10 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
     $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Mysql, 'state' => DatabaseHistory::STARTING]);
     $engine = null;
     $made = [];
-    $until = function (CarbonImmutable $moment) use ($histories, $history, $server): DatabaseHistoryCopy {
+    $until = function (?CarbonImmutable $moment) use ($histories, $history, $server, $root): DatabaseHistoryCopy {
         for ($check = 0; $check < 60; $check++) {
             $histories->keep(app(SSHConnectionManager::class)->for($server->fresh()), $history->refresh());
-            $copy = $histories->copyFor($history, $moment);
+            $copy = $moment === null ? $history->usable()->orderBy('taken_at')->first() : $histories->copyFor($history, $moment);
 
             if ($copy !== null) {
                 return $copy;
@@ -145,14 +162,17 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
             sleep(3);
         }
 
-        throw new RuntimeException("Nothing covers {$moment}: " . ($history->refresh()->error ?? 'no error'));
+        $copies = json_encode($history->copies()->get()->map->only(['state', 'error', 'major', 'taken_at', 'covers_until'])->all());
+        $there = $root('ls -la /var/coresmith/history-mysql 2>&1 | tail -20; for file in said gap at; do [ ! -e "/var/coresmith/history-mysql/$file" ] || echo "$file: $(tail -c 400 "/var/coresmith/history-mysql/$file")"; done; systemctl list-units --all --no-legend "coresmith-history*" 2>&1 | head -5');
+
+        throw new RuntimeException('Nothing covers ' . ($moment ?? 'anything') . ': ' . ($history->refresh()->error ?? 'no error') . " in state {$history->state}, copies {$copies}\n{$there}");
     };
 
     try {
         $sql("CREATE TABLE kept (id INT AUTO_INCREMENT PRIMARY KEY, note VARCHAR(100)); INSERT INTO kept (note) VALUES ('before the copy'); CREATE USER 'old_style'@'localhost' IDENTIFIED WITH mysql_native_password BY 'Old-Style-1'");
         $histories->begin(app(SSHConnectionManager::class)->for($server), $history);
         expect($history->refresh()->state)->toBe(DatabaseHistory::ON, (string) $history->error);
-        $until(CarbonImmutable::now()->setMicrosecond(0));
+        $until(null);
         $sql("ALTER USER 'old_style'@'localhost' IDENTIFIED WITH mysql_native_password BY 'Old-Style-2'; ALTER TABLE kept ADD COLUMN b INT DEFAULT 3; CREATE TABLE late (a INT); INSERT INTO late VALUES (1); INSERT INTO kept (note) VALUES ('just before')");
         sleep(2);
         $moment = CarbonImmutable::now()->setMicrosecond(0);
@@ -188,7 +208,7 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
 
             expect($restore['state'])->toBe('done', (string) ($restore['error'] ?? ''))
                 ->and($rows)->toBe('before the copy,just before 3 1')
-                ->and($as('ausearch --input-logs -m avc -c mysqld < /dev/null 2>/dev/null | grep -c denied || true'))->toBe('0');
+                ->and($as(mysqlUpgradeLiveDenials($on)))->toBe('');
         }
     } finally {
         $connection = app(SSHConnectionManager::class)->for($server->fresh());
@@ -205,5 +225,36 @@ test('a minute from before the upgrade comes back on 8.4, rebuilt from the copy 
             ChangeEngineVersion::dispatchSync($engine->refresh(), 804, 800, true, []);
             $say("went back to {$engine->refresh()->version} for the next run");
         }
+    }
+});
+
+test("a fresh Ubuntu server asked for MySQL 8.4 gets Oracle's, kept to this machine from its first start", function () {
+    [$server, $owner, $say, $root] = mysqlUpgradeLiveServer();
+
+    if ($server->os_name !== 'ubuntu') {
+        $this->markTestSkipped("Oracle's repository is for Ubuntu 22.04 and 24.04.");
+    }
+
+    expect($root('command -v mysqld || true'))->toBe('', 'This test needs a machine without MySQL.');
+    $name = 'live_fresh_' . Str::lower(Str::random(5));
+    $shop = ManagedDatabase::factory()->for($server)->for($server->team)->create(['type' => DatabaseType::Mysql, 'name' => $name, 'db_user' => $name, 'db_password' => Str::random(24), 'port' => 3306, 'privilege_level' => 'standard', 'status' => ManagedDatabase::CREATING, 'is_external' => false]);
+    DatabaseEngine::startOn($server, 804, DatabaseType::Mysql);
+
+    try {
+        app()->call([new CreateDatabase($shop), 'handle']);
+        $runs = $root("mysql --protocol=socket -NBe 'SELECT VERSION(), @@version_comment, @@bind_address'");
+        $listens = $root("ss -ltnH '( sport = :3306 or sport = :33060 )' | awk '{ print \$4 }' | sort | paste -sd ' ' -");
+        $bound = $root("grep -o \"Bind-address: '[^']*'\" /var/log/mysql/error.log | sort -u | paste -sd ' ' -");
+        $say("a fresh server got {$runs}, listening on {$listens}, logged {$bound}");
+
+        expect($shop->fresh()->status)->toBe(ManagedDatabase::READY)
+            ->and($runs)->toStartWith('8.4.')->toContain('Community')->toContain('127.0.0.1')
+            ->and($listens)->toBe('127.0.0.1:3306 127.0.0.1:33060')
+            ->and($bound)->toBe("Bind-address: '127.0.0.1'")
+            ->and($root("dpkg-query -W -f '\${db:Status-Abbrev}' libmysqlclient24 2> /dev/null | cut -c2"))->not->toBe('i')
+            ->and($root(mysqlUpgradeLiveDenials($server)))->toBe('');
+    } finally {
+        $root('systemctl stop mysql 2> /dev/null; DEBIAN_FRONTEND=noninteractive apt-get purge -y -q mysql-server mysql-client mysql-common mysql-community-server mysql-community-server-core mysql-community-client mysql-community-client-core mysql-community-client-plugins > /dev/null 2>&1; rm -rf /var/lib/mysql /var/log/mysql /etc/mysql/mysql.conf.d /etc/mysql/debian.cnf /etc/mysql/conf.d/coresmith-*.cnf; true');
+        $root(MysqlOracle::clear());
     }
 });

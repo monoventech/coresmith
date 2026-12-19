@@ -177,6 +177,13 @@ final class DatabaseManager
     private function mysqlPackages(Server $server, string $install): string
     {
         $major = DatabaseEngine::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Mysql)->value('starts_on');
+
+        if (MysqlVersions::fromOracle($server)) {
+            return $major !== null && MysqlVersions::startsOn($server, (int) $major)
+                ? MysqlOracle::install((int) $major)
+                : MysqlOracle::clear() . " && {$install}";
+        }
+
         $stream = $major === null ? null : MysqlVersions::streamFor($server, (int) $major);
 
         return $stream === null ? $install : 'dnf -y -q module enable ' . escapeshellarg($stream) . " && {$install}";

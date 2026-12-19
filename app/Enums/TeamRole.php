@@ -82,4 +82,12 @@ enum TeamRole: string
     {
         return in_array($ability, $this->abilities(), true);
     }
+
+    /**
+     * @return list<string>
+     */
+    public static function inviting(): array
+    {
+        return array_values(array_map(fn(self $role): string => $role->value, array_filter(self::cases(), fn(self $role): bool => $role->can(Ability::ManageMembers))));
+    }
 }

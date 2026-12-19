@@ -19,6 +19,8 @@ use App\Notifications\EngineUpgradeNotification;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
+use App\Services\Database\MysqlOracle;
+use App\Services\Database\MysqlUpgrade;
 use App\Services\Database\MysqlVersions;
 use App\Services\Database\PostgresDriver;
 use App\Services\Database\PostgresExtensions;
@@ -34,6 +36,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
+use Symfony\Component\Process\Process;
 use Tests\Support\FakeSSHTransport;
 
 function versionedServer(array $attributes = []): Server
@@ -466,8 +469,8 @@ function versionedMysql(Server $server, string $version = '8.0.46', array $upgra
     return DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Mysql, 'version' => $version, 'upgrade' => $upgrade === [] ? null : $upgrade]);
 }
 
-test('MySQL goes from 8.0 to 8.4 on Rocky and Alma 9, from their own packages, and nowhere else yet', function (string $system, string $version, string $runs, array $newer) {
-    $server = versionedServer(['os_name' => $system, 'os_version' => $version]);
+test("MySQL goes from 8.0 to 8.4 on Rocky and Alma 9 from their own packages, and on Ubuntu 22.04 and 24.04 from Oracle's, on x86_64", function (string $system, string $version, string $runs, array $newer, ?string $arch = null) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $version, 'meta' => $arch === null ? null : ['arch' => $arch]]);
 
     expect(MysqlVersions::newerThan($server, $runs))->toBe($newer)
         ->and(MysqlVersions::major('8.0.46'))->toBe(800)->and(MysqlVersions::label(804))->toBe('8.4')
@@ -477,19 +480,34 @@ test('MySQL goes from 8.0 to 8.4 on Rocky and Alma 9, from their own packages, a
     'Alma 9 on 8.0' => ['almalinux', '9.7', '8.0.44', [804]],
     'Rocky 9 already on 8.4' => ['rocky', '9.8', '8.4.13', []],
     'Rocky 10' => ['rocky', '10.3', '8.4.13', []],
-    'Ubuntu 24.04' => ['ubuntu', '24.04', '8.0.46', []],
+    'Ubuntu 24.04 on x86_64' => ['ubuntu', '24.04', '8.0.46', [804], 'x86_64'],
+    'Ubuntu 22.04, its processor not read yet' => ['ubuntu', '22.04', '8.0.46', [804]],
+    'Ubuntu 24.04 on Arm' => ['ubuntu', '24.04', '8.0.46', [], 'aarch64'],
+    'Ubuntu 24.04 already on 8.4' => ['ubuntu', '24.04', '8.4.13', [], 'x86_64'],
+    'Ubuntu 26.04, which comes with 8.4' => ['ubuntu', '26.04', '8.4.8', [], 'x86_64'],
     'Debian, which runs MariaDB' => ['debian', '13', '11.8.9', []],
 ]);
 
-test("a MySQL database's page offers 8.4 with its name, only on a system that has it", function (string $system, bool $offered) {
-    $server = versionedServer(['os_name' => $system, 'os_version' => $system === 'rocky' ? '9.8' : '24.04']);
+test("a MySQL database's page offers 8.4 with its name, only on a system that has it", function (string $system, string $version, bool $offered) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $version, 'meta' => ['arch' => 'x86_64']]);
     versionedMysql($server);
     $database = ManagedDatabase::query()->where('type', DatabaseType::Mysql)->sole();
 
     $this->actingAs(versionedOwner($server))->get(route('servers.databases.show', [$server, $database]))->assertInertia(fn(AssertableInertia $page) => $offered
-        ? $page->where('version.type', 'mysql')->where('version.newer', [804])->where('version.labels', ['804' => '8.4'])->etc()
+        ? $page->where('version.type', 'mysql')->where('version.newer', [804])->where('version.note', null)->where('version.labels', ['804' => '8.4'])->etc()
         : $page->where('version', null)->etc());
-})->with(['Rocky 9' => ['rocky', true], 'Ubuntu' => ['ubuntu', false]]);
+})->with(['Rocky 9' => ['rocky', '9.8', true], 'Ubuntu 24.04' => ['ubuntu', '24.04', true], 'Ubuntu 26.04' => ['ubuntu', '26.04', false]]);
+
+test("on an Arm server with Ubuntu, a MySQL database's page says why it stays on 8.0 and where 8.4 runs", function () {
+    $server = versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04', 'meta' => ['arch' => 'aarch64']]);
+    versionedMysql($server);
+    $database = ManagedDatabase::query()->where('type', DatabaseType::Mysql)->sole();
+
+    $this->actingAs(versionedOwner($server))->get(route('servers.databases.show', [$server, $database]))->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('version.newer', [])
+        ->where('version.note', 'Oracle makes MySQL 8.4 for Ubuntu only for x86_64 servers, and forge-01 is an Arm server. To run 8.4, restore a backup as a new database on a server with Ubuntu 26.04, which comes with it.')
+        ->etc());
+});
 
 test('the MySQL upgrade checks, backs up, stops apps, keeps a copy and starts 8.4, then says so', function () {
     Notification::fake();
@@ -498,20 +516,20 @@ test('the MySQL upgrade checks, backs up, stops apps, keeps a copy and starts 8.
     $app = Application::factory()->for($server)->for($server->team)->create(['name' => 'blog', 'power_state' => PowerState::Active, 'current_release' => '20261216-090000']);
     $owner = versionedOwner($server);
     EngineUpgrade::claim($engine, 800, 804, false, (string) $owner->id);
-    $transport = versionedTransport((new FakeSSHTransport)->respondTo('module enable "mysql:', "coresmith-upgrade: done 8.4.13\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.4.13\n"));
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('users=$(ask', "coresmith-upgrade: done 8.4.13\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.4.13\n"));
 
     ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, [$app->id]);
 
     $order = array_values(array_filter(array_map(fn(string $command): ?string => match (true) {
-        str_contains($command, 'module list mysql') => 'check',
+        str_contains($command, 'need=$(du -sb') => 'check',
         str_contains($command, 'mysqldump') => 'back up',
-        str_contains($command, 'module enable "mysql:') => 'switch',
+        str_contains($command, 'users=$(ask') => 'switch',
         default => null,
     }, $transport->commands())));
     $upgrade = $engine->refresh()->upgrade;
 
     expect($order)->toBe(['check', 'back up', 'switch'])
-        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-upgrade:'))->every(fn(string $command): bool => preg_match('/ EXIT\npackages="' . MysqlVersions::PACKAGES . '"\n(old|now)=\$1;/', $command) === 1))->toBeTrue()
+        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-upgrade:'))->every(fn(string $command): bool => preg_match('/\npackages="' . MysqlVersions::PACKAGES . '"\n(old|now)=\$1;/', $command) === 1 && str_contains($command, 'unit=mysqld ') && !str_contains($command, 'apt-get')))->toBeTrue()
         ->and($engine->version)->toBe('8.4.13')
         ->and($upgrade)->toMatchArray(['state' => 'done', 'error' => null, 'kept' => 800, 'steps' => ['checking' => 'done', 'backing_up' => 'done', 'stopping' => 'done', 'switching' => 'done', 'starting' => 'done']])
         ->and($app->refresh()->power_state)->toBe(PowerState::Active);
@@ -525,7 +543,7 @@ test('a MySQL upgrade that is refused says why in plain words', function (string
     $engine = versionedMysql($server);
     $owner = versionedOwner($server);
     EngineUpgrade::claim($engine, 800, 804, false, (string) $owner->id);
-    versionedTransport((new FakeSSHTransport)->respondTo('module list mysql', $output, 3));
+    versionedTransport((new FakeSSHTransport)->respondTo('need=$(du -sb', $output, 3));
 
     ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
 
@@ -542,7 +560,7 @@ test('a MySQL upgrade that fails on the server puts 8.0 back, or says when nothi
     $server = versionedServer(['os_name' => 'rocky', 'os_version' => '9.8']);
     $engine = versionedMysql($server);
     EngineUpgrade::claim($engine, 800, 804, false, (string) versionedOwner($server)->id);
-    versionedTransport((new FakeSSHTransport)->respondTo('module enable "mysql:', $output, 3));
+    versionedTransport((new FakeSSHTransport)->respondTo('users=$(ask', $output, 3));
 
     ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
 
@@ -560,7 +578,7 @@ test('going back to MySQL 8.0 asks for the server by name and puts the copy from
     $engine = versionedMysql($server, '8.4.13', ['state' => 'done', 'back' => false, 'from' => 800, 'to' => 804, 'kept' => 800, 'kept_until' => now()->addDays(3)->toIso8601String()]);
     $database = ManagedDatabase::query()->where('type', DatabaseType::Mysql)->sole();
     $owner = versionedOwner($server);
-    $transport = versionedTransport((new FakeSSHTransport)->respondTo('module reset mysql', "coresmith-upgrade: done 8.0.46\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.0.46\n"));
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('forward() {', "coresmith-upgrade: done 8.0.46\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.0.46\n"));
 
     $this->actingAs($owner)->post(route('servers.databases.engine.version.back', [$server, $database]), ['name' => 'forge-01'])->assertSessionHas('success', 'Going back to MySQL 8.0.');
     ChangeEngineVersion::dispatchSync($engine->refresh(), 804, 800, true, []);
@@ -591,7 +609,7 @@ test("MySQL 8.0's copy goes after a week, and stays while 8.0 runs again", funct
 
     app()->call([new RemoveOldEngine($engine), 'handle']);
 
-    expect(str_contains(implode("\n", $transport->commands()), 'rm -rf "${kept:?}$old"'))->toBe($forgets)->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull();
+    expect(str_contains(implode("\n", $transport->commands()), 'rm -rf "${kept:?}$old" "${kept:?}$old.etc"'))->toBe($forgets)->and($engine->refresh()->upgrade['kept'] ?? null)->toBeNull();
 })->with(['on 8.4' => ['8.4.13', true], 'back on 8.0' => ['8.0.46', false]]);
 
 test("MySQL 8.0's copy is out of reach of what a replica sweeps away", function () {
@@ -599,7 +617,7 @@ test("MySQL 8.0's copy is out of reach of what a replica sweeps away", function 
     $engine = versionedMysql($server, '8.4.13', ['state' => 'done', 'back' => false, 'from' => 800, 'to' => 804, 'kept' => 800, 'kept_until' => now()->subDay()->toIso8601String()]);
     $transport = versionedTransport(new FakeSSHTransport);
     app()->call([new RemoveOldEngine($engine), 'handle']);
-    preg_match('/ kept=\/var\/lib\/(\S+-) /', implode("\n", $transport->commands()), $named);
+    preg_match('/ kept=\/var\/lib\/(\S+-)\s/', implode("\n", $transport->commands()), $named);
     $root = sys_get_temp_dir() . '/coresmith-sweep-' . Str::lower(Str::random(8));
     [$copy, $aside] = ["{$root}/{$named[1]}800", "{$root}/mysql.coresmith-1797490000"];
     array_map(fn(string $folder): bool => mkdir($folder, 0700, true) && touch($folder, now()->subMonth()->getTimestamp()), ["{$root}/mysql", $copy, $aside]);
@@ -609,4 +627,315 @@ test("MySQL 8.0's copy is out of reach of what a replica sweeps away", function 
     exec('rm -rf ' . escapeshellarg($root));
 
     expect($code)->toBe(0)->and($kept)->toBeTrue()->and($swept)->toBeTrue();
+});
+
+test("on Ubuntu, MySQL 8.4 comes from Oracle's repository with the key Coresmith ships, and the rest of the upgrade works the same", function () {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04', 'meta' => ['arch' => 'x86_64']]);
+    $engine = versionedMysql($server);
+    EngineUpgrade::claim($engine, 800, 804, false, (string) versionedOwner($server)->id);
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('users=$(ask', "coresmith-upgrade: done 8.4.13\n")->respondTo('engine mysql up', "engine mysql up 2 151 8.4.13\n"));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
+
+    $scripts = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-upgrade:'));
+    expect($engine->refresh()->version)->toBe('8.4.13')
+        ->and($engine->upgrade)->toMatchArray(['state' => 'done', 'error' => null, 'kept' => 800])
+        ->and($scripts->filter(fn(string $command): bool => str_contains($command, 'need=$(du -sb') || str_contains($command, 'users=$(ask')))->toHaveCount(2)
+        ->and($scripts->every(fn(string $command): bool => str_contains($command, 'unit=mysql ') && str_contains($command, "\nsigned=") && str_contains($command, '-----BEGIN PGP PUBLIC KEY BLOCK-----') && !str_contains($command, 'dnf ')))->toBeTrue();
+});
+
+test('an upgrade on Ubuntu that Oracle cannot serve says why before anything changes, and one that fails later says what apt said', function (string $needle, string $output, string $error) {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04']);
+    $engine = versionedMysql($server);
+    EngineUpgrade::claim($engine, 800, 804, false, (string) versionedOwner($server)->id);
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo($needle, $output, 3));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
+
+    expect($engine->refresh()->upgrade)->toMatchArray(['state' => 'failed', 'error' => $error])->and($engine->version)->toBe('8.0.46')
+        ->and(str_contains(implode("\n", $transport->commands()), 'mysqldump'))->toBe($needle === 'users=$(ask');
+})->with([
+    'an Arm server' => ['need=$(du -sb', "coresmith-upgrade: arch aarch64\n", 'Oracle makes MySQL 8.4 for Ubuntu only for x86_64 servers, and forge-01 is an Arm server. To run 8.4, restore a backup as a new database on a server with Ubuntu 26.04, which comes with it. Nothing changed.'],
+    'Oracle out of reach' => ['need=$(du -sb', "coresmith-upgrade: reach\n", "forge-01 couldn't reach repo.mysql.com, where MySQL 8.4 for Ubuntu comes from, so nothing changed. Check that forge-01 can reach it, then try again."],
+    'apt says why' => ['users=$(ask', "coresmith-upgrade: install E: Unable to locate package mysql-community-server\n", "Coresmith couldn't install MySQL 8.4 on forge-01, so it runs the version it had. It said: Unable to locate package mysql-community-server"],
+    'its packages are held' => ['users=$(ask', "coresmith-upgrade: stayed 8.0.46\n", "MySQL's packages on forge-01 stayed on 8.0.46, so Coresmith put everything back as it was. If they're locked to one version, unlock them, then try again."],
+]);
+
+test("MySQL's packages count as held only when apt holds one of them, whatever apt's message says", function (string $holds, bool $held) {
+    [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/holds", $holds);
+
+    expect($runs("held 'E: Unable to correct problems, you have held broken packages.' && echo held || echo not"))->toBe($held ? 'held' : 'not');
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    "Ubuntu's server" => ["mysql-server-8.0\n", true],
+    'the common package' => ["linux-image-generic\nmysql-common\n", true],
+    'only something else' => ["linux-image-generic\n", false],
+    'nothing' => ['', false],
+]);
+
+test("apt's own reason is what an upgrade that won't install reports, its dependency line first", function (string $log, string $said) {
+    [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/apt.log", $log);
+
+    expect($runs("log={$root}/apt.log; said"))->toBe($said);
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    'a package in the way' => ["Some packages could not be installed.\nThe following packages have unmet dependencies:\n mysql-community-server : Depends: mysql-client (= 8.4.13.1-1ubuntu24.04) but it is not going to be installed\nE: Unable to correct problems, you have held broken packages.\n", ' mysql-community-server : Depends: mysql-client (= 8.4.13.1-1ubuntu24.04) but it is not going to be installed'],
+    'a download failed' => ["Err:1 https://repo.mysql.com/apt/ubuntu noble/mysql-8.4-lts amd64 Packages\nE: Failed to fetch https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease  Could not resolve 'repo.mysql.com'\n", "E: Failed to fetch https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease  Could not resolve 'repo.mysql.com'"],
+]);
+
+test('the MySQL upgrade scripts parse on both kinds of system', function (string $system, string $script) {
+    $server = versionedServer($system === 'ubuntu' ? ['os_name' => 'ubuntu', 'os_version' => '24.04'] : ['os_name' => 'rocky', 'os_version' => '9.8']);
+    $file = tempnam(sys_get_temp_dir(), 'mysql');
+    file_put_contents($file, MysqlUpgrade::START . MysqlUpgrade::flavor($server) . $script);
+    exec('bash -n ' . escapeshellarg($file) . ' 2>&1', $said, $code);
+    unlink($file);
+
+    expect($code)->toBe(0, implode("\n", $said));
+})->with(['ubuntu', 'rocky'])->with(['prepare' => MysqlUpgrade::PREPARE, 'upgrade' => MysqlUpgrade::UPGRADE, 'back' => MysqlUpgrade::GO_BACK, 'forget' => MysqlUpgrade::FORGET]);
+
+function versionedOracle(): array
+{
+    $root = sys_get_temp_dir() . '/coresmith-oracle-' . Str::lower(Str::random(8));
+    array_map(fn(string $folder): bool => mkdir("{$root}/{$folder}", 0777, true), ['bin', 'apt/sources.list.d', 'apt/preferences.d', 'apt/apt.conf.d', 'keyrings', 'lists', 'etc/mysql/mysql.conf.d', 'etc/apparmor.d']);
+    file_put_contents("{$root}/os-release", "VERSION_CODENAME=noble\nVERSION_ID=24.04\n");
+    file_put_contents("{$root}/bin/apt-get", "#!/bin/sh\necho \"\$*\" >> {$root}/calls\n[ ! -e {$root}/apt/preferences.d/coresmith-mysql-back ] || cat {$root}/apt/preferences.d/coresmith-mysql-back >> {$root}/calls\n");
+    file_put_contents("{$root}/bin/apt-cache", "#!/bin/sh\nprintf 'mysql-community-server:\\n  Installed: (none)\\n  Candidate: 8.4.13.1-1ubuntu24.04\\n'\n");
+    file_put_contents("{$root}/bin/dpkg-query", "#!/bin/sh\nshift 3\nfor package in \"\$@\"; do cat \"{$root}/dpkg/\$package\" 2> /dev/null; done\n");
+    file_put_contents("{$root}/bin/apt-mark", "#!/bin/sh\n[ \"\$1\" = showhold ] && cat {$root}/holds 2> /dev/null\nexit 0\n");
+    array_map(fn(string $tool): bool => chmod("{$root}/bin/{$tool}", 0755), ['apt-get', 'apt-cache', 'dpkg-query', 'apt-mark']);
+    $flavor = str_replace(['/etc/apt/', '/usr/share/keyrings/', '/etc/os-release', '/var/lib/apt/lists/', '/etc/mysql/', '/etc/apparmor.d/'], ["{$root}/apt/", "{$root}/keyrings/", "{$root}/os-release", "{$root}/lists/", "{$root}/etc/mysql/", "{$root}/etc/apparmor.d/"], MysqlUpgrade::flavor(versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04'])));
+    $runs = function (string $commands) use ($root, $flavor): string {
+        exec('PATH=' . escapeshellarg("{$root}/bin:" . getenv('PATH')) . ' bash -c ' . escapeshellarg(MysqlUpgrade::START . $flavor . "settle() { :; }\n" . $commands) . ' 2>&1', $said, $code);
+        expect($code)->toBe(0, implode("\n", $said));
+
+        return implode("\n", $said);
+    };
+
+    return [$root, $runs];
+}
+
+test("Oracle's repository is written for the server's own Ubuntu, gives only MySQL's packages, and goes again on the way back", function () {
+    [$root, $runs] = versionedOracle();
+    $oracle = 'mysql-server mysql-client mysql-common mysql-community-server mysql-community-server-core mysql-community-client mysql-community-client-core mysql-community-client-plugins';
+    touch("{$root}/lists/repo.mysql.com_apt_ubuntu_dists_noble_InRelease");
+
+    expect($runs('fetch 804 && onto 804 && echo "$to"'))->toBe('8.4.13.1-1ubuntu24.04')
+        ->and(file_get_contents("{$root}/apt/sources.list.d/coresmith-mysql.list"))->toBe("deb [signed-by={$root}/keyrings/coresmith-mysql.asc] https://repo.mysql.com/apt/ubuntu noble mysql-8.4-lts\n")
+        ->and(file_get_contents("{$root}/keyrings/coresmith-mysql.asc"))->toBe(file_get_contents(resource_path(MysqlOracle::KEY)))
+        ->and(file_get_contents("{$root}/apt/preferences.d/coresmith-mysql"))->toBe("Package: *\nPin: origin repo.mysql.com\nPin-Priority: -1\n\nPackage: {$oracle}\nPin: origin repo.mysql.com\nPin-Priority: 500\n")
+        ->and(file_get_contents("{$root}/apt/apt.conf.d/52coresmith-mysql"))->toBe("Unattended-Upgrade::Origins-Pattern { \"origin=MySQL\"; };\n")
+        ->and(file_get_contents("{$root}/calls"))->toContain("update --error-on=any -o Dir::Etc::SourceList={$root}/apt/sources.list.d/coresmith-mysql.list -o Dir::Etc::SourceParts=- -o APT::Get::List-Cleanup=0\n")
+        ->toContain('install -y --no-install-recommends -o Dpkg::Options::=--force-confnew ' . implode(' ', array_map(fn(string $package): string => "{$package}=8.4.13.1-1ubuntu24.04", explode(' ', $oracle))) . "\n");
+
+    $runs('fetch 804 && onto 804');
+    expect(file_get_contents("{$root}/etc/apparmor.d/local/usr.sbin.mysqld"))->toBe("  capability dac_read_search,\n")
+        ->and($runs('onto 804 || echo refused'))->toBe('refused');
+
+    unlink("{$root}/calls");
+    $runs('own');
+    $calls = (string) file_get_contents("{$root}/calls");
+
+    expect(glob("{$root}/apt/*/*coresmith-mysql*"))->toBe([])->and(glob("{$root}/keyrings/*"))->toBe([])->and(glob("{$root}/lists/*"))->toBe([])
+        ->and($calls)->toContain('install -y --no-install-recommends --allow-downgrades -o Dpkg::Options::=--force-confold mysql-server mysql-server-8.0 mysql-server-core-8.0 mysql-client mysql-client-8.0 mysql-client-core-8.0 mysql-common mysql-community-client-plugins-')
+        ->and(substr_count($calls, "Pin: release o=Ubuntu\nPin-Priority: 1001\n"))->toBe(2);
+    exec('rm -rf ' . escapeshellarg($root));
+});
+
+test('the MySQL that is installed is read from its server package, the same when it is held, and gone ones are left out', function (array $packages, string $installed) {
+    [$root, $runs] = versionedOracle();
+    mkdir("{$root}/dpkg");
+    foreach ($packages as $package => $line) {
+        file_put_contents("{$root}/dpkg/{$package}", $line);
+    }
+
+    expect($runs('echo "$(installed)"'))->toBe($installed);
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    "Ubuntu's 8.0" => [['mysql-server-core-8.0' => "ii  8.0.46-0ubuntu0.24.04.6\n"], '800'],
+    "Ubuntu's 8.0, held" => [['mysql-server-core-8.0' => "hi  8.0.46-0ubuntu0.24.04.6\n"], '800'],
+    "Oracle's 8.4, with Ubuntu's 8.0 removed" => [['mysql-community-server-core' => "ii  8.4.13.1-1ubuntu24.04\n", 'mysql-server-core-8.0' => "rc  8.0.46-0ubuntu0.24.04.6\n"], '804'],
+    'only a client' => [['mysql-client-core-8.0' => "ii  8.0.46-0ubuntu0.24.04.6\n"], ''],
+    'nothing installed' => [['mysql-community-server-core' => "rc  8.4.13.1-1ubuntu24.04\n"], ''],
+]);
+
+test("MySQL's own settings and its AppArmor profile are kept before a switch, its settings come back on 8.4, and both come back on 8.0", function () {
+    [$root, $runs] = versionedOracle();
+    [$settings, $profile] = ["{$root}/etc/mysql/mysql.conf.d/mysqld.cnf", "{$root}/etc/apparmor.d/usr.sbin.mysqld"];
+    file_put_contents($settings, "[mysqld]\nbind-address = 127.0.0.1\nmax_binlog_size = 100M\n");
+    file_put_contents($profile, "profile ubuntu-8.0\n");
+
+    $runs("snap {$root}/kept-800.etc");
+    file_put_contents($settings, "[mysqld]\ndatadir = /var/lib/mysql\n");
+    file_put_contents($profile, "profile oracle-8.4\n");
+    $runs("lay {$root}/kept-800.etc \"\$stock\"");
+    $up = [file_get_contents($settings), file_get_contents($profile)];
+    $runs("lay {$root}/kept-800.etc");
+
+    expect($up)->toBe(["[mysqld]\nbind-address = 127.0.0.1\nmax_binlog_size = 100M\n", "profile oracle-8.4\n"])
+        ->and(file_get_contents($profile))->toBe("profile ubuntu-8.0\n")
+        ->and($runs("lay {$root}/missing.etc && echo fine"))->toBe('fine');
+    exec('rm -rf ' . escapeshellarg($root));
+});
+
+test("the key for Oracle's repository is the one Oracle publishes, with two months left before it needs renewing", function () {
+    $home = sys_get_temp_dir() . '/coresmith-gpg-' . Str::lower(Str::random(8));
+    mkdir($home, 0700);
+    $process = new Process(['gpg', '--homedir', $home, '--show-keys', '--with-colons', resource_path(MysqlOracle::KEY)]);
+    $process->run();
+    exec('rm -rf ' . escapeshellarg($home));
+    preg_match('/^fpr:+([0-9A-F]{40}):/m', $process->getOutput(), $fingerprint);
+    preg_match_all('/^(?:pub|sub)(?::[^:]*){5}:(\d*):/m', $process->getOutput(), $expiries);
+
+    expect($process->isSuccessful())->toBeTrue($process->getErrorOutput())
+        ->and($fingerprint[1] ?? null)->toBe('BCA43417C3B485DD128EC6D4B7B3B788A8D3785C')
+        ->and(min(array_map(intval(...), $expiries[1] ?: ['0'])))->toBeGreaterThan(now()->addDays(60)->getTimestamp());
+});
+
+test("a fresh Ubuntu server asked to start on 8.4 gets Oracle's, with MySQL kept to this machine before it first starts, and one on 8.0 gets Ubuntu's with Oracle's repository cleared", function (string $arch, ?int $starts, array $has, array $lacks) {
+    $server = versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04', 'meta' => ['arch' => $arch]]);
+    DatabaseEngine::startOn($server, 804, DatabaseType::Mysql);
+    $transport = (new FakeSSHTransport)->respondTo("{ systemctl is-active --quiet 'mysql'", '', 3);
+
+    app(DatabaseManager::class)->ensureServerInstalled((new SSHConnection($server, $transport))->connect(), DatabaseType::Mysql);
+
+    $command = (string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'repo.mysql.com') || str_contains($command, "'mysql-server'"));
+    expect(DatabaseEngine::of($server, DatabaseType::Mysql)->starts_on)->toBe($starts);
+    foreach ($has as $part) {
+        expect($command)->toContain($part);
+    }
+    foreach ($lacks as $part) {
+        expect($command)->not->toContain($part);
+    }
+})->with([
+    'x86_64' => ['x86_64', 804, ['dpkg --print-architecture', 'coresmith-bind.cnf', 'fetch 804 && onto 804'], ["install -y --no-install-recommends 'mysql-server'"]],
+    'Arm' => ['aarch64', null, ['forgo', "install -y --no-install-recommends 'mysql-server'"], ['onto 804']],
+]);
+
+test("Oracle's key is rewritten on a server that has its repository when it differs from the one Coresmith ships, and nowhere else", function (bool $listed, string $before, string $after) {
+    [$root, $runs] = versionedOracle();
+    $listed && touch("{$root}/apt/sources.list.d/coresmith-mysql.list");
+    $shipped = trim((string) file_get_contents(resource_path(MysqlOracle::KEY))) . "\n";
+    file_put_contents("{$root}/keyrings/coresmith-mysql.asc", $before === 'shipped' ? $shipped : $before);
+    touch("{$root}/keyrings/coresmith-mysql.asc", 1700000000);
+    $script = str_replace(['/etc/apt/', '/usr/share/keyrings/'], ["{$root}/apt/", "{$root}/keyrings/"], (string) preg_replace('/^bash -c /', '', MysqlOracle::refreshKey()));
+    exec('bash -c ' . $script . ' 2>&1', $said, $code);
+
+    clearstatcache();
+    expect($code)->toBe(0, implode("\n", $said))->and(file_get_contents("{$root}/keyrings/coresmith-mysql.asc"))->toBe($after === 'shipped' ? $shipped : $after)
+        ->and(filemtime("{$root}/keyrings/coresmith-mysql.asc") === 1700000000)->toBe($before !== "old key\n");
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    'an old key' => [true, "old key\n", 'shipped'],
+    'the same key' => [true, 'shipped', 'shipped'],
+    'no repository' => [false, "someone else's\n", "someone else's\n"],
+]);
+
+test('the engine watch refreshes Oracle\'s key on Ubuntu servers with MySQL once a day, and never on Rocky', function (string $system, string $version, int $times) {
+    $server = versionedServer(['os_name' => $system, 'os_version' => $version]);
+    versionedMysql($server, '8.4.13');
+    $transport = new FakeSSHTransport;
+
+    foreach (range(1, 3) as $check) {
+        app(EngineWatch::class)->check((new SSHConnection($server, $transport))->connect());
+    }
+
+    expect(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'cmp -s - '))->count())->toBe($times);
+})->with(['Ubuntu 24.04' => ['ubuntu', '24.04', 1], 'Rocky 9' => ['rocky', '9.8', 0]]);
+
+test("the check that repo.mysql.com answers goes through apt's proxy when the server has one", function (string $config, string $expected) {
+    [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/bin/dpkg", "#!/bin/sh\necho amd64\n");
+    file_put_contents("{$root}/bin/apt-config", "#!/bin/sh\n[ \"\$3\" != " . (str_starts_with($config, 'http:') ? 'Acquire::http::Proxy' : 'Acquire::https::Proxy') . " ] || printf '%s' " . escapeshellarg((string) preg_replace('/^http:/', '', $config)) . "\n");
+    file_put_contents("{$root}/bin/curl", "#!/bin/sh\necho \"\$*\" > {$root}/curl\n");
+    array_map(fn(string $tool): bool => chmod("{$root}/bin/{$tool}", 0755), ['dpkg', 'apt-config', 'curl']);
+
+    $runs('offered 804 && echo offered');
+
+    expect(trim((string) file_get_contents("{$root}/curl")))->toBe($expected);
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    'a proxy' => ["proxy='http://proxy.internal:3128'", '-fsS --max-time 60 --proxy http://proxy.internal:3128 -o /dev/null https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease'],
+    'only an http proxy' => ["http:proxy='http://proxy.internal:3128'", '-fsS --max-time 60 --proxy http://proxy.internal:3128 -o /dev/null https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease'],
+    'none' => ['', '-fsS --max-time 60 -o /dev/null https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease'],
+    'direct' => ["proxy='DIRECT'", '-fsS --max-time 60 -o /dev/null https://repo.mysql.com/apt/ubuntu/dists/noble/InRelease'],
+]);
+
+test("an upgrade whose packages won't change back says MySQL is stopped, which version the data is for, and what to do", function (string $said, string $error) {
+    Notification::fake();
+    $server = versionedServer(['os_name' => 'ubuntu', 'os_version' => '24.04']);
+    $engine = versionedMysql($server);
+    EngineUpgrade::claim($engine, 800, 804, false, (string) versionedOwner($server)->id);
+    versionedTransport((new FakeSSHTransport)->respondTo('users=$(ask', "{$said}\ncoresmith-upgrade: down\ncoresmith-upgrade: install E: Oracle said no\n", 3));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 800, 804, false, []);
+
+    expect($engine->refresh()->upgrade)->toMatchArray(['state' => 'failed', 'error' => $error]);
+})->with([
+    'they stayed on 8.4' => ['coresmith-upgrade: stuck 804 E: Ubuntu said no', "MySQL on forge-01 is stopped, because its packages didn't change back after the change to 8.4 failed, so it keeps MySQL 8.4 and the data for it. The copy for the other version is kept too. Fix MySQL's packages on forge-01, then choose Start on the database's page. It said: Ubuntu said no"],
+    'none is left' => ['coresmith-upgrade: stuck 0 E: Ubuntu said no', "MySQL on forge-01 is stopped, because its packages were left half changed after the change to 8.4 failed. Its data from before the change is in /var/lib/mysql, and MySQL won't start by itself until its packages are fixed. Fix them on forge-01, then choose Start on the database's page. It said: Ubuntu said no"],
+    'the data would not move' => ['coresmith-upgrade: stuck data', "MySQL on forge-01 is stopped, because Coresmith couldn't move its data folders back after the change to 8.4 failed. Nothing was deleted: the data is in /var/lib/mysql and the mysql-upgrade folders beside it. Move the one for the MySQL that's installed to /var/lib/mysql, then choose Start on the database's page."],
+]);
+
+test("Oracle's packages go on with MySQL kept to this machine first, on x86_64 only, and a failed install takes the repository away again", function () {
+    [$root, $runs] = versionedOracle();
+    mkdir("{$root}/etc/mysql/conf.d", 0777, true);
+    $install = fn(string $arch): string => (string) preg_replace('/^bash -c /', '', str_replace(['/etc/apt/', '/usr/share/keyrings/', '/etc/os-release', '/var/lib/apt/lists/', '/etc/mysql/', '/etc/apparmor.d/'], ["{$root}/apt/", "{$root}/keyrings/", "{$root}/os-release", "{$root}/lists/", "{$root}/etc/mysql/", "{$root}/etc/apparmor.d/"], MysqlOracle::install(804)));
+    file_put_contents("{$root}/bin/dpkg", "#!/bin/sh\ncat {$root}/arch\n");
+    chmod("{$root}/bin/dpkg", 0755);
+    $run = function (string $arch, string $script) use ($root): array {
+        file_put_contents("{$root}/arch", "{$arch}\n");
+        exec('PATH=' . escapeshellarg("{$root}/bin:" . getenv('PATH')) . ' bash -c ' . $script . ' 2>&1', $said, $code);
+
+        return [$code, implode("\n", $said)];
+    };
+
+    [$code, $said] = $run('arm64', $install('arm64'));
+    expect($code)->toBe(1)->and($said)->toBe('E: Oracle makes MySQL 8.4 for Ubuntu only for x86_64 servers.')->and(glob("{$root}/apt/*/*coresmith-mysql*"))->toBe([]);
+
+    [$code] = $run('amd64', $install('amd64'));
+    expect($code)->toBe(0)->and(file_get_contents("{$root}/etc/mysql/conf.d/coresmith-bind.cnf"))->toBe("[mysqld]\nbind-address = 127.0.0.1\nloose-mysqlx-bind-address = 127.0.0.1\n");
+
+    file_put_contents("{$root}/bin/apt-get", "#!/bin/sh\ncase \"\$*\" in *' install '*) echo 'E: no'; exit 100 ;; esac\n");
+    [$code] = $run('amd64', $install('amd64'));
+    expect($code)->toBe(100)->and(glob("{$root}/apt/*/*coresmith-mysql*"))->toBe([]);
+    exec('rm -rf ' . escapeshellarg($root));
+});
+
+test("Coresmith's Oracle repository is cleared before Ubuntu's 8.0 goes on, unless Oracle's server is installed", function (array $packages, bool $cleared) {
+    [$root, $runs] = versionedOracle();
+    mkdir("{$root}/dpkg");
+    foreach ($packages as $package => $line) {
+        file_put_contents("{$root}/dpkg/{$package}", $line);
+    }
+    file_put_contents("{$root}/bin/dpkg-query", "#!/bin/sh\nshift 3\nfor package in \"\$@\"; do cat \"{$root}/dpkg/\$package\" 2> /dev/null; done\n");
+    touch("{$root}/apt/sources.list.d/coresmith-mysql.list");
+    $clear = (string) preg_replace('/^bash -c /', '', str_replace(['/etc/apt/', '/usr/share/keyrings/', '/var/lib/apt/lists/'], ["{$root}/apt/", "{$root}/keyrings/", "{$root}/lists/"], MysqlOracle::clear()));
+    exec('PATH=' . escapeshellarg("{$root}/bin:" . getenv('PATH')) . ' bash -c ' . $clear);
+
+    expect(is_file("{$root}/apt/sources.list.d/coresmith-mysql.list"))->toBe(!$cleared);
+    exec('rm -rf ' . escapeshellarg($root));
+})->with([
+    'nothing installed' => [[], true],
+    "Oracle's server installed" => [['mysql-community-server-core' => 'ii '], false],
+    "Oracle's server only left behind" => [['mysql-community-server-core' => 'rc '], true],
+]);
+
+test("leaving Oracle's MySQL purges its packages, puts Ubuntu's common files back and takes the repository away", function () {
+    [$root, $runs] = versionedOracle();
+    file_put_contents("{$root}/bin/dpkg-query", "#!/bin/sh\ncase \"\$*\" in *'\${Version}'*) echo 8.4.13.1-1ubuntu24.04 ;; *) printf 'ii  mysql-community-server-core\\nrc  mysql-community-server\\nii  mysql-common\\nun  mysql-client\\n' ;; esac\n");
+    file_put_contents("{$root}/bin/dpkg", "#!/bin/sh\necho \"dpkg \$*\" >> {$root}/calls\n");
+    chmod("{$root}/bin/dpkg", 0755);
+    touch("{$root}/apt/sources.list.d/coresmith-mysql.list");
+
+    $runs('leave');
+    $calls = (string) file_get_contents("{$root}/calls");
+
+    expect($calls)->toContain("dpkg --purge mysql-community-server-core mysql-community-server\n")
+        ->toContain('install -y --allow-downgrades mysql-common')->toContain("Package: mysql-common\nPin: release o=Ubuntu\nPin-Priority: 1001")
+        ->and(glob("{$root}/apt/*/*coresmith-mysql*"))->toBe([]);
+    exec('rm -rf ' . escapeshellarg($root));
 });

@@ -484,6 +484,7 @@ final class MysqlReplicaScripts
             if command -v apt-get > /dev/null; then
                 apt-get -o DPkg::Lock::Timeout=300 purge -y "$@" > /dev/null 2>&1
                 apt-get -o DPkg::Lock::Timeout=300 autoremove --purge -y > /dev/null 2>&1
+                ! declare -F leave > /dev/null || leave
             else
                 dnf remove -y --noautoremove "$@" > /dev/null 2>&1
             fi
