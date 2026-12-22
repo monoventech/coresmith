@@ -183,6 +183,13 @@ final class AuditLog
             ->limit(self::PAGE + 1)
             ->get();
         $types = $this->types();
+        $subjects = $activities->pluck('subject');
+        app(RouteKeys::class)->remember(...$subjects->filter(fn(?Model $subject): bool => $subject instanceof Server)->all());
+        app(RouteKeys::class)->warm($subjects->map(fn(?Model $subject): ?string => match (true) {
+            $subject instanceof WebhookEndpoint => $subject->application?->server_id,
+            $subject instanceof Application, $subject instanceof ManagedDatabase, $subject instanceof Service => $subject->server_id,
+            default => null,
+        }));
 
         return [
             'events' => $activities->take(self::PAGE)->map(fn(Activity $activity): array => $this->present($activity, $types[(string) $activity->subject_type] ?? '', $viewer))->values()->all(),
@@ -233,13 +240,13 @@ final class AuditLog
     {
         return $query->with(['causer', 'subject' => fn(MorphTo $subject) => $subject->constrain([
             Team::class => fn(Builder $query) => $query->withTrashed(),
-            Server::class => fn(Builder $query) => $query->withTrashed(),
-            Application::class => fn(Builder $query) => $query->withTrashed(),
-            ManagedDatabase::class => fn(Builder $query) => $query->withTrashed(),
-            Service::class => fn(Builder $query) => $query->withTrashed(),
+            Server::class => fn(Builder $query) => $query->withTrashed()->with('team'),
+            Application::class => fn(Builder $query) => $query->withTrashed()->with('team'),
+            ManagedDatabase::class => fn(Builder $query) => $query->withTrashed()->with('team'),
+            Service::class => fn(Builder $query) => $query->withTrashed()->with('team'),
             CloudProvider::class => fn(Builder $query) => $query->withTrashed(),
             SourceProvider::class => fn(Builder $query) => $query->withTrashed(),
-            WebhookEndpoint::class => fn(Builder $query) => $query->with(['application' => fn($application) => $application->withTrashed()]),
+            WebhookEndpoint::class => fn(Builder $query) => $query->with(['application' => fn($application) => $application->withTrashed()->with('team')]),
         ])]);
     }
 

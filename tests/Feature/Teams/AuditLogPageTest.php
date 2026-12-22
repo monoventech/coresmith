@@ -8,11 +8,13 @@ use App\Models\Application;
 use App\Models\CloudProvider;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Panel\CommandPalette;
 use App\Services\SSH\SSHConnection;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 use Tests\Support\CloudBilling;
 
@@ -64,6 +66,30 @@ function auditPageEvents(User $user, array $query = []): array
 beforeEach(function () {
     CloudBilling::enable();
     $this->travelTo(CarbonImmutable::parse('2026-11-27 12:00:00'));
+});
+
+test("the audit log links each row without loading its subject's team one at a time", function () {
+    $queries = function (int $each): int {
+        $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
+        $owner = auditPageOwner($team);
+        collect(range(1, $each))->each(function (int $n) use ($team) {
+            $server = Server::factory()->for($team)->create(['name' => "web-{$n}"]);
+            auditPageAt('server_provisioned', $server);
+            auditPageAt('application_created', Application::factory()->for($team)->for($server)->create(['name' => "shop-{$n}"]));
+            auditPageAt('database_created', ManagedDatabase::factory()->for($team)->for($server)->create(['name' => "shop_{$n}"]));
+            auditPageAt('service_created', Service::factory()->for($team)->for($server)->create(['name' => "bot-{$n}"]));
+        });
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        expect(auditPageEvents($owner))->toHaveCount($each * 4);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(4))->toBe($queries(1));
 });
 
 test('an owner reads the audit log newest first: when, who, what happened and to which thing', function () {
