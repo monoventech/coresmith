@@ -28,7 +28,6 @@ use App\Services\Runtime\RepositoryProbe;
 use App\Services\SafeName;
 use App\Services\Server\ServerReachability;
 use App\Services\SSH\KeyPairGenerator;
-use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Str;
@@ -40,23 +39,51 @@ final class RepositoryReader
 
     private const SETUP_FAILED = 70;
 
+    private const KEY_FAILED = 74;
+
     private const SECONDS = 300;
 
     private const CONNECT_SECONDS = 10;
 
     private const READ_KEY_TITLE = 'Coresmith: reading for Add an app';
 
+    private const LEFTOVER = 'read-[a-z0-9]{20}';
+
+    private const KEY_FOLDER = "mkdir -p '" . DeployKeyManager::KEY_DIR . "' && chown root:root '" . DeployKeyManager::KEY_DIR . "' && chmod 700 '" . DeployKeyManager::KEY_DIR . "'";
+
+    private const TOKEN = <<<'BASH'
+    IFS= read -r {variable}
+    exec </dev/null
+    export {variable} GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1={helper}
+    BASH;
+
+    private const FORGET_TOKEN = 'unset {variable} GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1; export GIT_CONFIG_COUNT=1';
+
+    private const KEY = <<<'BASH'
+    trap 'kill "$SSH_AGENT_PID" 2>/dev/null; rm -rf "$dir"' EXIT
+    key=$(cat)
+    exec </dev/null
+    printf '%s\n' "$key" | ssh-add -q - 2>&1 || exit 74
+    unset key
+    printf '%s\n' {public} > "$dir/key.pub"
+    printf -v GIT_SSH_COMMAND 'ssh -i %q -o IdentityAgent=SSH_AUTH_SOCK %s' "$dir/key.pub" {options}
+    export GIT_SSH_COMMAND
+    BASH;
+
+    private const FORGET_KEY = 'kill "$SSH_AGENT_PID" 2>/dev/null';
+
     private const SCRIPT = <<<'BASH'
     set -o pipefail
     export GIT_TERMINAL_PROMPT=0
     limit=; if command -v timeout >/dev/null 2>&1; then limit='timeout 120'; fi
-    {credentials}
     dir=$(mktemp -d "${TMPDIR:-/tmp}/coresmith-read.XXXXXXXX") || exit 70
     trap 'rm -rf "$dir"' EXIT
+    {credentials}
     $limit git clone --quiet --depth 1 --filter=blob:none --no-checkout --single-branch --branch {branch} -- {url} "$dir/repo" 2>&1 || exit 71
     cd "$dir/repo" || exit 70
     git sparse-checkout set --no-cone {patterns} 2>&1 || exit 72
     $limit git -c core.symlinks=false checkout --quiet 2>&1 || exit 73
+    {forget}
     printf '@@commit %s\n' "$(git rev-parse HEAD)"
     printf '@@arch %s\n' "$(uname -m)"
     {folders}
@@ -96,34 +123,33 @@ final class RepositoryReader
             return RepositoryRead::failed($this->turnedAway($server, $failure, "Coresmith couldn't reach {$server->name} over SSH, so it couldn't read the repository. Try again once the server is back."), false);
         }
 
-        $name = 'read-' . Str::lower(Str::random(20));
         $token = null;
         $secret = null;
+        $public = null;
         $readKey = null;
 
         try {
             if ($access->github !== null) {
                 $token = app(GitProviderFactory::class)->github($access->github)->cloneToken((string) $access->repositoryId);
-                $secret = $this->tokens->pathFor($name);
-                $this->install($connection, $secret, $this->tokens->content($token));
-                $credentials = 'export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1=' . escapeshellarg($this->tokens->helper($secret));
+                $secret = $token;
             } elseif ($access->application !== null) {
                 $application = $this->keys->ensure($access->application);
-                $secret = DeployKeyManager::KEY_DIR . '/' . $name;
-                $this->install($connection, $secret, (string) $application->deploy_key_private);
-                $credentials = 'export GIT_SSH_COMMAND=' . escapeshellarg($this->keys->sshCommand($application, $secret));
+                [$secret, $public] = [(string) $application->deploy_key_private, (string) $application->deploy_key_public];
             } elseif ($access->oauth !== null) {
                 $client = app(GitProviderFactory::class)->for($access->oauth);
                 $pair = app(KeyPairGenerator::class)->generate();
                 $readKey = [$client, $client->createDeployKey((string) $access->fullName, $pair->publicKey, self::READ_KEY_TITLE)];
-                $secret = DeployKeyManager::KEY_DIR . '/' . $name;
-                $this->install($connection, $secret, $pair->privateKey);
-                $credentials = 'export GIT_SSH_COMMAND=' . escapeshellarg($this->keys->sshCommandAt($secret));
-            } else {
-                $credentials = '';
+                [$secret, $public] = [$pair->privateKey, $pair->publicKey];
             }
 
-            $result = $connection->execute($this->command($access->url, $branch, $subfolder, $credentials), sudo: true, timeout: self::SECONDS);
+            if ($public !== null) {
+                $connection->execute($this->keyFolder($server), sudo: true)->throw();
+            }
+
+            $command = $this->command($access->url, $branch, $subfolder, $secret !== null, $public);
+            $result = $secret === null
+                ? $connection->execute($command, sudo: true, timeout: self::SECONDS)
+                : $connection->executeWithInput($command, rtrim($secret) . "\n", self::SECONDS, sudo: true);
         } catch (GitHubInstallationException $refusal) {
             return RepositoryRead::failed($this->gitHubRefusal($access, $refusal), $refusal->kind !== GitHubInstallationException::UNREACHABLE);
         } catch (GitProviderException $refusal) {
@@ -133,10 +159,6 @@ final class RepositoryReader
         } catch (Throwable $failure) {
             return RepositoryRead::failed($this->turnedAway($server, $failure, "Coresmith lost its connection to {$server->name} while reading the repository. Try again."), false);
         } finally {
-            if ($secret !== null) {
-                rescue(fn() => $connection->execute('rm -f ' . escapeshellarg($secret), sudo: true), report: false);
-            }
-
             if ($token !== null) {
                 rescue(fn() => app(GitHubAppApi::class)->revokeToken($token), report: false);
             }
@@ -151,28 +173,38 @@ final class RepositoryReader
         return $this->result($result->exitCode, $result->output, $server, $access, $branch, $subfolder);
     }
 
-    private function install(SSHConnection $connection, string $path, #[\SensitiveParameter] string $content): void
+    private function keyFolder(Server $server): string
     {
-        $connection->execute('mkdir -p ' . escapeshellarg(DeployKeyManager::KEY_DIR) . ' && chown root:root ' . escapeshellarg(DeployKeyManager::KEY_DIR) . ' && chmod 700 ' . escapeshellarg(DeployKeyManager::KEY_DIR), sudo: true)->throw();
-        $connection->execute('install -m 600 /dev/null ' . escapeshellarg($path), sudo: true)->throw();
-        $connection->uploadContent($content, $path);
+        $keep = Application::withTrashed()->where('server_id', $server->getKey())->pluck('slug')
+            ->filter(fn(mixed $slug): bool => preg_match('/^' . self::LEFTOVER . '$/', (string) $slug) === 1)
+            ->map(fn(string $slug): string => '! -name ' . escapeshellarg($slug) . ' ! -name ' . escapeshellarg($slug . CloneToken::SUFFIX) . ' ')
+            ->implode('');
+
+        return self::KEY_FOLDER . " && { find '" . DeployKeyManager::KEY_DIR . "' -maxdepth 1 -type f -regextype posix-extended -regex '.*/" . self::LEFTOVER . "(\\.git-token)?' {$keep}-delete 2>/dev/null || true; }";
     }
 
-    private function command(string $url, string $branch, string $subfolder, string $credentials): string
+    private function command(string $url, string $branch, string $subfolder, bool $secret, ?string $public): string
     {
-        return 'echo ' . escapeshellarg(base64_encode($this->script($url, $branch, $subfolder, $credentials))) . ' | base64 -d | ' . self::MARKER . ' bash -s';
+        [$credentials, $forget] = match (true) {
+            $public !== null => [strtr(self::KEY, ['{public}' => escapeshellarg(trim($public)), '{options}' => escapeshellarg($this->keys->sshOptions())]), self::FORGET_KEY],
+            $secret => [strtr(self::TOKEN, ['{variable}' => CloneToken::VARIABLE, '{helper}' => escapeshellarg($this->tokens->environmentHelper())]), strtr(self::FORGET_TOKEN, ['{variable}' => CloneToken::VARIABLE])],
+            default => ['', ''],
+        };
+
+        return self::MARKER . ($public === null ? '' : ' ssh-agent') . ' bash -c "$(echo ' . escapeshellarg(base64_encode($this->script($url, $branch, $subfolder, $credentials, $forget))) . ' | base64 -d)"';
     }
 
-    public function script(string $url, string $branch, string $subfolder, string $credentials = ''): string
+    public function script(string $url, string $branch, string $subfolder, string $credentials = '', string $forget = ''): string
     {
         $prefix = $subfolder === '' ? '' : $subfolder . '/';
         $patterns = array_map(fn(string $file): string => escapeshellarg('/' . $prefix . $file), [...RepositoryProbe::FILES, ...RepositoryProbe::GLOBS, ...RepositoryProbe::MARKERS, ...RepositoryProbe::GO_GLOBS, ...RepositoryProbe::RUST_GLOBS, RepositoryProbe::COMPOSER_LOCK]);
         $folder = $subfolder === ''
             ? 'app="$dir/repo"'
-            : 'if [ "$(git cat-file -t ' . escapeshellarg('HEAD:' . $subfolder) . ' 2>/dev/null)" != tree ]; then printf \'@@nodir\n\'; exit 0; fi' . "\n" . 'app="$dir/repo"/' . escapeshellarg($subfolder) . "\n" . 'mkdir -p "$app"';
+            : 'if [ "$(git ls-tree -d HEAD -- ' . escapeshellarg($subfolder) . ' | cut -d " " -f 2)" != tree ]; then printf \'@@nodir\n\'; exit 0; fi' . "\n" . 'app="$dir/repo"/' . escapeshellarg($subfolder) . "\n" . 'mkdir -p "$app"';
 
         return strtr(self::SCRIPT, [
             '{credentials}' => $credentials,
+            '{forget}' => $forget,
             '{branch}' => escapeshellarg($branch),
             '{url}' => escapeshellarg($url),
             '{patterns}' => implode(' ', $patterns),
@@ -201,8 +233,16 @@ final class RepositoryReader
             return new RepositoryRead($this->probe->parse($output, $subfolder), $commit, installed: $this->installed($output), extensions: $this->extensions($output), arch: $arch, folders: AppFolders::in($output));
         }
 
+        if (str_contains($output, 'No space left on device')) {
+            return RepositoryRead::failed("{$server->name} is out of disk space, so Coresmith couldn't read the repository. Free some space, then try again.", false);
+        }
+
         if ($exitCode === self::SETUP_FAILED) {
             return RepositoryRead::failed("Coresmith couldn't make a temporary folder on {$server->name} to read the repository. Check the server has free disk space, then try again.", false);
+        }
+
+        if ($exitCode === self::KEY_FAILED || ($exitCode === 127 && str_contains($output, 'ssh-agent'))) {
+            return RepositoryRead::failed("{$server->name} couldn't load the key Coresmith reads the repository with. It said: " . RefusalReason::sentence((string) Str::afterLast(trim($output), "\n")) . " Check OpenSSH's client is installed on {$server->name}, then try again.", false);
         }
 
         $failure = GitFailure::from($output, new Application(['repository_url' => $access->url, 'repository_branch' => $branch]));

@@ -125,9 +125,9 @@ function stackEndpointSetup(array $changes = []): array
     return ['type' => 'php', 'framework' => 'laravel', 'repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'small', ...$changes];
 }
 
-function stackEndpointKeyFile(FakeSSHTransport $transport): ?string
+function stackEndpointReadKey(FakeSSHTransport $transport): ?string
 {
-    return collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+    return $transport->inputFor(RepositoryReader::MARKER);
 }
 
 test('Edit setup reads a git@ repository with the app\'s own deploy key, and the setup saves as checked', function () {
@@ -141,10 +141,8 @@ test('Edit setup reads a git@ repository with the app\'s own deploy key, and the
         ->assertJsonPath('state', 'read')
         ->assertJsonPath('verdict', 'ready')
         ->json('id');
-    $keyFile = (string) stackEndpointKeyFile($transport);
-
-    expect($transport->uploads()[$keyFile] ?? null)->toBe($shop->deploy_key_private)
-        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+    expect(stackEndpointReadKey($transport))->toBe($shop->deploy_key_private)
+        ->and($transport->uploads())->toBe([]);
 
     $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), stackEndpointSetup(['app_size' => 'medium', 'detection' => $id]))
         ->assertSessionHasNoErrors();
@@ -160,7 +158,7 @@ test('Edit setup reads a git@ address the app moves to with the same key', funct
     stackEndpointGet($owner, $server, ['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
         ->assertJsonPath('state', 'read');
 
-    expect($transport->uploads()[(string) stackEndpointKeyFile($transport)] ?? null)->toBe($shop->deploy_key_private);
+    expect(stackEndpointReadKey($transport))->toBe($shop->deploy_key_private);
 });
 
 test('a deploy key refused on Edit setup says how to add it, and does not stop the setup saving', function (string $output, string $failure) {

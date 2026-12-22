@@ -627,12 +627,13 @@ test('detection reads a GitLab pick over SSH with a read-only key Coresmith adds
         ->assertOk()
         ->assertJsonPath('state', 'read');
 
-    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+    $key = (string) $transport->inputFor(RepositoryReader::MARKER);
 
-    expect($transport->uploads()[$keyFile])->toContain('PRIVATE KEY')
+    expect($key)->toContain('PRIVATE KEY')
+        ->and($transport->uploads())->toBe([])
         ->and(gitHostsReadScript($transport))->toContain("-- 'git@gitlab.com:acme/site.git'")
-        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->uploads())]))->not->toContain('gl-token')
-        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+        ->and(gitHostsReadScript($transport))->not->toContain('PRIVATE KEY')
+        ->and(implode("\n", [...$transport->commands(), $key]))->not->toContain('gl-token');
     Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys') && $request['can_push'] === false);
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys/7'));
 });
@@ -647,7 +648,8 @@ test('detection of a Bitbucket pick reads over SSH with a key it takes off again
         ->assertJsonPath('state', 'read');
 
     expect(gitHostsReadScript($transport))->toContain("-- 'git@bitbucket.org:acme/site.git'")
-        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->uploads())]))->not->toContain('bb-token');
+        ->and($transport->uploads())->toBe([])
+        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->inputs())]))->not->toContain('bb-token');
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/repositories/acme/site/deploy-keys/11'));
 });
 
@@ -661,7 +663,8 @@ test('detection says what to do when GitLab will not let the account add a key t
         ->assertJsonPath('state', 'failed')
         ->assertJsonPath('failure', "GitLab didn't let Coresmith add a key to read acme/site. It said: 403 Forbidden. Pick the stack yourself, or make acme-gl a maintainer of the repository.");
 
-    expect($transport->uploads())->toBe([]);
+    expect($transport->uploads())->toBe([])
+        ->and($transport->inputs())->toBe([]);
 });
 
 test('detection of a repository the GitLab account cannot see says so before reading anything', function () {
@@ -684,9 +687,7 @@ function gitHostsSetupApp(Team $team, Server $server, SourceProvider $connection
 
 function gitHostsReadKey(FakeSSHTransport $transport): ?string
 {
-    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
-
-    return $keyFile === null ? null : $transport->uploads()[$keyFile];
+    return $transport->inputFor(RepositoryReader::MARKER);
 }
 
 test('Edit setup reads a linked app with its own deploy key, adds no other, and saves as checked', function (SourceProviderType $type, string $repositoryId, string $url) {
