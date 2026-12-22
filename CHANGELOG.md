@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.81 (2026-12-22)
+
+### Added
+- feat: pick GitLab and Bitbucket repositories in Add an app, and Coresmith adds their deploy key and webhook (#408)
+
+### Fixed
+- fix: phpseclib 3.0.60, Fortify 1.45, league/commonmark 2.11.1 and jmespath 2.11, past this week's advisories (#410)
+- fix: deleting a team takes its apps' GitLab and Bitbucket webhooks and deploy keys off the repositories (#409)
+
 ## v0.8.80 (2026-12-19)
 
 ### Added
