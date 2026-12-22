@@ -22,6 +22,8 @@ function placesQueriesTeam(int $others): array
         $other = $server("other-{$n}");
         ManagedDatabase::factory()->for($team)->for($other)->create(['type' => DatabaseType::Postgresql]);
         DatabaseReplica::factory()->create(['server_id' => $server("primary-{$n}")->id, 'replica_server_id' => $other->id, 'type' => DatabaseType::Postgresql]);
+        ManagedDatabase::factory()->for($team)->for($server("holder-{$n}"))->create(['type' => DatabaseType::Postgresql]);
+        $server("plain-{$n}");
     });
 
     return [$team->owner->fresh(), $home->fresh(), $database->fresh()];
@@ -63,7 +65,21 @@ test('a replica place still says why each server is out', function () {
     $reasons = collect(app(ReplicaPlaces::class)->for($owner, $home, DatabaseType::Postgresql))->pluck('reason', 'name');
 
     expect($reasons['other-1'])->toBe('It ' . DatabaseReplica::query()->where('replica_server_id', Server::query()->where('name', 'other-1')->value('id'))->firstOrFail()->holding() . '.')
-        ->and($reasons['primary-1'])->toBe('It has a replica of its own.');
+        ->and($reasons['primary-1'])->toBe('It has a replica of its own.')
+        ->and($reasons['holder-1'])->toBe('It has PostgreSQL databases of its own.')
+        ->and($reasons['plain-1'])->toBeNull();
+});
+
+test('a restore target that already holds PostgreSQL databases is not refused a version only a fresh server would lack', function () {
+    [$owner, , $database] = placesQueriesTeam(1);
+    $rocky = Server::factory()->for($database->team)->active()->create(['name' => 'rocky', 'os_name' => 'rocky', 'os_version' => '9.5', 'meta' => [], 'public_addresses' => ['ipv4' => '203.0.113.7', 'ipv6' => []]]);
+    $places = fn(): ?string => collect(app(RestorePlaces::class)->for($owner, $database, [15]))->firstWhere('name', 'rocky')['reason'];
+
+    expect($places())->toBe("can't have PostgreSQL 15, which this needs");
+
+    ManagedDatabase::factory()->for($database->team)->for($rocky)->create(['type' => DatabaseType::Postgresql, 'is_external' => true]);
+
+    expect($places())->toBeNull();
 });
 
 test('a server whose system is not known yet is named as one, without a warning', function () {
