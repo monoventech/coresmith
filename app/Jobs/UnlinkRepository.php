@@ -41,10 +41,12 @@ final class UnlinkRepository implements ShouldQueue
 
         foreach ($application->webhookEndpoints()->whereNotNull('hook_id')->get() as $endpoint) {
             rescue(fn() => $client->deleteWebhook($repository, (string) $endpoint->hook_id), report: false);
+            $endpoint->forceFill(['hook_id' => null])->save();
         }
 
         if ($application->repository_key_id !== null) {
             rescue(fn() => $client->deleteDeployKey($repository, (string) $application->repository_key_id), report: false);
+            $application->forceFill(['repository_key_id' => null])->saveQuietly();
         }
     }
 }

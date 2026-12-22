@@ -575,6 +575,8 @@ test('removing the app takes its webhook and deploy key off the repository', fun
 
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/projects/acme%2Fsite/hooks/9'));
     Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys/7'));
+    expect(Application::withTrashed()->findOrFail($application->id)->repository_key_id)->toBeNull()
+        ->and(WebhookEndpoint::query()->where('application_id', $application->id)->whereNotNull('hook_id')->exists())->toBeFalse();
 });
 
 test('removing an app that was never linked asks GitLab nothing', function () {
