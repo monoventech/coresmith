@@ -13,6 +13,7 @@ use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
 use App\Exceptions\GitProviderException;
 use App\Exceptions\SubmoduleRefused;
+use App\Jobs\LinkRepository;
 use App\Models\Application;
 use App\Models\Server;
 use App\Models\SourceProvider;
@@ -50,9 +51,10 @@ final class StackDetectionController extends Controller
             'repository_id' => ['nullable', 'string', 'regex:/^(?:' . Repository::ID_PATTERN . ')\z/'],
             'repository_branch' => ['required', 'string', 'max:255', 'regex:' . SafeName::BRANCH_PATTERN],
             'directory' => ['nullable', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
+            'application_id' => ['nullable', 'string', 'ulid'],
         ]);
 
-        $access = $this->access($request->user(), $server, $validated);
+        $access = $this->setupAccess($request->user(), $server, $validated) ?? $this->access($request->user(), $server, $validated);
 
         if (is_string($access)) {
             return response()->json(['state' => 'failed', 'failure' => $access, 'definitive' => true]);
@@ -120,6 +122,31 @@ final class StackDetectionController extends Controller
                 return ['path' => $entry['path'], 'source' => $entry['url'], 'refused' => $refused->getMessage()];
             }
         }, Submodules::fromFile($file));
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     */
+    private function setupAccess(User $user, Server $server, array $validated): ?RepositoryAccess
+    {
+        $id = $validated['application_id'] ?? null;
+        $application = is_string($id) ? Application::query()->where('server_id', $server->getKey())->whereNotNull('deploy_key_public')->find($id) : null;
+
+        if (!$application instanceof Application || !$user->can('update', $application)) {
+            return null;
+        }
+
+        if ($application->source_provider_id === null) {
+            $url = (string) ($validated['repository_url'] ?? '');
+
+            return str_starts_with($url, 'git@') ? RepositoryAccess::forSetup($application, $url) : null;
+        }
+
+        $connection = $application->sourceProvider;
+        $same = (string) $application->source_provider_id === (string) ($validated['source_provider_id'] ?? '')
+            && (string) $application->repository_id === (string) ($validated['repository_id'] ?? '');
+
+        return $same && $connection !== null && $application->repository_key_id !== null && in_array($connection->type, LinkRepository::TYPES, true) ? RepositoryAccess::linkedForSetup($application, $connection) : null;
     }
 
     /**

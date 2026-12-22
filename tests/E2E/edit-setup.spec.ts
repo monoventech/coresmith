@@ -109,6 +109,25 @@ test.describe("an app's setup", () => {
         await expect(detection).not.toContainText('add the app')
     })
 
+    test("a git@ repository is read with the app's own deploy key", async ({ page }, testInfo) => {
+        const app = own(testInfo, 'unchecked')
+        const asked: URL[] = []
+
+        await page.route(REPOSITORY_READS, (route) => {
+            asked.push(new URL(route.request().url()))
+
+            return route.fulfill({ json: READ })
+        })
+        await gotoApplication(page, 'bench-01', app)
+        await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()
+
+        await expect(page.getByTestId('stack-detection')).toContainText(
+            'Filled in from the repository at 4b1d9e7. Check it, then save the setup.'
+        )
+        expect(asked.at(-1)?.searchParams.get('repository_url')).toBe(`git@gitlab.com:acme/${app}.git`)
+        expect(asked.at(-1)?.searchParams.get('application_id')).toMatch(/^[0-9a-hjkmnp-tv-z]{26}$/i)
+    })
+
     test('warns when config/database.yml leaves production databases without a file, so the app can switch to SQLite', async ({
         page
     }, testInfo) => {

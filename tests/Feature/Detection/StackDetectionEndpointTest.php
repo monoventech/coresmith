@@ -2,17 +2,21 @@
 
 declare(strict_types=1);
 
+use App\Enums\ApplicationType;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\Application;
 use App\Models\PackageCredential;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Detection\RepositoryReader;
+use App\Services\Git\DeployKeyManager;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Tests\Support\CloudBilling;
 use Tests\Support\FakeSSHTransport;
@@ -96,6 +100,119 @@ test('a git@ url is never read before the app exists', function () {
 
     expect($transport->commands())->toBe([]);
 });
+
+function stackEndpointKeyedApp(Server $server, array $attributes = []): Application
+{
+    return app(DeployKeyManager::class)->ensure(Application::factory()->for($server->team)->for($server)->create([
+        'name' => 'shop',
+        'type' => ApplicationType::Php,
+        'framework' => 'laravel',
+        'repository_url' => 'git@github.com:acme/shop.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/public',
+        'app_size' => 'small',
+        'source_provider_id' => null,
+        ...$attributes,
+    ]));
+}
+
+function stackEndpointKeyFile(FakeSSHTransport $transport): ?string
+{
+    return collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+}
+
+test('Edit setup reads a git@ repository with the app\'s own deploy key, and the setup saves as checked', function () {
+    Queue::fake();
+    [$owner, $server] = stackEndpointServer();
+    $shop = stackEndpointKeyedApp($server);
+    $transport = stackEndpointAnswer('laravel-13');
+
+    $id = stackEndpointGet($owner, $server, ['repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
+        ->assertOk()
+        ->assertJsonPath('state', 'read')
+        ->assertJsonPath('verdict', 'ready')
+        ->json('id');
+    $keyFile = (string) stackEndpointKeyFile($transport);
+
+    expect($transport->uploads()[$keyFile] ?? null)->toBe($shop->deploy_key_private)
+        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), [
+        'type' => 'php',
+        'framework' => 'laravel',
+        'repository_url' => 'git@github.com:acme/shop.git',
+        'repository_branch' => 'main',
+        'directory' => '/',
+        'web_directory' => '/public',
+        'app_size' => 'medium',
+        'detection' => $id,
+    ])->assertSessionHasNoErrors();
+
+    expect($shop->fresh()->repository_check)->toBe(['state' => 'passed', 'commit' => '9f3c2e1a4b5c6d7e8f9012345678901234567890']);
+});
+
+test('Edit setup reads a git@ address the app moves to with the same key', function () {
+    [$owner, $server] = stackEndpointServer();
+    $shop = stackEndpointKeyedApp($server);
+    $transport = stackEndpointAnswer('laravel-13');
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
+        ->assertJsonPath('state', 'read');
+
+    expect($transport->uploads()[(string) stackEndpointKeyFile($transport)] ?? null)->toBe($shop->deploy_key_private);
+});
+
+test('a deploy key refused on Edit setup says how to add it, and does not stop the setup saving', function (string $output, string $failure) {
+    [$owner, $server] = stackEndpointServer();
+    $shop = stackEndpointKeyedApp($server);
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, $output, 128));
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
+        ->assertJsonPath('state', 'failed')
+        ->assertJsonPath('definitive', false)
+        ->assertJsonPath('failure', $failure);
+})->with([
+    'refused' => ["git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n", "github.com refused this app's deploy key, so Coresmith couldn't read git@github.com:acme/shop.git. Copy the public key on the app page and add it to the repository's deploy keys."],
+    'unseen' => ["ERROR: Repository not found.\nfatal: Could not read from remote repository.\n", "There's no repository at git@github.com:acme/shop.git that this app's deploy key can read. Check the URL is right and the key is among the repository's deploy keys."],
+]);
+
+test('a branch the app\'s key cannot find is still settled on Edit setup', function () {
+    [$owner, $server] = stackEndpointServer();
+    $shop = stackEndpointKeyedApp($server);
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, "warning: Could not find remote branch nope to clone.\nfatal: Remote branch nope not found in upstream origin\n", 128));
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'nope', 'application_id' => $shop->id])
+        ->assertJsonPath('state', 'failed')
+        ->assertJsonPath('definitive', true)
+        ->assertJsonPath('failure', "Branch nope isn't in the repository. Check the branch name.");
+});
+
+test('Edit setup reads nothing with a key the app does not have yet, or one that is not theirs to use', function (string $case) {
+    [$owner, $server] = stackEndpointServer();
+    $shop = stackEndpointKeyedApp($server);
+    $user = $owner;
+
+    if ($case === 'no key yet') {
+        $shop->forceFill(['deploy_key_private' => null, 'deploy_key_public' => null])->save();
+    } elseif ($case === 'a developer who did not add it') {
+        $user = CloudBilling::member($server->team, TeamRole::Developer);
+        app(TeamAccess::class)->grant($server->team, $user, $server);
+    } elseif ($case === 'on another server') {
+        $shop->forceFill(['server_id' => Server::factory()->for($server->team)->create(['status' => ServerStatus::Active])->id])->save();
+    } else {
+        $other = Team::factory()->owned()->create();
+        $shop->forceFill(['team_id' => $other->id, 'server_id' => Server::factory()->for($other)->create()->id])->save();
+    }
+
+    $transport = stackEndpointAnswer('laravel-13');
+
+    stackEndpointGet($user, $server, ['repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
+        ->assertOk()
+        ->assertJsonPath('state', 'needs_key');
+
+    expect($transport->commands())->toBe([]);
+})->with(['no key yet', 'a developer who did not add it', 'on another server', "another team's app"]);
 
 test('detection waits for a server that is not ready', function () {
     [$owner, $server] = stackEndpointServer(['status' => ServerStatus::Creating]);

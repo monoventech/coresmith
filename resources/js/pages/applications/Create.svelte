@@ -90,6 +90,7 @@
         action: string
         back: string
         application: {
+            id: string
             name: string
             source:
                 | { kind: 'url'; url: string }
@@ -534,13 +535,15 @@
         }
 
         const directory = folder === '/' ? {} : { directory: folder }
+        const own = editing ? { application_id: editing.application.id } : {}
 
         if (linked) {
             return {
                 source_provider_id: linked.connection_id,
                 repository_id: linked.repository_id,
                 repository_branch: branch,
-                ...directory
+                ...directory,
+                ...own
             }
         }
 
@@ -554,7 +557,7 @@
         }
 
         return !connection && repositoryUrl.trim() !== ''
-            ? { repository_url: repositoryUrl.trim(), repository_branch: branch, ...directory }
+            ? { repository_url: repositoryUrl.trim(), repository_branch: branch, ...directory, ...own }
             : null
     }
 
@@ -574,7 +577,9 @@
             return
         }
 
-        if (request.repository_url !== undefined && !request.repository_url.startsWith('https://')) {
+        const withKey = editing !== null && request.repository_url?.startsWith('git@') === true
+
+        if (request.repository_url !== undefined && !request.repository_url.startsWith('https://') && !withKey) {
             reading = false
             detection = request.repository_url.startsWith('git@') ? { state: 'needs_key' } : null
 

@@ -7,12 +7,16 @@ import {
     gotoServer,
     main,
     own,
+    REPOSITORY_READS,
     test,
     toast,
     useTheme
 } from './support/fixtures'
 
 const SHOP_PENDING = "Coresmith is adding this app's deploy key and a webhook for pushes to larkspur/shop on GitLab."
+
+const SHOP_KEY_REFUSED =
+    "GitLab refused this app's deploy key for larkspur/shop, so Coresmith couldn't read it. Copy the public key on the app page and add it to the repository's deploy keys."
 
 async function openAddApp(page: Page) {
     await gotoServer(page, 'lark-01', 'larkspur')
@@ -28,6 +32,21 @@ function branchSuggestions(page: Page) {
     return page
         .locator('#repository-branches option')
         .evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value))
+}
+
+async function openShopSetup(page: Page) {
+    const asked: URL[] = []
+
+    await page.route(REPOSITORY_READS, (route) => {
+        asked.push(new URL(route.request().url()))
+
+        return route.fulfill({ json: { state: 'failed', failure: SHOP_KEY_REFUSED, definitive: false } })
+    })
+    await gotoApplication(page, 'lark-01', 'shop', 'larkspur')
+    await page.getByTestId('setup-card').getByRole('link', { name: 'Edit setup' }).click()
+    await expect(page.getByTestId('stack-detection')).toContainText(SHOP_KEY_REFUSED)
+
+    return asked
 }
 
 function isApplicationStore(url: string, method: string) {
@@ -179,4 +198,30 @@ test.describe('a GitLab app page', () => {
         await expect(access.getByRole('alert')).toHaveCount(0)
         await expect(access.getByRole('button', { name: 'Try again' })).toHaveCount(0)
     })
+})
+
+test.describe('Edit setup on a GitLab app', () => {
+    test.afterEach(async ({ page }) => {
+        await backToMonoven(page)
+    })
+
+    test("reads the repository with the app's own key, and a refused key still lets the setup save", async ({
+        page
+    }) => {
+        const asked = await openShopSetup(page)
+
+        await expect(page.getByTestId('stack-detection')).toContainText(`${SHOP_KEY_REFUSED} You can still save.`)
+        await expect(page.getByRole('button', { name: 'Save setup' })).toBeEnabled()
+        expect(asked.at(-1)?.searchParams.get('repository_id')).toBe('51001')
+        expect(asked.at(-1)?.searchParams.get('application_id')).toMatch(/^[0-9a-hjkmnp-tv-z]{26}$/i)
+    })
+
+    for (const theme of ['light', 'dark'] as const) {
+        test(`a refused key on Edit setup has no serious or critical violations in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await openShopSetup(page)
+
+            expect(await blockingViolations(page)).toEqual([])
+        })
+    }
 })

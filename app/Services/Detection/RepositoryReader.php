@@ -105,6 +105,11 @@ final class RepositoryReader
                 $secret = $this->tokens->pathFor($name);
                 $this->install($connection, $secret, $this->tokens->content($token));
                 $credentials = 'export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1=' . escapeshellarg($this->tokens->helper($secret));
+            } elseif ($access->application !== null) {
+                $application = $this->keys->ensure($access->application);
+                $secret = DeployKeyManager::KEY_DIR . '/' . $name;
+                $this->install($connection, $secret, (string) $application->deploy_key_private);
+                $credentials = 'export GIT_SSH_COMMAND=' . escapeshellarg($this->keys->sshCommand($application, $secret));
             } elseif ($access->oauth !== null) {
                 $client = app(GitProviderFactory::class)->for($access->oauth);
                 $pair = app(KeyPairGenerator::class)->generate();
@@ -112,11 +117,6 @@ final class RepositoryReader
                 $secret = DeployKeyManager::KEY_DIR . '/' . $name;
                 $this->install($connection, $secret, $pair->privateKey);
                 $credentials = 'export GIT_SSH_COMMAND=' . escapeshellarg($this->keys->sshCommandAt($secret));
-            } elseif ($access->application !== null) {
-                $application = $this->keys->ensure($access->application);
-                $secret = DeployKeyManager::KEY_DIR . '/' . $name;
-                $this->install($connection, $secret, (string) $application->deploy_key_private);
-                $credentials = 'export GIT_SSH_COMMAND=' . escapeshellarg($this->keys->sshCommand($application, $secret));
             } else {
                 $credentials = '';
             }
@@ -208,8 +208,8 @@ final class RepositoryReader
         $host = GitFailure::host($url);
 
         return match ($failure->kind) {
-            GitFailure::NOT_FOUND => RepositoryRead::failed("There is no repository at {$url}. Check the URL.", true),
-            GitFailure::UNREADABLE => RepositoryRead::failed($this->unreadable($access, $url, $host), true),
+            GitFailure::NOT_FOUND => RepositoryRead::failed($access->setup ? "There's no repository at {$url} that this app's deploy key can read. Check the URL is right and the key is among the repository's deploy keys." : "There is no repository at {$url}. Check the URL.", !$access->setup),
+            GitFailure::UNREADABLE => RepositoryRead::failed($this->unreadable($access, $url, $host), !$access->setup),
             GitFailure::HOST_KEY => RepositoryRead::failed(GitFailure::hostKeyChanged($host, 'check again'), true),
             GitFailure::BRANCH => RepositoryRead::failed("Branch {$branch} isn't in the repository. Check the branch name.", true),
             GitFailure::DNS => RepositoryRead::failed("{$server->name} couldn't look up {$host}. Check its DNS settings, then try again.", false),
@@ -253,6 +253,8 @@ final class RepositoryReader
     private function unreadable(RepositoryAccess $access, string $url, string $host): string
     {
         return match (true) {
+            $access->setup && $access->oauth !== null => "{$access->oauth->type->label()} refused this app's deploy key for {$access->fullName}, so Coresmith couldn't read it. Copy the public key on the app page and add it to the repository's deploy keys.",
+            $access->setup => "{$host} refused this app's deploy key, so Coresmith couldn't read {$url}. Copy the public key on the app page and add it to the repository's deploy keys.",
             $access->github !== null => "GitHub didn't let Coresmith read {$access->fullName}. Check the repository is still selected for Coresmith's GitHub app, then try again.",
             $access->oauth !== null => "{$access->oauth->type->label()} didn't let Coresmith read {$access->fullName} with the key it added. Try again in a minute.",
             $access->application !== null => "{$host} refused this app's deploy key. Add the key shown under Source to the repository's deploy keys, then check again.",
