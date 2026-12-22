@@ -7,6 +7,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
+use App\Exceptions\GitProviderException;
 use App\Http\Controllers\Settings\SourceProviderConnectController;
 use App\Jobs\AdoptStrandedApplications;
 use App\Jobs\LinkRepository;
@@ -31,6 +32,7 @@ use App\Services\Teams\TeamLinks;
 use App\Services\Teams\TeamUrls;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -607,6 +609,23 @@ test('a deploy of a GitLab app posts its status under a name of its own', functi
         && $request['state'] === 'success'
         && $request['name'] === 'coresmith/site');
 });
+
+test('a deploy that starts while GitLab still shows its commit running is not an error, and other refusals still are', function (int $status, string $message, bool $reported) {
+    Exceptions::fake();
+    Http::fake(['gitlab.com/api/v4/projects/acme%2Fsite/statuses/*' => Http::response(['message' => $message], $status)]);
+    [$team, , $server, $connection] = gitHostsTeam();
+    $application = gitHostsApp($team, $server, $connection);
+    $deployment = Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Running, 'commit_hash' => str_repeat('a', 40)]);
+
+    (new PostCommitStatus($deployment))->handle(app(GitProviderFactory::class), app(TeamLinks::class));
+
+    Http::assertSent(fn(Request $request): bool => $request['state'] === 'running');
+    $reported ? Exceptions::assertReported(GitProviderException::class) : Exceptions::assertNothingReported();
+})->with([
+    'already running' => [400, 'Cannot transition status via :run from :running (Reason(s): Status cannot transition via "run")', false],
+    'refused' => [403, '403 Forbidden', true],
+    'another transition' => [400, 'Cannot transition status via :enqueue from :running (Reason(s): Status cannot transition via "enqueue")', true],
+]);
 
 test('a deploy whose GitLab connection was removed posts no status', function () {
     [$team, , $server, $connection] = gitHostsTeam();

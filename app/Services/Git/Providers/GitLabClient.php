@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Git\Providers;
 
+use App\Exceptions\GitProviderException;
 use App\Services\Git\Repository;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
@@ -110,16 +111,24 @@ final class GitLabClient extends OAuthGitClient
 
     public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description, string $context = 'coresmith/deploy'): void
     {
-        $this->post("/projects/{$this->id($repository)}/statuses/" . rawurlencode($sha), [
-            'state' => match ($state) {
-                'error', 'failure' => 'failed',
-                'pending' => 'running',
-                default => 'success',
-            },
-            'target_url' => $targetUrl,
-            'description' => $description,
-            'name' => $context,
-        ]);
+        $status = match ($state) {
+            'error', 'failure' => 'failed',
+            'pending' => 'running',
+            default => 'success',
+        };
+
+        try {
+            $this->post("/projects/{$this->id($repository)}/statuses/" . rawurlencode($sha), [
+                'state' => $status,
+                'target_url' => $targetUrl,
+                'description' => $description,
+                'name' => $context,
+            ]);
+        } catch (GitProviderException $refusal) {
+            if ($status !== 'running' || $refusal->getCode() !== 400 || !str_contains($refusal->getMessage(), 'via :run from :running')) {
+                throw $refusal;
+            }
+        }
     }
 
     public function revoke(): void
