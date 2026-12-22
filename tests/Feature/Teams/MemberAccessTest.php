@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\TeamInvitationNotification;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -126,6 +127,49 @@ test('removing someone takes what was shared with them, so being invited back st
     $this->actingAs($owner)->delete(route('teams.members.destroy', [$team, $member]))->assertSessionHas('success', 'Member removed.');
 
     expect(AccessGrant::query()->where('user_id', $member->id)->exists())->toBeFalse();
+});
+
+test("the team page reads every member's access in the same queries for two members or six", function () {
+    $queries = function (int $people): int {
+        ['team' => $team, 'owner' => $owner, 'web' => $web, 'shop' => $shop] = memberAccessTeam();
+        collect(range(1, $people))->each(function (int $n) use ($team, $web, $shop) {
+            app(TeamAccess::class)->sync($team, memberAccessPerson($team, TeamRole::Member, false, "Person {$n}"), false, [$web->id], [], withheldApplicationIds: [$shop->id]);
+        });
+        expect(AccessGrant::query()->where('team_id', $team->id)->where('withheld', true)->count())->toBe($people);
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($owner)->get(route('teams.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page->has('members', $people + 2));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(6))->toBe($queries(2));
+});
+
+test('the team page shows each member the same access a fresh read gives, held-back and removed things included', function () {
+    ['team' => $team, 'owner' => $owner, 'member' => $member, 'web' => $web, 'cache' => $cache, 'shop' => $shop, 'api' => $api] = memberAccessTeam();
+    $project = Project::factory()->for($team)->create(['name' => 'Storefront']);
+    $kept = ManagedDatabase::factory()->for($team)->for($cache)->create(['name' => 'kept']);
+    $held = ManagedDatabase::factory()->for($team)->for($web)->create(['name' => 'held']);
+    $gone = Server::factory()->for($team)->create(['name' => 'gone']);
+    $goneApp = Application::factory()->for($team)->for($cache)->create(['name' => 'gone-app']);
+    $goneDatabase = ManagedDatabase::factory()->for($team)->for($cache)->create(['name' => 'gone_db']);
+    app(TeamAccess::class)->sync($team, $member, false, [$web->id, $gone->id], [$api->id, $goneApp->id], [$project->id], [$kept->id, $goneDatabase->id], [$shop->id], [$held->id]);
+    collect([$gone, $goneApp, $goneDatabase])->each->delete();
+
+    app()->forgetScopedInstances();
+    $shown = null;
+    $this->actingAs($owner)->get(route('teams.index'))->assertInertia(function (AssertableInertia $page) use ($member, &$shown) {
+        $shown = collect($page->toArray()['props']['members'])->firstWhere('id', $member->id)['access'];
+    });
+    app()->forgetScopedInstances();
+
+    expect($shown)->toBe(app(TeamAccess::class)->summary($team, $member->fresh()))
+        ->and($shown)->toBe(['everything' => false, 'servers' => [$web->id], 'applications' => [$api->id], 'databases' => [$kept->id], 'projects' => [$project->id], 'withheld_applications' => [$shop->id], 'withheld_databases' => [$held->id]]);
 });
 
 test('the team page shows owners what each member sees and everything there is to share', function () {
