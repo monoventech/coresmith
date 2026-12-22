@@ -50,7 +50,7 @@ final class ProjectController extends Controller
             return redirect()->to($unfiled->url($unfiled->lastPage()));
         }
 
-        $fleet = new FleetSnapshot($team, $user);
+        $fleet = FleetSnapshot::forRequest($request, $team, $user);
         $servers = $fleet->servers();
 
         return Inertia::render('projects/Index', [

@@ -36,9 +36,6 @@ class HandleInertiaRequests extends Middleware
      */
     protected $rootView = 'app';
 
-    /** @var array<string, FleetSnapshot> */
-    private array $fleets = [];
-
     /**
      * Determines the current asset version.
      *
@@ -132,7 +129,7 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
         $team = $user instanceof User ? app(TeamContext::class)->team() : null;
 
-        return $team === null ? null : app(ExplorerPresenter::class)->present($user, $team, $this->fleet($user, $team));
+        return $team === null ? null : app(ExplorerPresenter::class)->present($user, $team, FleetSnapshot::forRequest($request, $team, $user));
     }
 
     /**
@@ -143,11 +140,6 @@ class HandleInertiaRequests extends Middleware
         $user = $request->user();
 
         return $user instanceof User ? app(Breadcrumbs::class)->for($request, app(TeamContext::class)->team(), $user) : [];
-    }
-
-    private function fleet(User $user, Team $team): FleetSnapshot
-    {
-        return $this->fleets[$team->getKey()] ??= new FleetSnapshot($team, $user);
     }
 
     /**
@@ -183,7 +175,7 @@ class HandleInertiaRequests extends Middleware
         $context = app(TeamContext::class);
         $teams = $user->teams()->withCount(['servers', 'members'])->orderBy('teams.name')->get();
         $team = $context->team();
-        $fleet = $team === null ? null : $this->fleet($user, $team);
+        $fleet = $team === null ? null : FleetSnapshot::forRequest($request, $team, $user);
         [$current, $others] = $teams->partition(fn(Team $each): bool => $each->id === $team?->id);
 
         return [
