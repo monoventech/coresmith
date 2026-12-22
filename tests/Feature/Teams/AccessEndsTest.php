@@ -210,10 +210,10 @@ test('the remove dialog learns what goes with each member: the Git they connecte
 
     $members = $this->actingAs($owner)->get(route('teams.index'))->assertOk()->inertiaProps('members');
 
-    expect(collect($members)->mapWithKeys(fn(array $member): array => [$member['email'] => $member['goes_with']])->all())->toBe([
+    expect(collect($members)->mapWithKeys(fn(array $member): array => [$member['email'] => $member['goes_with']])->sortKeys()->all())->toBe(collect([
         'ade@example.com' => ['git' => ['Bitbucket', 'GitLab'], 'invitations' => 2],
         $owner->email => ['git' => [], 'invitations' => 0],
-    ]);
+    ])->sortKeys()->all());
 });
 
 test('the Git page says who connected a GitLab or Bitbucket connection', function () {
