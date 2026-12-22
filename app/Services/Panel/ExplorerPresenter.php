@@ -52,7 +52,10 @@ final class ExplorerPresenter
         $this->stopped = $fleet->stoppedEngines();
         $this->away = $fleet->servers()->whereNotNull('unreachable_since')->modelKeys();
         $applications = $this->access->applications($user, $team)->with('server')->orderBy('name')->get();
+        $services = $this->access->services($user, $team)->with('server')->orderBy('name')->get();
         $databases = $this->access->databases($user, $team)->orderBy('name')->get();
+        app(RouteKeys::class)->remember(...$applications->pluck('server')->filter()->all(), ...$services->pluck('server')->filter()->all());
+        app(RouteKeys::class)->warm($databases->pluck('server_id'));
         $running = $fleet->running();
         $deploying = $running->pluck('application_id')->all();
         $visible = $this->access->projects($user, $team)->orderBy('name')->get();
@@ -67,7 +70,7 @@ final class ExplorerPresenter
                 ->map(fn(Application $application): array => $this->application($application))
                 ->values()
                 ->all(),
-            'services' => $this->access->services($user, $team)->with('server')->orderBy('name')->get()->map(fn(Service $service): array => [
+            'services' => $services->map(fn(Service $service): array => [
                 'id' => $service->getKey(),
                 'name' => $service->name,
                 'href' => route('servers.services.show', [app(RouteKeys::class)->server($service->server_id), $service]),
