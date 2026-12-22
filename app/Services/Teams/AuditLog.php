@@ -22,8 +22,10 @@ use App\Services\Deployment\LogSanitizer;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
@@ -184,12 +186,11 @@ final class AuditLog
             ->get();
         $types = $this->types();
         $subjects = $activities->pluck('subject');
+        $owned = $subjects->map(fn(?Model $subject): ?Model => $subject instanceof WebhookEndpoint ? $subject->application : $subject)
+            ->filter(fn(?Model $model): bool => $model instanceof Server || $model instanceof Application || $model instanceof ManagedDatabase || $model instanceof Service);
+        $owned->groupBy(fn(Model $model): string => $model::class)->each(fn(Collection $models) => EloquentCollection::make($models->all())->loadMissing('team'));
         app(RouteKeys::class)->remember(...$subjects->filter(fn(?Model $subject): bool => $subject instanceof Server)->all());
-        app(RouteKeys::class)->warm($subjects->map(fn(?Model $subject): ?string => match (true) {
-            $subject instanceof WebhookEndpoint => $subject->application?->server_id,
-            $subject instanceof Application, $subject instanceof ManagedDatabase, $subject instanceof Service => $subject->server_id,
-            default => null,
-        }));
+        app(RouteKeys::class)->warm($owned->reject(fn(Model $model): bool => $model instanceof Server)->map(fn(Model $model): ?string => $model->server_id));
 
         return [
             'events' => $activities->take(self::PAGE)->map(fn(Activity $activity): array => $this->present($activity, $types[(string) $activity->subject_type] ?? '', $viewer))->values()->all(),
@@ -240,13 +241,13 @@ final class AuditLog
     {
         return $query->with(['causer', 'subject' => fn(MorphTo $subject) => $subject->constrain([
             Team::class => fn(Builder $query) => $query->withTrashed(),
-            Server::class => fn(Builder $query) => $query->withTrashed()->with('team'),
-            Application::class => fn(Builder $query) => $query->withTrashed()->with('team'),
-            ManagedDatabase::class => fn(Builder $query) => $query->withTrashed()->with('team'),
-            Service::class => fn(Builder $query) => $query->withTrashed()->with('team'),
+            Server::class => fn(Builder $query) => $query->withTrashed(),
+            Application::class => fn(Builder $query) => $query->withTrashed(),
+            ManagedDatabase::class => fn(Builder $query) => $query->withTrashed(),
+            Service::class => fn(Builder $query) => $query->withTrashed(),
             CloudProvider::class => fn(Builder $query) => $query->withTrashed(),
             SourceProvider::class => fn(Builder $query) => $query->withTrashed(),
-            WebhookEndpoint::class => fn(Builder $query) => $query->with(['application' => fn($application) => $application->withTrashed()->with('team')]),
+            WebhookEndpoint::class => fn(Builder $query) => $query->with(['application' => fn($application) => $application->withTrashed()]),
         ])]);
     }
 

@@ -11,6 +11,7 @@ use App\Models\Server;
 use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Panel\CommandPalette;
 use App\Services\SSH\SSHConnection;
 use Carbon\CarbonImmutable;
@@ -90,6 +91,46 @@ test("the audit log links each row without loading its subject's team one at a t
     $queries(1);
 
     expect($queries(4))->toBe($queries(1));
+});
+
+test("the audit log's app rows link to their servers without a lookup each, even with no server rows on the page", function () {
+    $queries = function (int $each): int {
+        $team = Team::factory()->subscribed(Plan::Business)->owned()->create();
+        $owner = auditPageOwner($team);
+        collect(range(1, $each))->each(function (int $n) use ($team) {
+            $application = Application::factory()->for($team)->for(Server::factory()->for($team)->create(['name' => "web-{$n}"]))->create(['name' => "shop-{$n}"]);
+            auditPageAt('application_created', $application);
+            auditPageAt('webhook_signature_rejected', WebhookEndpoint::query()->create(['application_id' => $application->id, 'provider' => 'gitlab', 'secret' => 'shh', 'active' => true]));
+        });
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $events = auditPageEvents($owner, ['what' => 'apps']);
+        DB::disableQueryLog();
+
+        expect($events)->toHaveCount($each * 2)
+            ->and(collect($events)->every(fn(array $event): bool => str_contains((string) $event['subject']['href'], '/applications/')))->toBeTrue();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(4))->toBe($queries(1));
+});
+
+test('database and service rows link to their pages on their server', function () {
+    $team = auditPageTeam();
+    $owner = auditPageOwner($team);
+    $server = Server::factory()->for($team)->create(['name' => 'web-1']);
+    $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop_db']);
+    $service = Service::factory()->for($team)->for($server)->create(['name' => 'bot']);
+    auditPageAt('database_created', $database);
+    auditPageAt('service_created', $service);
+
+    $links = collect(auditPageEvents($owner))->mapWithKeys(fn(array $event): array => [(string) $event['subject']['name'] => (string) $event['subject']['href']]);
+
+    expect($links['shop_db'])->toEndWith('/servers/' . $server->fresh()->handle . '/databases/' . $database->getRouteKey())
+        ->and($links['bot'])->toEndWith('/servers/' . $server->fresh()->handle . '/services/' . $service->getRouteKey());
 });
 
 test('an owner reads the audit log newest first: when, who, what happened and to which thing', function () {
