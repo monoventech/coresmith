@@ -56,6 +56,17 @@ test('a throttled route still stops a user who hammers that one route', function
         ->assertStatus(429);
 });
 
+test('confirming a password allows six tries a minute for each person', function () {
+    $user = User::factory()->create();
+
+    foreach (range(1, 6) as $ignored) {
+        $this->actingAs($user)->post(route('password.confirm.store'), ['password' => 'not-the-password'])->assertStatus(302);
+    }
+
+    $this->actingAs($user)->post(route('password.confirm.store'), ['password' => 'not-the-password'])->assertStatus(429);
+    $this->actingAs(User::factory()->create())->post(route('password.confirm.store'), ['password' => 'not-the-password'])->assertStatus(302);
+});
+
 test('every throttled route names its own bucket', function () {
     $unnamed = [];
 
