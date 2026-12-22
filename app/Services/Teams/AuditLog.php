@@ -22,8 +22,10 @@ use App\Services\Deployment\LogSanitizer;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Spatie\Activitylog\Models\Activity;
 
@@ -183,6 +185,12 @@ final class AuditLog
             ->limit(self::PAGE + 1)
             ->get();
         $types = $this->types();
+        $subjects = $activities->pluck('subject');
+        $owned = $subjects->map(fn(?Model $subject): ?Model => $subject instanceof WebhookEndpoint ? $subject->application : $subject)
+            ->filter(fn(?Model $model): bool => $model instanceof Server || $model instanceof Application || $model instanceof ManagedDatabase || $model instanceof Service);
+        $owned->groupBy(fn(Model $model): string => $model::class)->each(fn(Collection $models) => EloquentCollection::make($models->all())->loadMissing('team'));
+        app(RouteKeys::class)->remember(...$subjects->filter(fn(?Model $subject): bool => $subject instanceof Server)->all());
+        app(RouteKeys::class)->warm($owned->reject(fn(Model $model): bool => $model instanceof Server)->map(fn(Model $model): ?string => $model->server_id));
 
         return [
             'events' => $activities->take(self::PAGE)->map(fn(Activity $activity): array => $this->present($activity, $types[(string) $activity->subject_type] ?? '', $viewer))->values()->all(),
