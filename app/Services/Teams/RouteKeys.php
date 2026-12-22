@@ -27,4 +27,11 @@ final class RouteKeys
 
         return $this->servers[$id];
     }
+
+    public function remember(Server ...$servers): void
+    {
+        foreach ($servers as $server) {
+            $this->servers[(string) $server->getKey()] = (string) ($server->handle ?? $server->getKey());
+        }
+    }
 }

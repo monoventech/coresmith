@@ -10,6 +10,7 @@ use App\Models\Deployment;
 use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\Service;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Panel\ExplorerPresenter;
@@ -199,6 +200,42 @@ test('the explorer costs the same queries for one app as for five', function () 
 
     expect($queries(5))->toBe($queries(1));
 });
+
+test('the explorer looks up no server one at a time, however many servers its apps, databases and services are on', function () {
+    $queries = function (int $servers): int {
+        $team = Team::factory()->owned()->create();
+        $project = Project::factory()->for($team)->create();
+        collect(range(1, $servers))->each(function () use ($team, $project) {
+            $server = Server::factory()->for($team)->create();
+            Application::factory()->for($team)->for($server)->create(['project_id' => $project->id]);
+            Application::factory()->for($team)->for($server)->create();
+            ManagedDatabase::factory()->for($team)->for($server)->create(['project_id' => $project->id]);
+            Service::factory()->for($team)->for($server)->create();
+        });
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        app(ExplorerPresenter::class)->present($team->owner, $team);
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+
+    expect($queries(5))->toBe($queries(1));
+});
+
+test('a page and its explorer read the fleet once between them', function (string $page) {
+    $team = Team::factory()->owned()->create();
+    explorerFleet($team);
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $this->actingAs($team->owner)->get(route($page))->assertOk();
+    DB::disableQueryLog();
+
+    expect(collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/from ["`]servers["`].*order by ["`]created_at["`] asc, ["`]name["`] asc/', $query['query']) === 1)->count())->toBe(1);
+})->with(['dashboard', 'projects.index', 'applications.new', 'services.new']);
 
 test('the shared prop carries the explorer for a member and nothing for a guest', function () {
     $team = Team::factory()->owned()->create(['name' => 'Monoven Ltd']);

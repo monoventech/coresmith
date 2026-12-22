@@ -491,6 +491,22 @@ test('the fleet loads providers once, however many servers it shows', function (
     expect(collect(DB::getQueryLog())->filter(fn(array $query): bool => str_contains($query['query'], 'cloud_providers'))->count())->toBe(0);
 });
 
+test('cards for a member check what they may open without loading the team once per server', function () {
+    $team = Team::factory()->owned()->create();
+    collect(range(1, 5))->each(fn(int $n) => fleetServer($team, ['name' => "web-{$n}"]));
+    $fleet = new FleetSnapshot($team, $team->owner);
+    $servers = $fleet->servers();
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $cards = $servers->map(fn(Server $server): array => $fleet->card($server));
+
+    expect($cards)->toHaveCount(5)
+        ->and($cards->pluck('logs_href')->every(fn(string $href): bool => str_contains($href, '/logs')))->toBeTrue()
+        ->and(collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/from ["`]teams["`] where ["`]teams["`]\.["`]id["`] = /', $query['query']) === 1)->count())->toBe(0);
+});
+
 test('a failed creation needs attention first', function () {
     $team = Team::factory()->create();
     $full = fleetServer($team, ['name' => 'full-disk', 'created_at' => now()->subWeek()]);

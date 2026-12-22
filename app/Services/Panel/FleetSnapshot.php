@@ -27,6 +27,7 @@ use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Spatie\Activitylog\Models\Activity;
 
@@ -63,6 +64,19 @@ final class FleetSnapshot
 
     public function __construct(private readonly Team $team, private readonly ?User $viewer = null) {}
 
+    public static function forRequest(Request $request, Team $team, User $viewer): self
+    {
+        $key = self::class . ':' . $team->getKey() . ':' . $viewer->getKey();
+        $fleet = $request->attributes->get($key);
+
+        if (!$fleet instanceof self) {
+            $fleet = new self($team, $viewer);
+            $request->attributes->set($key, $fleet);
+        }
+
+        return $fleet;
+    }
+
     /**
      * @return Collection<int, Application>
      */
@@ -85,7 +99,7 @@ final class FleetSnapshot
     public function servers(): Collection
     {
         return $this->servers ??= $this->serversQuery()
-            ->with(['applications' => fn($query) => $query->whereIn('id', $this->applicationsQuery()->select('id'))->orderBy('name'), 'cloudProvider'])
+            ->with(['applications' => fn($query) => $query->whereIn('id', $this->applicationsQuery()->select('id'))->orderBy('name'), 'cloudProvider', 'team'])
             ->oldest()
             ->orderBy('name')
             ->get();

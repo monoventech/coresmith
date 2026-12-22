@@ -10,6 +10,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Server;
 use App\Models\Service;
+use App\Services\Panel\FleetSnapshot;
 use App\Services\Panel\ServerChoice;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -39,6 +40,6 @@ final class AddServiceController extends Controller
             return to_route('servers.services.create', $servers->first());
         }
 
-        return Inertia::render('services/ChooseServer', $choice->props($request->user(), $team, $servers, fn(Server $server): string => route('servers.services.create', $server)));
+        return Inertia::render('services/ChooseServer', $choice->props($request->user(), $team, $servers, fn(Server $server): string => route('servers.services.create', $server), FleetSnapshot::forRequest($request, $team, $request->user())));
     }
 }
