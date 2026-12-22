@@ -436,7 +436,7 @@ test('a Bitbucket refusal asks for an admin, the role Bitbucket has', function (
     ]);
 
     expect(gitHostsLink(gitHostsApp($team, $server, $connection, ['repository_id' => GIT_HOSTS_BITBUCKET_ID, 'repository_url' => 'git@bitbucket.org:acme/site.git', 'repository_provider' => 'bitbucket']))->repository_link_error)
-        ->toEndWith('Add the deploy key by hand below, or make acme-bb an admin of the repository, then try again.');
+        ->toEndWith('Copy the public key and add it to the repository yourself, or make acme-bb an admin of the repository, then try again.');
 });
 
 test('one app is linked by one job at a time', function () {
@@ -533,7 +533,7 @@ test('a link GitLab refuses is kept with what it said, and the deploy key is sho
     $application = gitHostsLink(gitHostsApp($team, $server, $connection));
 
     expect($application->repository_key_id)->toBeNull()
-        ->and($application->repository_link_error)->toBe("GitLab didn't let Coresmith add the deploy key and webhook to acme/site. It said: 403 Forbidden. Add the deploy key by hand below, or make acme-gl a maintainer of the repository, then try again.")
+        ->and($application->repository_link_error)->toBe("GitLab didn't let Coresmith add the deploy key and webhook to acme/site. It said: 403 Forbidden. Copy the public key and add it to the repository yourself, or make acme-gl a maintainer of the repository, then try again.")
         ->and(WebhookEndpoint::query()->where('application_id', $application->id)->exists())->toBeFalse();
 
     $this->actingAs($owner)->get(route('servers.applications.show', [$server, $application]))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
@@ -549,7 +549,7 @@ test('a link whose connection was removed says so and asks GitLab nothing', func
 
     $application = gitHostsLink($application);
 
-    expect($application->repository_link_error)->toBe("The GitLab connection isn't there any more, so Coresmith couldn't add the deploy key and webhook to acme/site. Add the deploy key by hand below, or connect GitLab again in Settings, Git.");
+    expect($application->repository_link_error)->toBe("The GitLab connection isn't there any more, so Coresmith couldn't add the deploy key and webhook to acme/site. Copy the public key and add it to the repository yourself, or connect GitLab again in Settings, Git.");
     Http::assertNothingSent();
 });
 

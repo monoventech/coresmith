@@ -1139,7 +1139,7 @@ final class E2ESeeder extends Seeder
         $app('docs', 8010, ['repository_id' => '51002', 'repository_url' => 'git@gitlab.com:larkspur/docs.git', 'repository_branch' => 'trunk']);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {
-            $app("refused-{$code}", 8100 + $index * 10, ['repository_link_error' => "GitLab didn't let Coresmith add the deploy key and webhook to larkspur/shop. It said: 403 Forbidden. Add the deploy key by hand below, or make larkspur a maintainer of the repository, then try again."]);
+            $app("refused-{$code}", 8100 + $index * 10, ['repository_link_error' => "GitLab didn't let Coresmith add the deploy key and webhook to larkspur/shop. It said: 403 Forbidden. Copy the public key and add it to the repository yourself, or make larkspur a maintainer of the repository, then try again."]);
         }
     }
 

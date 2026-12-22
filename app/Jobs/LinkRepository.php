@@ -63,7 +63,7 @@ final class LinkRepository implements ShouldBeUnique, ShouldQueue
         $label = $connection->type->label();
 
         if ($connection->trashed() || !$connection->connected()) {
-            self::refuse($application, "The {$label} connection isn't there any more, so Coresmith couldn't add the deploy key and webhook to {$repository}. Add the deploy key by hand below, or connect {$label} again in Settings, Git.");
+            self::refuse($application, "The {$label} connection isn't there any more, so Coresmith couldn't add the deploy key and webhook to {$repository}. Copy the public key and add it to the repository yourself, or connect {$label} again in Settings, Git.");
 
             return;
         }
@@ -143,7 +143,7 @@ final class LinkRepository implements ShouldBeUnique, ShouldQueue
 
         return $keyAdded
             ? "{$label} didn't let Coresmith add a webhook to {$repository}, so pushes aren't delivered here yet. It said: {$said} Check that {$connection->name} is {$role} of the repository and that {$label} can reach Coresmith's address, then try again."
-            : "{$label} didn't let Coresmith add the deploy key and webhook to {$repository}. It said: {$said} Add the deploy key by hand below, or make {$connection->name} {$role} of the repository, then try again.";
+            : "{$label} didn't let Coresmith add the deploy key and webhook to {$repository}. It said: {$said} Copy the public key and add it to the repository yourself, or make {$connection->name} {$role} of the repository, then try again.";
     }
 
     private static function unreachable(string $label, string $repository, bool $keyAdded): string
