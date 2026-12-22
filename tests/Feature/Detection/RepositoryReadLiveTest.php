@@ -43,7 +43,16 @@ chown -R "$u:$u" "$home"
 rm -rf "$src"
 BASH;
 
+const LIVE_READ_PLANT = <<<'BASH'
+set -e
+d=/etc/coresmith/deploy-keys
+install -d -m 700 -o root -g root "$d"
+for f in read-abcdefghij0123456789 read-abcdefghij0123456789.git-token read-me read-0123456789abcdefghij read-abcdefghij0123456789.poll; do install -m 600 /dev/null "$d/$f"; done
+BASH;
+
 const LIVE_READ_TEARDOWN = <<<'BASH'
+d=/etc/coresmith/deploy-keys
+rm -f "$d/read-abcdefghij0123456789" "$d/read-abcdefghij0123456789.git-token" "$d/read-me" "$d/read-0123456789abcdefghij" "$d/read-abcdefghij0123456789.poll"
 u=coresmith-live-git
 home=$(getent passwd "$u" | cut -d: -f6)
 if [ -n "$home" ] && [ "$(cat "$home/decoy" 2>/dev/null)" = 1 ]; then rm -f /root/.ssh/id_ed25519 /root/.ssh/id_ed25519.pub; fi
@@ -68,7 +77,7 @@ function liveReadSettings(): ?array
 
 function liveReadLeftovers(SSHConnection $connection): string
 {
-    return $connection->execute('pgrep -a ssh-agent; ls -d /tmp/coresmith-read.* /tmp/ssh-* /root/.ssh/agent/* ' . DeployKeyManager::KEY_DIR . '/read-* 2>/dev/null; true', sudo: true)->output;
+    return $connection->execute('pgrep -a ssh-agent; ls -d /tmp/coresmith-read.* /tmp/ssh-* /root/.ssh/agent/* 2>/dev/null; true', sudo: true)->output;
 }
 
 beforeEach(function () {
@@ -79,16 +88,18 @@ beforeEach(function () {
     $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
 });
 
-test('a real server reads a git@ repository with a key only the read holds, whatever root\'s ssh settings say, never falls back to root\'s own key, and keeps nothing', function () {
+test('a real server reads a git@ repository with a key only the read holds, whatever root\'s ssh settings say, never falls back to root\'s own key, clears older reads\' key files and keeps nothing', function () {
     $settings = (array) liveReadSettings();
     $server = Server::factory()->create(['name' => 'live-01', 'ip_address' => $settings['host'], 'ssh_port' => $settings['port'], 'ssh_user' => $settings['user'], 'ssh_private_key' => $settings['key'], 'host_key_fingerprint' => null]);
     $connection = app(SSHConnectionManager::class)->for($server);
     $app = fn(string $slug): Application => app(DeployKeyManager::class)->ensure(Application::factory()->for($server)->create(['slug' => $slug, 'repository_url' => 'coresmith-live-git@127.0.0.1:shop.git', 'repository_branch' => 'main']));
     $shop = $app('live-shop');
     $stranger = $app('live-stranger');
+    $app('read-0123456789abcdefghij');
     $reader = app(RepositoryReader::class);
 
     $connection->executeWithInput('bash -c ' . escapeshellarg(LIVE_READ_SETUP), (string) $shop->deploy_key_public . "\n", sudo: true)->throw();
+    $connection->execute('bash -c ' . escapeshellarg(LIVE_READ_PLANT), sudo: true)->throw();
 
     try {
         $before = liveReadLeftovers($connection);
@@ -96,6 +107,7 @@ test('a real server reads a git@ repository with a key only the read holds, what
         $afterRead = liveReadLeftovers($connection);
         $refused = $reader->read($server, RepositoryAccess::deployKey($stranger), 'main', '/');
         $afterRefused = liveReadLeftovers($connection);
+        $folder = array_filter(explode("\n", $connection->execute('ls -1 ' . DeployKeyManager::KEY_DIR, sudo: true)->output));
     } finally {
         $connection->execute('bash -c ' . escapeshellarg(LIVE_READ_TEARDOWN), sudo: true);
     }
@@ -105,5 +117,8 @@ test('a real server reads a git@ repository with a key only the read holds, what
         ->and($read->commit)->toMatch('/^[0-9a-f]{40}$/')
         ->and($afterRead)->toBe($before)
         ->and($refused->failure)->toBe("127.0.0.1 refused this app's deploy key. Add the key shown under Source to the repository's deploy keys, then check again.")
-        ->and($afterRefused)->toBe($before);
+        ->and($afterRefused)->toBe($before)
+        ->and(array_values(array_intersect(['read-abcdefghij0123456789', 'read-abcdefghij0123456789.git-token'], $folder)))->toBe([])
+        ->and(array_values(array_intersect(['read-me', 'read-0123456789abcdefghij', 'read-abcdefghij0123456789.poll'], $folder)))->toBe(['read-me', 'read-0123456789abcdefghij', 'read-abcdefghij0123456789.poll'])
+        ->and(collect($folder)->filter(fn(string $name): bool => preg_match('/^read-[a-z0-9]{20}(\.git-token)?$/', $name) === 1)->values()->all())->toBe(['read-0123456789abcdefghij']);
 });

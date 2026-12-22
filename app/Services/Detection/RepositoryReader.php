@@ -47,6 +47,8 @@ final class RepositoryReader
 
     private const READ_KEY_TITLE = 'Coresmith: reading for Add an app';
 
+    private const LEFTOVER = 'read-[a-z0-9]{20}';
+
     private const KEY_FOLDER = "mkdir -p '" . DeployKeyManager::KEY_DIR . "' && chown root:root '" . DeployKeyManager::KEY_DIR . "' && chmod 700 '" . DeployKeyManager::KEY_DIR . "'";
 
     private const TOKEN = <<<'BASH'
@@ -141,7 +143,7 @@ final class RepositoryReader
             }
 
             if ($public !== null) {
-                $connection->execute(self::KEY_FOLDER, sudo: true)->throw();
+                $connection->execute($this->keyFolder($server), sudo: true)->throw();
             }
 
             $command = $this->command($access->url, $branch, $subfolder, $secret !== null, $public);
@@ -169,6 +171,16 @@ final class RepositoryReader
         }
 
         return $this->result($result->exitCode, $result->output, $server, $access, $branch, $subfolder);
+    }
+
+    private function keyFolder(Server $server): string
+    {
+        $keep = Application::withTrashed()->where('server_id', $server->getKey())->pluck('slug')
+            ->filter(fn(mixed $slug): bool => preg_match('/^' . self::LEFTOVER . '$/', (string) $slug) === 1)
+            ->map(fn(string $slug): string => '! -name ' . escapeshellarg($slug) . ' ! -name ' . escapeshellarg($slug . CloneToken::SUFFIX) . ' ')
+            ->implode('');
+
+        return self::KEY_FOLDER . " && { find '" . DeployKeyManager::KEY_DIR . "' -maxdepth 1 -type f -regextype posix-extended -regex '.*/" . self::LEFTOVER . "(\\.git-token)?' {$keep}-delete 2>/dev/null || true; }";
     }
 
     private function command(string $url, string $branch, string $subfolder, bool $secret, ?string $public): string

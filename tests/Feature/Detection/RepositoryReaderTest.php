@@ -277,7 +277,26 @@ test('a git@ repository is read with the app\'s deploy key, which never reaches 
         ->and(readerScript($transport))->toContain('export GIT_SSH_COMMAND')
         ->and(readerScript($transport))->toContain('kill "$SSH_AGENT_PID"')
         ->and(implode("\n", $transport->commands()))->not->toContain(DeployKeyManager::KEY_DIR . '/read-')
-        ->and($transport->commands())->toContain("mkdir -p '/etc/coresmith/deploy-keys' && chown root:root '/etc/coresmith/deploy-keys' && chmod 700 '/etc/coresmith/deploy-keys'");
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_starts_with($command, "mkdir -p '/etc/coresmith/deploy-keys' && chown root:root '/etc/coresmith/deploy-keys' && chmod 700 '/etc/coresmith/deploy-keys' && ")))->toBeTrue();
+});
+
+test('a key read clears the key files older reads left behind, and never an app\'s own', function () {
+    $server = Server::factory()->create(['name' => 'web-01']);
+    Application::factory()->for($server)->create(['slug' => 'read-0123456789abcdefghij']);
+    $application = Application::factory()->for($server)->create(['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main']);
+    $transport = readerAnswer("@@done\n");
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app(RepositoryReader::class)->read($server, RepositoryAccess::deployKey($application), 'main', '/');
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    $folder = (string) collect($transport->commands())->first(fn(string $command): bool => str_starts_with($command, 'mkdir -p '));
+
+    expect($folder)->toContain("find '/etc/coresmith/deploy-keys' -maxdepth 1 -type f -regextype posix-extended -regex '.*/read-[a-z0-9]{20}(\\.git-token)?' ! -name 'read-0123456789abcdefghij' ! -name 'read-0123456789abcdefghij.git-token' -delete")
+        ->and($folder)->not->toContain($application->slug);
 });
 
 test('a key the server cannot load is named as one, not as a refused key', function (int $exitCode, string $output, string $said) {
