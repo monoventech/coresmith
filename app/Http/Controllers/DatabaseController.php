@@ -95,7 +95,7 @@ final class DatabaseController extends Controller
 
     public const SQLITE_FILES = 10;
 
-    public function index(Request $request, Server $server, ServerPresenter $presenter, SharedRedis $sharedRedis, TeamAccess $access): Response|RedirectResponse
+    public function index(Request $request, Server $server, ServerPresenter $presenter, SharedRedis $sharedRedis, TeamAccess $access, DeletedDatabases $deletedDatabases): Response|RedirectResponse
     {
         if ($server->trashed()) {
             return $this->destroyedServer($server);
@@ -116,6 +116,7 @@ final class DatabaseController extends Controller
         }
 
         $stopped = DatabaseEngine::stoppedOn([$server->getKey()]);
+        $deleted = $deletedDatabases->listed($request->user(), $server, Paging::page($request->query('deleted_page')), $request->url());
 
         return Inertia::render('servers/Databases', [
             'server' => $presenter->header($server, $request->user()),
@@ -127,6 +128,15 @@ final class DatabaseController extends Controller
                 ],
             )->values(),
             'pages' => Paging::present($databases),
+            'deleted' => $deleted->getCollection()->map(fn(ManagedDatabase $database): array => [
+                'id' => $database->id,
+                'name' => (string) $database->name,
+                'type' => $database->type?->value,
+                'deleted_on' => $database->deleted_at?->format('M j'),
+                'kept_until' => $database->backups_kept_until?->format('M j'),
+                'href' => route('servers.databases.show', [$server, $database]),
+            ])->values(),
+            'deleted_pages' => Paging::present($deleted),
             'notes' => [
                 'external' => $visible()->where('is_external', true)->exists(),
                 'sqlite' => $sqlite()->exists(),

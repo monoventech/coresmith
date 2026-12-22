@@ -12,7 +12,9 @@ use App\Models\User;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DeletedDatabases;
 use App\Services\SSH\SSHConnectionManager;
+use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Support\FakeSSHTransport;
 
 function deletedDbSetup(DatabaseType $type = DatabaseType::Postgresql, TeamRole $role = TeamRole::Owner, array $attributes = [], array $server = []): array
@@ -46,6 +48,29 @@ function deletedDbThrough(FakeSSHTransport $transport, callable $work): mixed
     } finally {
         SSHConnectionManager::createTransportUsing(null);
     }
+}
+
+function deletedDbGone(Server $server, string $name, array $attributes = []): ManagedDatabase
+{
+    return ManagedDatabase::factory()->for($server->team)->for($server)->create([
+        'type' => DatabaseType::Postgresql,
+        'name' => $name,
+        'db_user' => $name,
+        'port' => 5432,
+        'status' => ManagedDatabase::READY,
+        'dropped_at' => now()->subHour(),
+        'backups_kept_until' => now()->addDays(7)->subHour(),
+        'deleted_at' => now()->subHour(),
+        ...$attributes,
+    ]);
+}
+
+function deletedDbPerson(Server $server, TeamRole $role, bool $everything = true): User
+{
+    $user = User::factory()->create();
+    $server->team->members()->attach($user, ['role' => $role->value, 'sees_everything' => $everything]);
+
+    return $user->fresh();
 }
 
 function deletedDbRow(ManagedDatabase $database): ManagedDatabase
@@ -120,4 +145,56 @@ test("databases deleted before this, or past their week, aren't open", function 
     expect($deleted->open(deletedDbRow($old)))->toBeFalse()
         ->and($deleted->open(deletedDbRow($past)))->toBeFalse()
         ->and($deleted->open($live))->toBeFalse();
+});
+
+test('the Databases tab lists deleted databases inside their week, newest first', function () {
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbGone($server, 'orders', ['deleted_at' => now()->subDays(2), 'backups_kept_until' => now()->addDays(5)]);
+    deletedDbGone($server, 'invoices');
+    deletedDbGone($server, 'expired', ['deleted_at' => now()->subDays(8), 'backups_kept_until' => now()->subDay()]);
+    deletedDbGone($server, 'ancient', ['deleted_at' => now()->subMonth(), 'dropped_at' => null, 'backups_kept_until' => null]);
+
+    $this->actingAs($owner)->get(route('servers.databases.index', $server))
+        ->assertInertia(fn(Assert $page) => $page->component('servers/Databases')
+            ->has('deleted', 2)
+            ->where('deleted.0.name', 'invoices')
+            ->where('deleted.0.type', 'postgresql')
+            ->where('deleted.0.deleted_on', 'Dec 22')
+            ->where('deleted.0.kept_until', 'Dec 29')
+            ->where('deleted.0.href', route('servers.databases.show', [$server, 'invoices']))
+            ->where('deleted.1.name', 'orders')
+            ->where('deleted.1.deleted_on', 'Dec 20')
+            ->where('deleted_pages.total', 2));
+});
+
+test('deleted databases page on their own', function () {
+    [$server, , $owner] = deletedDbSetup();
+    foreach (range(1, 11) as $n) {
+        deletedDbGone($server, "gone_{$n}", ['deleted_at' => now()->subMinutes($n)]);
+    }
+
+    $this->actingAs($owner)->get(route('servers.databases.index', $server))
+        ->assertInertia(fn(Assert $page) => $page->has('deleted', 10)->where('deleted.0.name', 'gone_1')->where('deleted_pages.last', 2)->has('databases', 1));
+    $this->actingAs($owner)->get(route('servers.databases.index', [$server, 'deleted_page' => 2]))
+        ->assertInertia(fn(Assert $page) => $page->has('deleted', 1)->where('deleted.0.name', 'gone_11')->where('deleted_pages.current', 2));
+});
+
+test('the list follows who may bring a database back, as the live list follows who may see one', function () {
+    [$server, $live, $owner] = deletedDbSetup();
+    $developer = deletedDbPerson($server, TeamRole::Developer);
+    app(TeamAccess::class)->sync($server->team, $developer, false, [$server->id], []);
+    deletedDbGone($server, 'theirs', ['created_by' => $developer->id, 'deleted_at' => now()->subHours(2)]);
+    deletedDbGone($server, 'others');
+    $narrowed = deletedDbPerson($server, TeamRole::Admin, everything: false);
+    app(TeamAccess::class)->sync($server->team, $narrowed, false, [$server->id], []);
+    $oneDatabase = deletedDbPerson($server, TeamRole::Admin, everything: false);
+    app(TeamAccess::class)->sync($server->team, $oneDatabase, false, [], [], databaseIds: [$live->id]);
+    $seen = fn(User $user): array => array_column($this->actingAs($user)->get(route('servers.databases.index', $server))->viewData('page')['props']['deleted'], 'name');
+
+    expect($seen($owner))->toBe(['others', 'theirs'])
+        ->and($seen(deletedDbPerson($server, TeamRole::Admin)))->toBe(['others'])
+        ->and($seen($developer))->toBe(['theirs'])
+        ->and($seen($narrowed))->toBe(['others'])
+        ->and($seen(deletedDbPerson($server, TeamRole::Member)))->toBe([]);
+    $this->actingAs($oneDatabase)->get(route('servers.databases.index', $server))->assertNotFound();
 });
