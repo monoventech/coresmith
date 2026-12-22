@@ -997,7 +997,7 @@
                   ? `Stops and removes its Redis instance on ${server.name}, with everything in it.`
                   : sqlite
                     ? `If ${sqlite.app} doesn't use SQLite any more, stop looking for its files.`
-                    : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
+                    : `Drops it and its user from ${server.name}. For 7 days, you can bring it back from its backups.`}
             actions={deleteIt}
             danger
             testid="danger-zone"
@@ -1086,7 +1086,7 @@
                               ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone, and ${losers}.`
                               : sqlite
                                 ? `The backups stay on ${server.name}${offsite ? ' and in S3' : ''}, but this page goes, so you can't restore them from here. If ${sqlite.app} keeps SQLite files again, backups start again.`
-                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
+                                : `Coresmith drops it and its user from ${server.name}, and ${losers}. For 7 days, you can bring it back from its backups on the server's Databases tab. Back it up first to keep changes since the last one.`}</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4">

@@ -373,7 +373,7 @@ test.describe('databases', () => {
 
         await page.getByRole('button', { name: 'Delete this database' }).click()
         await expect(dialog(page)).toContainText(
-            'Coresmith drops it and its user from vault-01. Everything in it is gone, and apps using it stop working. Take a backup first if anything still needs the data.'
+            "Coresmith drops it and its user from vault-01, and apps using it stop working. For 7 days, you can bring it back from its backups on the server's Databases tab. Back it up first to keep changes since the last one."
         )
         await dialog(page).getByLabel('Type vault_production to confirm').fill('vault_production')
         await dialog(page).getByRole('button', { name: 'Delete it' }).click()

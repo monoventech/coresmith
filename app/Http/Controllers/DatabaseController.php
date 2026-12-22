@@ -495,7 +495,7 @@ final class DatabaseController extends Controller
             $own => "Removed {$database->name} from Coresmith. It's the database Coresmith itself uses on {$server->name}, so it stays there.",
             $database->onSharedRedis() => "Removed {$database->name}. The shared Redis on {$server->name} keeps what's in it.",
             $database->type === DatabaseType::Redis => "Deleted {$database->name} and its Redis instance from {$server->name}.",
-            default => "Deleted {$database->name} and its user from {$server->name}.",
+            default => "Deleted {$database->name} and its user from {$server->name}. You can bring it back from its backups until {$database->backups_kept_until?->format('M j')}.",
         });
     }
 

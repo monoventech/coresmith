@@ -170,7 +170,7 @@
         </section>
     {:else if soon}
         <p class="m-0 text-[13px] text-muted-foreground" data-testid="deleted-moment-soon">
-            The moment just before the delete reaches your bucket within a few minutes. Reload the page then to bring {database.name}
+            The moment just before the delete reaches your bucket in a few minutes. Reload the page then to bring {database.name}
             back as it was.
         </p>
     {/if}
