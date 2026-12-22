@@ -102,7 +102,8 @@ final class FleetSnapshot
             ->with(['applications' => fn($query) => $query->whereIn('id', $this->applicationsQuery()->select('id'))->orderBy('name'), 'cloudProvider', 'team'])
             ->oldest()
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->tap(fn(Collection $servers) => app(RouteKeys::class)->remember(...$servers->all()));
     }
 
     public function latestMetric(Server $server): ?ServerMetric

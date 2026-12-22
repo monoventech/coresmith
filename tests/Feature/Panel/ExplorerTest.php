@@ -225,17 +225,70 @@ test('the explorer looks up no server one at a time, however many servers its ap
     expect($queries(5))->toBe($queries(1));
 });
 
-test('a page and its explorer read the fleet once between them', function (string $page) {
+test('a page and its explorer read the fleet once between them', function (string $page, ?string $rows) {
     $team = Team::factory()->owned()->create();
     explorerFleet($team);
+    Server::query()->where('team_id', $team->id)->update(['status' => ServerStatus::Active]);
 
     DB::flushQueryLog();
     DB::enableQueryLog();
-    $this->actingAs($team->owner)->get(route($page))->assertOk();
+    $response = $this->actingAs($team->owner)->get(route($page))->assertOk();
     DB::disableQueryLog();
 
+    if ($rows !== null) {
+        $response->assertInertia(fn(AssertableInertia $inertia) => $inertia->has($rows, 2));
+    }
+
     expect(collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/from ["`]servers["`].*order by ["`]created_at["`] asc, ["`]name["`] asc/', $query['query']) === 1)->count())->toBe(1);
-})->with(['dashboard', 'projects.index', 'applications.new', 'services.new']);
+})->with([
+    'the Fleet page' => ['dashboard', null],
+    'Projects' => ['projects.index', null],
+    'Add an app' => ['applications.new', 'servers'],
+    'Add a service' => ['services.new', 'servers'],
+]);
+
+test("the explorer looks up no server one at a time for someone who sees a project's apps and databases but not their servers", function () {
+    $queries = function (int $servers): int {
+        $team = Team::factory()->owned()->create();
+        $developer = explorerMember($team, TeamRole::Developer);
+        $project = Project::factory()->for($team)->create();
+        collect(range(1, $servers))->each(function () use ($team, $project) {
+            Application::factory()->for($team)->for(Server::factory()->for($team))->create(['project_id' => $project->id]);
+            ManagedDatabase::factory()->for($team)->for(Server::factory()->for($team))->create(['project_id' => $project->id]);
+        });
+        app(TeamAccess::class)->grant($team, $developer, $project);
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $explorer = app(ExplorerPresenter::class)->present($developer, $team);
+        DB::disableQueryLog();
+
+        expect($explorer['servers'])->toBe([])
+            ->and($explorer['projects'][0]['apps'])->toHaveCount($servers)
+            ->and($explorer['projects'][0]['databases'])->toHaveCount($servers);
+
+        return count(DB::getQueryLog());
+    };
+
+    expect($queries(5))->toBe($queries(1));
+});
+
+test('the Fleet page looks up no server one at a time for what needs attention', function () {
+    $team = Team::factory()->owned()->create();
+    collect(range(1, 3))->each(function (int $n) use ($team) {
+        $server = Server::factory()->for($team)->create(['name' => "web-{$n}"]);
+        $application = Application::factory()->for($team)->for($server)->create();
+        Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Failed]);
+    });
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $this->actingAs($team->owner)->get(route('dashboard'))->assertOk()->assertInertia(fn(AssertableInertia $inertia) => $inertia->has('explorer.attention', 3));
+    DB::disableQueryLog();
+
+    expect(collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/select ["`]handle["`] from ["`]servers["`] where/', $query['query']) === 1)->count())->toBe(0);
+});
 
 test('the shared prop carries the explorer for a member and nothing for a guest', function () {
     $team = Team::factory()->owned()->create(['name' => 'Monoven Ltd']);
