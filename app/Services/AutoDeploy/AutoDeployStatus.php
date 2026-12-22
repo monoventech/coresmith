@@ -8,7 +8,10 @@ declare(strict_types=1);
 
 namespace App\Services\AutoDeploy;
 
+use App\Enums\SourceProviderType;
+use App\Jobs\LinkRepository;
 use App\Models\Application;
+use App\Models\WebhookEndpoint;
 use App\Services\Git\GitHub\GitHubAppHealth;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\WebhookMode;
@@ -72,9 +75,28 @@ final class AutoDeployStatus
     private function mode(Application $application): ?WebhookMode
     {
         $connection = $application->githubConnection();
-        $app = $connection !== null && $application->usesGitHubToken() ? $this->apps->for($connection) : null;
+
+        if ($connection === null) {
+            return in_array($application->sourceProvider?->type, LinkRepository::TYPES, true) ? $this->hookMode($application) : null;
+        }
+
+        $app = $application->usesGitHubToken() ? $this->apps->for($connection) : null;
 
         return $app === null ? null : $this->health->mode($app);
+    }
+
+    private function hookMode(Application $application): ?WebhookMode
+    {
+        $endpoint = $application->webhookEndpoints()
+            ->whereIn('provider', array_map(fn(SourceProviderType $type): string => $type->value, LinkRepository::TYPES))
+            ->whereNotNull('hook_id')
+            ->first();
+
+        if (!$endpoint instanceof WebhookEndpoint || $endpoint->last_delivered_at === null || !in_array((int) $endpoint->last_status, [200, 202, 409], true)) {
+            return null;
+        }
+
+        return WebhookMode::instant($endpoint->last_delivered_at, SourceProviderType::from($endpoint->provider)->label());
     }
 
     private function failure(Application $application, string $branch): ?string
@@ -90,6 +112,19 @@ final class AutoDeployStatus
 
     private function reason(Application $application): string
     {
+        $connection = $application->sourceProvider;
+
+        if ($connection !== null && in_array($connection->type, LinkRepository::TYPES, true)) {
+            $label = $connection->type->label();
+            $endpoint = $application->webhookEndpoints()->where('provider', $connection->type->value)->whereNotNull('hook_id')->first();
+
+            return match (true) {
+                $endpoint === null => "There's no {$label} webhook for this app yet, so pushes aren't delivered here.",
+                $endpoint->last_delivered_at === null => "{$label} hasn't sent Coresmith a push yet.",
+                default => "Coresmith couldn't accept {$label}'s last push, so it checks for new commits instead.",
+            };
+        }
+
         return match (true) {
             $application->source_provider_id === null => self::NOT_LINKED,
             $application->githubProblem() === 'suspended' => self::SUSPENDED,

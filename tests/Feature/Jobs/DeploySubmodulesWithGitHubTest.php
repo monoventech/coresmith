@@ -94,7 +94,7 @@ test('a private submodule the GitHub app can read is fetched with a one-hour tok
     $archive = array_key_first(array_filter($commands, fn(string $command): bool => str_contains($command, 'archive 0123456789abcdef0123456789abcdef01234567')));
     $removed = array_keys(array_filter($commands, fn(string $command): bool => $command === "rm -f '/etc/coresmith/deploy-keys/my-app.git-token'"));
 
-    expect($design)->toContain("-c 'credential.helper=!f() { test \"\$1\" = get && grep -qx host=github.com")
+    expect($design)->toContain("-c 'credential.helper=!f() { test \"\$1\" = get && grep -qxF '\\''host=github.com'\\'' && cat")
         ->and($design)->toContain('-c protocol.allow=never -c protocol.https.allow=always')
         ->and(privateModulesClone($transport, 'https://github.com/realworld-apps/realworld.git'))->not->toContain('credential.helper=!f()')
         ->and($transport->uploads()['/etc/coresmith/deploy-keys/my-app.git-token'])->toBe("username=x-access-token\npassword=ghs_modules_token\n")

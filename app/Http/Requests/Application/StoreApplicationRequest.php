@@ -24,12 +24,15 @@ use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\DjangoSqlite;
 use App\Services\Database\RailsDatabases;
 use App\Services\Detection\DetectionStore;
+use App\Services\Detection\RepositoryAccess;
 use App\Services\Detection\RepositoryRead;
 use App\Services\Detection\StackChecks;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\LinkProof;
 use App\Services\Git\GitHub\RepositoryCatalog;
+use App\Services\Git\OAuthRepositoryCatalog;
 use App\Services\Git\RefusalReason;
+use App\Services\Git\Repository;
 use App\Services\Projects\AppTags;
 use App\Services\Runtime\Catalog;
 use App\Services\Runtime\RuntimeLifecycle;
@@ -51,7 +54,16 @@ class StoreApplicationRequest extends FormRequest
 
     private const REPOSITORY_NOT_PICKED = 'Pick a repository from the list.';
 
+    private const OAUTH_TYPES = [SourceProviderType::GitLab->value, SourceProviderType::Bitbucket->value];
+
     private ?SourceProvider $connection = null;
+
+    private ?SourceProvider $oauthConnection = null;
+
+    /**
+     * @var array{id: string, full_name: string, ssh_url: string, default_branch: string, private: bool}|null
+     */
+    private ?array $oauthRepository = null;
 
     /** @var array<string, mixed>|null */
     protected ?array $repository = null;
@@ -93,8 +105,8 @@ class StoreApplicationRequest extends FormRequest
             'domain' => ['nullable', 'string', 'max:253', 'regex:' . SafeName::DOMAIN_PATTERN, new DomainAvailable((new Application)->forceFill(['server_id' => $this->route('server')?->getKey(), 'team_id' => $this->route('server')?->team_id]))],
             'redirect_twin' => ['nullable', 'boolean'],
             'repository_url' => ['nullable', 'string', 'max:2048', 'regex:' . SafeName::GIT_URL_PATTERN],
-            'source_provider_id' => ['nullable', 'required_with:repository_id', 'string', Rule::exists('source_providers', 'id')->where('team_id', $server->team_id)->where('type', SourceProviderType::GitHubApp->value)->whereNull('deleted_at')],
-            'repository_id' => ['nullable', 'required_with:source_provider_id', 'string', 'regex:/^[0-9]{1,20}\\z/'],
+            'source_provider_id' => ['nullable', 'required_with:repository_id', 'string', Rule::exists('source_providers', 'id')->where('team_id', $server->team_id)->whereIn('type', [SourceProviderType::GitHubApp->value, ...self::OAUTH_TYPES])->whereNull('deleted_at')],
+            'repository_id' => ['nullable', 'required_with:source_provider_id', 'string', 'regex:/^(?:' . Repository::ID_PATTERN . ')\\z/'],
             'repository_branch' => ['required', 'string', 'max:255', 'regex:' . SafeName::BRANCH_PATTERN],
             'runtime_version' => ['nullable', 'string', Rule::in($this->runtimeChoices())],
             'acknowledge_eol' => ['boolean'],
@@ -180,6 +192,29 @@ class StoreApplicationRequest extends FormRequest
     public function githubRepository(): ?array
     {
         return $this->repository;
+    }
+
+    public function oauthConnection(): ?SourceProvider
+    {
+        $id = $this->input('source_provider_id');
+        $server = $this->route('server');
+
+        if (!is_string($id) || $id === '' || !$server instanceof Server) {
+            return null;
+        }
+
+        return $this->oauthConnection ??= SourceProvider::query()
+            ->where('team_id', $server->team_id)
+            ->whereIn('type', self::OAUTH_TYPES)
+            ->find($id);
+    }
+
+    /**
+     * @return array{id: string, full_name: string, ssh_url: string, default_branch: string, private: bool}|null
+     */
+    public function oauthRepository(): ?array
+    {
+        return $this->oauthRepository;
     }
 
     /**
@@ -279,7 +314,7 @@ class StoreApplicationRequest extends FormRequest
         }
 
         $read = app(DetectionStore::class)->find($this->input('detection'), $this->user(), $server, $repository, (string) $this->input('repository_branch'), (string) $this->input('directory', '/'));
-        $field = $this->repository === null ? 'repository_url' : 'repository_id';
+        $field = $this->repository === null && $this->oauthRepository === null ? 'repository_url' : 'repository_id';
 
         if ($read === null) {
             return;
@@ -320,7 +355,11 @@ class StoreApplicationRequest extends FormRequest
         $connection = $this->githubConnection();
 
         if ($connection !== null && $this->repository !== null) {
-            return 'github:' . $connection->getKey() . ':' . $this->repository['id'];
+            return RepositoryAccess::keyFor($connection, (string) $this->repository['id']);
+        }
+
+        if ($this->oauthConnection !== null && $this->oauthRepository !== null) {
+            return RepositoryAccess::keyFor($this->oauthConnection, $this->oauthRepository['id']);
         }
 
         $url = $this->input('repository_url');
@@ -337,6 +376,8 @@ class StoreApplicationRequest extends FormRequest
         $connection = $this->githubConnection();
 
         if ($connection === null) {
+            $this->resolveOAuthRepository($validator);
+
             return;
         }
 
@@ -387,6 +428,38 @@ class StoreApplicationRequest extends FormRequest
         }
 
         $this->repository = $repository;
+    }
+
+    private function resolveOAuthRepository(Validator $validator): void
+    {
+        $connection = $this->oauthConnection();
+        $server = $this->route('server');
+
+        if ($connection === null) {
+            return;
+        }
+
+        if (!$server instanceof Server || $server->team === null || !$connection->usableBy($this->user(), $server->team) || !$connection->connected()) {
+            $validator->errors()->add('source_provider_id', OAuthRepositoryCatalog::unavailable($connection));
+
+            return;
+        }
+
+        try {
+            $repository = app(OAuthRepositoryCatalog::class)->find($connection, $this->string('repository_id')->value());
+        } catch (GitProviderException) {
+            $validator->errors()->add('repository_id', OAuthRepositoryCatalog::unreachable($connection));
+
+            return;
+        }
+
+        if ($repository === null) {
+            $validator->errors()->add('repository_id', OAuthRepositoryCatalog::notVisible($connection));
+
+            return;
+        }
+
+        $this->oauthRepository = $repository;
     }
 
     /**

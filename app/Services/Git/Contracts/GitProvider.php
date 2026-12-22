@@ -16,7 +16,12 @@ interface GitProvider
     /**
      * @return Collection<int, Repository>
      */
-    public function listRepositories(): Collection;
+    public function listRepositories(int $maxPages = PHP_INT_MAX): Collection;
+
+    /**
+     * @return list<string>
+     */
+    public function branches(string $repository): array;
 
     public function createWebhook(string $repository, string $url, string $secret): string;
 
@@ -31,7 +36,7 @@ interface GitProvider
      */
     public function latestCommit(string $repository, string $branch): array;
 
-    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description): void;
+    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description, string $context = 'coresmith/deploy'): void;
 
     public function revoke(): void;
 }

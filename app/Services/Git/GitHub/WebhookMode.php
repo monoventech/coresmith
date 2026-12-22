@@ -32,9 +32,9 @@ final readonly class WebhookMode
         public string $sentence,
     ) {}
 
-    public static function instant(CarbonInterface $since): self
+    public static function instant(CarbonInterface $since, string $provider = 'GitHub'): self
     {
-        return new self(true, self::RECEIVED, 'GitHub reached Coresmith ' . $since->min()->diffForHumans(['options' => CarbonInterface::JUST_NOW]) . '.');
+        return new self(true, self::RECEIVED, "{$provider} reached Coresmith " . $since->min()->diffForHumans(['options' => CarbonInterface::JUST_NOW]) . '.');
     }
 
     public static function polling(string $reason, string $sentence): self

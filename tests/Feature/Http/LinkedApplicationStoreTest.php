@@ -295,13 +295,13 @@ test('a connection that is unsuspended can be named again', function () {
     expect(Application::query()->sole()->source_provider_id)->toBe($connection->id);
 });
 
-test('a connection that is not a github app cannot be named', function () {
+test('a custom git connection cannot be named, since it has no repositories to pick from', function () {
     [$owner, $server] = linkedStoreTeam();
-    $gitlab = linkedStoreConnection($server->team, ['type' => 'gitlab', 'access_token' => 'glpat']);
+    $custom = linkedStoreConnection($server->team, ['type' => 'custom', 'access_token' => null]);
 
     $this->actingAs($owner)
         ->post(route('servers.applications.store', $server), linkedStorePayload([
-            'source_provider_id' => $gitlab->id,
+            'source_provider_id' => $custom->id,
             'repository_id' => '70000001',
         ]))
         ->assertSessionHasErrors('source_provider_id');

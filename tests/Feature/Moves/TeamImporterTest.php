@@ -131,6 +131,16 @@ test('importing recreates the team with its servers waiting to be taken over', f
     Queue::assertPushed(TakeOverServer::class, 2);
 });
 
+test('an app picked from GitLab arrives asking for GitLab to be connected again, since its webhook still points at the old address', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+
+    $team = app(TeamImporter::class)->import(teamImporterPayload(), teamImporterCode($owner), $owner);
+
+    expect($team->applications()->where('slug', 'acme-api')->first()->repository_link_error)
+        ->toBe('This app moved here from another Coresmith, so GitLab still sends its pushes there. Connect GitLab again in Settings, Git, then select Try again.')
+        ->and($team->applications()->where('slug', 'acme-site')->first()->repository_link_error)->toBeNull();
+});
+
 test('a Redis of its own keeps its memory limit and what it holds, and one from an older file takes the defaults', function () {
     $owner = User::factory()->create(['email' => 'owner@acme.test']);
     $redis = ['server' => 's2', 'type' => 'redis', 'name' => 'acme_cache', 'db_user' => null, 'db_password' => 'redis-password-moves', 'credentials_shown_at' => null, 'host' => '127.0.0.1', 'port' => 6380, 'status' => 'active', 'privilege_level' => 'standard', 'extensions' => [], 'is_external' => false, 'last_offsite_at' => null, 'last_offsite_key' => null, 'last_offsite_error' => null];

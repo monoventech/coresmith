@@ -10,11 +10,14 @@ namespace App\Services\Git;
 
 final readonly class Repository
 {
+    public const ID_PATTERN = '[0-9]{1,20}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
     public function __construct(
         public string $fullName,
         public string $sshUrl,
         public string $defaultBranch,
         public bool $private,
+        public string $id = '',
     ) {}
 
     public static function slug(string $url): ?string
@@ -35,11 +38,12 @@ final readonly class Repository
     }
 
     /**
-     * @return array{full_name: string, ssh_url: string, default_branch: string, private: bool}
+     * @return array{id: string, full_name: string, ssh_url: string, default_branch: string, private: bool}
      */
     public function toArray(): array
     {
         return [
+            'id' => $this->id,
             'full_name' => $this->fullName,
             'ssh_url' => $this->sshUrl,
             'default_branch' => $this->defaultBranch,

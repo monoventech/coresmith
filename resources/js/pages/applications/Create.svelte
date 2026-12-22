@@ -36,6 +36,7 @@
         server,
         runtimes,
         github,
+        git = { connections: [] },
         projects = [],
         project = null,
         tag_suggestions = [],
@@ -65,6 +66,7 @@
         }
         runtimes: Record<string, RuntimeChoices>
         github: { connections: GitHubSource[]; settings_href: string }
+        git?: { connections: GitHubSource[] }
         projects: { id: string; name: string }[]
         project: string | null
         tag_suggestions: string[]
@@ -91,7 +93,14 @@
             name: string
             source:
                 | { kind: 'url'; url: string }
-                | { kind: 'github'; full_name: string; account: string; connection_id: string; repository_id: string }
+                | {
+                      kind: 'github'
+                      provider: string
+                      full_name: string
+                      account: string
+                      connection_id: string
+                      repository_id: string
+                  }
             branch: string
             directory: string
             type: string
@@ -193,13 +202,14 @@
     ])
     const size = $derived(pickedSize ?? (type === 'ruby' || type === 'java' ? 'medium' : 'small'))
     let chosenSource = $state<string | null>(null)
+    const sources = $derived([...github.connections, ...git.connections])
     const source = $derived(
         chosenSource !== null &&
-            (chosenSource === GIT_URL || github.connections.some((candidate) => candidate.id === chosenSource))
+            (chosenSource === GIT_URL || sources.some((candidate) => candidate.id === chosenSource))
             ? chosenSource
-            : (github.connections[0]?.id ?? GIT_URL)
+            : (sources[0]?.id ?? GIT_URL)
     )
-    const connection = $derived(github.connections.find((candidate) => candidate.id === source) ?? null)
+    const connection = $derived(sources.find((candidate) => candidate.id === source) ?? null)
     let branch = $state(DEFAULT_BRANCH)
     let branchEdited = $state(false)
     let name = $state('')
@@ -710,16 +720,16 @@
                 <input type="hidden" name="directory" value={folder} />
                 <input type="hidden" name="detection" value={detectionId(detection)} />
                 <div class="flex flex-col gap-4">
-                    {#if !editing && github.connections.length > 0}
+                    {#if !editing && sources.length > 0}
                         <div>
                             <Label for="source" class="mb-1.5">Source</Label>
                             <NativeSelect
                                 id="source"
                                 bind:value={() => source, chooseSource}
                                 options={[
-                                    ...github.connections.map((option) => ({
+                                    ...sources.map((option) => ({
                                         value: option.id,
-                                        label: `GitHub · ${option.account}`
+                                        label: `${option.provider ?? 'GitHub'} · ${option.account}`
                                     })),
                                     { value: GIT_URL, label: 'A Git URL' }
                                 ]}
@@ -733,7 +743,8 @@
                             <p class="m-0 mb-1.5 text-[14px] font-medium">Repository</p>
                             <p class="m-0 font-mono text-[13px] wrap-anywhere">{linked.full_name}</p>
                             <p class="m-0 mt-1 text-[12px] text-muted-foreground">
-                                From GitHub on {linked.account}. To deploy a different repository, add it as a new app.
+                                From {linked.provider} on {linked.account}. To deploy a different repository, add it as
+                                a new app.
                             </p>
                         </div>
                     {:else if connection && !editing}
@@ -761,13 +772,14 @@
                                 aria-invalid={errors.repository_url ? true : undefined}
                             />
                             <FieldError message={errors.repository_url} />
-                            {#if github.connections.length === 0}
+                            {#if sources.length === 0}
                                 <FieldError message={errors.source_provider_id} />
                             {/if}
-                            {#if github.connections.length === 0 && !errors.repository_url}
+                            {#if sources.length === 0 && !errors.repository_url}
                                 <p class="mt-1.5 text-[12px] text-muted-foreground">
-                                    Connect GitHub in <TextLink href={github.settings_href}>Settings, Git</TextLink> to pick
-                                    a private repository from a list.
+                                    Connect GitHub, GitLab or Bitbucket in
+                                    <TextLink href={github.settings_href}>Settings, Git</TextLink> to pick a private repository
+                                    from a list.
                                 </p>
                             {/if}
                         </div>

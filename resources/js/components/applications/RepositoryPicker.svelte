@@ -46,18 +46,23 @@
     const filtered = $derived(repositories.filter((repository) => repository.full_name.toLowerCase().includes(needle)))
     const active = $derived(filtered[highlighted] ?? null)
     const empty = $derived(!loading && failure === null && repositories.length === 0)
+    const provider = $derived(connection.provider ?? 'GitHub')
     const status = $derived.by(() => {
         if (loading) {
-            return 'Loading repositories from GitHub…'
+            return `Loading repositories from ${provider}…`
         }
 
         if (failure !== null || filtered.length > 0) {
             return ''
         }
 
-        return empty
-            ? `The GitHub App can see no repositories on ${connection.account} yet. Choose some under Manage repositories on GitHub.`
-            : `No repository matches "${query.trim()}".`
+        if (!empty) {
+            return `No repository matches "${query.trim()}".`
+        }
+
+        return connection.provider
+            ? `${provider} shows no repositories to ${connection.account}. Use a Git URL instead, or give ${connection.account} access to the repository on ${provider}.`
+            : `The GitHub App can see no repositories on ${connection.account} yet. Choose some under Manage repositories on GitHub.`
     })
 
     function optionId(repository: GitHubRepository): string {
@@ -120,7 +125,14 @@
                 return { ...fallback, failure: body.message }
             }
 
-            return body.message === REPOSITORY_NOT_VISIBLE ? { ...fallback, failure: REPOSITORY_NOT_VISIBLE } : fallback
+            if (
+                body.message === REPOSITORY_NOT_VISIBLE ||
+                (response.status === 404 && connection.provider && body.message)
+            ) {
+                return { ...fallback, failure: body.message }
+            }
+
+            return fallback
         } catch {
             return fallback
         }
@@ -304,7 +316,9 @@
     </div>
     {#if truncated && failure === null}
         <p class="mt-1.5 text-[12px] text-muted-foreground">
-            {`Showing the first ${repositories.length.toLocaleString('en')} of ${total.toLocaleString('en')} repositories. Use a Git URL for one that is not listed.`}
+            {total > repositories.length
+                ? `Showing the first ${repositories.length.toLocaleString('en')} of ${total.toLocaleString('en')} repositories. Use a Git URL for one that is not listed.`
+                : `Showing the first ${repositories.length.toLocaleString('en')} repositories. Use a Git URL for one that is not listed.`}
         </p>
     {/if}
     {#if branchFailure}

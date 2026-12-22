@@ -17,6 +17,7 @@ use App\Http\Controllers\ApplicationMoveController;
 use App\Http\Controllers\ApplicationPhpLimitsController;
 use App\Http\Controllers\ApplicationPowerController;
 use App\Http\Controllers\ApplicationProcessController;
+use App\Http\Controllers\ApplicationRepositoryLinkController;
 use App\Http\Controllers\ApplicationRuntimeController;
 use App\Http\Controllers\ApplicationSchedulerLogController;
 use App\Http\Controllers\ApplicationSetupController;
@@ -341,6 +342,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.applications.php-limits.update');
     Route::put('servers/{server}/applications/{application}/tags', [ApplicationTagsController::class, 'update'])
         ->name('servers.applications.tags.update');
+    Route::post('servers/{server}/applications/{application}/repository-link', [ApplicationRepositoryLinkController::class, 'store'])
+        ->middleware('throttle:6,1,repository-link')
+        ->name('servers.applications.repository-link.store');
     Route::get('servers/{server}/applications/{application}/setup', [ApplicationSetupController::class, 'edit'])
         ->name('servers.applications.setup.edit');
     Route::put('servers/{server}/applications/{application}/setup', [ApplicationSetupController::class, 'update'])

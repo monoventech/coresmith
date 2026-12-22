@@ -45,7 +45,13 @@ export type GitHubRegisteredApp = {
 
 export type GitHubConnect = { install_href: string; link_href: string }
 
-export type GitHubSource = { id: string; account: string; repositories_href: string; manage_url: string | null }
+export type GitHubSource = {
+    id: string
+    account: string
+    repositories_href: string
+    manage_url: string | null
+    provider?: string
+}
 
 export type GitHubRepository = { id: string; full_name: string; private: boolean; default_branch: string }
 
