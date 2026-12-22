@@ -24,6 +24,7 @@ use App\Services\Detection\RepositoryReader;
 use App\Services\Git\DeployKeyManager;
 use App\Services\Git\GitProviderFactory;
 use App\Services\Git\OAuthRelinker;
+use App\Services\Runtime\RepositoryProbe;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use App\Services\Teams\TeamLinks;
@@ -31,9 +32,11 @@ use App\Services\Teams\TeamUrls;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\CloudBilling;
 use Tests\Support\FakeSSHTransport;
 
 const GIT_HOSTS_BITBUCKET_ID = '7a1f0c2e-1b2c-4d3e-8f90-a1b2c3d4e5f6';
@@ -673,6 +676,107 @@ test('detection of a repository the GitLab account cannot see says so before rea
 
     expect($transport->commands())->toBe([]);
 });
+
+function gitHostsSetupApp(Team $team, Server $server, SourceProvider $connection, array $attributes = []): Application
+{
+    return app(DeployKeyManager::class)->ensure(gitHostsApp($team, $server, $connection, ['type' => ApplicationType::Php, 'framework' => 'laravel', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'small', 'repository_key_id' => '7', ...$attributes]));
+}
+
+function gitHostsReadKey(FakeSSHTransport $transport): ?string
+{
+    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+
+    return $keyFile === null ? null : $transport->uploads()[$keyFile];
+}
+
+test('Edit setup reads a linked app with its own deploy key, adds no other, and saves as checked', function (SourceProviderType $type, string $repositoryId, string $url) {
+    Http::fake();
+    [$team, $owner, $server, $connection] = gitHostsTeam($type);
+    $application = gitHostsSetupApp($team, $server, $connection, ['repository_id' => $repositoryId, 'repository_url' => $url, 'repository_provider' => strtolower($type->label())]);
+    $probe = Process::env([RepositoryProbe::DIRECTORY_VARIABLE => base_path('tests/Fixtures/repositories/laravel-13')])->input(app(RepositoryProbe::class)->script())->run('bash -s')->output();
+    $transport = gitHostsReading("@@commit 9f3c2e1a4b5c6d7e8f9012345678901234567890\n" . $probe);
+
+    $id = $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => $repositoryId, 'repository_branch' => 'main', 'application_id' => $application->id]))
+        ->assertOk()
+        ->assertJsonPath('state', 'read')
+        ->assertJsonPath('verdict', 'ready')
+        ->json('id');
+
+    expect(gitHostsReadKey($transport))->toBe($application->deploy_key_private)
+        ->and(gitHostsReadScript($transport))->toContain("-- '{$url}'");
+    Http::assertNothingSent();
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), ['type' => 'php', 'framework' => 'laravel', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'medium', 'detection' => $id])
+        ->assertSessionHasNoErrors();
+
+    expect($application->fresh()->repository_check)->toBe(['state' => 'passed', 'commit' => '9f3c2e1a4b5c6d7e8f9012345678901234567890']);
+})->with([
+    'GitLab' => [SourceProviderType::GitLab, '42', 'git@gitlab.com:acme/site.git'],
+    'Bitbucket' => [SourceProviderType::Bitbucket, GIT_HOSTS_BITBUCKET_ID, 'git@bitbucket.org:acme/site.git'],
+]);
+
+test('a linked app\'s key refused on Edit setup says how to add it again, and does not stop the setup saving', function () {
+    Http::fake();
+    [$team, $owner, $server, $connection] = gitHostsTeam();
+    $application = gitHostsSetupApp($team, $server, $connection);
+    gitHostsReading("remote: ERROR: The project you were looking for could not be found or you don't have permission to view it.\nfatal: Could not read from remote repository.\n", 128);
+
+    $id = $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main', 'application_id' => $application->id]))
+        ->assertJsonPath('state', 'failed')
+        ->assertJsonPath('definitive', false)
+        ->assertJsonPath('failure', "GitLab refused this app's deploy key for acme/site, so Coresmith couldn't read it. Copy the public key on the app page and add it to the repository's deploy keys.")
+        ->json('id');
+    Http::assertNothingSent();
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), ['type' => 'php', 'framework' => 'laravel', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'medium', 'detection' => $id])
+        ->assertSessionHasNoErrors();
+
+    expect($application->fresh()->app_size)->toBe('medium');
+});
+
+test('Edit setup still reads with the app\'s own key once its GitLab connection is removed, and saves as checked', function () {
+    Http::fake();
+    [$team, $owner, $server, $connection] = gitHostsTeam();
+    $application = gitHostsSetupApp($team, $server, $connection);
+    $connection->delete();
+    $probe = Process::env([RepositoryProbe::DIRECTORY_VARIABLE => base_path('tests/Fixtures/repositories/laravel-13')])->input(app(RepositoryProbe::class)->script())->run('bash -s')->output();
+    $transport = gitHostsReading("@@commit 9f3c2e1a4b5c6d7e8f9012345678901234567890\n" . $probe);
+
+    $id = $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main', 'application_id' => $application->id]))
+        ->assertJsonPath('state', 'read')
+        ->json('id');
+
+    expect(gitHostsReadKey($transport))->toBe($application->deploy_key_private);
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), ['type' => 'php', 'framework' => 'laravel', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'medium', 'detection' => $id])
+        ->assertSessionHasNoErrors();
+
+    expect($application->fresh()->repository_check)->toBe(['state' => 'passed', 'commit' => '9f3c2e1a4b5c6d7e8f9012345678901234567890']);
+    Http::assertNothingSent();
+});
+
+test('Edit setup adds a key of its own to read when the app\'s key is not known to be on that repository', function (string $case) {
+    gitHostsFakeGitLab();
+    [$team, $owner, $server, $connection] = gitHostsTeam();
+    $application = gitHostsSetupApp($team, $server, $connection, match ($case) {
+        'not added yet' => ['repository_key_id' => null],
+        'another repository' => ['repository_id' => '77', 'repository_url' => 'git@gitlab.com:acme/vault.git'],
+        default => [],
+    });
+    $user = $case === 'a developer who did not add it' ? CloudBilling::member($team, TeamRole::Developer) : $owner;
+    $transport = gitHostsReading();
+
+    if ($user !== $owner) {
+        app(TeamAccess::class)->grant($team, $user, $server);
+        $connection->forceFill(['user_id' => $user->id])->save();
+    }
+
+    $this->actingAs($user)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main', 'application_id' => $application->id]))
+        ->assertJsonPath('state', 'read');
+
+    expect(gitHostsReadKey($transport))->toContain('PRIVATE KEY')->not->toBe($application->deploy_key_private);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys'));
+})->with(['not added yet', 'another repository', 'a developer who did not add it']);
 
 test('Edit setup names GitLab as where the repository comes from, and keeps it fixed', function () {
     [$team, $owner, $server, $connection] = gitHostsTeam();

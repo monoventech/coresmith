@@ -66,6 +66,7 @@ export type DetectionRequest = {
     repository_id?: string
     repository_branch: string
     directory?: string
+    application_id?: string
 }
 
 const HEADERS = { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' }

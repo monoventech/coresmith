@@ -90,6 +90,7 @@
         action: string
         back: string
         application: {
+            id: string
             name: string
             source:
                 | { kind: 'url'; url: string }
@@ -142,6 +143,7 @@
     const DEFAULT_BRANCH = 'main'
 
     const WAIT_MS = 700
+    const SSH_ADDRESS = /^git@[A-Za-z0-9.-]+:\S+$/
 
     const STACK_FIELDS = ['type', 'framework', 'js_runtime', 'web_directory', 'main_package']
 
@@ -534,13 +536,15 @@
         }
 
         const directory = folder === '/' ? {} : { directory: folder }
+        const own = editing ? { application_id: editing.application.id } : {}
 
         if (linked) {
             return {
                 source_provider_id: linked.connection_id,
                 repository_id: linked.repository_id,
                 repository_branch: branch,
-                ...directory
+                ...directory,
+                ...own
             }
         }
 
@@ -554,7 +558,7 @@
         }
 
         return !connection && repositoryUrl.trim() !== ''
-            ? { repository_url: repositoryUrl.trim(), repository_branch: branch, ...directory }
+            ? { repository_url: repositoryUrl.trim(), repository_branch: branch, ...directory, ...own }
             : null
     }
 
@@ -574,9 +578,11 @@
             return
         }
 
-        if (request.repository_url !== undefined && !request.repository_url.startsWith('https://')) {
+        const url = request.repository_url
+
+        if (url !== undefined && !url.startsWith('https://') && !(editing !== null && SSH_ADDRESS.test(url))) {
             reading = false
-            detection = request.repository_url.startsWith('git@') ? { state: 'needs_key' } : null
+            detection = editing === null && url.startsWith('git@') ? { state: 'needs_key' } : null
 
             return
         }

@@ -22,6 +22,7 @@ final readonly class RepositoryAccess
         public ?string $fullName = null,
         public ?Application $application = null,
         public ?SourceProvider $oauth = null,
+        public bool $setup = false,
     ) {}
 
     public static function public(string $url): self
@@ -42,6 +43,16 @@ final readonly class RepositoryAccess
     public static function deployKey(Application $application): self
     {
         return new self((string) $application->repository_url, application: $application);
+    }
+
+    public static function forSetup(Application $application, string $url): self
+    {
+        return new self($url, application: $application, setup: true);
+    }
+
+    public static function linkedForSetup(Application $application, SourceProvider $connection): self
+    {
+        return new self((string) $application->repository_url, repositoryId: (string) $application->repository_id, fullName: $application->repositoryFullName(), application: $application, oauth: $connection, setup: true);
     }
 
     public static function forApplication(Application $application): self
