@@ -7,13 +7,15 @@
     import BackLink from '@/components/BackLink.svelte'
     import BackupsCard from '@/components/databases/BackupsCard.svelte'
     import RestorePlaceSelect from '@/components/databases/RestorePlaceSelect.svelte'
+    import SectionCard from '@/components/SectionCard.svelte'
+    import TypeToConfirm from '@/components/TypeToConfirm.svelte'
     import { Badge } from '@/components/ui/badge'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
     import type { BackupList, BackupRow, RestorePlace } from '@/lib/databases'
     import { firstPlace, placesForBackup } from '@/lib/databases'
     import { ENGINES } from '@/lib/projects'
-    import { router } from '@inertiajs/svelte'
+    import { Form, router } from '@inertiajs/svelte'
     import { untrack } from 'svelte'
 
     type DeletedDatabase = {
@@ -52,6 +54,8 @@
     let momentOn = $state(untrack(() => firstPlace(moment_places)))
     let momentError = $state<string | undefined>()
     let working = $state(false)
+    let forgetting = $state(false)
+    let typed = $state('')
 
     const engine = $derived(ENGINES[database.type] ?? database.type)
     const ready = $derived(moment && 'at' in moment ? moment : null)
@@ -92,6 +96,11 @@
                 onFinish: () => (working = false)
             }
         )
+    }
+
+    function stopForgetting() {
+        typed = ''
+        forgetting = false
     }
 
     function bringBackMoment() {
@@ -186,7 +195,65 @@
         onCopy={askCopy}
         onBackup={() => {}}
     />
+
+    {#if can.forget}
+        {#snippet forgetIt()}
+            <Button
+                variant="outline"
+                class="text-destructive-strong max-sm:min-h-11"
+                onclick={() => (forgetting = true)}>Delete its backups</Button
+            >
+        {/snippet}
+        <SectionCard
+            title="Danger zone"
+            level={2}
+            description="Deletes the backups of {database.name} from {server.name}{database.s3
+                ? ' and its copies in your bucket'
+                : ''} now. You can't bring {database.name} back after that."
+            actions={forgetIt}
+            danger
+            testid="deleted-danger-zone"
+        />
+    {/if}
 </div>
+
+<Dialog.Root bind:open={forgetting} onOpenChange={(open) => !open && (typed = '')}>
+    <Dialog.Content>
+        <Form
+            method="delete"
+            action={route('servers.databases.backups.destroy', [server.id, database.id])}
+            options={{ preserveScroll: true }}
+            onSuccess={stopForgetting}
+        >
+            {#snippet children({ errors, processing })}
+                <Dialog.Header>
+                    <Dialog.Title>Delete the backups of {database.name}?</Dialog.Title>
+                    <Dialog.Description
+                        >Coresmith deletes them from {server.name}{database.s3
+                            ? ', and the copies in your bucket too'
+                            : ''}. You can't bring {database.name} back after that.</Dialog.Description
+                    >
+                </Dialog.Header>
+                <div class="mt-4">
+                    <TypeToConfirm
+                        id="forget-confirm"
+                        name="confirm"
+                        expected={database.name}
+                        label="Type {database.name} to confirm"
+                        error={errors.confirm}
+                        bind:value={typed}
+                    />
+                </div>
+                <Dialog.Footer>
+                    <Button variant="ghost" type="button" onclick={stopForgetting}>Keep them</Button>
+                    <Button variant="destructive" type="submit" disabled={processing || typed !== database.name}
+                        >Delete them</Button
+                    >
+                </Dialog.Footer>
+            {/snippet}
+        </Form>
+    </Dialog.Content>
+</Dialog.Root>
 
 <Dialog.Root open={copying !== null} onOpenChange={(open) => !open && (copying = null)}>
     <Dialog.Content>

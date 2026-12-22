@@ -26,10 +26,13 @@ use App\Services\Database\History\HistoryBucket;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
 
 function deletedDbSetup(DatabaseType $type = DatabaseType::Postgresql, TeamRole $role = TeamRole::Owner, array $attributes = [], array $server = []): array
@@ -116,6 +119,33 @@ function deletedDbEngine(Server $server, string $version = '17.6'): Server
     DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => $version]);
 
     return $server;
+}
+
+function deletedDbBucket(Server $server, int $deleteStatus = 204): ArrayObject
+{
+    $deletes = new ArrayObject;
+    BackupDestination::factory()->for($server->team)->create(['bucket' => 'acme-backups', 'endpoint' => null, 'region' => 'eu-central-1', 'prefix' => null]);
+    Http::fake(function (HttpRequest $request) use ($deletes, $deleteStatus) {
+        if ($request->method() === 'DELETE') {
+            $deletes[] = urldecode((string) parse_url($request->url(), PHP_URL_PATH));
+
+            return Http::response($deleteStatus === 204 ? '' : '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>', $deleteStatus);
+        }
+
+        return Http::response('<?xml version="1.0"?><ListBucketResult><Contents><Key>acme/forge-01/orders/orders-20261222023000.sql.gz</Key><Size>2048</Size></Contents><Contents><Key>acme/forge-01/orders/orders-20261221023000.sql.gz</Key><Size>2048</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>');
+    });
+
+    return $deletes;
+}
+
+function deletedDbForget(ManagedDatabase $database, User $viewer, FakeSSHTransport $transport, string $typed = 'orders'): TestResponse
+{
+    return deletedDbThrough($transport, fn() => test()->actingAs($viewer)->delete(route('servers.databases.backups.destroy', [$database->server, $database->name]), ['confirm' => $typed]));
+}
+
+function deletedDbOnServer(): FakeSSHTransport
+{
+    return (new FakeSSHTransport)->respondTo('find ', "orders-20261222023000.sql.gz\t2048\norders-20261221023000.sql.gz\t2048\n");
 }
 
 function deletedDbRow(ManagedDatabase $database): ManagedDatabase
@@ -417,4 +447,65 @@ test("the new database offers to switch the deleted one's apps", function () {
     $copy = ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'orders_copy', 'db_user' => 'orders_copy', 'port' => 5432, 'status' => ManagedDatabase::READY, 'restore' => ['state' => 'done', 'of' => $orders->id, 'copy_of' => 'orders', 'stamp' => '20261222023000']]);
 
     expect(array_column(app(DatabaseHandOver::class)->present($owner, $copy), 'name'))->toBe(['storefront']);
+});
+
+test("deleting a deleted database's backups clears the server and the bucket", function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    $deletes = deletedDbBucket($server);
+    $transport = deletedDbOnServer();
+
+    deletedDbForget($orders, $owner, $transport)
+        ->assertRedirect(route('servers.databases.index', $server))
+        ->assertSessionHas('success', 'Deleted the backups of orders.');
+
+    expect($transport->commands())->toContain("rm -rf '/var/coresmith/backups/orders'")
+        ->and(collect($deletes->getArrayCopy())->map(fn(string $path): string => basename($path))->sort()->values()->all())->toBe(['orders-20261221023000.sql.gz', 'orders-20261222023000.sql.gz'])
+        ->and(deletedDbRow($orders)->backups_kept_until)->toBeNull()
+        ->and(Activity::query()->where('description', 'database_backups_deleted')->sole()->subject_id)->toBe($orders->id);
+});
+
+test('it refuses when the server, the bucket or a running copy is in the way', function (Closure $arrange, string $said) {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    $transport = $arrange($server, $orders);
+
+    deletedDbForget($orders, $owner, $transport)->assertSessionHas('error', $said);
+
+    expect(deletedDbRow($orders)->backups_kept_until)->not->toBeNull();
+})->with([
+    'the server is down' => [fn(Server $server): FakeSSHTransport => (new FakeSSHTransport)->refuseConnections(), "Coresmith couldn't reach forge-01, so the backups of orders are still there. Try again once it's online."],
+    'the folder stays' => [fn(Server $server): FakeSSHTransport => deletedDbOnServer()->respondTo('rm -rf', 'rm: cannot remove: Read-only file system', 1), "Coresmith couldn't delete the backups of orders on forge-01. Check it's online, then try again."],
+    'the bucket refuses' => [function (Server $server): FakeSSHTransport {
+        deletedDbBucket($server, 403);
+
+        return deletedDbOnServer();
+    }, "The bucket didn't let Coresmith delete the copies of orders. Allow its access key s3:DeleteObject, then try again."],
+    'a copy is filling' => [function (Server $server, ManagedDatabase $orders): FakeSSHTransport {
+        ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'orders_copy', 'db_user' => 'orders_copy', 'port' => 5432, 'status' => ManagedDatabase::CREATING, 'restore' => ['state' => 'running', 'of' => $orders->id, 'copy_of' => 'orders', 'stamp' => '20261222023000']]);
+
+        return deletedDbOnServer();
+    }, "Coresmith is still making orders_copy from orders. Delete the backups once that's done."],
+]);
+
+test('only people who could delete it can delete its backups, and only with its name typed', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders');
+
+    deletedDbForget($orders, deletedDbPerson($server, TeamRole::Member), deletedDbOnServer())->assertForbidden();
+    deletedDbForget($orders, $owner, deletedDbOnServer(), 'ORDERS')->assertSessionHasErrors(['confirm' => 'Type orders exactly to confirm.']);
+
+    expect(deletedDbRow($orders)->backups_kept_until)->not->toBeNull();
+});
+
+test('afterwards its page and its routes are gone', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    $orders = deletedDbGone($server, 'orders');
+    deletedDbForget($orders, $owner, deletedDbOnServer())->assertSessionHas('success');
+
+    $this->actingAs($owner)->get(route('servers.databases.show', [$server, 'orders']))->assertNotFound();
+    deletedDbThrough(deletedDbOnServer(), fn() => $this->actingAs($owner)->post(route('servers.databases.copy', [$server, 'orders']), ['stamp' => '20261222023000'])->assertNotFound());
+    deletedDbForget($orders, $owner, deletedDbOnServer())->assertNotFound();
 });
