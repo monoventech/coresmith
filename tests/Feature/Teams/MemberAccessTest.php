@@ -133,8 +133,9 @@ test("the team page reads every member's access in the same queries for two memb
     $queries = function (int $people): int {
         ['team' => $team, 'owner' => $owner, 'web' => $web, 'shop' => $shop] = memberAccessTeam();
         collect(range(1, $people))->each(function (int $n) use ($team, $web, $shop) {
-            app(TeamAccess::class)->sync($team, memberAccessPerson($team, TeamRole::Developer, false, "Person {$n}"), false, [$web->id], [], withheldApplicationIds: [$shop->id]);
+            app(TeamAccess::class)->sync($team, memberAccessPerson($team, TeamRole::Member, false, "Person {$n}"), false, [$web->id], [], withheldApplicationIds: [$shop->id]);
         });
+        expect(AccessGrant::query()->where('team_id', $team->id)->where('withheld', true)->count())->toBe($people);
 
         app()->forgetScopedInstances();
         DB::flushQueryLog();
