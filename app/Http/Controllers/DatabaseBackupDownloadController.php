@@ -13,6 +13,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\Backup;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Panel\Formats;
 use App\Services\SSH\SSHConnection;
@@ -35,7 +36,8 @@ final class DatabaseBackupDownloadController extends Controller
     public function __invoke(Request $request, Server $server, ManagedDatabase $database, string $stamp, DatabaseBackups $backups, OffsiteBackups $offsite, SSHConnectionManager $connections): Response
     {
         $this->authorize('viewCredentials', $database);
-        abort_unless($database->server_id === $server->id && $database->takesBackups(), 404);
+        abort_unless(!$server->trashed() && $database->server_id === $server->id && $database->takesBackups(), 404);
+        abort_if($database->trashed() && !app(DeletedDatabases::class)->mayBringBack($request->user(), $database), 404);
 
         $backup = $backups->find($database, $stamp);
 

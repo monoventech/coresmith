@@ -59,7 +59,7 @@
         TestCopyOf,
         TestCopySource
     } from '@/lib/databases'
-    import { databaseState, databaseUrl, firstPlace, listed, some } from '@/lib/databases'
+    import { databaseState, databaseUrl, firstPlace, listed, placesForBackup, some } from '@/lib/databases'
     import type { DatabaseNumbers } from '@/lib/numbers'
     import { ENGINES } from '@/lib/projects'
     import { cn } from '@/lib/utils'
@@ -490,11 +490,7 @@
     }
 
     function placesFor(row: BackupRow | null): RestorePlace[] {
-        return restore_places.map((place) =>
-            place.reason !== null || place.id === server.id || row?.in_s3
-                ? place
-                : { ...place, reason: "this backup isn't in S3" }
-        )
+        return placesForBackup(restore_places, server.id, row)
     }
 
     function copyBackup() {

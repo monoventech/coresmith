@@ -122,6 +122,14 @@ export function firstPlace(places: RestorePlace[]): string {
     return places.find((place) => place.reason === null)?.id ?? ''
 }
 
+export function placesForBackup(places: RestorePlace[], serverId: string, row: BackupRow | null): RestorePlace[] {
+    return places.map((place) =>
+        place.reason !== null || place.id === serverId || row?.in_s3
+            ? place
+            : { ...place, reason: "this backup isn't in S3" }
+    )
+}
+
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }
 
 export function appsToStop(apps: RestoreApp[]): string[] {

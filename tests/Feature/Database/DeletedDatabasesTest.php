@@ -5,15 +5,23 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Models\BackupDestination;
+use App\Models\DatabaseHistory;
+use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Database\Backup;
+use App\Services\Database\BackupListing;
 use App\Services\Database\CoresmithDatabase;
+use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DeletedDatabases;
+use App\Services\Database\History\HistoryBucket;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Support\FakeSSHTransport;
 
@@ -61,6 +69,7 @@ function deletedDbGone(Server $server, string $name, array $attributes = []): Ma
         'dropped_at' => now()->subHour(),
         'backups_kept_until' => now()->addDays(7)->subHour(),
         'deleted_at' => now()->subHour(),
+        'created_at' => '2026-11-01 00:00:00',
         ...$attributes,
     ]);
 }
@@ -71,6 +80,27 @@ function deletedDbPerson(Server $server, TeamRole $role, bool $everything = true
     $server->team->members()->attach($user, ['role' => $role->value, 'sees_everything' => $everything]);
 
     return $user->fresh();
+}
+
+function deletedDbListing(ManagedDatabase $database, ?string $serverError = null): void
+{
+    $stamps = $serverError === null ? ['20261222023000', '20261221023000'] : [];
+
+    app(DatabaseBackups::class)->keep($database, new BackupListing(array_map(fn(string $stamp): Backup => new Backup($stamp, Backup::at($stamp), 2048, path: "/var/coresmith/backups/{$database->name}/{$database->name}-{$stamp}.sql.gz"), $stamps), $serverError, null));
+}
+
+function deletedDbHistory(Server $server, string $taken, string $until, array $attributes = []): DatabaseHistoryCopy
+{
+    $destination = BackupDestination::factory()->create(['team_id' => $server->team_id, 'endpoint' => 'https://s3.example.test', 'region' => 'eu-1', 'bucket' => 'acme', 'prefix' => 'coresmith', 'path_style' => true, 'access_key_id' => 'KEY', 'secret_access_key' => 'SECRET']);
+    $server->team->unsetRelation('backupDestination');
+    $history = DatabaseHistory::query()->create(['server_id' => $server->id, 'type' => DatabaseType::Postgresql, 'state' => DatabaseHistory::ON, 'line' => '01kc0000000000000000000000', 'bucket' => HistoryBucket::mark($destination), 'folder' => 'coresmith/acme/forge-01/postgresql-history/01kc', 'segment_bytes' => 16_777_216, 'major' => 17, ...$attributes]);
+
+    return $history->copies()->forceCreate(['id' => Str::lower((string) Str::ulid(CarbonImmutable::parse($taken, 'UTC'))), 'line' => $history->line, 'bucket' => $history->bucket, 'folder' => $history->folder, 'state' => DatabaseHistoryCopy::DONE, 'major' => 17, 'starts_at' => '000000010000000000000003', 'sizes' => [536_870_912], 'bytes' => 536_870_912, 'data_bytes' => 2_000_000_000, 'taken_at' => CarbonImmutable::parse($taken, 'UTC'), 'covers_until' => CarbonImmutable::parse($until, 'UTC')]);
+}
+
+function deletedDbPage(ManagedDatabase $database, User $viewer): array
+{
+    return test()->actingAs($viewer)->get(route('servers.databases.show', [$database->server_id === null ? null : Server::withTrashed()->find($database->server_id), $database->name]))->assertOk()->viewData('page')['props'];
 }
 
 function deletedDbRow(ManagedDatabase $database): ManagedDatabase
@@ -197,4 +227,99 @@ test('the list follows who may bring a database back, as the live list follows w
         ->and($seen($narrowed))->toBe(['others'])
         ->and($seen(deletedDbPerson($server, TeamRole::Member)))->toBe([]);
     $this->actingAs($oneDatabase)->get(route('servers.databases.index', $server))->assertNotFound();
+});
+
+test('an open deleted database has a page at its old address', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['dropped_at' => '2026-12-22 13:01:30', 'deleted_at' => '2026-12-22 13:01:31', 'backups_kept_until' => '2026-12-29 13:01:31']);
+    activity()->performedOn($orders)->causedBy($owner)->log('database_deleted');
+    deletedDbListing($orders);
+
+    $this->actingAs($owner)->get(route('servers.databases.show', [$server, 'orders']))
+        ->assertOk()
+        ->assertInertia(fn(Assert $page) => $page->component('databases/Deleted')
+            ->where('server.name', 'forge-01')
+            ->where('server.href', route('servers.databases.index', $server))
+            ->where('database.name', 'orders')
+            ->where('database.type', 'postgresql')
+            ->where('database.deleted_on', 'Dec 22, 13:01')
+            ->where('database.deleted_by', $owner->name)
+            ->where('database.kept_until', 'Dec 29')
+            ->where('backups.rows.0.stamp', '20261222023000')
+            ->where('backups.rows.1.stamp', '20261221023000')
+            ->where('moment', null)
+            ->where('restore_places.0.id', $server->id)
+            ->where('can.forget', true));
+});
+
+test("a deleted database's page is gone after its week, for a trashed server, and for people who can't bring it back", function () {
+    [$server, , $owner] = deletedDbSetup();
+    $developer = deletedDbPerson($server, TeamRole::Developer);
+    app(TeamAccess::class)->sync($server->team, $developer, false, [$server->id], []);
+    deletedDbGone($server, 'orders');
+    deletedDbGone($server, 'expired', ['backups_kept_until' => now()->subMinute()]);
+    deletedDbGone($server, 'ancient', ['dropped_at' => null, 'backups_kept_until' => null]);
+    $open = fn(User $user, string $name) => $this->actingAs($user)->get(route('servers.databases.show', [$server, $name]));
+
+    $open($owner, 'expired')->assertNotFound();
+    $open($owner, 'ancient')->assertNotFound();
+    $open($developer, 'orders')->assertNotFound();
+    $open(deletedDbPerson($server, TeamRole::Member), 'orders')->assertNotFound();
+    $open($owner, 'orders')->assertOk();
+    $server->delete();
+    $this->actingAs($owner)->get(route('servers.databases.show', [Server::withTrashed()->find($server->id), 'orders']))->assertNotFound();
+});
+
+test('the moment just before the delete is offered when the bucket has it', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['dropped_at' => '2026-12-22 13:01:30', 'deleted_at' => '2026-12-22 13:01:31']);
+    deletedDbHistory($server, '2026-12-21 00:00:00', '2026-12-22 14:00:00');
+    deletedDbListing($orders);
+
+    $props = deletedDbPage($orders, $owner);
+
+    expect($props['moment'])->toBe(['at' => '2026-12-22T13:01:29', 'when' => 'Dec 22, 13:01:29'])
+        ->and(array_column($props['moment_places'], 'id'))->toContain($server->id);
+});
+
+test('the moment is on its way when the newest kept moment is older than the delete', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['dropped_at' => '2026-12-22 14:02:20', 'deleted_at' => '2026-12-22 14:02:21']);
+    deletedDbHistory($server, '2026-12-21 00:00:00', '2026-12-22 14:01:00');
+    deletedDbListing($orders);
+
+    expect(deletedDbPage($orders, $owner)['moment'])->toBe(['soon' => true]);
+});
+
+test('no moment for a test copy or one made in the same second, even when the bucket has the moment', function () {
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbHistory($server, '2026-12-21 00:00:00', '2026-12-22 14:00:00');
+    $plain = deletedDbGone($server, 'plain', ['dropped_at' => '2026-12-22 13:01:30']);
+    $copy = deletedDbGone($server, 'orders_test', ['dropped_at' => '2026-12-22 13:01:30', 'branch' => ['of' => (string) Str::ulid()]]);
+    $quick = deletedDbGone($server, 'quick', ['dropped_at' => '2026-12-22 13:01:30', 'created_at' => '2026-12-22 13:01:30']);
+    foreach ([$plain, $copy, $quick] as $database) {
+        deletedDbListing($database);
+    }
+
+    expect(deletedDbPage($plain, $owner)['moment'])->toBe(['at' => '2026-12-22T13:01:29', 'when' => 'Dec 22, 13:01:29'])
+        ->and(deletedDbPage($copy, $owner)['moment'])->toBeNull()
+        ->and(deletedDbPage($quick, $owner)['moment'])->toBeNull();
+});
+
+test('no moment without history, or when the history starts after the delete', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $plain = deletedDbGone($server, 'plain', ['dropped_at' => '2026-12-22 13:01:30']);
+    deletedDbListing($plain);
+
+    expect(deletedDbPage($plain, $owner)['moment'])->toBeNull();
+    deletedDbHistory($server, '2026-12-22 13:30:00', '2026-12-22 14:00:00');
+    expect(deletedDbPage($plain, $owner)['moment'])->toBeNull();
+});
+
+test("the page still opens when the server doesn't answer", function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders');
+    deletedDbListing($orders, "Coresmith couldn't reach forge-01 to list its backups.");
+
+    expect(deletedDbPage($orders, $owner)['backups']['server_error'])->toBe("Coresmith couldn't reach forge-01 to list its backups.");
 });

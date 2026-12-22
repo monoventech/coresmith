@@ -404,7 +404,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:30,1,scheduler-log')
         ->name('servers.applications.cron-jobs.log');
 
-    Route::resource('servers.databases', DatabaseController::class)->except(['edit', 'update'])->withTrashed(['index']);
+    Route::resource('servers.databases', DatabaseController::class)->except(['edit', 'update'])->withTrashed(['index', 'show']);
     Route::post('servers/{server}/databases/{database}/backup', [DatabaseController::class, 'backup'])
         ->middleware('throttle:10,1,database-backup')
         ->name('servers.databases.backup');
@@ -419,7 +419,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('servers/{server}/databases/{database}/backups/{stamp}', DatabaseBackupDownloadController::class)
         ->where('stamp', '[0-9]{14}')
         ->middleware('throttle:10,1,database-download')
-        ->name('servers.databases.backups.download');
+        ->name('servers.databases.backups.download')
+        ->withTrashed();
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
         ->name('servers.databases.copy');

@@ -204,7 +204,10 @@ class AppServiceProvider extends ServiceProvider
                     ->where(fn(Builder $match) => $match->where('name', $value)->orWhere('id', Str::lower($value))))
                 ->unless($server ?? $project, fn(Builder $query) => $query->whereKey(Str::lower($value)));
 
-            return $named(ManagedDatabase::query())->first() ?? $this->switchedAway($route, $server, $value) ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
+            return $named(ManagedDatabase::query())->first()
+                ?? $this->switchedAway($route, $server, $value)
+                ?? ($route?->allowsTrashedBindings() === true ? $named(ManagedDatabase::onlyTrashed()->latest('deleted_at'))->first() : null)
+                ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
         });
 
         Route::bind('service', fn(string $value, ?LaravelRoute $route = null): Service => Service::query()

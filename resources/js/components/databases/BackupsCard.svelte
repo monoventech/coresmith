@@ -19,6 +19,9 @@
         canCopy = false,
         downloadHref = null,
         gaveUp,
+        description = null,
+        emptyText = null,
+        action = null,
         onRestore,
         onCopy,
         onBackup
@@ -34,6 +37,9 @@
         canCopy?: boolean
         downloadHref?: ((row: BackupRow) => string) | null
         gaveUp: boolean
+        description?: string | null
+        emptyText?: string | null
+        action?: { label: string; aria: (when: string) => string } | null
         onRestore: (row: BackupRow) => void
         onCopy: (row: BackupRow) => void
         onBackup: () => void
@@ -55,9 +61,9 @@
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="backups-card">
     <h3 class="type-h3 m-0 mb-1">Saved backups</h3>
     <p class="mb-3 text-[12.5px] text-muted-foreground" data-testid="backups-schedule">
-        Coresmith backs up {databaseName}
-        {when} and keeps the newest {schedule.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}. Restoring
-        replaces everything in {databaseName}.
+        {#if description}{description}{:else}Coresmith backs up {databaseName}
+            {when} and keeps the newest {schedule.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}.
+            Restoring replaces everything in {databaseName}.{/if}
     </p>
 
     {#if schedule.error}
@@ -138,8 +144,8 @@
                                 variant="outline"
                                 size="sm"
                                 disabled={running}
-                                aria-label="Restore the backup from {row.when}"
-                                onclick={() => onRestore(row)}>Restore</Button
+                                aria-label={action ? action.aria(row.when) : `Restore the backup from ${row.when}`}
+                                onclick={() => onRestore(row)}>{action?.label ?? 'Restore'}</Button
                             >
                         {/if}
                         {#if canCopy || downloadHref}
@@ -181,7 +187,7 @@
             {/if}
         {:else if !backups.server_error}
             <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="backups-empty">
-                No backups yet. The first one runs {first}.
+                {emptyText ?? `No backups yet. The first one runs ${first}.`}
             </p>
             {#if canBackup}
                 <div class="mt-3">

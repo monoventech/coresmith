@@ -18,7 +18,6 @@ use App\Http\Requests\Database\DestroyDatabaseRequest;
 use App\Http\Requests\Database\StoreDatabaseRequest;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
-use App\Jobs\ListDatabaseBackups;
 use App\Jobs\ReadDatabaseHealth;
 use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
@@ -33,10 +32,9 @@ use App\Models\SqliteDatabase;
 use App\Models\User;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\Backup;
-use App\Services\Database\BackupListing;
+use App\Services\Database\BackupRows;
 use App\Services\Database\BackupWatch;
 use App\Services\Database\CoresmithDatabase;
-use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseHandOver;
@@ -81,7 +79,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -90,8 +87,6 @@ use RuntimeException;
 final class DatabaseController extends Controller
 {
     public const PER_PAGE = 50;
-
-    public const BACKUPS_PER_PAGE = 10;
 
     public const SQLITE_FILES = 10;
 
@@ -198,8 +193,16 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
+    public function show(Request $request, Server $server, ManagedDatabase $database, BackupRows $backupRows, DeletedDatabases $deletedDatabases, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
     {
+        abort_if($server->trashed(), 404);
+
+        if ($database->trashed()) {
+            abort_unless($database->server_id === $server->id && $deletedDatabases->mayBringBack($request->user(), $database), 404);
+
+            return Inertia::render('databases/Deleted', $deletedDatabases->present($request, $request->user(), $server, $database));
+        }
+
         $this->authorize('view', $database);
 
         if ($database->server_id !== $server->id && $database->server !== null && $database->team_id === $server->team_id) {
@@ -231,7 +234,7 @@ final class DatabaseController extends Controller
                 'sent' => Formats::when($database->last_offsite_at),
                 'error' => $database->last_offsite_error,
             ],
-            'backups' => $this->listedBackups($request, $database, $backups),
+            'backups' => $backupRows->listed($request, $database),
             'schedule' => !$database->takesBackups() || $database->status !== ManagedDatabase::READY || app(CoresmithDatabase::class)->holds($database) ? null : [
                 'every' => app(OffsiteBackups::class)->everyHour($database) ? 'hour' : 'night',
                 'kept' => DatabaseManager::KEEP_ON_SERVER,
@@ -419,57 +422,6 @@ final class DatabaseController extends Controller
         }
 
         return $health->present($reading);
-    }
-
-    /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}|null
-     */
-    private function listedBackups(Request $request, ManagedDatabase $database, DatabaseBackups $backups): ?array
-    {
-        if (!$database->takesBackups()) {
-            return null;
-        }
-
-        $listing = $backups->cached($database);
-
-        if ($listing === null) {
-            ListDatabaseBackups::dispatch($database);
-
-            return null;
-        }
-
-        return $this->backups($request, $database, $listing);
-    }
-
-    /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}
-     */
-    private function backups(Request $request, ManagedDatabase $database, BackupListing $listing): array
-    {
-        $restore = (array) $database->restore;
-        $import = is_string($restore['import'] ?? null) ? $restore['import'] : null;
-        $rows = array_map(fn(Backup $backup): array => [
-            'stamp' => $backup->stamp,
-            'when' => $backup->at->format('M j, H:i'),
-            'size' => Formats::bytes($backup->size),
-            'on_server' => $backup->onServer(),
-            'in_s3' => $backup->inS3(),
-            'note' => match ($backup->stamp) {
-                $restore['safety'] ?? null => $import === null ? 'before the restore' : 'before the import',
-                $import === null ? null : ($restore['stamp'] ?? null) => "data from {$import}",
-                default => null,
-            },
-        ], $listing->backups);
-        $last = max(1, (int) ceil(count($rows) / self::BACKUPS_PER_PAGE));
-        $current = min(Paging::page($request->query('backups_page')), $last);
-        $page = new LengthAwarePaginator(array_slice($rows, ($current - 1) * self::BACKUPS_PER_PAGE, self::BACKUPS_PER_PAGE), count($rows), self::BACKUPS_PER_PAGE, $current, ['path' => $request->url(), 'pageName' => 'backups_page']);
-
-        return [
-            'rows' => array_values($page->items()),
-            'pages' => Paging::present($page->withQueryString()),
-            'server_error' => $listing->serverError,
-            's3_error' => $listing->s3Error,
-        ];
     }
 
     /**
