@@ -293,6 +293,19 @@ test('a key the server cannot load is named as one, not as a refused key', funct
     'no agent on the server' => [127, "bash: line 1: ssh-agent: command not found\n", 'bash: line 1: ssh-agent: command not found.'],
 ]);
 
+test('a server out of disk space is named as one, whichever step ran out', function (int $exitCode, string $output) {
+    $application = Application::factory()->create(['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main']);
+
+    $read = readerRun((new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, $output, $exitCode), RepositoryAccess::deployKey($application));
+
+    expect($read->facts)->toBeNull()
+        ->and($read->definitive)->toBeFalse()
+        ->and($read->failure)->toBe("web-01 is out of disk space, so Coresmith couldn't read the repository. Free some space, then try again.");
+})->with([
+    'the agent' => [1, "mkdtemp: private socket dir: No space left on device\n"],
+    'the clone' => [71, "fatal: write error: No space left on device\nfatal: fetch-pack: invalid index-pack output\n"],
+]);
+
 test('git failures say what to do and whether they are settled', function (string $output, bool $definitive, string $says) {
     $transport = (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, $output, 71);
 
@@ -370,7 +383,7 @@ test('the read script checks out only the probe\'s files from a real repository,
         ->and($left)->toBe(0);
 });
 
-test('a read with a key gives the key to an agent that lasts only as long as the read, and ssh is offered no other key', function () {
+test('a read with a key gives the key to an agent that is gone right after checkout, and ssh is offered no other key', function (string $directory, Closure $read) {
     $source = sys_get_temp_dir() . '/coresmith-keyed-' . Str::random(8);
     $scratch = sys_get_temp_dir() . '/coresmith-reader-' . Str::random(8);
     File::ensureDirectoryExists($source . '/public');
@@ -396,10 +409,22 @@ test('a read with a key gives the key to an agent that lasts only as long as the
     { printf 'identity %s\n' "$(cat "$identity")"; printf 'options%s\n' "$options"; printf 'agent %s %s\n' "$SSH_AGENT_PID" "$SSH_AUTH_SOCK"; ssh-add -L 2>&1 | sed 's/^/holds /'; } >> "$CORESMITH_FAKE_SSH_LOG"
     exec git-upload-pack "$CORESMITH_FAKE_SSH_SOURCE"
     BASH);
+    File::put($scratch . '/bin/uname', <<<'BASH'
+    #!/bin/bash
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+      ssh-add -l >/dev/null 2>&1
+      [ $? -eq 2 ] && break
+      sleep 0.1
+    done
+    ssh-add -l >/dev/null 2>&1
+    if [ $? -eq 2 ]; then echo 'after checkout no agent' >> "$CORESMITH_FAKE_SSH_LOG"; else echo 'after checkout agent still up' >> "$CORESMITH_FAKE_SSH_LOG"; fi
+    exec /usr/bin/uname "$@"
+    BASH);
     chmod($scratch . '/bin/ssh', 0755);
+    chmod($scratch . '/bin/uname', 0755);
     $application = Application::factory()->create(['repository_url' => 'git@git.example.invalid:acme/shop.git', 'repository_branch' => 'main']);
     $transport = readerAnswer("@@done\n");
-    readerRun($transport, RepositoryAccess::deployKey($application));
+    readerRun($transport, RepositoryAccess::deployKey($application), 'main', $directory);
     $public = trim((string) $application->refresh()->deploy_key_public);
 
     $run = Process::input((string) $transport->inputFor(RepositoryReader::MARKER))
@@ -420,22 +445,75 @@ test('a read with a key gives the key to an agent that lasts only as long as the
         usleep(100_000);
     }
 
-    $facts = app(RepositoryProbe::class)->parse($run->output());
     $ended = $gone();
     $left = glob($scratch . '/coresmith-read.*') ?: [];
     File::deleteDirectory($source);
     File::deleteDirectory($scratch);
 
     expect($run->exitCode())->toBe(0)
-        ->and($facts->complete)->toBeTrue()
-        ->and($facts->exists('artisan'))->toBeTrue()
+        ->and($read($run->output()))->toBeTrue()
         ->and($identities[1])->not->toBeEmpty()
         ->and(array_unique($identities[1]))->toBe([$public])
         ->and(count($held[1]))->toBe(count($identities[1]))
         ->and(collect($held[1])->every(fn(string $key): bool => str_starts_with($key, implode(' ', array_slice(explode(' ', $public), 0, 2)))))->toBeTrue()
         ->and($log)->toContain('IdentitiesOnly=yes')
+        ->and($log)->toContain('IdentityAgent=SSH_AUTH_SOCK')
+        ->and($log)->toContain("after checkout no agent\n")
         ->and($ended)->toBeTrue()
         ->and($left)->toBe([]);
+})->with([
+    'the whole repository' => ['/', fn(string $output): bool => app(RepositoryProbe::class)->parse($output)->exists('artisan')],
+    'a folder that is really a file' => ['public/index.php', fn(string $output): bool => str_contains($output, "@@nodir\n")],
+]);
+
+test('a token read hands git the token while it clones, and no credential at all after the checkout', function () {
+    Http::fake([
+        'api.github.com/app/installations/51842/access_tokens' => Http::response(['token' => 'ghs_readtoken0000000000000000000000000', 'expires_at' => '2026-11-13T13:00:00Z'], 201),
+        'api.github.com/installation/token' => Http::response(null, 204),
+    ]);
+    $team = Team::factory()->create();
+    $provider = SourceProvider::factory()->for($team)->githubApp(GitHubApp::factory()->for($team)->create())->create(['name' => 'monoventech', 'installation_id' => '51842']);
+    $transport = readerAnswer("@@done\n");
+    readerRun($transport, RepositoryAccess::github($provider, '70000001', 'monoventech/atlas'));
+    $source = sys_get_temp_dir() . '/coresmith-tokened-' . Str::random(8);
+    $scratch = sys_get_temp_dir() . '/coresmith-reader-' . Str::random(8);
+    File::ensureDirectoryExists($source);
+    File::ensureDirectoryExists($scratch . '/bin');
+    File::put($source . '/composer.json', '{"require":{"laravel/framework":"^13.0"}}');
+    File::put($source . '/artisan', '#!/usr/bin/env php');
+    $git = fn(string $command) => Process::path($source)->env(['GIT_AUTHOR_NAME' => 'a', 'GIT_AUTHOR_EMAIL' => 'a@example.com', 'GIT_COMMITTER_NAME' => 'a', 'GIT_COMMITTER_EMAIL' => 'a@example.com'])->run($command)->throw();
+    $git('git init --quiet --initial-branch=main');
+    $git('git add -A');
+    $git('git commit --quiet -m start');
+    File::put($scratch . '/bin/git', <<<'BASH'
+    #!/bin/bash
+    ask() { printf 'protocol=https\nhost=github.com\n\n' | "$CORESMITH_REAL_GIT" credential fill 2>/dev/null | grep '^password=' || echo 'no password'; }
+    case "$1" in
+      clone)
+        echo "while cloning: $(ask)" >> "$CORESMITH_FAKE_GIT_LOG"
+        for last; do :; done
+        exec "$CORESMITH_REAL_GIT" clone --quiet --no-checkout "$CORESMITH_FAKE_SOURCE" "$last"
+        ;;
+      rev-parse)
+        echo "after checkout: $(ask)" >> "$CORESMITH_FAKE_GIT_LOG"
+        ;;
+    esac
+    exec "$CORESMITH_REAL_GIT" "$@"
+    BASH);
+    chmod($scratch . '/bin/git', 0755);
+
+    $run = Process::input((string) $transport->inputFor(RepositoryReader::MARKER))
+        ->env(['PATH' => $scratch . '/bin:' . getenv('PATH'), 'HOME' => $scratch, 'GIT_CONFIG_NOSYSTEM' => '1', 'TMPDIR' => $scratch, 'CORESMITH_REAL_GIT' => trim(Process::run('command -v git')->output()), 'CORESMITH_FAKE_GIT_LOG' => $scratch . '/git.log', 'CORESMITH_FAKE_SOURCE' => $source])
+        ->run(['bash', '-c', readerCommand($transport)]);
+
+    $log = (string) @file_get_contents($scratch . '/git.log');
+    $facts = app(RepositoryProbe::class)->parse($run->output());
+    File::deleteDirectory($source);
+    File::deleteDirectory($scratch);
+
+    expect($run->exitCode())->toBe(0)
+        ->and($facts->exists('artisan'))->toBeTrue()
+        ->and($log)->toBe("while cloning: password=ghs_readtoken0000000000000000000000000\nafter checkout: no password\n");
 });
 
 test('the read lists the folders that hold an app, three folders deep at most, leaving out dependencies, hidden folders and build output', function () {

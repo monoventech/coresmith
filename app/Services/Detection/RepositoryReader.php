@@ -55,7 +55,7 @@ final class RepositoryReader
     export {variable} GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1={helper}
     BASH;
 
-    private const FORGET_TOKEN = 'unset {variable} GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1';
+    private const FORGET_TOKEN = 'unset {variable} GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1; export GIT_CONFIG_COUNT=1';
 
     private const KEY = <<<'BASH'
     trap 'kill "$SSH_AGENT_PID" 2>/dev/null; rm -rf "$dir"' EXIT
@@ -64,11 +64,11 @@ final class RepositoryReader
     printf '%s\n' "$key" | ssh-add -q - 2>&1 || exit 74
     unset key
     printf '%s\n' {public} > "$dir/key.pub"
-    printf -v GIT_SSH_COMMAND 'ssh -i %q %s' "$dir/key.pub" {options}
+    printf -v GIT_SSH_COMMAND 'ssh -i %q -o IdentityAgent=SSH_AUTH_SOCK %s' "$dir/key.pub" {options}
     export GIT_SSH_COMMAND
     BASH;
 
-    private const FORGET_KEY = 'kill "$SSH_AGENT_PID" 2>/dev/null; unset GIT_SSH_COMMAND SSH_AUTH_SOCK';
+    private const FORGET_KEY = 'kill "$SSH_AGENT_PID" 2>/dev/null';
 
     private const SCRIPT = <<<'BASH'
     set -o pipefail
@@ -188,7 +188,7 @@ final class RepositoryReader
         $patterns = array_map(fn(string $file): string => escapeshellarg('/' . $prefix . $file), [...RepositoryProbe::FILES, ...RepositoryProbe::GLOBS, ...RepositoryProbe::MARKERS, ...RepositoryProbe::GO_GLOBS, ...RepositoryProbe::RUST_GLOBS, RepositoryProbe::COMPOSER_LOCK]);
         $folder = $subfolder === ''
             ? 'app="$dir/repo"'
-            : 'if [ "$(git cat-file -t ' . escapeshellarg('HEAD:' . $subfolder) . ' 2>/dev/null)" != tree ]; then printf \'@@nodir\n\'; exit 0; fi' . "\n" . 'app="$dir/repo"/' . escapeshellarg($subfolder) . "\n" . 'mkdir -p "$app"';
+            : 'if [ "$(git ls-tree -d HEAD -- ' . escapeshellarg($subfolder) . ' | cut -d " " -f 2)" != tree ]; then printf \'@@nodir\n\'; exit 0; fi' . "\n" . 'app="$dir/repo"/' . escapeshellarg($subfolder) . "\n" . 'mkdir -p "$app"';
 
         return strtr(self::SCRIPT, [
             '{credentials}' => $credentials,
@@ -219,6 +219,10 @@ final class RepositoryReader
             $arch = preg_match('/^@@arch ([a-z0-9_]+)$/m', $output, $machine) === 1 ? $machine[1] : null;
 
             return new RepositoryRead($this->probe->parse($output, $subfolder), $commit, installed: $this->installed($output), extensions: $this->extensions($output), arch: $arch, folders: AppFolders::in($output));
+        }
+
+        if (str_contains($output, 'No space left on device')) {
+            return RepositoryRead::failed("{$server->name} is out of disk space, so Coresmith couldn't read the repository. Free some space, then try again.", false);
         }
 
         if ($exitCode === self::SETUP_FAILED) {
