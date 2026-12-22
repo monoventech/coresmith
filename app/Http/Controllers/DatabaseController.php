@@ -167,7 +167,7 @@ final class DatabaseController extends Controller
                 ->values()->all(),
             'add_app_href' => $request->user()->hasTeamAbility($server->team, Ability::CreateApplication) ? route('servers.applications.create', $server) : null,
             'holds' => $this->holds($request->user(), $server),
-            'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'shipped' => PostgresVersions::shippedOn($server), 'system' => OsDetector::TESTED[$server->os_name][0] ?? ucfirst((string) $server->os_name)],
+            'postgres' => ['versions' => PostgresVersions::toStartOn($server), 'shipped' => PostgresVersions::shippedOn($server), 'system' => OsDetector::TESTED[(string) $server->os_name][0] ?? ucfirst((string) $server->os_name)],
         ]);
     }
 
