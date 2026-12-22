@@ -354,7 +354,7 @@ test('an app linked to GitHub keeps its repository, which comes from the connect
     ]);
 
     $this->actingAs($owner)->get(route('servers.applications.setup.edit', [$server, $linked]))
-        ->assertInertia(fn(AssertableInertia $page) => $page->where('setup.application.source', ['kind' => 'github', 'full_name' => 'acme/linked', 'account' => 'acme', 'connection_id' => $connection->id, 'repository_id' => '42']));
+        ->assertInertia(fn(AssertableInertia $page) => $page->where('setup.application.source', ['kind' => 'github', 'provider' => 'GitHub', 'full_name' => 'acme/linked', 'account' => 'acme', 'connection_id' => $connection->id, 'repository_id' => '42']));
 
     $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $linked]), setupPayload(['repository_url' => 'https://github.com/evil/other.git']))
         ->assertSessionHasErrors(['repository_url' => "This app's repository comes from its GitHub connection, so it can't be changed here."]);

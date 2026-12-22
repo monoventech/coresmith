@@ -164,6 +164,13 @@
                 short: string | null
                 public_key: string
             } | null
+            repository_link?: {
+                provider: string
+                repository: string | null
+                state: 'pending' | 'linked' | 'failed'
+                message: string | null
+                retry_href: string | null
+            } | null
             github: {
                 repository: string
                 branch: string
@@ -349,6 +356,21 @@
         })
     }
 
+    let linking = $state(false)
+
+    function linkAgain() {
+        if (!application.repository_link?.retry_href) {
+            return
+        }
+
+        linking = true
+        router.post(
+            application.repository_link.retry_href,
+            {},
+            { preserveScroll: true, onFinish: () => (linking = false) }
+        )
+    }
+
     function useDefaultAddress() {
         if (!application.default_address) {
             return
@@ -388,9 +410,13 @@
               ? 'Cloned through the GitHub App with a one-hour, read-only token for this repository. Nothing long-lived is stored on the server.'
               : application.github
                 ? 'Cloned through GitHub, which needs connecting again.'
-                : application.deploy_key
-                  ? "Cloned with this app's deploy key, Ed25519 and read-only. Provider tokens are never used for git operations."
-                  : 'Cloned over HTTPS without a key, so the repository has to be public.'
+                : application.repository_link?.state === 'linked'
+                  ? `Cloned with this app's read-only deploy key, which Coresmith added to ${application.repository_link.repository} on ${application.repository_link.provider} with a webhook for pushes.`
+                  : application.repository_link?.state === 'pending'
+                    ? `Coresmith is adding this app's deploy key and a webhook for pushes to ${application.repository_link.repository} on ${application.repository_link.provider}.`
+                    : application.deploy_key
+                      ? "Cloned with this app's deploy key, Ed25519 and read-only. Provider tokens are never used for git operations."
+                      : 'Cloned over HTTPS without a key, so the repository has to be public.'
     )
     const starting = $derived(toggles.some((toggle) => toggle.starting))
     const failedToggles = $derived(toggles.filter((toggle) => toggle.failure))
@@ -1470,6 +1496,11 @@
                     <div class="min-w-0 flex-1 basis-72">
                         <p class="m-0 text-[14px] font-medium max-sm:text-[13.5px]">Repository access</p>
                         <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">{sourceAccess}</p>
+                        {#if application.repository_link?.state === 'failed' && application.repository_link.message}
+                            <p class="m-0 mt-1 text-[12.5px] text-destructive-strong" role="alert">
+                                {application.repository_link.message}
+                            </p>
+                        {/if}
                         {#if application.deploy_key?.short}
                             <p
                                 class="m-0 mt-1 font-mono text-[12px] break-all text-muted-foreground"
@@ -1479,10 +1510,26 @@
                             </p>
                         {/if}
                     </div>
-                    {#if application.deploy_key}
-                        <Button variant="outline" size="sm" class="max-sm:min-h-11 max-sm:w-full" onclick={copyKey}
-                            >{copied ? 'Copied' : 'Copy public key'}</Button
-                        >
+                    {#if application.repository_link?.retry_href || application.deploy_key}
+                        <div class="flex flex-wrap gap-2 max-sm:w-full max-sm:flex-col">
+                            {#if application.repository_link?.retry_href}
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    class="max-sm:min-h-11 max-sm:w-full"
+                                    disabled={linking}
+                                    onclick={linkAgain}>{linking ? 'Trying again…' : 'Try again'}</Button
+                                >
+                            {/if}
+                            {#if application.deploy_key}
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    class="max-sm:min-h-11 max-sm:w-full"
+                                    onclick={copyKey}>{copied ? 'Copied' : 'Copy public key'}</Button
+                                >
+                            {/if}
+                        </div>
                     {/if}
                 </div>
             {/if}

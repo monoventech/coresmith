@@ -181,6 +181,58 @@ test('a connected GitHub repository is read with a one-hour token that is remove
     Http::assertSent(fn($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/installation/token'));
 });
 
+test('a GitLab repository is read with a key Coresmith adds for the read and takes off again, and no token reaches the server', function () {
+    Http::fake([
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys/31' => Http::response(null, 204),
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys' => Http::response(['id' => 31], 201),
+    ]);
+    $provider = SourceProvider::factory()->create(['type' => 'gitlab', 'name' => 'acme', 'installation_id' => null, 'access_token' => 'gl-secret-token', 'token_expires_at' => now()->addHour()]);
+    $transport = readerAnswer("@@done\n");
+
+    readerRun($transport, RepositoryAccess::oauth($provider, '42', 'acme/site', 'git@gitlab.com:acme/site.git'));
+
+    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+    $script = readerScript($transport);
+
+    expect($transport->uploads()[$keyFile])->toContain('PRIVATE KEY')
+        ->and($script)->toContain("-- 'git@gitlab.com:acme/site.git'")
+        ->and($script)->toContain('export GIT_SSH_COMMAND=')
+        ->and($script)->toContain($keyFile)
+        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->uploads())]))->not->toContain('gl-secret-token')
+        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+    Http::assertSent(fn($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/deploy_keys') && $request['can_push'] === false && $request['title'] === 'Coresmith: reading for Add an app');
+    Http::assertSent(fn($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/deploy_keys/31'));
+});
+
+test('a GitLab account that cannot add a key says so, and nothing is read', function (int $status, string $failure) {
+    Http::fake(['gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys' => Http::response(['message' => 'Forbidden'], $status)]);
+    $provider = SourceProvider::factory()->create(['type' => 'gitlab', 'name' => 'acme', 'installation_id' => null, 'access_token' => 'gl-token', 'token_expires_at' => now()->addHour()]);
+    $transport = readerAnswer("@@done\n");
+
+    $read = readerRun($transport, RepositoryAccess::oauth($provider, '42', 'acme/site', 'git@gitlab.com:acme/site.git'));
+
+    expect($read->facts)->toBeNull()
+        ->and($read->definitive)->toBeFalse()
+        ->and($read->failure)->toBe($failure)
+        ->and($transport->uploads())->toBe([])
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, RepositoryReader::MARKER)))->toBeFalse();
+})->with([
+    'refused' => [403, "GitLab didn't let Coresmith add a key to read acme/site. It said: Forbidden. Pick the stack yourself, or make acme a maintainer of the repository."],
+    'down' => [503, "Coresmith couldn't add a key to read acme/site. GitLab rejected the request: Forbidden."],
+]);
+
+test('a GitLab connection that cannot be refreshed says so, and nothing is read', function () {
+    $provider = SourceProvider::factory()->create(['type' => 'gitlab', 'name' => 'acme', 'installation_id' => null, 'access_token' => 'gl-old', 'refresh_token' => null, 'token_expires_at' => now()->subHour()]);
+    $transport = readerAnswer("@@done\n");
+
+    $read = readerRun($transport, RepositoryAccess::oauth($provider, '42', 'acme/site', 'git@gitlab.com:acme/site.git'));
+
+    expect($read->facts)->toBeNull()
+        ->and($read->definitive)->toBeFalse()
+        ->and($read->failure)->toBe("Coresmith couldn't add a key to read acme/site. This GitLab connection has expired and cannot be refreshed. Connect it again from Settings, Git.")
+        ->and($transport->uploads())->toBe([]);
+});
+
 test('a git@ repository is read with the app\'s deploy key, which is removed afterwards', function () {
     $application = Application::factory()->create(['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main']);
     $transport = readerAnswer("@@done\n");

@@ -14,9 +14,11 @@ use App\Exceptions\GitProviderException;
 use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
+use App\Models\SourceProvider;
 use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Git\GitProviderFactory;
 use App\Services\Git\Providers\GitHubAppClient;
+use App\Services\Git\Repository;
 use App\Services\Panel\DeploymentPresenter;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamLinks;
@@ -49,7 +51,9 @@ final class PostCommitStatus implements ShouldQueue
     public static function dispatchFor(Deployment $deployment): void
     {
         try {
-            if ($deployment->application?->usesGitHubToken()) {
+            $application = $deployment->application;
+
+            if ($application !== null && ($application->usesGitHubToken() || self::oauthConnection($application) !== null)) {
                 self::dispatch($deployment);
             }
         } catch (Throwable $e) {
@@ -85,7 +89,29 @@ final class PostCommitStatus implements ShouldQueue
             default => null,
         };
 
-        if ($state === null || $server === null || !$application->usesGitHubToken() || !GitHubAppClient::isFullName($repository) || preg_match(AutoDeploy::COMMIT, (string) $deployment->commit_hash) !== 1 || $this->superseded($deployment)) {
+        if ($state === null || $server === null || preg_match(AutoDeploy::COMMIT, (string) $deployment->commit_hash) !== 1 || $this->superseded($deployment)) {
+            return;
+        }
+
+        $oauth = self::oauthConnection($application);
+        $linked = Repository::slug((string) $application->repository_url);
+
+        if (!$application->usesGitHubToken() && $oauth !== null && $linked !== null) {
+            try {
+                $providers->for($oauth)->updateCommitStatus($linked, (string) $deployment->commit_hash, $state, $links->deployment($application, $deployment), $this->description($deployment, $application, $server, $state), 'coresmith/' . $application->slug);
+            } catch (GitProviderException $refusal) {
+                if (!$this->refusedForGood($refusal)) {
+                    throw $refusal;
+                }
+
+                report($refusal);
+                $this->fail($refusal);
+            }
+
+            return;
+        }
+
+        if (!$application->usesGitHubToken() || !GitHubAppClient::isFullName($repository)) {
             return;
         }
 
@@ -112,6 +138,13 @@ final class PostCommitStatus implements ShouldQueue
             report($refusal);
             $this->fail($refusal);
         }
+    }
+
+    private static function oauthConnection(Application $application): ?SourceProvider
+    {
+        $connection = $application->sourceProvider;
+
+        return $connection instanceof SourceProvider && !$connection->trashed() && $connection->connected() && in_array($connection->type, LinkRepository::TYPES, true) ? $connection : null;
     }
 
     private function refusedForGood(GitProviderException $refusal): bool

@@ -8,6 +8,7 @@ use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Git\GitHub\RepositoryCatalog;
+use App\Services\Git\Repository;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -165,14 +166,14 @@ test('a connection that is disconnected, suspended or not linked to an installat
     Http::assertNothingSent();
 })->with(['disconnected', 'suspended', 'uninstalled']);
 
-test('a connection that is not a github app is a not found', function (string $type) {
+test('a custom git connection has no repository list, so it is a not found', function () {
     [$team, $user] = repositoryPickerTeam('owner');
-    $provider = repositoryPickerConnection($team, ['type' => $type, 'access_token' => 'token']);
+    $provider = repositoryPickerConnection($team, ['type' => 'custom', 'access_token' => 'token']);
 
     $this->actingAs($user)->getJson(repositoryPickerPath($provider))->assertNotFound();
     $this->actingAs($user)->getJson(repositoryPickerPath($provider, '70000001'))->assertNotFound();
     Http::assertNothingSent();
-})->with(['gitlab', 'bitbucket', 'custom']);
+});
 
 test('a github failure is a bad gateway with a sentence', function () {
     Http::fake(['api.github.com/installation/repositories*' => Http::response(['message' => 'Server Error'], 500)]);
@@ -300,11 +301,11 @@ test('when the repository list is what github will not send, the branches endpoi
     Http::assertNotSent(fn($request) => str_contains($request->url(), '/branches'));
 });
 
-test('a repository id that is not a number never reaches the controller', function () {
+test('a repository id that is neither a number nor a Bitbucket id never reaches the controller', function () {
     [$team, $user] = repositoryPickerTeam('owner');
     $provider = repositoryPickerConnection($team);
 
-    foreach (['abc', '70000001abc', '-1', '1.5'] as $id) {
+    foreach (['abc', '70000001abc', '-1', '1.5', 'a1b2c3d4-e5f6', '{7a1f0c2e-1b2c-4d3e-8f90-a1b2c3d4e5f6}'] as $id) {
         $this->actingAs($user)->getJson("/settings/source-providers/{$provider->id}/repositories/{$id}/branches")->assertNotFound();
     }
 
@@ -325,7 +326,7 @@ test('both endpoints sit behind sign-in and named rate limits', function () {
         ->and(Route::getRoutes()->getByName('source-providers.repositories')->uri())->toBe('settings/source-providers/{sourceProvider}/repositories')
         ->and(Route::getRoutes()->getByName('source-providers.branches')->uri())->toBe('settings/source-providers/{sourceProvider}/repositories/{repositoryId}/branches')
         ->and(Route::getRoutes()->getByName('source-providers.repositories')->wheres)->toBe(['sourceProvider' => '[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}'])
-        ->and(Route::getRoutes()->getByName('source-providers.branches')->wheres)->toBe(['sourceProvider' => '[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}', 'repositoryId' => '[0-9]+']);
+        ->and(Route::getRoutes()->getByName('source-providers.branches')->wheres)->toBe(['sourceProvider' => '[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}', 'repositoryId' => Repository::ID_PATTERN]);
 });
 
 test('the rate limit stops a person who hammers an endpoint and leaves the other bucket alone', function () {

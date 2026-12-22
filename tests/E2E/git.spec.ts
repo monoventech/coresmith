@@ -37,7 +37,7 @@ test.describe('git settings', () => {
 
         await expect(card.getByRole('link', { name: 'Connect GitLab' })).toBeVisible()
         await expect(card).toContainText(
-            "Add GitLab and Bitbucket repositories by address under A Git URL in Add an app. Each app gets its own read-only deploy key. Connecting an account here doesn't list its repositories yet."
+            "Connect an account and its repositories show up in Add an app. Coresmith adds each app's read-only deploy key and a webhook for pushes to the repository."
         )
     })
 

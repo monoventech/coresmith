@@ -22,8 +22,10 @@ use App\Http\Responses\BackAfterRename;
 use App\Jobs\CheckCertificates;
 use App\Jobs\ClearMovedApplication;
 use App\Jobs\DetachApplication;
+use App\Jobs\LinkRepository;
 use App\Jobs\ReservePortBlock;
 use App\Jobs\SyncApplicationRoute;
+use App\Jobs\UnlinkRepository;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
@@ -32,6 +34,7 @@ use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
 use App\Models\Project;
 use App\Models\Server;
+use App\Models\SourceProvider;
 use App\Models\SqliteDatabase;
 use App\Models\User;
 use App\Services\Address\AppAddressNames;
@@ -139,6 +142,8 @@ final class ApplicationController extends Controller
 
         $connection = $request->githubConnection();
         $repository = $request->githubRepository();
+        $oauth = $request->oauthConnection();
+        $picked = $request->oauthRepository();
         $checked = $request->checkedRead();
         $type = ApplicationType::tryFrom($request->string('type')->value());
         $initial = app(StartingEnvironment::class)->variables($checked?->facts, $type, $request->input('framework'), $request->validated('domain'), $request->string('name')->value());
@@ -151,6 +156,12 @@ final class ApplicationController extends Controller
                 'repository_provider' => 'github',
                 'source_provider_id' => $connection->getKey(),
                 'repository_id' => $repository['id'],
+            ]),
+            ...($oauth === null || $picked === null ? [] : [
+                'repository_url' => $picked['ssh_url'],
+                'repository_provider' => $oauth->type->value,
+                'source_provider_id' => $oauth->getKey(),
+                'repository_id' => $picked['id'],
             ]),
             'runtime_pins' => $pin === null ? null : [$runtime => $pin],
             'env_variables' => $initial === [] ? null : app(EnvironmentFile::class)->render($initial),
@@ -208,6 +219,10 @@ final class ApplicationController extends Controller
 
         if ($server->status === ServerStatus::Active) {
             ReservePortBlock::dispatch($application);
+        }
+
+        if ($oauth !== null && $picked !== null) {
+            LinkRepository::dispatch(app(DeployKeyManager::class)->ensure($application));
         }
 
         app(DomainTwins::class)->owners($application->allDomains(), $application)->each(fn(Application $other) => SyncApplicationRoute::dispatch($other));
@@ -287,6 +302,7 @@ final class ApplicationController extends Controller
                     'public_key' => $publicKey,
                 ],
                 'github' => $github,
+                'repository_link' => $this->repositoryLink($request->user(), $server, $application),
                 'environment' => $this->environmentPreview((string) $application->env_variables, $canManageEnvironment),
                 'databases' => $application->databases()->orderBy('name')->get()
                     ->filter(fn(ManagedDatabase $database): bool => $request->user()->can('view', $database))
@@ -545,6 +561,10 @@ final class ApplicationController extends Controller
         $move = $application->activeMove()->first();
         $application->delete();
 
+        if ($application->repository_key_id !== null || $application->webhookEndpoints()->whereNotNull('hook_id')->exists()) {
+            UnlinkRepository::dispatch($application);
+        }
+
         if ($move !== null) {
             if ($move->deploying()) {
                 $move->forceFill(['state' => ApplicationMove::CANCELLED, 'finished_at' => now()])->save();
@@ -560,6 +580,28 @@ final class ApplicationController extends Controller
         $freed->reject($here)->each(fn(Application $other) => SyncApplicationRoute::dispatch($other));
 
         return to_route('servers.show', $server)->with('success', "Removed. {$application->name} was stopped and detached.");
+    }
+
+    /**
+     * @return array{provider: string, repository: string|null, state: string, message: string|null, retry_href: string|null}|null
+     */
+    private function repositoryLink(User $user, Server $server, Application $application): ?array
+    {
+        $connection = $application->sourceProvider;
+
+        if (!$connection instanceof SourceProvider || !in_array($connection->type, LinkRepository::TYPES, true)) {
+            return null;
+        }
+
+        $linked = $application->repository_key_id !== null && $application->webhookEndpoints()->whereNotNull('hook_id')->exists();
+
+        return [
+            'provider' => $connection->type->label(),
+            'repository' => Repository::slug((string) $application->repository_url),
+            'state' => $application->repository_link_error !== null ? 'failed' : ($linked ? 'linked' : 'pending'),
+            'message' => $application->repository_link_error,
+            'retry_href' => $application->repository_link_error !== null && $user->can('update', $application) ? route('servers.applications.repository-link.store', [$server, $application]) : null,
+        ];
     }
 
     /**

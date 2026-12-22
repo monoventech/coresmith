@@ -27,7 +27,7 @@ final class CloneToken
 
     public function helper(string $path): string
     {
-        return '!f() { test "$1" = get && grep -qx host=github.com && cat ' . escapeshellarg($path) . '; }; f';
+        return '!f() { test "$1" = get && grep -qxF ' . escapeshellarg('host=github.com') . ' && cat ' . escapeshellarg($path) . '; }; f';
     }
 
     public function content(#[\SensitiveParameter] string $token): string

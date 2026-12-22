@@ -12,6 +12,7 @@ use App\Enums\Ability;
 use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Enums\SourceProviderType;
+use App\Jobs\LinkRepository;
 use App\Models\Server;
 use App\Models\SourceProvider;
 use App\Models\User;
@@ -77,6 +78,24 @@ final class AddAppForm
                     ->values()
                     ->all(),
                 'settings_href' => route('source-providers.index'),
+            ],
+            'git' => [
+                'connections' => SourceProvider::query()
+                    ->where('team_id', $server->team_id)
+                    ->whereIn('type', array_map(fn(SourceProviderType $type): string => $type->value, LinkRepository::TYPES))
+                    ->orderBy('name')
+                    ->get()
+                    ->filter(fn(SourceProvider $provider): bool => $provider->connected() && $provider->usableBy($user, $server->team))
+                    ->sortBy(fn(SourceProvider $provider): int => (int) array_search($provider->type, LinkRepository::TYPES, true))
+                    ->map(fn(SourceProvider $provider): array => [
+                        'id' => $provider->id,
+                        'provider' => $provider->type->label(),
+                        'account' => $provider->name,
+                        'repositories_href' => route('source-providers.repositories', $provider),
+                        'manage_url' => null,
+                    ])
+                    ->values()
+                    ->all(),
             ],
         ];
     }

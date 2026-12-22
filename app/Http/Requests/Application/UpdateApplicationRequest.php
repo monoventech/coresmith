@@ -74,7 +74,7 @@ final class UpdateApplicationRequest extends FormRequest
             'directory.regex' => 'Use a folder inside the repository, like / or apps/web.',
             'web_directory.regex' => 'Use a folder inside the app, like /public or dist.',
             'additional_domains.*.regex' => 'Each additional domain must be a valid domain name.',
-            'repository_url.missing' => "This app's repository comes from its GitHub connection, so it can't be changed here.",
+            'repository_url.missing' => UpdateApplicationSetupRequest::lockedRepository($this->route('application') instanceof Application ? $this->route('application') : null),
         ];
     }
 
