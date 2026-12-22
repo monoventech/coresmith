@@ -45,10 +45,11 @@ final readonly class GitFailure
         return match (true) {
             self::mentions($output, ['Repository not found', 'remote: Not Found', 'does not appear to be a git repository']) => new self("Repository not found at {$url}. Check the URL is right and the repository still exists, then deploy again.", false, self::NOT_FOUND),
             self::mentions($output, ['REMOTE HOST IDENTIFICATION HAS CHANGED', 'Host key verification failed']) => new self(self::hostKeyChanged($host, 'deploy again'), false, self::HOST_KEY),
+            self::mentions($output, ['Could not resolve host']) => new self("The server could not look up {$host}. Check its DNS settings, then deploy again.", true, self::DNS),
+            self::mentions($output, ['ssh: connect to host']) => self::unreachable($host),
             self::mentions($output, ['Permission denied (publickey)', 'Could not read from remote repository', 'Authentication failed', 'could not read Username', 'terminal prompts disabled']) => new self($advice ?? self::unreadable($application, $host), false, self::UNREADABLE),
             self::mentions($output, ["Remote branch {$branch} not found", 'did not match any', 'not a valid object name', 'unknown revision', "couldn't find remote ref"]) => new self("Branch {$branch} is not in the repository. Check the branch name in the app's settings, then deploy again.", false, self::BRANCH),
-            self::mentions($output, ['Could not resolve host']) => new self("The server could not look up {$host}. Check its DNS settings, then deploy again.", true, self::DNS),
-            self::mentions($output, ['Connection timed out', 'Connection refused', 'Operation timed out', 'Failed to connect', 'early EOF', 'RPC failed', 'Connection reset', 'The remote end hung up unexpectedly']) => new self("The server could not reach {$host}. Check its firewall allows outbound HTTPS and SSH, then deploy again.", true, self::NETWORK),
+            self::mentions($output, ['Connection timed out', 'Connection refused', 'Operation timed out', 'Failed to connect', 'early EOF', 'RPC failed', 'Connection reset', 'The remote end hung up unexpectedly']) => self::unreachable($host),
             default => new self($unrecognised ?? 'Git failed with an error Coresmith does not recognise. Its full output is in the log.', false),
         };
     }
@@ -71,6 +72,11 @@ final readonly class GitFailure
             GitHubInstallationException::UNREACHABLE => 'Coresmith could not get a clone token from GitHub. Try again in a minute.',
             default => $refusal->getMessage(),
         };
+    }
+
+    private static function unreachable(string $host): self
+    {
+        return new self("The server could not reach {$host}. Check its firewall allows outbound HTTPS and SSH, then deploy again.", true, self::NETWORK);
     }
 
     private static function unreadable(Application $application, string $host): string

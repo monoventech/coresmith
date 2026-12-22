@@ -81,6 +81,7 @@ test("Edit setup opens Add an app's form filled in with the app's setup", functi
             ->where('setup.action', route('servers.applications.setup.update', [$server, $shop]))
             ->where('setup.back', route('servers.applications.show', [$server, $shop]))
             ->where('setup.application', [
+                'id' => $shop->id,
                 'name' => 'shop',
                 'source' => ['kind' => 'url', 'url' => 'https://github.com/acme/shop.git'],
                 'branch' => 'main',

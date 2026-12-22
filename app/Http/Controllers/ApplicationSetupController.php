@@ -66,6 +66,7 @@ final class ApplicationSetupController extends Controller
                 'action' => route('servers.applications.setup.update', [$server, $application]),
                 'back' => route('servers.applications.show', [$server, $application]),
                 'application' => [
+                    'id' => (string) $application->getKey(),
                     'name' => $application->name,
                     'source' => $this->source($application),
                     'branch' => $application->repository_branch,
