@@ -46,6 +46,9 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
 
     private int $refusals = 0;
 
+    /** @var list<int> */
+    private array $connectTimeouts = [];
+
     private string $refusal = '';
 
     private bool $loginAttempted = false;
@@ -342,7 +345,16 @@ final class FakeSSHTransport implements ShellTransport, SSHTransport
     public function connect(string $host, int $port, int $timeout): void
     {
         $this->calls[] = 'connect';
+        $this->connectTimeouts[] = $timeout;
         $this->connected = true;
+    }
+
+    /**
+     * @return list<int>
+     */
+    public function connectTimeouts(): array
+    {
+        return $this->connectTimeouts;
     }
 
     public function hostKey(): string

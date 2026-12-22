@@ -176,6 +176,21 @@ test('a read that fails keeps the gate and says why', function () {
         ->and($application->fresh()->repository_check_pending)->toBeTrue();
 });
 
+test('a server that does not answer is named as one within ten seconds, and keeps the gate', function () {
+    [$owner, $application] = repositoryCheckApp();
+    $transport = (new FakeSSHTransport)->refuseConnections();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    repositoryCheckPost($owner, $application);
+
+    $check = $application->fresh()->repository_check;
+
+    expect($check['state'])->toBe('failed')
+        ->and($check['failure'])->toBe("Coresmith couldn't reach web-01 over SSH, so it couldn't read the repository. Try again once the server is back.")
+        ->and($transport->connectTimeouts())->toBe([10])
+        ->and($application->fresh()->repository_check_pending)->toBeTrue();
+});
+
 test('a git host whose SSH key changed says so instead of blaming the deploy key', function () {
     [$owner, $application] = repositoryCheckApp(['repository_url' => 'git@gitlab.com:acme/shop.git']);
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@\nHost key for gitlab.com has changed and you have requested strict checking.\nHost key verification failed.\nfatal: Could not read from remote repository.\n", 128));

@@ -42,6 +42,8 @@ final class RepositoryReader
 
     private const SECONDS = 300;
 
+    private const CONNECT_SECONDS = 10;
+
     private const READ_KEY_TITLE = 'Coresmith: reading for Add an app';
 
     private const SCRIPT = <<<'BASH'
@@ -89,7 +91,7 @@ final class RepositoryReader
         }
 
         try {
-            $connection = $this->connections->for($server);
+            $connection = $this->connections->brief($server, self::CONNECT_SECONDS)->connect();
         } catch (Throwable $failure) {
             return RepositoryRead::failed($this->turnedAway($server, $failure, "Coresmith couldn't reach {$server->name} over SSH, so it couldn't read the repository. Try again once the server is back."), false);
         }
@@ -143,7 +145,7 @@ final class RepositoryReader
                 rescue(fn() => $readKey[0]->deleteDeployKey((string) $access->fullName, $readKey[1]), report: false);
             }
 
-            $this->connections->disconnect($server);
+            $connection->disconnect();
         }
 
         return $this->result($result->exitCode, $result->output, $server, $access, $branch, $subfolder);

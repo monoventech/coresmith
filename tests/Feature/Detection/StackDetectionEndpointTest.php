@@ -232,6 +232,19 @@ test('Edit setup reads nothing with a key the app does not have yet, or one that
     expect($transport->commands())->toBe([]);
 })->with(['no key yet', 'a developer who did not add it', 'on another server', "another team's app"]);
 
+test('a server that does not answer is named as one within ten seconds, so the form can say why', function () {
+    [$owner, $server] = stackEndpointServer();
+    $transport = (new FakeSSHTransport)->refuseConnections();
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'https://github.com/acme/shop.git', 'repository_branch' => 'main'])
+        ->assertJsonPath('state', 'failed')
+        ->assertJsonPath('definitive', false)
+        ->assertJsonPath('failure', "Coresmith couldn't reach web-01 over SSH, so it couldn't read the repository. Try again once the server is back.");
+
+    expect($transport->connectTimeouts())->toBe([10]);
+});
+
 test('detection waits for a server that is not ready', function () {
     [$owner, $server] = stackEndpointServer(['status' => ServerStatus::Creating]);
     $transport = stackEndpointAnswer('laravel-13');
