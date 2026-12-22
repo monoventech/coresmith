@@ -57,12 +57,6 @@ final class SignatureVerifier
             return substr($ref, strlen('refs/heads/'));
         }
 
-        $bitbucket = $request->input('push.changes.0.new') ?? $request->input('push.changes.0.old');
-
-        if (is_array($bitbucket) && ($bitbucket['type'] ?? null) === 'branch' && is_string($bitbucket['name'] ?? null)) {
-            return $bitbucket['name'];
-        }
-
         $gitlabBranch = $request->input('object_attributes.target_branch');
 
         return is_string($gitlabBranch) ? $gitlabBranch : null;

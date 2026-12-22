@@ -147,7 +147,7 @@ final class StackDetectionController extends Controller
                     return OAuthRepositoryCatalog::unreachable($connection);
                 }
 
-                return $repository === null ? OAuthRepositoryCatalog::notVisible($connection) : RepositoryAccess::oauth($connection, $repository['id'], $repository['full_name']);
+                return $repository === null ? OAuthRepositoryCatalog::notVisible($connection) : RepositoryAccess::oauth($connection, $repository['id'], $repository['full_name'], $repository['ssh_url']);
             }
 
             try {

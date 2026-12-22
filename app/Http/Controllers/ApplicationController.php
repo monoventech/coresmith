@@ -222,7 +222,7 @@ final class ApplicationController extends Controller
         }
 
         if ($oauth !== null && $picked !== null) {
-            LinkRepository::dispatch($application);
+            LinkRepository::dispatch(app(DeployKeyManager::class)->ensure($application));
         }
 
         app(DomainTwins::class)->owners($application->allDomains(), $application)->each(fn(Application $other) => SyncApplicationRoute::dispatch($other));

@@ -14,11 +14,14 @@ use App\Services\Git\Contracts\GitProvider;
 use App\Services\Git\RefusalReason;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
 abstract class OAuthGitClient implements GitProvider
 {
     public const TOKEN_SKEW_SECONDS = 300;
+
+    private const REFRESH_LOCK_SECONDS = 30;
 
     public const NO_REDIRECTS = ['allow_redirects' => false];
 
@@ -32,10 +35,6 @@ abstract class OAuthGitClient implements GitProvider
 
     abstract protected function providerName(): string;
 
-    abstract public function webHost(): string;
-
-    abstract protected function cloneUser(): string;
-
     abstract public function deployKeyId(string $repository, string $publicKey): ?string;
 
     protected static function sameKey(string $listed, string $publicKey): bool
@@ -45,25 +44,24 @@ abstract class OAuthGitClient implements GitProvider
         return $body($publicKey) !== '' && $body($listed) === $body($publicKey);
     }
 
-    public function cloneUrl(string $repository): string
-    {
-        return $this->webHost() . '/' . $repository . '.git';
-    }
-
-    public function cloneCredentials(): string
-    {
-        return "username={$this->cloneUser()}\npassword={$this->token()}\n";
-    }
-
     public function token(): string
     {
-        $expiry = $this->provider->token_expires_at;
-
-        if ($expiry === null || $expiry->subSeconds(self::TOKEN_SKEW_SECONDS)->isFuture()) {
+        if (!$this->expiring()) {
             return $this->currentToken();
         }
 
-        return $this->refresh();
+        return Cache::lock('oauth-refresh:' . $this->provider->getKey(), self::REFRESH_LOCK_SECONDS)->block(self::REFRESH_LOCK_SECONDS, function (): string {
+            $this->provider->refresh();
+
+            return $this->expiring() ? $this->refresh() : $this->currentToken();
+        });
+    }
+
+    private function expiring(): bool
+    {
+        $expiry = $this->provider->token_expires_at;
+
+        return $expiry !== null && !$expiry->copy()->subSeconds(self::TOKEN_SKEW_SECONDS)->isFuture();
     }
 
     protected function currentToken(): string

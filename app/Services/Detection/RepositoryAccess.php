@@ -12,8 +12,6 @@ use App\Enums\SourceProviderType;
 use App\Models\Application;
 use App\Models\SourceProvider;
 use App\Services\Git\DeployKeyManager;
-use App\Services\Git\GitProviderFactory;
-use App\Services\Git\Providers\OAuthGitClient;
 
 final readonly class RepositoryAccess
 {
@@ -36,12 +34,9 @@ final readonly class RepositoryAccess
         return new self('https://github.com/' . $fullName . '.git', $connection, $repositoryId, $fullName);
     }
 
-    public static function oauth(SourceProvider $connection, string $repositoryId, string $fullName): self
+    public static function oauth(SourceProvider $connection, string $repositoryId, string $fullName, string $sshUrl): self
     {
-        $client = app(GitProviderFactory::class)->for($connection);
-        $url = $client instanceof OAuthGitClient ? $client->cloneUrl($fullName) : '';
-
-        return new self($url, repositoryId: $repositoryId, fullName: $fullName, oauth: $connection);
+        return new self($sshUrl, repositoryId: $repositoryId, fullName: $fullName, oauth: $connection);
     }
 
     public static function deployKey(Application $application): self

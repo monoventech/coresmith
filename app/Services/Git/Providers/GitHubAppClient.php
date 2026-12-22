@@ -94,9 +94,6 @@ final class GitHubAppClient implements GitProvider
     /**
      * @return list<string>
      */
-    /**
-     * @return list<string>
-     */
     public function branches(string $fullName): array
     {
         $branches = array_filter((array) $this->get("/repos/{$this->path($fullName)}/branches", ['per_page' => 100])->json(), fn($branch): bool => is_array($branch) && isset($branch['name']));

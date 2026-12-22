@@ -171,6 +171,15 @@ final class TeamImporter
                 continue;
             }
 
+            $kept = in_array($type, LinkRepository::TYPES, true) ? SourceProvider::query()->where('team_id', $team->id)->where('type', $type->value)->first() : null;
+
+            if ($kept !== null) {
+                $providers[(string) $record['ref']] = $kept->id;
+                $relink[(string) $record['ref']] = [$type->label(), $kept->connected()];
+
+                continue;
+            }
+
             $provider = new SourceProvider;
             $provider->forceFill(['team_id' => $team->id, 'type' => $type, ...match ($type) {
                 SourceProviderType::GitHubApp => ['name' => ucfirst(MoveSide::label($this->sender($payload))), 'installation_id' => null, 'access_token' => null],
@@ -180,7 +189,7 @@ final class TeamImporter
             $providers[(string) $record['ref']] = $provider->id;
 
             if (in_array($type, LinkRepository::TYPES, true)) {
-                $relink[(string) $record['ref']] = $type->label();
+                $relink[(string) $record['ref']] = [$type->label(), false];
             }
         }
 
@@ -215,7 +224,7 @@ final class TeamImporter
                 'tags' => AppTags::imported(is_array($record['tags'] ?? null) ? $record['tags'] : [$environments[(string) ($record['environment'] ?? '')]['tag'] ?? null]),
                 ...MoveColumns::pick($record, MoveColumns::APPLICATIONS),
                 'former_route_id' => is_string($record['ref'] ?? null) && preg_match(self::APPLICATION_ID, $record['ref']) === 1 ? CaddyRouteBuilder::routeIdFor($record['ref']) : null,
-                'repository_link_error' => isset($relink[(string) ($record['source_provider'] ?? '')]) && filled($record['repository_id'] ?? null) ? self::movedLink($relink[(string) $record['source_provider']]) : null,
+                'repository_link_error' => isset($relink[(string) ($record['source_provider'] ?? '')]) && filled($record['repository_id'] ?? null) ? self::movedLink(...$relink[(string) $record['source_provider']]) : null,
                 'last_request_at' => now(),
             ])->save();
             $applications[(string) $record['ref']] = $application->id;
@@ -386,9 +395,11 @@ final class TeamImporter
         return $types;
     }
 
-    private static function movedLink(string $label): string
+    private static function movedLink(string $label, bool $connected): string
     {
-        return "This app moved here from another Coresmith, so {$label} still sends its pushes there. Connect {$label} again in Settings, Git, then select Try again.";
+        return $connected
+            ? "This app moved here from another Coresmith, so {$label} still sends its pushes there. Select Try again to send them here."
+            : "This app moved here from another Coresmith, so {$label} still sends its pushes there. Connect {$label} again in Settings, Git, then select Try again.";
     }
 
     /**

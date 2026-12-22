@@ -100,6 +100,21 @@ test('an owner of an empty trial team brings a self-hosted team into it', functi
     Queue::assertPushed(TakeOverServer::class, 1);
 });
 
+test('a GitLab app moved into a team that already has GitLab joins that connection, and only needs Try again', function () {
+    $team = moveToCloudTeam();
+    $owner = moveToCloudOwner($team);
+    $gitlab = SourceProvider::factory()->for($team)->create(['type' => 'gitlab', 'name' => 'ada-gl', 'installation_id' => null, 'access_token' => 'gl-token', 'token_expires_at' => now()->addHour()]);
+    $payload = MovePayloads::selfHosted();
+    $payload['source_providers'][] = ['ref' => 'gl', 'type' => 'gitlab', 'name' => 'acme-gl', 'custom_host' => null];
+    $payload['applications'][0] = [...$payload['applications'][0], 'source_provider' => 'gl', 'repository_id' => '42', 'repository_url' => 'git@gitlab.com:acme/storefront.git'];
+
+    $moved = app(TeamImporter::class)->import($payload, moveToCloudCode($owner, $team, $payload), $owner)->applications()->sole();
+
+    expect($moved->source_provider_id)->toBe($gitlab->id)
+        ->and(SourceProvider::query()->where('team_id', $team->id)->where('type', 'gitlab')->count())->toBe(1)
+        ->and($moved->repository_link_error)->toBe('This app moved here from another Coresmith, so GitLab still sends its pushes there. Select Try again to send them here.');
+});
+
 test('a team that already has servers can neither make a code nor take a move made before they arrived', function () {
     $team = moveToCloudTeam(Plan::Pro);
     $owner = moveToCloudOwner($team);

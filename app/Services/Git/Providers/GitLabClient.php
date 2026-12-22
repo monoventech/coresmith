@@ -84,7 +84,7 @@ final class GitLabClient extends OAuthGitClient
     public function deployKeyId(string $repository, string $publicKey): ?string
     {
         foreach ((array) $this->get("/projects/{$this->id($repository)}/deploy_keys", ['per_page' => 100])->json() as $key) {
-            if (is_array($key) && self::sameKey((string) ($key['key'] ?? ''), $publicKey)) {
+            if (is_array($key) && ($key['can_push'] ?? false) !== true && self::sameKey((string) ($key['key'] ?? ''), $publicKey)) {
                 return (string) $key['id'];
             }
         }
@@ -126,19 +126,19 @@ final class GitLabClient extends OAuthGitClient
     {
         $refresh = (string) ($this->provider->refresh_token ?? '');
 
-        Http::asForm()->withOptions(self::NO_REDIRECTS)->timeout(20)->post($this->webHost() . '/oauth/revoke', array_merge($this->credentials(), $refresh !== ''
+        Http::asForm()->withOptions(self::NO_REDIRECTS)->timeout(20)->post($this->host() . '/oauth/revoke', array_merge($this->credentials(), $refresh !== ''
             ? ['token' => $refresh, 'token_type_hint' => 'refresh_token']
             : ['token' => $this->currentToken()]));
     }
 
     protected function apiRoot(): string
     {
-        return $this->webHost() . '/api/v4';
+        return $this->host() . '/api/v4';
     }
 
     protected function tokenEndpoint(): string
     {
-        return $this->webHost() . '/oauth/token';
+        return $this->host() . '/oauth/token';
     }
 
     /**
@@ -157,12 +157,7 @@ final class GitLabClient extends OAuthGitClient
         return 'GitLab';
     }
 
-    protected function cloneUser(): string
-    {
-        return 'oauth2';
-    }
-
-    public function webHost(): string
+    private function host(): string
     {
         $custom = (string) ($this->provider->custom_host ?? '');
 

@@ -89,6 +89,7 @@ function gitHostsFakeBitbucket(): void
     Http::fake([
         'api.bitbucket.org/2.0/repositories/acme/site/refs/branches*' => Http::response(['values' => [['name' => 'main'], ['name' => 'release']]]),
         'api.bitbucket.org/2.0/repositories/acme/site/deploy-keys?*' => Http::response(['values' => []]),
+        'api.bitbucket.org/2.0/repositories/acme/site/deploy-keys/11' => Http::response(null, 204),
         'api.bitbucket.org/2.0/repositories/acme/site/deploy-keys' => Http::response(['id' => 11], 201),
         'api.bitbucket.org/2.0/repositories/acme/site/hooks' => Http::response(['uuid' => '{0b3c0f5e-1111-4222-8333-944455556666}'], 201),
         'api.bitbucket.org/2.0/repositories?*' => Http::response(['values' => [[
@@ -239,7 +240,8 @@ test('adding an app from GitLab keeps its SSH address and the connection, then l
         'repository_provider' => 'gitlab',
         'source_provider_id' => $connection->id,
         'repository_id' => '42',
-    ]);
+    ])
+        ->and($application->deploy_key_public)->toStartWith('ssh-ed25519 ');
     Queue::assertPushed(LinkRepository::class, 1);
 });
 
@@ -338,6 +340,15 @@ test('a deploy key someone added by hand is taken over, not added twice', functi
     Http::assertNotSent(fn(Request $request): bool => $request->method() === 'POST' && str_ends_with($request->url(), '/deploy_keys'));
 });
 
+test('a copy of the key added by hand with write access is not passed off as read-only', function () {
+    [$team, , $server, $connection] = gitHostsTeam();
+    $application = app(DeployKeyManager::class)->ensure(gitHostsApp($team, $server, $connection));
+    gitHostsFakeGitLab(keys: [['id' => 31, 'key' => trim((string) $application->deploy_key_public), 'can_push' => true]]);
+
+    expect(gitHostsLink($application)->repository_key_id)->toBe('7');
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && str_ends_with($request->url(), '/deploy_keys') && $request['can_push'] === false);
+});
+
 test('a GitLab that does not answer while linking is said to be out of reach, with a way to try again', function () {
     Http::fake(['gitlab.com/*' => fn() => throw new ConnectionException('Connection timed out')]);
     [$team, $owner, $server, $connection] = gitHostsTeam();
@@ -357,7 +368,85 @@ test('a link that stops for any other reason is not left looking busy', function
 
     (new LinkRepository($application))->failed(new RuntimeException('The queue worker ran out of time.'));
 
-    expect($application->fresh()->repository_link_error)->toBe("Coresmith couldn't reach GitLab to add the deploy key and webhook to acme/site. Try again in a minute.");
+    expect($application->fresh()->repository_link_error)->toBe("Coresmith couldn't finish adding the deploy key and webhook to acme/site. Try again in a minute.");
+});
+
+test('a removed app is never linked', function () {
+    gitHostsFakeGitLab();
+    [$team, , $server, $connection] = gitHostsTeam();
+    $application = gitHostsApp($team, $server, $connection);
+    $application->delete();
+
+    gitHostsLink(Application::withTrashed()->findOrFail($application->id));
+
+    Http::assertNothingSent();
+});
+
+test('an app removed while it was being linked has its key and webhook taken off again', function () {
+    [$team, , $server, $connection] = gitHostsTeam();
+    $application = gitHostsApp($team, $server, $connection);
+    Http::fake([
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys?*' => Http::response([]),
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys' => Http::response(['id' => 7], 201),
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys/7' => Http::response(null, 204),
+        'gitlab.com/api/v4/projects/acme%2Fsite/hooks/9' => Http::response(null, 204),
+        'gitlab.com/api/v4/projects/acme%2Fsite/hooks' => function () use ($application) {
+            Application::query()->whereKey($application->id)->update(['deleted_at' => now()]);
+
+            return Http::response(['id' => 9], 201);
+        },
+    ]);
+
+    gitHostsLink($application);
+
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/projects/acme%2Fsite/hooks/9'));
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys/7'));
+});
+
+test('a webhook GitLab refuses after the key went on says the key is there and what to check', function () {
+    [$team, , $server, $connection] = gitHostsTeam();
+    Http::fake([
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys?*' => Http::response([]),
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys' => Http::response(['id' => 7], 201),
+        'gitlab.com/api/v4/projects/acme%2Fsite/hooks' => Http::response(['message' => 'Invalid url given'], 422),
+    ]);
+
+    $application = gitHostsLink(gitHostsApp($team, $server, $connection));
+
+    expect($application->repository_key_id)->toBe('7')
+        ->and($application->repository_link_error)->toBe("GitLab didn't let Coresmith add a webhook to acme/site, so pushes aren't delivered here yet. It said: Invalid url given. Check that acme-gl is a maintainer of the repository and that GitLab can reach Coresmith's address, then try again.");
+});
+
+test('a GitLab that is down says to try again in a minute, not to change who can manage the repository', function () {
+    [$team, , $server, $connection] = gitHostsTeam();
+    Http::fake([
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys?*' => Http::response([]),
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys' => Http::response(['message' => '502 Bad Gateway'], 502),
+    ]);
+
+    expect(gitHostsLink(gitHostsApp($team, $server, $connection))->repository_link_error)
+        ->toBe("GitLab couldn't add the deploy key and webhook to acme/site just now. It said: 502 Bad Gateway. Try again in a minute.");
+});
+
+test('a Bitbucket refusal asks for an admin, the role Bitbucket has', function () {
+    [$team, , $server, $connection] = gitHostsTeam(SourceProviderType::Bitbucket);
+    Http::fake([
+        'api.bitbucket.org/2.0/repositories/acme/site/deploy-keys?*' => Http::response(['values' => []]),
+        'api.bitbucket.org/2.0/repositories/acme/site/deploy-keys' => Http::response(['error' => ['message' => 'Your credentials lack one or more required privilege scopes.']], 403),
+    ]);
+
+    expect(gitHostsLink(gitHostsApp($team, $server, $connection, ['repository_id' => GIT_HOSTS_BITBUCKET_ID, 'repository_url' => 'git@bitbucket.org:acme/site.git', 'repository_provider' => 'bitbucket']))->repository_link_error)
+        ->toEndWith('Add the deploy key by hand below, or make acme-bb an admin of the repository, then try again.');
+});
+
+test('one app is linked by one job at a time', function () {
+    [$team, , $server, $connection] = gitHostsTeam();
+    $application = gitHostsApp($team, $server, $connection);
+
+    LinkRepository::dispatch($application);
+    LinkRepository::dispatch($application);
+
+    Queue::assertPushed(LinkRepository::class, 1);
 });
 
 test('trying a refused link again clears the refusal and links once more', function () {
@@ -370,6 +459,9 @@ test('trying a refused link again clears the refusal and links once more', funct
         ->assertSessionHas('success', 'Trying again.');
 
     expect($application->fresh()->repository_link_error)->toBeNull();
+    Queue::assertPushed(LinkRepository::class, 1);
+
+    $this->actingAs($owner)->post(route('servers.applications.repository-link.store', [$server, $application]))->assertNotFound();
     Queue::assertPushed(LinkRepository::class, 1);
 });
 
@@ -521,7 +613,7 @@ test('a deploy whose GitLab connection was removed posts no status', function ()
     Queue::assertNotPushed(PostCommitStatus::class);
 });
 
-test('detection reads a GitLab pick over HTTPS with the connection token, kept to gitlab.com and removed afterwards', function () {
+test('detection reads a GitLab pick over SSH with a read-only key Coresmith adds and removes, never the connection token', function () {
     gitHostsFakeGitLab();
     [, $owner, $server, $connection] = gitHostsTeam();
     $transport = gitHostsReading();
@@ -530,18 +622,17 @@ test('detection reads a GitLab pick over HTTPS with the connection token, kept t
         ->assertOk()
         ->assertJsonPath('state', 'read');
 
-    $tokenFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
-    $script = gitHostsReadScript($transport);
+    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
 
-    expect($transport->uploads()[$tokenFile])->toBe("username=oauth2\npassword=gl-token\n")
-        ->and($script)->toContain("-- 'https://gitlab.com/acme/site.git'")
-        ->and($script)->toContain('grep -qxF')
-        ->and($script)->toContain('host=gitlab.com')
-        ->and(implode("\n", $transport->commands()))->not->toContain('gl-token')
-        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($tokenFile));
+    expect($transport->uploads()[$keyFile])->toContain('PRIVATE KEY')
+        ->and(gitHostsReadScript($transport))->toContain("-- 'git@gitlab.com:acme/site.git'")
+        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->uploads())]))->not->toContain('gl-token')
+        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'POST' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys') && $request['can_push'] === false);
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/projects/acme%2Fsite/deploy_keys/7'));
 });
 
-test('detection of a Bitbucket pick signs in as the token user Bitbucket expects', function () {
+test('detection of a Bitbucket pick reads over SSH with a key it takes off again', function () {
     gitHostsFakeBitbucket();
     [, $owner, $server, $connection] = gitHostsTeam(SourceProviderType::Bitbucket);
     $transport = gitHostsReading();
@@ -550,19 +641,22 @@ test('detection of a Bitbucket pick signs in as the token user Bitbucket expects
         ->assertOk()
         ->assertJsonPath('state', 'read');
 
-    expect(array_values($transport->uploads()))->toContain("username=x-token-auth\npassword=bb-token\n")
-        ->and(gitHostsReadScript($transport))->toContain("-- 'https://bitbucket.org/acme/site.git'");
+    expect(gitHostsReadScript($transport))->toContain("-- 'git@bitbucket.org:acme/site.git'")
+        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->uploads())]))->not->toContain('bb-token');
+    Http::assertSent(fn(Request $request): bool => $request->method() === 'DELETE' && str_ends_with($request->url(), '/repositories/acme/site/deploy-keys/11'));
 });
 
-test('detection says what to do when GitLab will not let the account read the repository', function () {
-    gitHostsFakeGitLab();
+test('detection says what to do when GitLab will not let the account add a key to read the repository', function () {
+    gitHostsFakeGitLab(keyStatus: 403);
     [, $owner, $server, $connection] = gitHostsTeam();
-    gitHostsReading("remote: HTTP Basic: Access denied\nfatal: Authentication failed for 'https://gitlab.com/acme/site.git/'\n", 71);
+    $transport = gitHostsReading();
 
     $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main']))
         ->assertOk()
         ->assertJsonPath('state', 'failed')
-        ->assertJsonPath('failure', "GitLab didn't let acme-gl read acme/site. Check that acme-gl can still see the repository, then try again.");
+        ->assertJsonPath('failure', "GitLab didn't let Coresmith add a key to read acme/site. It said: 403 Forbidden. Pick the stack yourself, or make acme-gl a maintainer of the repository.");
+
+    expect($transport->uploads())->toBe([]);
 });
 
 test('detection of a repository the GitLab account cannot see says so before reading anything', function () {

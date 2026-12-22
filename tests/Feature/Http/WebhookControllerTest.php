@@ -244,6 +244,21 @@ test('a bitbucket push names its branch and commit in its own payload, and delet
     expect(Deployment::sole()->only(['requested_commit', 'commit_message']))->toBe(['requested_commit' => str_repeat('e', 40), 'commit_message' => 'Fix the header']);
 });
 
+test("a bitbucket tag push deploys nothing, and a push to several branches deploys the app's own", function () {
+    Queue::fake();
+    $endpoint = endpointFor([], ['provider' => 'bitbucket']);
+    $tag = ['push' => ['changes' => [['new' => ['type' => 'tag', 'name' => 'v1.2.0', 'target' => ['hash' => str_repeat('a', 40)]], 'old' => null, 'closed' => false]]]];
+    $both = ['push' => ['changes' => [
+        ['new' => ['type' => 'branch', 'name' => 'feature', 'target' => ['hash' => str_repeat('b', 40), 'message' => 'Feature work']], 'old' => ['type' => 'branch', 'name' => 'feature'], 'closed' => false],
+        ['new' => ['type' => 'branch', 'name' => 'main', 'target' => ['hash' => str_repeat('c', 40), 'message' => 'Ship it']], 'old' => ['type' => 'branch', 'name' => 'main'], 'closed' => false],
+    ]]];
+
+    signedPost($endpoint, $tag, null, 'X-Hub-Signature')->assertStatus(202)->assertExactJson(['message' => 'Branch ignored.']);
+    signedPost($endpoint, $both, null, 'X-Hub-Signature')->assertStatus(202)->assertExactJson(['message' => 'Deployment queued.']);
+
+    expect(Deployment::sole()->only(['requested_commit', 'commit_message']))->toBe(['requested_commit' => str_repeat('c', 40), 'commit_message' => 'Ship it']);
+});
+
 test('a github signature presented on the gitlab header is rejected', function () {
     Queue::fake();
     $endpoint = endpointFor();

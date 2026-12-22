@@ -333,7 +333,17 @@ test('the commit status is named for the app that deployed, so two apps on one r
 })->with([
     'gitlab' => [SourceProviderType::GitLab, 'gitlab.com/api/v4/*', 'name', 'coresmith/staging'],
     'bitbucket' => [SourceProviderType::Bitbucket, 'api.bitbucket.org/*', 'key', 'coresmith-staging'],
+    'bitbucket, as it shows the status' => [SourceProviderType::Bitbucket, 'api.bitbucket.org/*', 'name', 'coresmith/staging'],
 ]);
+
+test('a token another worker refreshed meanwhile is used as it is, without refreshing it again', function () {
+    Http::fake();
+    $source = provider(SourceProviderType::GitLab, ['access_token' => 'old-token', 'refresh_token' => 'old-refresh', 'token_expires_at' => now()->subMinute()]);
+    SourceProvider::query()->findOrFail($source->id)->forceFill(['access_token' => 'new-token', 'refresh_token' => 'new-refresh', 'token_expires_at' => now()->addHour()])->save();
+
+    expect(client($source)->token())->toBe('new-token');
+    Http::assertNothingSent();
+});
 
 test('bitbucket commit states are mapped to bitbucket vocabulary', function (string $given, string $expected) {
     Http::fake(['api.bitbucket.org/*' => Http::response([])]);

@@ -26,9 +26,12 @@ final class ApplicationRepositoryLinkController extends Controller
 
         abort_unless($connection instanceof SourceProvider && in_array($connection->type, LinkRepository::TYPES, true) && $application->repository_link_error !== null, 404);
 
-        $application->forceFill(['repository_link_error' => null])->save();
-        LinkRepository::dispatch($application);
-        FleetChanged::forApplication($application);
+        $cleared = Application::query()->whereKey($application->getKey())->whereNotNull('repository_link_error')->update(['repository_link_error' => null]);
+
+        if ($cleared === 1) {
+            LinkRepository::dispatch($application->refresh());
+            FleetChanged::forApplication($application);
+        }
 
         return back()->with('success', 'Trying again.');
     }

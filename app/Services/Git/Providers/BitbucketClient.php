@@ -112,7 +112,7 @@ final class BitbucketClient extends OAuthGitClient
     {
         $this->post("/repositories/{$this->path($repository)}/commit/" . rawurlencode($sha) . '/statuses/build', [
             'key' => str_replace('/', '-', $context),
-            'name' => 'Coresmith',
+            'name' => $context,
             'state' => match ($state) {
                 'error', 'failure' => 'FAILED',
                 'pending' => 'INPROGRESS',
@@ -152,16 +152,6 @@ final class BitbucketClient extends OAuthGitClient
     protected function providerName(): string
     {
         return 'Bitbucket';
-    }
-
-    public function webHost(): string
-    {
-        return 'https://bitbucket.org';
-    }
-
-    protected function cloneUser(): string
-    {
-        return 'x-token-auth';
     }
 
     /**
