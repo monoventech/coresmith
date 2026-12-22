@@ -25,6 +25,8 @@ use App\Services\Detection\RepositoryAccess;
 use App\Services\Detection\RepositoryReader;
 use App\Services\Detection\StackDetector;
 use App\Services\Git\GitHub\RepositoryCatalog;
+use App\Services\Git\OAuthRepositoryCatalog;
+use App\Services\Git\Repository;
 use App\Services\Packages\PrivateSources;
 use App\Services\Runtime\JsTooling;
 use App\Services\Runtime\RepositoryFacts;
@@ -45,7 +47,7 @@ final class StackDetectionController extends Controller
         $validated = $request->validate([
             'repository_url' => ['nullable', 'required_without:repository_id', 'string', 'max:2048', 'regex:' . SafeName::GIT_URL_PATTERN],
             'source_provider_id' => ['nullable', 'required_with:repository_id', 'string'],
-            'repository_id' => ['nullable', 'string', 'regex:/^[0-9]{1,20}\z/'],
+            'repository_id' => ['nullable', 'string', 'regex:/^(?:' . Repository::ID_PATTERN . ')\z/'],
             'repository_branch' => ['required', 'string', 'max:255', 'regex:' . SafeName::BRANCH_PATTERN],
             'directory' => ['nullable', 'string', 'max:255', 'regex:' . SafeName::RELATIVE_PATH_PATTERN],
         ]);
@@ -130,11 +132,22 @@ final class StackDetectionController extends Controller
         if (is_string($repositoryId) && $repositoryId !== '') {
             $connection = SourceProvider::query()
                 ->where('team_id', $server->team_id)
-                ->where('type', SourceProviderType::GitHubApp->value)
+                ->whereIn('type', [SourceProviderType::GitHubApp->value, SourceProviderType::GitLab->value, SourceProviderType::Bitbucket->value])
                 ->find($validated['source_provider_id'] ?? null);
+            $label = $connection instanceof SourceProvider ? $connection->type->label() : 'GitHub';
 
             if (!$connection instanceof SourceProvider || !$connection->connected() || $server->team === null || !$connection->usableBy($user, $server->team)) {
-                return "That GitHub connection isn't available. Pick another one, or connect GitHub again in Git settings.";
+                return "That {$label} connection isn't available. Pick another one, or connect {$label} again in Git settings.";
+            }
+
+            if ($connection->type !== SourceProviderType::GitHubApp) {
+                try {
+                    $repository = app(OAuthRepositoryCatalog::class)->find($connection, $repositoryId);
+                } catch (GitProviderException) {
+                    return OAuthRepositoryCatalog::unreachable($connection);
+                }
+
+                return $repository === null ? OAuthRepositoryCatalog::notVisible($connection) : RepositoryAccess::oauth($connection, $repository['id'], $repository['full_name'], $repository['ssh_url']);
             }
 
             try {

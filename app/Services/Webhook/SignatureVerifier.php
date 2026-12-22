@@ -29,6 +29,7 @@ final class SignatureVerifier
 
         return match ($provider) {
             'github' => 'sha256=' . $digest,
+            'gitlab' => $secret,
             'bitbucket' => 'sha256=' . $digest,
             default => $digest,
         };

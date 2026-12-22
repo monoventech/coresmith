@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Http;
 
 final class GitLabClient extends OAuthGitClient
 {
-    public function listRepositories(): Collection
+    public function listRepositories(int $maxPages = PHP_INT_MAX): Collection
     {
         $repositories = collect();
         $page = 1;
@@ -33,13 +33,24 @@ final class GitLabClient extends OAuthGitClient
                     sshUrl: (string) $project['ssh_url_to_repo'],
                     defaultBranch: (string) ($project['default_branch'] ?? 'main'),
                     private: ($project['visibility'] ?? 'private') !== 'public',
+                    id: (string) ($project['id'] ?? ''),
                 ));
             }
 
             $page++;
-        } while (count($batch) === 100);
+        } while (count($batch) === 100 && $page <= $maxPages);
 
         return $repositories;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function branches(string $repository): array
+    {
+        $branches = array_filter((array) $this->get("/projects/{$this->id($repository)}/repository/branches", ['per_page' => 100])->json(), fn($branch): bool => is_array($branch) && isset($branch['name']));
+
+        return array_values(array_map(fn(array $branch): string => (string) $branch['name'], $branches));
     }
 
     public function createWebhook(string $repository, string $url, string $secret): string
@@ -70,6 +81,17 @@ final class GitLabClient extends OAuthGitClient
         return (string) $response->json('id');
     }
 
+    public function deployKeyId(string $repository, string $publicKey): ?string
+    {
+        foreach ((array) $this->get("/projects/{$this->id($repository)}/deploy_keys", ['per_page' => 100])->json() as $key) {
+            if (is_array($key) && ($key['can_push'] ?? false) !== true && self::sameKey((string) ($key['key'] ?? ''), $publicKey)) {
+                return (string) $key['id'];
+            }
+        }
+
+        return null;
+    }
+
     public function deleteDeployKey(string $repository, string $keyId): void
     {
         $this->delete("/projects/{$this->id($repository)}/deploy_keys/" . rawurlencode($keyId));
@@ -86,7 +108,7 @@ final class GitLabClient extends OAuthGitClient
         ];
     }
 
-    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description): void
+    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description, string $context = 'coresmith/deploy'): void
     {
         $this->post("/projects/{$this->id($repository)}/statuses/" . rawurlencode($sha), [
             'state' => match ($state) {
@@ -96,7 +118,7 @@ final class GitLabClient extends OAuthGitClient
             },
             'target_url' => $targetUrl,
             'description' => $description,
-            'name' => 'coresmith/deploy',
+            'name' => $context,
         ]);
     }
 

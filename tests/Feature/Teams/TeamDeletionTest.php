@@ -35,6 +35,7 @@ use App\Services\Billing\TrialHistory;
 use App\Services\Cloud\CloudCatalog;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Teams\TeamSlug;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -329,6 +330,61 @@ test('a git host that refuses the revoke does not stop the deletion', function (
     teamDeletionAsk(CloudBilling::owner($team))->assertRedirect('/start');
 
     expect(Team::withTrashed()->find($team->id))->toBeNull();
+});
+
+function teamDeletionLinkedApp(Team $team, SourceProvider $connection, array $attributes = []): Application
+{
+    $application = Application::factory()->for($team)->for(Server::factory()->for($team))->create([
+        'source_provider_id' => $connection->id,
+        'repository_url' => 'git@gitlab.com:acme/site.git',
+        'repository_provider' => 'gitlab',
+        'repository_id' => '42',
+        'repository_key_id' => '7',
+        ...$attributes,
+    ]);
+    WebhookEndpoint::query()->create(['application_id' => $application->id, 'provider' => 'gitlab', 'secret' => 'shh', 'active' => true, 'hook_id' => '9']);
+
+    return $application;
+}
+
+test("a deleted team's GitLab apps have their webhooks and deploy keys taken off the repositories before the token is revoked", function () {
+    Http::fake([
+        'gitlab.com/api/v4/projects/acme%2Fsite/hooks/9' => Http::response(null, 204),
+        'gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys/7' => Http::response(null, 204),
+        'gitlab.com/oauth/revoke' => Http::response([]),
+    ]);
+    $team = teamDeletionTeam();
+    $gitlab = SourceProvider::factory()->for($team)->create(['type' => 'gitlab', 'installation_id' => null, 'access_token' => 'gl-token', 'refresh_token' => 'gl-refresh', 'token_expires_at' => now()->addHour()]);
+    teamDeletionLinkedApp($team, $gitlab);
+
+    teamDeletionAsk(CloudBilling::owner($team))->assertRedirect('/start');
+
+    expect(Http::recorded()->map(fn(array $pair): string => $pair[0]->method() . ' ' . $pair[0]->url())->values()->all())->toBe([
+        'DELETE https://gitlab.com/api/v4/projects/acme%2Fsite/hooks/9',
+        'DELETE https://gitlab.com/api/v4/projects/acme%2Fsite/deploy_keys/7',
+        'POST https://gitlab.com/oauth/revoke',
+    ]);
+});
+
+test('a GitLab that does not answer while its webhooks are taken off is asked once per call and does not stop the deletion', function () {
+    $tried = 0;
+    Http::fake([
+        'gitlab.com/api/v4/*' => function () use (&$tried) {
+            $tried++;
+
+            throw new ConnectionException('Connection timed out');
+        },
+        'gitlab.com/oauth/revoke' => Http::response([]),
+    ]);
+    $team = teamDeletionTeam();
+    $gitlab = SourceProvider::factory()->for($team)->create(['type' => 'gitlab', 'installation_id' => null, 'access_token' => 'gl-token', 'refresh_token' => 'gl-refresh', 'token_expires_at' => now()->addHour()]);
+    teamDeletionLinkedApp($team, $gitlab);
+
+    teamDeletionAsk(CloudBilling::owner($team))->assertRedirect('/start');
+
+    expect(Team::withTrashed()->find($team->id))->toBeNull()
+        ->and($tried)->toBe(2);
+    Http::assertSent(fn(ClientRequest $request): bool => str_contains($request->url(), 'gitlab.com/oauth/revoke'));
 });
 
 test('the deletion is logged with ids and nothing else', function () {

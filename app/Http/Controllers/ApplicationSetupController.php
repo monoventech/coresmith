@@ -240,6 +240,7 @@ final class ApplicationSetupController extends Controller
 
         return [
             'kind' => 'github',
+            'provider' => $application->sourceProvider?->type->label() ?? 'GitHub',
             'full_name' => (string) $application->repositoryFullName(),
             'account' => (string) SourceProvider::query()->whereKey($application->source_provider_id)->value('name'),
             'connection_id' => (string) $application->source_provider_id,

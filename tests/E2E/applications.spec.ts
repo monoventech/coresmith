@@ -1925,7 +1925,7 @@ test.describe('adding an application from GitHub', () => {
                 await expect(page.getByLabel('Source', { exact: true })).toHaveCount(0)
                 await expect(page.getByLabel('Repository', { exact: true })).toBeVisible()
                 await expect(page.getByRole('main')).toContainText(
-                    'Connect GitHub in Settings, Git to pick a private repository from a list.'
+                    'Connect GitHub, GitLab or Bitbucket in Settings, Git to pick a private repository from a list.'
                 )
                 await expect(page.getByRole('link', { name: 'Settings, Git' })).toHaveAttribute(
                     'href',

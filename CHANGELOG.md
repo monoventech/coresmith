@@ -1,5 +1,36 @@
 # Changelog
 
+## v0.8.81 (2026-12-22)
+
+### Added
+- feat: pick GitLab and Bitbucket repositories in Add an app, and Coresmith adds their deploy key and webhook (#408)
+
+### Fixed
+- fix: phpseclib 3.0.60, Fortify 1.45, league/commonmark 2.11.1 and jmespath 2.11, past this week's advisories (#410)
+- fix: deleting a team takes its apps' GitLab and Bitbucket webhooks and deploy keys off the repositories (#409)
+
+## What's new
+
+- **Pick GitLab and Bitbucket repositories in Add an app.** Connect your account under **Settings**, **Git**, and its repositories show up under **Source**, with their branches, the way GitHub's do. Coresmith reads the repository to suggest the stack, then adds the app's read-only deploy key and a webhook to the repository for you, so a push deploys within seconds. Deploys show their result on each commit in GitLab or Bitbucket, and removing the app, or deleting the team, takes the key and the webhook back off. [GitLab and Bitbucket](https://coresmith.io/docs/git/gitlab-bitbucket)
+- **When GitLab or Bitbucket says no, the app's page says what it said.** Adding the key and the webhook needs an account that manages the repository: a Maintainer on GitLab, an admin on Bitbucket. Until it can, the page shows the deploy key to add by hand and **Try again**, which uses a key you already added instead of adding a second one.
+
+## Changed
+
+- **Auto deploy says when GitLab or Bitbucket last reached Coresmith,** and checks the branch from the server until the first push arrives.
+- **Connecting GitLab or Bitbucket again after its connection was removed** moves apps whose repositories the new connection can see back onto it, so commit statuses start again.
+- **Edit setup says which provider an app's repository comes from.**
+
+## Fixed
+
+- **Security updates for the libraries Coresmith uses for SSH, sign-in, Markdown and S3 storage,** past advisories published on 2026-12-21. The SSH library had thirteen, one of them critical. Sign-in had two: a way around its rate limit, and a timing difference that could show whether an email address has an account.
+
+## Upgrading
+
+- Update soon from **Settings**, **General**, since this release carries security fixes. Your apps keep running.
+- **Apps you added from GitLab or Bitbucket by address keep deploying as before.** Apps added from the list get the webhook and commit statuses.
+- **A team moved from another Coresmith asks its GitLab and Bitbucket apps to be linked again,** because their webhooks still point at the old address. Connect GitLab or Bitbucket if it isn't connected, then select **Try again** on each app.
+- **Self-hosted:** listing repositories needs your own GitLab or Bitbucket OAuth app, as before. [On self-hosted Coresmith](https://coresmith.io/docs/git/gitlab-bitbucket#on-self-hosted-coresmith)
+
 ## v0.8.80 (2026-12-19)
 
 ### Added

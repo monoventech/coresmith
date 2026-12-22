@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Services\Detection;
 
+use App\Enums\SourceProviderType;
 use App\Exceptions\GitHubInstallationException;
 use App\Exceptions\GitProviderException;
 use App\Exceptions\HostKeyChangedException;
@@ -15,17 +16,21 @@ use App\Exceptions\SSHAuthenticationException;
 use App\Exceptions\SSHCommandTimedOut;
 use App\Models\Application;
 use App\Models\Server;
+use App\Models\SourceProvider;
 use App\Services\Deployment\GitFailure;
 use App\Services\Git\CloneToken;
 use App\Services\Git\DeployKeyManager;
 use App\Services\Git\GitHub\GitHubAppApi;
 use App\Services\Git\GitProviderFactory;
+use App\Services\Git\RefusalReason;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\SafeName;
 use App\Services\Server\ServerReachability;
+use App\Services\SSH\KeyPairGenerator;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -36,6 +41,8 @@ final class RepositoryReader
     private const SETUP_FAILED = 70;
 
     private const SECONDS = 300;
+
+    private const READ_KEY_TITLE = 'Coresmith: reading for Add an app';
 
     private const SCRIPT = <<<'BASH'
     set -o pipefail
@@ -90,6 +97,7 @@ final class RepositoryReader
         $name = 'read-' . Str::lower(Str::random(20));
         $token = null;
         $secret = null;
+        $readKey = null;
 
         try {
             if ($access->github !== null) {
@@ -97,6 +105,13 @@ final class RepositoryReader
                 $secret = $this->tokens->pathFor($name);
                 $this->install($connection, $secret, $this->tokens->content($token));
                 $credentials = 'export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1=' . escapeshellarg($this->tokens->helper($secret));
+            } elseif ($access->oauth !== null) {
+                $client = app(GitProviderFactory::class)->for($access->oauth);
+                $pair = app(KeyPairGenerator::class)->generate();
+                $readKey = [$client, $client->createDeployKey((string) $access->fullName, $pair->publicKey, self::READ_KEY_TITLE)];
+                $secret = DeployKeyManager::KEY_DIR . '/' . $name;
+                $this->install($connection, $secret, $pair->privateKey);
+                $credentials = 'export GIT_SSH_COMMAND=' . escapeshellarg($this->keys->sshCommandAt($secret));
             } elseif ($access->application !== null) {
                 $application = $this->keys->ensure($access->application);
                 $secret = DeployKeyManager::KEY_DIR . '/' . $name;
@@ -110,7 +125,9 @@ final class RepositoryReader
         } catch (GitHubInstallationException $refusal) {
             return RepositoryRead::failed($this->gitHubRefusal($access, $refusal), $refusal->kind !== GitHubInstallationException::UNREACHABLE);
         } catch (GitProviderException $refusal) {
-            return RepositoryRead::failed("GitHub wouldn't give Coresmith a token to read {$access->fullName}: {$refusal->getMessage()}", false);
+            return RepositoryRead::failed($access->oauth === null ? "GitHub wouldn't give Coresmith a token to read {$access->fullName}: {$refusal->getMessage()}" : $this->readKeyRefused($access->oauth, (string) $access->fullName, $refusal), false);
+        } catch (ConnectionException) {
+            return RepositoryRead::failed('Coresmith couldn\'t reach ' . ($access->oauth?->type->label() ?? 'GitHub') . " to read {$access->fullName}. Try again in a minute.", false);
         } catch (Throwable $failure) {
             return RepositoryRead::failed($this->turnedAway($server, $failure, "Coresmith lost its connection to {$server->name} while reading the repository. Try again."), false);
         } finally {
@@ -120,6 +137,10 @@ final class RepositoryReader
 
             if ($token !== null) {
                 rescue(fn() => app(GitHubAppApi::class)->revokeToken($token), report: false);
+            }
+
+            if ($readKey !== null) {
+                rescue(fn() => $readKey[0]->deleteDeployKey((string) $access->fullName, $readKey[1]), report: false);
             }
 
             $this->connections->disconnect($server);
@@ -233,9 +254,24 @@ final class RepositoryReader
     {
         return match (true) {
             $access->github !== null => "GitHub didn't let Coresmith read {$access->fullName}. Check the repository is still selected for Coresmith's GitHub app, then try again.",
+            $access->oauth !== null => "{$access->oauth->type->label()} didn't let Coresmith read {$access->fullName} with the key it added. Try again in a minute.",
             $access->application !== null => "{$host} refused this app's deploy key. Add the key shown under Source to the repository's deploy keys, then check again.",
             default => "{$host} wouldn't let Coresmith read {$url} without credentials. If it's private, connect GitHub in Settings, Git, or use a git@ URL so Coresmith reads it with a deploy key.",
         };
+    }
+
+    private function readKeyRefused(SourceProvider $connection, string $repository, GitProviderException $refusal): string
+    {
+        $label = $connection->type->label();
+
+        if (!in_array($refusal->getCode(), [401, 403, 404], true)) {
+            return "Coresmith couldn't add a key to read {$repository}. " . RefusalReason::sentence($refusal->getMessage());
+        }
+
+        $role = $connection->type === SourceProviderType::GitLab ? 'a maintainer' : 'an admin';
+        $said = RefusalReason::sentence(Str::after($refusal->getMessage(), "{$label} rejected the request: "));
+
+        return "{$label} didn't let Coresmith add a key to read {$repository}. It said: {$said} Pick the stack yourself, or make {$connection->name} {$role} of the repository.";
     }
 
     private function turnedAway(Server $server, Throwable $failure, string $otherwise): string

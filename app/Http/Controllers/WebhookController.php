@@ -63,14 +63,26 @@ final class WebhookController extends Controller
             return $this->respond($webhook, $request, 202, 'Event ignored.');
         }
 
-        $branch = $signatures->branchFromPayload($request);
+        $change = $webhook->provider === 'bitbucket' ? $this->bitbucketChange($request, (string) $application->repository_branch) : null;
 
-        if ($branch !== null && $branch !== $application->repository_branch) {
-            return $this->respond($webhook, $request, 202, 'Branch ignored.');
-        }
+        if ($webhook->provider === 'bitbucket') {
+            if ($change === null) {
+                return $this->respond($webhook, $request, 202, 'Branch ignored.');
+            }
 
-        if ($this->deletesBranch($request)) {
-            return $this->respond($webhook, $request, 202, 'Branch deleted.');
+            if (!is_array($change['new'] ?? null)) {
+                return $this->respond($webhook, $request, 202, 'Branch deleted.');
+            }
+        } else {
+            $branch = $signatures->branchFromPayload($request);
+
+            if ($branch !== null && $branch !== $application->repository_branch) {
+                return $this->respond($webhook, $request, 202, 'Branch ignored.');
+            }
+
+            if ($this->deletesBranch($request)) {
+                return $this->respond($webhook, $request, 202, 'Branch deleted.');
+            }
         }
 
         if (!$application->quick_deploy) {
@@ -94,8 +106,8 @@ final class WebhookController extends Controller
         $deployment = Deployment::create([
             'application_id' => $application->id,
             'trigger' => 'push',
-            'requested_commit' => $this->requestedCommit($request),
-            'commit_message' => $this->subject($request->input('head_commit.message')),
+            'requested_commit' => $this->commit($change === null ? ($request->input('after') ?? $request->input('checkout_sha')) : ($change['new']['target']['hash'] ?? null)),
+            'commit_message' => $this->subject($change === null ? $request->input('head_commit.message') : ($change['new']['target']['message'] ?? null)),
         ]);
 
         DeployApplication::dispatch($deployment, now()->format('Ymd-His'));
@@ -108,10 +120,24 @@ final class WebhookController extends Controller
         return $request->input('after') === self::NO_COMMIT || $request->input('checkout_sha') === self::NO_COMMIT;
     }
 
-    private function requestedCommit(Request $request): ?string
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function bitbucketChange(Request $request, string $branch): ?array
     {
-        $head = $request->input('after') ?? $request->input('checkout_sha');
+        foreach ((array) $request->input('push.changes', []) as $change) {
+            $ref = is_array($change) ? ($change['new'] ?? $change['old'] ?? null) : null;
 
+            if (is_array($ref) && ($ref['type'] ?? null) === 'branch' && ($ref['name'] ?? null) === $branch) {
+                return $change;
+            }
+        }
+
+        return null;
+    }
+
+    private function commit(mixed $head): ?string
+    {
         return is_string($head) && preg_match(AutoDeploy::COMMIT, $head) === 1 ? $head : null;
     }
 

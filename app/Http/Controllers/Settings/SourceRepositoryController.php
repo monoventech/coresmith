@@ -17,8 +17,10 @@ use App\Http\Controllers\Controller;
 use App\Models\SourceProvider;
 use App\Services\Git\GitHub\LinkProof;
 use App\Services\Git\GitHub\RepositoryCatalog;
+use App\Services\Git\OAuthRepositoryCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 
 final class SourceRepositoryController extends Controller
 {
@@ -29,11 +31,26 @@ final class SourceRepositoryController extends Controller
     public function __construct(
         private readonly RepositoryCatalog $catalog,
         private readonly LinkProof $proof,
+        private readonly OAuthRepositoryCatalog $oauth,
     ) {}
 
     public function index(Request $request, SourceProvider $sourceProvider): JsonResponse
     {
         $this->assertUsable($request, $sourceProvider);
+
+        if ($sourceProvider->type !== SourceProviderType::GitHubApp) {
+            try {
+                $catalog = $this->oauth->for($sourceProvider);
+            } catch (GitProviderException $exception) {
+                return $this->unavailable("{$sourceProvider->type->label()} did not send the repository list. ", $exception);
+            }
+
+            return response()->json([
+                'repositories' => array_map(fn(array $repository): array => Arr::except($repository, ['ssh_url']), $catalog['repositories']),
+                'total' => $catalog['total'],
+                'truncated' => $catalog['truncated'],
+            ]);
+        }
 
         try {
             $catalog = $this->catalog->for($sourceProvider);
@@ -51,6 +68,10 @@ final class SourceRepositoryController extends Controller
     public function branches(Request $request, SourceProvider $sourceProvider, string $repositoryId): JsonResponse
     {
         $this->assertUsable($request, $sourceProvider);
+
+        if ($sourceProvider->type !== SourceProviderType::GitHubApp) {
+            return $this->oauthBranches($sourceProvider, $repositoryId);
+        }
 
         try {
             $repository = $this->catalog->find($sourceProvider, $repositoryId);
@@ -81,13 +102,36 @@ final class SourceRepositoryController extends Controller
         return response()->json(['branches' => $branches, 'default' => $repository['default_branch']]);
     }
 
+    private function oauthBranches(SourceProvider $sourceProvider, string $repositoryId): JsonResponse
+    {
+        $label = $sourceProvider->type->label();
+
+        try {
+            $repository = $this->oauth->find($sourceProvider, $repositoryId);
+        } catch (GitProviderException $exception) {
+            return $this->unavailable("{$label} did not send the repository list. ", $exception);
+        }
+
+        if ($repository === null) {
+            return response()->json(['message' => OAuthRepositoryCatalog::notVisible($sourceProvider)], 404);
+        }
+
+        try {
+            $branches = $this->oauth->branches($sourceProvider, $repository);
+        } catch (GitProviderException $exception) {
+            return $this->unavailable("{$label} did not send the branch list. ", $exception);
+        }
+
+        return response()->json(['branches' => $branches, 'default' => $repository['default_branch']]);
+    }
+
     private function assertUsable(Request $request, SourceProvider $sourceProvider): void
     {
         $team = $this->currentTeam();
 
         abort_unless($team !== null && $sourceProvider->team_id === $team->getKey(), 404);
         abort_unless($request->user()->hasTeamAbility($team, Ability::CreateApplication), 403);
-        abort_unless($sourceProvider->type === SourceProviderType::GitHubApp && $sourceProvider->connected(), 404);
+        abort_unless(in_array($sourceProvider->type, [SourceProviderType::GitHubApp, SourceProviderType::GitLab, SourceProviderType::Bitbucket], true) && $sourceProvider->connected(), 404);
         abort_unless($sourceProvider->usableBy($request->user(), $team), 404);
     }
 

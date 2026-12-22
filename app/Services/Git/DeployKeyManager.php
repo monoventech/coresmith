@@ -73,7 +73,12 @@ final class DeployKeyManager
 
     public function sshCommand(Application $application, ?string $path = null): string
     {
-        return 'ssh -i ' . escapeshellarg($path ?? $this->keyPath($application))
+        return $this->sshCommandAt($path ?? $this->keyPath($application));
+    }
+
+    public function sshCommandAt(string $path): string
+    {
+        return 'ssh -i ' . escapeshellarg($path)
             . ' -o IdentitiesOnly=yes'
             . ' -o StrictHostKeyChecking=accept-new'
             . ' -o UserKnownHostsFile=' . escapeshellarg(self::KEY_DIR . '/known_hosts');
