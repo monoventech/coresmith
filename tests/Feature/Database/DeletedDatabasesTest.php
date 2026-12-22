@@ -5,7 +5,11 @@ declare(strict_types=1);
 use App\Enums\DatabaseType;
 use App\Enums\ServerStatus;
 use App\Enums\TeamRole;
+use App\Jobs\FillNewDatabase;
+use App\Jobs\GoBackInTime;
+use App\Models\Application;
 use App\Models\BackupDestination;
+use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseHistoryCopy;
 use App\Models\ManagedDatabase;
@@ -16,11 +20,14 @@ use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
 use App\Services\Database\CoresmithDatabase;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DatabaseHandOver;
 use App\Services\Database\DeletedDatabases;
 use App\Services\Database\History\HistoryBucket;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Support\FakeSSHTransport;
@@ -101,6 +108,14 @@ function deletedDbHistory(Server $server, string $taken, string $until, array $a
 function deletedDbPage(ManagedDatabase $database, User $viewer): array
 {
     return test()->actingAs($viewer)->get(route('servers.databases.show', [$database->server_id === null ? null : Server::withTrashed()->find($database->server_id), $database->name]))->assertOk()->viewData('page')['props'];
+}
+
+function deletedDbEngine(Server $server, string $version = '17.6'): Server
+{
+    $server->forceFill(['os_version' => '24.04', 'meta' => ['installed_databases' => ['postgresql']]])->save();
+    DatabaseEngine::factory()->for($server)->create(['type' => DatabaseType::Postgresql, 'version' => $version]);
+
+    return $server;
 }
 
 function deletedDbRow(ManagedDatabase $database): ManagedDatabase
@@ -322,4 +337,84 @@ test("the page still opens when the server doesn't answer", function () {
     deletedDbListing($orders, "Coresmith couldn't reach forge-01 to list its backups.");
 
     expect(deletedDbPage($orders, $owner)['backups']['server_error'])->toBe("Coresmith couldn't reach forge-01 to list its backups.");
+});
+
+test('a backup of a deleted database becomes a new one', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    $orders = deletedDbGone($server, 'orders');
+    $transport = (new FakeSSHTransport)->respondTo('find ', "orders-20261222023000.sql.gz\t2048\n");
+
+    $response = deletedDbThrough($transport, fn() => $this->actingAs($owner)->post(route('servers.databases.copy', [$server, 'orders']), ['stamp' => '20261222023000']));
+    $copy = ManagedDatabase::query()->where('name', 'orders_copy')->sole();
+
+    $response->assertRedirect(route('servers.databases.show', [$server, $copy]))->assertSessionHas('success', 'Creating orders_copy from the backup of Dec 22, 02:30.');
+    expect($copy->restore)->toMatchArray(['copy_of' => 'orders', 'of' => $orders->id]);
+    Queue::assertPushed(FillNewDatabase::class, fn(FillNewDatabase $job): bool => $job->source->is($orders) && $job->database->is($copy) && $job->key === null);
+});
+
+test("a deleted database's copy in the bucket can come back on another server", function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server, '18.7');
+    $other = deletedDbEngine(Server::factory()->for($server->team)->active()->create(['name' => 'forge-02', 'host_key_fingerprint' => null, 'os_name' => 'ubuntu']), '18.7');
+    deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    BackupDestination::factory()->for($server->team)->create(['bucket' => 'acme-backups', 'endpoint' => null, 'region' => 'eu-central-1', 'prefix' => null]);
+    Http::fake(['*' => Http::response('<?xml version="1.0"?><ListBucketResult><Contents><Key>acme/forge-01/orders/orders-20261222023000.sql.gz</Key><Size>2048</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>')]);
+
+    $response = deletedDbThrough((new FakeSSHTransport)->refuseConnections(), fn() => $this->actingAs($owner)->post(route('servers.databases.copy', [$server, 'orders']), ['stamp' => '20261222023000', 'on' => $other->id]));
+    $copy = ManagedDatabase::query()->where('name', 'orders_copy')->sole();
+
+    $response->assertRedirect(route('servers.databases.show', [$other, $copy]));
+    expect($copy->server_id)->toBe($other->id);
+    Queue::assertPushed(FillNewDatabase::class, fn(FillNewDatabase $job): bool => $job->key === 'acme/forge-01/orders/orders-20261222023000.sql.gz');
+});
+
+test('a deleted database comes back as it was just before the delete', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    $orders = deletedDbGone($server, 'orders', ['dropped_at' => '2026-12-22 13:01:30', 'deleted_at' => '2026-12-22 13:01:31']);
+    deletedDbHistory($server, '2026-12-21 00:00:00', '2026-12-22 14:00:00');
+
+    $this->actingAs($owner)->post(route('servers.databases.back', [$server, 'orders']), ['moment' => '2026-12-22T13:01:29'])->assertSessionHasNoErrors()->assertSessionHas('success');
+    $back = ManagedDatabase::query()->where('name', 'orders_back')->sole();
+
+    expect($back->restore)->toMatchArray(['copy_of' => 'orders', 'of' => $orders->id, 'back' => true, 'stamp' => '20261222130129']);
+    Queue::assertPushed(GoBackInTime::class, fn(GoBackInTime $job): bool => $job->database->is($back));
+});
+
+test('nothing comes back from after the drop', function (string $moment) {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    deletedDbGone($server, 'orders', ['dropped_at' => '2026-12-22 13:01:30', 'deleted_at' => '2026-12-22 13:01:31']);
+    deletedDbHistory($server, '2026-12-21 00:00:00', '2026-12-22 14:00:00');
+
+    $this->actingAs($owner)->post(route('servers.databases.back', [$server, 'orders']), ['moment' => $moment])
+        ->assertSessionHasErrors(['moment' => 'orders was deleted at Dec 22, 13:01:30 UTC. Pick a moment before that.']);
+    Queue::assertNothingPushed();
+})->with(['the second it was dropped' => ['2026-12-22T13:01:30'], 'after' => ['2026-12-22T13:05']]);
+
+test('past its week, a deleted database comes back from nothing', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    deletedDbGone($server, 'expired', ['dropped_at' => '2026-12-14 13:01:30', 'deleted_at' => '2026-12-14 13:01:31', 'backups_kept_until' => now()->subMinute()]);
+    deletedDbHistory($server, '2026-12-14 00:00:00', '2026-12-22 14:00:00');
+    $transport = (new FakeSSHTransport)->respondTo('find ', "expired-20261214023000.sql.gz\t2048\n");
+
+    deletedDbThrough($transport, fn() => $this->actingAs($owner)->post(route('servers.databases.copy', [$server, 'expired']), ['stamp' => '20261214023000'])->assertNotFound());
+    $this->actingAs($owner)->post(route('servers.databases.back', [$server, 'expired']), ['moment' => '2026-12-14T13:01:29'])->assertNotFound();
+    Queue::assertNothingPushed();
+});
+
+test("the new database offers to switch the deleted one's apps", function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders');
+    Application::factory()->for($server->team)->for($server)->create(['name' => 'storefront'])->databases()->attach($orders->id);
+    $copy = ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'orders_copy', 'db_user' => 'orders_copy', 'port' => 5432, 'status' => ManagedDatabase::READY, 'restore' => ['state' => 'done', 'of' => $orders->id, 'copy_of' => 'orders', 'stamp' => '20261222023000']]);
+
+    expect(array_column(app(DatabaseHandOver::class)->present($owner, $copy), 'name'))->toBe(['storefront']);
 });

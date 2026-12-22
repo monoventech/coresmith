@@ -423,6 +423,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->withTrashed();
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
+        ->withTrashed()
         ->name('servers.databases.copy');
     Route::get('servers/{server}/databases/{database}/test-copies/columns', [TestCopyController::class, 'columns'])
         ->middleware('throttle:20,1,database-test-copy-columns')
@@ -459,6 +460,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.databases.replica.apps');
     Route::post('servers/{server}/databases/{database}/back', [DatabaseHistoryController::class, 'back'])
         ->middleware('throttle:6,1,database-back')
+        ->withTrashed()
         ->name('servers.databases.back');
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')
