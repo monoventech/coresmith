@@ -267,6 +267,8 @@ class ManagedDatabase extends Model
             'redis_role' => RedisRole::class,
             'redis_written_at' => 'datetime',
             'files' => 'array',
+            'dropped_at' => 'datetime',
+            'backups_kept_until' => 'datetime',
         ];
     }
 

@@ -46,6 +46,7 @@ use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\DatabaseUsers;
 use App\Services\Database\DataPresenter;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
@@ -486,7 +487,7 @@ final class DatabaseController extends Controller
         ];
     }
 
-    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith, ServerLinks $links): RedirectResponse
+    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith, ServerLinks $links, DeletedDatabases $deleted): RedirectResponse
     {
         $this->assertBelongsTo($server, $database);
 
@@ -508,6 +509,8 @@ final class DatabaseController extends Controller
             return back()->with('error', 'Coresmith is still working on this database. Try again in a minute.');
         }
 
+        $before = now();
+
         try {
             if (!$own && !$database->onSharedRedis() && !$this->dropped($connections, $databases, $server, $database)) {
                 return back()->with('error', "Coresmith couldn't delete {$database->name} from {$server->name}, so it's still there. Check the server is online and nothing is using the database, then try again.");
@@ -516,6 +519,7 @@ final class DatabaseController extends Controller
             $elsewhere = $database->applications()->where('applications.server_id', '!=', $server->getKey())->with('server')->get()->pluck('server')->filter()->unique('id');
             $database->savedQueries()->delete();
             $database->delete();
+            $own || $deleted->keep($database, $before);
             $elsewhere->each(fn(Server $apps) => $links->settle($server, $apps));
         } finally {
             $lock->release();
