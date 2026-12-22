@@ -308,6 +308,33 @@ test('bitbucket prefers the ssh clone link the api returns', function () {
     expect($repositories->first()->sshUrl)->toBe('git@bitbucket.org:monoven/coresmith.git');
 });
 
+test('bitbucket lists only the repositories the account is a member of, a hundred a page, following each next page', function () {
+    Http::fake([
+        'api.bitbucket.org/2.0/repositories?role=member&pagelen=100&page=2' => Http::response(['values' => [['uuid' => '{b}', 'full_name' => 'monoven/two', 'is_private' => true]]]),
+        'api.bitbucket.org/2.0/repositories?role=member&pagelen=100' => Http::response([
+            'values' => [['uuid' => '{a}', 'full_name' => 'monoven/one', 'is_private' => true]],
+            'next' => 'https://api.bitbucket.org/2.0/repositories?role=member&pagelen=100&page=2',
+        ]),
+    ]);
+
+    $repositories = client(provider(SourceProviderType::Bitbucket))->listRepositories();
+
+    expect($repositories->map(fn($repository): string => $repository->fullName)->all())->toBe(['monoven/one', 'monoven/two'])
+        ->and($repositories->map(fn($repository): string => $repository->id)->all())->toBe(['a', 'b']);
+    Http::assertSentCount(2);
+});
+
+test('the commit status is named for the app that deployed, so two apps on one repository keep their own', function (SourceProviderType $type, string $url, string $field, string $expected) {
+    Http::fake([$url => Http::response([])]);
+
+    client(provider($type))->updateCommitStatus('monoven/coresmith', 'abc123', 'success', 'https://coresmith.io/d/1', 'Deployed', 'coresmith/staging');
+
+    Http::assertSent(fn($request) => $request[$field] === $expected);
+})->with([
+    'gitlab' => [SourceProviderType::GitLab, 'gitlab.com/api/v4/*', 'name', 'coresmith/staging'],
+    'bitbucket' => [SourceProviderType::Bitbucket, 'api.bitbucket.org/*', 'key', 'coresmith-staging'],
+]);
+
 test('bitbucket commit states are mapped to bitbucket vocabulary', function (string $given, string $expected) {
     Http::fake(['api.bitbucket.org/*' => Http::response([])]);
 

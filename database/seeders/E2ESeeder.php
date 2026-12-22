@@ -46,6 +46,7 @@ use App\Models\TeamInvitation;
 use App\Models\TeamSsoConnection;
 use App\Models\TerminalSession;
 use App\Models\User;
+use App\Models\WebhookEndpoint;
 use App\Services\Cloud\CloudCatalog;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Database\Backup;
@@ -53,6 +54,7 @@ use App\Services\Database\BackupListing;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
+use App\Services\Git\OAuthRepositoryCatalog;
 use App\Services\Moves\MoveCodes;
 use App\Services\Moves\MoveFile;
 use App\Services\Moves\Servers\MoveSnapshot;
@@ -120,6 +122,8 @@ final class E2ESeeder extends Seeder
     public const PASSWORD = 'password-for-e2e';
 
     public const PROJECTS = ['chromium' => 'chr', 'firefox' => 'ffx', 'webkit' => 'wbk', 'mobile-chrome' => 'mch', 'mobile-safari' => 'msf'];
+
+    public const LARKSPUR_BITBUCKET_ID = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a4b';
 
     public const METRICS_AHEAD_MINUTES = 6 * 60;
 
@@ -1042,6 +1046,7 @@ final class E2ESeeder extends Seeder
         }
 
         $this->harbor($owner);
+        $this->gitHosts($owner);
     }
 
     private function harbor(User $owner): void
@@ -1084,6 +1089,58 @@ final class E2ESeeder extends Seeder
         ], now()->addDays(CheckDefaultDomain::KEEP_DAYS));
         Cache::put(SeededAddressResolver::CACHE_KEY, ['*.apps.harbor.invalid' => ['203.0.113.40']], now()->addYear());
         $this->harborMoves($harbor, $dock, $pier);
+    }
+
+    private function gitHosts(User $owner): void
+    {
+        $larkspur = Team::factory()->create(['name' => 'Larkspur', 'slug' => 'larkspur', 'owner_id' => $owner->id]);
+        $larkspur->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+        $lark = Server::factory()->active()->for($larkspur)->create(['name' => 'lark-01', 'ip_address' => '203.0.113.60', 'host_key_fingerprint' => null]);
+        $expires = now()->addYear();
+        $connection = fn(SourceProviderType $type, string $name): SourceProvider => SourceProvider::factory()->for($larkspur)->create([
+            'type' => $type->value,
+            'name' => $name,
+            'installation_id' => null,
+            'access_token' => "{$type->value}-e2e-never-sent",
+            'refresh_token' => null,
+            'token_expires_at' => $expires,
+            'scopes' => $type->scopes(),
+            'connected_by' => $owner->id,
+        ]);
+        $gitlab = $connection(SourceProviderType::GitLab, 'larkspur');
+        $bitbucket = $connection(SourceProviderType::Bitbucket, 'larkspur-bb');
+
+        Cache::put(OAuthRepositoryCatalog::key($gitlab), ['total' => 2, 'truncated' => false, 'repositories' => [
+            ['id' => '51001', 'full_name' => 'larkspur/shop', 'ssh_url' => 'git@gitlab.com:larkspur/shop.git', 'default_branch' => 'main', 'private' => true],
+            ['id' => '51002', 'full_name' => 'larkspur/docs', 'ssh_url' => 'git@gitlab.com:larkspur/docs.git', 'default_branch' => 'trunk', 'private' => false],
+        ]], $expires);
+        Cache::put(OAuthRepositoryCatalog::branchesKey($gitlab, '51001'), ['main', 'develop'], $expires);
+        Cache::put(OAuthRepositoryCatalog::branchesKey($gitlab, '51002'), ['trunk'], $expires);
+        Cache::put(OAuthRepositoryCatalog::key($bitbucket), ['total' => 1, 'truncated' => false, 'repositories' => [
+            ['id' => self::LARKSPUR_BITBUCKET_ID, 'full_name' => 'larkspur/ledger', 'ssh_url' => 'git@bitbucket.org:larkspur/ledger.git', 'default_branch' => 'main', 'private' => true],
+        ]], $expires);
+        Cache::put(OAuthRepositoryCatalog::branchesKey($bitbucket, self::LARKSPUR_BITBUCKET_ID), ['main', 'release'], $expires);
+
+        $app = fn(string $name, int $port, array $attributes = []): Application => Application::factory()->for($larkspur)->for($lark)->create([
+            'name' => $name,
+            'slug' => "lark-{$name}",
+            'system_user' => "coresmith-app-lark-{$name}",
+            'source_provider_id' => $gitlab->id,
+            'repository_id' => '51001',
+            'repository_url' => 'git@gitlab.com:larkspur/shop.git',
+            'repository_provider' => 'gitlab',
+            'repository_branch' => 'main',
+            'base_port' => $port,
+            ...$attributes,
+        ]);
+
+        $shop = $app('shop', 8000, ['repository_key_id' => '7', 'quick_deploy' => true, 'current_release' => '20261220-101500', 'status' => ApplicationStatus::Active]);
+        WebhookEndpoint::query()->create(['application_id' => $shop->id, 'provider' => 'gitlab', 'secret' => Str::random(40), 'active' => true, 'hook_id' => '9', 'last_status' => 202, 'last_delivered_at' => now()->subMinutes(12)]);
+        $app('docs', 8010, ['repository_id' => '51002', 'repository_url' => 'git@gitlab.com:larkspur/docs.git', 'repository_branch' => 'trunk']);
+
+        foreach (array_values(self::PROJECTS) as $index => $code) {
+            $app("refused-{$code}", 8100 + $index * 10, ['repository_link_error' => "GitLab didn't let Coresmith add the deploy key and webhook to larkspur/shop. It said: 403 Forbidden. Add the deploy key by hand below, or make larkspur a maintainer of the repository, then try again."]);
+        }
     }
 
     private function harborMoves(Team $harbor, Server $dock, Server $pier): void

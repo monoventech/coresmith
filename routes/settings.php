@@ -33,6 +33,7 @@ use App\Http\Controllers\Settings\TeamNameController;
 use App\Http\Controllers\Settings\TeamRootTerminalsController;
 use App\Http\Controllers\Settings\TeamUrlController;
 use App\Http\Controllers\TeamController;
+use App\Services\Git\Repository;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
@@ -251,7 +252,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('source-providers.repositories');
     Route::get('settings/source-providers/{sourceProvider}/repositories/{repositoryId}/branches', [SourceRepositoryController::class, 'branches'])
         ->whereUlid('sourceProvider')
-        ->whereNumber('repositoryId')
+        ->where('repositoryId', Repository::ID_PATTERN)
         ->middleware('throttle:30,1,source-branches')
         ->name('source-providers.branches');
 });

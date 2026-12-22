@@ -16,12 +16,13 @@ final class BitbucketClient extends OAuthGitClient
 {
     public const API = 'https://api.bitbucket.org/2.0';
 
-    public function listRepositories(): Collection
+    public function listRepositories(int $maxPages = PHP_INT_MAX): Collection
     {
         $repositories = collect();
         $path = '/repositories?role=member&pagelen=100';
+        $pages = 0;
 
-        while ($path !== null) {
+        while ($path !== null && $pages++ < $maxPages) {
             $body = $this->get($path)->json();
 
             foreach ((array) ($body['values'] ?? []) as $repository) {
@@ -30,6 +31,7 @@ final class BitbucketClient extends OAuthGitClient
                     sshUrl: $this->sshUrl($repository),
                     defaultBranch: (string) ($repository['mainbranch']['name'] ?? 'main'),
                     private: (bool) ($repository['is_private'] ?? true),
+                    id: trim((string) ($repository['uuid'] ?? ''), '{}'),
                 ));
             }
 
@@ -38,6 +40,16 @@ final class BitbucketClient extends OAuthGitClient
         }
 
         return $repositories;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function branches(string $repository): array
+    {
+        $values = array_filter((array) $this->get("/repositories/{$this->path($repository)}/refs/branches?pagelen=100")->json('values'), fn($branch): bool => is_array($branch) && isset($branch['name']));
+
+        return array_values(array_map(fn(array $branch): string => (string) $branch['name'], $values));
     }
 
     public function createWebhook(string $repository, string $url, string $secret): string
@@ -68,6 +80,17 @@ final class BitbucketClient extends OAuthGitClient
         return (string) $response->json('id');
     }
 
+    public function deployKeyId(string $repository, string $publicKey): ?string
+    {
+        foreach ((array) $this->get("/repositories/{$this->path($repository)}/deploy-keys", ['pagelen' => 100])->json('values') as $key) {
+            if (is_array($key) && self::sameKey((string) ($key['key'] ?? ''), $publicKey)) {
+                return (string) $key['id'];
+            }
+        }
+
+        return null;
+    }
+
     public function deleteDeployKey(string $repository, string $keyId): void
     {
         $this->delete("/repositories/{$this->path($repository)}/deploy-keys/" . rawurlencode($keyId));
@@ -85,10 +108,10 @@ final class BitbucketClient extends OAuthGitClient
         ];
     }
 
-    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description): void
+    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description, string $context = 'coresmith/deploy'): void
     {
         $this->post("/repositories/{$this->path($repository)}/commit/" . rawurlencode($sha) . '/statuses/build', [
-            'key' => 'coresmith-deploy',
+            'key' => str_replace('/', '-', $context),
             'name' => 'Coresmith',
             'state' => match ($state) {
                 'error', 'failure' => 'FAILED',
@@ -129,6 +152,16 @@ final class BitbucketClient extends OAuthGitClient
     protected function providerName(): string
     {
         return 'Bitbucket';
+    }
+
+    public function webHost(): string
+    {
+        return 'https://bitbucket.org';
+    }
+
+    protected function cloneUser(): string
+    {
+        return 'x-token-auth';
     }
 
     /**

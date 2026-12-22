@@ -19,8 +19,6 @@ use Illuminate\Validation\Validator;
 
 final class UpdateApplicationSetupRequest extends StoreApplicationRequest
 {
-    public const LINKED = "This app's repository comes from its GitHub connection, so it can't be changed here.";
-
     public function authorize(): bool
     {
         $application = $this->route('application');
@@ -44,7 +42,14 @@ final class UpdateApplicationSetupRequest extends StoreApplicationRequest
      */
     public function messages(): array
     {
-        return [...parent::messages(), 'repository_url.missing' => self::LINKED];
+        return [...parent::messages(), 'repository_url.missing' => self::lockedRepository($this->application())];
+    }
+
+    public static function lockedRepository(?Application $application): string
+    {
+        $label = $application?->sourceProvider?->type->label() ?? 'GitHub';
+
+        return "This app's repository comes from its {$label} connection, so it can't be changed here.";
     }
 
     public function databaseChoice(): ?string

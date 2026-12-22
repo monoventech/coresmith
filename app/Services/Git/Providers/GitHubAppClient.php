@@ -46,13 +46,14 @@ final class GitHubAppClient implements GitProvider
         return preg_match('/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/D', $fullName) === 1 && array_intersect(explode('/', $fullName), ['.', '..']) === [];
     }
 
-    public function listRepositories(): Collection
+    public function listRepositories(int $maxPages = PHP_INT_MAX): Collection
     {
-        return collect($this->installationRepositories()['repositories'])->map(fn(array $repository): Repository => new Repository(
+        return collect($this->installationRepositories(min($maxPages, 10))['repositories'])->map(fn(array $repository): Repository => new Repository(
             fullName: $repository['full_name'],
             sshUrl: "git@github.com:{$repository['full_name']}.git",
             defaultBranch: $repository['default_branch'],
             private: $repository['private'],
+            id: (string) $repository['id'],
         ));
     }
 
@@ -90,6 +91,9 @@ final class GitHubAppClient implements GitProvider
         return ['total' => $total, 'repositories' => $repositories];
     }
 
+    /**
+     * @return list<string>
+     */
     /**
      * @return list<string>
      */
@@ -252,9 +256,9 @@ final class GitHubAppClient implements GitProvider
         return ['sha' => (string) $this->branchHead($repository, $branch, null), 'message' => '', 'author' => ''];
     }
 
-    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description): void
+    public function updateCommitStatus(string $repository, string $sha, string $state, string $targetUrl, string $description, string $context = 'coresmith/deploy'): void
     {
-        $this->postDeployStatus($repository, $sha, $state, $targetUrl, $description, 'coresmith/deploy');
+        $this->postDeployStatus($repository, $sha, $state, $targetUrl, $description, $context);
     }
 
     public function revoke(): void

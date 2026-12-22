@@ -14,6 +14,7 @@ use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
+use App\Jobs\LinkRepository;
 use App\Jobs\TakeOverServer;
 use App\Models\Application;
 use App\Models\BackupDestination;
@@ -162,6 +163,7 @@ final class TeamImporter
         }
 
         $providers = [];
+        $relink = [];
         foreach ($this->records($payload, 'source_providers') as $record) {
             $type = SourceProviderType::tryFrom((string) ($record['type'] ?? ''));
 
@@ -176,6 +178,10 @@ final class TeamImporter
                 default => ['name' => (string) ($record['name'] ?? $type->label()), 'access_token' => null],
             }])->save();
             $providers[(string) $record['ref']] = $provider->id;
+
+            if (in_array($type, LinkRepository::TYPES, true)) {
+                $relink[(string) $record['ref']] = $type->label();
+            }
         }
 
         $environments = [];
@@ -209,6 +215,7 @@ final class TeamImporter
                 'tags' => AppTags::imported(is_array($record['tags'] ?? null) ? $record['tags'] : [$environments[(string) ($record['environment'] ?? '')]['tag'] ?? null]),
                 ...MoveColumns::pick($record, MoveColumns::APPLICATIONS),
                 'former_route_id' => is_string($record['ref'] ?? null) && preg_match(self::APPLICATION_ID, $record['ref']) === 1 ? CaddyRouteBuilder::routeIdFor($record['ref']) : null,
+                'repository_link_error' => isset($relink[(string) ($record['source_provider'] ?? '')]) && filled($record['repository_id'] ?? null) ? self::movedLink($relink[(string) $record['source_provider']]) : null,
                 'last_request_at' => now(),
             ])->save();
             $applications[(string) $record['ref']] = $application->id;
@@ -377,6 +384,11 @@ final class TeamImporter
         }
 
         return $types;
+    }
+
+    private static function movedLink(string $label): string
+    {
+        return "This app moved here from another Coresmith, so {$label} still sends its pushes there. Connect {$label} again in Settings, Git, then select Try again.";
     }
 
     /**

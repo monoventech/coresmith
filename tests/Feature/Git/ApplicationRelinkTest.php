@@ -18,6 +18,7 @@ use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\GitHubConnector;
 use App\Services\Git\GitHub\GitHubEventHandler;
 use App\Services\Git\GitHub\RepositoryCatalog;
+use App\Services\Git\OAuthRelinker;
 use App\Services\Runtime\AsdfManager;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
@@ -606,7 +607,7 @@ test('an adoption that runs after its connection was disconnected or suspended m
         'suspended' => $connection->markSuspended(now()),
     };
 
-    (new AdoptStrandedApplications($connection))->handle(app(ApplicationRelinker::class));
+    (new AdoptStrandedApplications($connection))->handle(app(ApplicationRelinker::class), app(OAuthRelinker::class));
 
     expect($application->fresh()->source_provider_id)->toBe($removed->id);
 })->with(['disconnected', 'suspended']);

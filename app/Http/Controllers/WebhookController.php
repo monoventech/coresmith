@@ -95,7 +95,7 @@ final class WebhookController extends Controller
             'application_id' => $application->id,
             'trigger' => 'push',
             'requested_commit' => $this->requestedCommit($request),
-            'commit_message' => $this->subject($request->input('head_commit.message')),
+            'commit_message' => $this->subject($request->input('head_commit.message') ?? $request->input('push.changes.0.new.target.message')),
         ]);
 
         DeployApplication::dispatch($deployment, now()->format('Ymd-His'));
@@ -105,12 +105,12 @@ final class WebhookController extends Controller
 
     private function deletesBranch(Request $request): bool
     {
-        return $request->input('after') === self::NO_COMMIT || $request->input('checkout_sha') === self::NO_COMMIT;
+        return $request->input('after') === self::NO_COMMIT || $request->input('checkout_sha') === self::NO_COMMIT || $request->input('push.changes.0.closed') === true;
     }
 
     private function requestedCommit(Request $request): ?string
     {
-        $head = $request->input('after') ?? $request->input('checkout_sha');
+        $head = $request->input('after') ?? $request->input('checkout_sha') ?? $request->input('push.changes.0.new.target.hash');
 
         return is_string($head) && preg_match(AutoDeploy::COMMIT, $head) === 1 ? $head : null;
     }

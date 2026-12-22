@@ -29,6 +29,7 @@ final class SignatureVerifier
 
         return match ($provider) {
             'github' => 'sha256=' . $digest,
+            'gitlab' => $secret,
             'bitbucket' => 'sha256=' . $digest,
             default => $digest,
         };
@@ -54,6 +55,12 @@ final class SignatureVerifier
 
         if (is_string($ref) && str_starts_with($ref, 'refs/heads/')) {
             return substr($ref, strlen('refs/heads/'));
+        }
+
+        $bitbucket = $request->input('push.changes.0.new') ?? $request->input('push.changes.0.old');
+
+        if (is_array($bitbucket) && ($bitbucket['type'] ?? null) === 'branch' && is_string($bitbucket['name'] ?? null)) {
+            return $bitbucket['name'];
         }
 
         $gitlabBranch = $request->input('object_attributes.target_branch');

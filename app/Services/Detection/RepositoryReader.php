@@ -20,6 +20,7 @@ use App\Services\Git\CloneToken;
 use App\Services\Git\DeployKeyManager;
 use App\Services\Git\GitHub\GitHubAppApi;
 use App\Services\Git\GitProviderFactory;
+use App\Services\Git\Providers\OAuthGitClient;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\SafeName;
@@ -97,6 +98,16 @@ final class RepositoryReader
                 $secret = $this->tokens->pathFor($name);
                 $this->install($connection, $secret, $this->tokens->content($token));
                 $credentials = 'export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1=' . escapeshellarg($this->tokens->helper($secret));
+            } elseif ($access->oauth !== null) {
+                $client = app(GitProviderFactory::class)->for($access->oauth);
+
+                if (!$client instanceof OAuthGitClient || $access->url === '') {
+                    throw new GitProviderException('This connection has no repository address Coresmith can read.');
+                }
+
+                $secret = $this->tokens->pathFor($name);
+                $this->install($connection, $secret, $client->cloneCredentials());
+                $credentials = 'export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= GIT_CONFIG_KEY_1=credential.helper GIT_CONFIG_VALUE_1=' . escapeshellarg($this->tokens->helper($secret, $this->credentialHost($access->url)));
             } elseif ($access->application !== null) {
                 $application = $this->keys->ensure($access->application);
                 $secret = DeployKeyManager::KEY_DIR . '/' . $name;
@@ -110,7 +121,7 @@ final class RepositoryReader
         } catch (GitHubInstallationException $refusal) {
             return RepositoryRead::failed($this->gitHubRefusal($access, $refusal), $refusal->kind !== GitHubInstallationException::UNREACHABLE);
         } catch (GitProviderException $refusal) {
-            return RepositoryRead::failed("GitHub wouldn't give Coresmith a token to read {$access->fullName}: {$refusal->getMessage()}", false);
+            return RepositoryRead::failed(($access->oauth?->type->label() ?? 'GitHub') . " wouldn't give Coresmith a token to read {$access->fullName}: {$refusal->getMessage()}", false);
         } catch (Throwable $failure) {
             return RepositoryRead::failed($this->turnedAway($server, $failure, "Coresmith lost its connection to {$server->name} while reading the repository. Try again."), false);
         } finally {
@@ -233,9 +244,18 @@ final class RepositoryReader
     {
         return match (true) {
             $access->github !== null => "GitHub didn't let Coresmith read {$access->fullName}. Check the repository is still selected for Coresmith's GitHub app, then try again.",
+            $access->oauth !== null => "{$access->oauth->type->label()} didn't let {$access->oauth->name} read {$access->fullName}. Check that {$access->oauth->name} can still see the repository, then try again.",
             $access->application !== null => "{$host} refused this app's deploy key. Add the key shown under Source to the repository's deploy keys, then check again.",
             default => "{$host} wouldn't let Coresmith read {$url} without credentials. If it's private, connect GitHub in Settings, Git, or use a git@ URL so Coresmith reads it with a deploy key.",
         };
+    }
+
+    private function credentialHost(string $url): string
+    {
+        $parts = parse_url($url);
+        $host = (string) ($parts['host'] ?? '');
+
+        return isset($parts['port']) ? $host . ':' . $parts['port'] : $host;
     }
 
     private function turnedAway(Server $server, Throwable $failure, string $otherwise): string

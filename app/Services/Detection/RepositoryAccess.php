@@ -8,9 +8,12 @@ declare(strict_types=1);
 
 namespace App\Services\Detection;
 
+use App\Enums\SourceProviderType;
 use App\Models\Application;
 use App\Models\SourceProvider;
 use App\Services\Git\DeployKeyManager;
+use App\Services\Git\GitProviderFactory;
+use App\Services\Git\Providers\OAuthGitClient;
 
 final readonly class RepositoryAccess
 {
@@ -20,6 +23,7 @@ final readonly class RepositoryAccess
         public ?string $repositoryId = null,
         public ?string $fullName = null,
         public ?Application $application = null,
+        public ?SourceProvider $oauth = null,
     ) {}
 
     public static function public(string $url): self
@@ -30,6 +34,14 @@ final readonly class RepositoryAccess
     public static function github(SourceProvider $connection, string $repositoryId, string $fullName): self
     {
         return new self('https://github.com/' . $fullName . '.git', $connection, $repositoryId, $fullName);
+    }
+
+    public static function oauth(SourceProvider $connection, string $repositoryId, string $fullName): self
+    {
+        $client = app(GitProviderFactory::class)->for($connection);
+        $url = $client instanceof OAuthGitClient ? $client->cloneUrl($fullName) : '';
+
+        return new self($url, repositoryId: $repositoryId, fullName: $fullName, oauth: $connection);
     }
 
     public static function deployKey(Application $application): self
@@ -50,6 +62,13 @@ final readonly class RepositoryAccess
 
     public function key(): string
     {
-        return $this->github === null ? $this->url : 'github:' . $this->github->getKey() . ':' . $this->repositoryId;
+        $connection = $this->github ?? $this->oauth;
+
+        return $connection === null ? $this->url : self::keyFor($connection, (string) $this->repositoryId);
+    }
+
+    public static function keyFor(SourceProvider $connection, string $repositoryId): string
+    {
+        return ($connection->type === SourceProviderType::GitHubApp ? 'github:' : 'oauth:') . $connection->getKey() . ':' . $repositoryId;
     }
 }

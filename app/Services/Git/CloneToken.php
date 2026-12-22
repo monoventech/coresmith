@@ -25,9 +25,9 @@ final class CloneToken
         return DeployKeyManager::KEY_DIR . '/' . SafeName::assertSlug($name) . self::SUFFIX;
     }
 
-    public function helper(string $path): string
+    public function helper(string $path, string $host = 'github.com'): string
     {
-        return '!f() { test "$1" = get && grep -qx host=github.com && cat ' . escapeshellarg($path) . '; }; f';
+        return '!f() { test "$1" = get && grep -qxF ' . escapeshellarg('host=' . $host) . ' && cat ' . escapeshellarg($path) . '; }; f';
     }
 
     public function content(#[\SensitiveParameter] string $token): string

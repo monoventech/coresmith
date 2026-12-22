@@ -32,6 +32,29 @@ abstract class OAuthGitClient implements GitProvider
 
     abstract protected function providerName(): string;
 
+    abstract public function webHost(): string;
+
+    abstract protected function cloneUser(): string;
+
+    abstract public function deployKeyId(string $repository, string $publicKey): ?string;
+
+    protected static function sameKey(string $listed, string $publicKey): bool
+    {
+        $body = fn(string $key): string => implode(' ', array_slice(preg_split('/\s+/', trim($key)) ?: [], 0, 2));
+
+        return $body($publicKey) !== '' && $body($listed) === $body($publicKey);
+    }
+
+    public function cloneUrl(string $repository): string
+    {
+        return $this->webHost() . '/' . $repository . '.git';
+    }
+
+    public function cloneCredentials(): string
+    {
+        return "username={$this->cloneUser()}\npassword={$this->token()}\n";
+    }
+
     public function token(): string
     {
         $expiry = $this->provider->token_expires_at;
@@ -96,7 +119,9 @@ abstract class OAuthGitClient implements GitProvider
      */
     protected function get(string $path, array $query = []): Response
     {
-        return $this->guard($this->request()->get($this->apiRoot() . $path, $query));
+        $request = $this->request();
+
+        return $this->guard($query === [] ? $request->get($this->apiRoot() . $path) : $request->get($this->apiRoot() . $path, $query));
     }
 
     /**
@@ -115,7 +140,7 @@ abstract class OAuthGitClient implements GitProvider
     protected function guard(Response $response): Response
     {
         if ($response->failed()) {
-            throw new GitProviderException("{$this->providerName()} rejected the request: " . RefusalReason::for($response));
+            throw new GitProviderException("{$this->providerName()} rejected the request: " . RefusalReason::for($response), $response->status());
         }
 
         return $response;

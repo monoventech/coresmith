@@ -8,8 +8,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\SourceProviderType;
 use App\Models\SourceProvider;
 use App\Services\Git\GitHub\ApplicationRelinker;
+use App\Services\Git\OAuthRelinker;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -28,12 +30,20 @@ final class AdoptStrandedApplications implements ShouldQueue
         $this->onQueue('default');
     }
 
-    public function handle(ApplicationRelinker $relinker): void
+    public function handle(ApplicationRelinker $relinker, OAuthRelinker $oauth): void
     {
         $connection = $this->provider->fresh();
 
-        if ($connection !== null) {
-            $relinker->adopt($connection);
+        if ($connection === null) {
+            return;
         }
+
+        if ($connection->type === SourceProviderType::GitHubApp) {
+            $relinker->adopt($connection);
+
+            return;
+        }
+
+        $oauth->adopt($connection);
     }
 }

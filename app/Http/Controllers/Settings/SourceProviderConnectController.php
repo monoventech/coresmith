@@ -12,12 +12,14 @@ use App\Enums\Ability;
 use App\Enums\SourceProviderType;
 use App\Exceptions\GitProviderException;
 use App\Http\Controllers\Controller;
+use App\Jobs\AdoptStrandedApplications;
 use App\Models\GitHubApp;
 use App\Models\SourceProvider;
 use App\Models\Team;
 use App\Models\User;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\GitHubConnector;
+use App\Services\Git\OAuthRepositoryCatalog;
 use App\Services\Teams\TeamContext;
 use App\Services\Teams\TeamUrls;
 use Illuminate\Http\RedirectResponse;
@@ -182,6 +184,9 @@ final class SourceProviderConnectController extends Controller
             ->causedBy($user)
             ->withProperties(['type' => $provider->label(), 'name' => $source->name])
             ->log('source_provider_connected');
+
+        app(OAuthRepositoryCatalog::class)->forget($source);
+        AdoptStrandedApplications::dispatch($source);
     }
 
     /**

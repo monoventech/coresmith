@@ -181,6 +181,33 @@ test('a connected GitHub repository is read with a one-hour token that is remove
     Http::assertSent(fn($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/installation/token'));
 });
 
+test('a self-hosted GitLab is read with its token kept to its own host and port', function () {
+    $provider = SourceProvider::factory()->create(['type' => 'gitlab', 'name' => 'acme', 'installation_id' => null, 'access_token' => 'gl-self', 'token_expires_at' => now()->addHour(), 'custom_host' => 'https://203.0.113.10:8443']);
+    $transport = readerAnswer("@@done\n");
+
+    readerRun($transport, RepositoryAccess::oauth($provider, '42', 'acme/site'));
+
+    $script = readerScript($transport);
+
+    expect($script)->toContain("-- 'https://203.0.113.10:8443/acme/site.git'")
+        ->and($script)->toContain('host=203.0.113.10:8443')
+        ->and(array_values($transport->uploads()))->toContain("username=oauth2\npassword=gl-self\n");
+    Http::assertNothingSent();
+});
+
+test('a GitLab connection that cannot be refreshed says so, and nothing is read', function () {
+    $provider = SourceProvider::factory()->create(['type' => 'gitlab', 'name' => 'acme', 'installation_id' => null, 'access_token' => 'gl-old', 'refresh_token' => null, 'token_expires_at' => now()->subHour()]);
+    $transport = readerAnswer("@@done\n");
+
+    $read = readerRun($transport, RepositoryAccess::oauth($provider, '42', 'acme/site'));
+
+    expect($read->facts)->toBeNull()
+        ->and($read->definitive)->toBeFalse()
+        ->and($read->failure)->toBe("GitLab wouldn't give Coresmith a token to read acme/site: This GitLab connection has expired and cannot be refreshed. Connect it again from Settings, Git.")
+        ->and($transport->uploads())->toBe([])
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, RepositoryReader::MARKER)))->toBeFalse();
+});
+
 test('a git@ repository is read with the app\'s deploy key, which is removed afterwards', function () {
     $application = Application::factory()->create(['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main']);
     $transport = readerAnswer("@@done\n");
