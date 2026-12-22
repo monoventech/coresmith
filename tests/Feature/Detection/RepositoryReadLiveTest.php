@@ -25,6 +25,10 @@ if [ ! -f /root/.ssh/id_ed25519 ]; then
   echo 1 > "$home/decoy"
 fi
 cat /root/.ssh/id_ed25519.pub >> "$home/.ssh/authorized_keys"
+if [ ! -e /root/.ssh/config ]; then
+  printf 'Host *\n  IdentityAgent none\n' > /root/.ssh/config
+  echo 1 > "$home/config"
+fi
 rm -rf "$home/shop.git"
 src=$(mktemp -d)
 git -C "$src" init -q --initial-branch=main
@@ -43,6 +47,7 @@ const LIVE_READ_TEARDOWN = <<<'BASH'
 u=coresmith-live-git
 home=$(getent passwd "$u" | cut -d: -f6)
 if [ -n "$home" ] && [ "$(cat "$home/decoy" 2>/dev/null)" = 1 ]; then rm -f /root/.ssh/id_ed25519 /root/.ssh/id_ed25519.pub; fi
+if [ -n "$home" ] && [ "$(cat "$home/config" 2>/dev/null)" = 1 ]; then rm -f /root/.ssh/config; fi
 for i in $(seq 1 50); do pkill -u "$u" 2>/dev/null || break; sleep 0.1; done
 userdel -r "$u" 2>/dev/null
 true
@@ -74,7 +79,7 @@ beforeEach(function () {
     $this->app->bind(SSHTransport::class, Phpseclib3Transport::class);
 });
 
-test('a real server reads a git@ repository with a key only the read holds, never falls back to root\'s own key, and keeps nothing', function () {
+test('a real server reads a git@ repository with a key only the read holds, whatever root\'s ssh settings say, never falls back to root\'s own key, and keeps nothing', function () {
     $settings = (array) liveReadSettings();
     $server = Server::factory()->create(['name' => 'live-01', 'ip_address' => $settings['host'], 'ssh_port' => $settings['port'], 'ssh_user' => $settings['user'], 'ssh_private_key' => $settings['key'], 'host_key_fingerprint' => null]);
     $connection = app(SSHConnectionManager::class)->for($server);
