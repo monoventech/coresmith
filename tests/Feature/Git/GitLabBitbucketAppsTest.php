@@ -721,10 +721,37 @@ test('a linked app\'s key refused on Edit setup says how to add it again, and do
     $application = gitHostsSetupApp($team, $server, $connection);
     gitHostsReading("remote: ERROR: The project you were looking for could not be found or you don't have permission to view it.\nfatal: Could not read from remote repository.\n", 128);
 
-    $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main', 'application_id' => $application->id]))
+    $id = $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main', 'application_id' => $application->id]))
         ->assertJsonPath('state', 'failed')
         ->assertJsonPath('definitive', false)
-        ->assertJsonPath('failure', "GitLab refused this app's deploy key for acme/site, so Coresmith couldn't read it. Copy the public key on the app page and add it to the repository's deploy keys.");
+        ->assertJsonPath('failure', "GitLab refused this app's deploy key for acme/site, so Coresmith couldn't read it. Copy the public key on the app page and add it to the repository's deploy keys.")
+        ->json('id');
+    Http::assertNothingSent();
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), ['type' => 'php', 'framework' => 'laravel', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'medium', 'detection' => $id])
+        ->assertSessionHasNoErrors();
+
+    expect($application->fresh()->app_size)->toBe('medium');
+});
+
+test('Edit setup still reads with the app\'s own key once its GitLab connection is removed, and saves as checked', function () {
+    Http::fake();
+    [$team, $owner, $server, $connection] = gitHostsTeam();
+    $application = gitHostsSetupApp($team, $server, $connection);
+    $connection->delete();
+    $probe = Process::env([RepositoryProbe::DIRECTORY_VARIABLE => base_path('tests/Fixtures/repositories/laravel-13')])->input(app(RepositoryProbe::class)->script())->run('bash -s')->output();
+    $transport = gitHostsReading("@@commit 9f3c2e1a4b5c6d7e8f9012345678901234567890\n" . $probe);
+
+    $id = $this->actingAs($owner)->getJson(route('servers.repository-stack', [$server, 'source_provider_id' => $connection->id, 'repository_id' => '42', 'repository_branch' => 'main', 'application_id' => $application->id]))
+        ->assertJsonPath('state', 'read')
+        ->json('id');
+
+    expect(gitHostsReadKey($transport))->toBe($application->deploy_key_private);
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $application]), ['type' => 'php', 'framework' => 'laravel', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'medium', 'detection' => $id])
+        ->assertSessionHasNoErrors();
+
+    expect($application->fresh()->repository_check)->toBe(['state' => 'passed', 'commit' => '9f3c2e1a4b5c6d7e8f9012345678901234567890']);
     Http::assertNothingSent();
 });
 

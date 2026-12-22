@@ -205,15 +205,19 @@ test.describe('Edit setup on a GitLab app', () => {
         await backToMonoven(page)
     })
 
-    test("reads the repository with the app's own key, and a refused key still lets the setup save", async ({
+    test('asks to read the repository naming the app, and a refused key still lets the setup save', async ({
         page
     }) => {
         const asked = await openShopSetup(page)
 
         await expect(page.getByTestId('stack-detection')).toContainText(`${SHOP_KEY_REFUSED} You can still save.`)
-        await expect(page.getByRole('button', { name: 'Save setup' })).toBeEnabled()
         expect(asked.at(-1)?.searchParams.get('repository_id')).toBe('51001')
         expect(asked.at(-1)?.searchParams.get('application_id')).toMatch(/^[0-9a-hjkmnp-tv-z]{26}$/i)
+
+        await page.getByRole('button', { name: 'Save setup' }).click()
+
+        await expect(page.getByRole('heading', { level: 1, name: 'shop', exact: true })).toBeVisible()
+        await expect(page).toHaveURL(/\/applications\/shop$/)
     })
 
     for (const theme of ['light', 'dark'] as const) {

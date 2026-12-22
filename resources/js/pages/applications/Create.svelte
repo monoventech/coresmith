@@ -143,6 +143,7 @@
     const DEFAULT_BRANCH = 'main'
 
     const WAIT_MS = 700
+    const SSH_ADDRESS = /^git@[A-Za-z0-9.-]+:\S+$/
 
     const STACK_FIELDS = ['type', 'framework', 'js_runtime', 'web_directory', 'main_package']
 
@@ -577,11 +578,11 @@
             return
         }
 
-        const withKey = editing !== null && request.repository_url?.startsWith('git@') === true
+        const url = request.repository_url
 
-        if (request.repository_url !== undefined && !request.repository_url.startsWith('https://') && !withKey) {
+        if (url !== undefined && !url.startsWith('https://') && !(editing !== null && SSH_ADDRESS.test(url))) {
             reading = false
-            detection = request.repository_url.startsWith('git@') ? { state: 'needs_key' } : null
+            detection = editing === null && url.startsWith('git@') ? { state: 'needs_key' } : null
 
             return
         }

@@ -109,7 +109,7 @@ test.describe("an app's setup", () => {
         await expect(detection).not.toContainText('add the app')
     })
 
-    test("a git@ repository is read with the app's own deploy key", async ({ page }, testInfo) => {
+    test('a git@ app asks Coresmith to read its repository, naming the app', async ({ page }, testInfo) => {
         const app = own(testInfo, 'unchecked')
         const asked: URL[] = []
 
@@ -126,6 +126,46 @@ test.describe("an app's setup", () => {
         )
         expect(asked.at(-1)?.searchParams.get('repository_url')).toBe(`git@gitlab.com:acme/${app}.git`)
         expect(asked.at(-1)?.searchParams.get('application_id')).toMatch(/^[0-9a-hjkmnp-tv-z]{26}$/i)
+    })
+
+    test('a git@ app with no deploy key yet is told to save, then add the key from the app page', async ({
+        page
+    }, testInfo) => {
+        await page.route(REPOSITORY_READS, (route) => route.fulfill({ json: { state: 'needs_key' } }))
+        await gotoApplication(page, 'bench-01', own(testInfo, 'unchecked'))
+        await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()
+
+        await expect(page.getByTestId('stack-detection')).toHaveText(
+            "This app has no deploy key yet, so Coresmith can't read the repository here. Save, then add the key shown on the app page to the repository and check it there before the next deploy."
+        )
+    })
+
+    test('a half-typed git@ address asks for no read until it is complete', async ({ page }, testInfo) => {
+        await page.route(REPOSITORY_READS, (route) => route.fulfill({ json: READ }))
+        await gotoApplication(page, 'bench-01', own(testInfo, 'unchecked'))
+        await setupCard(page).getByRole('link', { name: 'Edit setup' }).click()
+
+        const detection = page.getByTestId('stack-detection')
+        const repository = page.getByRole('textbox', { name: 'Repository', exact: true })
+        const asksFor = (url: string) =>
+            page.waitForRequest(
+                (request) =>
+                    request.url().includes('/repository-stack?') &&
+                    new URL(request.url()).searchParams.get('repository_url') === url,
+                { timeout: 3_000 }
+            )
+
+        await expect(detection).toContainText('Filled in from the repository')
+
+        const partial = asksFor('git@github.com')
+        await repository.fill('git@github.com')
+        await expect(partial).rejects.toThrow()
+        await expect(detection).toHaveText('')
+
+        const complete = asksFor('git@github.com:acme/other.git')
+        await repository.fill('git@github.com:acme/other.git')
+        await complete
+        await expect(detection).toContainText('Filled in from the repository')
     })
 
     test('warns when config/database.yml leaves production databases without a file, so the app can switch to SQLite', async ({
@@ -252,6 +292,7 @@ test.describe("an app's setup", () => {
         await main(page).getByRole('link', { name: 'Edit setup' }).click()
 
         await expect(main(page)).toContainText('storefront on forge-01. Changes apply on the next deploy.')
+        await expect(page.getByTestId('stack-detection')).toContainText('Coresmith reads the repository once')
     })
 
     for (const theme of ['light', 'dark'] as const) {

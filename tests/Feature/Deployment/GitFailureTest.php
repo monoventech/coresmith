@@ -38,6 +38,18 @@ test('git output becomes a reason people can act on', function (string $output, 
     'unknown' => ['fatal: something new', 'Its full output is in the log.', false],
 ]);
 
+test('an SSH address that does not resolve or answer is named as the network, while a refused key stays a refused key', function (string $output, string $reason, bool $retryable) {
+    $failure = GitFailure::from($output, gitFailureApp('git@gihub.com:monoven/atlas.git'));
+
+    expect($failure->reason)->toContain($reason)
+        ->and($failure->retryable)->toBe($retryable);
+})->with([
+    'unknown host' => ["ssh: Could not resolve hostname gihub.com: nodename nor servname provided, or not known\r\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n", 'The server could not look up gihub.com.', true],
+    'no answer' => ["ssh: connect to host gihub.com port 22: Operation timed out\r\nfatal: Could not read from remote repository.\n", 'The server could not reach gihub.com.', true],
+    'turned away' => ["ssh: connect to host gihub.com port 22: Connection refused\r\nfatal: Could not read from remote repository.\n", 'The server could not reach gihub.com.', true],
+    'refused key' => ["git@gihub.com: Permission denied (publickey).\r\nfatal: Could not read from remote repository.\n", 'Coresmith could not read the repository on gihub.com.', false],
+]);
+
 test('a caller with no log to point at says what an unrecognised failure means', function () {
     $unrecognised = 'git ls-remote failed with exit code 1. A deploy shows the full output.';
 

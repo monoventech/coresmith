@@ -117,6 +117,14 @@ function stackEndpointKeyedApp(Server $server, array $attributes = []): Applicat
     ]));
 }
 
+/**
+ * @return array<string, string>
+ */
+function stackEndpointSetup(array $changes = []): array
+{
+    return ['type' => 'php', 'framework' => 'laravel', 'repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'directory' => '/', 'web_directory' => '/public', 'app_size' => 'small', ...$changes];
+}
+
 function stackEndpointKeyFile(FakeSSHTransport $transport): ?string
 {
     return collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
@@ -138,16 +146,8 @@ test('Edit setup reads a git@ repository with the app\'s own deploy key, and the
     expect($transport->uploads()[$keyFile] ?? null)->toBe($shop->deploy_key_private)
         ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
 
-    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), [
-        'type' => 'php',
-        'framework' => 'laravel',
-        'repository_url' => 'git@github.com:acme/shop.git',
-        'repository_branch' => 'main',
-        'directory' => '/',
-        'web_directory' => '/public',
-        'app_size' => 'medium',
-        'detection' => $id,
-    ])->assertSessionHasNoErrors();
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), stackEndpointSetup(['app_size' => 'medium', 'detection' => $id]))
+        ->assertSessionHasNoErrors();
 
     expect($shop->fresh()->repository_check)->toBe(['state' => 'passed', 'commit' => '9f3c2e1a4b5c6d7e8f9012345678901234567890']);
 });
@@ -164,18 +164,36 @@ test('Edit setup reads a git@ address the app moves to with the same key', funct
 });
 
 test('a deploy key refused on Edit setup says how to add it, and does not stop the setup saving', function (string $output, string $failure) {
+    Queue::fake();
     [$owner, $server] = stackEndpointServer();
     $shop = stackEndpointKeyedApp($server);
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, $output, 128));
 
-    stackEndpointGet($owner, $server, ['repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
+    $id = stackEndpointGet($owner, $server, ['repository_url' => 'git@github.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
         ->assertJsonPath('state', 'failed')
         ->assertJsonPath('definitive', false)
-        ->assertJsonPath('failure', $failure);
+        ->assertJsonPath('failure', $failure)
+        ->json('id');
+
+    $this->actingAs($owner)->put(route('servers.applications.setup.update', [$server, $shop]), stackEndpointSetup(['app_size' => 'medium', 'detection' => $id]))
+        ->assertSessionHasNoErrors();
+
+    expect($shop->fresh()->app_size)->toBe('medium');
 })->with([
     'refused' => ["git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n", "github.com refused this app's deploy key, so Coresmith couldn't read git@github.com:acme/shop.git. Copy the public key on the app page and add it to the repository's deploy keys."],
     'unseen' => ["ERROR: Repository not found.\nfatal: Could not read from remote repository.\n", "There's no repository at git@github.com:acme/shop.git that this app's deploy key can read. Check the URL is right and the key is among the repository's deploy keys."],
 ]);
+
+test('a mistyped host on Edit setup is named as one, not as a refused key', function () {
+    [$owner, $server] = stackEndpointServer();
+    $shop = stackEndpointKeyedApp($server);
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, "ssh: Could not resolve hostname gihub.com: nodename nor servname provided, or not known\r\nfatal: Could not read from remote repository.\n", 128));
+
+    stackEndpointGet($owner, $server, ['repository_url' => 'git@gihub.com:acme/shop.git', 'repository_branch' => 'main', 'application_id' => $shop->id])
+        ->assertJsonPath('state', 'failed')
+        ->assertJsonPath('definitive', false)
+        ->assertJsonPath('failure', "web-01 couldn't look up gihub.com. Check its DNS settings, then try again.");
+});
 
 test('a branch the app\'s key cannot find is still settled on Edit setup', function () {
     [$owner, $server] = stackEndpointServer();
