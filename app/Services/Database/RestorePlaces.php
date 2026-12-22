@@ -37,18 +37,19 @@ final readonly class RestorePlaces
         }
 
         $servers = $majors === null || $this->seesWhole($user, $home, $database->type)
-            ? Server::query()->where('team_id', $database->team_id)->with('cloudProvider')->orderBy('name')->get()->filter(fn(Server $server): bool => $server->is($home) || $user->can('view', $server))
+            ? Server::query()->where('team_id', $database->team_id)->with(['cloudProvider', 'team'])->orderBy('name')->get()->filter(fn(Server $server): bool => $server->is($home) || $user->can('view', $server))
             : collect([$home]);
         $ids = $servers->map(fn(Server $server): string => (string) $server->getKey());
         $engines = DatabaseEngine::query()->whereIn('server_id', $ids)->where('type', $database->type)->get()->keyBy('server_id');
         $stopped = DatabaseEngine::stoppedOn($ids);
         $replicas = DatabaseReplica::query()->with('server')->whereIn('replica_server_id', $ids)->where('type', $database->type)->get()->keyBy('replica_server_id');
+        $holding = ManagedDatabase::query()->whereIn('server_id', $ids)->where('type', $database->type)->distinct()->pluck('server_id')->flip();
 
         return $servers
             ->map(fn(Server $server): array => [
                 'id' => (string) $server->getKey(),
                 'name' => (string) $server->name,
-                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) && ($majors === null || $database->type === DatabaseType::Postgresql) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors)),
+                'reason' => $this->away($server, $engines[$server->getKey()] ?? null, $stopped) ?? ($server->is($home) && ($majors === null || $database->type === DatabaseType::Postgresql) ? null : $this->refusal($database, $server, $engines, $replicas[$server->getKey()] ?? null, $majors, $holding->has($server->getKey()))),
             ])
             ->sortBy(fn(array $place): int => match (true) {
                 $place['id'] === $home->getKey() => 0,
@@ -96,9 +97,9 @@ final readonly class RestorePlaces
         }
     }
 
-    private static function starts(Server $server, int $wanted, bool $exact): ?int
+    private static function starts(Server $server, int $wanted, bool $exact, ?bool $holdsDatabases = null): ?int
     {
-        return collect(PostgresVersions::toStartOn($server))->filter(fn(int $offered): bool => $exact ? $offered === $wanted : $offered >= $wanted)->min();
+        return collect(PostgresVersions::toStartOn($server, $holdsDatabases))->filter(fn(int $offered): bool => $exact ? $offered === $wanted : $offered >= $wanted)->min();
     }
 
     private function seesWhole(User $user, Server $home, DatabaseType $type): bool
@@ -126,7 +127,7 @@ final readonly class RestorePlaces
      * @param  Collection<array-key, DatabaseEngine>  $engines
      * @param  list<int>|null  $majors
      */
-    private function refusal(ManagedDatabase $database, Server $server, Collection $engines, ?DatabaseReplica $held, ?array $majors): ?string
+    private function refusal(ManagedDatabase $database, Server $server, Collection $engines, ?DatabaseReplica $held, ?array $majors, bool $holdsDatabases): ?string
     {
         if ($held !== null) {
             return $held->holding();
@@ -135,17 +136,17 @@ final readonly class RestorePlaces
         $home = $engines[$database->server_id]->version ?? null;
         $there = $engines[$server->getKey()]->version ?? null;
         $reasons = array_map(fn(?int $major): ?string => $database->type === DatabaseType::Postgresql
-            ? $this->postgres($database, $server, $there, $major ?? PostgresVersions::major($home), $major !== null)
+            ? $this->postgres($database, $server, $there, $major ?? PostgresVersions::major($home), $major !== null, $holdsDatabases)
             : $this->mysql($database->server, $server, $there, $major), $majors ?? [null]);
 
         return in_array(null, $reasons, true) ? null : end($reasons);
     }
 
-    private function postgres(ManagedDatabase $database, Server $server, ?string $version, ?int $wanted, bool $exact): ?string
+    private function postgres(ManagedDatabase $database, Server $server, ?string $version, ?int $wanted, bool $exact, bool $holdsDatabases): ?string
     {
         $there = PostgresVersions::major($version);
-        $offered = $there === null ? PostgresVersions::toStartOn($server) : [];
-        $runs = $there ?? ($wanted === null ? null : self::starts($server, $wanted, $exact));
+        $offered = $there === null ? PostgresVersions::toStartOn($server, $holdsDatabases) : [];
+        $runs = $there ?? ($wanted === null ? null : self::starts($server, $wanted, $exact, $holdsDatabases));
         $lacks = collect((array) $database->extensions)->first(fn(mixed $name): bool => PostgresExtensions::packaged((string) $name) && !in_array($name, PostgresExtensions::installableWith($server, $runs), true));
 
         return match (true) {
