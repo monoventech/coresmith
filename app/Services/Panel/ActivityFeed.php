@@ -381,6 +381,7 @@ final class ActivityFeed
             'server_detached' => [$this->mono($server?->name), $this->text(' detached, the VM itself is untouched')],
             'server_returned' => [$this->mono($server?->name), $this->text(' is back' . (($back = ReturningServer::describe($properties)) === null ? '' : " with {$back}"))],
             'removed_apps_cleared' => [$this->text('Folders cleared on '), $this->mono($server?->name), $this->text(' for ' . (int) ($properties['apps'] ?? 0) . ' apps removed over 7 days ago')],
+            'deleted_databases_cleared' => [$this->text('Backups cleared on '), $this->mono($server?->name), $this->text(' for ' . (int) ($properties['databases'] ?? 0) . ' databases deleted over 7 days ago')],
             'releases_pruned' => [$this->text('Old releases pruned on '), $this->mono($server?->name), $this->text(', ' . (int) ($properties['removed'] ?? 0) . ' removed')],
             'disk_pressure' => ($properties['level'] ?? 'warning') === 'critical'
                 ? [$this->text('Disk at ' . (int) ($properties['percent'] ?? 0) . '% on '), $this->mono($server?->name), $this->text(', deploys are paused until space is freed')]

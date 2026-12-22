@@ -11,17 +11,20 @@ namespace App\Services\Database;
 use App\Enums\Ability;
 use App\Enums\DatabaseType;
 use App\Exceptions\OffsiteCleanupFailed;
+use App\Exceptions\SSHCommandFailedException;
 use App\Models\BackupDestination;
 use App\Models\DatabaseHistory;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Database\History\DatabaseHistories;
+use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Spatie\Activitylog\Models\Activity;
 use Throwable;
 
@@ -163,6 +166,45 @@ final readonly class DeletedDatabases
         activity()->performedOn($database)->log('database_backups_deleted');
 
         return null;
+    }
+
+    /**
+     * @return Collection<int, ManagedDatabase>
+     */
+    public function due(Server $server): Collection
+    {
+        return ManagedDatabase::onlyTrashed()->where('server_id', $server->getKey())->whereNotNull('backups_kept_until')->where('backups_kept_until', '<=', now())->get();
+    }
+
+    public function clear(SSHConnection $connection, Server $server): int
+    {
+        $cleared = 0;
+
+        foreach ($this->due($server) as $database) {
+            if (RestoreSources::making($database) !== null) {
+                continue;
+            }
+
+            $folder = $this->folder($database);
+
+            try {
+                $folder === null || $connection->execute('rm -rf ' . escapeshellarg($folder), sudo: true)->throw();
+            } catch (SSHCommandFailedException $failure) {
+                report($failure);
+
+                continue;
+            }
+
+            $database->forceFill(['backups_kept_until' => null])->saveQuietly();
+            $this->backups->forget($database);
+            $folder === null || $cleared++;
+        }
+
+        if ($cleared > 0) {
+            activity()->performedOn($server)->withProperties(['databases' => $cleared])->log('deleted_databases_cleared');
+        }
+
+        return $cleared;
     }
 
     public function folder(ManagedDatabase $database): ?string
