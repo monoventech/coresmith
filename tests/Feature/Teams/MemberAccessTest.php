@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Notifications\TeamInvitationNotification;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -126,6 +127,26 @@ test('removing someone takes what was shared with them, so being invited back st
     $this->actingAs($owner)->delete(route('teams.members.destroy', [$team, $member]))->assertSessionHas('success', 'Member removed.');
 
     expect(AccessGrant::query()->where('user_id', $member->id)->exists())->toBeFalse();
+});
+
+test("the team page reads every member's access in the same queries for two members or six", function () {
+    $queries = function (int $people): int {
+        ['team' => $team, 'owner' => $owner, 'web' => $web, 'shop' => $shop] = memberAccessTeam();
+        collect(range(1, $people))->each(function (int $n) use ($team, $web, $shop) {
+            app(TeamAccess::class)->sync($team, memberAccessPerson($team, TeamRole::Developer, false, "Person {$n}"), false, [$web->id], [$shop->id], withheldApplicationIds: [$shop->id]);
+        });
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($owner)->get(route('teams.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page->has('members', $people + 2));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(6))->toBe($queries(2));
 });
 
 test('the team page shows owners what each member sees and everything there is to share', function () {

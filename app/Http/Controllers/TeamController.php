@@ -60,6 +60,10 @@ final class TeamController extends Controller
         $shares = $user->can('shareAccess', $team);
         $access = app(TeamAccess::class);
         $members = $team->members()->orderBy('name')->get();
+
+        if ($shares) {
+            $access->prime($team, $members);
+        }
         $links = PasswordLinks::offers() && $user->can('createPasswordLinks', $team);
         $outside = $links ? PasswordLinks::inTeamsOutside($user, $members->modelKeys()) : [];
         $deleting = $manages ? app(AccountClosing::class)->deletedOnRemoval($team, $members->modelKeys(), $user) : [];
