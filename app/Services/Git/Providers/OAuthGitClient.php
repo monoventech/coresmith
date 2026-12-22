@@ -23,6 +23,12 @@ abstract class OAuthGitClient implements GitProvider
 
     private const REFRESH_LOCK_SECONDS = 30;
 
+    private const QUICK_TIMEOUT_SECONDS = 5;
+
+    private int $timeout = 20;
+
+    private int $attempts = 2;
+
     public const NO_REDIRECTS = ['allow_redirects' => false];
 
     public function __construct(protected readonly SourceProvider $provider) {}
@@ -42,6 +48,15 @@ abstract class OAuthGitClient implements GitProvider
         $body = fn(string $key): string => implode(' ', array_slice(preg_split('/\s+/', trim($key)) ?: [], 0, 2));
 
         return $body($publicKey) !== '' && $body($listed) === $body($publicKey);
+    }
+
+    public function quickly(): static
+    {
+        $copy = clone $this;
+        $copy->timeout = self::QUICK_TIMEOUT_SECONDS;
+        $copy->attempts = 1;
+
+        return $copy;
     }
 
     public function token(): string
@@ -108,8 +123,8 @@ abstract class OAuthGitClient implements GitProvider
         return Http::withToken($this->token())
             ->acceptJson()
             ->withOptions(self::NO_REDIRECTS)
-            ->timeout(20)
-            ->retry(2, 200, throw: false);
+            ->timeout($this->timeout)
+            ->retry($this->attempts, 200, throw: false);
     }
 
     /**

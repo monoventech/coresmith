@@ -31,6 +31,8 @@ use App\Services\Cloud\CloudCatalog;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Git\Contracts\GitProvider;
 use App\Services\Git\GitProviderFactory;
+use App\Services\Git\Providers\OAuthGitClient;
+use App\Services\Git\Repository;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Stripe\Exception\ApiErrorException;
@@ -39,6 +41,8 @@ use Throwable;
 final class TeamDeletion
 {
     private const SETTLED = ['canceled', 'incomplete_expired'];
+
+    private const UNLINK_SECONDS = 20;
 
     public function __construct(
         private readonly AuditLog $log,
@@ -72,10 +76,13 @@ final class TeamDeletion
         $this->endSubscription($team);
 
         $clients = $this->gitClients($team);
+        $links = $this->repositoryLinks($team, $clients);
         $accounts = CloudProvider::withTrashed()->where('team_id', $team->getKey())->get();
         $owner = $team->owner_id;
 
         DB::transaction(fn() => $this->erase($team));
+
+        $this->unlink($team, $links);
 
         foreach ($clients as $client) {
             try {
@@ -143,7 +150,7 @@ final class TeamDeletion
     }
 
     /**
-     * @return list<GitProvider>
+     * @return array<string, GitProvider>
      */
     private function gitClients(Team $team): array
     {
@@ -155,13 +162,68 @@ final class TeamDeletion
             }
 
             try {
-                $clients[] = $this->git->for($provider);
+                $clients[(string) $provider->getKey()] = $this->git->for($provider);
             } catch (Throwable) {
                 continue;
             }
         }
 
         return $clients;
+    }
+
+    /**
+     * @param  array<string, GitProvider>  $clients
+     * @return list<array{OAuthGitClient, string, list<string>, ?string}>
+     */
+    private function repositoryLinks(Team $team, array $clients): array
+    {
+        $oauth = array_filter($clients, fn(GitProvider $client): bool => $client instanceof OAuthGitClient);
+
+        if ($oauth === []) {
+            return [];
+        }
+
+        foreach ($oauth as $client) {
+            rescue(fn(): string => $client->token(), '', report: false);
+        }
+
+        $links = [];
+
+        foreach (Application::withTrashed()->where('team_id', $team->getKey())->whereIn('source_provider_id', array_keys($oauth))->with('webhookEndpoints')->get() as $application) {
+            $repository = Repository::slug((string) $application->repository_url);
+            $hooks = $application->webhookEndpoints->pluck('hook_id')->filter()->map(fn($hook): string => (string) $hook)->values()->all();
+            $key = $application->repository_key_id === null ? null : (string) $application->repository_key_id;
+
+            if ($repository !== null && ($hooks !== [] || $key !== null)) {
+                $links[] = [$oauth[(string) $application->source_provider_id]->quickly(), $repository, $hooks, $key];
+            }
+        }
+
+        return $links;
+    }
+
+    /**
+     * @param  list<array{OAuthGitClient, string, list<string>, ?string}>  $links
+     */
+    private function unlink(Team $team, array $links): void
+    {
+        $deadline = hrtime(true) + self::UNLINK_SECONDS * 1_000_000_000;
+
+        foreach ($links as $index => [$client, $repository, $hooks, $key]) {
+            if (hrtime(true) > $deadline) {
+                Log::warning('Removing a deleted team\'s webhooks and deploy keys ran out of time.', ['team' => $team->getKey(), 'left' => count($links) - $index]);
+
+                return;
+            }
+
+            foreach ($hooks as $hook) {
+                rescue(fn() => $client->deleteWebhook($repository, $hook), report: false);
+            }
+
+            if ($key !== null) {
+                rescue(fn() => $client->deleteDeployKey($repository, $key), report: false);
+            }
+        }
     }
 
     private function erase(Team $team): void
