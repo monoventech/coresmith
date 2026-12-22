@@ -11,6 +11,7 @@ use App\Services\Detection\AppFolders;
 use App\Services\Detection\RepositoryAccess;
 use App\Services\Detection\RepositoryRead;
 use App\Services\Detection\RepositoryReader;
+use App\Services\Git\CloneToken;
 use App\Services\Git\DeployKeyManager;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\SSH\SSHConnectionManager;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use phpseclib3\Crypt\PublicKeyLoader;
 use Tests\Support\FakeSSHTransport;
 
 beforeEach(function () {
@@ -36,12 +38,18 @@ function readerRun(FakeSSHTransport $transport, RepositoryAccess $access, string
     }
 }
 
-function readerScript(FakeSSHTransport $transport): string
+function readerCommand(FakeSSHTransport $transport): string
 {
     $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, RepositoryReader::MARKER));
 
     expect($command)->not->toBeNull();
-    preg_match("~echo '([A-Za-z0-9+/=]+)' \\| base64 -d~", (string) $command, $matches);
+
+    return (string) $command;
+}
+
+function readerScript(FakeSSHTransport $transport): string
+{
+    preg_match("~echo '([A-Za-z0-9+/=]+)' \\| base64 -d~", readerCommand($transport), $matches);
 
     return (string) base64_decode($matches[1] ?? '', true);
 }
@@ -156,7 +164,7 @@ test('an app in a subfolder is read from that folder', function () {
         ->and(readerScript($transport))->toContain('app="$dir/repo"/\'apps/web\'');
 });
 
-test('a connected GitHub repository is read with a one-hour token that is removed and revoked afterwards', function () {
+test('a connected GitHub repository is read with a one-hour token that only the read holds, and that is revoked afterwards', function () {
     Http::fake([
         'api.github.com/app/installations/51842/access_tokens' => Http::response(['token' => 'ghs_readtoken0000000000000000000000000', 'expires_at' => '2026-11-13T13:00:00Z'], 201),
         'api.github.com/installation/token' => Http::response(null, 204),
@@ -167,18 +175,34 @@ test('a connected GitHub repository is read with a one-hour token that is remove
 
     readerRun($transport, RepositoryAccess::github($provider, '70000001', 'monoventech/atlas'));
 
-    $tokenFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
     $script = readerScript($transport);
 
-    expect($tokenFile)->toEndWith('.git-token')
-        ->and($transport->uploads()[$tokenFile])->toBe("username=x-access-token\npassword=ghs_readtoken0000000000000000000000000\n")
+    expect($transport->inputFor(RepositoryReader::MARKER))->toBe("ghs_readtoken0000000000000000000000000\n")
+        ->and(readerCommand($transport))->toStartWith(RepositoryReader::MARKER . ' bash -c "$(echo ')
+        ->and($transport->uploads())->toBe([])
         ->and($script)->toContain("-- 'https://github.com/monoventech/atlas.git'")
+        ->and($script)->toContain("IFS= read -r CORESMITH_GIT_TOKEN\nexec </dev/null\n")
         ->and($script)->toContain('GIT_CONFIG_KEY_1=credential.helper')
-        ->and($script)->toContain($tokenFile)
+        ->and($script)->toContain('unset CORESMITH_GIT_TOKEN')
+        ->and($script)->not->toContain('ghs_')
         ->and(implode("\n", $transport->commands()))->not->toContain('ghs_')
-        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($tokenFile));
+        ->and(implode("\n", $transport->commands()))->not->toContain(DeployKeyManager::KEY_DIR . '/read-');
 
     Http::assertSent(fn($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/installation/token'));
+});
+
+test('the token reaches git through the read\'s own environment, and only for github.com', function () {
+    $ask = fn(string $host) => Process::input("protocol=https\nhost={$host}\n\n")
+        ->env([CloneToken::VARIABLE => 'ghs_fromtheread', 'GIT_TERMINAL_PROMPT' => '0', 'GIT_CONFIG_NOSYSTEM' => '1', 'GIT_CONFIG_GLOBAL' => '/dev/null', 'GIT_CONFIG_COUNT' => '1', 'GIT_CONFIG_KEY_0' => 'credential.helper', 'GIT_CONFIG_VALUE_0' => app(CloneToken::class)->environmentHelper()])
+        ->run('git credential fill');
+
+    $github = $ask('github.com');
+    $gitlab = $ask('gitlab.com');
+
+    expect($github->exitCode())->toBe(0)
+        ->and($github->output())->toContain("username=x-access-token\npassword=ghs_fromtheread\n")
+        ->and($gitlab->exitCode())->not->toBe(0)
+        ->and($gitlab->output())->not->toContain('ghs_fromtheread');
 });
 
 test('a GitLab repository is read with a key Coresmith adds for the read and takes off again, and no token reaches the server', function () {
@@ -191,15 +215,19 @@ test('a GitLab repository is read with a key Coresmith adds for the read and tak
 
     readerRun($transport, RepositoryAccess::oauth($provider, '42', 'acme/site', 'git@gitlab.com:acme/site.git'));
 
-    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+    $added = (string) collect(Http::recorded())->first(fn(array $pair): bool => $pair[0]->method() === 'POST')[0]['key'];
+    $key = (string) $transport->inputFor(RepositoryReader::MARKER);
     $script = readerScript($transport);
 
-    expect($transport->uploads()[$keyFile])->toContain('PRIVATE KEY')
+    expect(PublicKeyLoader::load($key)->getPublicKey()->toString('OpenSSH', ['comment' => 'coresmith']))->toBe(trim($added))
+        ->and(readerCommand($transport))->toStartWith(RepositoryReader::MARKER . ' ssh-agent bash -c "$(echo ')
+        ->and($transport->uploads())->toBe([])
         ->and($script)->toContain("-- 'git@gitlab.com:acme/site.git'")
-        ->and($script)->toContain('export GIT_SSH_COMMAND=')
-        ->and($script)->toContain($keyFile)
-        ->and(implode("\n", [...$transport->commands(), ...array_values($transport->uploads())]))->not->toContain('gl-secret-token')
-        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+        ->and($script)->toContain('ssh-add -q -')
+        ->and($script)->toContain(escapeshellarg(trim($added)))
+        ->and($script)->not->toContain('PRIVATE KEY')
+        ->and(implode("\n", [...$transport->commands(), $key]))->not->toContain('gl-secret-token')
+        ->and(implode("\n", $transport->commands()))->not->toContain(DeployKeyManager::KEY_DIR . '/read-');
     Http::assertSent(fn($request) => $request->method() === 'POST' && str_ends_with($request->url(), '/deploy_keys') && $request['can_push'] === false && $request['title'] === 'Coresmith: reading for Add an app');
     Http::assertSent(fn($request) => $request->method() === 'DELETE' && str_ends_with($request->url(), '/deploy_keys/31'));
 });
@@ -215,6 +243,7 @@ test('a GitLab account that cannot add a key says so, and nothing is read', func
         ->and($read->definitive)->toBeFalse()
         ->and($read->failure)->toBe($failure)
         ->and($transport->uploads())->toBe([])
+        ->and($transport->inputs())->toBe([])
         ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, RepositoryReader::MARKER)))->toBeFalse();
 })->with([
     'refused' => [403, "GitLab didn't let Coresmith add a key to read acme/site. It said: Forbidden. Pick the stack yourself, or make acme a maintainer of the repository."],
@@ -233,19 +262,36 @@ test('a GitLab connection that cannot be refreshed says so, and nothing is read'
         ->and($transport->uploads())->toBe([]);
 });
 
-test('a git@ repository is read with the app\'s deploy key, which is removed afterwards', function () {
+test('a git@ repository is read with the app\'s deploy key, which never reaches the server\'s disk', function () {
     $application = Application::factory()->create(['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main']);
     $transport = readerAnswer("@@done\n");
 
     readerRun($transport, RepositoryAccess::deployKey($application));
 
-    $keyFile = collect(array_keys($transport->uploads()))->first(fn(string $path): bool => str_starts_with($path, DeployKeyManager::KEY_DIR . '/read-'));
+    $application->refresh();
 
-    expect($transport->uploads()[$keyFile] ?? null)->toBe($application->fresh()->deploy_key_private)
-        ->and(readerScript($transport))->toContain('export GIT_SSH_COMMAND=')
-        ->and(readerScript($transport))->toContain($keyFile)
-        ->and($transport->commands())->toContain('rm -f ' . escapeshellarg($keyFile));
+    expect($transport->inputFor(RepositoryReader::MARKER))->toBe(rtrim((string) $application->deploy_key_private) . "\n")
+        ->and(readerCommand($transport))->toStartWith(RepositoryReader::MARKER . ' ssh-agent bash -c "$(echo ')
+        ->and($transport->uploads())->toBe([])
+        ->and(readerScript($transport))->toContain(escapeshellarg(trim((string) $application->deploy_key_public)) . ' > "$dir/key.pub"')
+        ->and(readerScript($transport))->toContain('export GIT_SSH_COMMAND')
+        ->and(readerScript($transport))->toContain('kill "$SSH_AGENT_PID"')
+        ->and(implode("\n", $transport->commands()))->not->toContain(DeployKeyManager::KEY_DIR . '/read-')
+        ->and($transport->commands())->toContain("mkdir -p '/etc/coresmith/deploy-keys' && chown root:root '/etc/coresmith/deploy-keys' && chmod 700 '/etc/coresmith/deploy-keys'");
 });
+
+test('a key the server cannot load is named as one, not as a refused key', function (int $exitCode, string $output, string $said) {
+    $application = Application::factory()->create(['repository_url' => 'git@gitlab.com:acme/shop.git', 'repository_branch' => 'main']);
+
+    $read = readerRun((new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, $output, $exitCode), RepositoryAccess::deployKey($application));
+
+    expect($read->facts)->toBeNull()
+        ->and($read->definitive)->toBeFalse()
+        ->and($read->failure)->toBe("web-01 couldn't load the key Coresmith reads the repository with. It said: {$said} Check OpenSSH's client is installed on web-01, then try again.");
+})->with([
+    'a key the agent refuses' => [74, "Error loading key \"(stdin)\": invalid format\n", 'Error loading key "(stdin)": invalid format.'],
+    'no agent on the server' => [127, "bash: line 1: ssh-agent: command not found\n", 'bash: line 1: ssh-agent: command not found.'],
+]);
 
 test('git failures say what to do and whether they are settled', function (string $output, bool $definitive, string $says) {
     $transport = (new FakeSSHTransport)->respondTo(RepositoryReader::MARKER, $output, 71);
@@ -322,6 +368,74 @@ test('the read script checks out only the probe\'s files from a real repository,
         ->and($web->script('start'))->toBeTrue()
         ->and($missing)->toContain('@@nodir')
         ->and($left)->toBe(0);
+});
+
+test('a read with a key gives the key to an agent that lasts only as long as the read, and ssh is offered no other key', function () {
+    $source = sys_get_temp_dir() . '/coresmith-keyed-' . Str::random(8);
+    $scratch = sys_get_temp_dir() . '/coresmith-reader-' . Str::random(8);
+    File::ensureDirectoryExists($source . '/public');
+    File::ensureDirectoryExists($scratch . '/bin');
+    File::put($source . '/composer.json', '{"require":{"laravel/framework":"^13.0"}}');
+    File::put($source . '/artisan', '#!/usr/bin/env php');
+    File::put($source . '/public/index.php', '<?php');
+    $git = fn(string $command) => Process::path($source)->env(['GIT_AUTHOR_NAME' => 'a', 'GIT_AUTHOR_EMAIL' => 'a@example.com', 'GIT_COMMITTER_NAME' => 'a', 'GIT_COMMITTER_EMAIL' => 'a@example.com'])->run($command)->throw();
+    $git('git init --quiet --initial-branch=main');
+    $git('git config uploadpack.allowFilter true');
+    $git('git config uploadpack.allowAnySHA1InWant true');
+    $git('git add -A');
+    $git('git commit --quiet -m start');
+    File::put($scratch . '/bin/ssh', <<<'BASH'
+    #!/bin/bash
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -i) identity=$2; shift 2 ;;
+        -o) options="$options $2"; shift 2 ;;
+        *) break ;;
+      esac
+    done
+    { printf 'identity %s\n' "$(cat "$identity")"; printf 'options%s\n' "$options"; printf 'agent %s %s\n' "$SSH_AGENT_PID" "$SSH_AUTH_SOCK"; ssh-add -L 2>&1 | sed 's/^/holds /'; } >> "$CORESMITH_FAKE_SSH_LOG"
+    exec git-upload-pack "$CORESMITH_FAKE_SSH_SOURCE"
+    BASH);
+    chmod($scratch . '/bin/ssh', 0755);
+    $application = Application::factory()->create(['repository_url' => 'git@git.example.invalid:acme/shop.git', 'repository_branch' => 'main']);
+    $transport = readerAnswer("@@done\n");
+    readerRun($transport, RepositoryAccess::deployKey($application));
+    $public = trim((string) $application->refresh()->deploy_key_public);
+
+    $run = Process::input((string) $transport->inputFor(RepositoryReader::MARKER))
+        ->env(['PATH' => $scratch . '/bin:' . getenv('PATH'), 'TMPDIR' => $scratch, 'CORESMITH_FAKE_SSH_LOG' => $scratch . '/ssh.log', 'CORESMITH_FAKE_SSH_SOURCE' => $source])
+        ->run(['bash', '-c', readerCommand($transport)]);
+
+    $log = (string) @file_get_contents($scratch . '/ssh.log');
+    preg_match_all('/^identity (.*)$/m', $log, $identities);
+    preg_match_all('/^holds (.*)$/m', $log, $held);
+    preg_match_all('/^agent (\d+) (\S+)$/m', $log, $agents);
+    $gone = fn(): bool => collect($agents[1])->every(fn(string $pid): bool => !Process::run(['kill', '-0', $pid])->successful()) && collect($agents[2])->every(fn(string $socket): bool => !file_exists($socket));
+
+    foreach (range(1, 20) as $ignored) {
+        if ($gone()) {
+            break;
+        }
+
+        usleep(100_000);
+    }
+
+    $facts = app(RepositoryProbe::class)->parse($run->output());
+    $ended = $gone();
+    $left = glob($scratch . '/coresmith-read.*') ?: [];
+    File::deleteDirectory($source);
+    File::deleteDirectory($scratch);
+
+    expect($run->exitCode())->toBe(0)
+        ->and($facts->complete)->toBeTrue()
+        ->and($facts->exists('artisan'))->toBeTrue()
+        ->and($identities[1])->not->toBeEmpty()
+        ->and(array_unique($identities[1]))->toBe([$public])
+        ->and(count($held[1]))->toBe(count($identities[1]))
+        ->and(collect($held[1])->every(fn(string $key): bool => str_starts_with($key, implode(' ', array_slice(explode(' ', $public), 0, 2)))))->toBeTrue()
+        ->and($log)->toContain('IdentitiesOnly=yes')
+        ->and($ended)->toBeTrue()
+        ->and($left)->toBe([]);
 });
 
 test('the read lists the folders that hold an app, three folders deep at most, leaving out dependencies, hidden folders and build output', function () {

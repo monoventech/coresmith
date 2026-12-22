@@ -15,6 +15,8 @@ final class CloneToken
 {
     public const SUFFIX = '.git-token';
 
+    public const VARIABLE = 'CORESMITH_GIT_TOKEN';
+
     public function path(Application $application): string
     {
         return $this->pathFor(SafeName::assertSlug($application->slug));
@@ -28,6 +30,11 @@ final class CloneToken
     public function helper(string $path): string
     {
         return '!f() { test "$1" = get && grep -qxF ' . escapeshellarg('host=github.com') . ' && cat ' . escapeshellarg($path) . '; }; f';
+    }
+
+    public function environmentHelper(): string
+    {
+        return '!f() { test "$1" = get && grep -qxF ' . escapeshellarg('host=github.com') . ' && printf ' . escapeshellarg('username=x-access-token\npassword=%s\n') . ' "$' . self::VARIABLE . '"; }; f';
     }
 
     public function content(#[\SensitiveParameter] string $token): string

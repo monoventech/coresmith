@@ -78,10 +78,12 @@ final class DeployKeyManager
 
     public function sshCommandAt(string $path): string
     {
-        return 'ssh -i ' . escapeshellarg($path)
-            . ' -o IdentitiesOnly=yes'
-            . ' -o StrictHostKeyChecking=accept-new'
-            . ' -o UserKnownHostsFile=' . escapeshellarg(self::KEY_DIR . '/known_hosts');
+        return 'ssh -i ' . escapeshellarg($path) . ' ' . $this->sshOptions();
+    }
+
+    public function sshOptions(): string
+    {
+        return '-o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=' . escapeshellarg(self::KEY_DIR . '/known_hosts');
     }
 
     public function withKey(Application $application, string $gitCommand, ?string $path = null): string
