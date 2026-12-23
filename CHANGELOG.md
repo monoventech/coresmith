@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.8.82 (2026-12-23)
+
+### Added
+- feat: the Projects tab shows twelve projects a page, and builds their cards in a fixed number of queries (#424)
+- feat: bring back a deleted database for 7 days (#420)
+
+### Fixed
+- fix: paging a list keeps keyboard focus where the page went, and says the new range (#426)
+- fix: a second running status on GitLab isn't an error, found by a live GitLab test (#415)
+- fix: reading a repository keeps its deploy key or GitHub token off the server's disk (#414)
+- fix: reading a repository on Add an app, Edit setup or the app page gives up on a server that doesn't answer after 10 seconds (#413)
+- fix: Edit setup reads the repository with the app's own deploy key, for GitLab, Bitbucket and git@ apps (#412)
+
+### Changed
+- perf: every page reads each app's newest finished deploy, not the team's whole deploy history (#425)
+- perf: the Fleet page reads uptime in one query, and a server's Apps tab its kept releases (#423)
+- chore: move es-toolkit, SvelteKit, hono and postcss-selector-parser past their advisories (#422)
+- test: every app in the browser seed gets a port of its own (#421)
+- perf: the audit log links its rows without a team or server lookup per row (#419)
+- perf: the team page reads every member's access at once (#418)
+- perf: a database page asks about the other servers in bulk, and names a system it doesn't know yet (#417)
+- perf: fleet pages read the fleet once, with no team or server lookup per row (#416)
+
 ## v0.8.81 (2026-12-22)
 
 ### Added
