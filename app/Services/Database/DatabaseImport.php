@@ -70,7 +70,7 @@ final class DatabaseImport
             plain() { outsider "$restorer" --no-owner --no-acl --file=-; } ;;
           504b*|28b52ffd*|425a68*|fd377a*|1f8b*|fffe*|feff*) stop format ;;
           *)
-            if head -c 2000 "$sample" | grep -qi '<html\|<!doctype'; then stop page; fi
+            if grep -qi '<html\|<!doctype' < <(head -c 2000 "$sample"); then stop page; fi
             if ! LC_ALL=C grep -aEqi '^(create|insert|copy|set|drop|lock|begin|start transaction|--|/\*)' "$sample"; then stop format; fi ;;
         esac
         [ -z "$room" ] || room=$((room - $(wc -c < "$raw")))

@@ -243,7 +243,8 @@ describe('on a server', function () {
 
     test('turning it off leaves the log of MariaDB on until it stops cleanly', function () {
         mkdir("{$this->root}/systemd/mariadb.service.d");
-        $script = str_replace('running=$(systemctl show --property=Id --value mariadb mysql 2> /dev/null | grep -m 1 \'^m\')', 'running=mariadb.service', MysqlHistoryScripts::OFF);
+        $script = str_replace('running=$(grep -m 1 \'^m\' <<< "$(systemctl show --property=Id --value mariadb mysql 2> /dev/null)")', 'running=mariadb.service', MysqlHistoryScripts::OFF);
+        expect($script)->toContain('running=mariadb.service');
         touch("{$this->root}/work/coresmith-history.cnf");
         mysqlScriptLog('coresmith-log.000004', 900, 1_797_410_000);
 

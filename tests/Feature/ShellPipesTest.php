@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
+use Symfony\Component\Finder\SplFileInfo;
+
 /**
  * @return list<string>
  */
@@ -9,6 +13,19 @@ function shellPipesScripts(): array
 {
     return collect(glob(base_path('scripts/*.sh')) ?: [])
         ->filter(fn(string $path): bool => str_contains((string) file_get_contents($path), 'pipefail'))
+        ->values()
+        ->all();
+}
+
+/**
+ * @return list<string>
+ */
+function shellPipesServerScripts(): array
+{
+    return collect(File::allFiles(app_path()))
+        ->filter(fn(SplFileInfo $file): bool => $file->getExtension() === 'php' && str_contains($file->getContents(), 'pipefail'))
+        ->map(fn(SplFileInfo $file): string => $file->getPathname())
+        ->sort()
         ->values()
         ->all();
 }
@@ -60,5 +77,15 @@ test('a script that sets pipefail never pipes into a grep that stops early, whic
         ->all();
 
     expect($scripts)->not->toBeEmpty()
+        ->and($pipes)->toBe([]);
+});
+
+test('a server script in a file that sets pipefail never pipes into a grep that stops early', function () {
+    $files = shellPipesServerScripts();
+    $pipes = collect($files)
+        ->flatMap(fn(string $path): array => array_map(fn(string $line): string => Str::after($path, base_path() . '/') . ': ' . $line, shellPipesFind((string) file_get_contents($path))))
+        ->all();
+
+    expect($files)->toContain(app_path('Services/Detection/RepositoryReader.php'), app_path('Services/Database/History/PostgresHistoryScripts.php'))
         ->and($pipes)->toBe([]);
 });

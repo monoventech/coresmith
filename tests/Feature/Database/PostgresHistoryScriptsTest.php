@@ -78,7 +78,7 @@ function speaksLocale(string $name, string $known, array $tools): ProcessResult
         symlink(trim((string) shell_exec("command -v {$tool}")), "{$root}/bin/{$tool}");
     }
 
-    return Process::env(['PATH' => "{$root}/bin"])->run(["{$root}/bin/bash", '-c', PostgresHistoryScripts::LOCALES . 'speaks "$1"; code=$?; cat "$2" 2> /dev/null; exit $code', 'locales', $name, "{$root}/ran"]);
+    return Process::env(['PATH' => "{$root}/bin"])->run(["{$root}/bin/bash", '-c', PostgresHistoryScripts::LOCALES . 'set -o pipefail; speaks "$1"; code=$?; cat "$2" 2> /dev/null; exit $code', 'locales', $name, "{$root}/ran"]);
 }
 
 test("a server learns the locale another server's data was made with", function (string $name, array $tools, string $ran) {
@@ -90,6 +90,12 @@ test("a server learns the locale another server's data was made with", function 
     'Red Hat systems' => ['de_AT.utf8', ['apt-get' => '', 'dnf' => 'echo dnf "$@" >> "${0%/bin/*}/ran"; echo de_AT.utf8 >> "${0%/bin/*}/known"'], 'dnf install -y glibc-langpack-de'],
     'one it already has' => ['C.UTF-8', [], ''],
 ]);
+
+test('a server that knows a great many locales finds the one it has without installing it again', function () {
+    $result = speaksLocale('en_US.UTF-8', "C\nC.utf8\nen_US.utf8\n" . str_repeat("zu_ZA.utf8\n", 40000), []);
+
+    expect($result->exitCode())->toBe(0)->and($result->output())->toBe('');
+});
 
 test('a locale that cannot be had is said, and a strange name never reaches a command', function (string $name) {
     $result = speaksLocale($name, "C\nC.utf8\n", ['apt-get' => '']);
