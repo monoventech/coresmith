@@ -59,7 +59,7 @@
         TestCopyOf,
         TestCopySource
     } from '@/lib/databases'
-    import { databaseState, databaseUrl, firstPlace, listed, some } from '@/lib/databases'
+    import { databaseState, databaseUrl, firstPlace, listed, placesForBackup, some } from '@/lib/databases'
     import type { DatabaseNumbers } from '@/lib/numbers'
     import { ENGINES } from '@/lib/projects'
     import { cn } from '@/lib/utils'
@@ -73,6 +73,7 @@
         database,
         sqlite = null,
         can,
+        after_delete = { keeps: false, own: false },
         offsite = null,
         backups = null,
         schedule = null,
@@ -121,6 +122,7 @@
             shared_redis: boolean
         }
         sqlite?: SqliteFiles | null
+        after_delete?: { keeps: boolean; own: boolean }
         can: {
             viewCredentials: boolean
             backup: boolean
@@ -490,11 +492,7 @@
     }
 
     function placesFor(row: BackupRow | null): RestorePlace[] {
-        return restore_places.map((place) =>
-            place.reason !== null || place.id === server.id || row?.in_s3
-                ? place
-                : { ...place, reason: "this backup isn't in S3" }
-        )
+        return placesForBackup(restore_places, server.id, row)
     }
 
     function copyBackup() {
@@ -1001,7 +999,11 @@
                   ? `Stops and removes its Redis instance on ${server.name}, with everything in it.`
                   : sqlite
                     ? `If ${sqlite.app} doesn't use SQLite any more, stop looking for its files.`
-                    : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
+                    : after_delete.own
+                      ? `Removes it from Coresmith. It's the database Coresmith itself uses on ${server.name}, so it stays there.`
+                      : after_delete.keeps
+                        ? `Drops it and its user from ${server.name}. For 7 days, you can bring it back.`
+                        : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
             actions={deleteIt}
             danger
             testid="danger-zone"
@@ -1090,7 +1092,11 @@
                               ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone, and ${losers}.`
                               : sqlite
                                 ? `The backups stay on ${server.name}${offsite ? ' and in S3' : ''}, but this page goes, so you can't restore them from here. If ${sqlite.app} keeps SQLite files again, backups start again.`
-                                : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
+                                : after_delete.own
+                                  ? `Coresmith removes it from this list. It's the database Coresmith itself uses on ${server.name}, so it stays there.`
+                                  : after_delete.keeps
+                                    ? `Coresmith drops it and its user from ${server.name}, and ${losers}. For 7 days, you can bring it back from the server's Databases tab. Back it up first if you need its latest changes.`
+                                    : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4">

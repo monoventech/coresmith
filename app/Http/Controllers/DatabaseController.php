@@ -18,7 +18,6 @@ use App\Http\Requests\Database\DestroyDatabaseRequest;
 use App\Http\Requests\Database\StoreDatabaseRequest;
 use App\Jobs\BackupDatabase;
 use App\Jobs\CreateDatabase;
-use App\Jobs\ListDatabaseBackups;
 use App\Jobs\ReadDatabaseHealth;
 use App\Jobs\ReadQueryStats;
 use App\Jobs\ReadRedisUsage;
@@ -33,10 +32,9 @@ use App\Models\SqliteDatabase;
 use App\Models\User;
 use App\Services\Database\AppDatabaseChoice;
 use App\Services\Database\Backup;
-use App\Services\Database\BackupListing;
+use App\Services\Database\BackupRows;
 use App\Services\Database\BackupWatch;
 use App\Services\Database\CoresmithDatabase;
-use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseConnections;
 use App\Services\Database\DatabaseCreator;
 use App\Services\Database\DatabaseHandOver;
@@ -46,6 +44,8 @@ use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\DatabaseUsers;
 use App\Services\Database\DataPresenter;
+use App\Services\Database\DeletedDatabasePresenter;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
 use App\Services\Database\History\HistoryPresenter;
@@ -80,7 +80,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -90,11 +89,9 @@ final class DatabaseController extends Controller
 {
     public const PER_PAGE = 50;
 
-    public const BACKUPS_PER_PAGE = 10;
-
     public const SQLITE_FILES = 10;
 
-    public function index(Request $request, Server $server, ServerPresenter $presenter, SharedRedis $sharedRedis, TeamAccess $access): Response|RedirectResponse
+    public function index(Request $request, Server $server, ServerPresenter $presenter, SharedRedis $sharedRedis, TeamAccess $access, DeletedDatabases $deletedDatabases): Response|RedirectResponse
     {
         if ($server->trashed()) {
             return $this->destroyedServer($server);
@@ -115,6 +112,7 @@ final class DatabaseController extends Controller
         }
 
         $stopped = DatabaseEngine::stoppedOn([$server->getKey()]);
+        $deleted = $deletedDatabases->listed($request->user(), $server, Paging::page($request->query('deleted_page')), $request->url());
 
         return Inertia::render('servers/Databases', [
             'server' => $presenter->header($server, $request->user()),
@@ -126,6 +124,15 @@ final class DatabaseController extends Controller
                 ],
             )->values(),
             'pages' => Paging::present($databases),
+            'deleted' => $deleted->getCollection()->map(fn(ManagedDatabase $database): array => [
+                'id' => $database->id,
+                'name' => (string) $database->name,
+                'type' => $database->type?->value,
+                'deleted_on' => $database->deleted_at?->format('M j'),
+                'kept_until' => $database->backups_kept_until?->format('M j'),
+                'href' => route('servers.databases.show', [$server, $database]),
+            ])->values(),
+            'deleted_pages' => Paging::present($deleted),
             'notes' => [
                 'external' => $visible()->where('is_external', true)->exists(),
                 'sqlite' => $sqlite()->exists(),
@@ -187,8 +194,14 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
+    public function show(Request $request, Server $server, ManagedDatabase $database, BackupRows $backupRows, DeletedDatabases $deletedDatabases, DeletedDatabasePresenter $deletedPage, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
     {
+        if ($database->trashed()) {
+            abort_unless($database->server_id === $server->id && $deletedDatabases->mayBringBack($request->user(), $database), 404);
+
+            return Inertia::render('databases/Deleted', $deletedPage->page($request, $request->user(), $server, $database));
+        }
+
         $this->authorize('view', $database);
 
         if ($database->server_id !== $server->id && $database->server !== null && $database->team_id === $server->team_id) {
@@ -204,6 +217,7 @@ final class DatabaseController extends Controller
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
+            'after_delete' => ['keeps' => $deletedDatabases->keeps($database), 'own' => app(CoresmithDatabase::class)->holds($database)],
             'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()]), $server->unreachable_since !== null),
             'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
@@ -220,7 +234,7 @@ final class DatabaseController extends Controller
                 'sent' => Formats::when($database->last_offsite_at),
                 'error' => $database->last_offsite_error,
             ],
-            'backups' => $this->listedBackups($request, $database, $backups),
+            'backups' => $backupRows->listed($request, $database),
             'schedule' => !$database->takesBackups() || $database->status !== ManagedDatabase::READY || app(CoresmithDatabase::class)->holds($database) ? null : [
                 'every' => app(OffsiteBackups::class)->everyHour($database) ? 'hour' : 'night',
                 'kept' => DatabaseManager::KEEP_ON_SERVER,
@@ -411,57 +425,6 @@ final class DatabaseController extends Controller
     }
 
     /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}|null
-     */
-    private function listedBackups(Request $request, ManagedDatabase $database, DatabaseBackups $backups): ?array
-    {
-        if (!$database->takesBackups()) {
-            return null;
-        }
-
-        $listing = $backups->cached($database);
-
-        if ($listing === null) {
-            ListDatabaseBackups::dispatch($database);
-
-            return null;
-        }
-
-        return $this->backups($request, $database, $listing);
-    }
-
-    /**
-     * @return array{rows: list<array{stamp: string, when: string, size: string, on_server: bool, in_s3: bool, note: string|null}>, pages: array<string, mixed>, server_error: string|null, s3_error: string|null}
-     */
-    private function backups(Request $request, ManagedDatabase $database, BackupListing $listing): array
-    {
-        $restore = (array) $database->restore;
-        $import = is_string($restore['import'] ?? null) ? $restore['import'] : null;
-        $rows = array_map(fn(Backup $backup): array => [
-            'stamp' => $backup->stamp,
-            'when' => $backup->at->format('M j, H:i'),
-            'size' => Formats::bytes($backup->size),
-            'on_server' => $backup->onServer(),
-            'in_s3' => $backup->inS3(),
-            'note' => match ($backup->stamp) {
-                $restore['safety'] ?? null => $import === null ? 'before the restore' : 'before the import',
-                $import === null ? null : ($restore['stamp'] ?? null) => "data from {$import}",
-                default => null,
-            },
-        ], $listing->backups);
-        $last = max(1, (int) ceil(count($rows) / self::BACKUPS_PER_PAGE));
-        $current = min(Paging::page($request->query('backups_page')), $last);
-        $page = new LengthAwarePaginator(array_slice($rows, ($current - 1) * self::BACKUPS_PER_PAGE, self::BACKUPS_PER_PAGE), count($rows), self::BACKUPS_PER_PAGE, $current, ['path' => $request->url(), 'pageName' => 'backups_page']);
-
-        return [
-            'rows' => array_values($page->items()),
-            'pages' => Paging::present($page->withQueryString()),
-            'server_error' => $listing->serverError,
-            's3_error' => $listing->s3Error,
-        ];
-    }
-
-    /**
      * @return array{state: string, when: string, step: string|null, error: string|null, copy_of: string|null, apps: list<array{name: string, href: string, state: string|null, error: string|null, away: string|null}>}|null
      */
     private function restoreState(User $user, ManagedDatabase $database): ?array
@@ -486,7 +449,7 @@ final class DatabaseController extends Controller
         ];
     }
 
-    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith, ServerLinks $links): RedirectResponse
+    public function destroy(DestroyDatabaseRequest $request, Server $server, ManagedDatabase $database, SSHConnectionManager $connections, DatabaseManager $databases, CoresmithDatabase $coresmith, ServerLinks $links, DeletedDatabases $deleted): RedirectResponse
     {
         $this->assertBelongsTo($server, $database);
 
@@ -508,6 +471,8 @@ final class DatabaseController extends Controller
             return back()->with('error', 'Coresmith is still working on this database. Try again in a minute.');
         }
 
+        $before = now();
+
         try {
             if (!$own && !$database->onSharedRedis() && !$this->dropped($connections, $databases, $server, $database)) {
                 return back()->with('error', "Coresmith couldn't delete {$database->name} from {$server->name}, so it's still there. Check the server is online and nothing is using the database, then try again.");
@@ -516,6 +481,7 @@ final class DatabaseController extends Controller
             $elsewhere = $database->applications()->where('applications.server_id', '!=', $server->getKey())->with('server')->get()->pluck('server')->filter()->unique('id');
             $database->savedQueries()->delete();
             $database->delete();
+            $own || $deleted->keep($database, $before);
             $elsewhere->each(fn(Server $apps) => $links->settle($server, $apps));
         } finally {
             $lock->release();
@@ -529,6 +495,7 @@ final class DatabaseController extends Controller
             $own => "Removed {$database->name} from Coresmith. It's the database Coresmith itself uses on {$server->name}, so it stays there.",
             $database->onSharedRedis() => "Removed {$database->name}. The shared Redis on {$server->name} keeps what's in it.",
             $database->type === DatabaseType::Redis => "Deleted {$database->name} and its Redis instance from {$server->name}.",
+            $database->backups_kept_until !== null => "Deleted {$database->name} and its user from {$server->name}. You can bring it back until {$database->backups_kept_until->format('M j')}.",
             default => "Deleted {$database->name} and its user from {$server->name}.",
         });
     }

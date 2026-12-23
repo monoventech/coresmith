@@ -64,6 +64,15 @@ export function some(names: string[], shown = 4): string {
 
 export type RestorePlace = { id: string; name: string; reason: string | null }
 
+export type DeletedDatabaseRow = {
+    id: string
+    name: string
+    type: string
+    deleted_on: string
+    kept_until: string
+    href: string
+}
+
 export type HiddenColumn = { schema: string | null; table: string; column: string; as: 'email' | 'text' | 'empty' }
 
 export type TestCopyColumns =
@@ -111,6 +120,14 @@ export function hiddenLabel(hide: Pick<HiddenColumn, 'schema' | 'table' | 'colum
 
 export function firstPlace(places: RestorePlace[]): string {
     return places.find((place) => place.reason === null)?.id ?? ''
+}
+
+export function placesForBackup(places: RestorePlace[], serverId: string, row: BackupRow | null): RestorePlace[] {
+    return places.map((place) =>
+        place.reason !== null || place.id === serverId || row?.in_s3
+            ? place
+            : { ...place, reason: "this backup isn't in S3" }
+    )
 }
 
 export type RestoreApp = { id: string; name: string; uses: boolean; running: boolean }

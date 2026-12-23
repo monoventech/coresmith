@@ -9,6 +9,7 @@ use App\Jobs\CheckCertificates;
 use App\Jobs\CheckGitHubWebhooks;
 use App\Jobs\CheckProtections;
 use App\Jobs\CheckThisMachineSsh;
+use App\Jobs\ClearDeletedDatabaseBackups;
 use App\Jobs\ClearHistory;
 use App\Jobs\CloseUnknownHosts;
 use App\Jobs\CollectServerMetrics;
@@ -39,6 +40,7 @@ use App\Models\DatabaseEngine;
 use App\Models\DatabaseHistory;
 use App\Models\DatabaseReplica;
 use App\Models\InstanceSetting;
+use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\Server;
 use App\Models\ServerFrontDoor;
@@ -117,6 +119,17 @@ Schedule::call(function (): void {
             }
         });
 })->dailyAt('03:45')->name('coresmith:prune-removed-apps')->withoutOverlapping();
+
+Schedule::call(function (): void {
+    $due = ManagedDatabase::onlyTrashed()->whereNotNull('backups_kept_until')->where('backups_kept_until', '<=', now())->distinct()->pluck('server_id');
+
+    Server::query()
+        ->whereIn('id', $due)
+        ->where('status', ServerStatus::Active->value)
+        ->whereNull('unreachable_since')
+        ->whereNull('pending_host_key_fingerprint')
+        ->each(fn(Server $server) => ClearDeletedDatabaseBackups::dispatch($server));
+})->dailyAt('03:50')->name('coresmith:clear-deleted-databases')->withoutOverlapping();
 
 Schedule::call(function (): void {
     Server::query()

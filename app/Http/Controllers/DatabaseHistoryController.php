@@ -18,6 +18,7 @@ use App\Models\Server;
 use App\Services\Database\Backup;
 use App\Services\Database\DatabaseCopies;
 use App\Services\Database\DatabaseCreator;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Database\History\DatabaseHistories;
 use App\Services\Database\RestorePlaces;
 use App\Services\Database\RestoreSources;
@@ -73,8 +74,9 @@ final class DatabaseHistoryController extends Controller
         return back()->with('success', 'Turning it off. Coresmith deletes the copies from your bucket too.');
     }
 
-    public function back(Request $request, Server $server, ManagedDatabase $database, DatabaseHistories $histories, DatabaseCreator $creator, RestorePlaces $places): RedirectResponse
+    public function back(Request $request, Server $server, ManagedDatabase $database, DatabaseHistories $histories, DatabaseCreator $creator, RestorePlaces $places, DeletedDatabases $deleted): RedirectResponse
     {
+        abort_if($database->trashed() && !$deleted->mayBringBack($request->user(), $database), 404);
         $this->assertKept($server, $database);
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
@@ -82,6 +84,10 @@ final class DatabaseHistoryController extends Controller
 
         $value = (string) $request->validate(['moment' => ['required', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s']], ['moment.*' => 'Pick a day and a time.'])['moment'];
         $moment = CarbonImmutable::createFromFormat(strlen($value) === 16 ? '!Y-m-d\TH:i' : '!Y-m-d\TH:i:s', $value, 'UTC');
+
+        if ($database->dropped_at !== null && $moment->gte($database->dropped_at)) {
+            throw ValidationException::withMessages(['moment' => "{$database->name} was deleted at " . Backup::moment($database->dropped_at->format('YmdHis')) . ' UTC. Pick a moment before that.']);
+        }
         $history = DatabaseHistory::of($server, $database->type);
         $copy = $history === null || $histories->refusal($server) !== null || $moment->lt($database->created_at) ? null : $histories->copyFor($history, $moment);
 
