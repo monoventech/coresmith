@@ -35,7 +35,7 @@ class ApplicationFactory extends Factory
             'framework' => 'laravel',
             'repository_url' => 'https://github.com/' . fake()->userName() . '/' . fake()->slug(1),
             'system_user' => 'coresmith-app-' . fake()->unique()->bothify('????'),
-            'base_port' => fake()->unique()->numberBetween(800, 999) * 10,
+            'base_port' => fn(): int => fake()->unique()->numberBetween(800, 999) * 10,
             'php_version' => '8.5.5',
         ];
     }
