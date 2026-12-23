@@ -38,7 +38,7 @@ function shellPipesFind(string $script): array
     $joined = (string) preg_replace(['/\\\\\R\s*/', '/(?<!\|)\|&?[ \t]*\R\s*/'], [' ', '| '], $script);
 
     return collect(preg_split('/\R/', $joined))
-        ->filter(fn(string $line): bool => preg_match('/(?<!\|)\|&?\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:command\s+|env\s+)?[ef]?grep\b(?=[^|;&\n]*\s(?:-[A-Za-z]*[qm]|--(?:quiet|silent|max-count)))/', $line) === 1)
+        ->filter(fn(string $line): bool => preg_match('/(?<!\|)\|&?\s*(?:\{\s*)?(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:command\s+|env\s+|sudo(?:\s+-[A-Za-z]+(?:\s+[\w.-]+)?)*\s+)?[ef]?grep\b(?=(?:[^|;&\n\'"]|\'[^\'\n]*\'|"[^"\n]*")*\s(?:-[A-Za-z]*[qm]|--(?:quiet|silent|max-count)))/', $line) === 1)
         ->map(fn(string $line): string => trim($line))
         ->values()
         ->all();
@@ -59,6 +59,10 @@ test('the check finds every way of piping into a grep that stops early', functio
     'stderr too' => ['printf x |& grep -q a'],
     'max count' => ['printf x | grep -m1 a'],
     'across two lines' => ["printf x |\n    grep -q a"],
+    'through sudo' => ['printf x | sudo grep -q a'],
+    'through sudo as someone' => ['printf x | sudo -u postgres grep -q a'],
+    'in a group' => ['printf x | { grep -q a; }'],
+    'q after a pattern with a bar' => ["printf x | grep -E 'a|b' -q"],
 ]);
 
 test('the check leaves alone what is not a pipe into an early grep', function (string $script) {
@@ -68,6 +72,7 @@ test('the check leaves alone what is not a pipe into an early grep', function (s
     'grep reading a file' => ['grep -q a f'],
     'a counting grep' => ['printf x | grep -c a'],
     'a grep that reads it all' => ['printf x | grep -v a | sort'],
+    'a counting grep with a bar' => ["printf x | grep -E 'a|b' -c"],
 ]);
 
 test('a script that sets pipefail never pipes into a grep that stops early, which can stop the writer and fail the pipeline', function () {
