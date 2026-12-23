@@ -124,10 +124,11 @@ test.describe('PostgreSQL extensions', () => {
         await expect(notice).toBeInViewport()
         await noSidewaysScroll(page)
 
-        current.extensions.change = { state: 'running', label: 'pgvector', on: true, error: null }
-        await page.route('**/databases/*/extensions', (route) =>
-            route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
-        )
+        await page.route('**/databases/*/extensions', (route) => {
+            current.extensions.change = { state: 'running', label: 'pgvector', on: true, error: null }
+
+            return route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+        })
         const sent = page.waitForRequest(
             (request) => request.url().endsWith('/extensions') && request.method() === 'POST'
         )
