@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import {
+    backToMonoven,
     blockingViolations,
     dialog,
     expect,
@@ -81,7 +82,32 @@ test.describe('projects', () => {
             await expect(card(page, 'Seam 13')).toBeVisible()
             await expect(page).toHaveURL(/[?&]projects_page=2/)
         } finally {
-            await page.goto('/monoven/dashboard')
+            await backToMonoven(page)
+        }
+    })
+
+    test('paging the projects, then the apps in no project, keeps each list on its page', async ({ page }) => {
+        try {
+            await page.goto('/quarry/projects')
+
+            const projects = page.getByRole('navigation', { name: 'Project pages' })
+            const unfiled = page.getByRole('navigation', { name: 'App pages' })
+
+            await projects.getByTestId('pager-next').click()
+            await expect(projects.getByTestId('pager-range')).toHaveText('13 of 13 projects')
+
+            await unfiled.getByTestId('pager-next').click()
+            await expect(unfiled.getByTestId('pager-range')).toHaveText('51 of 51 apps')
+            await expect(projects.getByTestId('pager-range')).toHaveText('13 of 13 projects')
+            await expect(page).toHaveURL(/[?&]projects_page=2/)
+            await expect(page).toHaveURL(/[?&]page=2/)
+
+            await projects.getByTestId('pager-previous').click()
+            await expect(projects.getByTestId('pager-range')).toHaveText('1–12 of 13 projects')
+            await expect(unfiled.getByTestId('pager-range')).toHaveText('51 of 51 apps')
+            await expect(page).toHaveURL(/[?&]page=2/)
+        } finally {
+            await backToMonoven(page)
         }
     })
 

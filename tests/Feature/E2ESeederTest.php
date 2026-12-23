@@ -257,7 +257,7 @@ test('the browser seed gives every app on a server a base port of its own', func
     expect($shared->map(fn(Application $application): string => "{$application->base_port} on {$application->server_id}")->all())->toBe([]);
 });
 
-test('the browser seed has a team with a page of projects and one more, the first holding more apps than a card names', function () {
+test('the browser seed has a team with a page of projects and one more, the first holding more apps than a card names, and a page of apps in no project and one more', function () {
     e2eSeedRun();
 
     $quarry = Team::query()->where('slug', 'quarry')->firstOrFail();
@@ -266,5 +266,6 @@ test('the browser seed has a team with a page of projects and one more, the firs
     expect($quarry->projects()->count())->toBe(ProjectController::PROJECTS_PER_PAGE + 1)
         ->and($first->name)->toBe('Seam 01')
         ->and(Application::query()->where('project_id', $first->id)->count())->toBe(ProjectPresenter::CARD_APPS + 2)
+        ->and($quarry->applications()->whereNull('project_id')->count())->toBe(ProjectController::UNFILED_PER_PAGE + 1)
         ->and($quarry->members()->whereKey($quarry->owner_id)->exists())->toBeTrue();
 });

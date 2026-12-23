@@ -1069,6 +1069,11 @@ final class E2ESeeder extends Seeder
         foreach (range(1, ProjectPresenter::CARD_APPS + 2) as $n) {
             Application::factory()->for($quarry)->for($pit)->create(['base_port' => 8600 + $n * 10, 'name' => "seam-{$n}", 'slug' => "quarry-seam-{$n}", 'domain' => "seam-{$n}.example.invalid", 'project_id' => $seams->first()->id]);
         }
+
+        foreach (range(1, ProjectController::UNFILED_PER_PAGE + 1) as $n) {
+            $name = sprintf('rubble-%02d', $n);
+            Application::factory()->for($quarry)->for($pit)->create(['base_port' => 8700 + $n * 10, 'name' => $name, 'slug' => "quarry-{$name}", 'domain' => "{$name}.example.invalid"]);
+        }
     }
 
     private function harbor(User $owner): void

@@ -66,6 +66,16 @@ test('paging one list keeps the page of the other', function () {
         ->where('unfiled_pages.newer', route('projects.index', ['projects_page' => 2, 'page' => 1]) . '#no-project'));
 });
 
+test('pager links leave Create a project behind, so it opens only once', function () {
+    $fleet = projectsTabTeam(ProjectController::PROJECTS_PER_PAGE + 1, ProjectController::UNFILED_PER_PAGE + 1);
+
+    $this->actingAs($fleet['owner'])->get(route('projects.index', ['create' => 1]))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('projects_pages.older', route('projects.index', ['projects_page' => 2]))
+        ->where('unfiled_pages.older', route('projects.index', ['page' => 2]) . '#no-project')
+        ->where('projects_pages', fn($pages): bool => !str_contains(json_encode($pages), 'create'))
+        ->where('unfiled_pages', fn($pages): bool => !str_contains(json_encode($pages), 'create')));
+});
+
 test('a card names its first four apps and counts the rest', function () {
     $fleet = projectsTabTeam(1);
     collect(range(1, 6))->each(fn(int $n) => Application::factory()->for($fleet['team'])->for($fleet['server'])->create(['name' => "shop-{$n}", 'project_id' => $fleet['projects'][0]->id]));
@@ -168,6 +178,73 @@ test('each card on a page shows only what someone it is shared with in part may 
         ->where('projects.1.meta', '1 app · 1 database')
         ->where('projects.1.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['b-2'])
         ->where('projects.1.latest.application', 'b-2'));
+});
+
+test('a card shows a developer their own apps and what is shared, never another developer\'s', function () {
+    $made = projectsTabTwoProjects();
+    $team = $made['fleet']['team'];
+    [$developer, $other] = array_map(function (): User {
+        return User::factory()->create();
+    }, [1, 2]);
+    foreach ([$developer, $other] as $person) {
+        $team->members()->attach($person, ['role' => TeamRole::Developer->value, 'sees_everything' => false]);
+    }
+    $developer->forceFill(['current_team_id' => $team->id])->save();
+    $made['alpha'][0]->forceFill(['created_by' => $developer->id])->save();
+    $made['alpha'][4]->forceFill(['created_by' => $other->id])->save();
+    Deployment::factory()->for($made['alpha'][1])->create(['created_at' => now()->subHours(5)]);
+    app(TeamAccess::class)->sync($team, $developer, false, [], [], [$made['fleet']['projects'][0]->id]);
+
+    $this->actingAs($developer->fresh())->get(route('projects.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
+        ->has('projects', 1)
+        ->where('projects.0.meta', '4 apps')
+        ->where('projects.0.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['a-1', 'a-2', 'a-3', 'a-4'])
+        ->where('projects.0.more', 0)
+        ->where('projects.0.latest.application', 'a-2'));
+});
+
+test('a card links its newest deploy without a lookup for each server it sits on', function () {
+    $queries = function (int $projects): int {
+        $fleet = projectsTabTeam($projects);
+        $admin = User::factory()->create(['current_team_id' => $fleet['team']->id]);
+        $fleet['team']->members()->attach($admin, ['role' => TeamRole::Admin->value, 'sees_everything' => false]);
+        foreach ($fleet['projects'] as $index => $project) {
+            $server = Server::factory()->for($fleet['team'])->create(['name' => "box-{$index}"]);
+            Deployment::factory()->for(Application::factory()->for($fleet['team'])->for($server)->create(['name' => "app-{$index}", 'project_id' => $project->id]))->create();
+        }
+        app(TeamAccess::class)->sync($fleet['team'], $admin, false, [], [], array_map(fn(Project $project): string => $project->id, $fleet['projects']));
+        $count = 0;
+
+        $this->actingAs($admin->fresh())->get(route('projects.index'))->assertOk()->assertInertia(function (AssertableInertia $page) use ($projects, &$count): void {
+            app()->forgetScopedInstances();
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $page->reloadOnly(['projects', 'projects_pages', 'unfiled_pages'], function (AssertableInertia $reload) use ($projects, &$count): void {
+                $count = count(DB::getQueryLog());
+                $reload->has('projects', $projects)->where('projects.0.latest.application', 'app-0');
+            });
+            DB::disableQueryLog();
+        });
+
+        return $count;
+    };
+    $queries(1);
+
+    expect($queries(3))->toBe($queries(1));
+});
+
+test('paging the No project list does not build the project cards', function () {
+    $fleet = projectsTabTeam(2, ProjectController::UNFILED_PER_PAGE + 1);
+    $cards = fn(): int => collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/partition by [`"]?project_id/i', $query['query']) === 1)->count();
+
+    DB::enableQueryLog();
+    $this->actingAs($fleet['owner'])->get(route('projects.index'))->assertOk()->assertInertia(function (AssertableInertia $page) use ($cards): void {
+        expect($cards())->toBe(1);
+        DB::flushQueryLog();
+        $page->reloadOnly(['unfiled', 'unfiled_pages', 'projects_pages'], fn() => expect($cards())->toBe(0));
+        DB::flushQueryLog();
+        $page->reloadOnly(['projects', 'projects_pages', 'unfiled_pages'], fn() => expect($cards())->toBe(1));
+    });
 });
 
 test('paging one list reloads it and both pagers, not the other list', function () {

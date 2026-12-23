@@ -21,6 +21,7 @@ use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -39,13 +40,14 @@ final class ProjectController extends Controller
         }
 
         $user = $request->user();
+        $query = Arr::except($request->query(), ['create']);
         $unfiled = $access->applications($user, $team)
             ->whereNull('project_id')
             ->with('server')
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(self::UNFILED_PER_PAGE)
-            ->withQueryString()
+            ->appends($query)
             ->fragment('no-project');
 
         if ($unfiled->isEmpty() && $unfiled->currentPage() > 1) {
@@ -56,7 +58,7 @@ final class ProjectController extends Controller
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(self::PROJECTS_PER_PAGE, pageName: 'projects_page')
-            ->withQueryString();
+            ->appends($query);
 
         if ($projects->isEmpty() && $projects->currentPage() > 1) {
             return redirect()->to($projects->url($projects->lastPage()));
