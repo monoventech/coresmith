@@ -187,11 +187,18 @@ test('the firewall keeps the detected ssh port open rather than assuming 22', fu
         ->and($body)->toContain("awk '/sshd/ {print \$4}'");
 });
 
+function installErrorTrap(): string
+{
+    preg_match('/^on_failure\(\) \{\n.*?^\}$/ms', installScriptBody(), $failure);
+
+    return "set -Eeuo pipefail\nerror() { printf '%s\\n' \"\$1\" >&2; }\nLOG_FILE=/dev/null\n" . $failure[0] . "\ntrap on_failure ERR\n";
+}
+
 /**
  * @param  array<string, string>  $fakes
  * @return array{0: list<string>, 1: string}
  */
-function installFirewallRun(array $fakes): array
+function installFirewallRun(array $fakes, bool $strict = false): array
 {
     preg_match('/^configure_firewall\(\) \{\n.*?^\}$/ms', installScriptBody(), $function);
     $bin = sys_get_temp_dir() . '/install-firewall-' . bin2hex(random_bytes(4));
@@ -203,7 +210,7 @@ function installFirewallRun(array $fakes): array
         chmod("{$bin}/{$command}", 0755);
     }
 
-    $process = new Process(['bash', '-c', $function[0] . "\nrun() { \"\$@\"; }\nsuccess() { printf '%s\\n' \"\$1\"; }\nwarn() { printf '%s\\n' \"\$1\"; }\nSSH_PORT=2222\nconfigure_firewall\n"], null, ['PATH' => $bin . ':/usr/bin:/bin']);
+    $process = new Process(['bash', '-c', ($strict ? installErrorTrap() : '') . $function[0] . "\nrun() { \"\$@\"; }\nsuccess() { printf '%s\\n' \"\$1\"; }\nwarn() { printf '%s\\n' \"\$1\"; }\nSSH_PORT=2222\nconfigure_firewall\n"], null, ['PATH' => $bin . ':/usr/bin:/bin']);
     $process->run();
     $calls = is_file($log) ? file($log, FILE_IGNORE_NEW_LINES) : [];
 
@@ -218,6 +225,54 @@ test('a ufw firewall that is already on keeps its own ssh rules, and only the we
 
     expect($calls)->toBe(['status', 'allow 80/tcp', 'allow 443/tcp', 'allow 443/udp'])
         ->and($output)->toContain('left its SSH rules as they were');
+});
+
+test('a ufw that cannot say its status leaves the installer quiet under its own error trap, and gets turned on', function () {
+    [$calls, $output] = installFirewallRun(['ufw' => "[ \"\$1\" = status ] && exit 1\nexit 0"], strict: true);
+
+    expect($output)->not->toContain('The installer stopped')
+        ->and($calls)->toContain('allow 2222/tcp');
+});
+
+/**
+ * @return array{0: list<string>, 1: string}
+ */
+function installPostgresChecksRun(string $answer): array
+{
+    preg_match('/fatal "The installer has no password for PostgreSQL[^\n]*\n(.*?)\n\s*success "PostgreSQL database/s', installScriptBody(), $block);
+    $bin = sys_get_temp_dir() . '/install-postgres-' . bin2hex(random_bytes(4));
+    mkdir($bin);
+    $log = $bin . '/calls';
+    file_put_contents("{$bin}/sudo", "#!/bin/sh\nshift 2\nexec \"\$@\"\n");
+    file_put_contents("{$bin}/psql", "#!/bin/sh\nprintf '%s\\n' \"\$*\" >> " . escapeshellarg($log) . "\n{$answer}\n");
+    chmod("{$bin}/sudo", 0755);
+    chmod("{$bin}/psql", 0755);
+
+    $process = new Process(['bash', '-c', installErrorTrap() . "DB_USER=coresmith\nDB_NAME=coresmith\nDB_PASSWORD=secret\n" . $block[1] . "\n"], null, ['PATH' => $bin . ':/usr/bin:/bin']);
+    $process->run();
+    $calls = is_file($log) ? file($log, FILE_IGNORE_NEW_LINES) : [];
+
+    array_map(unlink(...), glob($bin . '/*') ?: []);
+    rmdir($bin);
+
+    return [$calls, trim($process->getOutput() . $process->getErrorOutput())];
+}
+
+test('the PostgreSQL role and database are made when missing and left alone when they exist', function () {
+    [$missing] = installPostgresChecksRun("[ \"\$1\" = -tAc ] && exit 0\nexit 0");
+    [$present] = installPostgresChecksRun("[ \"\$1\" = -tAc ] && { printf '1\\n'; exit 0; }\nexit 0");
+
+    expect(array_values(array_filter($missing, fn(string $call): bool => str_starts_with($call, '-c '))))->toBe([
+        "-c CREATE ROLE \"coresmith\" WITH LOGIN PASSWORD 'secret';",
+        '-c CREATE DATABASE "coresmith" OWNER "coresmith";',
+    ])->and(array_filter($present, fn(string $call): bool => str_starts_with($call, '-c ')))->toBe([]);
+});
+
+test('a PostgreSQL check that fails makes what it checked and leaves the installer quiet under its own error trap', function () {
+    [$calls, $output] = installPostgresChecksRun("[ \"\$1\" = -tAc ] && exit 2\nexit 0");
+
+    expect($output)->not->toContain('The installer stopped')
+        ->and(count(array_filter($calls, fn(string $call): bool => str_starts_with($call, '-c '))))->toBe(2);
 });
 
 test('a ufw firewall that was off is turned on with ssh kept open, so the install locks nobody out', function () {
