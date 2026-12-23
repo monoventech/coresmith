@@ -10,6 +10,7 @@
     import TeamSwitcher from '@/components/shell/TeamSwitcher.svelte'
     import TopBar from '@/components/shell/TopBar.svelte'
     import * as Sheet from '@/components/ui/sheet'
+    import { announcement } from '@/lib/announce.svelte'
     import { closeExplorer, explorerInline, explorerState, initializeExplorer } from '@/lib/explorer.svelte'
     import { getInitials } from '@/lib/initials'
     import { follow, livePaused, SHARED, toggleLive } from '@/lib/live.svelte'
@@ -101,6 +102,7 @@
         }}
         data-testid="skip-link">Skip to content</a
     >
+    <p class="sr-only" role="status" data-testid="announcer">{announcement()}</p>
     <Rail onAccount={() => (account = true)} onResume={resume} />
 
     {#if explorer && inline}

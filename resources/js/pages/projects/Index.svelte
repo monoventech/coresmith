@@ -140,7 +140,9 @@
             aria-labelledby="no-project"
             data-testid="no-project"
         >
-            <h2 id="no-project" class="type-label m-0 scroll-mt-6 text-muted-foreground">No project</h2>
+            <h2 id="no-project" tabindex="-1" class="type-label m-0 scroll-mt-6 text-muted-foreground outline-none">
+                No project
+            </h2>
             <p class="m-0 mt-1 mb-2 text-[12.5px] text-muted-foreground">
                 Apps show here until someone adds them to a project.
             </p>

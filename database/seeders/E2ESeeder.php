@@ -54,6 +54,7 @@ use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Git\OAuthRepositoryCatalog;
@@ -1073,6 +1074,12 @@ final class E2ESeeder extends Seeder
         foreach (range(1, ProjectController::UNFILED_PER_PAGE + 1) as $n) {
             $name = sprintf('rubble-%02d', $n);
             Application::factory()->for($quarry)->for($pit)->create(['base_port' => 8700 + $n * 10, 'name' => $name, 'slug' => "quarry-{$name}", 'domain' => "{$name}.example.invalid"]);
+        }
+
+        foreach (range(1, DeletedDatabases::PER_PAGE + 1) as $n) {
+            $name = sprintf('spoil_%02d', $n);
+            $spoil = ManagedDatabase::factory()->postgres()->for($quarry)->for($pit)->create(['name' => $name, 'db_user' => $name, 'created_at' => now()->subMonth(), 'dropped_at' => now()->subHours($n), 'deleted_at' => now()->subHours($n), 'backups_kept_until' => now()->addDays(7)->subHours($n)]);
+            app(DatabaseBackups::class)->keep($spoil, new BackupListing([new Backup('20261221023000', Backup::at('20261221023000'), 524_288, path: "/var/coresmith/backups/{$name}/{$name}-20261221023000.sql.gz")]), 31_536_000);
         }
     }
 
