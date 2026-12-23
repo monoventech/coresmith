@@ -2,12 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Enums\TeamRole;
 use App\Http\Controllers\ProjectController;
 use App\Models\Application;
+use App\Models\Deployment;
+use App\Models\ManagedDatabase;
 use App\Models\Project;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Teams\TeamAccess;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 
@@ -91,6 +95,79 @@ test('the projects tab costs the same queries for twelve projects or thirteen, a
 
     expect($queries(13, 1))->toBe($queries(12, 1))
         ->and($queries(12, 5))->toBe($queries(12, 1));
+});
+
+test('the projects tab builds its cards in the same queries for one project or twelve', function () {
+    $queries = function (int $projects): int {
+        $fleet = projectsTabTeam($projects);
+        foreach ($fleet['projects'] as $index => $project) {
+            $application = Application::factory()->for($fleet['team'])->for($fleet['server'])->create(['name' => "app-{$index}", 'project_id' => $project->id]);
+            Deployment::factory()->for($application)->succeeded()->create();
+            ManagedDatabase::factory()->for($fleet['team'])->for($fleet['server'])->create(['name' => "db_{$index}", 'project_id' => $project->id]);
+        }
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($fleet['owner'])->get(route('projects.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
+            ->has('projects', $projects)
+            ->where('projects.0.meta', '1 app · 1 database')
+            ->where('projects.0.latest.application', 'app-0'));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(ProjectController::PROJECTS_PER_PAGE))->toBe($queries(1));
+});
+
+/**
+ * @return array{fleet: array{team: Team, owner: User, server: Server, projects: list<Project>}, alpha: list<Application>, beta: list<Application>}
+ */
+function projectsTabTwoProjects(): array
+{
+    $fleet = projectsTabTeam(2);
+    $make = fn(Project $project, string $name): Application => Application::factory()->for($fleet['team'])->for($fleet['server'])->create(['name' => $name, 'project_id' => $project->id]);
+    $alpha = array_map(fn(string $name): Application => $make($fleet['projects'][0], $name), ['a-1', 'a-2', 'a-3', 'a-4', 'a-5']);
+    $beta = array_map(fn(string $name): Application => $make($fleet['projects'][1], $name), ['b-1', 'b-2']);
+    ManagedDatabase::factory()->for($fleet['team'])->for($fleet['server'])->create(['name' => 'b_db', 'project_id' => $fleet['projects'][1]->id]);
+    Deployment::factory()->for($alpha[4])->create(['created_at' => now()->subHour()]);
+    Deployment::factory()->for($beta[0])->create(['created_at' => now()->subHours(2)]);
+    Deployment::factory()->for($beta[1])->create(['created_at' => now()->subHours(3)]);
+
+    return ['fleet' => $fleet, 'alpha' => $alpha, 'beta' => $beta];
+}
+
+test('each card on a page names, counts and dates only its own apps', function () {
+    $made = projectsTabTwoProjects();
+
+    $this->actingAs($made['fleet']['owner'])->get(route('projects.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('projects.0.meta', '5 apps')
+        ->where('projects.0.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['a-1', 'a-2', 'a-3', 'a-4'])
+        ->where('projects.0.more', 1)
+        ->where('projects.0.latest.application', 'a-5')
+        ->where('projects.1.meta', '2 apps · 1 database')
+        ->where('projects.1.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['b-1', 'b-2'])
+        ->where('projects.1.more', 0)
+        ->where('projects.1.latest.application', 'b-1'));
+});
+
+test('each card on a page shows only what someone it is shared with in part may see', function () {
+    $made = projectsTabTwoProjects();
+    $team = $made['fleet']['team'];
+    $admin = User::factory()->create(['current_team_id' => $team->id]);
+    $team->members()->attach($admin, ['role' => TeamRole::Admin->value, 'sees_everything' => false]);
+    app(TeamAccess::class)->sync($team, $admin, false, [], [], array_map(fn(Project $project): string => $project->id, $made['fleet']['projects']), [], [$made['alpha'][0]->id, $made['beta'][0]->id]);
+
+    $this->actingAs($admin->fresh())->get(route('projects.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page
+        ->where('projects.0.meta', '4 apps')
+        ->where('projects.0.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['a-2', 'a-3', 'a-4', 'a-5'])
+        ->where('projects.0.more', 0)
+        ->where('projects.0.latest.application', 'a-5')
+        ->where('projects.1.meta', '1 app · 1 database')
+        ->where('projects.1.apps', fn($apps): bool => collect($apps)->pluck('name')->all() === ['b-2'])
+        ->where('projects.1.latest.application', 'b-2'));
 });
 
 test('paging one list reloads it and both pagers, not the other list', function () {

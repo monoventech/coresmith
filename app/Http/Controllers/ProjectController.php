@@ -53,7 +53,6 @@ final class ProjectController extends Controller
         }
 
         $projects = $access->projects($user, $team)
-            ->with('team')
             ->orderBy('name')
             ->orderBy('id')
             ->paginate(self::PROJECTS_PER_PAGE, pageName: 'projects_page')
@@ -71,7 +70,7 @@ final class ProjectController extends Controller
                 'servers' => $servers->count(),
                 'applications' => $servers->sum(fn(Server $server): int => $server->applications->count()) + $fleet->sharedApplications()->count(),
             ],
-            'projects' => fn(): array => collect($projects->items())->map(fn(Project $project): array => $presenter->card($project, $user))->values()->all(),
+            'projects' => fn(): array => $presenter->cards($projects->getCollection(), $user, $team),
             'projects_pages' => Paging::present($projects),
             'unfiled' => collect($unfiled->items())->map(fn(Application $application): array => [
                 'id' => $application->getKey(),
