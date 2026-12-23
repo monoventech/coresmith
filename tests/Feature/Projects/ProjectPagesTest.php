@@ -265,3 +265,26 @@ test('the projects tab loads the team once for one project or five', function ()
 
     expect($lookups(5))->toBe($lookups(1));
 });
+
+test('a project page lists who can see it in the same queries for two members or six', function () {
+    $queries = function (int $people): int {
+        $fleet = projectPagesFleet();
+        collect(range(1, $people))->each(function (int $n) use ($fleet) {
+            $developer = $n % 2 === 0;
+            $person = projectPagesPerson($fleet['team'], $developer ? TeamRole::Developer : TeamRole::Admin, everything: false);
+            app(TeamAccess::class)->sync($fleet['team'], $person, false, [], [], [$fleet['project']->id], [], $developer ? [$fleet['shop']->id] : []);
+        });
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($fleet['owner'])->get(route('projects.show', $fleet['project']))->assertOk()
+            ->assertInertia(fn(AssertableInertia $page) => $page->has('people', $people + 1));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(2);
+
+    expect($queries(6))->toBe($queries(2));
+});

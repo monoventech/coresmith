@@ -40,6 +40,9 @@ final class TeamAccess
     /** @var array<string, list<string>> */
     private array $developers = [];
 
+    /** @var array<string, list<string>> */
+    private array $owned = [];
+
     public function seesEverything(User $user, Team $team): bool
     {
         return $this->membership($user, $team)['everything'];
@@ -264,7 +267,10 @@ final class TeamAccess
         return $this->seesEverything($user, $team) || in_array($project->getKey(), $this->projectIds($user, $team), true);
     }
 
-    public function seesWholeProject(User $user, Project $project): bool
+    /**
+     * @param  array{applications: list<string>, databases: list<string>}|null  $contents
+     */
+    public function seesWholeProject(User $user, Project $project, ?array $contents = null): bool
     {
         $team = $project->team;
 
@@ -278,8 +284,15 @@ final class TeamAccess
 
         $granted = $this->granted($user, $team);
 
-        return in_array($project->getKey(), $granted['projects'], true)
-            && !$project->applications()->whereIn('id', $granted['withheld_applications'])->exists()
+        if (!in_array($project->getKey(), $granted['projects'], true)) {
+            return false;
+        }
+
+        if ($contents !== null) {
+            return array_intersect($contents['applications'], $granted['withheld_applications']) === [] && array_intersect($contents['databases'], $granted['withheld_databases']) === [];
+        }
+
+        return !$project->applications()->whereIn('id', $granted['withheld_applications'])->exists()
             && !$project->databases()->whereIn('id', $granted['withheld_databases'])->exists();
     }
 
@@ -409,6 +422,13 @@ final class TeamAccess
                 'withheld_databases' => $pick('database', 'database_id', true),
             ];
         }
+
+        $developers = array_values(array_filter($ids, fn(string $id): bool => $this->memberships[$team->getKey() . ':' . $id]['developer']));
+        $own = $developers === [] ? collect() : Project::query()->where('team_id', $team->getKey())->whereIn('created_by', $developers)->get(['id', 'created_by'])->groupBy('created_by');
+
+        foreach ($developers as $id) {
+            $this->owned[$team->getKey() . ':' . $id] ??= $own->get($id, collect())->pluck('id')->values()->all();
+        }
     }
 
     /**
@@ -486,7 +506,7 @@ final class TeamAccess
             return [];
         }
 
-        return array_values(Project::query()->where('team_id', $team->getKey())->where('created_by', $user->getKey())->pluck('id')->all());
+        return $this->owned[$team->getKey() . ':' . $user->getKey()] ??= array_values(Project::query()->where('team_id', $team->getKey())->where('created_by', $user->getKey())->pluck('id')->all());
     }
 
     /**
@@ -556,6 +576,6 @@ final class TeamAccess
     {
         $key = $team->getKey() . ':' . $user->getKey();
 
-        unset($this->memberships[$key], $this->grants[$key], $this->reached[$key], $this->developers[$key]);
+        unset($this->memberships[$key], $this->grants[$key], $this->reached[$key], $this->developers[$key], $this->owned[$key]);
     }
 }

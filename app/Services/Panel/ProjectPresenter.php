@@ -313,8 +313,11 @@ final class ProjectPresenter
     private function people(Project $project): array
     {
         $team = $project->team;
+        $members = $team->members()->orderBy('name')->get();
+        $contents = ['applications' => $project->applications()->pluck('id')->all(), 'databases' => $project->databases()->pluck('id')->all()];
+        $this->access->prime($team, $members);
 
-        return $team->members()->orderBy('name')->get()
+        return $members
             ->filter(fn(User $member): bool => $this->access->canSeeProject($member, $project))
             ->map(fn(User $member): array => [
                 'name' => $member->name,
@@ -322,7 +325,7 @@ final class ProjectPresenter
                 'reach' => match (true) {
                     $this->access->seesEverything($member, $team) => 'Sees everything',
                     $project->addedBy($member) => 'Created it',
-                    $this->access->seesWholeProject($member, $project) => 'Shared with them',
+                    $this->access->seesWholeProject($member, $project, $contents) => 'Shared with them',
                     default => 'Shared in part',
                 },
             ])
