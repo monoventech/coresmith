@@ -112,6 +112,7 @@ final class FleetSnapshot
             ->whereIn('server_id', $this->servers()->modelKeys())
             ->where('recorded_at', '>=', now()->subMinutes(self::FRESH_METRIC_MINUTES))
             ->orderByDesc('recorded_at')
+            ->groupLimit(1, 'server_id')
             ->get()
             ->unique('server_id')
             ->keyBy('server_id');
@@ -434,14 +435,25 @@ final class FleetSnapshot
             ];
         }
 
+        $finished = $this->applicationsQuery()
+            ->select('applications.id')
+            ->addSelect(['finished' => Deployment::query()
+                ->select('deployments.id')
+                ->whereColumn('deployments.application_id', 'applications.id')
+                ->whereIn('deployments.status', [DeploymentStatus::Succeeded->value, DeploymentStatus::Failed->value])
+                ->newestFirst()
+                ->limit(1)])
+            ->pluck('finished')
+            ->filter()
+            ->values()
+            ->all();
         $failed = Deployment::query()
-            ->whereIn('application_id', $this->applicationsQuery()->select('id'))
-            ->whereIn('status', [DeploymentStatus::Succeeded->value, DeploymentStatus::Failed->value])
+            ->whereKey($finished)
+            ->where('status', DeploymentStatus::Failed->value)
             ->with('application.server')
             ->newestFirst()
             ->get()
-            ->unique('application_id')
-            ->filter(fn(Deployment $deployment): bool => $deployment->status === DeploymentStatus::Failed && $deployment->application !== null);
+            ->filter(fn(Deployment $deployment): bool => $deployment->application !== null);
 
         foreach ($failed as $deployment) {
             $items[] = [

@@ -607,6 +607,51 @@ test('this machine with password login off, or not read yet, needs no attention 
     'not read yet' => [['ssh_hardening' => 'owner']],
 ]);
 
+test('attention reads one finished deploy per app, however many it has had', function () {
+    $team = Team::factory()->create();
+    $server = fleetServer($team);
+    foreach (['shop', 'blog'] as $name) {
+        $application = Application::factory()->for($team)->for($server)->create(['name' => $name]);
+        Deployment::factory()->for($application)->count(5)->sequence(fn($sequence): array => ['status' => $sequence->index === 0 ? DeploymentStatus::Failed : DeploymentStatus::Succeeded, 'created_at' => now()->subMinutes(10 + $sequence->index)])->create();
+    }
+    $read = 0;
+    Deployment::retrieved(function () use (&$read): void {
+        $read++;
+    });
+
+    expect(collect((new FleetSnapshot($team))->attention())->pluck('subject')->sort()->values()->all())->toBe(['blog', 'shop'])
+        ->and($read)->toBe(2);
+});
+
+test('apps whose last deploy failed are listed newest failure first', function () {
+    $team = Team::factory()->create();
+    $server = fleetServer($team);
+    $older = Application::factory()->for($team)->for($server)->create(['name' => 'older']);
+    $newer = Application::factory()->for($team)->for($server)->create(['name' => 'newer']);
+    Deployment::factory()->for($older)->create(['status' => DeploymentStatus::Failed, 'created_at' => now()->subHour()]);
+    Deployment::factory()->for($newer)->create(['status' => DeploymentStatus::Failed, 'created_at' => now()->subMinute()]);
+
+    expect(collect((new FleetSnapshot($team))->attention())->pluck('subject')->all())->toBe(['newer', 'older']);
+});
+
+test('the latest readings are read one a server, however many came in', function () {
+    $team = Team::factory()->create();
+    $servers = [fleetServer($team), fleetServer($team)];
+    foreach ($servers as $server) {
+        foreach (range(1, 10) as $minutes) {
+            fleetMetric($server, (float) $minutes, minutesAgo: $minutes);
+        }
+    }
+    $read = 0;
+    ServerMetric::retrieved(function () use (&$read): void {
+        $read++;
+    });
+    $fleet = new FleetSnapshot($team);
+
+    expect(array_map(fn(Server $server): float => (float) $fleet->latestMetric($server)->disk_percent, $servers))->toBe([1.0, 1.0])
+        ->and($read)->toBe(2);
+});
+
 test('an app is judged by its newest deploy when two were made in the same second', function () {
     $team = Team::factory()->create();
     $application = Application::factory()->for($team)->for(fleetServer($team))->create(['name' => 'shop']);
