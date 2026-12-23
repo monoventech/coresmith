@@ -22,10 +22,8 @@ use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
-use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Spatie\Activitylog\Models\Activity;
 use Throwable;
 
 final readonly class DeletedDatabases
@@ -36,20 +34,30 @@ final readonly class DeletedDatabases
 
     public const SECONDS = 10;
 
-    public function __construct(private DatabaseHistories $histories, private RestorePlaces $places, private BackupRows $rows, private OffsiteBackups $offsite, private DatabaseBackups $backups, private SSHConnectionManager $connections) {}
+    public const SOON_MINUTES = 15;
+
+    public function __construct(private DatabaseHistories $histories, private OffsiteBackups $offsite, private DatabaseBackups $backups, private SSHConnectionManager $connections) {}
+
+    public function keeps(ManagedDatabase $database): bool
+    {
+        $server = $database->server;
+
+        return in_array($database->type, [DatabaseType::Postgresql, DatabaseType::Mysql], true)
+            && $database->status === ManagedDatabase::READY
+            && ($database->last_backup_at !== null || ($server !== null && DatabaseHistory::of($server, $database->type)?->state === DatabaseHistory::ON))
+            && !$this->shared($database);
+    }
 
     public function keep(ManagedDatabase $database, CarbonInterface $before): void
     {
-        if (!in_array($database->type, [DatabaseType::Postgresql, DatabaseType::Mysql], true)) {
-            return;
+        if ($this->keeps($database)) {
+            $database->forceFill(['dropped_at' => $before, 'backups_kept_until' => now()->addDays(self::KEEP_DAYS)])->saveQuietly();
         }
-
-        $database->forceFill(['dropped_at' => $before, 'backups_kept_until' => now()->addDays(self::KEEP_DAYS)])->saveQuietly();
     }
 
     public function open(ManagedDatabase $database): bool
     {
-        return $database->trashed() && $database->backups_kept_until?->isFuture() === true;
+        return $database->trashed() && $database->backups_kept_until?->isFuture() === true && !$this->shared($database);
     }
 
     public function mayBringBack(User $user, ManagedDatabase $database): bool
@@ -81,35 +89,11 @@ final readonly class DeletedDatabases
             return ['at' => $moment->format('Y-m-d\TH:i:s'), 'when' => Backup::moment($moment->setTimezone((string) config('app.timezone', 'UTC'))->format('YmdHis'))];
         }
 
-        return $history->state === DatabaseHistory::ON && $history->usable()->where('taken_at', '<=', $moment)->exists() ? ['soon' => true] : null;
-    }
+        $waiting = $history->state === DatabaseHistory::ON
+            && $database->dropped_at->gt(now()->subMinutes(self::SOON_MINUTES))
+            && $history->usable()->where('taken_at', '<=', $moment)->exists();
 
-    /**
-     * @return array<string, mixed>
-     */
-    public function present(Request $request, User $user, Server $server, ManagedDatabase $database): array
-    {
-        $moment = $this->moment($database);
-        $history = isset($moment['at']) ? DatabaseHistory::of($server, $database->type) : null;
-        $deletedBy = Activity::query()->where('subject_type', $database->getMorphClass())->where('subject_id', $database->getKey())->where('description', 'database_deleted')->latest('id')->first()?->causer;
-
-        return [
-            'server' => ['id' => $server->id, 'key' => $server->getRouteKey(), 'name' => (string) $server->name, 'href' => route('servers.databases.index', $server)],
-            'database' => [
-                'id' => $database->id,
-                'name' => (string) $database->name,
-                'type' => $database->type?->value,
-                'deleted_on' => $database->deleted_at?->format('M j, H:i'),
-                'deleted_by' => $deletedBy instanceof User ? (string) $deletedBy->name : null,
-                'kept_until' => $database->backups_kept_until?->format('M j'),
-                's3' => $this->offsite->covers($database),
-            ],
-            'backups' => $this->rows->listed($request, $database),
-            'moment' => $moment,
-            'restore_places' => $this->places->for($user, $database),
-            'moment_places' => $history === null ? [] : $this->places->for($user, $database, $this->histories->majors($history)),
-            'can' => ['forget' => $user->can('delete', $database), 'download' => $user->can('viewCredentials', $database)],
-        ];
+        return $waiting ? ['soon' => true] : null;
     }
 
     public function forget(ManagedDatabase $database): ?string
@@ -158,6 +142,16 @@ final readonly class DeletedDatabases
                 return $failed->getMessage() === OffsiteCleanupFailed::unreachable()->getMessage()
                     ? "Coresmith couldn't reach the bucket, so the copies of {$name} are still there. Try again in a minute."
                     : "The bucket didn't let Coresmith delete the copies of {$name}. Allow its access key s3:DeleteObject, then try again.";
+            }
+
+            try {
+                $left = $this->offsite->listed($destination, $database);
+            } catch (Throwable) {
+                return "Coresmith deleted the copies of {$name} but couldn't check the bucket afterwards. Try again to make sure they're gone.";
+            }
+
+            if ($left !== []) {
+                return "Some copies of {$name} are still in your bucket. Try again to delete the rest.";
             }
         }
 
@@ -211,11 +205,11 @@ final readonly class DeletedDatabases
     {
         $name = (string) $database->name;
 
-        if (preg_match('/^[a-z0-9_]+$/', $name) !== 1 || in_array($name, DatabaseCreator::ENGINES_OWN, true)) {
+        if (preg_match('/^[a-z0-9_]+$/D', $name) !== 1 || in_array($name, DatabaseCreator::ENGINES_OWN, true) || $this->shared($database)) {
             return null;
         }
 
-        return ManagedDatabase::query()->where('server_id', $database->server_id)->where('name', $name)->exists() ? null : DatabaseManager::BACKUP_ROOT . '/' . $name;
+        return DatabaseManager::BACKUP_ROOT . '/' . $name;
     }
 
     /**
@@ -237,5 +231,15 @@ final readonly class DeletedDatabases
         return (new LengthAwarePaginator($rows->forPage($current, self::PER_PAGE)->values(), $rows->count(), self::PER_PAGE, $current, ['path' => $path, 'pageName' => 'deleted_page']))
             ->withQueryString()
             ->fragment('deleted');
+    }
+
+    private function shared(ManagedDatabase $database): bool
+    {
+        return ManagedDatabase::withTrashed()
+            ->where('server_id', $database->server_id)
+            ->where('name', $database->name)
+            ->whereKeyNot($database->getKey())
+            ->where(fn($query) => $query->whereNull('deleted_at')->orWhere('backups_kept_until', '>', now()))
+            ->exists();
     }
 }

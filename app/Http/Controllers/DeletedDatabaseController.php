@@ -19,7 +19,7 @@ final class DeletedDatabaseController extends Controller
 {
     public function destroy(Request $request, Server $server, ManagedDatabase $database, DeletedDatabases $deleted): RedirectResponse
     {
-        abort_if($server->trashed() || $database->server_id !== $server->id || !$deleted->open($database), 404);
+        abort_if($database->server_id !== $server->id || !$deleted->open($database), 404);
         $this->authorize('delete', $database);
         $request->validate(['confirm' => ['required', 'string', Rule::in([(string) $database->name])]], ['confirm.*' => "Type {$database->name} exactly to confirm."]);
 

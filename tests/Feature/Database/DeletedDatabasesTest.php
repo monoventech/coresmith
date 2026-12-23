@@ -121,18 +121,25 @@ function deletedDbEngine(Server $server, string $version = '17.6'): Server
     return $server;
 }
 
-function deletedDbBucket(Server $server, int $deleteStatus = 204): ArrayObject
+function deletedDbBucket(Server $server, int $deleteStatus = 204, bool $sticky = false, int $listStatus = 200): ArrayObject
 {
     $deletes = new ArrayObject;
+    $kept = new ArrayObject(['acme/forge-01/orders/orders-20261222023000.sql.gz', 'acme/forge-01/orders/orders-20261221023000.sql.gz']);
     BackupDestination::factory()->for($server->team)->create(['bucket' => 'acme-backups', 'endpoint' => null, 'region' => 'eu-central-1', 'prefix' => null]);
-    Http::fake(function (HttpRequest $request) use ($deletes, $deleteStatus) {
+    Http::fake(function (HttpRequest $request) use ($deletes, $kept, $deleteStatus, $sticky, $listStatus) {
         if ($request->method() === 'DELETE') {
-            $deletes[] = urldecode((string) parse_url($request->url(), PHP_URL_PATH));
+            $key = ltrim(urldecode((string) parse_url($request->url(), PHP_URL_PATH)), '/');
+            $deletes[] = $key;
+            $deleteStatus === 204 && !$sticky && $kept->exchangeArray(array_values(array_filter($kept->getArrayCopy(), fn(string $one): bool => !str_ends_with($key, $one))));
 
             return Http::response($deleteStatus === 204 ? '' : '<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>', $deleteStatus);
         }
 
-        return Http::response('<?xml version="1.0"?><ListBucketResult><Contents><Key>acme/forge-01/orders/orders-20261222023000.sql.gz</Key><Size>2048</Size></Contents><Contents><Key>acme/forge-01/orders/orders-20261221023000.sql.gz</Key><Size>2048</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>');
+        if ($listStatus !== 200) {
+            return Http::response('<?xml version="1.0"?><Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>', $listStatus);
+        }
+
+        return Http::response('<?xml version="1.0"?><ListBucketResult>' . implode('', array_map(fn(string $key): string => "<Contents><Key>{$key}</Key><Size>2048</Size></Contents>", $kept->getArrayCopy())) . '<IsTruncated>false</IsTruncated></ListBucketResult>');
     });
 
     return $deletes;
@@ -158,7 +165,7 @@ beforeEach(function () {
 });
 
 test('deleting a database keeps its backups for a week', function (DatabaseType $type) {
-    [$server, $database, $owner] = deletedDbSetup($type);
+    [$server, $database, $owner] = deletedDbSetup($type, attributes: ['last_backup_at' => now()->subDay()]);
     $transport = (new FakeSSHTransport)->onCommand('DROP DATABASE', fn() => $this->travel(5)->seconds());
 
     deletedDbThrough($transport, fn() => $this->actingAs($owner)->delete(route('servers.databases.destroy', [$server, $database]), ['confirm' => 'shop'])->assertSessionHas('success'));
@@ -508,4 +515,148 @@ test('afterwards its page and its routes are gone', function () {
     $this->actingAs($owner)->get(route('servers.databases.show', [$server, 'orders']))->assertNotFound();
     deletedDbThrough(deletedDbOnServer(), fn() => $this->actingAs($owner)->post(route('servers.databases.copy', [$server, 'orders']), ['stamp' => '20261222023000'])->assertNotFound());
     deletedDbForget($orders, $owner, deletedDbOnServer())->assertNotFound();
+    $this->actingAs($owner)->post(route('servers.databases.back', [$server, 'orders']), ['moment' => '2026-12-22T12:00:00'])->assertNotFound();
+});
+
+test('by id, the page and every action refuse a database past its week or on a removed server', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    $expired = deletedDbGone($server, 'expired', ['backups_kept_until' => now()->subMinute()]);
+    $orders = deletedDbGone($server, 'orders');
+    $calls = fn(ManagedDatabase $database, Server $at): array => [
+        'page' => fn(): TestResponse => $this->actingAs($owner)->get(route('servers.databases.show', [$at, $database->id])),
+        'download' => fn(): TestResponse => $this->actingAs($owner)->get(route('servers.databases.backups.download', [$at, $database->id, '20261222023000'])),
+        'copy' => fn(): TestResponse => $this->actingAs($owner)->post(route('servers.databases.copy', [$at, $database->id]), ['stamp' => '20261222023000']),
+        'back' => fn(): TestResponse => $this->actingAs($owner)->post(route('servers.databases.back', [$at, $database->id]), ['moment' => '2026-12-22T13:00:00']),
+        'delete' => fn(): TestResponse => $this->actingAs($owner)->delete(route('servers.databases.backups.destroy', [$at, $database->id]), ['confirm' => (string) $database->name]),
+    ];
+
+    deletedDbThrough(deletedDbOnServer(), function () use ($calls, $expired, $server) {
+        foreach ($calls($expired, $server) as $call) {
+            $call()->assertNotFound();
+        }
+    });
+    $server->delete();
+    deletedDbThrough(deletedDbOnServer(), function () use ($calls, $orders, $server) {
+        foreach ($calls($orders, Server::withTrashed()->findOrFail($server->id)) as $call) {
+            $call()->assertNotFound();
+        }
+    });
+
+    Queue::assertNothingPushed();
+    expect(deletedDbRow($orders)->backups_kept_until)->not->toBeNull();
+});
+
+test("a deleted database's backup downloads during its week", function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    deletedDbBucket($server);
+
+    $response = deletedDbThrough((new FakeSSHTransport)->refuseConnections(), fn() => $this->actingAs($owner)->get(route('servers.databases.backups.download', [$server, $orders->id, '20261222023000'])));
+
+    $response->assertRedirect();
+    expect((string) $response->headers->get('Location'))->toContain('orders-20261222023000.sql.gz');
+});
+
+test('delete-now refuses when listing the bucket fails, and leaves the server alone', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    $deletes = deletedDbBucket($server, listStatus: 403);
+    $transport = deletedDbOnServer();
+
+    $response = deletedDbForget($orders, $owner, $transport);
+
+    expect($response->isRedirect(route('servers.databases.index', $server)))->toBeFalse()
+        ->and((string) session('error'))->toStartWith("Coresmith couldn't list the copies in S3.")
+        ->and(session('success'))->toBeNull()
+        ->and(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'rm -rf')))->toBe([])
+        ->and($deletes->count())->toBe(0)
+        ->and(deletedDbRow($orders)->backups_kept_until)->not->toBeNull();
+});
+
+test('it says so when copies are still in the bucket after deleting', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    $deletes = deletedDbBucket($server, sticky: true);
+
+    deletedDbForget($orders, $owner, deletedDbOnServer())->assertSessionHas('error', 'Some copies of orders are still in your bucket. Try again to delete the rest.');
+
+    expect($deletes->count())->toBe(2)
+        ->and(deletedDbRow($orders)->backups_kept_until)->not->toBeNull();
+});
+
+test('a deleted database whose name a live database on its server now holds stays closed', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    $orders = deletedDbGone($server, 'orders', ['last_offsite_key' => 'acme/forge-01/orders/orders-20261222023000.sql.gz']);
+    ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'orders', 'db_user' => 'orders_back', 'port' => 5432, 'status' => ManagedDatabase::READY]);
+    $deletes = deletedDbBucket($server);
+
+    $this->actingAs($owner)->get(route('servers.databases.index', $server))->assertInertia(fn(Assert $page) => $page->where('deleted', []));
+    $this->actingAs($owner)->get(route('servers.databases.show', [$server, $orders->id]))->assertNotFound();
+    deletedDbThrough(deletedDbOnServer(), fn() => $this->actingAs($owner)->delete(route('servers.databases.backups.destroy', [$server, $orders->id]), ['confirm' => 'orders'])->assertNotFound());
+
+    expect($deletes->count())->toBe(0);
+});
+
+test('a second delete under a name that is still kept opens no week of its own', function () {
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbGone($server, 'orders');
+    $again = ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'orders', 'db_user' => 'orders_two', 'port' => 5432, 'status' => ManagedDatabase::READY, 'last_backup_at' => now()->subDay()]);
+
+    deletedDbThrough(new FakeSSHTransport, fn() => $this->actingAs($owner)->delete(route('servers.databases.destroy', [$server, $again]), ['confirm' => 'orders'])->assertSessionHas('success', 'Deleted orders and its user from forge-01.'));
+
+    expect(deletedDbRow($again)->backups_kept_until)->toBeNull();
+});
+
+test('a database with nothing to bring back opens no week, and the confirmation promises none', function (array $attributes) {
+    [$server, $database, $owner] = deletedDbSetup(attributes: $attributes);
+
+    deletedDbThrough(new FakeSSHTransport, fn() => $this->actingAs($owner)->delete(route('servers.databases.destroy', [$server, $database]), ['confirm' => 'shop'])->assertSessionHas('success', 'Deleted shop and its user from forge-01.'));
+
+    expect(deletedDbRow($database)->backups_kept_until)->toBeNull();
+})->with([
+    'never backed up' => [[]],
+    'never made' => [['status' => ManagedDatabase::FAILED, 'last_backup_at' => '2026-12-21 02:30:00']],
+]);
+
+test('a database the server keeps every change of opens a week without a backup', function () {
+    [$server, $database, $owner] = deletedDbSetup();
+    deletedDbHistory($server, '2026-12-21 00:00:00', '2026-12-22 14:00:00');
+
+    deletedDbThrough(new FakeSSHTransport, fn() => $this->actingAs($owner)->delete(route('servers.databases.destroy', [$server, $database]), ['confirm' => 'shop'])->assertSessionHas('success', 'Deleted shop and its user from forge-01. You can bring it back until Dec 29.'));
+
+    expect(deletedDbRow($database)->backups_kept_until)->not->toBeNull();
+});
+
+test('the delete dialog knows whether a delete keeps anything', function () {
+    [$server, $plain, $owner] = deletedDbSetup();
+    $backedUp = ManagedDatabase::factory()->for($server->team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => 'ledger', 'db_user' => 'ledger', 'port' => 5432, 'status' => ManagedDatabase::READY, 'last_backup_at' => now()->subDay()]);
+    $afterDelete = fn(ManagedDatabase $database): array => $this->actingAs($owner)->get(route('servers.databases.show', [$server, $database]))->viewData('page')['props']['after_delete'];
+
+    expect($afterDelete($plain))->toBe(['keeps' => false, 'own' => false])
+        ->and($afterDelete($backedUp))->toBe(['keeps' => true, 'own' => false]);
+});
+
+test('the moment stops being on its way a quarter of an hour after the delete', function () {
+    [$server, , $owner] = deletedDbSetup();
+    $orders = deletedDbGone($server, 'orders', ['dropped_at' => now()->subMinutes(20), 'deleted_at' => now()->subMinutes(20)]);
+    deletedDbHistory($server, '2026-12-21 00:00:00', now()->subMinutes(30)->toDateTimeString());
+    deletedDbListing($orders);
+
+    expect(deletedDbPage($orders, $owner)['moment'])->toBeNull();
+});
+
+test('a deleted test copy is listed and comes back from a backup', function () {
+    Queue::fake();
+    [$server, , $owner] = deletedDbSetup();
+    deletedDbEngine($server);
+    deletedDbGone($server, 'orders_test', ['branch' => ['of' => (string) Str::ulid()]]);
+
+    $this->actingAs($owner)->get(route('servers.databases.index', $server))->assertInertia(fn(Assert $page) => $page->where('deleted.0.name', 'orders_test'));
+    deletedDbThrough((new FakeSSHTransport)->respondTo('find ', "orders_test-20261222023000.sql.gz\t2048\n"), fn() => $this->actingAs($owner)->post(route('servers.databases.copy', [$server, 'orders_test']), ['stamp' => '20261222023000'])->assertSessionHas('success'));
+
+    Queue::assertPushed(FillNewDatabase::class);
 });

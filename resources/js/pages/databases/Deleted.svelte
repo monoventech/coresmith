@@ -179,7 +179,6 @@
         serverName={server.name}
         databaseName={database.name}
         {backups}
-        schedule={{ every: 'night', kept: 7, last: null, error: null }}
         restore={null}
         s3={database.s3}
         canRestore
@@ -189,7 +188,9 @@
             : null}
         gaveUp={polls >= LISTING_POLLS}
         description="Bring {database.name} back from one of these. Coresmith makes a new database and leaves the backups as they are."
-        emptyText="{database.name} has no backups left, so there's nothing to bring it back from."
+        emptyText={ready
+            ? `${database.name} has no backups left. You can still bring it back as it was just before the delete.`
+            : `${database.name} has no backups left, so there's nothing to bring it back from.`}
         action={{ label: 'Bring back', aria: (when) => `Bring ${database.name} back from the backup of ${when}` }}
         onRestore={askCopy}
         onCopy={askCopy}

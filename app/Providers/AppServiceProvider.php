@@ -67,6 +67,8 @@ use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
+    private const DELETED_DATABASE_ROUTES = ['servers.databases.show', 'servers.databases.backups.download', 'servers.databases.copy', 'servers.databases.back', 'servers.databases.backups.destroy'];
+
     /**
      * Register any application services.
      */
@@ -206,7 +208,7 @@ class AppServiceProvider extends ServiceProvider
 
             return $named(ManagedDatabase::query())->first()
                 ?? $this->switchedAway($route, $server, $value)
-                ?? ($route?->allowsTrashedBindings() === true ? $named(ManagedDatabase::onlyTrashed()->latest('deleted_at'))->first() : null)
+                ?? (in_array($route?->getName(), self::DELETED_DATABASE_ROUTES, true) ? $named(ManagedDatabase::onlyTrashed()->latest('deleted_at'))->first() : null)
                 ?? $named(SqliteDatabase::query()->whereHas('application'))->firstOrFail();
         });
 

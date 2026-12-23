@@ -53,7 +53,7 @@ test('deleting a MySQL database drops it and its user from the server, then remo
     $this->actingAs($admin)
         ->delete(route('servers.databases.destroy', [$server, $database]), ['confirm' => 'shop_production'])
         ->assertRedirect(route('servers.databases.index', $server))
-        ->assertSessionHas('success', 'Deleted shop_production and its user from forge-07. You can bring it back from its backups until ' . now()->addDays(7)->format('M j') . '.');
+        ->assertSessionHas('success', 'Deleted shop_production and its user from forge-07.');
 
     $commands = implode("\n", $transport->commands());
 
@@ -204,5 +204,5 @@ test('deleting a database seen only through its project goes back to the fleet',
     $this->actingAs($admin)
         ->delete(route('servers.databases.destroy', [$server, $database]), ['confirm' => 'shop_production'])
         ->assertRedirect(route('dashboard'))
-        ->assertSessionHas('success', 'Deleted shop_production and its user from forge-07. You can bring it back from its backups until ' . now()->addDays(7)->format('M j') . '.');
+        ->assertSessionHas('success', 'Deleted shop_production and its user from forge-07.');
 });

@@ -11,7 +11,7 @@
         serverName,
         databaseName,
         backups,
-        schedule,
+        schedule = null,
         restore,
         s3,
         canRestore,
@@ -29,7 +29,7 @@
         serverName: string
         databaseName: string
         backups: BackupList | null | undefined
-        schedule: BackupSchedule
+        schedule?: BackupSchedule | null
         restore: RestoreState | null
         s3: boolean
         canRestore: boolean
@@ -46,8 +46,8 @@
     } = $props()
 
     const running = $derived(restore?.state === 'running')
-    const when = $derived(schedule.every === 'hour' ? 'at half past every hour' : 'every night at 02:30')
-    const first = $derived(schedule.every === 'hour' ? 'at half past the hour' : 'tonight at 02:30')
+    const when = $derived(schedule?.every === 'hour' ? 'at half past every hour' : 'every night at 02:30')
+    const first = $derived(schedule?.every === 'hour' ? 'at half past the hour' : 'tonight at 02:30')
 
     function where(row: BackupRow): string {
         if (row.on_server && row.in_s3) {
@@ -62,13 +62,13 @@
     <h3 class="type-h3 m-0 mb-1">Saved backups</h3>
     <p class="mb-3 text-[12.5px] text-muted-foreground" data-testid="backups-schedule">
         {#if description}{description}{:else}Coresmith backs up {databaseName}
-            {when} and keeps the newest {schedule.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}.
+            {when} and keeps the newest {schedule?.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}.
             Restoring replaces everything in {databaseName}.{/if}
     </p>
 
-    {#if schedule.error}
+    {#if schedule?.error}
         <p class="tint-warning m-0 mb-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" data-testid="backup-error">
-            {schedule.error}
+            {schedule?.error}
         </p>
     {/if}
 

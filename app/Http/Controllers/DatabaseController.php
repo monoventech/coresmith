@@ -44,6 +44,7 @@ use App\Services\Database\DatabaseTunnel;
 use App\Services\Database\DatabaseUsage;
 use App\Services\Database\DatabaseUsers;
 use App\Services\Database\DataPresenter;
+use App\Services\Database\DeletedDatabasePresenter;
 use App\Services\Database\DeletedDatabases;
 use App\Services\Database\EnginePresenter;
 use App\Services\Database\ExtensionChange;
@@ -193,14 +194,12 @@ final class DatabaseController extends Controller
             ->with('success', "Creating {$database->name} for {$application->name}. Its connection is already in {$application->name}'s variables, so deploy {$application->name} to use it.");
     }
 
-    public function show(Request $request, Server $server, ManagedDatabase $database, BackupRows $backupRows, DeletedDatabases $deletedDatabases, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
+    public function show(Request $request, Server $server, ManagedDatabase $database, BackupRows $backupRows, DeletedDatabases $deletedDatabases, DeletedDatabasePresenter $deletedPage, DatabaseUsage $usage, TeamAccess $access, RedisUsage $redisUsage, BackupWatch $watch, DatabaseHealth $health, DatabaseTunnel $tunnel, EnginePresenter $engines, QueryStats $stats, QueryPresenter $queries, DatabaseUsers $users): Response|RedirectResponse
     {
-        abort_if($server->trashed(), 404);
-
         if ($database->trashed()) {
             abort_unless($database->server_id === $server->id && $deletedDatabases->mayBringBack($request->user(), $database), 404);
 
-            return Inertia::render('databases/Deleted', $deletedDatabases->present($request, $request->user(), $server, $database));
+            return Inertia::render('databases/Deleted', $deletedPage->page($request, $request->user(), $server, $database));
         }
 
         $this->authorize('view', $database);
@@ -218,6 +217,7 @@ final class DatabaseController extends Controller
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
+            'after_delete' => ['keeps' => $deletedDatabases->keeps($database), 'own' => app(CoresmithDatabase::class)->holds($database)],
             'database' => fn(): array => $this->summarise($database, DatabaseEngine::stoppedOn([$server->getKey()]), $server->unreachable_since !== null),
             'sqlite' => $sqlite === null ? null : $this->sqlite($server, $sqlite),
             'place' => app(ProjectPresenter::class)->place($user, $database->subject()),
@@ -495,7 +495,8 @@ final class DatabaseController extends Controller
             $own => "Removed {$database->name} from Coresmith. It's the database Coresmith itself uses on {$server->name}, so it stays there.",
             $database->onSharedRedis() => "Removed {$database->name}. The shared Redis on {$server->name} keeps what's in it.",
             $database->type === DatabaseType::Redis => "Deleted {$database->name} and its Redis instance from {$server->name}.",
-            default => "Deleted {$database->name} and its user from {$server->name}. You can bring it back from its backups until {$database->backups_kept_until?->format('M j')}.",
+            $database->backups_kept_until !== null => "Deleted {$database->name} and its user from {$server->name}. You can bring it back until {$database->backups_kept_until->format('M j')}.",
+            default => "Deleted {$database->name} and its user from {$server->name}.",
         });
     }
 

@@ -405,7 +405,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:30,1,scheduler-log')
         ->name('servers.applications.cron-jobs.log');
 
-    Route::resource('servers.databases', DatabaseController::class)->except(['edit', 'update'])->withTrashed(['index', 'show']);
+    Route::resource('servers.databases', DatabaseController::class)->except(['edit', 'update'])->withTrashed(['index']);
     Route::post('servers/{server}/databases/{database}/backup', [DatabaseController::class, 'backup'])
         ->middleware('throttle:10,1,database-backup')
         ->name('servers.databases.backup');
@@ -420,15 +420,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('servers/{server}/databases/{database}/backups/{stamp}', DatabaseBackupDownloadController::class)
         ->where('stamp', '[0-9]{14}')
         ->middleware('throttle:10,1,database-download')
-        ->name('servers.databases.backups.download')
-        ->withTrashed();
+        ->name('servers.databases.backups.download');
     Route::delete('servers/{server}/databases/{database}/backups', [DeletedDatabaseController::class, 'destroy'])
         ->middleware('throttle:6,1,database-backups-delete')
-        ->name('servers.databases.backups.destroy')
-        ->withTrashed();
+        ->name('servers.databases.backups.destroy');
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
-        ->withTrashed()
         ->name('servers.databases.copy');
     Route::get('servers/{server}/databases/{database}/test-copies/columns', [TestCopyController::class, 'columns'])
         ->middleware('throttle:20,1,database-test-copy-columns')
@@ -465,7 +462,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('servers.databases.replica.apps');
     Route::post('servers/{server}/databases/{database}/back', [DatabaseHistoryController::class, 'back'])
         ->middleware('throttle:6,1,database-back')
-        ->withTrashed()
         ->name('servers.databases.back');
     Route::post('servers/{server}/databases/{database}/password', [DatabasePasswordController::class, 'show'])
         ->middleware('throttle:30,1,database-password')

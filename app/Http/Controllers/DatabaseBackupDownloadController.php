@@ -33,11 +33,11 @@ final class DatabaseBackupDownloadController extends Controller
 
     public const SECONDS = 1200;
 
-    public function __invoke(Request $request, Server $server, ManagedDatabase $database, string $stamp, DatabaseBackups $backups, OffsiteBackups $offsite, SSHConnectionManager $connections): Response
+    public function __invoke(Request $request, Server $server, ManagedDatabase $database, string $stamp, DatabaseBackups $backups, OffsiteBackups $offsite, SSHConnectionManager $connections, DeletedDatabases $deleted): Response
     {
         $this->authorize('viewCredentials', $database);
-        abort_unless(!$server->trashed() && $database->server_id === $server->id && $database->takesBackups(), 404);
-        abort_if($database->trashed() && !app(DeletedDatabases::class)->mayBringBack($request->user(), $database), 404);
+        abort_unless($database->server_id === $server->id && $database->takesBackups(), 404);
+        abort_if($database->trashed() && !$deleted->mayBringBack($request->user(), $database), 404);
 
         $backup = $backups->find($database, $stamp);
 

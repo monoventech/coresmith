@@ -73,6 +73,7 @@
         database,
         sqlite = null,
         can,
+        after_delete = { keeps: false, own: false },
         offsite = null,
         backups = null,
         schedule = null,
@@ -121,6 +122,7 @@
             shared_redis: boolean
         }
         sqlite?: SqliteFiles | null
+        after_delete?: { keeps: boolean; own: boolean }
         can: {
             viewCredentials: boolean
             backup: boolean
@@ -997,7 +999,11 @@
                   ? `Stops and removes its Redis instance on ${server.name}, with everything in it.`
                   : sqlite
                     ? `If ${sqlite.app} doesn't use SQLite any more, stop looking for its files.`
-                    : `Drops it and its user from ${server.name}. For 7 days, you can bring it back from its backups.`}
+                    : after_delete.own
+                      ? `Removes it from Coresmith. It's the database Coresmith itself uses on ${server.name}, so it stays there.`
+                      : after_delete.keeps
+                        ? `Drops it and its user from ${server.name}. For 7 days, you can bring it back.`
+                        : `Drops it and its user from ${server.name}. Take a backup first if anything still needs the data.`}
             actions={deleteIt}
             danger
             testid="danger-zone"
@@ -1086,7 +1092,11 @@
                               ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone, and ${losers}.`
                               : sqlite
                                 ? `The backups stay on ${server.name}${offsite ? ' and in S3' : ''}, but this page goes, so you can't restore them from here. If ${sqlite.app} keeps SQLite files again, backups start again.`
-                                : `Coresmith drops it and its user from ${server.name}, and ${losers}. For 7 days, you can bring it back from its backups on the server's Databases tab. Back it up first to keep changes since the last one.`}</Dialog.Description
+                                : after_delete.own
+                                  ? `Coresmith removes it from this list. It's the database Coresmith itself uses on ${server.name}, so it stays there.`
+                                  : after_delete.keeps
+                                    ? `Coresmith drops it and its user from ${server.name}, and ${losers}. For 7 days, you can bring it back from the server's Databases tab. Back it up first if you need its latest changes.`
+                                    : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
                     >
                 </Dialog.Header>
                 <div class="mt-4">

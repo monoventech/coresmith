@@ -76,7 +76,7 @@ final class DatabaseHistoryController extends Controller
 
     public function back(Request $request, Server $server, ManagedDatabase $database, DatabaseHistories $histories, DatabaseCreator $creator, RestorePlaces $places, DeletedDatabases $deleted): RedirectResponse
     {
-        abort_if($server->trashed() || ($database->trashed() && !$deleted->mayBringBack($request->user(), $database)), 404);
+        abort_if($database->trashed() && !$deleted->mayBringBack($request->user(), $database), 404);
         $this->assertKept($server, $database);
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
