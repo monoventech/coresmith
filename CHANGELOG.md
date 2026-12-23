@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.83 (2026-12-23)
+
+### Fixed
+- fix: server scripts that set pipefail never pipe into a grep that stops early (#429)
+- fix: the release script and the installer never pipe into grep -q (#428)
+
+### Changed
+- chore: pki-framework 1.6.5, past advisory PKSA-5fcg-ymjr-sx1z (#432)
+- test: the corpus swaps Slim-Skeleton, which Composer can no longer install, for another plain PHP Slim app (#431)
+- test: mocked pages change state when the request arrives, not before the click (#430)
+
 ## v0.8.82 (2026-12-23)
 
 ### Added
