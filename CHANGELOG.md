@@ -11,6 +11,18 @@
 - test: the corpus swaps Slim-Skeleton, which Composer can no longer install, for another plain PHP Slim app (#431)
 - test: mocked pages change state when the request arrives, not before the click (#430)
 
+## Fixed
+
+- **The installer leaves your firewall's SSH rules alone.** If ufw was already on with a long list of rules, the installer could read it as off. It then allowed SSH from anywhere, over rules that had limited who could reach it. This could only happen while the installer ran.
+- **Security update for a library that comes with Coresmith's sign-in,** past [GHSA-p4fv-3wh4-fgcj](https://github.com/Spomky-Labs/pki-framework/security/advisories/GHSA-p4fv-3wh4-fgcj). Coresmith doesn't turn passkeys on, so it never ran the code it affects.
+- **Add an app and Edit setup find a JavaScript app's lockfile in a folder with a great many files.** Reading the repository could miss it there, and suggest npm for an app that uses pnpm, Yarn or Bun.
+- **Going back in time on PostgreSQL no longer stops after installing a missing locale.** On a server with many locales installed, Coresmith could install the one the database needs, fail to see it, and stop with "Coresmith couldn't install that".
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+- If you installed Coresmith on a server where ufw was already on, check its SSH rules with `sudo ufw status`. Updating doesn't change them.
+
 ## v0.8.82 (2026-12-23)
 
 ### Added
