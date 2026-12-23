@@ -76,6 +76,8 @@ test.describe('going back in time', () => {
         await dialog(page).getByRole('button', { name: 'Turn it on' }).click()
         await sent
         await loaded
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await expect(card(page).getByRole('status')).toHaveText('Turning it on. PostgreSQL on forge-01 restarts once.')
     })
 
     test('on MySQL it names MySQL and promises no restart, and MariaDB says it restarts', async ({ page }) => {
