@@ -26,6 +26,8 @@ use Inertia\Response;
 
 final class ProjectController extends Controller
 {
+    public const PROJECTS_PER_PAGE = 12;
+
     public const UNFILED_PER_PAGE = 50;
 
     public function index(Request $request, ProjectPresenter $presenter, TeamAccess $access): Response|RedirectResponse
@@ -50,6 +52,17 @@ final class ProjectController extends Controller
             return redirect()->to($unfiled->url($unfiled->lastPage()));
         }
 
+        $projects = $access->projects($user, $team)
+            ->with('team')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->paginate(self::PROJECTS_PER_PAGE, pageName: 'projects_page')
+            ->withQueryString();
+
+        if ($projects->isEmpty() && $projects->currentPage() > 1) {
+            return redirect()->to($projects->url($projects->lastPage()));
+        }
+
         $fleet = FleetSnapshot::forRequest($request, $team, $user);
         $servers = $fleet->servers();
 
@@ -58,7 +71,8 @@ final class ProjectController extends Controller
                 'servers' => $servers->count(),
                 'applications' => $servers->sum(fn(Server $server): int => $server->applications->count()) + $fleet->sharedApplications()->count(),
             ],
-            'projects' => $access->projects($user, $team)->with('team')->orderBy('name')->get()->map(fn(Project $project): array => $presenter->card($project, $user))->values(),
+            'projects' => fn(): array => collect($projects->items())->map(fn(Project $project): array => $presenter->card($project, $user))->values()->all(),
+            'projects_pages' => Paging::present($projects),
             'unfiled' => collect($unfiled->items())->map(fn(Application $application): array => [
                 'id' => $application->getKey(),
                 'name' => $application->name,

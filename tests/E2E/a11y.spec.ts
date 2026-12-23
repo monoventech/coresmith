@@ -456,6 +456,7 @@ const OTHER_TEAM_PAGES: [string, Visit][] = [
     ['Setup before GitHub is connected', direct('/acme/setup')],
     ['Setup with a provider to connect', direct('/foundry/setup?step=1')],
     ['Setup while a server is being created', direct('/kiln/setup?step=2')],
+    ['Projects with more than a page', direct('/quarry/projects')],
     [
         'Setup for a member before GitHub is connected',
         async (page) => {

@@ -21,6 +21,7 @@ use App\Enums\TeamRole;
 use App\Enums\TerminalMode;
 use App\Enums\TerminalStatus;
 use App\Exceptions\ProcessDidNotStart;
+use App\Http\Controllers\ProjectController;
 use App\Jobs\CheckDefaultDomain;
 use App\Jobs\InstallRuntimes;
 use App\Jobs\ReadSchedulerLog;
@@ -34,6 +35,7 @@ use App\Models\Deployment;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
+use App\Models\Project;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Service;
@@ -60,6 +62,7 @@ use App\Services\Moves\MoveFile;
 use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\Network\SeededAddressResolver;
 use App\Services\Panel\CronJobs;
+use App\Services\Panel\ProjectPresenter;
 use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessStartAdvice;
 use App\Services\Runtime\JsTooling;
@@ -1053,6 +1056,19 @@ final class E2ESeeder extends Seeder
 
         $this->harbor($owner);
         $this->gitHosts($owner);
+        $this->quarry($owner);
+    }
+
+    private function quarry(User $owner): void
+    {
+        $quarry = Team::factory()->create(['name' => 'Quarry', 'slug' => 'quarry', 'owner_id' => $owner->id]);
+        $quarry->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+        $pit = Server::factory()->active()->for($quarry)->create(['name' => 'quarry-01', 'host_key_fingerprint' => null]);
+        $seams = collect(range(1, ProjectController::PROJECTS_PER_PAGE + 1))->map(fn(int $n): Project => Project::factory()->for($quarry)->create(['name' => sprintf('Seam %02d', $n)]));
+
+        foreach (range(1, ProjectPresenter::CARD_APPS + 2) as $n) {
+            Application::factory()->for($quarry)->for($pit)->create(['base_port' => 8600 + $n * 10, 'name' => "seam-{$n}", 'slug' => "quarry-seam-{$n}", 'domain' => "seam-{$n}.example.invalid", 'project_id' => $seams->first()->id]);
+        }
     }
 
     private function harbor(User $owner): void

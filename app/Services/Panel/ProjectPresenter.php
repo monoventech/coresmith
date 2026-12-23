@@ -24,10 +24,13 @@ use App\Services\Projects\AppTags;
 use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Gate;
 
 final class ProjectPresenter
 {
+    public const CARD_APPS = 4;
+
     public const DEPLOYS = 10;
 
     public function __construct(private readonly TeamAccess $access) {}
@@ -37,21 +40,23 @@ final class ProjectPresenter
      */
     public function card(Project $project, User $viewer): array
     {
-        $applications = $this->applications($project, $viewer);
-        $databases = $this->databases($project, $viewer)->count();
-        $latest = Deployment::query()->whereIn('application_id', $applications->modelKeys())->with('application')->newestFirst()->first();
+        $applications = fn(): HasMany => $this->access->applications($viewer, $project->team)->where('project_id', $project->getKey());
+        $shown = $applications()->with('server')->orderBy('name')->orderBy('id')->limit(self::CARD_APPS)->get();
+        $count = $applications()->count();
+        $latest = Deployment::query()->whereIn('application_id', $applications()->select('id'))->with('application')->newestFirst()->first();
 
         return [
             'id' => $project->getKey(),
             'name' => $project->name,
             'href' => route('projects.show', $project),
-            'meta' => self::counts($applications->count(), $databases),
-            'apps' => $applications->map(fn(Application $application): array => [
+            'meta' => self::counts($count, $this->access->databases($viewer, $project->team)->where('project_id', $project->getKey())->count()),
+            'apps' => $shown->map(fn(Application $application): array => [
                 'id' => $application->getKey(),
                 'name' => $application->name,
                 'tags' => $application->tags,
                 'state' => ApplicationPresenter::state($application, $application->server),
             ])->values()->all(),
+            'more' => $count - $shown->count(),
             'latest' => $latest?->application === null ? null : [
                 'application' => $latest->application->name,
                 'when' => Formats::when($latest->started_at ?? $latest->created_at),

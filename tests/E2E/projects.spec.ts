@@ -63,6 +63,28 @@ test.describe('projects', () => {
         await expect(page).toHaveURL(/[?&]page=2/)
     })
 
+    test('projects come twelve a page, and a card names four apps and counts the rest', async ({ page }) => {
+        try {
+            await page.goto('/quarry/projects')
+
+            const pager = page.getByRole('navigation', { name: 'Project pages' })
+
+            await expect(pager.getByTestId('pager-range')).toHaveText('1–12 of 13 projects')
+            await expect(page.getByTestId('project-card')).toHaveCount(12)
+            await expect(card(page, 'Seam 01').getByTestId('project-card-app')).toHaveCount(4)
+            await expect(card(page, 'Seam 01')).toContainText('and 2 more')
+
+            await pager.getByTestId('pager-next').click()
+
+            await expect(pager.getByTestId('pager-range')).toHaveText('13 of 13 projects')
+            await expect(page.getByTestId('project-card')).toHaveCount(1)
+            await expect(card(page, 'Seam 13')).toBeVisible()
+            await expect(page).toHaveURL(/[?&]projects_page=2/)
+        } finally {
+            await page.goto('/monoven/dashboard')
+        }
+    })
+
     test('a project page shows each app with its tags and last deploy, then deploys, servers and who can see it', async ({
         page
     }) => {
