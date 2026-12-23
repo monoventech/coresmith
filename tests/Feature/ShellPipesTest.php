@@ -44,6 +44,17 @@ function shellPipesFind(string $script): array
         ->all();
 }
 
+/**
+ * @param  list<string>  $paths
+ * @return list<string>
+ */
+function shellPipesIn(array $paths): array
+{
+    return collect($paths)
+        ->flatMap(fn(string $path): array => array_map(fn(string $line): string => Str::after($path, base_path() . '/') . ': ' . $line, shellPipesFind((string) file_get_contents($path))))
+        ->all();
+}
+
 test('the check finds every way of piping into a grep that stops early', function (string $script) {
     expect(shellPipesFind($script))->toHaveCount(1);
 })->with([
@@ -77,9 +88,7 @@ test('the check leaves alone what is not a pipe into an early grep', function (s
 
 test('a script that sets pipefail never pipes into a grep that stops early, which can stop the writer and fail the pipeline', function () {
     $scripts = shellPipesScripts();
-    $pipes = collect($scripts)
-        ->flatMap(fn(string $path): array => array_map(fn(string $line): string => Str::after($path, base_path() . '/') . ': ' . $line, shellPipesFind((string) file_get_contents($path))))
-        ->all();
+    $pipes = shellPipesIn($scripts);
 
     expect($scripts)->not->toBeEmpty()
         ->and($pipes)->toBe([]);
@@ -87,9 +96,7 @@ test('a script that sets pipefail never pipes into a grep that stops early, whic
 
 test('a server script in a file that sets pipefail never pipes into a grep that stops early', function () {
     $files = shellPipesServerScripts();
-    $pipes = collect($files)
-        ->flatMap(fn(string $path): array => array_map(fn(string $line): string => Str::after($path, base_path() . '/') . ': ' . $line, shellPipesFind((string) file_get_contents($path))))
-        ->all();
+    $pipes = shellPipesIn($files);
 
     expect($files)->toContain(app_path('Services/Detection/RepositoryReader.php'), app_path('Services/Database/History/PostgresHistoryScripts.php'))
         ->and($pipes)->toBe([]);
