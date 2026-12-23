@@ -75,9 +75,7 @@ final class UpdateApplicationSetupRequest extends StoreApplicationRequest
 
     public function githubConnection(): ?SourceProvider
     {
-        $application = $this->application();
-
-        return $application?->source_provider_id === null ? null : SourceProvider::query()->find($application->source_provider_id);
+        return $this->application()?->sourceProvider;
     }
 
     protected function keptSqliteFile(): ?string

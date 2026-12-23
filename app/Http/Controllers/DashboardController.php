@@ -47,7 +47,7 @@ final class DashboardController extends Controller
             ]);
         }
 
-        $fleet = new FleetSnapshot($team, $user);
+        $fleet = FleetSnapshot::forRequest($request, $team, $user);
         $servers = $fleet->servers();
         $shared = $fleet->sharedApplications();
         $applications = $servers->sum(fn(Server $server): int => $server->applications->count()) + $shared->count();

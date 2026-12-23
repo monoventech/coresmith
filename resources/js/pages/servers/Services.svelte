@@ -68,7 +68,10 @@
 {:else}
     <div
         id="services"
-        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card"
+        tabindex="-1"
+        role="region"
+        aria-label="Services"
+        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card outline-none"
         data-testid="services-table"
     >
         <div class={cn(columns, 'border-b border-border px-5.5 py-3 max-sm:px-4')}>

@@ -294,6 +294,17 @@ test.describe('Stack detection on Add an app', () => {
         expect(new URL(asked[0]).searchParams.get('repository_branch')).toBe('main')
     })
 
+    test('a server that does not answer is named as one within seconds, so the form says why', async ({ page }) => {
+        await page.unrouteAll({ behavior: 'ignoreErrors' })
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/shop.git')
+
+        await expect(detection(page)).toContainText(
+            "Coresmith couldn't reach bench-01 over SSH, so it couldn't read the repository. Try again once the server is back.",
+            { timeout: 20_000 }
+        )
+    })
+
     test('a start-script server is named after the server package Coresmith found, instead of Other server', async ({
         page
     }) => {

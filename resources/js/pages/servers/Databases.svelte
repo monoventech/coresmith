@@ -4,12 +4,14 @@
 
 <script lang="ts">
     import AppHead from '@/components/AppHead.svelte'
+    import DeletedDatabases from '@/components/databases/DeletedDatabases.svelte'
     import EmptyState from '@/components/EmptyState.svelte'
     import Pager from '@/components/Pager.svelte'
     import ServerHeaderView from '@/components/servers/ServerHeader.svelte'
     import StateDot from '@/components/StateDot.svelte'
     import { Button } from '@/components/ui/button'
     import * as Dialog from '@/components/ui/dialog'
+    import type { DeletedDatabaseRow } from '@/lib/databases'
     import { databaseState } from '@/lib/databases'
     import { toneText } from '@/lib/fleet'
     import type { Pages } from '@/lib/paging'
@@ -41,7 +43,9 @@
         notes = { external: false, shared_redis: false, sqlite: false, only_sqlite: false },
         can,
         shared_redis = null,
-        holds = []
+        holds = [],
+        deleted = [],
+        deleted_pages = null
     }: {
         server: ServerHeader
         databases: DatabaseRow[]
@@ -50,6 +54,8 @@
         can: { create: boolean; update: boolean }
         shared_redis?: { databases: number; can_turn_off: boolean } | null
         holds?: { engine: string; server: string; href: string | null }[]
+        deleted?: DeletedDatabaseRow[]
+        deleted_pages?: Pages | null
     } = $props()
 
     let turningOff = $state(false)
@@ -129,7 +135,10 @@
 {:else}
     <div
         id="databases"
-        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card"
+        tabindex="-1"
+        role="region"
+        aria-label="Databases"
+        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card outline-none"
         data-testid="databases-table"
     >
         <div class={cn(columns, 'border-b border-border px-5.5 py-3')}>
@@ -192,6 +201,10 @@
             </p>
         </div>
     </div>
+{/if}
+
+{#if deleted.length > 0 && deleted_pages}
+    <DeletedDatabases {deleted} pages={deleted_pages} />
 {/if}
 
 <Dialog.Root bind:open={turningOff}>

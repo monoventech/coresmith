@@ -72,6 +72,8 @@ test('server events are described in plain words', function (string $description
     'reboot accepted by the provider' => ['server_reboot_requested', ['via' => 'Hetzner Cloud'], 'Hetzner Cloud accepted a reboot of web-1'],
     'reboot accepted by a provider it cannot name' => ['server_reboot_requested', [], 'Its provider accepted a reboot of web-1'],
     'removed apps cleared' => ['removed_apps_cleared', ['apps' => 3], 'Folders cleared on web-1 for 3 apps removed over 7 days ago'],
+    'deleted databases cleared' => ['deleted_databases_cleared', ['databases' => 3], 'Backups cleared on web-1 for 3 databases deleted over 7 days ago'],
+    'one deleted database cleared' => ['deleted_databases_cleared', ['databases' => 1], 'Backups cleared on web-1 for 1 database deleted over 7 days ago'],
     'PostgreSQL upgraded' => ['engine_upgraded', ['engine' => 'PostgreSQL', 'type' => 'postgresql', 'from' => 16, 'to' => 18], 'PostgreSQL on web-1 upgraded from 16 to 18'],
     'PostgreSQL upgraded before versions had a type' => ['engine_upgraded', ['engine' => 'PostgreSQL', 'from' => 16, 'to' => 18], 'PostgreSQL on web-1 upgraded from 16 to 18'],
     'MySQL upgraded' => ['engine_upgraded', ['engine' => 'MySQL', 'type' => 'mysql', 'from' => 800, 'to' => 804], 'MySQL on web-1 upgraded from 8.0 to 8.4'],
@@ -218,6 +220,16 @@ test('a deleted database is still named in the activity', function () {
     $database->delete();
 
     expect(feedSentence((new ActivityFeed)->forTeam($team)[0]))->toBe('Database shop_production deleted');
+});
+
+test("a deleted database's backups deleted at once are described", function () {
+    [$team, $server] = feedFixture();
+    $database = ManagedDatabase::factory()->for($team)->for($server)->create(['name' => 'shop_production']);
+    $database->delete();
+
+    feedLog($database, 'database_backups_deleted');
+
+    expect(feedSentence((new ActivityFeed)->forTeam($team)[0]))->toBe('Backups of shop_production deleted');
 });
 
 test('a database leaving the shared Redis, and the shared Redis turned off, are described', function () {

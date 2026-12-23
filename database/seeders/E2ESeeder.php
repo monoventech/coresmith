@@ -21,6 +21,7 @@ use App\Enums\TeamRole;
 use App\Enums\TerminalMode;
 use App\Enums\TerminalStatus;
 use App\Exceptions\ProcessDidNotStart;
+use App\Http\Controllers\ProjectController;
 use App\Jobs\CheckDefaultDomain;
 use App\Jobs\InstallRuntimes;
 use App\Jobs\ReadSchedulerLog;
@@ -34,6 +35,7 @@ use App\Models\Deployment;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\MonitorAlert;
+use App\Models\Project;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Service;
@@ -52,6 +54,7 @@ use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Database\Backup;
 use App\Services\Database\BackupListing;
 use App\Services\Database\DatabaseBackups;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Git\OAuthRepositoryCatalog;
@@ -60,6 +63,7 @@ use App\Services\Moves\MoveFile;
 use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\Network\SeededAddressResolver;
 use App\Services\Panel\CronJobs;
+use App\Services\Panel\ProjectPresenter;
 use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessStartAdvice;
 use App\Services\Runtime\JsTooling;
@@ -197,7 +201,7 @@ final class E2ESeeder extends Seeder
         $this->rolledBack($this->application('rolled-back', 8010));
         $this->heldByAQueuedDeploy($this->application('held-app', 9190));
         $this->realtime('reverb-unset', 9170);
-        $this->releaseMovedOn($this->realtime('release-moved-on', 9210));
+        $this->releaseMovedOn($this->realtime('release-moved-on', 9250));
         $this->cancelFixtures($tenant->owner);
         $this->certificatesChecked($this->application('certs-app', 9180, [
             'domain' => 'certs.monoven.io',
@@ -233,12 +237,18 @@ final class E2ESeeder extends Seeder
         $this->scriptFailedLatest($this->application('scripted', 9930, ['custom_blueprint' => "bun install --frozen-lockfile\nbun run check\n"]));
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'fresh_db', 'db_user' => 'fresh_db', 'db_password' => null, 'status' => ManagedDatabase::CREATING]);
         ManagedDatabase::factory()->for($this->team)->for($this->bench)->create(['name' => 'broken_db', 'db_user' => 'broken_db', 'db_password' => null, 'status' => ManagedDatabase::FAILED]);
-        $archive = ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive']);
+        $archive = ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_archive', 'db_user' => 'bench_archive', 'last_backup_at' => now()->subHours(20)]);
         app(DatabaseBackups::class)->keep($archive, new BackupListing(array_map(
             fn(string $stamp, int $size): Backup => new Backup($stamp, Backup::at($stamp), $size, path: "/var/coresmith/backups/bench_archive/bench_archive-{$stamp}.sql.gz"),
             ['20261201023000', '20261130023000'],
             [1_468_006, 2_048],
         )), 31_536_000);
+        $deleted = ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_orders', 'db_user' => 'bench_orders', 'created_at' => now()->subMonths(2), 'dropped_at' => now()->subHours(3), 'deleted_at' => now()->subHours(3), 'backups_kept_until' => now()->addDays(7)->subHours(3)]);
+        app(DatabaseBackups::class)->keep($deleted, new BackupListing(array_map(
+            fn(string $stamp): Backup => new Backup($stamp, Backup::at($stamp), 524_288, path: "/var/coresmith/backups/bench_orders/bench_orders-{$stamp}.sql.gz"),
+            ['20261221023000', '20261220023000'],
+        )), 31_536_000);
+        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_ledger_old', 'db_user' => 'bench_ledger_old', 'created_at' => now()->subMonths(3), 'dropped_at' => now()->subDays(9), 'deleted_at' => now()->subDays(9), 'backups_kept_until' => now()->subDays(2)]);
         SqliteDatabase::factory()->for(Application::query()->where('slug', 'relay-edge')->sole())->create([
             'files' => [['path' => 'storage/relay.db', 'bytes' => 18_874_368], ['path' => 'storage/sessions.sqlite', 'bytes' => 90_112]],
             'last_backup_at' => now()->subHours(5),
@@ -1047,6 +1057,30 @@ final class E2ESeeder extends Seeder
 
         $this->harbor($owner);
         $this->gitHosts($owner);
+        $this->quarry($owner);
+    }
+
+    private function quarry(User $owner): void
+    {
+        $quarry = Team::factory()->create(['name' => 'Quarry', 'slug' => 'quarry', 'owner_id' => $owner->id]);
+        $quarry->members()->attach($owner, ['role' => TeamRole::Owner->value]);
+        $pit = Server::factory()->active()->for($quarry)->create(['name' => 'quarry-01', 'host_key_fingerprint' => null]);
+        $seams = collect(range(1, ProjectController::PROJECTS_PER_PAGE + 1))->map(fn(int $n): Project => Project::factory()->for($quarry)->create(['name' => sprintf('Seam %02d', $n)]));
+
+        foreach (range(1, ProjectPresenter::CARD_APPS + 2) as $n) {
+            Application::factory()->for($quarry)->for($pit)->create(['base_port' => 8600 + $n * 10, 'name' => "seam-{$n}", 'slug' => "quarry-seam-{$n}", 'domain' => "seam-{$n}.example.invalid", 'project_id' => $seams->first()->id]);
+        }
+
+        foreach (range(1, ProjectController::UNFILED_PER_PAGE + 1) as $n) {
+            $name = sprintf('rubble-%02d', $n);
+            Application::factory()->for($quarry)->for($pit)->create(['base_port' => 8700 + $n * 10, 'name' => $name, 'slug' => "quarry-{$name}", 'domain' => "{$name}.example.invalid"]);
+        }
+
+        foreach (range(1, DeletedDatabases::PER_PAGE + 1) as $n) {
+            $name = sprintf('spoil_%02d', $n);
+            $spoil = ManagedDatabase::factory()->postgres()->for($quarry)->for($pit)->create(['name' => $name, 'db_user' => $name, 'created_at' => now()->subMonth(), 'dropped_at' => now()->subHours($n), 'deleted_at' => now()->subHours($n), 'backups_kept_until' => now()->addDays(7)->subHours($n)]);
+            app(DatabaseBackups::class)->keep($spoil, new BackupListing([new Backup('20261221023000', Backup::at('20261221023000'), 524_288, path: "/var/coresmith/backups/{$name}/{$name}-20261221023000.sql.gz")]), 31_536_000);
+        }
     }
 
     private function harbor(User $owner): void
@@ -1057,7 +1091,7 @@ final class E2ESeeder extends Seeder
         $dock = Server::factory()->active()->for($harbor)->create(['name' => 'harbor-01', 'host_key_fingerprint' => null, 'public_addresses' => ['ipv4' => '203.0.113.40', 'ipv4_open' => true, 'ipv6' => ['2001:db8::40'], 'private' => [], 'checked_at' => $read]]);
         $pier = Server::factory()->active()->for($harbor)->create(['name' => 'harbor-02', 'host_key_fingerprint' => null, 'public_addresses' => ['ipv4' => '198.51.100.41', 'ipv4_open' => true, 'ipv6' => [], 'private' => [], 'checked_at' => $read]]);
 
-        $ledger = Application::factory()->for($harbor)->for($dock)->create(['name' => 'ledger', 'slug' => 'harbor-ledger', 'domain' => 'ledger.example.invalid', 'additional_domains' => ['ledger.apps.harbor.invalid'], 'default_domain' => 'ledger.apps.harbor.invalid', 'current_release' => '20261129-091500', 'status' => ApplicationStatus::Active]);
+        $ledger = Application::factory()->for($harbor)->for($dock)->create(['base_port' => 8900, 'name' => 'ledger', 'slug' => 'harbor-ledger', 'domain' => 'ledger.example.invalid', 'additional_domains' => ['ledger.apps.harbor.invalid'], 'default_domain' => 'ledger.apps.harbor.invalid', 'current_release' => '20261129-091500', 'status' => ApplicationStatus::Active]);
         Cache::put(CertificateCheck::cacheKey($ledger), ['domains' => [
             'ledger.example.invalid' => ['expires_at' => null, 'checked_at' => $read],
             'ledger.apps.harbor.invalid' => ['expires_at' => now()->addDays(80)->toIso8601String(), 'checked_at' => $read],
@@ -1072,11 +1106,11 @@ final class E2ESeeder extends Seeder
             ],
             'ledger.apps.harbor.invalid' => ['ready' => true, 'problems' => [], 'notes' => [], 'records' => [], 'checked_at' => $read],
         ]])->save();
-        Application::factory()->for($harbor)->for($dock)->create(['name' => 'quay', 'slug' => 'harbor-quay', 'domain' => 'quay.example.invalid', 'default_domain_off' => true, 'current_release' => '20261129-091600', 'status' => ApplicationStatus::Active]);
-        Application::factory()->for($harbor)->for($dock)->create(['name' => 'wharf', 'slug' => 'harbor-wharf', 'domain' => 'wharf.apps.harbor.invalid', 'default_domain' => 'wharf.apps.harbor.invalid', 'current_release' => '20261129-091700', 'status' => ApplicationStatus::Active]);
+        Application::factory()->for($harbor)->for($dock)->create(['base_port' => 8910, 'name' => 'quay', 'slug' => 'harbor-quay', 'domain' => 'quay.example.invalid', 'default_domain_off' => true, 'current_release' => '20261129-091600', 'status' => ApplicationStatus::Active]);
+        Application::factory()->for($harbor)->for($dock)->create(['base_port' => 8920, 'name' => 'wharf', 'slug' => 'harbor-wharf', 'domain' => 'wharf.apps.harbor.invalid', 'default_domain' => 'wharf.apps.harbor.invalid', 'current_release' => '20261129-091700', 'status' => ApplicationStatus::Active]);
 
-        foreach (array_values(self::PROJECTS) as $code) {
-            Application::factory()->for($harbor)->for($dock)->create(['name' => "berth-{$code}", 'slug' => "harbor-berth-{$code}", 'domain' => "berth-{$code}.apps.harbor.invalid", 'default_domain' => "berth-{$code}.apps.harbor.invalid", 'current_release' => '20261129-091800', 'status' => ApplicationStatus::Active]);
+        foreach (array_values(self::PROJECTS) as $index => $code) {
+            Application::factory()->for($harbor)->for($dock)->create(['base_port' => 8950 + $index * 10, 'name' => "berth-{$code}", 'slug' => "harbor-berth-{$code}", 'domain' => "berth-{$code}.apps.harbor.invalid", 'default_domain' => "berth-{$code}.apps.harbor.invalid", 'current_release' => '20261129-091800', 'status' => ApplicationStatus::Active]);
         }
 
         Cache::put(CheckDefaultDomain::cacheKey($harbor), [

@@ -381,6 +381,7 @@ final class ActivityFeed
             'server_detached' => [$this->mono($server?->name), $this->text(' detached, the VM itself is untouched')],
             'server_returned' => [$this->mono($server?->name), $this->text(' is back' . (($back = ReturningServer::describe($properties)) === null ? '' : " with {$back}"))],
             'removed_apps_cleared' => [$this->text('Folders cleared on '), $this->mono($server?->name), $this->text(' for ' . (int) ($properties['apps'] ?? 0) . ' apps removed over 7 days ago')],
+            'deleted_databases_cleared' => [$this->text('Backups cleared on '), $this->mono($server?->name), $this->text(' for ' . (int) ($properties['databases'] ?? 0) . ((int) ($properties['databases'] ?? 0) === 1 ? ' database' : ' databases') . ' deleted over 7 days ago')],
             'releases_pruned' => [$this->text('Old releases pruned on '), $this->mono($server?->name), $this->text(', ' . (int) ($properties['removed'] ?? 0) . ' removed')],
             'disk_pressure' => ($properties['level'] ?? 'warning') === 'critical'
                 ? [$this->text('Disk at ' . (int) ($properties['percent'] ?? 0) . '% on '), $this->mono($server?->name), $this->text(', deploys are paused until space is freed')]
@@ -495,6 +496,7 @@ final class ActivityFeed
             'database_test_copied' => [$this->mono($database?->name), $this->text(' made as a test copy of '), $this->mono((string) ($properties['of'] ?? '')), $this->text($this->hidden((int) ($properties['hides'] ?? 0)))],
             'database_test_refreshed' => [$this->mono($database?->name), $this->text(' refreshed from '), $this->mono((string) ($properties['of'] ?? '')), $this->text($this->hidden((int) ($properties['hides'] ?? 0)))],
             'database_deleted' => [$this->text('Database '), $this->mono($database?->name), $this->text(' deleted')],
+            'database_backups_deleted' => [$this->text('Backups of '), $this->mono($database?->name), $this->text(' deleted')],
             'database_filed' => [$this->text('Database '), $this->mono($database?->name), $this->text($this->filing($properties))],
             'database_moved_off_shared_redis' => [$this->mono($database?->name), $this->text(' moved to a Redis of its own on port ' . (int) ($properties['port'] ?? 0))],
             'shared_redis_turned_off' => [$this->text('Shared Redis turned off on '), $this->mono($server?->name)],

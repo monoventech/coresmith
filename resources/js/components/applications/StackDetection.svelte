@@ -83,7 +83,7 @@
     {:else if detection?.state === 'needs_key'}
         <p class="m-0 text-[12.5px] text-muted-foreground">
             {editing
-                ? "This form can't read git@ repositories, since Coresmith reads them with the app's deploy key. If your change needs a check, the app page asks for one before the next deploy."
+                ? "This app has no deploy key yet, so Coresmith can't read the repository here. Save, then add the key shown on the app page to the repository and check it there before the next deploy."
                 : "Coresmith reads git@ repositories with this app's deploy key, which it makes when you add the app. Add the key to the repository, then check it on the app page before the first deploy."}
         </p>
     {:else if detection?.state === 'server_not_ready'}

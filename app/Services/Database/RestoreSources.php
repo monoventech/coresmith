@@ -24,9 +24,14 @@ final class RestoreSources
 
     public static function database(ManagedDatabase $database): ?string
     {
-        $made = self::made(ManagedDatabase::query()->whereKey($database->getKey()));
+        $made = self::making($database);
 
         return $made === null ? null : "Coresmith is still making {$made->name} from {$database->name}. Delete {$database->name} once that's done.";
+    }
+
+    public static function making(ManagedDatabase $database): ?ManagedDatabase
+    {
+        return self::made(ManagedDatabase::withTrashed()->whereKey($database->getKey()));
     }
 
     public static function history(DatabaseHistory $history): ?string

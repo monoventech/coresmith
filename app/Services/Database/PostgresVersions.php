@@ -60,11 +60,11 @@ final class PostgresVersions
     /**
      * @return list<int>
      */
-    public static function toStartOn(Server $server): array
+    public static function toStartOn(Server $server, ?bool $holdsDatabases = null): array
     {
         $usual = self::usualOn($server);
         $installed = in_array(DatabaseType::Postgresql->value, (array) (((array) $server->meta)['installed_databases'] ?? []), true)
-            || ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->exists();
+            || ($holdsDatabases ?? ManagedDatabase::query()->where('server_id', $server->getKey())->where('type', DatabaseType::Postgresql)->exists());
 
         $shipped = (int) self::shippedOn($server);
 

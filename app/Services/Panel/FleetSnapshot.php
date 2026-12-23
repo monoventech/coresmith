@@ -27,6 +27,7 @@ use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Spatie\Activitylog\Models\Activity;
 
@@ -63,6 +64,19 @@ final class FleetSnapshot
 
     public function __construct(private readonly Team $team, private readonly ?User $viewer = null) {}
 
+    public static function forRequest(Request $request, Team $team, User $viewer): self
+    {
+        $key = self::class . ':' . $team->getKey() . ':' . $viewer->getKey();
+        $fleet = $request->attributes->get($key);
+
+        if (!$fleet instanceof self) {
+            $fleet = new self($team, $viewer);
+            $request->attributes->set($key, $fleet);
+        }
+
+        return $fleet;
+    }
+
     /**
      * @return Collection<int, Application>
      */
@@ -85,10 +99,11 @@ final class FleetSnapshot
     public function servers(): Collection
     {
         return $this->servers ??= $this->serversQuery()
-            ->with(['applications' => fn($query) => $query->whereIn('id', $this->applicationsQuery()->select('id'))->orderBy('name'), 'cloudProvider'])
+            ->with(['applications' => fn($query) => $query->whereIn('id', $this->applicationsQuery()->select('id'))->orderBy('name'), 'cloudProvider', 'team'])
             ->oldest()
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->tap(fn(Collection $servers) => app(RouteKeys::class)->remember(...$servers->all()));
     }
 
     public function latestMetric(Server $server): ?ServerMetric
@@ -97,6 +112,8 @@ final class FleetSnapshot
             ->whereIn('server_id', $this->servers()->modelKeys())
             ->where('recorded_at', '>=', now()->subMinutes(self::FRESH_METRIC_MINUTES))
             ->orderByDesc('recorded_at')
+            ->orderByDesc('id')
+            ->groupLimit(1, 'server_id')
             ->get()
             ->unique('server_id')
             ->keyBy('server_id');
@@ -419,14 +436,26 @@ final class FleetSnapshot
             ];
         }
 
-        $failed = Deployment::query()
-            ->whereIn('application_id', $this->applicationsQuery()->select('id'))
-            ->whereIn('status', [DeploymentStatus::Succeeded->value, DeploymentStatus::Failed->value])
+        $finished = $this->applicationsQuery()
+            ->select('applications.id')
+            ->addSelect(['finished' => Deployment::query()
+                ->select('deployments.id')
+                ->whereColumn('deployments.application_id', 'applications.id')
+                ->whereIn('deployments.status', [DeploymentStatus::Succeeded->value, DeploymentStatus::Failed->value])
+                ->newestFirst()
+                ->limit(1)])
+            ->pluck('finished')
+            ->filter()
+            ->values()
+            ->all();
+        $failed = $finished === [] ? new Collection : Deployment::query()
+            ->select(['id', 'application_id', 'number', 'release'])
+            ->whereKey($finished)
+            ->where('status', DeploymentStatus::Failed->value)
             ->with('application.server')
             ->newestFirst()
             ->get()
-            ->unique('application_id')
-            ->filter(fn(Deployment $deployment): bool => $deployment->status === DeploymentStatus::Failed && $deployment->application !== null);
+            ->filter(fn(Deployment $deployment): bool => $deployment->application !== null);
 
         foreach ($failed as $deployment) {
             $items[] = [
@@ -575,19 +604,14 @@ final class FleetSnapshot
     {
         $observed = 0;
         $expected = 0;
-        $since = now()->subDays(self::UPTIME_DAYS);
+        $windows = ServerMetric::query()
+            ->whereIn('server_id', $this->servers()->modelKeys())
+            ->where('recorded_at', '>=', now()->subDays(self::UPTIME_DAYS))
+            ->selectRaw('server_id, count(*) as readings, min(recorded_at) as first_reading')
+            ->groupBy('server_id')
+            ->get();
 
-        foreach ($this->servers() as $server) {
-            $window = ServerMetric::query()
-                ->where('server_id', $server->getKey())
-                ->where('recorded_at', '>=', $since)
-                ->selectRaw('count(*) as readings, min(recorded_at) as first_reading')
-                ->first();
-
-            if ($window === null || (int) $window->readings === 0) {
-                continue;
-            }
-
+        foreach ($windows as $window) {
             $minutes = max(1, (int) ceil(now()->diffInMinutes($window->first_reading, true)) + 1);
 
             $observed += min((int) $window->readings, $minutes);

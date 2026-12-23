@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Enums\Ability;
 use App\Enums\DeploymentStatus;
 use App\Enums\ServerStatus;
+use App\Http\Controllers\ProjectController;
 use App\Jobs\ReadSchedulerLog;
 use App\Models\Application;
 use App\Models\CloudProvider;
+use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\Server;
 use App\Models\SourceProvider;
@@ -16,11 +18,13 @@ use App\Models\User;
 use App\Rules\TwoFactorCode;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveFile;
 use App\Services\Panel\ActivityFeed;
 use App\Services\Panel\CronJobs;
+use App\Services\Panel\ProjectPresenter;
 use App\Services\Server\SchedulerLogReader;
 use App\Services\Teams\TeamAccess;
 use Database\Seeders\E2ESeeder;
@@ -245,4 +249,26 @@ test('the browser seed gives every browser project its own user with two-factor 
     }
 
     expect(array_unique($secrets))->toHaveCount(count(E2ESeeder::PROJECTS));
+});
+
+test('the browser seed gives every app on a server a base port of its own', function () {
+    e2eSeedRun();
+
+    $shared = Application::query()->selectRaw('server_id, base_port, count(*) as apps')->groupBy('server_id', 'base_port')->havingRaw('count(*) > 1')->get();
+
+    expect($shared->map(fn(Application $application): string => "{$application->base_port} on {$application->server_id}")->all())->toBe([]);
+});
+
+test('the browser seed has a team with a page of projects and one more, the first holding more apps than a card names, and a page of apps in no project and one more, and of deleted databases and one more', function () {
+    e2eSeedRun();
+
+    $quarry = Team::query()->where('slug', 'quarry')->firstOrFail();
+    $first = $quarry->projects()->orderBy('name')->firstOrFail();
+
+    expect($quarry->projects()->count())->toBe(ProjectController::PROJECTS_PER_PAGE + 1)
+        ->and($first->name)->toBe('Seam 01')
+        ->and(Application::query()->where('project_id', $first->id)->count())->toBe(ProjectPresenter::CARD_APPS + 2)
+        ->and($quarry->applications()->whereNull('project_id')->count())->toBe(ProjectController::UNFILED_PER_PAGE + 1)
+        ->and(ManagedDatabase::onlyTrashed()->where('team_id', $quarry->id)->where('backups_kept_until', '>', now())->count())->toBe(DeletedDatabases::PER_PAGE + 1)
+        ->and($quarry->members()->whereKey($quarry->owner_id)->exists())->toBeTrue();
 });

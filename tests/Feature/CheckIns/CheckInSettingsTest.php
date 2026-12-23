@@ -7,6 +7,7 @@ use App\Http\Controllers\Settings\CheckInController;
 use App\Models\CheckIn;
 use App\Models\Team;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 use Spatie\Activitylog\Models\Activity;
 
@@ -124,4 +125,22 @@ test('a page past the last shows the last one, and a new link opens on the page 
         ->assertInertia(fn(AssertableInertia $page) => $page
             ->where('check_ins.rows', fn($rows) => collect($rows)->pluck('name')->all() === ['zz-nas'])
             ->where('check_ins.opened', CheckIn::query()->where('name', 'zz-nas')->value('id')));
+});
+
+test('the check-ins list loads the team once for one check-in or five', function () {
+    $lookups = function (int $checkIns): int {
+        ['team' => $team, 'owner' => $owner] = checkInSettingsTeam();
+        CheckIn::factory()->for($team)->count($checkIns)->create(['created_by' => $owner->id]);
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($owner)->get(route('settings.notifications'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page->has('check_ins.rows', $checkIns));
+        DB::disableQueryLog();
+
+        return collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/from ["`]teams["`] where ["`]teams["`]\.["`]id["`] = /', $query['query']) === 1)->count();
+    };
+    $lookups(1);
+
+    expect($lookups(5))->toBe($lookups(1));
 });

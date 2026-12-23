@@ -23,6 +23,7 @@ use App\Services\Deployment\AppSettings;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
@@ -296,4 +297,35 @@ test('two people connecting one app take turns', function () {
     ($this->connect)($blog)->assertSessionHasErrors(['app' => 'blog is being connected to a database already. Try again in a minute.']);
     $held->release();
     ($this->connect)($blog)->assertSessionHasNoErrors();
+});
+
+test('a database page costs the same queries for one connected, nearby and left app or five of each', function () {
+    Queue::fake([RenewApplication::class, LinkServers::class]);
+    $queries = function (int $apps): int {
+        $team = Team::factory()->create();
+        $owner = connectAppMember($team);
+        $server = Server::factory()->for($team)->active()->create(['name' => 'db-01', 'os_name' => 'ubuntu']);
+        $database = connectDatabase($server, 'orders');
+        $next = connectDatabase($server, 'orders_next');
+        collect(range(1, $apps))->each(function (int $n) use ($server, $database, $next, $owner) {
+            $database->applications()->attach(connectApp($server, "used-{$n}"));
+            connectApp($server, "near-{$n}");
+            $left = connectApp($server, "left-{$n}");
+            app(DatabaseConnections::class)->connect($left, $database);
+            app(AppSettings::class)->started($left, (string) $left->env_variables);
+            $this->actingAs($owner)->post(route('servers.databases.apps.store', [$server, $next]), ['app' => $left->id, 'restart' => false])->assertSessionHasNoErrors();
+        });
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($owner)->get(route('servers.databases.show', [$server, $database]))->assertOk()
+            ->assertInertia(fn(AssertableInertia $page) => $page->has('connected', $apps * 2)->where('connected', fn($rows): bool => collect($rows)->where('left', true)->count() === $apps));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(5))->toBe($queries(1));
 });

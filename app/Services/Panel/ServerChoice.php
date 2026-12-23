@@ -60,9 +60,9 @@ final class ServerChoice
      * @param  Closure(Server): string  $href
      * @return array{servers: list<array<string, mixed>>, pages: array<string, mixed>, can: array{createServer: bool}}
      */
-    public function props(User $user, Team $team, LengthAwarePaginator $servers, Closure $href): array
+    public function props(User $user, Team $team, LengthAwarePaginator $servers, Closure $href, ?FleetSnapshot $fleet = null): array
     {
-        $fleet = new FleetSnapshot($team, $user);
+        $fleet ??= new FleetSnapshot($team, $user);
 
         return [
             'servers' => $servers->getCollection()->map(function (Server $server) use ($fleet, $href): array {

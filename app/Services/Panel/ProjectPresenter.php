@@ -24,40 +24,67 @@ use App\Services\Projects\AppTags;
 use App\Services\Teams\RouteKeys;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\Gate;
 
 final class ProjectPresenter
 {
+    public const CARD_APPS = 4;
+
     public const DEPLOYS = 10;
 
     public function __construct(private readonly TeamAccess $access) {}
 
     /**
-     * @return array<string, mixed>
+     * @param  SupportCollection<int, Project>  $projects
+     * @return list<array<string, mixed>>
      */
-    public function card(Project $project, User $viewer): array
+    public function cards(SupportCollection $projects, User $viewer, Team $team): array
     {
-        $applications = $this->applications($project, $viewer);
-        $databases = $this->databases($project, $viewer)->count();
-        $latest = Deployment::query()->whereIn('application_id', $applications->modelKeys())->with('application')->newestFirst()->first();
+        if ($projects->isEmpty()) {
+            return [];
+        }
 
-        return [
-            'id' => $project->getKey(),
-            'name' => $project->name,
-            'href' => route('projects.show', $project),
-            'meta' => self::counts($applications->count(), $databases),
-            'apps' => $applications->map(fn(Application $application): array => [
-                'id' => $application->getKey(),
-                'name' => $application->name,
-                'tags' => $application->tags,
-                'state' => ApplicationPresenter::state($application, $application->server),
-            ])->values()->all(),
-            'latest' => $latest?->application === null ? null : [
-                'application' => $latest->application->name,
-                'when' => Formats::when($latest->started_at ?? $latest->created_at),
-                'href' => route('servers.applications.deployments.show', [app(RouteKeys::class)->server($latest->application->server_id), $latest->application, $latest]),
-            ],
-        ];
+        $ids = $projects->pluck('id')->all();
+        $applications = fn(): HasMany => $this->access->applications($viewer, $team)->whereIn('project_id', $ids);
+        $shown = $applications()->with('server')->orderBy('name')->orderBy('id')->groupLimit(self::CARD_APPS, 'project_id')->get()->groupBy('project_id');
+        $counts = $applications()->toBase()->selectRaw('project_id, count(*) as total')->groupBy('project_id')->pluck('total', 'project_id');
+        $databases = $this->access->databases($viewer, $team)->whereIn('project_id', $ids)->toBase()->selectRaw('project_id, count(*) as total')->groupBy('project_id')->pluck('total', 'project_id');
+        $newest = Project::query()->whereKey($ids)->select('id')->addSelect(['newest' => Deployment::query()
+            ->select('id')
+            ->whereIn('application_id', $this->access->applications($viewer, $team)->whereColumn('applications.project_id', 'projects.id')->select('applications.id'))
+            ->newestFirst()
+            ->limit(1)])->pluck('newest', 'id');
+        $latest = Deployment::query()->whereKey($newest->filter()->values()->all())->with('application')->get()->keyBy('id');
+        $routes = app(RouteKeys::class);
+        $routes->warm($latest->map(fn(Deployment $deployment): ?string => $deployment->application?->server_id));
+
+        return $projects->map(function (Project $project) use ($shown, $counts, $databases, $newest, $latest, $routes): array {
+            $apps = $shown->get($project->getKey(), new Collection)->take(self::CARD_APPS);
+            $count = (int) $counts->get($project->getKey(), 0);
+            $newestId = $newest->get($project->getKey());
+            $deployment = $newestId === null ? null : $latest->get($newestId);
+
+            return [
+                'id' => $project->getKey(),
+                'name' => $project->name,
+                'href' => route('projects.show', $project),
+                'meta' => self::counts($count, (int) $databases->get($project->getKey(), 0)),
+                'apps' => $apps->map(fn(Application $application): array => [
+                    'id' => $application->getKey(),
+                    'name' => $application->name,
+                    'tags' => $application->tags,
+                    'state' => ApplicationPresenter::state($application, $application->server),
+                ])->values()->all(),
+                'more' => $count - $apps->count(),
+                'latest' => $deployment?->application === null ? null : [
+                    'application' => $deployment->application->name,
+                    'when' => Formats::when($deployment->started_at ?? $deployment->created_at),
+                    'href' => route('servers.applications.deployments.show', [$routes->server($deployment->application->server_id), $deployment->application, $deployment]),
+                ],
+            ];
+        })->values()->all();
     }
 
     /**
@@ -66,10 +93,10 @@ final class ProjectPresenter
     public function page(Project $project, User $viewer): array
     {
         $team = $project->team;
-        $applications = $this->applications($project, $viewer);
-        $databases = $this->databases($project, $viewer)->load('server');
+        $applications = $this->applications($project, $viewer)->loadMissing(['server.team', 'team']);
+        $databases = $this->databases($project, $viewer)->load('server.team');
         $last = $this->lastDeploys($applications);
-        $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->orderBy('name')->get();
+        $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->with('team')->orderBy('name')->get();
         $fleet = new FleetSnapshot($team, $viewer);
         $fill = Gate::forUser($viewer)->allows('fill', $project);
         $developer = $viewer->roleIn($team) === TeamRole::Developer;
@@ -207,7 +234,7 @@ final class ProjectPresenter
 
         return Deployment::query()
             ->whereIn('id', Deployment::query()->selectRaw('max(id)')->whereIn('application_id', $applications->modelKeys())->groupBy('application_id'))
-            ->with('triggeredBy')
+            ->with(['triggeredBy', 'application'])
             ->get()
             ->keyBy('application_id');
     }
@@ -313,8 +340,11 @@ final class ProjectPresenter
     private function people(Project $project): array
     {
         $team = $project->team;
+        $members = $team->members()->orderBy('name')->get();
+        $contents = ['applications' => $project->applications()->pluck('id')->all(), 'databases' => $project->databases()->pluck('id')->all()];
+        $this->access->prime($team, $members);
 
-        return $team->members()->orderBy('name')->get()
+        return $members
             ->filter(fn(User $member): bool => $this->access->canSeeProject($member, $project))
             ->map(fn(User $member): array => [
                 'name' => $member->name,
@@ -322,7 +352,7 @@ final class ProjectPresenter
                 'reach' => match (true) {
                     $this->access->seesEverything($member, $team) => 'Sees everything',
                     $project->addedBy($member) => 'Created it',
-                    $this->access->seesWholeProject($member, $project) => 'Shared with them',
+                    $this->access->seesWholeProject($member, $project, $contents) => 'Shared with them',
                     default => 'Shared in part',
                 },
             ])

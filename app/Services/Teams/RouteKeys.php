@@ -27,4 +27,25 @@ final class RouteKeys
 
         return $this->servers[$id];
     }
+
+    public function remember(Server ...$servers): void
+    {
+        foreach ($servers as $server) {
+            $this->servers[(string) $server->getKey()] = (string) ($server->handle ?? $server->getKey());
+        }
+    }
+
+    /**
+     * @param  iterable<?string>  $ids
+     */
+    public function warm(iterable $ids): void
+    {
+        $missing = collect($ids)->filter(fn(?string $id): bool => $id !== null && $id !== '' && !array_key_exists($id, $this->servers))->unique()->values()->all();
+
+        if ($missing === []) {
+            return;
+        }
+
+        $this->remember(...Server::withTrashed()->whereKey($missing)->get(['id', 'handle'])->all());
+    }
 }

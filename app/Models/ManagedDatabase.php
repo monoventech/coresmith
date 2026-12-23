@@ -92,7 +92,7 @@ class ManagedDatabase extends Model
      */
     public function usedBy(): Collection
     {
-        return $this->applications()->orderBy('name')->get();
+        return $this->applications()->with('team')->orderBy('name')->get();
     }
 
     public function server(): BelongsTo
@@ -267,6 +267,8 @@ class ManagedDatabase extends Model
             'redis_role' => RedisRole::class,
             'redis_written_at' => 'datetime',
             'files' => 'array',
+            'dropped_at' => 'datetime',
+            'backups_kept_until' => 'datetime',
         ];
     }
 

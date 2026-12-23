@@ -46,6 +46,7 @@ use App\Http\Controllers\DatabaseReplicaController;
 use App\Http\Controllers\DatabaseRestoreController;
 use App\Http\Controllers\DatabaseTablesController;
 use App\Http\Controllers\DatabaseUsersController;
+use App\Http\Controllers\DeletedDatabaseController;
 use App\Http\Controllers\DeploymentAiController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DeploymentsController;
@@ -420,6 +421,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->where('stamp', '[0-9]{14}')
         ->middleware('throttle:10,1,database-download')
         ->name('servers.databases.backups.download');
+    Route::delete('servers/{server}/databases/{database}/backups', [DeletedDatabaseController::class, 'destroy'])
+        ->middleware('throttle:6,1,database-backups-delete')
+        ->name('servers.databases.backups.destroy');
     Route::post('servers/{server}/databases/{database}/copy', DatabaseCopyController::class)
         ->middleware('throttle:6,1,database-copy')
         ->name('servers.databases.copy');

@@ -48,7 +48,7 @@ final readonly class DatabaseHandOver
         $restore = (array) $copy->restore;
         $of = ($restore['state'] ?? null) === 'done' ? ($restore['of'] ?? null) : null;
 
-        return is_string($of) ? ManagedDatabase::query()->where('team_id', $copy->team_id)->with('server')->find($of) : null;
+        return is_string($of) ? ManagedDatabase::withTrashed()->where('team_id', $copy->team_id)->with('server')->find($of) : null;
     }
 
     /**
