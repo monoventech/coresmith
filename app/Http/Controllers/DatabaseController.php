@@ -214,6 +214,7 @@ final class DatabaseController extends Controller
         $restore = $user->can('restore', $database) && $database->takesBackups();
         $sqlite = $database instanceof SqliteDatabase ? $database : null;
         $import = $restore && $database->importsData() && !$database->isTestCopy() && !app(CoresmithDatabase::class)->holds($database);
+        $usedBy = $database->usedBy();
 
         return Inertia::render('databases/Show', [
             'server' => ['id' => $server->id, 'name' => $server->name, 'href' => $access->canSeeServer($user, $server) ? route('servers.databases.index', $server) : null],
@@ -263,12 +264,12 @@ final class DatabaseController extends Controller
             'tunnel' => $sqlite === null && $user->can('viewCredentials', $database) ? $tunnel->for($user, $database) : null,
             'link_host' => $server->link_address,
             'connected' => [
-                ...$this->connected($user, $server, $database, $database->usedBy()->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
+                ...$this->connected($user, $server, $database, $usedBy->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application))),
                 ...($sqlite === null ? $this->left($user, $server, $database) : []),
             ],
-            'connected_hidden' => fn(): int => $database->usedBy()->reject(fn(Application $application): bool => $access->canSeeApplication($user, $application))->count(),
+            'connected_hidden' => fn(): int => $usedBy->reject(fn(Application $application): bool => $access->canSeeApplication($user, $application))->count(),
             'connect_href' => $sqlite === null && $user->can('viewCredentials', $database) ? route('servers.databases.apps.store', [$server, $database]) : null,
-            'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with('server')->orderBy('name')->get()
+            'apps' => !$restore || $sqlite !== null ? [] : Application::query()->near((string) $server->id, (string) $database->getKey())->with(['server', 'team'])->orderBy('name')->get()
                 ->filter(fn(Application $application): bool => $access->canSeeApplication($user, $application) && $user->can('update', $application))
                 ->map(fn(Application $application): array => [
                     'id' => $application->id,

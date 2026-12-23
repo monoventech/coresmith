@@ -10,6 +10,7 @@ namespace App\Services\Server;
 
 use App\Enums\DeploymentStatus;
 use App\Models\Application;
+use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\User;
 use App\Services\Deployment\ReleasePaths;
@@ -102,23 +103,25 @@ final readonly class ServerRuntimes
     public function usage(Server $server): array
     {
         $usage = [];
+        $applications = $server->applications()->with('team')->orderBy('name')->get();
+        $kept = Deployment::query()
+            ->whereIn('application_id', $applications->modelKeys())
+            ->where('status', DeploymentStatus::Succeeded)
+            ->whereNotNull('release')
+            ->latest('finished_at')
+            ->latest('id')
+            ->groupLimit(ReleasePaths::KEEP_RELEASES, 'application_id')
+            ->get(['id', 'application_id', 'stack'])
+            ->groupBy('application_id');
 
-        foreach ($server->applications()->orderBy('name')->get() as $application) {
+        foreach ($applications as $application) {
             $current = $application->runtimeVersions();
 
             foreach ($current as $runtime => $version) {
                 $usage["{$runtime}@{$version}"]['runs'][] = $application;
             }
 
-            $releases = $application->deployments()
-                ->where('status', DeploymentStatus::Succeeded)
-                ->whereNotNull('release')
-                ->latest('finished_at')
-                ->latest('id')
-                ->limit(ReleasePaths::KEEP_RELEASES)
-                ->get(['id', 'stack']);
-
-            foreach ($releases as $release) {
+            foreach ($kept->get($application->getKey(), collect())->take(ReleasePaths::KEEP_RELEASES) as $release) {
                 foreach ((array) (((array) $release->stack)['runtimes'] ?? []) as $runtime => $resolved) {
                     $version = is_array($resolved) ? ($resolved['version'] ?? null) : null;
 
