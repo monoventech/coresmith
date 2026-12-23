@@ -23,6 +23,36 @@
 - perf: a database page asks about the other servers in bulk, and names a system it doesn't know yet (#417)
 - perf: fleet pages read the fleet once, with no team or server lookup per row (#416)
 
+## What's new
+
+- **Bring back a deleted database.** For 7 days after you delete a PostgreSQL or MySQL database that has a backup, or whose server keeps every change, its server's **Databases** tab lists it under **Deleted databases**. Bring it back as a new database, as it was a second before the delete when the server keeps every change, or from any of its backups, on the same server or another. Then switch its apps to it. After 7 days, Coresmith deletes its backups from the server. Copies in your bucket stay. Databases deleted before 0.8.82 aren't listed, and their backups stay where they are. [Bring back a deleted database](https://coresmith.io/docs/databases/databases#bring-back-a-deleted-database)
+
+## Changed
+
+- **Edit setup reads your repository with the app's own deploy key.** For an app added from GitLab or Bitbucket, Coresmith used to add a key to the repository for a moment each time it read it. Now it uses the key that's already there, even after the GitLab or Bitbucket connection is removed. An app added by a git@ address gets its stack filled in on **Edit setup** too. If the Git host refuses the key, **Edit setup** says how to add it back, and you can still save. [GitLab and Bitbucket](https://coresmith.io/docs/git/gitlab-bitbucket)
+- **The Projects tab on Fleet shows 12 projects a page,** with page numbers below them when a team has more.
+
+## Fixed
+
+- **Reading a repository no longer puts its key or token in a file on the server.** To suggest an app's stack or check its repository, Coresmith used to copy the deploy key or GitHub token into a file on the server and delete it after the read. Now the read holds it in memory, so nothing is left behind if the connection drops partway through.
+- **Security update for a library Coresmith's pages use,** past [GHSA-mc5p-3gj7-h877](https://github.com/advisories/GHSA-mc5p-3gj7-h877). Coresmith never called the function it affects.
+- **Pages load faster on big teams.** On a team with 13 members and 116 servers, one of which runs 153 apps, these pages now make fewer database queries:
+  - Fleet: 51 instead of 318
+  - a server's Apps tab: 60 instead of 223
+  - a database's page: 87 instead of 555
+  - a project's page: 82 instead of 107
+  - Settings, Team: 50 instead of 102
+  - a page of the audit log: 41 instead of 47
+- **A long deploy history no longer slows every page down.** To show which apps' last deploy failed, every page read the team's whole history of succeeded and failed deploys. Now it reads one for each app. In our tests, with 198 apps and 100 deploys each, a page took 62 ms instead of 447 ms.
+- **Paging through a list keeps your place when you use the keyboard.** After Next, Previous or a page number, focus lands where the page moved to, or stays on the pager when the list pages in place, and screen readers hear the new range, such as "51–100 of 160 apps". Before, focus went back to the top of the page.
+- **Where a replica can go says when Coresmith doesn't know a server's system yet,** instead of a sentence with the system missing.
+- **A Git host Coresmith can't find or reach is named as one.** When a git@ address had a mistyped host, or the host didn't answer, deploys, repository checks and Auto deploy said the deploy key was refused.
+- **Reading a repository gives up on a server that doesn't answer after about 10 seconds,** not 30, and says Coresmith couldn't reach it. This covers Add an app, Edit setup and the repository check on the app's page.
+
+## Upgrading
+
+- Update soon from **Settings**, **General**, since this release carries security fixes. Your apps keep running.
+
 ## v0.8.81 (2026-12-22)
 
 ### Added
