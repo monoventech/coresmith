@@ -239,6 +239,12 @@ final class E2ESeeder extends Seeder
             ['20261201023000', '20261130023000'],
             [1_468_006, 2_048],
         )), 31_536_000);
+        $deleted = ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_orders', 'db_user' => 'bench_orders', 'created_at' => now()->subMonths(2), 'dropped_at' => now()->subHours(3), 'deleted_at' => now()->subHours(3), 'backups_kept_until' => now()->addDays(7)->subHours(3)]);
+        app(DatabaseBackups::class)->keep($deleted, new BackupListing(array_map(
+            fn(string $stamp): Backup => new Backup($stamp, Backup::at($stamp), 524_288, path: "/var/coresmith/backups/bench_orders/bench_orders-{$stamp}.sql.gz"),
+            ['20261221023000', '20261220023000'],
+        )), 31_536_000);
+        ManagedDatabase::factory()->postgres()->for($this->team)->for($this->bench)->create(['name' => 'bench_ledger_old', 'db_user' => 'bench_ledger_old', 'created_at' => now()->subMonths(3), 'dropped_at' => now()->subDays(9), 'deleted_at' => now()->subDays(9), 'backups_kept_until' => now()->subDays(2)]);
         SqliteDatabase::factory()->for(Application::query()->where('slug', 'relay-edge')->sole())->create([
             'files' => [['path' => 'storage/relay.db', 'bytes' => 18_874_368], ['path' => 'storage/sessions.sqlite', 'bytes' => 90_112]],
             'last_backup_at' => now()->subHours(5),
