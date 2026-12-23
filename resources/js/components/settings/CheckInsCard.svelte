@@ -135,7 +135,8 @@
 
 <section
     id="check-ins"
-    class="max-w-165 scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card"
+    tabindex="-1"
+    class="max-w-165 scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card outline-none"
     aria-labelledby="check-ins-title"
     data-testid="check-ins-card"
 >

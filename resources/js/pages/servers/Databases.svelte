@@ -135,7 +135,8 @@
 {:else}
     <div
         id="databases"
-        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card"
+        tabindex="-1"
+        class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card outline-none"
         data-testid="databases-table"
     >
         <div class={cn(columns, 'border-b border-border px-5.5 py-3')}>

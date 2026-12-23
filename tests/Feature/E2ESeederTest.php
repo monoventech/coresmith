@@ -9,6 +9,7 @@ use App\Http\Controllers\ProjectController;
 use App\Jobs\ReadSchedulerLog;
 use App\Models\Application;
 use App\Models\CloudProvider;
+use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\Server;
 use App\Models\SourceProvider;
@@ -17,6 +18,7 @@ use App\Models\User;
 use App\Rules\TwoFactorCode;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Cloud\Tasks\CreateServerTask;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\GitHub\RepositoryCatalog;
 use App\Services\Moves\MoveFile;
@@ -257,7 +259,7 @@ test('the browser seed gives every app on a server a base port of its own', func
     expect($shared->map(fn(Application $application): string => "{$application->base_port} on {$application->server_id}")->all())->toBe([]);
 });
 
-test('the browser seed has a team with a page of projects and one more, the first holding more apps than a card names, and a page of apps in no project and one more', function () {
+test('the browser seed has a team with a page of projects and one more, the first holding more apps than a card names, and a page of apps in no project and one more, and of deleted databases and one more', function () {
     e2eSeedRun();
 
     $quarry = Team::query()->where('slug', 'quarry')->firstOrFail();
@@ -267,5 +269,6 @@ test('the browser seed has a team with a page of projects and one more, the firs
         ->and($first->name)->toBe('Seam 01')
         ->and(Application::query()->where('project_id', $first->id)->count())->toBe(ProjectPresenter::CARD_APPS + 2)
         ->and($quarry->applications()->whereNull('project_id')->count())->toBe(ProjectController::UNFILED_PER_PAGE + 1)
+        ->and(ManagedDatabase::onlyTrashed()->where('team_id', $quarry->id)->where('backups_kept_until', '>', now())->count())->toBe(DeletedDatabases::PER_PAGE + 1)
         ->and($quarry->members()->whereKey($quarry->owner_id)->exists())->toBeTrue();
 });

@@ -1,3 +1,7 @@
+<script module lang="ts">
+    let pending: { label: string; control: string; keyboard: boolean; at: number } | null = null
+</script>
+
 <script lang="ts">
     import { buttonVariants } from '@/components/ui/button'
     import type { Pages } from '@/lib/paging'
@@ -23,6 +27,9 @@
         class?: string
     } = $props()
 
+    let nav: HTMLElement | undefined = $state()
+    let said = $state('')
+
     const range = $derived(
         pages.total === null
             ? `Page ${pages.current}`
@@ -34,19 +41,73 @@
     const steps = $derived(
         order === 'name' ? { previous: 'Previous', next: 'Next' } : { previous: 'Newer', next: 'Older' }
     )
+
+    function remember(control: string) {
+        return (event?: MouseEvent) => {
+            pending = { label, control, keyboard: event?.detail === 0, at: Date.now() }
+        }
+    }
+
+    function landing(): HTMLElement | null {
+        const id = decodeURIComponent(window.location.hash.slice(1))
+        const target = id === '' ? null : document.getElementById(id)
+
+        return target?.hasAttribute('tabindex') ? target : document.getElementById('main')
+    }
+
+    $effect(() => {
+        const words = range
+        const restoring = pending
+
+        if (nav === undefined || restoring === null || restoring.label !== label) {
+            return
+        }
+
+        pending = null
+
+        if (Date.now() - restoring.at > 10_000) {
+            return
+        }
+
+        const target = preserveScroll
+            ? (nav.querySelector<HTMLElement>(`[data-pager-control="${restoring.control}"]`) ??
+              nav.querySelector<HTMLElement>('[data-testid="pager-range"]'))
+            : landing()
+
+        target?.focus({ preventScroll: !preserveScroll || !restoring.keyboard })
+
+        const timer = setTimeout(() => (said = words), 150)
+
+        return () => clearTimeout(timer)
+    })
 </script>
 
 {#if pages.newer || pages.older}
     <nav
+        bind:this={nav}
         aria-label={label}
         class={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5', className)}
         data-testid="pager"
     >
-        <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="pager-range">{range}</p>
+        <p
+            tabindex="-1"
+            class="focus-ring m-0 -mx-1 rounded-sm px-1 text-[12.5px] text-muted-foreground"
+            data-testid="pager-range"
+        >
+            {range}
+        </p>
+        <p class="sr-only" role="status" aria-atomic="true" data-testid="pager-said">{said}</p>
         <div class="flex items-center gap-1.5 max-sm:w-full">
             {#if pages.newer}
-                <Link href={pages.newer} {only} {preserveScroll} rel="prev" class={step} data-testid="pager-previous"
-                    ><ChevronLeft aria-hidden="true" />{steps.previous}</Link
+                <Link
+                    href={pages.newer}
+                    {only}
+                    {preserveScroll}
+                    rel="prev"
+                    class={step}
+                    data-testid="pager-previous"
+                    data-pager-control="previous"
+                    onclick={remember('previous')}><ChevronLeft aria-hidden="true" />{steps.previous}</Link
                 >
             {:else}
                 <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}
@@ -61,6 +122,8 @@
                         {preserveScroll}
                         aria-label="Page {link.page}"
                         aria-current={link.page === pages.current ? 'page' : undefined}
+                        data-pager-control="page-{link.page}"
+                        onclick={remember(`page-${link.page}`)}
                         class={cn(
                             buttonVariants({
                                 variant: link.page === pages.current ? 'outline' : 'ghost',
@@ -74,8 +137,15 @@
                 {/if}
             {/each}
             {#if pages.older}
-                <Link href={pages.older} {only} {preserveScroll} rel="next" class={step} data-testid="pager-next"
-                    >{steps.next}<ChevronRight aria-hidden="true" /></Link
+                <Link
+                    href={pages.older}
+                    {only}
+                    {preserveScroll}
+                    rel="next"
+                    class={step}
+                    data-testid="pager-next"
+                    data-pager-control="next"
+                    onclick={remember('next')}>{steps.next}<ChevronRight aria-hidden="true" /></Link
                 >
             {:else}
                 <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}
