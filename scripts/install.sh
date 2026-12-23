@@ -779,9 +779,9 @@ install_database_engine() {
         accept_postgres_passwords
 
         [ -n "$DB_PASSWORD" ] || fatal "The installer has no password for PostgreSQL, so it stopped. Run it again, or pass one with --db-password."
-        grep -q 1 <<<"$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'")" ||
+        [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" || true)" = 1 ] ||
             sudo -u postgres psql -c "CREATE ROLE \"${DB_USER}\" WITH LOGIN PASSWORD '${DB_PASSWORD}';"
-        grep -q 1 <<<"$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'")" ||
+        [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" || true)" = 1 ] ||
             sudo -u postgres psql -c "CREATE DATABASE \"${DB_NAME}\" OWNER \"${DB_USER}\";"
         success "PostgreSQL database ${DB_NAME} ready"
         ;;
@@ -818,7 +818,7 @@ install_database_engine() {
 caddy_new_enough() {
     local major minor
 
-    read -r major minor <<<"$(caddy version 2>/dev/null | head -1 | sed -E 's/^v?([0-9]+)\.([0-9]+).*/\1 \2/')"
+    read -r major minor <<<"$(caddy version 2>/dev/null | head -1 | sed -E 's/^v?([0-9]+)\.([0-9]+).*/\1 \2/' || true)"
     [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
     [ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 8 ]; }
 }
@@ -2525,7 +2525,7 @@ secure_logs() {
 
 configure_firewall() {
     if command -v ufw >/dev/null 2>&1; then
-        if grep -q '^Status: active' <<<"$(ufw status 2>/dev/null)"; then
+        if grep -q '^Status: active' <<<"$(ufw status 2>/dev/null || true)"; then
             run ufw allow 80/tcp || true
             run ufw allow 443/tcp || true
             run ufw allow 443/udp || true
