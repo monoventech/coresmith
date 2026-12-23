@@ -16,6 +16,7 @@ use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Panel\FleetSnapshot;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 function fleetServer(Team $team, array $attributes = []): Server
 {
@@ -637,9 +638,9 @@ test('apps whose last deploy failed are listed newest failure first', function (
 test('the latest readings are read one a server, however many came in', function () {
     $team = Team::factory()->create();
     $servers = [fleetServer($team), fleetServer($team)];
-    foreach ($servers as $server) {
+    foreach ($servers as $index => $server) {
         foreach (range(1, 10) as $minutes) {
-            fleetMetric($server, (float) $minutes, minutesAgo: $minutes);
+            fleetMetric($server, (float) ($minutes + $index * 50), minutesAgo: $minutes);
         }
     }
     $read = 0;
@@ -648,8 +649,33 @@ test('the latest readings are read one a server, however many came in', function
     });
     $fleet = new FleetSnapshot($team);
 
-    expect(array_map(fn(Server $server): float => (float) $fleet->latestMetric($server)->disk_percent, $servers))->toBe([1.0, 1.0])
+    expect(array_map(fn(Server $server): float => (float) $fleet->latestMetric($server)->disk_percent, $servers))->toBe([1.0, 51.0])
         ->and($read)->toBe(2);
+});
+
+test('attention leaves a failed deploy\'s log behind', function () {
+    $team = Team::factory()->create();
+    $application = Application::factory()->for($team)->for(fleetServer($team))->create(['name' => 'shop']);
+    Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Failed, 'log' => str_repeat('x', 4096)]);
+    $logs = 0;
+    Deployment::retrieved(function (Deployment $deployment) use (&$logs): void {
+        $logs += array_key_exists('log', $deployment->getAttributes()) ? 1 : 0;
+    });
+
+    expect(collect((new FleetSnapshot($team))->attention())->pluck('subject')->all())->toBe(['shop'])
+        ->and($logs)->toBe(0);
+});
+
+test('a same-second tie goes to the later deploy, whichever was written first', function () {
+    $team = Team::factory()->create();
+    $application = Application::factory()->for($team)->for(fleetServer($team))->create(['name' => 'shop']);
+    $second = now()->startOfSecond();
+    $earlier = (string) Str::ulid();
+    $later = (string) Str::ulid();
+    Deployment::factory()->for($application)->create(['id' => $later, 'status' => DeploymentStatus::Succeeded, 'created_at' => $second]);
+    Deployment::factory()->for($application)->create(['id' => $earlier, 'status' => DeploymentStatus::Failed, 'created_at' => $second]);
+
+    expect(collect((new FleetSnapshot($team))->attention())->where('subject', 'shop')->all())->toBe([]);
 });
 
 test('an app is judged by its newest deploy when two were made in the same second', function () {

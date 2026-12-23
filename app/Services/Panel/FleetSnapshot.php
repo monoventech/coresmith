@@ -112,6 +112,7 @@ final class FleetSnapshot
             ->whereIn('server_id', $this->servers()->modelKeys())
             ->where('recorded_at', '>=', now()->subMinutes(self::FRESH_METRIC_MINUTES))
             ->orderByDesc('recorded_at')
+            ->orderByDesc('id')
             ->groupLimit(1, 'server_id')
             ->get()
             ->unique('server_id')
@@ -447,7 +448,8 @@ final class FleetSnapshot
             ->filter()
             ->values()
             ->all();
-        $failed = Deployment::query()
+        $failed = $finished === [] ? new Collection : Deployment::query()
+            ->select(['id', 'application_id', 'number', 'release'])
             ->whereKey($finished)
             ->where('status', DeploymentStatus::Failed->value)
             ->with('application.server')
