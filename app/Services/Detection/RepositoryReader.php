@@ -90,7 +90,7 @@ final class RepositoryReader
     {folder}
     names=$(git ls-tree --name-only HEAD {tree})
     for f in {lockfiles}; do
-      if printf '%s\n' "$names" | grep -qxF -- {prefix}"$f"; then : > "$app/$f"; fi
+      if grep -qxF -- {prefix}"$f" <<< "$names"; then : > "$app/$f"; fi
     done
     for r in {runtimes}; do
       for v in $(ls -1 {installs}/"$r" 2>/dev/null); do printf '@@installed %s %s\n' "$r" "$v"; done
