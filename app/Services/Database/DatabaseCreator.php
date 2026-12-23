@@ -23,7 +23,7 @@ use RuntimeException;
 
 final readonly class DatabaseCreator
 {
-    private const ENGINES_OWN = ['postgres', 'root', 'mysql', 'mariadb', 'sys', 'public', 'none', 'template0', 'template1', 'information_schema', 'performance_schema', 'coresmith_pooler'];
+    public const ENGINES_OWN = ['postgres', 'root', 'mysql', 'mariadb', 'sys', 'public', 'none', 'template0', 'template1', 'information_schema', 'performance_schema', 'coresmith_pooler'];
 
     public function __construct(private RedisPorts $redisPorts, private CoresmithDatabase $own, private TeamAccess $access) {}
 

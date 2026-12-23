@@ -11,7 +11,7 @@
         serverName,
         databaseName,
         backups,
-        schedule,
+        schedule = null,
         restore,
         s3,
         canRestore,
@@ -19,6 +19,9 @@
         canCopy = false,
         downloadHref = null,
         gaveUp,
+        description = null,
+        emptyText = null,
+        action = null,
         onRestore,
         onCopy,
         onBackup
@@ -26,7 +29,7 @@
         serverName: string
         databaseName: string
         backups: BackupList | null | undefined
-        schedule: BackupSchedule
+        schedule?: BackupSchedule | null
         restore: RestoreState | null
         s3: boolean
         canRestore: boolean
@@ -34,14 +37,17 @@
         canCopy?: boolean
         downloadHref?: ((row: BackupRow) => string) | null
         gaveUp: boolean
+        description?: string | null
+        emptyText?: string | null
+        action?: { label: string; aria: (when: string) => string } | null
         onRestore: (row: BackupRow) => void
         onCopy: (row: BackupRow) => void
         onBackup: () => void
     } = $props()
 
     const running = $derived(restore?.state === 'running')
-    const when = $derived(schedule.every === 'hour' ? 'at half past every hour' : 'every night at 02:30')
-    const first = $derived(schedule.every === 'hour' ? 'at half past the hour' : 'tonight at 02:30')
+    const when = $derived(schedule?.every === 'hour' ? 'at half past every hour' : 'every night at 02:30')
+    const first = $derived(schedule?.every === 'hour' ? 'at half past the hour' : 'tonight at 02:30')
 
     function where(row: BackupRow): string {
         if (row.on_server && row.in_s3) {
@@ -55,14 +61,14 @@
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="backups-card">
     <h3 class="type-h3 m-0 mb-1">Saved backups</h3>
     <p class="mb-3 text-[12.5px] text-muted-foreground" data-testid="backups-schedule">
-        Coresmith backs up {databaseName}
-        {when} and keeps the newest {schedule.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}. Restoring
-        replaces everything in {databaseName}.
+        {#if description}{description}{:else}Coresmith backs up {databaseName}
+            {when} and keeps the newest {schedule?.kept} on {serverName}{s3 ? ', with a copy of each in S3' : ''}.
+            Restoring replaces everything in {databaseName}.{/if}
     </p>
 
-    {#if schedule.error}
+    {#if schedule?.error}
         <p class="tint-warning m-0 mb-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" data-testid="backup-error">
-            {schedule.error}
+            {schedule?.error}
         </p>
     {/if}
 
@@ -138,8 +144,8 @@
                                 variant="outline"
                                 size="sm"
                                 disabled={running}
-                                aria-label="Restore the backup from {row.when}"
-                                onclick={() => onRestore(row)}>Restore</Button
+                                aria-label={action ? action.aria(row.when) : `Restore the backup from ${row.when}`}
+                                onclick={() => onRestore(row)}>{action?.label ?? 'Restore'}</Button
                             >
                         {/if}
                         {#if canCopy || downloadHref}
@@ -181,7 +187,7 @@
             {/if}
         {:else if !backups.server_error}
             <p class="m-0 text-[12.5px] text-muted-foreground" data-testid="backups-empty">
-                No backups yet. The first one runs {first}.
+                {emptyText ?? `No backups yet. The first one runs ${first}.`}
             </p>
             {#if canBackup}
                 <div class="mt-3">

@@ -14,14 +14,16 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Database\DatabaseBackups;
 use App\Services\Database\DatabaseCopies;
+use App\Services\Database\DeletedDatabases;
 use App\Services\Database\RestorePlaces;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
 final class DatabaseCopyController extends Controller
 {
-    public function __invoke(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseCopies $copies, RestorePlaces $places): RedirectResponse
+    public function __invoke(Request $request, Server $server, ManagedDatabase $database, DatabaseBackups $backups, DatabaseCopies $copies, RestorePlaces $places, DeletedDatabases $deleted): RedirectResponse
     {
+        abort_if($database->trashed() && !$deleted->mayBringBack($request->user(), $database), 404);
         $this->authorize('restore', $database);
         abort_unless($request->user()->hasTeamAbility($server->team, Ability::CreateDatabase), 403);
         abort_unless($database->server_id === $server->id && $database->takesBackups() && $database->type !== DatabaseType::Sqlite, 404);
