@@ -39,17 +39,24 @@ const ON = { ...OFF, state: 'on' }
 const APPS = ['ledger', 'storefront'].map((name) => ({ name, href: `#${name}`, server: null, link: null, runs: true }))
 
 async function showing(page: Page, pool: Record<string, unknown> | null) {
-    const current = { pool }
+    const current: { pool: Record<string, unknown> | null; next?: Record<string, unknown> | null } = { pool }
 
     await withProps(page, PAGE, (props) => {
         props.pool = current.pool
         props.connected = APPS
     })
-    await page.route('**/pool', (route) =>
-        route.request().method() === 'GET'
-            ? route.fulfill({ json: { numbers: { clients: 9, waiting: 2, busy: 7, open: 12 } } })
-            : route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
-    )
+    await page.route('**/pool', (route) => {
+        if (route.request().method() === 'GET') {
+            return route.fulfill({ json: { numbers: { clients: 9, waiting: 2, busy: 7, open: 12 } } })
+        }
+
+        if (current.next !== undefined) {
+            current.pool = current.next
+            current.next = undefined
+        }
+
+        return route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+    })
     await gotoDatabase(page, 'forge-01', 'ledger_production')
 
     return current
@@ -84,7 +91,7 @@ test.describe('connection pooling', () => {
         await expect(dialog(page)).not.toContainText('A queue worker')
         await dialog(page).getByLabel('Connections to PostgreSQL').fill('30')
 
-        current.pool = { ...OFF, state: 'starting', mode: 'transaction', size: 30 }
+        current.next = { ...OFF, state: 'starting', mode: 'transaction', size: 30 }
         const body = await sending(page, 'POST', () => dialog(page).getByRole('button', { name: 'Turn on' }).click())
         expect(body).toEqual({ mode: 'transaction', size: 30 })
         await expect(card(page).getByRole('status')).toContainText('Setting it up on forge-01.')
@@ -126,13 +133,13 @@ test.describe('connection pooling', () => {
             'Coresmith restarts ledger and storefront to connect straight to PostgreSQL, which takes a few seconds.'
         )
 
-        current.pool = { ...OFF, state: 'ending', to_restart: ['ledger'], restarting: true }
+        current.next = { ...OFF, state: 'ending', to_restart: ['ledger'], restarting: true }
         await sending(page, 'DELETE', () => dialog(page).getByRole('button', { name: 'Turn off' }).click())
         await expect(card(page).getByRole('status')).toHaveText(
             'Turning it off. Restarting ledger to connect straight to PostgreSQL.'
         )
 
-        current.pool = { ...ON, size: 20 }
+        current.next = { ...ON, size: 20 }
         const body = await sending(page, 'POST', () =>
             card(page).getByRole('button', { name: 'Turn it back on' }).click()
         )
@@ -189,7 +196,7 @@ test.describe('connection pooling', () => {
         await expect(alert).toContainText('Something else on forge-01 already uses port 6432.')
         await expect(card(page).getByTestId('pool-numbers')).toHaveCount(0)
 
-        current.pool = { ...ON, mode: 'transaction', size: 35 }
+        current.next = { ...ON, mode: 'transaction', size: 35 }
         const body = await sending(page, 'POST', () => alert.getByRole('button', { name: 'Start it now' }).click())
 
         expect(body).toEqual({ mode: 'transaction', size: 35 })
