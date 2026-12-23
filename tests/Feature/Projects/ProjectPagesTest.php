@@ -16,6 +16,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Panel\Formats;
 use App\Services\Teams\TeamAccess;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
 
 /**
@@ -216,4 +217,51 @@ test('a project nobody shared with the member is not found', function () {
 
     $this->actingAs($admin)->get(route('projects.show', $fleet['project']))->assertNotFound();
     $this->actingAs($admin)->get(route('projects.index'))->assertInertia(fn(AssertableInertia $page) => $page->where('projects', []));
+});
+
+test('a project page costs the same queries for one app or five', function () {
+    $queries = function (int $apps): int {
+        $team = Team::factory()->owned()->create();
+        $owner = $team->owner->fresh();
+        $project = Project::factory()->for($team)->create(['name' => 'Storefront']);
+        collect(range(1, $apps))->each(function (int $n) use ($team, $project, $owner) {
+            $server = Server::factory()->for($team)->create(['name' => "web-{$n}"]);
+            $application = Application::factory()->for($team)->for($server)->create(['name' => "shop-{$n}", 'project_id' => $project->id]);
+            Deployment::factory()->for($application)->create(['status' => DeploymentStatus::Succeeded, 'triggered_by' => $owner->id, 'started_at' => now()->subHour(), 'finished_at' => now()]);
+            ManagedDatabase::factory()->for($team)->for($server)->create(['type' => DatabaseType::Postgresql, 'name' => "shop_{$n}", 'project_id' => $project->id]);
+            Application::factory()->for($team)->for($server)->create(['name' => "blog-{$n}"]);
+        });
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($owner)->get(route('projects.show', $project))->assertOk()
+            ->assertInertia(fn(AssertableInertia $page) => $page->has('applications', $apps)->has('databases', $apps)->has('servers', $apps)->has('deploys', $apps));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(5))->toBe($queries(1));
+});
+
+test('the projects tab loads the team once for one project or five', function () {
+    $lookups = function (int $projects): int {
+        $team = Team::factory()->owned()->create();
+        $server = Server::factory()->for($team)->create(['name' => 'web']);
+        collect(range(1, $projects))->each(fn(int $n) => Application::factory()->for($team)->for($server)->create(['name' => "shop-{$n}", 'project_id' => Project::factory()->for($team)->create(['name' => "Store {$n}"])->id]));
+        $owner = $team->owner->fresh();
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($owner)->get(route('projects.index'))->assertOk()->assertInertia(fn(AssertableInertia $page) => $page->has('projects', $projects));
+        DB::disableQueryLog();
+
+        return collect(DB::getQueryLog())->filter(fn(array $query): bool => preg_match('/from ["`]teams["`] where ["`]teams["`]\.["`]id["`] = /', $query['query']) === 1)->count();
+    };
+    $lookups(1);
+
+    expect($lookups(5))->toBe($lookups(1));
 });

@@ -66,10 +66,10 @@ final class ProjectPresenter
     public function page(Project $project, User $viewer): array
     {
         $team = $project->team;
-        $applications = $this->applications($project, $viewer);
-        $databases = $this->databases($project, $viewer)->load('server');
+        $applications = $this->applications($project, $viewer)->loadMissing(['server.team', 'team']);
+        $databases = $this->databases($project, $viewer)->load('server.team');
         $last = $this->lastDeploys($applications);
-        $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->orderBy('name')->get();
+        $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->with('team')->orderBy('name')->get();
         $fleet = new FleetSnapshot($team, $viewer);
         $fill = Gate::forUser($viewer)->allows('fill', $project);
         $developer = $viewer->roleIn($team) === TeamRole::Developer;
@@ -207,7 +207,7 @@ final class ProjectPresenter
 
         return Deployment::query()
             ->whereIn('id', Deployment::query()->selectRaw('max(id)')->whereIn('application_id', $applications->modelKeys())->groupBy('application_id'))
-            ->with('triggeredBy')
+            ->with(['triggeredBy', 'application'])
             ->get()
             ->keyBy('application_id');
     }

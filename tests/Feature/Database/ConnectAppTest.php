@@ -23,6 +23,7 @@ use App\Services\Deployment\AppSettings;
 use App\Services\Teams\TeamAccess;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia;
@@ -296,4 +297,27 @@ test('two people connecting one app take turns', function () {
     ($this->connect)($blog)->assertSessionHasErrors(['app' => 'blog is being connected to a database already. Try again in a minute.']);
     $held->release();
     ($this->connect)($blog)->assertSessionHasNoErrors();
+});
+
+test('a database page costs the same queries for one connected and one nearby app or five of each', function () {
+    $queries = function (int $apps): int {
+        $server = Server::factory()->for($this->team)->active()->create(['name' => "db-{$apps}", 'os_name' => 'ubuntu']);
+        $database = connectDatabase($server, "orders_{$apps}");
+        collect(range(1, $apps))->each(function (int $n) use ($server, $database, $apps) {
+            $database->applications()->attach(connectApp($server, "used-{$apps}-{$n}"));
+            connectApp($server, "near-{$apps}-{$n}");
+        });
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $this->actingAs($this->owner)->get(route('servers.databases.show', [$server, $database]))->assertOk()
+            ->assertInertia(fn(AssertableInertia $page) => $page->has('connected', $apps)->has('apps', $apps * 2));
+        DB::disableQueryLog();
+
+        return count(DB::getQueryLog());
+    };
+    $queries(1);
+
+    expect($queries(5))->toBe($queries(1));
 });
