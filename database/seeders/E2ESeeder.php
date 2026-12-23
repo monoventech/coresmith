@@ -197,7 +197,7 @@ final class E2ESeeder extends Seeder
         $this->rolledBack($this->application('rolled-back', 8010));
         $this->heldByAQueuedDeploy($this->application('held-app', 9190));
         $this->realtime('reverb-unset', 9170);
-        $this->releaseMovedOn($this->realtime('release-moved-on', 9210));
+        $this->releaseMovedOn($this->realtime('release-moved-on', 9250));
         $this->cancelFixtures($tenant->owner);
         $this->certificatesChecked($this->application('certs-app', 9180, [
             'domain' => 'certs.monoven.io',

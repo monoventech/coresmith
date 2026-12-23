@@ -246,3 +246,11 @@ test('the browser seed gives every browser project its own user with two-factor 
 
     expect(array_unique($secrets))->toHaveCount(count(E2ESeeder::PROJECTS));
 });
+
+test('the browser seed gives every app on a server a base port of its own', function () {
+    e2eSeedRun();
+
+    $shared = Application::query()->selectRaw('server_id, base_port, count(*) as apps')->groupBy('server_id', 'base_port')->havingRaw('count(*) > 1')->get();
+
+    expect($shared->map(fn(Application $application): string => "{$application->base_port} on {$application->server_id}")->all())->toBe([]);
+});
