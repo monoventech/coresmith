@@ -245,7 +245,7 @@ resolve_signing() {
     if [ -n "$SHIPPED" ]; then
         fingerprint="$(gpg --with-colons --list-keys "$KEY" 2>/dev/null | primary_fingerprints | awk 'NR == 1' || true)"
 
-        if [ -z "$fingerprint" ] || ! printf '%s' "$SHIPPED" | grep -qxF "$fingerprint"; then
+        if [ -z "$fingerprint" ] || ! grep -qxF "$fingerprint" <<<"$SHIPPED"; then
             fail "Your signing key isn't one of resources/release-keys, so every updater would reject v${VERSION}."
         fi
     fi
@@ -363,7 +363,7 @@ collect_commits() {
     shipped="$(shipped_commits)"
 
     while IFS= read -r commit; do
-        if [ -n "$commit" ] && ! printf '%s\n' "$shipped" | grep -qxF "$commit"; then
+        if [ -n "$commit" ] && ! grep -qxF "$commit" <<<"$shipped"; then
             candidates="${candidates}${commit}"$'\n'
         fi
     done < <(git rev-list --reverse --no-merges --cherry-pick --right-only "${REMOTE}/main...${REMOTE}/dev")
@@ -381,7 +381,7 @@ collect_commits() {
 
         full="$(git rev-parse -q --verify "${omitted}^{commit}" 2>/dev/null || true)"
 
-        if [ -z "$full" ] || ! printf '%s\n' "$candidates" | grep -qxF "$full"; then
+        if [ -z "$full" ] || ! grep -qxF "$full" <<<"$candidates"; then
             fail "${omitted} isn't one of the commits ${REMOTE}/dev would release."
         fi
 
@@ -389,7 +389,7 @@ collect_commits() {
     done <<<"$OMIT"
 
     while IFS= read -r commit; do
-        if ! printf '%s' "$OMITTED" | grep -qxF "$commit"; then
+        if ! grep -qxF "$commit" <<<"$OMITTED"; then
             INCLUDED="${INCLUDED}${commit}"$'\n'
         fi
     done <<<"$candidates"
@@ -414,7 +414,7 @@ pick() {
         return 0
     fi
 
-    if [ -n "$conflicts" ] && ! printf '%s\n' "$conflicts" | grep -qvxE 'VERSION|scripts/install\.sh'; then
+    if [ -n "$conflicts" ] && ! grep -qvxE 'VERSION|scripts/install\.sh' <<<"$conflicts"; then
         while IFS= read -r file; do
             git checkout --theirs -- "$file"
             git add -- "$file"
