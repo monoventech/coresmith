@@ -1,5 +1,14 @@
 import type { Page } from '@playwright/test'
-import { blockingViolations, dialog, expect, gotoServerTab, test, toast, useTheme } from './support/fixtures'
+import {
+    blockingViolations,
+    dialog,
+    expect,
+    gotoDatabase,
+    gotoServerTab,
+    test,
+    toast,
+    useTheme
+} from './support/fixtures'
 
 test.use({ reducedMotion: 'reduce' })
 
@@ -11,6 +20,17 @@ async function openDeleted(page: Page) {
 }
 
 test.describe('deleted databases', () => {
+    test('deleting a database that has backups says it can come back for 7 days', async ({ page }) => {
+        await gotoDatabase(page, 'bench-01', 'bench_archive')
+
+        await page.getByRole('button', { name: 'Delete this database' }).click()
+        await expect(dialog(page)).toContainText(
+            "For 7 days, you can bring it back from the server's Databases tab. Back it up first if you need its latest changes."
+        )
+        await dialog(page).getByRole('button', { name: 'Keep it' }).click()
+        await expect(dialog(page)).toHaveCount(0)
+    })
+
     test('the Databases tab lists a database deleted this week and not one past its week', async ({ page }) => {
         await gotoServerTab(page, 'bench-01', 'Databases')
         const deleted = page.getByTestId('deleted-databases')
