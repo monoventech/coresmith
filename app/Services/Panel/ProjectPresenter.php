@@ -66,10 +66,10 @@ final class ProjectPresenter
     public function page(Project $project, User $viewer): array
     {
         $team = $project->team;
-        $applications = $this->applications($project, $viewer);
-        $databases = $this->databases($project, $viewer)->load('server');
+        $applications = $this->applications($project, $viewer)->loadMissing(['server.team', 'team']);
+        $databases = $this->databases($project, $viewer)->load('server.team');
         $last = $this->lastDeploys($applications);
-        $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->orderBy('name')->get();
+        $servers = Server::query()->whereIn('id', [...$applications->pluck('server_id'), ...$databases->pluck('server_id')])->with('team')->orderBy('name')->get();
         $fleet = new FleetSnapshot($team, $viewer);
         $fill = Gate::forUser($viewer)->allows('fill', $project);
         $developer = $viewer->roleIn($team) === TeamRole::Developer;
@@ -207,7 +207,7 @@ final class ProjectPresenter
 
         return Deployment::query()
             ->whereIn('id', Deployment::query()->selectRaw('max(id)')->whereIn('application_id', $applications->modelKeys())->groupBy('application_id'))
-            ->with('triggeredBy')
+            ->with(['triggeredBy', 'application'])
             ->get()
             ->keyBy('application_id');
     }
@@ -313,8 +313,11 @@ final class ProjectPresenter
     private function people(Project $project): array
     {
         $team = $project->team;
+        $members = $team->members()->orderBy('name')->get();
+        $contents = ['applications' => $project->applications()->pluck('id')->all(), 'databases' => $project->databases()->pluck('id')->all()];
+        $this->access->prime($team, $members);
 
-        return $team->members()->orderBy('name')->get()
+        return $members
             ->filter(fn(User $member): bool => $this->access->canSeeProject($member, $project))
             ->map(fn(User $member): array => [
                 'name' => $member->name,
@@ -322,7 +325,7 @@ final class ProjectPresenter
                 'reach' => match (true) {
                     $this->access->seesEverything($member, $team) => 'Sees everything',
                     $project->addedBy($member) => 'Created it',
-                    $this->access->seesWholeProject($member, $project) => 'Shared with them',
+                    $this->access->seesWholeProject($member, $project, $contents) => 'Shared with them',
                     default => 'Shared in part',
                 },
             ])

@@ -13,10 +13,12 @@ use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\Deployment\ReleasePaths;
 use App\Services\Panel\ActivityFeed;
 use App\Services\Server\ServerRuntimes;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\Teams\TeamAccess;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -116,6 +118,44 @@ test('a version a kept release was built on stays, and says which app keeps it',
     runtimeInventoryRelease($shop, '8.4.1', 30);
 
     expect(runtimeInventoryRows($server, $team->owner)['PHP 8.4.1'])->toBe(['apps' => [], 'hidden' => 0, 'kept' => ['shop'], 'removable' => false]);
+});
+
+test('each app keeps the versions of its own last releases, not the server\'s last releases', function () {
+    [$team, $server] = runtimeInventoryFleet();
+    $shop = runtimeInventoryApp($server, 'shop', '8.4.9');
+    $blog = runtimeInventoryApp($server, 'blog', '8.4.9');
+    runtimeInventoryRelease($shop, '8.3.14', 30);
+    collect(range(1, ReleasePaths::KEEP_RELEASES))->each(fn(int $hoursAgo) => runtimeInventoryRelease($shop, '8.4.9', $hoursAgo));
+    runtimeInventoryRelease($blog, '8.4.1', 20);
+
+    $rows = runtimeInventoryRows($server, $team->owner);
+
+    expect($rows['PHP 8.3.14'])->toBe(['apps' => [], 'hidden' => 0, 'kept' => [], 'removable' => true])
+        ->and($rows['PHP 8.4.1'])->toBe(['apps' => [], 'hidden' => 0, 'kept' => ['blog'], 'removable' => false]);
+});
+
+test('a server\'s runtimes cost the same queries for one app or five', function () {
+    $queries = function (int $apps): int {
+        [$team, $server] = runtimeInventoryFleet();
+        collect(range(1, $apps))->each(function (int $n) use ($server) {
+            $application = runtimeInventoryApp($server, "app-{$n}", '8.4.1');
+            runtimeInventoryRelease($application, '8.4.1', 2);
+            runtimeInventoryRelease($application, '8.3.14', 1);
+        });
+        [$owner, $server] = [$team->owner->fresh(), $server->fresh()];
+
+        app()->forgetScopedInstances();
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $rows = app(ServerRuntimes::class)->inventory($server, $owner);
+        DB::disableQueryLog();
+
+        expect(collect($rows)->firstWhere('label', 'PHP 8.4.1')['moving'])->toHaveCount($apps);
+
+        return count(DB::getQueryLog());
+    };
+
+    expect($queries(5))->toBe($queries(1));
 });
 
 test('apps the person cannot see still keep their versions, counted but not named', function () {

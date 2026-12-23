@@ -590,19 +590,14 @@ final class FleetSnapshot
     {
         $observed = 0;
         $expected = 0;
-        $since = now()->subDays(self::UPTIME_DAYS);
+        $windows = ServerMetric::query()
+            ->whereIn('server_id', $this->servers()->modelKeys())
+            ->where('recorded_at', '>=', now()->subDays(self::UPTIME_DAYS))
+            ->selectRaw('server_id, count(*) as readings, min(recorded_at) as first_reading')
+            ->groupBy('server_id')
+            ->get();
 
-        foreach ($this->servers() as $server) {
-            $window = ServerMetric::query()
-                ->where('server_id', $server->getKey())
-                ->where('recorded_at', '>=', $since)
-                ->selectRaw('count(*) as readings, min(recorded_at) as first_reading')
-                ->first();
-
-            if ($window === null || (int) $window->readings === 0) {
-                continue;
-            }
-
+        foreach ($windows as $window) {
             $minutes = max(1, (int) ceil(now()->diffInMinutes($window->first_reading, true)) + 1);
 
             $observed += min((int) $window->readings, $minutes);

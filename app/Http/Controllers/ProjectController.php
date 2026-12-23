@@ -58,7 +58,7 @@ final class ProjectController extends Controller
                 'servers' => $servers->count(),
                 'applications' => $servers->sum(fn(Server $server): int => $server->applications->count()) + $fleet->sharedApplications()->count(),
             ],
-            'projects' => $access->projects($user, $team)->orderBy('name')->get()->map(fn(Project $project): array => $presenter->card($project, $user))->values(),
+            'projects' => $access->projects($user, $team)->with('team')->orderBy('name')->get()->map(fn(Project $project): array => $presenter->card($project, $user))->values(),
             'unfiled' => collect($unfiled->items())->map(fn(Application $application): array => [
                 'id' => $application->getKey(),
                 'name' => $application->name,

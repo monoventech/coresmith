@@ -109,7 +109,7 @@ final readonly class DatabaseConnections
      */
     public function runningWith(ManagedDatabase $database): Collection
     {
-        return $database->leftBy()->with('server')->orderBy('name')->get()->filter(fn(Application $application): bool => $this->settings->restarts($application))->values();
+        return $database->leftBy()->with(['server', 'team'])->orderBy('name')->get()->filter(fn(Application $application): bool => $this->settings->restarts($application))->values();
     }
 
     public function follow(Application $application, ?Server $left = null, bool $link = true): void

@@ -415,6 +415,25 @@ test('uptime never exceeds full coverage and ignores readings older than thirty 
     expect((new FleetSnapshot($team))->uptime())->toBe(100.0);
 });
 
+test('uptime reads every server in one query, however many there are', function () {
+    $team = Team::factory()->create();
+    collect(range(1, 5))->each(function () use ($team) {
+        $server = fleetServer($team);
+        fleetMetric($server, 40.0, minutesAgo: 1);
+        fleetMetric($server, 40.0, minutesAgo: 0);
+    });
+    $fleet = new FleetSnapshot($team);
+    $fleet->servers();
+
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    $uptime = $fleet->uptime();
+
+    expect($uptime)->toBe(100.0)
+        ->and(collect(DB::getQueryLog())->filter(fn(array $query): bool => str_contains($query['query'], 'server_metrics'))->count())->toBe(1);
+});
+
 test('a partial record of readings lowers uptime', function () {
     $team = Team::factory()->create();
     $server = fleetServer($team);
