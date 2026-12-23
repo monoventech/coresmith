@@ -657,3 +657,28 @@ test('Rust crates in folders are offered by their Cargo.toml', function () {
 
     expect(AppFolders::in($output))->toBe(['services/api', 'tools/seed']);
 });
+
+test('a lockfile is found in a folder that holds a great many files', function () {
+    $source = sys_get_temp_dir() . '/coresmith-crowded-' . Str::random(8);
+    File::ensureDirectoryExists($source);
+    File::put($source . '/package.json', '{"scripts":{"start":"node server.js"}}');
+    File::put($source . '/pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+
+    foreach (range(1, 2000) as $n) {
+        File::put($source . '/' . sprintf('zz-%04d-', $n) . str_repeat('x', 150), '');
+    }
+
+    $git = fn(string $command) => Process::path($source)->env(['GIT_AUTHOR_NAME' => 'a', 'GIT_AUTHOR_EMAIL' => 'a@example.com', 'GIT_COMMITTER_NAME' => 'a', 'GIT_COMMITTER_EMAIL' => 'a@example.com'])->run($command)->throw();
+    $git('git init --quiet --initial-branch=main');
+    $git('git config uploadpack.allowFilter true');
+    $git('git config uploadpack.allowAnySHA1InWant true');
+    $git('git add -A');
+    $git('git commit --quiet -m start');
+
+    $result = Process::input(app(RepositoryReader::class)->script('file://' . $source, 'main', ''))->run('bash -s');
+
+    File::deleteDirectory($source);
+
+    expect($result->exitCode())->toBe(0)
+        ->and(app(RepositoryProbe::class)->parse($result->output())->lockfiles)->toBe(['pnpm-lock.yaml']);
+});

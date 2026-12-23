@@ -106,7 +106,7 @@ final class PostgresHistoryScripts
         speaks() {
             local name=$1 land=${1%%.*}
             case "$name" in *[!A-Za-z0-9_.-]*) return 1 ;; *.[Uu][Tt][Ff]-8 | *.[Uu][Tt][Ff]8) ;; *) return 1 ;; esac
-            known() { locale -a 2> /dev/null | tr -d - | grep -qix "$(tr -d - <<< "$name")"; }
+            known() { grep -qix "$(tr -d - <<< "$name")" <<< "$(locale -a 2> /dev/null | tr -d -)"; }
             ! known || return 0
             if command -v apt-get > /dev/null; then
                 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
@@ -136,7 +136,7 @@ final class PostgresHistoryScripts
         stop() { echo "@@stopped $1"; exit 1; }
         room() { df -P -B1 "$1" | awk -v most="$most" 'NR == 2 { r = int(($3 + $4) * most / 100) - $3; printf "%.0f", (r > 0 ? r : 0) }'; }
         clear() { [ ! -s "$work/data/postmaster.pid" ] || as "$bin/pg_ctl" -D "$work/data" -m immediate stop > /dev/null 2>&1; rm -rf "$work"; }
-        "$bin/postgres" --version 2>/dev/null | grep -q " $major[. ]" || "$bin/postgres" --version 2>/dev/null | grep -q " $major\$" || stop gone
+        grep -qE " $major([. ]|\$)" <<< "$("$bin/postgres" --version 2>/dev/null)" || stop gone
         clear
         trap 'clear; rm -rf "$plans"' EXIT
         install -d -o postgres -g postgres -m 700 "$work" "$work/data" "$work/log"
