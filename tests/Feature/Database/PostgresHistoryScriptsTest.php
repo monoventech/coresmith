@@ -74,7 +74,7 @@ function speaksLocale(string $name, string $known, array $tools): ProcessResult
         chmod("{$root}/bin/{$tool}", 0o755);
     }
 
-    foreach (['tr', 'grep', 'cat', 'sed', 'tail', 'bash'] as $tool) {
+    foreach (['tr', 'grep', 'cat', 'sed', 'tail', 'sort', 'bash'] as $tool) {
         symlink(trim((string) shell_exec("command -v {$tool}")), "{$root}/bin/{$tool}");
     }
 
@@ -91,11 +91,31 @@ test("a server learns the locale another server's data was made with", function 
     'one it already has' => ['C.UTF-8', [], ''],
 ]);
 
-test('a server that knows a great many locales finds the one it has without installing it again', function () {
-    $result = speaksLocale('en_US.UTF-8', "C\nC.utf8\nen_US.utf8\n" . str_repeat("zu_ZA.utf8\n", 40000), []);
+test('a server that knows a great many locales sees the one it has just installed', function () {
+    $result = speaksLocale('en_US.UTF-8', "C\nC.utf8\n" . str_repeat("zu_ZA.utf8\n", 40000), [
+        'locale' => 'sort "${0%/bin/*}/known"',
+        'localedef' => 'echo localedef "$@" >> "${0%/bin/*}/ran"; echo en_US.utf8 >> "${0%/bin/*}/known"',
+        'apt-get' => ':',
+    ]);
 
-    expect($result->exitCode())->toBe(0)->and($result->output())->toBe('');
+    expect($result->exitCode())->toBe(0)->and(trim($result->output()))->toBe('localedef -i en_US -f UTF-8 en_US.UTF-8');
 });
+
+test('a rebuild runs only with the PostgreSQL major it was asked for', function (string $version, bool $runs) {
+    $check = collect(explode("\n", PostgresHistoryScripts::REBUILD))->first(fn(string $line): bool => str_contains($line, 'stop gone'));
+    file_put_contents("{$this->root}/postgres", "#!/bin/bash\necho 'postgres (PostgreSQL) {$version}'\n");
+    chmod("{$this->root}/postgres", 0o755);
+
+    $result = Process::run(['bash', '-c', 'set -o pipefail; stop() { echo "@@stopped $1"; exit 1; }; bin=$1 major=16; ' . trim((string) $check) . '; echo runs', 'rebuild', $this->root]);
+
+    expect(trim($result->output()))->toBe($runs ? 'runs' : '@@stopped gone');
+})->with([
+    'a minor release' => ['16.4', true],
+    'a bare major' => ['16', true],
+    'a packaged build' => ['16.4 (Ubuntu 16.4-1.pgdg24.04+1)', true],
+    'another major' => ['17.2', false],
+    'a longer number' => ['160', false],
+]);
 
 test('a locale that cannot be had is said, and a strange name never reaches a command', function (string $name) {
     $result = speaksLocale($name, "C\nC.utf8\n", ['apt-get' => '']);

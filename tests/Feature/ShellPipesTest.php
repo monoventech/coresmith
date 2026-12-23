@@ -11,7 +11,7 @@ use Symfony\Component\Finder\SplFileInfo;
  */
 function shellPipesScripts(): array
 {
-    return collect(glob(base_path('scripts/*.sh')) ?: [])
+    return collect([...glob(base_path('scripts/*.sh')) ?: [], ...glob(base_path('tests/*/*.sh')) ?: []])
         ->filter(fn(string $path): bool => str_contains((string) file_get_contents($path), 'pipefail'))
         ->values()
         ->all();
@@ -73,7 +73,7 @@ test('the check leaves alone what is not a pipe into an early grep', function (s
 test('a script that sets pipefail never pipes into a grep that stops early, which can stop the writer and fail the pipeline', function () {
     $scripts = shellPipesScripts();
     $pipes = collect($scripts)
-        ->flatMap(fn(string $path): array => array_map(fn(string $line): string => basename($path) . ': ' . $line, shellPipesFind((string) file_get_contents($path))))
+        ->flatMap(fn(string $path): array => array_map(fn(string $line): string => Str::after($path, base_path() . '/') . ': ' . $line, shellPipesFind((string) file_get_contents($path))))
         ->all();
 
     expect($scripts)->not->toBeEmpty()

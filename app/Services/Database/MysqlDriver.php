@@ -167,7 +167,7 @@ final class MysqlDriver
         $dump = 'gunzip -c ' . escapeshellarg($source);
         $definers = $anotherOwner ? ' | sed -E ' . escapeshellarg(self::WITHOUT_DEFINERS) : '';
 
-        return "if grep -q '^SET @@SESSION.SQL_LOG_BIN' < <({$dump} 2>/dev/null | head -n 40); then clean() { LC_ALL=C awk " . escapeshellarg(self::WITHOUT_GTIDS) . '; }; else clean() { cat; }; fi; '
+        return "if [ \"\$({$dump} 2>/dev/null | head -n 40 | grep -c '^SET @@SESSION.SQL_LOG_BIN')\" != 0 ]; then clean() { LC_ALL=C awk " . escapeshellarg(self::WITHOUT_GTIDS) . '; }; else clean() { cat; }; fi; '
             . "set -o pipefail; {$dump} | clean{$definers} | runuser -u nobody -- mysql --defaults-file=" . escapeshellarg($credentials) . ' --binary-mode --local-infile=0 ' . escapeshellarg($database);
     }
 
