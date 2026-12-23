@@ -29,7 +29,7 @@ if command -v apt-get >/dev/null 2>&1; then
     while IFS= read -r name; do apt-get install -s --no-install-recommends "$name" >/dev/null 2>&1 </dev/null || missing="$missing $name"; done
 else
     bash -c "$repositories" >/dev/null 2>&1 </dev/null || { echo "this failed: $repositories"; exit 1; }
-    while IFS= read -r name; do dnf -q repoquery --whatprovides "$name" 2>/dev/null </dev/null | grep -q . || missing="$missing $name"; done
+    while IFS= read -r name; do [ -n "$(dnf -q repoquery --whatprovides "$name" 2>/dev/null </dev/null)" ] || missing="$missing $name"; done
 fi
 if [ -n "$missing" ]; then echo "not there:$missing"; exit 1; fi
 LOOK_END
