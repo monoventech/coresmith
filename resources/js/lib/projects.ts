@@ -12,6 +12,7 @@ export type ProjectCard = {
     href: string
     meta: string
     apps: { id: string; name: string; tags: string[]; state: EntityState }[]
+    more: number
     latest: { application: string; when: string; href: string } | null
 }
 
