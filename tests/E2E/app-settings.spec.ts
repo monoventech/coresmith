@@ -24,7 +24,7 @@ const REASON =
 type Settings = { state: string; error: string | null; server?: string; follows?: boolean } | null
 
 async function showingApp(page: Page, settings: Settings, restarts = true) {
-    const current = { settings }
+    const current: { settings: Settings; next?: Settings } = { settings }
 
     await withProps(page, APP, (props) => {
         const application = props.application as Record<string, unknown> | undefined
@@ -34,9 +34,14 @@ async function showingApp(page: Page, settings: Settings, restarts = true) {
             application.restarts = restarts
         }
     })
-    await page.route(/\/env(\/restart)?$/, (route) =>
-        route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
-    )
+    await page.route(/\/env(\/restart)?$/, (route) => {
+        if (current.next !== undefined) {
+            current.settings = current.next
+            current.next = undefined
+        }
+
+        return route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+    })
     await gotoApplication(page, 'forge-01', 'atlas')
 
     return current
@@ -67,7 +72,7 @@ test.describe("an app's new values", () => {
             "If atlas doesn't start with the new ones, it goes back to the older ones."
         )
         await dialog(page).getByRole('textbox', { name: 'Environment variables' }).fill('LOG_LEVEL=debug')
-        current.settings = { state: 'restarting', error: null }
+        current.next = { state: 'restarting', error: null }
         expect(
             await sending(page, '/env', () => dialog(page).getByRole('button', { name: 'Save and restart' }).click())
         ).toMatchObject({ env: 'LOG_LEVEL=debug', restart: true })
@@ -79,7 +84,7 @@ test.describe("an app's new values", () => {
 
         await edit()
         await dialog(page).getByRole('textbox', { name: 'Environment variables' }).fill('LOG_LEVEL=info')
-        current.settings = { state: 'older', error: null }
+        current.next = { state: 'older', error: null }
         expect(
             await sending(page, '/env', () => dialog(page).getByRole('button', { name: 'Save', exact: true }).click())
         ).toMatchObject({ env: 'LOG_LEVEL=info', restart: false })
@@ -174,9 +179,11 @@ test.describe("a database's apps", () => {
         await withProps(page, DATABASE, (props) => {
             props.connected = current.connected
         })
-        await page.route('**/apps/restart', (route) =>
-            route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
-        )
+        await page.route('**/apps/restart', (route) => {
+            current.connected = [app('atlas', { state: 'restarting', error: null }), app('shop', null)]
+
+            return route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+        })
         await gotoDatabase(page, 'forge-01', 'ledger_production')
 
         const apps = page.getByTestId('connected-apps')
@@ -190,7 +197,6 @@ test.describe("a database's apps", () => {
         await noSidewaysScroll(page)
         expect(await blockingViolations(page)).toEqual([])
 
-        current.connected = [app('atlas', { state: 'restarting', error: null }), app('shop', null)]
         await sending(page, '/apps/restart', () => apps.getByRole('button', { name: 'Restart them' }).click())
         await expect(apps.getByRole('status')).toHaveText('Restarting atlas with the new settings.')
         current.connected = [app('atlas', null), app('shop', null)]
