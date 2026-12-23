@@ -136,6 +136,8 @@
     <div
         id="databases"
         tabindex="-1"
+        role="region"
+        aria-label="Databases"
         class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card outline-none"
         data-testid="databases-table"
     >

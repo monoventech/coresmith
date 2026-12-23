@@ -69,6 +69,8 @@
     <div
         id="services"
         tabindex="-1"
+        role="region"
+        aria-label="Services"
         class="scroll-mt-6 overflow-hidden rounded-xl border border-border bg-card outline-none"
         data-testid="services-table"
     >
