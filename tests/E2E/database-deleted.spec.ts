@@ -67,7 +67,7 @@ test.describe('deleted databases', () => {
     test('a backup brings it back as a new database, and a server that does not answer says so', async ({ page }) => {
         await openDeleted(page)
 
-        await page.getByRole('button', { name: 'Bring bench_orders back from the backup of Dec 21, 02:30' }).click()
+        await page.getByRole('button', { name: 'Bring back bench_orders from the backup of Dec 21, 02:30' }).click()
         await expect(
             dialog(page).getByRole('heading', { name: 'Bring bench_orders back from Dec 21, 02:30?' })
         ).toBeVisible()

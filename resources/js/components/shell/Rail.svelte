@@ -25,7 +25,7 @@
         label: string
         href: string
         icon: typeof LayoutGrid
-        name?: string
+        detail?: string
         badge?: string
     }
 
@@ -36,7 +36,7 @@
                       {
                           id: 'setup',
                           label: 'Setup',
-                          name: `Finish setup, step ${panel.setup.current + 1} of ${panel.setup.total}`,
+                          detail: `step ${panel.setup.current + 1} of ${panel.setup.total}`,
                           href: route('setup.show'),
                           icon: ListChecks,
                           badge: `${panel.setup.current + 1}/${panel.setup.total}`
@@ -76,9 +76,8 @@
         <Link
             href={item.href}
             aria-current={active ? 'page' : undefined}
-            aria-label={item.name}
             aria-describedby={item.id === 'deployments' && running > 0 ? 'rail-deploys-running' : undefined}
-            title={item.name ?? item.label}
+            title={item.detail ? `${item.label} ${item.detail}` : item.label}
             class={cn(
                 'focus-ring relative flex w-14 shrink-0 flex-col items-center gap-1 rounded-lg pt-2 pb-1.5 no-underline transition-colors duration-(--dur-fast)',
                 active ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -98,9 +97,11 @@
                     <span id="rail-deploys-running" hidden>{running} running</span>
                 {/if}
             </span>
-            <span class="text-xs font-medium">{item.label}</span>
+            <span class="text-xs font-medium"
+                >{item.label}{#if item.detail}<span class="sr-only">{item.detail}</span>{/if}</span
+            >
             {#if item.badge}
-                <span class="font-mono text-xs text-primary-strong">{item.badge}</span>
+                <span class="font-mono text-xs text-primary-strong" aria-hidden="true">{item.badge}</span>
             {/if}
         </Link>
     {/each}
@@ -134,7 +135,7 @@
         <button
             type="button"
             class="focus-ring inline-flex size-9 cursor-pointer items-center justify-center rounded-full border border-border bg-muted text-xs font-semibold text-muted-foreground"
-            aria-label="Account"
+            aria-label="Account, {getInitials(user.name)}"
             title={user.name}
             onclick={onAccount}
         >

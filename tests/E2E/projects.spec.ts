@@ -183,7 +183,7 @@ test.describe('projects', () => {
         await expect(appRow(page, app)).toBeVisible()
 
         await appRow(page, app)
-            .getByRole('button', { name: `Take ${app} out of ${name}` })
+            .getByRole('button', { name: `Take out ${app} from ${name}` })
             .click()
         await expect(toast(page)).toContainText(`Took ${app} out of ${name}.`)
         await expect(page.getByText(`Nothing in ${name} yet.`)).toBeVisible()

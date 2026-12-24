@@ -74,10 +74,10 @@
                                 'focus-ring flex w-full cursor-pointer items-center gap-2.5 rounded-md bg-transparent px-2.5 py-2 text-left text-foreground transition-colors duration-(--dur-fast) hover:bg-muted',
                                 switching === team.id && 'opacity-60'
                             )}
-                            aria-label="Switch to {team.name}"
                             disabled={switching !== null}
                             onclick={() => switchTo(team.id)}
                         >
+                            <span class="sr-only">Switch to</span>
                             {@render body()}
                             {#if switching === team.id}
                                 <span class="shrink-0 text-xs font-medium text-muted-foreground">Switching…</span>
