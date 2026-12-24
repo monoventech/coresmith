@@ -633,11 +633,11 @@ test.describe('the explorer', () => {
         await page.goto('/dashboard')
         await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
 
-        const setup = nav(page).getByRole('link', { name: 'Finish setup, step 2 of 4' })
+        const setup = nav(page).getByRole('link', { name: 'Setup step 2 of 4' })
 
         await expect(setup).toBeVisible()
         await expect(setup).toContainText('2/4')
-        await expect(nav(page).getByRole('link').nth(1)).toHaveAccessibleName('Finish setup, step 2 of 4')
+        await expect(nav(page).getByRole('link').nth(1)).toHaveAccessibleName('Setup step 2 of 4')
     })
 
     const RESUME = {
@@ -880,7 +880,7 @@ test.describe('the bottom tabs', () => {
 
         const setup = page.getByTestId('phone-setup')
 
-        await expect(setup).toHaveAccessibleName('Finish setup, step 2 of 4')
+        await expect(setup).toHaveAccessibleName('Setup step 2 of 4')
         await expect(setup).toContainText('Setup 2/4')
         expect(Math.round((await setup.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44)
     })

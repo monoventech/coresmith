@@ -37,7 +37,7 @@ test.describe('tags on a server', () => {
             await expect(
                 page
                     .getByRole('navigation', { name: 'Explorer' })
-                    .getByRole('link', { name: `${server}, qa team, production, Healthy` })
+                    .getByRole('link', { name: `${server}, qa team, +1 more: production, Healthy` })
             ).toBeVisible()
         }
 

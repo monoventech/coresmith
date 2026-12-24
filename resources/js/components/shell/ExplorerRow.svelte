@@ -33,6 +33,29 @@
         tabindex?: number
     } = $props()
 
+    const label = $derived.by(() => {
+        const parts = detail ? detail.split(', ') : []
+
+        if (!note) {
+            const more = tags.length > 1 ? [`+${tags.length - 1} more: ${tags.slice(1).join(', ')}`] : []
+
+            return [name, ...tags.slice(0, 1), ...more, ...parts].join(', ')
+        }
+
+        const wanted = note.toLowerCase()
+        const whole = detail.toLowerCase()
+
+        if (whole === wanted || whole.endsWith(`, ${wanted}`)) {
+            const rest = detail.slice(0, detail.length - note.length).replace(/,\s*$/, '')
+
+            return [name, detail.slice(detail.length - note.length), ...tags, rest].filter(Boolean).join(', ')
+        }
+
+        const lead = parts.find((part) => part.toLowerCase().startsWith(wanted))
+
+        return [name, lead ?? note, ...tags, ...parts.filter((part) => part !== lead)].join(', ')
+    })
+
     const noteClass = $derived.by(() => {
         switch (noteTone) {
             case 'accent':
@@ -50,7 +73,7 @@
 <Link
     {href}
     {tabindex}
-    aria-label={[name, ...tags, detail].join(', ')}
+    aria-label={label}
     title={[name, ...tags, detail].join(' · ')}
     aria-current={current ? 'page' : undefined}
     data-explorer-row={rowKey}
