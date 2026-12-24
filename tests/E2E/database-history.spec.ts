@@ -66,15 +66,18 @@ test.describe('going back in time', () => {
             "PostgreSQL restarts once now, so apps can't reach it for a few seconds."
         )
 
-        await page.route('**/history', (route) =>
-            route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
-        )
+        await page.route('**/history', (route) => {
+            current.history = { ...ON, state: 'starting', windows: [], room: null, can_go_back: false }
+
+            return route.fulfill({ status: 409, headers: { 'x-inertia-location': page.url() } })
+        })
         const sent = page.waitForRequest((request) => request.url().endsWith('/history') && request.method() === 'POST')
         const loaded = page.waitForEvent('load')
-        current.history = { ...ON, state: 'starting', windows: [], room: null, can_go_back: false }
         await dialog(page).getByRole('button', { name: 'Turn it on' }).click()
         await sent
         await loaded
+        await gotoDatabase(page, 'forge-01', 'ledger_production')
+        await expect(card(page).getByRole('status')).toHaveText('Turning it on. PostgreSQL on forge-01 restarts once.')
     })
 
     test('on MySQL it names MySQL and promises no restart, and MariaDB says it restarts', async ({ page }) => {

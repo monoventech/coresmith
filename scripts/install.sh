@@ -31,7 +31,7 @@ export PATH="$PATH:/usr/local/bin"
 
 LAST_STEP=""
 
-readonly CORESMITH_VERSION="0.8.82"
+readonly CORESMITH_VERSION="0.8.83"
 readonly CORESMITH_REPO="${CORESMITH_REPO:-https://github.com/monoventech/coresmith.git}"
 readonly CORESMITH_ROOT="/opt/coresmith"
 readonly RELEASES_DIR="$CORESMITH_ROOT/releases"
@@ -779,9 +779,9 @@ install_database_engine() {
         accept_postgres_passwords
 
         [ -n "$DB_PASSWORD" ] || fatal "The installer has no password for PostgreSQL, so it stopped. Run it again, or pass one with --db-password."
-        sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" | grep -q 1 ||
+        [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='${DB_USER}'" || true)" = 1 ] ||
             sudo -u postgres psql -c "CREATE ROLE \"${DB_USER}\" WITH LOGIN PASSWORD '${DB_PASSWORD}';"
-        sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1 ||
+        [ "$(sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" || true)" = 1 ] ||
             sudo -u postgres psql -c "CREATE DATABASE \"${DB_NAME}\" OWNER \"${DB_USER}\";"
         success "PostgreSQL database ${DB_NAME} ready"
         ;;
@@ -818,7 +818,7 @@ install_database_engine() {
 caddy_new_enough() {
     local major minor
 
-    read -r major minor <<<"$(caddy version 2>/dev/null | head -1 | sed -E 's/^v?([0-9]+)\.([0-9]+).*/\1 \2/')"
+    read -r major minor <<<"$(caddy version 2>/dev/null | head -1 | sed -E 's/^v?([0-9]+)\.([0-9]+).*/\1 \2/' || true)"
     [[ "$major" =~ ^[0-9]+$ && "$minor" =~ ^[0-9]+$ ]] || return 1
     [ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 8 ]; }
 }
@@ -2525,7 +2525,7 @@ secure_logs() {
 
 configure_firewall() {
     if command -v ufw >/dev/null 2>&1; then
-        if ufw status 2>/dev/null | grep -q '^Status: active'; then
+        if grep -q '^Status: active' <<<"$(ufw status 2>/dev/null || true)"; then
             run ufw allow 80/tcp || true
             run ufw allow 443/tcp || true
             run ufw allow 443/udp || true
@@ -2691,7 +2691,7 @@ finalize() {
     install -o coresmith -g coresmith -m 600 /dev/null "$SETUP_TOKEN_FILE"
     setup_output="$(cd "$INSTALL_DIR" && sudo -u coresmith php artisan coresmith:setup-token --force 2>&1)" || true
 
-    if printf '%s\n' "$setup_output" | grep -q 'already has an account'; then
+    if grep -q 'already has an account' <<<"$setup_output"; then
         already_set_up=true
         rm -f "$SETUP_TOKEN_FILE"
     else

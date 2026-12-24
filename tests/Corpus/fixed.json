@@ -60,16 +60,16 @@
         "why": "Symfony with AssetMapper and a committed SQLite database."
     },
     {
-        "name": "slim-skeleton",
-        "url": "https://github.com/slimphp/Slim-Skeleton.git",
-        "branch": "main",
+        "name": "slim4-skeleton",
+        "url": "https://github.com/odan/slim4-skeleton.git",
+        "branch": "master",
         "expect": {
             "verdict": "ready",
             "type": "php",
             "framework": "",
             "web_directory": "/public"
         },
-        "why": "Plain PHP with public/index.php and no lock."
+        "why": "Plain PHP with public/index.php and no lock: a Slim 4 app."
     },
     {
         "name": "guzzle-library",

@@ -87,7 +87,7 @@ final class MysqlHistoryScripts
         if ls /etc/systemd/system/*.service.d/coresmith-history.conf > /dev/null 2>&1; then rm -f /etc/systemd/system/*.service.d/coresmith-history.conf; systemctl daemon-reload; fi
         ! ours || ask 'SET GLOBAL expire_logs_days = 2'
         from=${1:-} file=
-        [ -z "$from" ] || ! ask 'SHOW BINARY LOGS' | cut -f 1 | grep -qxF -- "$from" || file=$from
+        [ -z "$from" ] || ! grep -qxF -- "$from" <<< "$(ask 'SHOW BINARY LOGS' | cut -f 1)" || file=$from
         [ -n "$file" ] || { ask 'FLUSH BINARY LOGS' || exit 1; file=$(newest); }
         [ -n "$file" ] || exit 1
         echo "$file 0 $(born "$file") 0" > "$work/at"
@@ -378,7 +378,7 @@ final class MysqlHistoryScripts
         if ours && ! shared; then
             ask 'SET GLOBAL binlog_expire_logs_seconds = 3600'
             ask "PURGE BINARY LOGS TO '$(newest)'"
-            running=$(systemctl show --property=Id --value mariadb mysql 2> /dev/null | grep -m 1 '^m')
+            running=$(grep -m 1 '^m' <<< "$(systemctl show --property=Id --value mariadb mysql 2> /dev/null)")
             install -d -m 755 "/etc/systemd/system/$running.d"
             printf '[Service]\nExecStopPost=+/bin/sh -c '\''if [ "$$SERVICE_RESULT" = success ] && [ -e /etc/systemd/system/%s.d/coresmith-history.conf ]; then rm -f /etc/mysql/mariadb.conf.d/coresmith-history.cnf /etc/my.cnf.d/coresmith-history.cnf /etc/systemd/system/%s.d/coresmith-history.conf; find "%s" -maxdepth 1 -type f -name "coresmith-log.*" -delete; fi'\''\n' "$running" "$running" "$folder" > "/etc/systemd/system/$running.d/coresmith-history.conf"
             chmod 644 "/etc/systemd/system/$running.d/coresmith-history.conf"
