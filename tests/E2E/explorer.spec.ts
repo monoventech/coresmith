@@ -123,7 +123,7 @@ test.describe('the explorer', () => {
 
         await expect(atlas.getByRole('link', { name: /^Atlas, / })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas, production,/ })).toBeVisible()
-        await expect(atlas.getByRole('link', { name: /^atlas-staging, staging,/ })).toBeVisible()
+        await expect(atlas.getByRole('link', { name: /^atlas-staging, Deploying on forge-02, staging/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas_production,/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas, production,/ }).getByTestId('app-tags')).toHaveText(
             'production'
@@ -425,7 +425,7 @@ test.describe('the explorer', () => {
         const staging = explorer(page)
             .getByTestId('explorer-project')
             .filter({ hasText: 'Atlas' })
-            .getByRole('link', { name: /^atlas-staging, staging,/ })
+            .getByRole('link', { name: /^atlas-staging, Deploying on forge-02, staging/ })
 
         await expect(staging).toContainText('deploying')
         await expect(staging.getByTestId('app-tags')).toHaveCount(0)
@@ -881,7 +881,8 @@ test.describe('the bottom tabs', () => {
         const setup = page.getByTestId('phone-setup')
 
         await expect(setup).toHaveAccessibleName('Setup step 2 of 4')
-        await expect(setup).toContainText('Setup 2/4')
+        await expect(setup).toContainText('Setup')
+        await expect(setup.getByText('2/4', { exact: true })).toBeVisible()
         expect(Math.round((await setup.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44)
     })
 })
