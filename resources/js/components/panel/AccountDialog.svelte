@@ -52,6 +52,7 @@
                     {#snippet row()}
                         <span
                             class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground"
+                            aria-hidden="true"
                         >
                             {getInitials(team.name)}
                         </span>
@@ -79,10 +80,10 @@
                                 'focus-ring flex w-full cursor-pointer items-center gap-3 rounded-md border border-border bg-transparent px-3.5 py-3 text-left text-foreground transition-colors duration-(--dur-fast) hover:bg-muted',
                                 switching === team.id && 'opacity-60'
                             )}
-                            aria-label="Switch to {team.name}"
                             disabled={switching !== null}
                             onclick={() => switchTo(team.id)}
                         >
+                            <span class="sr-only">Switch to</span>
                             {@render row()}
                             {#if switching === team.id}
                                 <span class="text-[12px] font-medium text-muted-foreground">Switching…</span>

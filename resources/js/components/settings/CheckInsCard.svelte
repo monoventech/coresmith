@@ -178,7 +178,7 @@
                         variant="outline"
                         size="sm"
                         class="max-sm:min-h-11"
-                        aria-label="Show the link for {row.name}"
+                        aria-label="Show link for {row.name}"
                         onclick={() => showLink(row.id)}>Show link</Button
                     >
                     <DropdownMenu.Root>

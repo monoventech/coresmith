@@ -478,7 +478,7 @@ test.describe('check-in links', () => {
 
     test('a daily job on a short wait is told to wait longer, and the form opens on it', async ({ page }) => {
         await gotoSettings(page, 'Notifications')
-        await page.getByRole('button', { name: 'Show the link for garage-pi' }).click()
+        await page.getByRole('button', { name: 'Show link for garage-pi' }).click()
         await expect(dialog(page).getByTestId('check-in-too-soon')).toHaveCount(0)
 
         await dialog(page).getByRole('radio', { name: 'A scheduled job' }).click()
@@ -531,7 +531,7 @@ test.describe('check-in links', () => {
             await gotoSettings(page, 'Notifications')
             expect(await blockingViolations(page)).toEqual([])
 
-            await page.getByRole('button', { name: 'Show the link for garage-pi' }).click()
+            await page.getByRole('button', { name: 'Show link for garage-pi' }).click()
             await expect(dialog(page)).toContainText('Link for garage-pi')
             expect(await blockingViolations(page)).toEqual([])
             await noSidewaysScroll(page)

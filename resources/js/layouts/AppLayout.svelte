@@ -138,15 +138,20 @@
                                 <Link
                                     href={route('setup.show')}
                                     class="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-md no-underline"
-                                    aria-label="Finish setup, step {panel.setup.current + 1} of {panel.setup.total}"
                                     data-testid="phone-setup"
                                 >
                                     <span
                                         class="tint-primary inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium text-primary-strong"
                                     >
                                         <ListChecks class="size-3.5" aria-hidden="true" />
-                                        Setup
-                                        <span class="font-mono">{panel.setup.current + 1}/{panel.setup.total}</span>
+                                        <span
+                                            >Setup<span class="sr-only"
+                                                >step {panel.setup.current + 1} of {panel.setup.total}</span
+                                            ></span
+                                        >
+                                        <span class="font-mono" aria-hidden="true"
+                                            >{panel.setup.current + 1}/{panel.setup.total}</span
+                                        >
                                     </span>
                                 </Link>
                             {/if}
@@ -161,7 +166,7 @@
                             <button
                                 type="button"
                                 class="focus-ring inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full bg-transparent"
-                                aria-label="Account"
+                                aria-label="Account, {getInitials(user.name)}"
                                 onclick={() => (account = true)}
                             >
                                 <span

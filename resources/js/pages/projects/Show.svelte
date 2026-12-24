@@ -322,7 +322,8 @@
                                             size="sm"
                                             disabled={working !== null}
                                             onclick={() => takeOut(href)}
-                                            aria-label="Take {application.name} out of {project.name}">Take out</Button
+                                            aria-label="Take out {application.name} from {project.name}"
+                                            >Take out</Button
                                         >
                                     {/if}
                                 </div>
@@ -483,7 +484,7 @@
                         {#if deployment.href}
                             <Link
                                 href={deployment.href}
-                                aria-label="{deployment.application} deploy {deployment.release}"
+                                aria-label="Deploy of {deployment.application}, {deployment.release}"
                                 class="focus-ring min-w-0 truncate rounded-sm font-mono text-foreground"
                                 >{deployment.application}<span class="text-muted-foreground max-sm:hidden"
                                     >{` · ${deployment.release}`}</span
