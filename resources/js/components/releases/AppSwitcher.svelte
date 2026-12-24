@@ -102,7 +102,7 @@
     >
         <ChevronsUpDown class="size-4.5" aria-hidden="true" />
     </Popover.Trigger>
-    <Popover.Content align="start" class="w-80 p-0 max-sm:w-[calc(100vw-2rem)]">
+    <Popover.Content align="start" class="w-80 p-0 max-sm:w-[calc(100vw-2rem)]" aria-label={LABEL}>
         <Command.Root shouldFilter={false}>
             <Command.Input
                 bind:value={query}
