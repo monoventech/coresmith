@@ -97,7 +97,12 @@
         >
             <ChevronsUpDown class="size-3.5" aria-hidden="true" />
         </Popover.Trigger>
-        <Popover.Content align="start" class="w-80 p-0" data-testid="crumb-switcher-panel">
+        <Popover.Content
+            align="start"
+            class="w-80 p-0"
+            aria-label="Switch to another {noun[0]}"
+            data-testid="crumb-switcher-panel"
+        >
             <Command.Root>
                 <Command.Input
                     placeholder="Search {noun[1]}"

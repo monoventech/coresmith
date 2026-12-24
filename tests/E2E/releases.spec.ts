@@ -156,6 +156,7 @@ test.describe('releases', () => {
         await gotoReleasesOf(page, 'atlas')
 
         await page.getByRole('button', { name: "Show another app's releases" }).click()
+        await expect(page.getByRole('dialog', { name: "Show another app's releases" })).toBeVisible()
         await expect(page.getByTestId('app-switcher-more')).toHaveText(/^Showing 20 of \d+\. Type to narrow it down\.$/)
         await expect(page.getByTestId('app-switcher').getByRole('option')).toHaveCount(20)
         await page.getByRole('combobox', { name: 'Search apps' }).fill('ledger')
