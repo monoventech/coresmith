@@ -782,7 +782,7 @@ test.describe('the breadcrumb trail', () => {
 
         await trail(page).getByRole('button', { name: 'Switch to another app' }).click()
 
-        const panel = page.getByTestId('crumb-switcher-panel')
+        const panel = page.getByRole('dialog', { name: 'Switch to another app' })
 
         await expect(panel.getByRole('option', { name: /^atlas\s*production/ })).toHaveAttribute('data-checked', 'true')
         await page.keyboard.type('ledger')

@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { blockingViolations, expect, gotoServer, isMobile, own, test, toast, useTheme } from './support/fixtures'
 
 function editor(page: Page) {
-    return page.getByTestId('tag-editor-panel')
+    return page.getByRole('dialog', { name: /^Tags on / })
 }
 
 function tagsRow(page: Page) {
