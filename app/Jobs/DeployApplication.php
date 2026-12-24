@@ -717,8 +717,8 @@ final class DeployApplication implements ShouldQueue
             app(CrontabBuilder::class)->write($connection, $application);
         });
         $this->interruptScheduler($connection, $application, $stack);
-        $this->pruneOldReleases($connection, $application);
-        $this->watchProcesses($connection, $processes, $application);
+        $this->reconnecting($connection, DeploymentPhases::WATCH, fn() => $this->pruneOldReleases($connection, $application));
+        $this->reconnecting($connection, DeploymentPhases::WATCH, fn() => $this->watchProcesses($connection, $processes, $application));
         $this->recordLiveAnswer($connection, $application);
 
         if (DeploymentCancellation::requested($this->deployment)) {
