@@ -647,6 +647,30 @@ test('an ssh write the server stops taking after the swap is reopened and the ne
         ->and(count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, "systemctl enable 'coresmith-app-my-app-fpm'"))))->toBe(2);
 });
 
+test('an ssh connection that drops while the live release is watched is reopened and the watch runs once more', function () {
+    $deployment = Deployment::factory()->for(deployableApp())->create();
+    $transport = healthyDeployTransport()->corruptPacketOn("systemctl show -p NRestarts --value 'coresmith-app-my-app-fpm'");
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->toContain('the SSH connection dropped during watch, reconnecting')
+        ->and($deployment->fresh()->log)->toContain('watch: every process stayed up')
+        ->and($deployment->application->fresh()->current_release)->toBe(TIMESTAMP);
+});
+
+test('an ssh connection that drops while old releases are cleared away is reopened and they are cleared once more', function () {
+    $deployment = Deployment::factory()->for(deployableApp())->create();
+    $transport = healthyDeployTransport()->corruptPacketOn('ls -1dt /var/coresmith/apps/my-app/releases/');
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->toContain('the SSH connection dropped during watch, reconnecting')
+        ->and(count(array_filter($transport->commands(), fn(string $command): bool => str_contains($command, 'ls -1dt /var/coresmith/apps/my-app/releases/'))))->toBe(2)
+        ->and($deployment->application->fresh()->current_release)->toBe(TIMESTAMP);
+});
+
 test('a release the memory limit keeps killing says it ran out of memory and to pick a bigger size', function () {
     Event::fake([DeploymentFailed::class]);
     $deployment = Deployment::factory()->for(deployableApp(['current_release' => '20260101-000000', 'app_size' => 'small']))->create();
