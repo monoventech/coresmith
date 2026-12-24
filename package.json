@@ -35,7 +35,7 @@
         "lint:imports:fix": "node scripts/sort-imports.mjs --all"
     },
     "devDependencies": {
-        "@axe-core/playwright": "^4.14.1",
+        "@axe-core/playwright": "^4.13.0",
         "@codemirror/autocomplete": "^6.20.4",
         "@codemirror/commands": "^6.11.2",
         "@codemirror/lang-sql": "^6.10.0",
@@ -43,8 +43,8 @@
         "@codemirror/state": "^6.7.6",
         "@codemirror/view": "^6.44.5",
         "@eslint/js": "^10.0.1",
-        "@inertiajs/svelte": "^3.12.0",
-        "@inertiajs/vite": "^3.12.0",
+        "@inertiajs/svelte": "^3.8.0",
+        "@inertiajs/vite": "^3.8.0",
         "@internationalized/date": "^3.12.4",
         "@lezer/highlight": "^1.2.5",
         "@lucide/svelte": "^1.96.0",
@@ -61,7 +61,7 @@
         "@xterm/addon-unicode11": "^0.9.0",
         "@xterm/addon-web-links": "^0.12.0",
         "@xterm/xterm": "^6.0.0",
-        "axe-core": "^4.14.1",
+        "axe-core": "^4.14.0",
         "bits-ui": "^2.24.3",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
