@@ -191,7 +191,7 @@
         emptyText={ready
             ? `${database.name} has no backups left. You can still bring it back as it was just before the delete.`
             : `${database.name} has no backups left, so there's nothing to bring it back from.`}
-        action={{ label: 'Bring back', aria: (when) => `Bring ${database.name} back from the backup of ${when}` }}
+        action={{ label: 'Bring back', aria: (when) => `Bring back ${database.name} from the backup of ${when}` }}
         onRestore={askCopy}
         onCopy={askCopy}
         onBackup={() => {}}

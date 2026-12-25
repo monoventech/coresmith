@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { blockingViolations, expect, gotoServer, isMobile, own, test, toast, useTheme } from './support/fixtures'
 
 function editor(page: Page) {
-    return page.getByTestId('tag-editor-panel')
+    return page.getByRole('dialog', { name: /^Tags on / })
 }
 
 function tagsRow(page: Page) {
@@ -37,7 +37,7 @@ test.describe('tags on a server', () => {
             await expect(
                 page
                     .getByRole('navigation', { name: 'Explorer' })
-                    .getByRole('link', { name: `${server}, qa team, production, Healthy` })
+                    .getByRole('link', { name: new RegExp(`^${server}, \\d+ apps?, qa team, production, Healthy$`) })
             ).toBeVisible()
         }
 

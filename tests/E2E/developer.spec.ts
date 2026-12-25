@@ -117,7 +117,7 @@ test.describe('a developer', () => {
             .filter({ has: page.getByRole('link', { name: 'side-notes', exact: true }) })
 
         await expect(row).toBeVisible()
-        await row.getByRole('button', { name: 'Take side-notes out of Atlas' }).click()
+        await row.getByRole('button', { name: 'Take out side-notes from Atlas' }).click()
         await expect(toast(page)).toContainText('Took side-notes out of Atlas.')
         await expect(page.getByText('Nothing in Atlas is shared with you yet.')).toBeVisible()
     })

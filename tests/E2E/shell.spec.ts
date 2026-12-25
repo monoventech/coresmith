@@ -56,7 +56,7 @@ test.describe('the shell', () => {
     test('a finished setup takes its item out of the navigation', async ({ page }) => {
         await page.goto('/dashboard')
 
-        await expect(nav(page).getByRole('link', { name: /Finish setup/ })).toHaveCount(0)
+        await expect(nav(page).getByRole('link', { name: /^Setup step/ })).toHaveCount(0)
     })
 
     test('the page title names the page and the product', async ({ page }) => {

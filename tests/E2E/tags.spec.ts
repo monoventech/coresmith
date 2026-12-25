@@ -12,7 +12,7 @@ import {
 } from './support/fixtures'
 
 function editor(page: Page) {
-    return page.getByTestId('tag-editor-panel')
+    return page.getByRole('dialog', { name: /^Tags on / })
 }
 
 function tagsRow(page: Page) {

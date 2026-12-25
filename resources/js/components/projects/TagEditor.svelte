@@ -123,6 +123,8 @@
         <Popover.Content
             align="start"
             class="w-80 max-sm:w-[calc(100vw-2rem)]"
+            aria-labelledby="{uid}-title"
+            aria-describedby="{uid}-hint"
             data-testid="tag-editor-panel"
             onOpenAutoFocus={(event: Event) => {
                 event.preventDefault()

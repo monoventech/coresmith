@@ -123,7 +123,7 @@ test.describe('the explorer', () => {
 
         await expect(atlas.getByRole('link', { name: /^Atlas, / })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas, production,/ })).toBeVisible()
-        await expect(atlas.getByRole('link', { name: /^atlas-staging, staging,/ })).toBeVisible()
+        await expect(atlas.getByRole('link', { name: /^atlas-staging, Deploying on forge-02, staging/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas_production,/ })).toBeVisible()
         await expect(atlas.getByRole('link', { name: /^atlas, production,/ }).getByTestId('app-tags')).toHaveText(
             'production'
@@ -425,7 +425,7 @@ test.describe('the explorer', () => {
         const staging = explorer(page)
             .getByTestId('explorer-project')
             .filter({ hasText: 'Atlas' })
-            .getByRole('link', { name: /^atlas-staging, staging,/ })
+            .getByRole('link', { name: /^atlas-staging, Deploying on forge-02, staging/ })
 
         await expect(staging).toContainText('deploying')
         await expect(staging.getByTestId('app-tags')).toHaveCount(0)
@@ -633,11 +633,11 @@ test.describe('the explorer', () => {
         await page.goto('/dashboard')
         await nav(page).getByRole('link', { name: 'Releases', exact: true }).click()
 
-        const setup = nav(page).getByRole('link', { name: 'Finish setup, step 2 of 4' })
+        const setup = nav(page).getByRole('link', { name: 'Setup step 2 of 4' })
 
         await expect(setup).toBeVisible()
         await expect(setup).toContainText('2/4')
-        await expect(nav(page).getByRole('link').nth(1)).toHaveAccessibleName('Finish setup, step 2 of 4')
+        await expect(nav(page).getByRole('link').nth(1)).toHaveAccessibleName('Setup step 2 of 4')
     })
 
     const RESUME = {
@@ -782,7 +782,7 @@ test.describe('the breadcrumb trail', () => {
 
         await trail(page).getByRole('button', { name: 'Switch to another app' }).click()
 
-        const panel = page.getByTestId('crumb-switcher-panel')
+        const panel = page.getByRole('dialog', { name: 'Switch to another app' })
 
         await expect(panel.getByRole('option', { name: /^atlas\s*production/ })).toHaveAttribute('data-checked', 'true')
         await page.keyboard.type('ledger')
@@ -880,8 +880,9 @@ test.describe('the bottom tabs', () => {
 
         const setup = page.getByTestId('phone-setup')
 
-        await expect(setup).toHaveAccessibleName('Finish setup, step 2 of 4')
-        await expect(setup).toContainText('Setup 2/4')
+        await expect(setup).toHaveAccessibleName('Setup step 2 of 4')
+        await expect(setup).toContainText('Setup')
+        await expect(setup.getByText('2/4', { exact: true })).toBeVisible()
         expect(Math.round((await setup.boundingBox())?.height ?? 0)).toBeGreaterThanOrEqual(44)
     })
 })
