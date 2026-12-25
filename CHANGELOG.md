@@ -10,6 +10,19 @@
 - chore: JavaScript packages to their newest minor releases, Inertia and axe held, and named popovers for bits-ui's dialog role (#436)
 - chore: Laravel 13.49, inertia-laravel 3.8 and the other PHP packages, within their majors (#434)
 
+## Fixed
+
+- **A deploy whose SSH connection drops after the new release goes live now finishes.** Coresmith reconnects and runs the step again, as it already did for the steps before the switch. Before, a drop while clearing old releases or watching the new processes marked the deploy failed, and could send the deploy-failed email, while the new release was serving traffic.
+- **Screen readers hear what the explorer, Account, Setup and team switching show.** Explorer rows say their note first, such as "last deploy failed", and server notes and database alerts are no longer left out. The Account button names its initials, Setup says which step you're on, and each team in the account dialog says its servers and your role. The app switcher, the crumb switcher and the tag editor open as named dialogs.
+
+## Changed
+
+- Updated libraries, including Laravel 13.49, Horizon 5.52 and Svelte 5.61.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+
 ## v0.8.83 (2026-12-23)
 
 ### Fixed
