@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.84 (2026-12-25)
+
+### Fixed
+- fix: controls whose names leave out what they show now say it, as axe 4.14 checks (WCAG 2.5.3) (#437)
+- fix: an SSH connection that drops after a release goes live reconnects, instead of failing the deploy (#435)
+
+### Changed
+- chore: JavaScript packages to their newest minor releases, Inertia and axe held, and named popovers for bits-ui's dialog role (#436)
+- chore: Laravel 13.49, inertia-laravel 3.8 and the other PHP packages, within their majors (#434)
+
 ## v0.8.83 (2026-12-23)
 
 ### Fixed
