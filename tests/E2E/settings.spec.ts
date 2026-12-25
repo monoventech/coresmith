@@ -8,6 +8,7 @@ import {
     gotoSettings,
     NARROW_PHONE,
     own,
+    refusing,
     tabComesIntoViewAsStripNarrows,
     tabOverhang,
     tabs,
@@ -283,6 +284,18 @@ test.describe('notification settings', () => {
             'aria-checked',
             before ?? 'false'
         )
+    })
+
+    test('a preference the server turns down stays as it was', async ({ page }) => {
+        await gotoSettings(page, 'Notifications')
+
+        const digest = page.getByTestId('notification-weekly_digest').getByRole('switch')
+        const before = (await digest.getAttribute('aria-checked')) ?? 'false'
+
+        await refusing(page, /\/settings\/notifications$/, () => digest.click())
+
+        await expect(digest).not.toHaveAttribute('aria-busy')
+        await expect(digest).toHaveAttribute('aria-checked', before)
     })
 })
 
