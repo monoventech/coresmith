@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.85 (2026-12-26)
+
+### Fixed
+- fix: a nightly backup or patch update the machine was off for runs later that day (#441)
+- fix: switches and the role select go back when the server turns a change down, on Inertia 3.12 (#439)
+
+### Changed
+- chore: Svelte 5.63, with {@const} as declaration tags and class: directives as class arrays (#444)
+- chore: prettier-plugin-svelte 4.2, with the 167 Svelte files it reformats (#443)
+- refactor: Inertia's Link in place of StayLink, now that 3.12 visits a link's current address (#442)
+- chore: Carbon 3.17, past two advisories on parsing long localized dates and interval formats (#440)
+
 ## v0.8.84 (2026-12-25)
 
 ### Fixed
