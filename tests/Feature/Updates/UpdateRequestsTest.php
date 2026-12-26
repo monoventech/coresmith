@@ -12,6 +12,7 @@ use App\Services\Updates\UpdateRequest;
 use App\Services\Updates\UpdateState;
 use App\Services\Updates\UpdateStatus;
 use App\Services\Updates\Version;
+use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Http;
@@ -142,12 +143,13 @@ test('tonight\'s patch is requested only when the owner turned it on', function 
     'a run is going' => ['1', fn() => app(UpdateState::class)->save(UpdateStatus::start(app(ReleaseLayout::class)->current(), Version::parse('0.1.1'), 'panel', null)), 'An update is already under way.', null],
 ]);
 
-test('the schedule asks at four, and checks for interrupted updates every minute even in maintenance', function () {
+test('the schedule asks from four, and checks for interrupted updates every minute even in maintenance', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-26 04:00:00'));
     $auto = updatesScheduled('coresmith:auto-update');
     $recover = updatesScheduled('coresmith:recover-update');
     InstanceSetting::put('auto_update', '1');
 
-    expect($auto->expression)->toBe('0 4 * * *')
+    expect($auto->expression)->toBe('* * * * *')
         ->and($recover->expression)->toBe('* * * * *')
         ->and($recover->evenInMaintenanceMode)->toBeTrue()
         ->and($recover->withoutOverlapping)->toBeTrue()
@@ -173,4 +175,28 @@ test('the schedule asks at four, and checks for interrupted updates every minute
     InstanceSetting::put('auto_update', '0');
 
     expect($auto->filtersPass(app()))->toBeFalse();
+});
+
+test('the nightly patch is looked for once a night, at four or as soon as Coresmith is back that day', function () {
+    InstanceSetting::put('auto_update', '1');
+    updatesFeed(['latest' => '0.2.0']);
+    $auto = updatesScheduled('coresmith:auto-update');
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-26 03:59:00'));
+
+    expect($auto->filtersPass(app()))->toBeFalse();
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-26 13:21:00'));
+
+    expect($auto->filtersPass(app()))->toBeTrue();
+
+    $this->artisan('coresmith:update', ['--auto' => true])
+        ->expectsOutput('No patch update to install.')
+        ->assertExitCode(0);
+
+    expect($auto->filtersPass(app()))->toBeFalse();
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-27 04:00:00'));
+
+    expect($auto->filtersPass(app()))->toBeTrue();
 });
