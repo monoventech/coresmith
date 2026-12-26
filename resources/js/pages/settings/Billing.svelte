@@ -241,8 +241,7 @@
             <h3 class="type-h3 m-0">Invoices</h3>
             {#if invoice_count > 0}
                 <span class="font-mono text-[12px] text-muted-foreground">
-                    {invoice_count}
-                    {invoice_count === 1 ? 'invoice' : 'invoices'}
+                    {`${invoice_count} ${invoice_count === 1 ? 'invoice' : 'invoices'}`}
                 </span>
             {/if}
         </div>

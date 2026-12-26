@@ -360,8 +360,7 @@
                         <span class="min-w-0 flex-1 truncate font-medium">{person.name}</span>
                         <span class="text-[12px] text-muted-foreground">{person.role}</span>
                         <span class="w-13 text-right font-mono text-[12px] text-muted-foreground">
-                            {person.keys}
-                            {person.keys === 1 ? 'key' : 'keys'}
+                            {`${person.keys} ${person.keys === 1 ? 'key' : 'keys'}`}
                         </span>
                     </div>
                 {:else}

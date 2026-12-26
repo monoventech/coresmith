@@ -338,8 +338,7 @@
                 <div class="mb-1 flex items-baseline gap-2">
                     <h3 class="type-h3 m-0">Deploy keys</h3>
                     <span class="font-mono text-[12px] text-muted-foreground">
-                        {deployKeys.length}
-                        {deployKeys.length === 1 ? 'key' : 'keys'}
+                        {`${deployKeys.length} ${deployKeys.length === 1 ? 'key' : 'keys'}`}
                     </span>
                 </div>
                 <p class="m-0 text-[12.5px] text-muted-foreground">

@@ -109,8 +109,7 @@
                                 <span class="min-w-0 flex-1 truncate font-mono" title={table.name}>{table.name}</span>
                             {/if}
                             <span class="text-muted-foreground">
-                                {count.format(table.rows)}
-                                {table.rows === 1 ? 'row' : 'rows'}
+                                {`${count.format(table.rows)} ${table.rows === 1 ? 'row' : 'rows'}`}
                             </span>
                             <span class="w-18 text-right tabular-nums">{table.size}</span>
                         </div>
