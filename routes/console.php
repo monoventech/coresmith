@@ -59,6 +59,7 @@ use App\Services\Caddy\CaddyInstaller;
 use App\Services\Database\DatabaseNumbers;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Links\ServerLinks;
+use App\Services\Panel\NightlyRun;
 use App\Services\Updates\UpdateChecker;
 use App\Services\Updates\UpdateState;
 use Illuminate\Support\Facades\Schedule;
@@ -296,7 +297,11 @@ Schedule::command('model:prune', ['--model' => [AiRequest::class]])->dailyAt('05
 
 Schedule::command('coresmith:trial-reminders')->dailyAt('09:00')->name('coresmith:trial-reminders')->withoutOverlapping();
 
-Schedule::command('coresmith:backup')->dailyAt('04:00')->name('coresmith:backup')->withoutOverlapping();
+Schedule::command('coresmith:backup --nightly')
+    ->everyMinute()
+    ->name('coresmith:backup')
+    ->withoutOverlapping()
+    ->when(fn(): bool => app(NightlyRun::class)->due('backup'));
 
 Schedule::call(function (): void {
     Server::query()
@@ -320,10 +325,10 @@ Schedule::command('coresmith:check-update')
     ->when(fn(): bool => app(UpdateChecker::class)->enabled());
 
 Schedule::command('coresmith:update --auto')
-    ->dailyAt('04:00')
+    ->everyMinute()
     ->name('coresmith:auto-update')
     ->withoutOverlapping()
-    ->when(fn(): bool => (bool) config('coresmith.updates.enabled') && InstanceSetting::get('auto_update') === '1');
+    ->when(fn(): bool => (bool) config('coresmith.updates.enabled') && InstanceSetting::get('auto_update') === '1' && app(NightlyRun::class)->due('update'));
 
 Schedule::command('coresmith:update --recover')
     ->everyMinute()

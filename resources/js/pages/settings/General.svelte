@@ -175,8 +175,8 @@
             </p>
         {:else}
             <p class="mb-3 text-[12.5px] text-muted-foreground">
-                Taken nightly at 04:00 and before every update. Coresmith's database and environment are archived
-                together, secrets included.
+                Taken nightly at 04:00, or later that day if Coresmith was off then, and before every update.
+                Coresmith's database and environment are archived together, secrets included.
             </p>
             <div class="font-mono text-[12.5px] leading-[1.9] text-muted-foreground">
                 {#if backups.last}

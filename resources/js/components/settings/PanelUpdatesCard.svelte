@@ -228,7 +228,7 @@
 
         <ToggleRow
             label="Install patch updates automatically"
-            description="At 4:00 AM, with a backup first and automatic recovery if the health check fails. Minor and major versions always ask."
+            description="At 4:00 AM, or later that day if Coresmith was off then, with a backup first and automatic recovery if the health check fails. Minor and major versions always ask."
             checked={updates.auto}
             busy={autoBusy}
             onchange={auto}
