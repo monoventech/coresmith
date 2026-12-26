@@ -96,8 +96,8 @@
 >
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6">
         {#each columns as column, index (column.name)}
-            {@const field = fields[index]}
-            {@const choices = choicesOf(column.type, engine)}
+            {const field = $derived(fields[index])}
+            {const choices = $derived(choicesOf(column.type, engine))}
             <div class="border-b border-border py-3 last:border-b-0">
                 <div class="flex min-h-7 items-center gap-2 text-[12.5px]">
                     {#if fixed(column, index)}

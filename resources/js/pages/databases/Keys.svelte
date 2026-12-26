@@ -256,7 +256,7 @@
             {database.name} is empty. Keys show here once an app stores something.
         </p>
     {:else if found.keys.length === 0}
-        {@const cursor = found.cursor}
+        {const cursor = $derived(found.cursor)}
         <div
             class="rounded-xl border border-dashed border-border px-5 py-12 text-center text-[13.5px] text-muted-foreground"
             data-testid="keys-none"
@@ -283,7 +283,7 @@
             {/if}
         </div>
     {:else}
-        {@const cursor = found.cursor}
+        {const cursor = $derived(found.cursor)}
         <div class="grid items-start gap-4 lg:grid-cols-[22rem_minmax(0,1fr)]">
             <div class={cn('min-w-0', chosen && 'max-lg:hidden')}>
                 <KeyList

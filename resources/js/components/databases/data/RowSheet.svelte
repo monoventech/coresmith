@@ -148,7 +148,7 @@
             {/if}
             <dl class="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6" data-testid="row-values">
                 {#each columns as column, index (index)}
-                    {@const value = row[index] ?? null}
+                    {const value = $derived(row[index] ?? null)}
                     <div class="border-b border-border py-3 last:border-b-0">
                         <dt class="flex min-h-7 items-center gap-2 text-[12.5px]">
                             <span class="min-w-0 truncate font-mono font-medium" title={column.name}>

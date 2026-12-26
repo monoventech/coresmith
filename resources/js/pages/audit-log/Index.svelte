@@ -167,7 +167,7 @@
         </div>
         <ul class="m-0 list-none p-0">
             {#each events as event (event.id)}
-                {@const expanded = open.has(event.id)}
+                {const expanded = $derived(open.has(event.id))}
                 <li class="border-b border-border last:border-b-0" data-testid="audit-event">
                     <div class={cn(columns, 'px-5.5 py-3 max-sm:px-4')}>
                         <span class="pt-0.5 text-[13px] text-muted-foreground max-[900px]:hidden">

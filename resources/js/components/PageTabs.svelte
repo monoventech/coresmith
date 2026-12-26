@@ -85,10 +85,12 @@
     aria-label={label}
 >
     {#each tabs as tab (tab.label)}
-        {@const current = tab.current ?? path === pathOf(tab.href)}
-        {@const look = cn(
-            'focus-ring relative -mb-px shrink-0 rounded-sm bg-transparent px-0.5 py-2.5 text-[14px] font-medium no-underline transition-colors duration-(--dur-fast) ease-(--ease-out-soft)',
-            current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+        {const current = $derived(tab.current ?? path === pathOf(tab.href))}
+        {const look = $derived(
+            cn(
+                'focus-ring relative -mb-px shrink-0 rounded-sm bg-transparent px-0.5 py-2.5 text-[14px] font-medium no-underline transition-colors duration-(--dur-fast) ease-(--ease-out-soft)',
+                current ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+            )
         )}
         {#snippet words()}
             {tab.label}

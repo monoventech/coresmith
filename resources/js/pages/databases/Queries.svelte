@@ -177,7 +177,7 @@
     </p>
     <ul class="m-0 flex list-none flex-col gap-3 p-0" data-testid="queries">
         {#each queries.rows as query (query.id)}
-            {@const long = query.sql.length > LONG || query.sql.includes('\n')}
+            {const long = $derived(query.sql.length > LONG || query.sql.includes('\n'))}
             <li class="rounded-xl border border-border bg-card px-5 py-4 max-sm:px-4" data-testid="query">
                 <div class="flex items-start justify-between gap-x-8 gap-y-3 max-[900px]:flex-col">
                     <div class="w-full min-w-0 flex-1">

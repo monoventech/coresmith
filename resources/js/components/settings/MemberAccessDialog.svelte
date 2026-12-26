@@ -343,7 +343,7 @@
 </script>
 
 {#snippet row(kind: Kind, item: ShareableItem, project: SharedProject | null, prefix: string)}
-    {@const note = mine(item) ? 'Theirs' : item.developer ? `Added by ${item.developer.name}` : null}
+    {const note = $derived(mine(item) ? 'Theirs' : item.developer ? `Added by ${item.developer.name}` : null)}
     <div
         class="flex min-h-9 items-center gap-2.5 pl-6.5"
         data-testid={kind === 'applications' ? 'share-app' : 'share-database'}
@@ -408,8 +408,8 @@
                             <fieldset class="m-0 border-0 p-0">
                                 <legend class="type-label pt-1.5 text-muted-foreground">Projects</legend>
                                 {#each shareable.projects as project (project.id)}
-                                    {@const shown = expanded.includes(project.id)}
-                                    {@const listed = contents(project)}
+                                    {const shown = $derived(expanded.includes(project.id))}
+                                    {const listed = $derived(contents(project))}
                                     <div class="flex min-h-10 items-center gap-2.5" data-testid="share-project">
                                         <Checkbox
                                             id="share-project-{project.id}"
@@ -469,9 +469,9 @@
                                     Servers and apps to share
                                 </legend>
                                 {#each shareable.servers as server (server.id)}
-                                    {@const whole = servers.includes(server.id)}
-                                    {@const shown = expanded.includes(server.id)}
-                                    {@const listed = contents(server)}
+                                    {const whole = $derived(servers.includes(server.id))}
+                                    {const shown = $derived(expanded.includes(server.id))}
+                                    {const listed = $derived(contents(server))}
                                     <div class="flex min-h-10 items-center gap-2.5" data-testid="share-server">
                                         <Checkbox
                                             id="share-server-{server.id}"

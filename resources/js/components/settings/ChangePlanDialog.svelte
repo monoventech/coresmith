@@ -146,7 +146,7 @@
 </script>
 
 {#snippet summary(id: string, text: string)}
-    {@const items = text.split(' · ')}
+    {const items = $derived(text.split(' · '))}
     <span {id} class="text-[12px] text-muted-foreground">
         {#each items as item, index (index)}<span class="inline-block" data-testid="plan-summary-item">
                 {item}{#if index < items.length - 1}&nbsp;·&nbsp;{/if}
@@ -178,7 +178,7 @@
 
         <RadioGroup.Root value={selected} onValueChange={choose} aria-label="Plans" class="mt-4 gap-2">
             {#each plans as option (option.key)}
-                {@const available = isAvailable(option)}
+                {const available = $derived(isAvailable(option))}
                 <label
                     class={cn(
                         'flex items-center gap-3 rounded-md border px-3.5 py-3',

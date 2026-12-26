@@ -145,7 +145,7 @@
             {#if value !== null}
                 <div class="flex gap-1.5">
                     {#if value.kind === 'string' && value.items[0]?.text}
-                        {@const whole = value.items[0].text}
+                        {const whole = $derived(value.items[0].text)}
                         <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => copy(whole)}>
                             {copied === 'copied' ? 'Copied' : copied === 'blocked' ? 'Copying is blocked' : 'Copy'}
                         </Button>
@@ -223,7 +223,7 @@
                     </tbody>
                 </table>
                 {#if trail.length > 1 || value.after !== null}
-                    {@const after = value.after}
+                    {const after = $derived(value.after)}
                     <div class="mt-2 flex items-center justify-between gap-2 border-t border-border pt-3">
                         <span class="text-[12px] text-muted-foreground tabular-nums">Page {trail.length}</span>
                         <div class="flex gap-1.5">

@@ -95,7 +95,7 @@
 
 {#snippet checkIns()}
     {#if check_ins.rows.length > 0}
-        {@const settings = `${route('settings.notifications')}#check-ins`}
+        {const settings = $derived(`${route('settings.notifications')}#check-ins`)}
         <section
             class="mb-4 rounded-xl border border-border bg-card px-5.5 py-5 max-sm:px-4"
             aria-labelledby="fleet-check-ins"
@@ -231,8 +231,8 @@
         {/if}
         <div class="mb-7 grid grid-cols-2 gap-4 max-[900px]:grid-cols-1 max-sm:gap-2.5">
             {#each servers as server (server.id)}
-                {@const attention = server.applications.filter((application) =>
-                    ATTENTION.includes(application.state.tone)
+                {const attention = $derived(
+                    server.applications.filter((application) => ATTENTION.includes(application.state.tone))
                 )}
                 <article
                     class="hover-card group relative rounded-xl border border-border bg-card px-5.5 py-5 text-foreground has-[.card-link:focus-visible]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--ring)] max-sm:p-4"

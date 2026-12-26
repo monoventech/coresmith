@@ -40,7 +40,7 @@
     </h2>
     <ul class="m-0 flex list-none flex-col overflow-hidden rounded-xl border border-border bg-card p-0">
         {#each explorer.projects as project (project.id)}
-            {@const state = summary(project)}
+            {const state = $derived(summary(project))}
             <li class="border-t border-border first:border-t-0">
                 <Link
                     href={project.href}

@@ -122,7 +122,7 @@
 {/snippet}
 
 {#snippet machineLinked(text: string)}
-    {@const at = text.indexOf(MACHINE_PAGE)}
+    {const at = $derived(text.indexOf(MACHINE_PAGE))}
     {#if at >= 0}{text.slice(0, at)}{@render machineLink()}{text.slice(at + MACHINE_PAGE.length)}{:else}{text}{/if}
 {/snippet}
 

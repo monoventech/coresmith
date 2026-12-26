@@ -128,7 +128,7 @@
             >
                 <p class="m-0">{app.link?.error}</p>
                 {#if app.link?.retry}
-                    {@const retryHref = app.link.retry}
+                    {const retryHref = $derived(app.link.retry)}
                     <Button
                         variant="outline"
                         size="sm"

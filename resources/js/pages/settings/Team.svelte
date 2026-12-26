@@ -231,7 +231,9 @@
     </div>
     <ul class="@container m-0 list-none p-0">
         {#each members as member (member.id)}
-            {@const manageable = can.manageMembers && !member.is_you && (can.grantOwner || member.role !== 'owner')}
+            {const manageable = $derived(
+                can.manageMembers && !member.is_you && (can.grantOwner || member.role !== 'owner')
+            )}
             <li
                 class="flex min-h-13 flex-wrap items-center gap-3.5 border-b border-border px-5.5 py-1.5 text-[13.5px]"
                 data-testid="member-row"

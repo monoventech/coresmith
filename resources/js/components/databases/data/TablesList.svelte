@@ -80,7 +80,7 @@
     {:else}
         <ul class="m-0 mt-2 list-none p-0">
             {#each shown as table (tableLabel(table))}
-                {@const label = tableLabel(table)}
+                {const label = $derived(tableLabel(table))}
                 <li>
                     <Link
                         href={hrefOf(table)}
