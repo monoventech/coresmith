@@ -12,6 +12,23 @@
 - refactor: Inertia's Link in place of StayLink, now that 3.12 visits a link's current address (#442)
 - chore: Carbon 3.17, past two advisories on parsing long localized dates and interval formats (#440)
 
+## Fixed
+
+- **A nightly backup or patch update the machine was off for now runs later that day.** Coresmith takes its own backup, and installs patch updates if you turned that on, at 04:00 UTC. If the machine was off or restarting at that minute, both waited a whole day. Now each runs once a night, at 04:00 or as soon as Coresmith is back.
+- **Opening a table on the Data page asks the database for its rows once.** It could ask twice before, and drop the first answer.
+
+## Security
+
+- **Security update for a date library that comes with Coresmith.** Carbon 3.17 fixes two reports of slow parsing for very long localized dates and interval formats. Coresmith never parses either, so this is a precaution.
+
+## Changed
+
+- Updated libraries, including Inertia 3.12 and Svelte 5.63.
+
+## Upgrading
+
+- Update from **Settings**, **General**. Your apps keep running.
+
 ## v0.8.84 (2026-12-25)
 
 ### Fixed
