@@ -2,12 +2,12 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import StayLink from '@/components/StayLink.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import type { ListedTable, TableList, TableName } from '@/lib/databaseData'
     import { about, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
     import { RefreshCw } from '@lucide/svelte'
 
     let {
@@ -81,9 +81,11 @@
             {#each shown as table (tableLabel(table))}
                 {@const label = tableLabel(table)}
                 <li>
-                    <StayLink
+                    <Link
                         href={hrefOf(table)}
                         only={['view']}
+                        preserveState
+                        preserveScroll
                         aria-current={label === current ? 'true' : undefined}
                         class={cn(
                             'focus-ring flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[12.5px] no-underline transition-colors duration-(--dur-fast) max-lg:min-h-11',
@@ -103,7 +105,7 @@
                                 ></span
                             >
                         {/if}
-                    </StayLink>
+                    </Link>
                 </li>
             {/each}
         </ul>

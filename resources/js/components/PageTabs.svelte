@@ -2,7 +2,6 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import StayLink from '@/components/StayLink.svelte'
     import { cn } from '@/lib/utils'
     import { Link, page } from '@inertiajs/svelte'
 
@@ -101,14 +100,13 @@
                 )}
             ></span>
         {/snippet}
-        {#if stay}
-            <StayLink href={tab.href} only={stay} aria-current={current ? 'page' : undefined} class={look}
-                >{@render words()}</StayLink
-            >
-        {:else}
-            <Link href={tab.href} preserveScroll aria-current={current ? 'page' : undefined} class={look}
-                >{@render words()}</Link
-            >
-        {/if}
+        <Link
+            href={tab.href}
+            only={stay ?? []}
+            preserveState={stay ? true : null}
+            preserveScroll
+            aria-current={current ? 'page' : undefined}
+            class={look}>{@render words()}</Link
+        >
     {/each}
 </nav>
