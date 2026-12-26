@@ -6,7 +6,6 @@
     import DataTrouble from '@/components/databases/data/DataTrouble.svelte'
     import NewRowSheet from '@/components/databases/data/NewRowSheet.svelte'
     import RowSheet from '@/components/databases/data/RowSheet.svelte'
-    import StayLink from '@/components/StayLink.svelte'
     import { Button, buttonVariants } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import { NativeSelect } from '@/components/ui/native-select'
@@ -24,6 +23,7 @@
     } from '@/lib/databaseData'
     import { ask, download, keyOf, needsValue, rowRange, tableLabel, TESTS } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
     import { ArrowLeft, ChevronLeft, ChevronRight, ListFilter } from '@lucide/svelte'
 
     let {
@@ -250,11 +250,13 @@
 
 <section class="overflow-hidden rounded-xl border border-border bg-card" aria-label={label} data-testid="table-rows">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-        <StayLink
+        <Link
             href={urls.page}
             only={['view']}
+            preserveState
+            preserveScroll
             class="focus-ring -ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-sm px-1 text-[13px] font-medium text-muted-foreground no-underline lg:hidden"
-            ><ArrowLeft class="size-4" aria-hidden="true" />Tables</StayLink
+            ><ArrowLeft class="size-4" aria-hidden="true" />Tables</Link
         >
         <div class="min-w-0 flex-1 max-lg:basis-full">
             <h2 class="m-0 truncate font-mono text-[14px] font-semibold" title={label}>{label}</h2>
@@ -279,15 +281,17 @@
                 onclick={() => (filtering = !filtering)}
                 ><ListFilter aria-hidden="true" />{filter ? 'Filtered' : 'Filter'}</Button
             >
-            <StayLink
+            <Link
                 href="{urls.page}?{new URLSearchParams({
                     tab: 'sql',
                     table: table.name,
                     ...(table.schema ? { schema: table.schema } : {})
                 })}"
                 only={['view']}
+                preserveState
+                preserveScroll
                 class={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-sm:h-11')}
-                onfollow={() => answer && onsql(answer.sql)}>Open in SQL</StayLink
+                onbefore={() => answer && onsql(answer.sql)}>Open in SQL</Link
             >
             <Button
                 variant="outline"
@@ -407,8 +411,13 @@
                 >
             {:else}
                 {#if page > 1}
-                    <StayLink href={hrefOf({ page: page - 1 })} only={['view']} rel="prev" class={step}
-                        ><ChevronLeft aria-hidden="true" />Previous</StayLink
+                    <Link
+                        href={hrefOf({ page: page - 1 })}
+                        only={['view']}
+                        preserveState
+                        preserveScroll
+                        rel="prev"
+                        class={step}><ChevronLeft aria-hidden="true" />Previous</Link
                     >
                 {:else}
                     <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true"
@@ -416,8 +425,13 @@
                     >
                 {/if}
                 {#if answer.more}
-                    <StayLink href={hrefOf({ page: page + 1 })} only={['view']} rel="next" class={step}
-                        >Next<ChevronRight aria-hidden="true" /></StayLink
+                    <Link
+                        href={hrefOf({ page: page + 1 })}
+                        only={['view']}
+                        preserveState
+                        preserveScroll
+                        rel="next"
+                        class={step}>Next<ChevronRight aria-hidden="true" /></Link
                     >
                 {:else}
                     <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true"
