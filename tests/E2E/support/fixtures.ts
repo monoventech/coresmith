@@ -522,6 +522,31 @@ export async function withProps(page: Page, url: RegExp, change: (props: Record<
     await withInertia(page, url, (body) => change(body.props))
 }
 
+export async function refusing(page: Page, url: RegExp, act: () => Promise<void>) {
+    const answered = page.waitForResponse(
+        (response) => url.test(response.url()) && response.request().method() !== 'GET'
+    )
+
+    await page.route(url, async (route) => {
+        if (route.request().method() === 'GET') {
+            await route.fallback()
+
+            return
+        }
+
+        const headers = Object.fromEntries(
+            Object.entries(route.request().headers()).filter(
+                ([name]) => name.startsWith('x-inertia') || name === 'x-requested-with' || name === 'accept'
+            )
+        )
+
+        await route.fulfill({ response: await page.request.get(page.url(), { headers }) })
+    })
+    await act()
+    await answered
+    await page.unroute(url)
+}
+
 export async function blockingViolations(page: Page): Promise<string[]> {
     await page.waitForLoadState('load')
     await page.waitForLoadState('networkidle', { timeout: 5_000 }).catch(() => undefined)
