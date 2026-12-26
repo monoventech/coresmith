@@ -149,9 +149,9 @@
             </p>
         </div>
         {#if checkIns.can_add}
-            <Button variant="outline" size="sm" class="max-sm:min-h-11 max-sm:w-full" onclick={() => edit(null)}
-                >Add a check-in link</Button
-            >
+            <Button variant="outline" size="sm" class="max-sm:min-h-11 max-sm:w-full" onclick={() => edit(null)}>
+                Add a check-in link
+            </Button>
         {/if}
     </div>
 
@@ -167,8 +167,10 @@
                         class={cn(
                             'inline-flex items-center gap-1.5 text-[12.5px] font-medium',
                             toneText(row.state.tone)
-                        )}><StateDot tone={row.state.tone} state={row.state.key} size="sm" />{row.state.label}</span
+                        )}
                     >
+                        <StateDot tone={row.state.tone} state={row.state.key} size="sm" />{row.state.label}
+                    </span>
                 </p>
                 <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground">{detail(row)}</p>
             </div>
@@ -179,8 +181,10 @@
                         size="sm"
                         class="max-sm:min-h-11"
                         aria-label="Show link for {row.name}"
-                        onclick={() => showLink(row.id)}>Show link</Button
+                        onclick={() => showLink(row.id)}
                     >
+                        Show link
+                    </Button>
                     <DropdownMenu.Root>
                         <DropdownMenu.Trigger
                             class={cn(
@@ -188,19 +192,23 @@
                                 'max-sm:size-11 pointer-coarse:size-11'
                             )}
                             aria-label="More for {row.name}"
-                            ><EllipsisVertical class="size-4" aria-hidden="true" /></DropdownMenu.Trigger
                         >
+                            <EllipsisVertical class="size-4" aria-hidden="true" />
+                        </DropdownMenu.Trigger>
                         <DropdownMenu.Content align="end">
                             <DropdownMenu.Item onSelect={() => edit(row)}>Change</DropdownMenu.Item>
-                            <DropdownMenu.Item onSelect={() => pause(row)}
-                                >{row.state.key === 'paused' ? 'Resume' : 'Pause'}</DropdownMenu.Item
+                            <DropdownMenu.Item onSelect={() => pause(row)}>
+                                {row.state.key === 'paused' ? 'Resume' : 'Pause'}
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item onSelect={() => (asking = { row, what: 'renew' })}>
+                                Make a new link
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item
+                                variant="destructive"
+                                onSelect={() => (asking = { row, what: 'delete' })}
                             >
-                            <DropdownMenu.Item onSelect={() => (asking = { row, what: 'renew' })}
-                                >Make a new link</DropdownMenu.Item
-                            >
-                            <DropdownMenu.Item variant="destructive" onSelect={() => (asking = { row, what: 'delete' })}
-                                >Delete</DropdownMenu.Item
-                            >
+                                Delete
+                            </DropdownMenu.Item>
                         </DropdownMenu.Content>
                     </DropdownMenu.Root>
                 </div>
@@ -225,11 +233,9 @@
         <form onsubmit={save} class="flex flex-col gap-4">
             <Dialog.Header>
                 <Dialog.Title>{editing ? `Change ${editing.name}` : 'Add a check-in link'}</Dialog.Title>
-                <Dialog.Description
-                    >{editing
-                        ? 'Its link stays the same.'
-                        : 'You get its link next, with a line to put on the machine.'}</Dialog.Description
-                >
+                <Dialog.Description>
+                    {editing ? 'Its link stays the same.' : 'You get its link next, with a line to put on the machine.'}
+                </Dialog.Description>
             </Dialog.Header>
             <div>
                 <Label for="check-in-name" class="mb-1.5">Name</Label>
@@ -284,19 +290,21 @@
             {@const link = shown.link}
             <Dialog.Header>
                 <Dialog.Title>Link for {shown.name}</Dialog.Title>
-                <Dialog.Description
-                    >Anyone with it can check in, so treat it like a password. It can't do anything else.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Anyone with it can check in, so treat it like a password. It can't do anything else.
+                </Dialog.Description>
             </Dialog.Header>
             <div class="mt-4 flex min-w-0 flex-col gap-4">
                 <div class="flex items-center gap-2">
                     <code
                         class="min-w-0 flex-1 truncate rounded-md border border-border bg-muted px-3 py-2 font-mono text-[12.5px]"
-                        data-testid="check-in-link">{link}</code
+                        data-testid="check-in-link"
                     >
-                    <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => copy('link', link)}
-                        >{copied === 'link' ? 'Copied' : 'Copy link'}</Button
-                    >
+                        {link}
+                    </code>
+                    <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => copy('link', link)}>
+                        {copied === 'link' ? 'Copied' : 'Copy link'}
+                    </Button>
                 </div>
                 <div>
                     <p id="check-in-watches" class="m-0 mb-2 text-[13px] font-medium">What should it watch?</p>
@@ -315,12 +323,12 @@
                                     aria-describedby="watch-{option.value}-about"
                                 />
                                 <span class="flex min-w-0 flex-col">
-                                    <span id="watch-{option.value}" class="text-[13.5px] font-medium"
-                                        >{option.label}</span
-                                    >
-                                    <span id="watch-{option.value}-about" class="text-[12.5px] text-muted-foreground"
-                                        >{option.about}</span
-                                    >
+                                    <span id="watch-{option.value}" class="text-[13.5px] font-medium">
+                                        {option.label}
+                                    </span>
+                                    <span id="watch-{option.value}-about" class="text-[12.5px] text-muted-foreground">
+                                        {option.about}
+                                    </span>
                                 </span>
                             </label>
                         {/each}
@@ -328,9 +336,9 @@
                 </div>
                 {#if watches !== 'machine'}
                     <div>
-                        <Label for="check-in-program" class="mb-1.5"
-                            >{watches === 'program' ? 'Part of its command' : 'The command the job runs'}</Label
-                        >
+                        <Label for="check-in-program" class="mb-1.5">
+                            {watches === 'program' ? 'Part of its command' : 'The command the job runs'}
+                        </Label>
                         <Input
                             id="check-in-program"
                             bind:value={program}
@@ -356,8 +364,10 @@
                             variant="outline"
                             size="sm"
                             class="max-sm:min-h-11"
-                            onclick={() => (edit(row), (linkOf = null))}>Change</Button
+                            onclick={() => (edit(row), (linkOf = null))}
                         >
+                            Change
+                        </Button>
                     </div>
                 {/if}
                 <div>
@@ -365,9 +375,9 @@
                         <p class="m-0 text-[13px]">
                             On the machine, run <code class="font-mono text-[12.5px]">crontab -e</code> and add this line.
                         </p>
-                        <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => copy('line', line)}
-                            >{copied === 'line' ? 'Copied' : 'Copy line'}</Button
-                        >
+                        <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => copy('line', line)}>
+                            {copied === 'line' ? 'Copied' : 'Copy line'}
+                        </Button>
                     </div>
                     <pre
                         class="terminal m-0 p-3 text-[12px] wrap-anywhere whitespace-pre-wrap"
@@ -385,22 +395,20 @@
 <Dialog.Root open={asking !== null} onOpenChange={(open) => !open && (asking = null)}>
     <Dialog.Content>
         <Dialog.Header>
-            <Dialog.Title
-                >{asking?.what === 'delete'
-                    ? `Delete ${asking.row.name}?`
-                    : `Make a new link for ${asking?.row.name}?`}</Dialog.Title
-            >
-            <Dialog.Description
-                >{asking?.what === 'delete'
+            <Dialog.Title>
+                {asking?.what === 'delete' ? `Delete ${asking.row.name}?` : `Make a new link for ${asking?.row.name}?`}
+            </Dialog.Title>
+            <Dialog.Description>
+                {asking?.what === 'delete'
                     ? 'Its link stops working and the emails stop. Take the line off the machine too.'
-                    : 'The old link stops working at once, so put the new one on the machine.'}</Dialog.Description
-            >
+                    : 'The old link stops working at once, so put the new one on the machine.'}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (asking = null)}>Keep it</Button>
-            <Button variant={asking?.what === 'delete' ? 'destructive' : 'default'} disabled={saving} onclick={confirm}
-                >{asking?.what === 'delete' ? 'Delete' : 'Make a new link'}</Button
-            >
+            <Button variant={asking?.what === 'delete' ? 'destructive' : 'default'} disabled={saving} onclick={confirm}>
+                {asking?.what === 'delete' ? 'Delete' : 'Make a new link'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

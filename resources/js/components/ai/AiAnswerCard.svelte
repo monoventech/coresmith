@@ -137,8 +137,10 @@
                                     type="button"
                                     class="focus-ring min-h-11 cursor-pointer rounded-sm bg-transparent p-0 font-mono font-medium whitespace-nowrap text-primary-strong underline-offset-2 hover:underline sm:min-h-0"
                                     onclick={() => onLine?.(item.line)}
-                                    data-testid="ai-evidence-line">line {item.line}</button
+                                    data-testid="ai-evidence-line"
                                 >
+                                    line {item.line}
+                                </button>
                             {:else}
                                 <span class="font-mono whitespace-nowrap">line {item.line}</span>
                             {/if}
@@ -159,9 +161,9 @@
                 <li class="flex flex-col gap-1.5">
                     <h3 class="m-0 text-[13.5px] font-semibold">
                         {issue.title}
-                        <span class="ml-1.5 font-mono text-[12px] font-normal text-muted-foreground"
-                            >{issue.count === 1 ? 'once' : `${issue.count} times`}</span
-                        >
+                        <span class="ml-1.5 font-mono text-[12px] font-normal text-muted-foreground">
+                            {issue.count === 1 ? 'once' : `${issue.count} times`}
+                        </span>
                     </h3>
                     <p class="m-0 max-w-[72ch] text-[13.5px] leading-[1.6]"><CodeText text={issue.explanation} /></p>
                     <ol class="m-0 flex list-decimal flex-col gap-1 pl-5 text-[13.5px] leading-[1.6]">
@@ -170,11 +172,11 @@
                         {/each}
                     </ol>
                     {#if issue.setting}
-                        <span
-                            ><Button variant="outline" size="sm" href={issue.setting.href} class="max-sm:w-full"
-                                >{issue.setting.label}</Button
-                            ></span
-                        >
+                        <span>
+                            <Button variant="outline" size="sm" href={issue.setting.href} class="max-sm:w-full">
+                                {issue.setting.label}
+                            </Button>
+                        </span>
                     {/if}
                 </li>
             {/each}
@@ -197,23 +199,27 @@
                             size="sm"
                             aria-pressed={rating === 'up'}
                             disabled={rating !== null}
-                            onclick={() => choose('up')}>Yes</Button
+                            onclick={() => choose('up')}
                         >
+                            Yes
+                        </Button>
                         <Button
                             variant="outline"
                             size="sm"
                             aria-pressed={rating === 'down'}
                             disabled={rating !== null}
-                            onclick={() => choose('down')}>No</Button
+                            onclick={() => choose('down')}
                         >
+                            No
+                        </Button>
                     </div>
                 {/if}
             {/if}
             <span class="ml-auto flex gap-2 max-sm:ml-0 max-sm:basis-full max-sm:flex-col">
                 {#if deploy?.setting}
-                    <Button variant="outline" size="sm" href={deploy.setting.href} class="max-sm:w-full"
-                        >{deploy.setting.label}</Button
-                    >
+                    <Button variant="outline" size="sm" href={deploy.setting.href} class="max-sm:w-full">
+                        {deploy.setting.label}
+                    </Button>
                 {/if}
                 <Button variant="ghost" size="sm" onclick={onAgain} class="max-sm:w-full">Ask again</Button>
             </span>

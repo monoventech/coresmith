@@ -211,8 +211,10 @@
                             variant="outline"
                             size="sm"
                             disabled={answers.get(query.id)?.status === 'pending'}
-                            onclick={() => explain(query.id)}>Ask AI why it's slow</Button
+                            onclick={() => explain(query.id)}
                         >
+                            Ask AI why it's slow
+                        </Button>
                     {/if}
                     {#if long}
                         <Button
@@ -221,12 +223,13 @@
                             aria-expanded={opened.has(query.id)}
                             aria-controls="query-{query.id}"
                             onclick={() => toggle(query.id)}
-                            >{opened.has(query.id) ? 'Show less' : 'Show it all'}</Button
                         >
+                            {opened.has(query.id) ? 'Show less' : 'Show it all'}
+                        </Button>
                     {/if}
-                    <Button variant="ghost" size="sm" onclick={() => copy(query.id, query.sql)}
-                        >{copied === query.id ? 'Copied' : 'Copy'}</Button
-                    >
+                    <Button variant="ghost" size="sm" onclick={() => copy(query.id, query.sql)}>
+                        {copied === query.id ? 'Copied' : 'Copy'}
+                    </Button>
                 </div>
                 {#if answers.get(query.id)}
                     <QueryAnswer state={answers.get(query.id)!} onAgain={() => explain(query.id, true)} />
@@ -241,11 +244,11 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Start the numbers again?</Dialog.Title>
-            <Dialog.Description
-                >Use it after a fix, to see whether a query got faster. {shared
+            <Dialog.Description>
+                Use it after a fix, to see whether a query got faster. {shared
                     ? `It clears the numbers of every ${queries.engine} database on ${server.name}.`
-                    : `It clears the numbers of ${database.name}, and nothing else.`}</Dialog.Description
-            >
+                    : `It clears the numbers of ${database.name}, and nothing else.`}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (asking = false)}>Cancel</Button>

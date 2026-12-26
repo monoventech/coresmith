@@ -141,8 +141,9 @@
                               : ', '}<Link
                             href={app.href}
                             class="focus-ring rounded-sm font-mono text-foreground underline-offset-4 hover:underline"
-                            >{app.name}</Link
-                        >{/each}{row.hidden > 0 ? ` and ${unseen(row.hidden)}` : ''}
+                        >
+                            {app.name}
+                        </Link>{/each}{row.hidden > 0 ? ` and ${unseen(row.hidden)}` : ''}
                 {:else if row.hidden > 0}
                     Used by {unseen(row.hidden)}
                 {:else if row.kept.length > 0}
@@ -161,15 +162,17 @@
                     class="max-sm:min-h-11"
                     disabled={installing}
                     aria-label="Update to {row.newest}, from {row.label}"
-                    onclick={() => (updating = row)}>Update to {row.newest}</Button
+                    onclick={() => (updating = row)}
                 >
+                    Update to {row.newest}
+                </Button>
             {:else if row.newest}
                 <span class="text-[12.5px] text-muted-foreground" data-testid="runtime-held">{held(row)}</span>
             {/if}
             {#if row.remove_href}
-                <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => (confirming = row)}
-                    >Remove<span class="sr-only"> {row.label}</span></Button
-                >
+                <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => (confirming = row)}>
+                    Remove<span class="sr-only"> {row.label}</span>
+                </Button>
             {/if}
         </div>
     {/each}
@@ -208,9 +211,9 @@
                 </p>
             </div>
             <Dialog.Footer>
-                <Button variant="ghost" type="button" disabled={sending} onclick={() => (updating = null)}
-                    >Cancel</Button
-                >
+                <Button variant="ghost" type="button" disabled={sending} onclick={() => (updating = null)}>
+                    Cancel
+                </Button>
                 <Button type="button" disabled={sending} onclick={update}>Update and deploy</Button>
             </Dialog.Footer>
         {/if}
@@ -228,9 +231,9 @@
                 </Dialog.Description>
             </Dialog.Header>
             <Dialog.Footer>
-                <Button variant="ghost" type="button" disabled={sending} onclick={() => (confirming = null)}
-                    >Cancel</Button
-                >
+                <Button variant="ghost" type="button" disabled={sending} onclick={() => (confirming = null)}>
+                    Cancel
+                </Button>
                 <Button variant="destructive" type="button" disabled={sending} onclick={remove}>Remove</Button>
             </Dialog.Footer>
         {/if}

@@ -135,13 +135,15 @@
             {/if}
         </div>
         {#if canRestart}
-            <Button variant="outline" size="sm" class="text-foreground max-sm:h-11" disabled={working} onclick={restart}
-                >{failed.length === waiting.length
-                    ? 'Try again'
-                    : waiting.length === 1
-                      ? 'Restart it'
-                      : 'Restart them'}</Button
+            <Button
+                variant="outline"
+                size="sm"
+                class="text-foreground max-sm:h-11"
+                disabled={working}
+                onclick={restart}
             >
+                {failed.length === waiting.length ? 'Try again' : waiting.length === 1 ? 'Restart it' : 'Restart them'}
+            </Button>
         {/if}
     </div>
 {/if}

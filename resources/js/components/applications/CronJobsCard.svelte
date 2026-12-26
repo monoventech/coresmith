@@ -150,9 +150,9 @@
                 <span>{`Writing the cron file on ${server}…`}</span>
             {:else}
                 <TriangleAlert class="size-3.5 shrink-0 text-warning" aria-hidden="true" />
-                <span
-                    >{`Still waiting to reach ${server}. Coresmith's queue may be stopped, and the next deploy writes the cron file too.`}</span
-                >
+                <span>
+                    {`Still waiting to reach ${server}. Coresmith's queue may be stopped, and the next deploy writes the cron file too.`}
+                </span>
             {/if}
         </p>
     {/if}
@@ -165,12 +165,15 @@
             size="sm"
             aria-expanded={open}
             aria-controls={open ? 'scheduler-log' : undefined}
-            onclick={() => (open = !open)}>{open ? 'Hide output' : 'Show output'}</Button
+            onclick={() => (open = !open)}
         >
+            {open ? 'Hide output' : 'Show output'}
+        </Button>
     {/if}
     {#if canUpdate}
-        <Button variant="outline" size="sm" disabled={cron.jobs.length >= cron.limit} onclick={add}>Add cron job</Button
-        >
+        <Button variant="outline" size="sm" disabled={cron.jobs.length >= cron.limit} onclick={add}>
+            Add cron job
+        </Button>
     {/if}
 {/snippet}
 
@@ -227,9 +230,9 @@
                 <Button variant="outline" size="sm" onclick={() => (open = true)}>Read the log</Button>
             {/if}
             {#if canUpdate}
-                <Button variant="ghost" size="sm" aria-label={`Edit ${job.title}`} onclick={() => edit(job)}
-                    >Edit</Button
-                >
+                <Button variant="ghost" size="sm" aria-label={`Edit ${job.title}`} onclick={() => edit(job)}>
+                    Edit
+                </Button>
                 <button
                     type="button"
                     class="focus-ring inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-muted"
@@ -299,11 +302,11 @@
         <Dialog.Content>
             <Dialog.Header>
                 <Dialog.Title>Remove this cron job?</Dialog.Title>
-                <Dialog.Description
-                    >{removing?.scheduler
+                <Dialog.Description>
+                    {removing?.scheduler
                         ? `Laravel's scheduled tasks stop running on ${server}, and the Scheduler toggle turns off.`
-                        : `${removing?.title} stops running on ${server} as soon as the change reaches it.`}</Dialog.Description
-                >
+                        : `${removing?.title} stops running on ${server} as soon as the change reaches it.`}
+                </Dialog.Description>
             </Dialog.Header>
             <Dialog.Footer>
                 <Button variant="ghost" onclick={() => (removing = null)}>Keep it</Button>

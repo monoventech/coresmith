@@ -100,8 +100,10 @@
             event.preventDefault()
             focusMain()
         }}
-        data-testid="skip-link">Skip to content</a
+        data-testid="skip-link"
     >
+        Skip to content
+    </a>
     <p class="sr-only" role="status" data-testid="announcer">{announcement()}</p>
     <Rail onAccount={() => (account = true)} onResume={resume} />
 
@@ -144,14 +146,14 @@
                                         class="tint-primary inline-flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs font-medium text-primary-strong"
                                     >
                                         <ListChecks class="size-3.5" aria-hidden="true" />
-                                        <span
-                                            >Setup<span class="sr-only"
-                                                >step {panel.setup.current + 1} of {panel.setup.total}</span
-                                            ></span
-                                        >
-                                        <span class="font-mono" aria-hidden="true"
-                                            >{panel.setup.current + 1}/{panel.setup.total}</span
-                                        >
+                                        <span>
+                                            Setup<span class="sr-only">
+                                                step {panel.setup.current + 1} of {panel.setup.total}
+                                            </span>
+                                        </span>
+                                        <span class="font-mono" aria-hidden="true">
+                                            {panel.setup.current + 1}/{panel.setup.total}
+                                        </span>
                                     </span>
                                 </Link>
                             {/if}

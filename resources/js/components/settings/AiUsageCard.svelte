@@ -32,14 +32,14 @@
                 <tbody>
                     {#each usage as row (row.model)}
                         <tr class="border-t border-border" data-testid="ai-usage-row">
-                            <th scope="row" class="px-5.5 py-3 text-left font-medium whitespace-nowrap max-sm:px-4"
-                                >{row.label}</th
-                            >
+                            <th scope="row" class="px-5.5 py-3 text-left font-medium whitespace-nowrap max-sm:px-4">
+                                {row.label}
+                            </th>
                             <td class="px-3 py-3 text-right font-mono text-[12.5px]">{number.format(row.answers)}</td>
                             <td class="px-3 py-3 text-right font-mono text-[12.5px]">{number.format(row.input)}</td>
-                            <td class="px-5.5 py-3 text-right font-mono text-[12.5px] max-sm:px-4"
-                                >{number.format(row.output)}</td
-                            >
+                            <td class="px-5.5 py-3 text-right font-mono text-[12.5px] max-sm:px-4">
+                                {number.format(row.output)}
+                            </td>
                         </tr>
                     {/each}
                 </tbody>
@@ -53,8 +53,10 @@
                 class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
                 href={provider.console_url}
                 target="_blank"
-                rel="noopener noreferrer">See the cost in your {provider.name} account</a
-            >{index < consoles.length - 1 ? '.' : ''}
+                rel="noopener noreferrer"
+            >
+                See the cost in your {provider.name} account
+            </a>{index < consoles.length - 1 ? '.' : ''}
         {/each}
     </p>
 </section>

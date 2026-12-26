@@ -75,9 +75,9 @@
         </dl>
         {#if canManage}
             <div class="mt-3 flex flex-wrap gap-2">
-                <Button size="sm" variant="destructive" disabled={working} onclick={() => (confirming = true)}
-                    >Trust the new key</Button
-                >
+                <Button size="sm" variant="destructive" disabled={working} onclick={() => (confirming = true)}>
+                    Trust the new key
+                </Button>
                 <Button size="sm" variant="outline" disabled={working} onclick={reject}>Dismiss for now</Button>
             </div>
         {/if}

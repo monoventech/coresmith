@@ -42,9 +42,9 @@
                     onclick={() => onchoose(key)}
                 >
                     <span class="block w-full truncate font-mono text-[12.5px]" title={key.name}>{key.name}</span>
-                    <span class="block w-full truncate text-[12px] text-muted-foreground"
-                        >{[kindLabel(key.kind), key.size, expiry(key.expires)].filter(Boolean).join(' · ')}</span
-                    >
+                    <span class="block w-full truncate text-[12px] text-muted-foreground">
+                        {[kindLabel(key.kind), key.size, expiry(key.expires)].filter(Boolean).join(' · ')}
+                    </span>
                 </button>
             </li>
         {/each}
@@ -58,15 +58,19 @@
                     size="sm"
                     class="max-lg:h-11"
                     disabled={page === 1}
-                    onclick={() => !reading && onprevious()}>Previous</Button
+                    onclick={() => !reading && onprevious()}
                 >
+                    Previous
+                </Button>
                 <Button
                     variant="outline"
                     size="sm"
                     class="max-lg:h-11"
                     disabled={!more}
-                    onclick={() => !reading && onnext()}>Next</Button
+                    onclick={() => !reading && onnext()}
                 >
+                    Next
+                </Button>
             </div>
         </div>
     {/if}

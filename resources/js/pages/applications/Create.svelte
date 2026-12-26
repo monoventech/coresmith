@@ -856,9 +856,9 @@
                     />
                     {#if editing && read}
                         <div>
-                            <Button type="button" variant="outline" size="sm" onclick={useRead}
-                                >Use what Coresmith read</Button
-                            >
+                            <Button type="button" variant="outline" size="sm" onclick={useRead}>
+                                Use what Coresmith read
+                            </Button>
                         </div>
                     {/if}
                     <div class="grid grid-cols-2 gap-3">
@@ -957,9 +957,9 @@
                     {/if}
                     {#if type === 'go' || (type === 'rust' && rustBinary)}
                         <div>
-                            <Label for="main_package" class="mb-1.5"
-                                >{type === 'rust' ? 'Binary' : 'Main package'}</Label
-                            >
+                            <Label for="main_package" class="mb-1.5">
+                                {type === 'rust' ? 'Binary' : 'Main package'}
+                            </Label>
                             {#if mainPackages.length > 1}
                                 <NativeSelect
                                     id="main_package"
@@ -1015,9 +1015,9 @@
                     <div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
                         {#if !editing}
                             <div>
-                                <Label for="domain" class="mb-1.5"
-                                    >Domain <span class="font-normal text-muted-foreground">(optional)</span></Label
-                                >
+                                <Label for="domain" class="mb-1.5">
+                                    Domain <span class="font-normal text-muted-foreground">(optional)</span>
+                                </Label>
                                 <Input
                                     id="domain"
                                     name="domain"
@@ -1034,12 +1034,11 @@
                                         data-testid="redirect-twin"
                                     >
                                         <Checkbox id="redirect_twin" bind:checked={redirectTwin} />
-                                        <Label for="redirect_twin" class="block min-w-0 font-normal"
-                                            >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span>
+                                        <Label for="redirect_twin" class="block min-w-0 font-normal">
+                                            Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span>
                                             to
-                                            <span class="font-mono text-[12.5px] wrap-anywhere">{typedDomain}</span
-                                            ></Label
-                                        >
+                                            <span class="font-mono text-[12.5px] wrap-anywhere">{typedDomain}</span>
+                                        </Label>
                                     </div>
                                 {/if}
                             </div>
@@ -1065,16 +1064,20 @@
                                 >
                                     {#if defaultDomain && domainName.trim() !== ''}
                                         With your own domain, Coresmith doesn't set up {#if defaultAddress}<span
-                                                class="font-mono text-foreground">{defaultAddress}</span
-                                            >{:else}an address on <span class="font-mono text-foreground"
-                                                >{defaultDomain}</span
-                                            >{/if}. You can add it later from the app's Domains card.
+                                                class="font-mono text-foreground"
+                                            >
+                                                {defaultAddress}
+                                            </span>{:else}an address on <span class="font-mono text-foreground">
+                                                {defaultDomain}
+                                            </span>{/if}. You can add it later from the app's Domains card.
                                     {:else if defaultDomain}
                                         Without one, the app answers at {#if defaultAddress}<span
-                                                class="font-mono text-foreground">{defaultAddress}</span
-                                            >{:else}its name on <span class="font-mono text-foreground"
-                                                >{defaultDomain}</span
-                                            >{/if}, with its certificate ready when it goes live.
+                                                class="font-mono text-foreground"
+                                            >
+                                                {defaultAddress}
+                                            </span>{:else}its name on <span class="font-mono text-foreground">
+                                                {defaultDomain}
+                                            </span>{/if}, with its certificate ready when it goes live.
                                     {:else}
                                         Without one, the app has no web address until you add a domain.
                                         {#if server.default_domain?.reason}{server.default_domain.reason}{/if}
@@ -1083,12 +1086,13 @@
                                                 href={server.default_domain.settings}
                                                 target="_blank"
                                                 rel="noopener"
-                                                >{server.default_domain.domain
+                                            >
+                                                {server.default_domain.domain
                                                     ? 'See the default domain'
                                                     : 'Set a default domain'}<span class="sr-only">
-                                                    (opens in a new tab)</span
-                                                ></TextLink
-                                            >
+                                                    (opens in a new tab)
+                                                </span>
+                                            </TextLink>
                                         {/if}
                                     {/if}
                                 </p>
@@ -1115,11 +1119,11 @@
                                         <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
                                         <p class="m-0 min-w-0 flex-1 text-[12.5px]">
                                             {server.network.text}
-                                            <TextLink href={server.network.href} target="_blank" rel="noopener"
-                                                >{server.network.action}<span class="sr-only">
-                                                    (opens in a new tab)</span
-                                                ></TextLink
-                                            >
+                                            <TextLink href={server.network.href} target="_blank" rel="noopener">
+                                                {server.network.action}<span class="sr-only">
+                                                    (opens in a new tab)
+                                                </span>
+                                            </TextLink>
                                         </p>
                                     </div>
                                 {/if}
@@ -1214,9 +1218,9 @@
                             </p>
                         </div>
                     {/if}
-                    <Button type="submit" class="w-full" disabled={processing || refused}
-                        >{editing ? 'Save setup' : 'Add the app'}</Button
-                    >
+                    <Button type="submit" class="w-full" disabled={processing || refused}>
+                        {editing ? 'Save setup' : 'Add the app'}
+                    </Button>
                 </div>
             {/snippet}
         </Form>
@@ -1231,11 +1235,11 @@
             {#each STEPS as step, index (step.name)}
                 <li class="flex items-baseline gap-3 py-1.75">
                     <span class="w-4 flex-none font-mono text-[12px] text-primary-strong">{index + 1}</span>
-                    <span class="text-[13.5px]"
-                        ><span class="font-medium">{step.name}</span><span class="text-muted-foreground"
-                            >{`, ${step.desc}`}</span
-                        ></span
-                    >
+                    <span class="text-[13.5px]">
+                        <span class="font-medium">{step.name}</span><span class="text-muted-foreground">
+                            {`, ${step.desc}`}
+                        </span>
+                    </span>
                 </li>
             {/each}
         </ol>

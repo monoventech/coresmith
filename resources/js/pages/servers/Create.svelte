@@ -207,16 +207,19 @@
                                                     class="mt-2.5"
                                                     variant="outline"
                                                     size="sm"
-                                                    href={route('cloud-providers.index')}>Open cloud providers</Button
+                                                    href={route('cloud-providers.index')}
                                                 >
+                                                    Open cloud providers
+                                                </Button>
                                             {:else}
                                                 <Button
                                                     class="mt-2.5"
                                                     variant="outline"
                                                     size="sm"
                                                     onclick={() => router.reload({ only: ['catalog'] })}
-                                                    >Try again</Button
                                                 >
+                                                    Try again
+                                                </Button>
                                             {/if}
                                         </div>
                                     {:else if catalog}
@@ -227,8 +230,10 @@
                                         <Button
                                             type="submit"
                                             class="w-full"
-                                            disabled={processing || providerNote !== null}>Provision server</Button
+                                            disabled={processing || providerNote !== null}
                                         >
+                                            Provision server
+                                        </Button>
                                     {/if}
                                 </Deferred>
                             {/key}
@@ -247,9 +252,9 @@
                         {#if cloud.can_connect}
                             <CloudConnectFields type={connecting} error={errors.api_token} />
                             <FieldError message={errors.type ?? errors.name} />
-                            <Button type="submit" class="w-full" disabled={processing}
-                                >Connect {connecting.label}</Button
-                            >
+                            <Button type="submit" class="w-full" disabled={processing}>
+                                Connect {connecting.label}
+                            </Button>
                         {:else}
                             <p class="m-0 text-[12.5px] text-muted-foreground">
                                 An owner or admin can connect a provider.
@@ -342,11 +347,11 @@
             {#each phases as phase, index (phase.name)}
                 <li class="flex items-baseline gap-3 py-1.75">
                     <span class="w-4 flex-none font-mono text-[12px] text-primary-strong">{index + 1}</span>
-                    <span class="text-[13.5px]"
-                        ><span class="font-medium">{phase.name}</span><span class="text-muted-foreground"
-                            >{`, ${phase.desc}`}</span
-                        ></span
-                    >
+                    <span class="text-[13.5px]">
+                        <span class="font-medium">{phase.name}</span><span class="text-muted-foreground">
+                            {`, ${phase.desc}`}
+                        </span>
+                    </span>
                 </li>
             {/each}
         </ol>

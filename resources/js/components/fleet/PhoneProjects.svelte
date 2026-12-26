@@ -73,9 +73,9 @@
                     onclick={() => (open = !open)}
                 >
                     <span>Apps</span>
-                    <span class="min-w-0 flex-1 truncate font-mono text-[12px]"
-                        >{explorer.unfiled.map((app) => app.name).join(', ')}</span
-                    >
+                    <span class="min-w-0 flex-1 truncate font-mono text-[12px]">
+                        {explorer.unfiled.map((app) => app.name).join(', ')}
+                    </span>
                     {#if open}
                         <ChevronDown class="size-4 shrink-0" />
                     {:else}
@@ -106,8 +106,10 @@
                                     {:else if app.server}
                                         <span
                                             class="shrink-0 font-mono text-[11.5px] text-muted-foreground"
-                                            aria-hidden="true">{app.server}</span
+                                            aria-hidden="true"
                                         >
+                                            {app.server}
+                                        </span>
                                     {/if}
                                 </Link>
                             </li>

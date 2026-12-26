@@ -43,8 +43,9 @@
                     <Link
                         href={copy.href}
                         class="focus-ring self-start rounded-sm font-mono text-[13px] text-primary-strong underline-offset-4 hover:underline max-sm:py-2"
-                        >{copy.name}</Link
                     >
+                        {copy.name}
+                    </Link>
                     <span class="text-[12px] text-muted-foreground">{meta(copy)}</span>
                 </li>
             {/each}
@@ -54,9 +55,9 @@
     {#if copies.refusal}
         <p class="m-0 mt-3 text-[12.5px] text-muted-foreground" data-testid="test-copies-refusal">{copies.refusal}</p>
     {:else}
-        <Button variant="outline" size="sm" class="mt-3" disabled={busy} onclick={() => (making = true)}
-            >Make a test copy</Button
-        >
+        <Button variant="outline" size="sm" class="mt-3" disabled={busy} onclick={() => (making = true)}>
+            Make a test copy
+        </Button>
     {/if}
 </div>
 

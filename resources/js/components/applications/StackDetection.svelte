@@ -55,10 +55,9 @@
                         : "This repository can't deploy as is"}
                 </span>
                 {#each blocked as blocker (blocker.reason)}
-                    <span class="wrap-anywhere"
-                        >{blocker.reason}{#if blocker.fix}<span class="font-medium">{` ${blocker.fix}`}</span
-                            >{/if}</span
-                    >
+                    <span class="wrap-anywhere">
+                        {blocker.reason}{#if blocker.fix}<span class="font-medium">{` ${blocker.fix}`}</span>{/if}
+                    </span>
                 {/each}
             </div>
         </div>
@@ -105,9 +104,9 @@
                 Coresmith has no credentials for {privateHosts.length === 1 ? 'it' : 'them'}. If those packages are
                 private,
                 {#if packagesHref}
-                    <a href={packagesHref} class="font-medium underline underline-offset-2"
-                        >add credentials to Private packages in Settings, Git</a
-                    > before the first deploy.
+                    <a href={packagesHref} class="font-medium underline underline-offset-2">
+                        add credentials to Private packages in Settings, Git
+                    </a> before the first deploy.
                 {:else}
                     ask an owner or admin to add credentials to Private packages in Settings, Git before the first
                     deploy.
@@ -146,10 +145,9 @@
                     so once it's live the app sees every visitor as 127.0.0.1 and builds http:// links. Add this line where
                     the app sets up its middleware:
                 </p>
-                <code class="font-mono text-[12px] wrap-break-word" data-testid="proxy-line"
-                    >{#each proxy.line.split(/(?<=\()/) as part, index (index)}{#if index > 0}<wbr
-                            />{/if}{part}{/each}</code
-                >
+                <code class="font-mono text-[12px] wrap-break-word" data-testid="proxy-line">
+                    {#each proxy.line.split(/(?<=\()/) as part, index (index)}{#if index > 0}<wbr />{/if}{part}{/each}
+                </code>
                 <p class="m-0">
                     The app still deploys without the line, and each deploy's log says so until it's there.
                 </p>

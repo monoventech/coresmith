@@ -42,9 +42,9 @@
     </p>
 {:else if sso.start}
     <div class="mb-4 flex flex-col gap-4" data-testid="sso-entry">
-        <Button href={sso.start} variant="outline" class="w-full" data-test="sso-button"
-            >Continue with single sign-on</Button
-        >
+        <Button href={sso.start} variant="outline" class="w-full" data-test="sso-button">
+            Continue with single sign-on
+        </Button>
         <p class="m-0 flex items-center gap-3 text-[12px] text-muted-foreground">
             <span class="h-px flex-1 bg-border" aria-hidden="true"></span>
             or sign in with your password
@@ -100,8 +100,10 @@
                     Signing in through your company? <TextLink
                         href={route('sso')}
                         class="whitespace-nowrap"
-                        data-test="sso-lookup-link">Use single sign-on</TextLink
+                        data-test="sso-lookup-link"
                     >
+                        Use single sign-on
+                    </TextLink>
                 </p>
             {/if}
 

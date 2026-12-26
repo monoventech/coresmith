@@ -93,9 +93,9 @@
             next deploy.
         </p>
         <div class="flex min-h-10 items-center gap-2.5 border-t border-border">
-            <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" data-testid="default-domain-value"
-                >{settings.domain}</span
-            >
+            <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" data-testid="default-domain-value">
+                {settings.domain}
+            </span>
         </div>
 
         {#if settings.servers.length > 0}
@@ -104,9 +104,9 @@
                     <li class="border-t border-border py-2.5" data-testid="default-domain-server">
                         <div class="flex min-w-0 items-center gap-2.5">
                             <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]">{server.name}</span>
-                            <Badge variant={server.usable ? 'success' : 'warning'}
-                                >{server.usable ? 'Ready' : 'Not ready'}</Badge
-                            >
+                            <Badge variant={server.usable ? 'success' : 'warning'}>
+                                {server.usable ? 'Ready' : 'Not ready'}
+                            </Badge>
                         </div>
                         {#each server.lines as line (line)}
                             <p class="m-0 mt-1 text-[12px] text-muted-foreground">{line}</p>
@@ -140,12 +140,12 @@
         {#if settings.can_update}
             <div class="mt-auto flex flex-wrap gap-2 pt-3">
                 <Button variant="outline" size="sm" onclick={() => (editing = true)}>Change</Button>
-                <Button variant="ghost" size="sm" disabled={working || settings.checking} onclick={check}
-                    >Check again</Button
-                >
-                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (turningOff = true)}
-                    >Turn off</Button
-                >
+                <Button variant="ghost" size="sm" disabled={working || settings.checking} onclick={check}>
+                    Check again
+                </Button>
+                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (turningOff = true)}>
+                    Turn off
+                </Button>
             </div>
         {/if}
     {/if}
@@ -161,13 +161,14 @@
         >
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
-                    <Dialog.Title>{settings.domain ? 'Change the default domain' : 'Set a default domain'}</Dialog.Title
-                    >
-                    <Dialog.Description
-                        >Apps get their name under it, like <span class="font-mono text-[12px]"
-                            >blog.apps.example.com</span
-                        >. Use a domain you own.</Dialog.Description
-                    >
+                    <Dialog.Title>
+                        {settings.domain ? 'Change the default domain' : 'Set a default domain'}
+                    </Dialog.Title>
+                    <Dialog.Description>
+                        Apps get their name under it, like <span class="font-mono text-[12px]">
+                            blog.apps.example.com
+                        </span>. Use a domain you own.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4">
                     <Label for="default-domain-input" class="mb-1.5">Domain</Label>
@@ -208,9 +209,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Turn off the default domain?</Dialog.Title>
-            <Dialog.Description
-                >New apps won't get an address on {settings.domain}. Apps that have one keep it until their next deploy.</Dialog.Description
-            >
+            <Dialog.Description>
+                New apps won't get an address on {settings.domain}. Apps that have one keep it until their next deploy.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (turningOff = false)}>Keep it</Button>

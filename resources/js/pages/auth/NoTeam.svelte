@@ -44,9 +44,9 @@
             <Button type="submit" disabled={processing}>Start a team</Button>
         {/snippet}
     </Form>
-    <Button variant="outline" class="text-destructive-strong" onclick={() => (closing = true)}
-        >Close your account</Button
-    >
+    <Button variant="outline" class="text-destructive-strong" onclick={() => (closing = true)}>
+        Close your account
+    </Button>
 </div>
 
 <div class="mt-5 border-t border-border pt-4">
@@ -54,8 +54,10 @@
         href={route('logout')}
         method="post"
         as="button"
-        class="text-[13px] text-muted-foreground hover:text-foreground">Sign out</TextLink
+        class="text-[13px] text-muted-foreground hover:text-foreground"
     >
+        Sign out
+    </TextLink>
 </div>
 
 <Dialog.Root open={closing} onOpenChange={(open) => (closing = open)}>

@@ -141,9 +141,9 @@
         {/if}
         {#if pool.can_change}
             <div class="mt-3">
-                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}
-                    >{pool.state === 'failed' ? 'Try again' : 'Turn on'}</Button
-                >
+                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={open}>
+                    {pool.state === 'failed' ? 'Try again' : 'Turn on'}
+                </Button>
             </div>
         {/if}
     {:else if pool.state === 'starting'}
@@ -156,9 +156,9 @@
                 ? 'open one for each request'
                 : 'keep theirs open'}.
             {#if numbers}
-                <span class="text-muted-foreground" data-testid="pool-numbers"
-                    >{numbers.busy} in use now{numbers.waiting > 0 ? `, ${numbers.waiting} waiting for one` : ''}.</span
-                >
+                <span class="text-muted-foreground" data-testid="pool-numbers">
+                    {numbers.busy} in use now{numbers.waiting > 0 ? `, ${numbers.waiting} waiting for one` : ''}.
+                </span>
             {/if}
         </p>
         {#if pool.stopped}
@@ -191,15 +191,19 @@
                     size="sm"
                     class="max-sm:h-11"
                     disabled={busy || working || pool.changing}
-                    onclick={open}>Change</Button
+                    onclick={open}
                 >
+                    Change
+                </Button>
                 <Button
                     variant="ghost"
                     size="sm"
                     class="max-sm:h-11"
                     disabled={busy || working || pool.changing}
-                    onclick={() => (asking = 'off')}>Turn off</Button
+                    onclick={() => (asking = 'off')}
                 >
+                    Turn off
+                </Button>
             </div>
         {/if}
     {:else}
@@ -217,9 +221,9 @@
         {/if}
         {#if pool.can_change && finishing !== ''}
             <div class="mt-3">
-                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={startAgain}
-                    >Turn it back on</Button
-                >
+                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={busy || working} onclick={startAgain}>
+                    Turn it back on
+                </Button>
             </div>
         {/if}
     {/if}
@@ -237,8 +241,10 @@
                 size="sm"
                 class="text-foreground max-sm:h-11"
                 disabled={busy || working}
-                onclick={restartApps}>Restart {several ? 'them' : 'it'}</Button
+                onclick={restartApps}
             >
+                Restart {several ? 'them' : 'it'}
+            </Button>
         {/if}
     </div>
 {/snippet}
@@ -258,8 +264,10 @@
                 size="sm"
                 class="text-foreground max-sm:h-11"
                 disabled={busy || working || pool.changing}
-                onclick={startAgain}>{pool.changing ? 'Starting…' : 'Start it now'}</Button
+                onclick={startAgain}
             >
+                {pool.changing ? 'Starting…' : 'Start it now'}
+            </Button>
         {/if}
     </div>
 {/snippet}
@@ -275,13 +283,13 @@
         >
             <Dialog.Header>
                 <Dialog.Title>Connection pooling for {databaseName}</Dialog.Title>
-                <Dialog.Description
-                    >{on
+                <Dialog.Description>
+                    {on
                         ? 'Your apps keep using the pool while it changes.'
                         : apps.length === 0
                           ? 'Apps you connect to this database use it from then on.'
-                          : `Once it's ready, Coresmith restarts ${some(apps)} to use it, which takes a few seconds.`}</Dialog.Description
-                >
+                          : `Once it's ready, Coresmith restarts ${some(apps)} to use it, which takes a few seconds.`}
+                </Dialog.Description>
             </Dialog.Header>
             <div class="flex flex-col gap-1.5">
                 <p id="pool-mode-label" class="m-0 text-[13px] font-medium">How your apps use connections</p>
@@ -301,9 +309,9 @@
                             />
                             <span class="flex min-w-0 flex-col gap-0.5">
                                 <span id="pool-mode-{way.value}" class="text-[13.5px] font-medium">{way.label}</span>
-                                <span id="pool-mode-{way.value}-note" class="text-[12px] text-muted-foreground"
-                                    >{way.note}</span
-                                >
+                                <span id="pool-mode-{way.value}-note" class="text-[12px] text-muted-foreground">
+                                    {way.note}
+                                </span>
                             </span>
                         </label>
                     {/each}
@@ -342,11 +350,11 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Turn off connection pooling?</Dialog.Title>
-            <Dialog.Description
-                >{apps.length === 0
+            <Dialog.Description>
+                {apps.length === 0
                     ? 'Anything that still uses its port loses its connection.'
-                    : `Coresmith restarts ${some(apps)} to connect straight to PostgreSQL, which takes a few seconds.`}</Dialog.Description
-            >
+                    : `Coresmith restarts ${some(apps)} to connect straight to PostgreSQL, which takes a few seconds.`}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (asking = null)}>Keep it on</Button>

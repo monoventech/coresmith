@@ -113,9 +113,9 @@
                         </div>
                     {/if}
                     <div>
-                        <Label for="ai-key" class="mb-1.5"
-                            >{type.key === 'optional' ? 'API key, if the server asks for one' : 'API key'}</Label
-                        >
+                        <Label for="ai-key" class="mb-1.5">
+                            {type.key === 'optional' ? 'API key, if the server asks for one' : 'API key'}
+                        </Label>
                         <AiKeyInput
                             id="ai-key"
                             required={type.key === 'required'}
@@ -133,25 +133,27 @@
                                     class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
                                     href={type.keys_url}
                                     target="_blank"
-                                    rel="noopener noreferrer">Get a key from {type.name}</a
+                                    rel="noopener noreferrer"
                                 >
+                                    Get a key from {type.name}
+                                </a>
                             {/if}
                         </p>
                     </div>
                 </div>
                 <Dialog.Footer>
-                    <Button variant="ghost" type="button" onclick={() => (open = false)}
-                        >{editing && !type.needs_address ? 'Keep the current key' : 'Cancel'}</Button
-                    >
-                    <Button type="submit" disabled={processing}
-                        >{processing
+                    <Button variant="ghost" type="button" onclick={() => (open = false)}>
+                        {editing && !type.needs_address ? 'Keep the current key' : 'Cancel'}
+                    </Button>
+                    <Button type="submit" disabled={processing}>
+                        {processing
                             ? 'Checking…'
                             : editing
                               ? type.needs_address
                                   ? 'Save'
                                   : 'Replace key'
-                              : `Connect ${target}`}</Button
-                    >
+                              : `Connect ${target}`}
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>

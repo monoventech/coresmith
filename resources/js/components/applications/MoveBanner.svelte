@@ -94,14 +94,14 @@
             hours.
             {#if move.waiting.length > 0}
                 Still pointing at {@render server(move.from)}:
-                {#each move.waiting as host, index (host)}<span class="font-mono wrap-break-word"
-                        >{#each labels(host) as label, at (at)}{label}<wbr />{/each}</span
-                    >{index < move.waiting.length - 1 ? ', ' : '.'}{/each}
+                {#each move.waiting as host, index (host)}<span class="font-mono wrap-break-word">
+                        {#each labels(host) as label, at (at)}{label}<wbr />{/each}
+                    </span>{index < move.waiting.length - 1 ? ', ' : '.'}{/each}
             {/if}
         {:else if move.state === 'failed'}
-            <span class="font-semibold"
-                >The move to {@render server(move.to)} failed, so {name} stays on {@render server(move.from)}.</span
-            >
+            <span class="font-semibold">
+                The move to {@render server(move.to)} failed, so {name} stays on {@render server(move.from)}.
+            </span>
             {move.failure ?? ''}
         {/if}
         {#each move.notes as note (note)}
@@ -111,17 +111,17 @@
     {#if move.deploy_href || move.cancel_href || move.finish_href}
         <div class="flex flex-wrap items-center gap-2 max-sm:ml-7 max-sm:w-[calc(100%-1.75rem)]">
             {#if move.deploy_href && move.state !== 'cut_over'}
-                <Link href={move.deploy_href} class={action}
-                    >{move.state === 'failed' ? 'Read the log' : 'View the deploy'}</Link
-                >
+                <Link href={move.deploy_href} class={action}>
+                    {move.state === 'failed' ? 'Read the log' : 'View the deploy'}
+                </Link>
             {/if}
             {#if move.cancel_href && !move.cancelling}
                 <button type="button" class={action} disabled={working} onclick={cancel}>Cancel the move</button>
             {/if}
             {#if move.finish_href}
-                <button type="button" class={action} disabled={working} onclick={() => (confirming = true)}
-                    >Remove the old copy</button
-                >
+                <button type="button" class={action} disabled={working} onclick={() => (confirming = true)}>
+                    Remove the old copy
+                </button>
             {/if}
         </div>
     {/if}

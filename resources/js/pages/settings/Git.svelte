@@ -158,9 +158,9 @@
                     </p>
                     <div class="flex flex-wrap gap-2">
                         <Button size="sm" href={github.connect.install_href} target="_self">Install on GitHub</Button>
-                        <Button variant="outline" size="sm" href={github.connect.link_href} target="_self"
-                            >Link an existing installation</Button
-                        >
+                        <Button variant="outline" size="sm" href={github.connect.link_href} target="_self">
+                            Link an existing installation
+                        </Button>
                     </div>
                 </div>
             {:else if github.registration}
@@ -200,18 +200,20 @@
                 <ul class="m-0 flex list-none flex-col p-0">
                     {#each github.members as own (own.id)}
                         <li class="flex flex-wrap items-center justify-between gap-3 border-t border-border py-2.5">
-                            <span class="text-[13.5px]"
-                                >{own.member}
-                                <span class="font-mono text-[12.5px] text-muted-foreground">{own.account}</span></span
-                            >
+                            <span class="text-[13.5px]">
+                                {own.member}
+                                <span class="font-mono text-[12.5px] text-muted-foreground">{own.account}</span>
+                            </span>
                             {#if confirming === own.id}
                                 <span class="flex items-center gap-2 text-[12.5px]">
                                     Their apps stop deploying from it.
                                     <Button
                                         variant="destructive"
                                         size="sm"
-                                        onclick={() => removeMember(own.remove_href)}>Remove</Button
+                                        onclick={() => removeMember(own.remove_href)}
                                     >
+                                        Remove
+                                    </Button>
                                     <Button variant="ghost" size="sm" onclick={() => (confirming = null)}>Keep</Button>
                                 </span>
                             {:else}
@@ -228,18 +230,18 @@
                 <div class="mb-1 flex flex-wrap items-center gap-2.5">
                     <GitBranch class="size-4.5 text-muted-foreground" />
                     <h3 class="type-h3 m-0">{provider.label}</h3>
-                    <Badge variant={provider.connected ? 'success' : 'destructive'}
-                        >{provider.connected ? 'Connected' : 'Disconnected'}</Badge
-                    >
+                    <Badge variant={provider.connected ? 'success' : 'destructive'}>
+                        {provider.connected ? 'Connected' : 'Disconnected'}
+                    </Badge>
                 </div>
                 <p class="mb-3 text-[12.5px] text-muted-foreground">
                     Connected as <span class="font-mono text-[12px]">{provider.name}</span> · {provider.scopes.join(
                         ', '
                     )}
                     {#if provider.connected_by}
-                        <span class="mt-1 block"
-                            >Connected by {provider.connected_by}. Coresmith disconnects it if they leave the team.</span
-                        >
+                        <span class="mt-1 block">
+                            Connected by {provider.connected_by}. Coresmith disconnects it if they leave the team.
+                        </span>
                     {/if}
                 </p>
                 {#if provider.connected}
@@ -256,15 +258,19 @@
                                 size="sm"
                                 href={provider.management_url}
                                 target="_blank"
-                                rel="noopener noreferrer">Manage repositories</Button
+                                rel="noopener noreferrer"
                             >
+                                Manage repositories
+                            </Button>
                         {/if}
                         <Button
                             variant="ghost"
                             size="sm"
                             class="text-destructive-strong"
-                            onclick={() => (disconnecting = provider)}>Disconnect</Button
+                            onclick={() => (disconnecting = provider)}
                         >
+                            Disconnect
+                        </Button>
                     </div>
                 {/if}
             </div>
@@ -287,8 +293,10 @@
                                 variant="outline"
                                 size="sm"
                                 href={route('source-providers.connect', option.type)}
-                                target="_self">Connect {option.label}</Button
+                                target="_self"
                             >
+                                Connect {option.label}
+                            </Button>
                         {:else}
                             <span class="text-[12px] text-muted-foreground">an owner or admin can connect it</span>
                         {/if}
@@ -312,9 +320,9 @@
                     </p>
                     {#if hook.sync_href}
                         {@const href = hook.sync_href}
-                        <Button variant="outline" size="sm" disabled={pointing !== null} onclick={() => point(href)}
-                            >Point the webhook here</Button
-                        >
+                        <Button variant="outline" size="sm" disabled={pointing !== null} onclick={() => point(href)}>
+                            Point the webhook here
+                        </Button>
                     {/if}
                 </div>
             {/each}
@@ -329,9 +337,9 @@
             <div class="px-5.5 pt-5 pb-2">
                 <div class="mb-1 flex items-baseline gap-2">
                     <h3 class="type-h3 m-0">Deploy keys</h3>
-                    <span class="font-mono text-[12px] text-muted-foreground"
-                        >{deployKeys.length} {deployKeys.length === 1 ? 'key' : 'keys'}</span
-                    >
+                    <span class="font-mono text-[12px] text-muted-foreground">
+                        {`${deployKeys.length} ${deployKeys.length === 1 ? 'key' : 'keys'}`}
+                    </span>
                 </div>
                 <p class="m-0 text-[12.5px] text-muted-foreground">
                     One Ed25519 key per app cloned over SSH, read-only. GitHub apps clone with a one-hour token instead.

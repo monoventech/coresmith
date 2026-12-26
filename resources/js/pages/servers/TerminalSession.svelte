@@ -318,9 +318,9 @@
         {/if}
 
         <div class="mt-5 flex flex-wrap gap-2.5">
-            <Button href={links.again} class="max-sm:w-full"
-                >{terminal.service ? `Back to ${terminal.service.name}` : 'Open a new session'}</Button
-            >
+            <Button href={links.again} class="max-sm:w-full">
+                {terminal.service ? `Back to ${terminal.service.name}` : 'Open a new session'}
+            </Button>
             {#if changes.some((change) => change.key === 'firewall' || change.key === 'key')}
                 <Button href={server.tabs.hardening} variant="outline" class="max-sm:w-full">Go to Hardening</Button>
             {/if}
@@ -339,9 +339,9 @@
         <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
                 <h1 class="m-0 truncate font-mono text-[15px] font-medium">{server.name}</h1>
-                <Badge variant={terminal.mode === 'root' ? 'warning' : 'outline'}
-                    >{terminal.mode === 'root' ? 'Root' : who}</Badge
-                >
+                <Badge variant={terminal.mode === 'root' ? 'warning' : 'outline'}>
+                    {terminal.mode === 'root' ? 'Root' : who}
+                </Badge>
                 <span
                     role="status"
                     class="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground tabular-nums"
@@ -359,9 +359,9 @@
                     <Search class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">Find</span>
                 </Button>
                 <Button variant="ghost" size="sm" onclick={copy}>
-                    <Copy class="size-4" aria-hidden="true" /><span class="max-sm:sr-only"
-                        >{copied ? 'Copied' : 'Copy'}</span
-                    >
+                    <Copy class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">
+                        {copied ? 'Copied' : 'Copy'}
+                    </span>
                 </Button>
                 <Button variant="ghost" size="sm" onclick={pasteFromClipboard}>
                     <ClipboardPaste class="size-4" aria-hidden="true" /><span class="max-sm:sr-only">Paste</span>
@@ -427,9 +427,9 @@
                 <Button variant="ghost" size="sm" onclick={closeFind} aria-label="Close find">
                     <X class="size-4" aria-hidden="true" />
                 </Button>
-                <span id="terminal-find-result" class="text-[12.5px] text-muted-foreground" aria-live="polite"
-                    >{missing ? 'No match' : ''}</span
-                >
+                <span id="terminal-find-result" class="text-[12.5px] text-muted-foreground" aria-live="polite">
+                    {missing ? 'No match' : ''}
+                </span>
             </div>
         {/if}
 
@@ -467,14 +467,18 @@
                     )}
                     aria-label={item.name}
                     aria-pressed={item.send === 'ctrl' ? ctrl : undefined}
-                    onclick={() => key(item.send)}>{item.label}</button
+                    onclick={() => key(item.send)}
                 >
+                    {item.label}
+                </button>
             {/each}
             <button
                 type="button"
                 class="focus-ring inline-flex h-11 items-center justify-center rounded-md border border-border bg-card px-3 text-[13px]"
-                onclick={pasteFromClipboard}>Paste</button
+                onclick={pasteFromClipboard}
             >
+                Paste
+            </button>
         </div>
 
         <p class="m-0 text-[12.5px] text-muted-foreground">

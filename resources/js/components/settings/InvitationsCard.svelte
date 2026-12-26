@@ -83,9 +83,9 @@
                     >
                         <Mail class="size-3.5" />
                     </span>
-                    <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground"
-                        >{invitation.email}</span
-                    >
+                    <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">
+                        {invitation.email}
+                    </span>
                     <div class="flex flex-wrap items-center gap-3.5 max-sm:basis-full max-sm:pl-11">
                         <span class="text-[12.5px] text-muted-foreground">{invitation.role_label}</span>
                         <span class="text-[12px] text-muted-foreground">expires {invitation.expires}</span>
@@ -95,8 +95,10 @@
                                 size="sm"
                                 class="text-destructive-strong"
                                 aria-label="Revoke the invitation to {invitation.email}"
-                                onclick={() => askRevoke(invitation)}>Revoke</Button
+                                onclick={() => askRevoke(invitation)}
                             >
+                                Revoke
+                            </Button>
                         {/if}
                     </div>
                 </div>
@@ -104,15 +106,18 @@
                     <div class="mt-1 mb-2 flex flex-wrap items-center gap-2 pl-11 max-sm:pl-0">
                         <code
                             class="min-w-0 flex-1 rounded-md bg-muted px-3 py-2 font-mono text-[12px] break-all select-all"
-                            data-testid="invitation-link">{invitation.link}</code
+                            data-testid="invitation-link"
                         >
+                            {invitation.link}
+                        </code>
                         <Button
                             variant="outline"
                             size="sm"
                             aria-label="{copied === invitation.id ? 'Copied' : 'Copy link'} for {invitation.email}"
                             onclick={() => copyLink(invitation)}
-                            >{copied === invitation.id ? 'Copied' : 'Copy link'}</Button
                         >
+                            {copied === invitation.id ? 'Copied' : 'Copy link'}
+                        </Button>
                     </div>
                     {#if failed === invitation.id}
                         <p class="m-0 mb-2 pl-11 text-[12px] text-destructive-strong max-sm:pl-0" role="status">
@@ -129,9 +134,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Revoke the invitation to {revoking?.email}?</Dialog.Title>
-            <Dialog.Description
-                >The link stops working straight away. You can invite them again later.</Dialog.Description
-            >
+            <Dialog.Description>
+                The link stops working straight away. You can invite them again later.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (revokeOpen = false)}>Keep it</Button>

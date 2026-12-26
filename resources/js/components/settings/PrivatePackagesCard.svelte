@@ -104,9 +104,9 @@
                     <div class="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span class="flex min-w-0 items-baseline gap-2 text-[13.5px]">
                             <span class="shrink-0 font-medium">{entry.source_label}</span>
-                            <span class="min-w-0 truncate font-mono text-[12.5px]" title={entry.target}
-                                >{entry.target}</span
-                            >
+                            <span class="min-w-0 truncate font-mono text-[12.5px]" title={entry.target}>
+                                {entry.target}
+                            </span>
                         </span>
                         <span class="text-[12px] wrap-anywhere text-muted-foreground">{details(entry)}</span>
                     </div>
@@ -150,9 +150,9 @@
             >
                 {#snippet children({ errors, processing })}
                     <Dialog.Header>
-                        <Dialog.Title
-                            >{editing ? `Edit credentials for ${editing.target}` : 'Add credentials'}</Dialog.Title
-                        >
+                        <Dialog.Title>
+                            {editing ? `Edit credentials for ${editing.target}` : 'Add credentials'}
+                        </Dialog.Title>
                         <Dialog.Description>
                             {editing
                                 ? 'Leave the secret empty to keep the current one.'
@@ -215,9 +215,9 @@
                         {/if}
                         {#if fields.username}
                             <div>
-                                <Label for="package-username" class="mb-1.5"
-                                    >{fields.username === 'optional' ? 'Username, optional' : 'Username'}</Label
-                                >
+                                <Label for="package-username" class="mb-1.5">
+                                    {fields.username === 'optional' ? 'Username, optional' : 'Username'}
+                                </Label>
                                 <Input
                                     id="package-username"
                                     name="username"
@@ -273,9 +273,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Remove the credentials for {removing?.target}?</Dialog.Title>
-            <Dialog.Description
-                >The next deploy installs without them. The token stays valid until you revoke it where it was issued.</Dialog.Description
-            >
+            <Dialog.Description>
+                The next deploy installs without them. The token stays valid until you revoke it where it was issued.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (removeOpen = false)}>Keep them</Button>

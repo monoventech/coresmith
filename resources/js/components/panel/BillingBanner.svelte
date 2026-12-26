@@ -26,8 +26,8 @@
         {banner.body}
     </span>
     {#if banner.action}
-        <Link {href} class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
-            >{banner.action}</Link
-        >
+        <Link {href} class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!">
+            {banner.action}
+        </Link>
     {/if}
 </div>

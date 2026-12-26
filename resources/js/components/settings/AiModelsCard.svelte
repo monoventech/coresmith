@@ -112,11 +112,11 @@
                                 {#each ai.providers as provider (provider.id)}
                                     <optgroup label={group(provider)}>
                                         {#each provider.models as model (model.id)}
-                                            <option value="{provider.id}|{model.id}"
-                                                >{model.label}{suggested(provider, 'main') === model.id
+                                            <option value="{provider.id}|{model.id}">
+                                                {model.label}{suggested(provider, 'main') === model.id
                                                     ? ' (suggested)'
-                                                    : ''}</option
-                                            >
+                                                    : ''}
+                                            </option>
                                         {/each}
                                     </optgroup>
                                 {/each}
@@ -139,11 +139,11 @@
                             {#each ai.providers as provider (provider.id)}
                                 <optgroup label={group(provider)}>
                                     {#each provider.models as model (model.id)}
-                                        <option value="{provider.id}|{model.id}"
-                                            >{model.label}{suggested(provider, 'small') === model.id
+                                        <option value="{provider.id}|{model.id}">
+                                            {model.label}{suggested(provider, 'small') === model.id
                                                 ? ' (suggested)'
-                                                : ''}</option
-                                        >
+                                                : ''}
+                                        </option>
                                     {/each}
                                 </optgroup>
                             {/each}
@@ -160,11 +160,12 @@
                         class="focus-ring min-h-11 cursor-pointer rounded-sm bg-transparent px-0 text-[13px] font-medium text-primary-strong underline-offset-2 hover:underline sm:min-h-0"
                         aria-expanded={typing}
                         onclick={() => (typing = !typing)}
-                        >{typing ? 'Pick from the list instead' : "Use a model that isn't listed"}</button
                     >
-                    <Button type="submit" class="ml-auto max-sm:w-full" disabled={processing || !mainModel}
-                        >{processing ? 'Checking the models…' : 'Save'}</Button
-                    >
+                        {typing ? 'Pick from the list instead' : "Use a model that isn't listed"}
+                    </button>
+                    <Button type="submit" class="ml-auto max-sm:w-full" disabled={processing || !mainModel}>
+                        {processing ? 'Checking the models…' : 'Save'}
+                    </Button>
                 </div>
             {/snippet}
         </Form>

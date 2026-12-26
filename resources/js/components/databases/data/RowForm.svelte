@@ -103,9 +103,9 @@
                     {#if fixed(column, index)}
                         <span class="min-w-0 truncate font-mono font-medium">{column.name}</span>
                     {:else}
-                        <Label for="{PREFIX}{index}" class="min-w-0 truncate font-mono text-[12.5px] font-medium"
-                            >{column.name}</Label
-                        >
+                        <Label for="{PREFIX}{index}" class="min-w-0 truncate font-mono text-[12.5px] font-medium">
+                            {column.name}
+                        </Label>
                     {/if}
                     <span class="min-w-0 truncate text-muted-foreground" title={column.type}>{column.type}</span>
                     {#if !fixed(column, index)}
@@ -114,8 +114,10 @@
                             aria-pressed={field.state === 'null'}
                             aria-label="{column.name} is NULL"
                             class="focus-ring ml-auto h-7 cursor-pointer rounded-md border border-border px-2 font-mono text-[12px] text-muted-foreground aria-pressed:border-ring/40 aria-pressed:bg-muted aria-pressed:text-foreground max-sm:h-11 max-sm:px-3"
-                            onclick={() => turn(index, 'null')}>NULL</button
+                            onclick={() => turn(index, 'null')}
                         >
+                            NULL
+                        </button>
                     {/if}
                 </div>
                 <div class="mt-1.5">
@@ -193,9 +195,9 @@
         {/if}
         <div class="flex items-center justify-end gap-2">
             <Button type="button" variant="ghost" class="max-sm:h-11" disabled={busy} onclick={oncancel}>Cancel</Button>
-            <Button type="submit" class="max-sm:h-11 max-sm:flex-1" disabled={busy || (row !== null && !typed)}
-                >{busy ? 'Saving…' : row === null ? 'Add the row' : 'Save'}</Button
-            >
+            <Button type="submit" class="max-sm:h-11 max-sm:flex-1" disabled={busy || (row !== null && !typed)}>
+                {busy ? 'Saving…' : row === null ? 'Add the row' : 'Save'}
+            </Button>
         </div>
     </div>
 </form>

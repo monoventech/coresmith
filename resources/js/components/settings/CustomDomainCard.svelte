@@ -55,9 +55,9 @@
     <div class="mb-1 flex flex-wrap items-center gap-2.5">
         <h3 class="type-h3 m-0">Custom domain</h3>
         {#if domain}
-            <Badge variant={domain.verified ? 'success' : 'outline'} dot={domain.verified}
-                >{domain.verified ? 'Verified' : 'Waiting for DNS'}</Badge
-            >
+            <Badge variant={domain.verified ? 'success' : 'outline'} dot={domain.verified}>
+                {domain.verified ? 'Verified' : 'Waiting for DNS'}
+            </Badge>
         {/if}
     </div>
 
@@ -82,15 +82,16 @@
                 target="_blank"
                 rel="noopener noreferrer"
                 class="focus-ring min-w-0 flex-1 truncate rounded-sm font-mono text-[12.5px] text-foreground no-underline"
-                >{domain.hostname}</a
             >
+                {domain.hostname}
+            </a>
             <Badge variant="success">TLS</Badge>
         </div>
         {#if canUpdate}
             <div class="mt-auto flex flex-wrap gap-2 pt-3">
-                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (removing = true)}
-                    >Remove</Button
-                >
+                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (removing = true)}>
+                    Remove
+                </Button>
             </div>
         {/if}
     {:else}
@@ -105,9 +106,9 @@
         {#if canUpdate}
             <div class="mt-auto flex flex-wrap gap-2 pt-3">
                 <Button size="sm" disabled={checking} onclick={check}>{checking ? 'Checking…' : 'Check DNS'}</Button>
-                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (removing = true)}
-                    >Remove</Button
-                >
+                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (removing = true)}>
+                    Remove
+                </Button>
             </div>
         {/if}
     {/if}
@@ -124,9 +125,9 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Add a custom domain</Dialog.Title>
-                    <Dialog.Description
-                        >Use a hostname you control. You prove it with a DNS record before it goes live.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Use a hostname you control. You prove it with a DNS record before it goes live.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4">
                     <Label for="custom-domain" class="mb-1.5">Domain</Label>
@@ -155,8 +156,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Remove {domain?.hostname}?</Dialog.Title>
-            <Dialog.Description>The domain stops opening this team. Your team address keeps working.</Dialog.Description
-            >
+            <Dialog.Description>
+                The domain stops opening this team. Your team address keeps working.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (removing = false)}>Keep it</Button>

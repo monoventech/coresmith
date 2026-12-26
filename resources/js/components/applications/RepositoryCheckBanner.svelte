@@ -46,9 +46,9 @@
             <span class="wrap-anywhere">{check.result?.failure}</span>
         {:else if outcome === 'blocked' || outcome === 'proposal'}
             {#each check.result?.blockers ?? [] as blocker (blocker.reason)}
-                <span class="wrap-anywhere"
-                    >{blocker.reason}{#if blocker.fix}<span class="font-medium">{` ${blocker.fix}`}</span>{/if}</span
-                >
+                <span class="wrap-anywhere">
+                    {blocker.reason}{#if blocker.fix}<span class="font-medium">{` ${blocker.fix}`}</span>{/if}
+                </span>
             {/each}
             {#if outcome === 'proposal' && check.result?.proposal}
                 <span>{`Coresmith read ${check.result.proposal.label} from the repository.`}</span>
@@ -62,9 +62,9 @@
     {#if canDeploy}
         <div class="flex flex-wrap gap-2 max-sm:w-full">
             {#if outcome === 'proposal' && check.result?.proposal}
-                <Button size="sm" disabled={applying} onclick={use} class="max-sm:min-h-11 max-sm:flex-1"
-                    >{`Use ${check.result.proposal.label}`}</Button
-                >
+                <Button size="sm" disabled={applying} onclick={use} class="max-sm:min-h-11 max-sm:flex-1">
+                    {`Use ${check.result.proposal.label}`}
+                </Button>
             {/if}
             <Button
                 size="sm"
@@ -72,8 +72,9 @@
                 disabled={checking}
                 onclick={run}
                 class="max-sm:min-h-11 max-sm:flex-1"
-                >{outcome === null || outcome === 'changed' ? 'Check the repository' : 'Check again'}</Button
             >
+                {outcome === null || outcome === 'changed' ? 'Check the repository' : 'Check again'}
+            </Button>
         </div>
     {/if}
 </div>

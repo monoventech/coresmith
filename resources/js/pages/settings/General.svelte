@@ -338,8 +338,10 @@
                         size="sm"
                         class="text-destructive-strong"
                         disabled={teamDeletion.refusal !== null}
-                        onclick={deleteTeam}>Delete this team</Button
+                        onclick={deleteTeam}
                     >
+                        Delete this team
+                    </Button>
                 </div>
             </div>
         {/if}
@@ -356,8 +358,10 @@
                         variant="outline"
                         size="sm"
                         class="text-destructive-strong"
-                        onclick={() => (removing = true)}>Remove Coresmith</Button
+                        onclick={() => (removing = true)}
                     >
+                        Remove Coresmith
+                    </Button>
                 </div>
             </div>
         {/if}
@@ -376,8 +380,10 @@
                         size="sm"
                         class="text-destructive-strong"
                         disabled={account.refusal !== null}
-                        onclick={() => (dialog = 'delete')}>Close your account</Button
+                        onclick={() => (dialog = 'delete')}
                     >
+                        Close your account
+                    </Button>
                 </div>
             </div>
         {/if}
@@ -400,13 +406,13 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Add an SSH key</Dialog.Title>
-                    <Dialog.Description
-                        >{{
+                    <Dialog.Description>
+                        {{
                             managed: "Public keys only. It's installed on your servers straight away.",
                             added: "Public keys only. It's installed on the servers you add.",
                             none: "Public keys only. It's installed once you're an owner, admin or developer of a team."
-                        }[key_reach]}</Dialog.Description
-                    >
+                        }[key_reach]}
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
                     <div>
@@ -505,9 +511,13 @@
                     </div>
                     <Dialog.Footer>
                         <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Keep the team</Button>
-                        <Button variant="destructive" type="submit" disabled={processing || typed !== teamDeletion.name}
-                            >Delete it</Button
+                        <Button
+                            variant="destructive"
+                            type="submit"
+                            disabled={processing || typed !== teamDeletion.name}
                         >
+                            Delete it
+                        </Button>
                     </Dialog.Footer>
                 {/snippet}
             </Form>

@@ -317,12 +317,13 @@
                     class="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-[12px] text-muted-foreground"
                     aria-live="polite"
                     data-testid="log-find-count"
-                    >{needle === ''
+                >
+                    {needle === ''
                         ? ''
                         : matches.length === 0
                           ? 'No matches'
-                          : `${Math.min(chosen, matches.length - 1) + 1} of ${matches.length}`}</span
-                >
+                          : `${Math.min(chosen, matches.length - 1) + 1} of ${matches.length}`}
+                </span>
             </div>
             <Button
                 variant="outline"
@@ -350,26 +351,32 @@
                 class="px-2.5 aria-pressed:bg-muted max-sm:hidden"
                 aria-pressed={wrap}
                 onclick={toggleWrap}
-                data-testid="log-wrap">Wrap lines</Button
+                data-testid="log-wrap"
             >
+                Wrap lines
+            </Button>
             <Button
                 variant="outline"
                 size="sm"
                 class="px-2.5"
                 disabled={firstError === -1}
                 onclick={showFirstError}
-                data-testid="log-first-error">First error</Button
+                data-testid="log-first-error"
             >
-            <Button variant="outline" size="sm" class="px-2.5" onclick={copy} data-testid="log-copy"
-                >{copied ? 'Copied' : 'Copy'}</Button
-            >
+                First error
+            </Button>
+            <Button variant="outline" size="sm" class="px-2.5" onclick={copy} data-testid="log-copy">
+                {copied ? 'Copied' : 'Copy'}
+            </Button>
             <Button
                 variant="outline"
                 size="sm"
                 class="px-2.5 max-sm:hidden"
                 onclick={download}
-                data-testid="log-download">Download</Button
+                data-testid="log-download"
             >
+                Download
+            </Button>
         </div>
     </div>
 
@@ -407,11 +414,15 @@
                                 piece.mark === 'match' && 'log-match',
                                 piece.mark === 'current' && 'log-match-current'
                             )}
-                            data-mark={piece.mark}>{piece.text}</span
-                        >{/each}{#if running && index === log.lines.length - 1}<span
+                            data-mark={piece.mark}
+                        >
+                            {piece.text}
+                        </span>{/each}{#if running && index === log.lines.length - 1}<span
                             class="log-cursor"
-                            aria-hidden="true">▍</span
-                        >{/if}
+                            aria-hidden="true"
+                        >
+                            ▍
+                        </span>{/if}
                 </div>
             {:else}
                 <div class="opacity-60">{empty}</div>

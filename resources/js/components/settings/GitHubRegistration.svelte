@@ -151,9 +151,9 @@
             {#if !reachability.reachable}
                 <div class="flex items-center gap-2.5">
                     <Checkbox id="github-webhook-anyway" bind:checked={anyway} />
-                    <Label for="github-webhook-anyway" class="font-normal"
-                        >Register a webhook anyway, {host} is reachable from the internet</Label
-                    >
+                    <Label for="github-webhook-anyway" class="font-normal">
+                        Register a webhook anyway, {host} is reachable from the internet
+                    </Label>
                 </div>
             {/if}
         {/if}

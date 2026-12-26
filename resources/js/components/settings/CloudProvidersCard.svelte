@@ -82,9 +82,9 @@
             <h3 class="type-h3 m-0">Cloud providers</h3>
             <span class="font-mono text-[12px] text-muted-foreground">{count}</span>
             {#if cloud.can_manage && cloud.accounts.length > 0}
-                <span class="max-sm:-ml-3 max-sm:basis-full sm:ml-auto"
-                    ><Button variant="ghost" size="sm" onclick={openAdd}>Add a provider</Button></span
-                >
+                <span class="max-sm:-ml-3 max-sm:basis-full sm:ml-auto">
+                    <Button variant="ghost" size="sm" onclick={openAdd}>Add a provider</Button>
+                </span>
             {/if}
         </div>
         <p class="mt-1 mb-0 text-[12.5px] text-muted-foreground">
@@ -116,9 +116,9 @@
                             <span class="min-w-0 truncate font-mono text-[12.5px]">{account.name}</span>
                         {/if}
                         {#if account.label}
-                            <span class="min-w-0 truncate font-mono text-[12px] text-muted-foreground"
-                                >{account.label}</span
-                            >
+                            <span class="min-w-0 truncate font-mono text-[12px] text-muted-foreground">
+                                {account.label}
+                            </span>
                         {/if}
                     </span>
                     <span class="flex items-center gap-2.5">
@@ -127,9 +127,9 @@
                         {:else}
                             <Badge variant="success">Connected</Badge>
                         {/if}
-                        <span class="text-[12.5px] text-muted-foreground"
-                            >{account.servers === 1 ? '1 server' : `${account.servers} servers`}</span
-                        >
+                        <span class="text-[12.5px] text-muted-foreground">
+                            {account.servers === 1 ? '1 server' : `${account.servers} servers`}
+                        </span>
                     </span>
                     {#if cloud.can_manage}
                         <span
@@ -171,9 +171,9 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Add a provider</Dialog.Title>
-                    <Dialog.Description
-                        >Coresmith checks the token with the provider before saving it.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Coresmith checks the token with the provider before saving it.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <input type="hidden" name="return_to" value="settings" />
                 <div class="mt-4 flex flex-col gap-3">
@@ -227,17 +227,17 @@
                 {#snippet children({ errors, processing })}
                     <Dialog.Header>
                         <Dialog.Title>Replace the token for {account.name}</Dialog.Title>
-                        <Dialog.Description
-                            >Coresmith checks the new token before it replaces the old one.</Dialog.Description
-                        >
+                        <Dialog.Description>
+                            Coresmith checks the new token before it replaces the old one.
+                        </Dialog.Description>
                     </Dialog.Header>
                     <div class="mt-4">
                         <CloudConnectFields type={accountType} error={errors.api_token} id="cloud-replace-token" />
                     </div>
                     <Dialog.Footer>
-                        <Button variant="ghost" type="button" onclick={() => (replaceOpen = false)}
-                            >Keep the current token</Button
-                        >
+                        <Button variant="ghost" type="button" onclick={() => (replaceOpen = false)}>
+                            Keep the current token
+                        </Button>
                         <Button type="submit" disabled={processing}>Replace token</Button>
                     </Dialog.Footer>
                 {/snippet}
@@ -259,9 +259,9 @@
                 {#snippet children({ errors, processing })}
                     <Dialog.Header>
                         <Dialog.Title>Rename {account.name}</Dialog.Title>
-                        <Dialog.Description
-                            >The name is only for Coresmith, nothing changes at {account.provider}.</Dialog.Description
-                        >
+                        <Dialog.Description>
+                            The name is only for Coresmith, nothing changes at {account.provider}.
+                        </Dialog.Description>
                     </Dialog.Header>
                     <div class="mt-4">
                         <Label for="cloud-rename" class="mb-1.5">Name</Label>
@@ -289,9 +289,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Remove {removing?.name}?</Dialog.Title>
-            <Dialog.Description
-                >Coresmith forgets the token. It stays valid at {removing?.provider} until you revoke it there.</Dialog.Description
-            >
+            <Dialog.Description>
+                Coresmith forgets the token. It stays valid at {removing?.provider} until you revoke it there.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (removeOpen = false)}>Keep it</Button>
