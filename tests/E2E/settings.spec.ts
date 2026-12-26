@@ -130,7 +130,9 @@ test.describe('general settings', () => {
 
         const backups = page.getByTestId('backups-card')
 
-        await expect(backups).toContainText('Taken nightly at 04:00 and before every update.')
+        await expect(backups).toContainText(
+            'Taken nightly at 04:00, or later that day if Coresmith was off then, and before every update.'
+        )
         await backups.getByRole('button', { name: 'Back up now' }).click()
 
         await expect(toast(page)).toContainText('Backing up.')

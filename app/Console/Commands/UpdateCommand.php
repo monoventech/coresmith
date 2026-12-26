@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\InstanceSetting;
+use App\Services\Panel\NightlyRun;
 use App\Services\Updates\PanelUpdater;
 use App\Services\Updates\UpdateChecker;
 use App\Services\Updates\UpdatePaths;
@@ -32,7 +33,7 @@ final class UpdateCommand extends Command
 
     protected $description = 'Update Coresmith to a newer release, with a backup and automatic rollback';
 
-    public function handle(PanelUpdater $updater, UpdatePaths $paths, UpdateState $state, UpdateChecker $checker): int
+    public function handle(PanelUpdater $updater, UpdatePaths $paths, UpdateState $state, UpdateChecker $checker, NightlyRun $nightly): int
     {
         $listener = function (string $line): void {
             $this->line($line);
@@ -40,7 +41,7 @@ final class UpdateCommand extends Command
 
         try {
             if ($this->option('auto')) {
-                $this->line($this->requestPatch($state, $checker));
+                $this->line($this->requestPatch($state, $checker, $nightly));
 
                 return self::SUCCESS;
             }
@@ -113,11 +114,13 @@ final class UpdateCommand extends Command
         }
     }
 
-    private function requestPatch(UpdateState $state, UpdateChecker $checker): string
+    private function requestPatch(UpdateState $state, UpdateChecker $checker, NightlyRun $nightly): string
     {
         if (InstanceSetting::get('auto_update') !== '1') {
             return 'Automatic updates are off.';
         }
+
+        $nightly->ran('update');
 
         if ($state->pendingRequest() !== null || $state->status()?->isRunning() === true || $state->isLocked()) {
             return 'An update is already under way.';
