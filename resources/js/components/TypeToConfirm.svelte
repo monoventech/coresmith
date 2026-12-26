@@ -48,9 +48,9 @@
 
 <div class="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
     <Label for={id} class={cn('min-w-0 wrap-anywhere', hideLabel && 'sr-only')}>{label}</Label>
-    <Button variant="outline" size="xs" class="max-sm:h-11 max-sm:px-3.5" onclick={copy}
-        >{outcome === 'copied' ? 'Copied' : `Copy ${noun}`}</Button
-    >
+    <Button variant="outline" size="xs" class="max-sm:h-11 max-sm:px-3.5" onclick={copy}>
+        {outcome === 'copied' ? 'Copied' : `Copy ${noun}`}
+    </Button>
 </div>
 <Input
     {id}

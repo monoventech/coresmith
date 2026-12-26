@@ -43,9 +43,9 @@
     <Dialog.Content data-testid="github-chooser">
         <Dialog.Header>
             <Dialog.Title>Choose the account to connect</Dialog.Title>
-            <Dialog.Description
-                >Your GitHub account can reach more than one installation of {choose.app}.</Dialog.Description
-            >
+            <Dialog.Description>
+                Your GitHub account can reach more than one installation of {choose.app}.
+            </Dialog.Description>
         </Dialog.Header>
         <RadioGroup.Root
             bind:value={selected}
@@ -75,8 +75,10 @@
                         {#if installation.refusal !== null}
                             <span
                                 id="github-installation-{installation.id}-refusal"
-                                class="text-[12px] text-muted-foreground">{installation.refusal}</span
+                                class="text-[12px] text-muted-foreground"
                             >
+                                {installation.refusal}
+                            </span>
                         {/if}
                     </span>
                 </label>

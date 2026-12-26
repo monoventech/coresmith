@@ -95,10 +95,10 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Copy backups to S3</Dialog.Title>
-                    <Dialog.Description
-                        >Each backup goes to the bucket without Coresmith's own keys. Use a bucket of its own, and an
-                        access key that reaches only that bucket. The access key is sealed and never shown again.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Each backup goes to the bucket without Coresmith's own keys. Use a bucket of its own, and an
+                        access key that reaches only that bucket. The access key is sealed and never shown again.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
                     <S3DestinationFields id="backup-copy" destination={copy} {errors} bind:pathStyle />
@@ -116,15 +116,15 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Stop copying backups to S3?</Dialog.Title>
-            <Dialog.Description
-                >Copies already in the bucket stay there. New backups stay on this machine only.</Dialog.Description
-            >
+            <Dialog.Description>
+                Copies already in the bucket stay there. New backups stay on this machine only.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (stopping = false)}>Cancel</Button>
-            <Button variant="destructive" disabled={working} onclick={stop}
-                >{working ? 'Stopping…' : 'Stop copying'}</Button
-            >
+            <Button variant="destructive" disabled={working} onclick={stop}>
+                {working ? 'Stopping…' : 'Stop copying'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

@@ -13,5 +13,7 @@
 </script>
 
 {#each pieces as piece, index (index)}{#if piece.code}<code
-            class="rounded-sm bg-muted px-1 py-px font-mono text-[12.5px] wrap-anywhere">{piece.text}</code
-        >{:else}{piece.text}{/if}{/each}
+            class="rounded-sm bg-muted px-1 py-px font-mono text-[12.5px] wrap-anywhere"
+        >
+            {piece.text}
+        </code>{:else}{piece.text}{/if}{/each}

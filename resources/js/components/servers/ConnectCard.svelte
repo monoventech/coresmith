@@ -41,10 +41,10 @@
     {#if provisioning.connected}
         <p class="mb-4 flex items-center gap-2 text-[12.5px] text-muted-foreground">
             <CircleCheck class="size-3.75 shrink-0 text-success" />
-            <span
-                >Connected. Coresmith signs in as <span class="font-mono text-[12px]">{provisioning.ssh_user}</span> with
-                its own key.</span
-            >
+            <span>
+                Connected. Coresmith signs in as <span class="font-mono text-[12px]">{provisioning.ssh_user}</span> with its
+                own key.
+            </span>
         </p>
     {:else if server.this_machine}
         <p class="mb-4 text-[12.5px] text-muted-foreground" data-testid="this-machine-access">
@@ -104,18 +104,19 @@
                 options={{ preserveScroll: true }}
             >
                 {#snippet children({ processing })}
-                    <Button type="submit" size="sm" disabled={processing}>{processing ? 'Asking…' : 'Try again'}</Button
-                    >
+                    <Button type="submit" size="sm" disabled={processing}>
+                        {processing ? 'Asking…' : 'Try again'}
+                    </Button>
                 {/snippet}
             </Form>
         {/if}
         {#if !provisioning.connected && !server.this_machine}
-            <Button variant={copiedOnce ? 'outline' : 'default'} size="sm" onclick={() => copy('command')}
-                >{copied === 'command' ? 'Copied' : 'Copy the command'}</Button
-            >
-            <Button variant="outline" size="sm" onclick={() => copy('key')}
-                >{copied === 'key' ? 'Copied' : 'Copy the key'}</Button
-            >
+            <Button variant={copiedOnce ? 'outline' : 'default'} size="sm" onclick={() => copy('command')}>
+                {copied === 'command' ? 'Copied' : 'Copy the command'}
+            </Button>
+            <Button variant="outline" size="sm" onclick={() => copy('key')}>
+                {copied === 'key' ? 'Copied' : 'Copy the key'}
+            </Button>
         {/if}
         {#if server.can.update}
             {#if provisioning.connected || !server.this_machine}
@@ -131,8 +132,10 @@
                                 ? 'default'
                                 : 'outline'}
                             size="sm"
-                            disabled={processing}>{processing ? 'Testing…' : 'Test connection'}</Button
+                            disabled={processing}
                         >
+                            {processing ? 'Testing…' : 'Test connection'}
+                        </Button>
                     {/snippet}
                 </Form>
             {/if}

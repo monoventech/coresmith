@@ -115,8 +115,10 @@
     {#if address.machine}<a
             href={address.machine}
             class="focus-ring rounded-sm font-medium text-primary-strong"
-            data-testid="address-machine-link">{MACHINE_PAGE}</a
-        >{:else}{MACHINE_PAGE}{/if}
+            data-testid="address-machine-link"
+        >
+            {MACHINE_PAGE}
+        </a>{:else}{MACHINE_PAGE}{/if}
 {/snippet}
 
 {#snippet machineLinked(text: string)}
@@ -139,8 +141,9 @@
         <a
             href={address.url}
             class="focus-ring min-w-0 flex-1 truncate rounded-sm font-mono text-[12.5px] text-foreground no-underline"
-            >{address.host}</a
         >
+            {address.host}
+        </a>
         {#if changeable}
             <Button variant="outline" size="sm" onclick={() => change()}>Change</Button>
         {/if}
@@ -220,9 +223,9 @@
                 {#if address.follow.github}
                     <li>
                         GitHub still sends events to the old address.
-                        <a href={address.follow.github} class="focus-ring rounded-sm font-medium text-primary-strong"
-                            >Point the webhook here from Git settings</a
-                        >.
+                        <a href={address.follow.github} class="focus-ring rounded-sm font-medium text-primary-strong">
+                            Point the webhook here from Git settings
+                        </a>.
                     </li>
                 {/if}
                 {#if address.follow.sso}
@@ -269,15 +272,16 @@
                                 The tunnel on <a
                                     href={address.cloudflare.tunnel.url}
                                     class="focus-ring rounded-sm font-medium text-primary-strong"
-                                    >{address.cloudflare.tunnel.name}</a
-                                > uses this token, so you can replace it but not disconnect it.
+                                >
+                                    {address.cloudflare.tunnel.name}
+                                </a> uses this token, so you can replace it but not disconnect it.
                             </p>
                         {/if}
                     </div>
                     {#if address.cloudflare.tunnel}
-                        <Button variant="outline" size="sm" class="shrink-0" onclick={() => (connecting = true)}
-                            >Replace token</Button
-                        >
+                        <Button variant="outline" size="sm" class="shrink-0" onclick={() => (connecting = true)}>
+                            Replace token
+                        </Button>
                     {:else}
                         <Button variant="outline" size="sm" class="shrink-0" onclick={disconnect}>Disconnect</Button>
                     {/if}
@@ -288,9 +292,9 @@
                         With a Cloudflare API token, Coresmith keeps its domain's records pointed here and adds the
                         records apps need for their default addresses.
                     </p>
-                    <Button variant="outline" size="sm" class="shrink-0" onclick={() => (connecting = true)}
-                        >Connect Cloudflare</Button
-                    >
+                    <Button variant="outline" size="sm" class="shrink-0" onclick={() => (connecting = true)}>
+                        Connect Cloudflare
+                    </Button>
                 </div>
             {/if}
         </div>
@@ -320,11 +324,11 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Change Coresmith's address</Dialog.Title>
-                    <Dialog.Description
-                        >Check the domain first: Coresmith tests it from outside and says what to fix. When it passes,
+                    <Dialog.Description>
+                        Check the domain first: Coresmith tests it from outside and says what to fix. When it passes,
                         Coresmith switches as soon as it has a certificate, and the current address sends people to the
-                        new one. You'll sign in again at the new address.</Dialog.Description
-                    >
+                        new one. You'll sign in again at the new address.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4">
                     <Label for="address" class="mb-1.5">Domain</Label>
@@ -349,11 +353,11 @@
                             {#if result.ok}
                                 <p class="m-0 flex gap-2">
                                     <CircleCheck class="mt-0.5 size-3.75 shrink-0 text-success" />
-                                    <span
-                                        >Coresmith can move to <span class="font-mono text-[12px] wrap-anywhere"
-                                            >{result.host}</span
-                                        >.</span
-                                    >
+                                    <span>
+                                        Coresmith can move to <span class="font-mono text-[12px] wrap-anywhere">
+                                            {result.host}
+                                        </span>.
+                                    </span>
                                 </p>
                             {:else}
                                 {#each result.problems as problem (problem)}
@@ -370,8 +374,9 @@
                                             type="button"
                                             disabled={pointing}
                                             onclick={point}
-                                            >{pointing ? 'Pointing…' : 'Point it here with Cloudflare'}</Button
                                         >
+                                            {pointing ? 'Pointing…' : 'Point it here with Cloudflare'}
+                                        </Button>
                                     </div>
                                 {/if}
                             {/if}
@@ -391,12 +396,12 @@
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (changing = false)}>Cancel</Button>
-                    <Button variant="outline" type="button" disabled={checking || domain.trim() === ''} onclick={check}
-                        >{checking ? 'Checking…' : result ? 'Check again' : 'Check'}</Button
-                    >
-                    <Button type="submit" disabled={processing || !result?.ok}
-                        >{processing ? 'Switching…' : 'Switch address'}</Button
-                    >
+                    <Button variant="outline" type="button" disabled={checking || domain.trim() === ''} onclick={check}>
+                        {checking ? 'Checking…' : result ? 'Check again' : 'Check'}
+                    </Button>
+                    <Button type="submit" disabled={processing || !result?.ok}>
+                        {processing ? 'Switching…' : 'Switch address'}
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>
@@ -424,9 +429,10 @@
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 data-testid="address-token-link"
-                                >Create one in Cloudflare<span class="sr-only"> (opens in a new tab)</span></a
-                            > with both filled in. Coresmith checks it can still manage your tunnel before it replaces the
-                            old one.
+                            >
+                                Create one in Cloudflare<span class="sr-only"> (opens in a new tab)</span>
+                            </a> with both filled in. Coresmith checks it can still manage your tunnel before it replaces
+                            the old one.
                         {:else}
                             Create a token in Cloudflare under My Profile, API Tokens, from the Edit zone DNS template,
                             limited to your domain's zone. Coresmith keeps it encrypted and never shows it again.
@@ -449,15 +455,15 @@
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (connecting = false)}>Cancel</Button>
-                    <Button type="submit" disabled={processing}
-                        >{processing
+                    <Button type="submit" disabled={processing}>
+                        {processing
                             ? replacing
                                 ? 'Replacing…'
                                 : 'Connecting…'
                             : replacing
                               ? 'Replace token'
-                              : 'Connect'}</Button
-                    >
+                              : 'Connect'}
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>

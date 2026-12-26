@@ -87,8 +87,9 @@
 </script>
 
 {#snippet readAgain()}
-    <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => changes?.again()}>Read the rows again</Button
-    >
+    <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => changes?.again()}>
+        Read the rows again
+    </Button>
 {/snippet}
 
 <Sheet.Root bind:open>
@@ -100,9 +101,9 @@
     >
         <Sheet.Header class="border-b border-border px-5 py-4 pr-14">
             <div class="flex items-center gap-3">
-                <Sheet.Title class="type-h3 m-0 min-w-0 flex-1 truncate"
-                    >{mode === 'edit' ? `Edit ${title.toLowerCase()}` : title}</Sheet.Title
-                >
+                <Sheet.Title class="type-h3 m-0 min-w-0 flex-1 truncate">
+                    {mode === 'edit' ? `Edit ${title.toLowerCase()}` : title}
+                </Sheet.Title>
                 <div class={mode === 'look' ? 'flex gap-1.5' : 'hidden'}>
                     <Button
                         variant="outline"
@@ -110,16 +111,20 @@
                         class="max-sm:size-11"
                         aria-label="Previous row"
                         disabled={previous === null}
-                        onclick={() => previous?.()}><ChevronUp aria-hidden="true" /></Button
+                        onclick={() => previous?.()}
                     >
+                        <ChevronUp aria-hidden="true" />
+                    </Button>
                     <Button
                         variant="outline"
                         size="icon-sm"
                         class="max-sm:size-11"
                         aria-label="Next row"
                         disabled={next === null}
-                        onclick={() => next?.()}><ChevronDown aria-hidden="true" /></Button
+                        onclick={() => next?.()}
                     >
+                        <ChevronDown aria-hidden="true" />
+                    </Button>
                 </div>
             </div>
             <Sheet.Description class="sr-only">Every value in this row, in full.</Sheet.Description>
@@ -146,12 +151,13 @@
                     {@const value = row[index] ?? null}
                     <div class="border-b border-border py-3 last:border-b-0">
                         <dt class="flex min-h-7 items-center gap-2 text-[12.5px]">
-                            <span class="min-w-0 truncate font-mono font-medium" title={column.name}>{column.name}</span
-                            >
+                            <span class="min-w-0 truncate font-mono font-medium" title={column.name}>
+                                {column.name}
+                            </span>
                             {#if column.type}
-                                <span class="min-w-0 truncate text-muted-foreground" title={column.type}
-                                    >{column.type}</span
-                                >
+                                <span class="min-w-0 truncate text-muted-foreground" title={column.type}>
+                                    {column.type}
+                                </span>
                             {/if}
                             {#if value}
                                 <Button
@@ -160,8 +166,9 @@
                                     class="ml-auto max-sm:h-11"
                                     aria-label="Copy {column.name}"
                                     onclick={() => copy(column.name, value)}
-                                    >{copied === column.name ? 'Copied' : 'Copy'}</Button
                                 >
+                                    {copied === column.name ? 'Copied' : 'Copy'}
+                                </Button>
                             {/if}
                         </dt>
                         <dd class="m-0 mt-1">
@@ -191,25 +198,29 @@
                         <p class="m-0 text-[12.5px] text-muted-foreground">{changes.why}</p>
                     {:else if mode === 'remove'}
                         <p class="m-0 mr-auto text-[13px]" role="status">Delete this row for good?</p>
-                        <Button variant="ghost" class="max-sm:h-11" disabled={busy} onclick={() => turn('look')}
-                            >Keep it</Button
-                        >
-                        <Button variant="destructive" class="max-sm:h-11" disabled={busy} onclick={remove}
-                            >{busy ? 'Deleting…' : 'Delete it'}</Button
-                        >
+                        <Button variant="ghost" class="max-sm:h-11" disabled={busy} onclick={() => turn('look')}>
+                            Keep it
+                        </Button>
+                        <Button variant="destructive" class="max-sm:h-11" disabled={busy} onclick={remove}>
+                            {busy ? 'Deleting…' : 'Delete it'}
+                        </Button>
                     {:else}
                         <p class="m-0 mr-auto text-[12.5px] text-muted-foreground" role="status">{said}</p>
                         <Button
                             variant="ghost"
                             class="text-destructive-strong max-sm:h-11"
-                            onclick={() => turn('remove')}>Delete</Button
+                            onclick={() => turn('remove')}
                         >
+                            Delete
+                        </Button>
                         <Button
                             variant="outline"
                             class="max-sm:h-11"
                             disabled={changes.waiting}
-                            onclick={() => turn('edit')}>Edit</Button
+                            onclick={() => turn('edit')}
                         >
+                            Edit
+                        </Button>
                     {/if}
                 </div>
             {/if}

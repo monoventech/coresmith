@@ -94,10 +94,10 @@
         <form onsubmit={send}>
             <Dialog.Header>
                 <Dialog.Title>Make a test copy of <span class="wrap-break-word">{database}</span></Dialog.Title>
-                <Dialog.Description
-                    >Coresmith copies {database} into a new database and hides the columns you pick before anyone can sign
-                    in. Refresh it from {database} later to bring it up to date.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Coresmith copies {database} into a new database and hides the columns you pick before anyone can sign
+                    in. Refresh it from {database} later to bring it up to date.
+                </Dialog.Description>
             </Dialog.Header>
 
             <RestorePlaceSelect id="test-copy-on" {places} bind:value={on} error={errors.on} class="mt-4" />
@@ -120,12 +120,12 @@
                                 aria-describedby="test-copy-from-{source.value}-note"
                             />
                             <span class="flex min-w-0 flex-col">
-                                <span id="test-copy-from-{source.value}" class="text-[13.5px] font-medium"
-                                    >{source.label}</span
-                                >
-                                <span id="test-copy-from-{source.value}-note" class="text-[12px] text-muted-foreground"
-                                    >{source.note}</span
-                                >
+                                <span id="test-copy-from-{source.value}" class="text-[13.5px] font-medium">
+                                    {source.label}
+                                </span>
+                                <span id="test-copy-from-{source.value}-note" class="text-[12px] text-muted-foreground">
+                                    {source.note}
+                                </span>
                             </span>
                         </label>
                     {/each}
@@ -161,9 +161,9 @@
 
             <Dialog.Footer class="mt-5">
                 <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-                <Button type="submit" disabled={working || !ready || (from === 'moment' && moment === '')}
-                    >Make the copy</Button
-                >
+                <Button type="submit" disabled={working || !ready || (from === 'moment' && moment === '')}>
+                    Make the copy
+                </Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>

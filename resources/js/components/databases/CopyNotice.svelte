@@ -144,8 +144,9 @@
                     <Link
                         href={app.href}
                         class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
-                        >{app.name}</Link
-                    > didn't switch. {app.error}
+                    >
+                        {app.name}
+                    </Link> didn't switch. {app.error}
                 </p>
             {/each}
             {#if failed.length > SHOWN}
@@ -158,8 +159,9 @@
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11!"
                 disabled={working}
                 onclick={() => (retrying ? takeOver() : (asking = true))}
-                >{retrying ? 'Try again' : `Switch to ${database.name}`}</button
             >
+                {retrying ? 'Try again' : `Switch to ${database.name}`}
+            </button>
         {/if}
     </div>
 {:else if restore.error}
@@ -202,9 +204,9 @@
         </Dialog.Header>
         <Dialog.Footer class="mt-6">
             <Button variant="ghost" onclick={() => (asking = false)}>Cancel</Button>
-            <Button disabled={working} onclick={takeOver}
-                >{working ? 'Switching…' : `Switch to ${database.name}`}</Button
-            >
+            <Button disabled={working} onclick={takeOver}>
+                {working ? 'Switching…' : `Switch to ${database.name}`}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

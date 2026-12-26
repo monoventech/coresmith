@@ -194,9 +194,9 @@
             data-testid="tunnel-error"
         >
             <CircleAlert class="mt-0.5 size-3.75 shrink-0" aria-hidden="true" />
-            <span class="wrap-anywhere"
-                >{tunnel.state === 'open' ? `The last check didn't finish. ${tunnel.error}` : tunnel.error}</span
-            >
+            <span class="wrap-anywhere">
+                {tunnel.state === 'open' ? `The last check didn't finish. ${tunnel.error}` : tunnel.error}
+            </span>
         </div>
     {/if}
 
@@ -212,12 +212,12 @@
                 <Button onclick={() => (opening = true)}>Try again</Button>
                 <Button variant="outline" onclick={() => (closing = true)}>Turn off</Button>
             {:else if tunnel.state === 'open'}
-                <Button variant="outline" size="sm" disabled={sending} onclick={checkAgain}
-                    >{sending ? 'Checking…' : 'Check again'}</Button
-                >
-                <Button variant="ghost" size="sm" onclick={() => (closing = true)} data-testid="tunnel-turn-off"
-                    >Turn off</Button
-                >
+                <Button variant="outline" size="sm" disabled={sending} onclick={checkAgain}>
+                    {sending ? 'Checking…' : 'Check again'}
+                </Button>
+                <Button variant="ghost" size="sm" onclick={() => (closing = true)} data-testid="tunnel-turn-off">
+                    Turn off
+                </Button>
             {/if}
         </div>
     {:else if tunnel.can_manage && tunnel.state === 'closing' && tunnel.error}
@@ -240,11 +240,10 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Turn on IPv4 through Cloudflare</Dialog.Title>
-                    <Dialog.Description
-                        >Coresmith makes a Cloudflare Tunnel for {name}, installs Cloudflare's connector there and
-                        points each domain on this server at the tunnel. Records that point somewhere else stay as they
-                        are.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Coresmith makes a Cloudflare Tunnel for {name}, installs Cloudflare's connector there and points
+                        each domain on this server at the tunnel. Records that point somewhere else stay as they are.
+                    </Dialog.Description>
                 </Dialog.Header>
                 {#if tunnel.cloudflare}
                     <p class="mt-4 text-[12.5px] text-muted-foreground">
@@ -274,9 +273,10 @@
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 data-testid="tunnel-token-link"
-                                >Create one in Cloudflare<span class="sr-only"> (opens in a new tab)</span></a
-                            > with Account, Cloudflare Tunnel, Edit and Zone, DNS, Edit already filled in, then paste it here.
-                            Coresmith keeps it encrypted and never shows it again.
+                            >
+                                Create one in Cloudflare<span class="sr-only"> (opens in a new tab)</span>
+                            </a> with Account, Cloudflare Tunnel, Edit and Zone, DNS, Edit already filled in, then paste it
+                            here. Coresmith keeps it encrypted and never shows it again.
                         </p>
                     </div>
                 {/if}
@@ -293,17 +293,17 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Turn off the tunnel?</Dialog.Title>
-            <Dialog.Description
-                >{#if tunnel.hosts.length > 0}Coresmith points {count} back at {name}'s own addresses, then removes the
+            <Dialog.Description>
+                {#if tunnel.hosts.length > 0}Coresmith points {count} back at {name}'s own addresses, then removes the
                     tunnel and its connector. People without IPv6 can't reach them after that.{:else}Coresmith removes
-                    the tunnel and its connector from {name}.{/if}</Dialog.Description
-            >
+                    the tunnel and its connector from {name}.{/if}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (closing = false)}>Cancel</Button>
-            <Button variant="destructive" disabled={sending} onclick={turnOff}
-                >{sending ? 'Turning off…' : 'Turn off'}</Button
-            >
+            <Button variant="destructive" disabled={sending} onclick={turnOff}>
+                {sending ? 'Turning off…' : 'Turn off'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

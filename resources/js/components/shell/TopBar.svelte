@@ -48,8 +48,10 @@
                                 class={cn(
                                     'focus-ring truncate rounded-sm text-muted-foreground no-underline hover:text-foreground',
                                     crumb.mono && 'font-mono text-[13px]'
-                                )}>{crumb.label}</Link
+                                )}
                             >
+                                {crumb.label}
+                            </Link>
                         {:else}
                             <span
                                 aria-current={last ? 'page' : undefined}
@@ -57,8 +59,10 @@
                                     'truncate',
                                     last ? 'font-medium text-foreground' : 'text-muted-foreground',
                                     crumb.mono && 'font-mono text-[13px]'
-                                )}>{crumb.label}</span
+                                )}
                             >
+                                {crumb.label}
+                            </span>
                         {/if}
                         {#if crumb.switch}
                             <CrumbSwitcher switcher={crumb.switch} />
@@ -71,9 +75,9 @@
     <div class="ml-auto flex shrink-0 items-center gap-2.5">
         {#if deploy}
             {#if deploy.running_href}
-                <Button href={deploy.running_href} variant="outline" size="sm" data-testid="top-bar-deploy"
-                    >Watch deploy</Button
-                >
+                <Button href={deploy.running_href} variant="outline" size="sm" data-testid="top-bar-deploy">
+                    Watch deploy
+                </Button>
             {:else}
                 <Button
                     size="sm"

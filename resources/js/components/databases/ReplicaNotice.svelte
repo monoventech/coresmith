@@ -61,17 +61,19 @@
     >
         <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" />
         <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
-            <span class="font-semibold"
-                >{stopped ? `The replica on ${other} can take over.` : `${server.name} isn't answering.`}</span
-            >
+            <span class="font-semibold">
+                {stopped ? `The replica on ${other} can take over.` : `${server.name} isn't answering.`}
+            </span>
             {stopped ? 'It' : other} has every change up to {replica.current_until ?? 'the last one it got'}.
         </span>
         {#if replica.can_change}
             <button
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
-                onclick={onSwitch}>Switch to {other}</button
+                onclick={onSwitch}
             >
+                Switch to {other}
+            </button>
         {/if}
     </div>
 {/if}
@@ -109,8 +111,9 @@
                     <Link
                         href={app.href}
                         class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
-                        >{app.name}</Link
-                    > still has the old address. {app.error}
+                    >
+                        {app.name}
+                    </Link> still has the old address. {app.error}
                 </p>
             {/each}
         </div>
@@ -119,8 +122,10 @@
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11!"
                 disabled={working}
-                onclick={renew}>Try again</button
+                onclick={renew}
             >
+                Try again
+            </button>
         {/if}
     </div>
 {/if}

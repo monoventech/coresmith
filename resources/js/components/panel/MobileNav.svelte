@@ -49,8 +49,10 @@
                     <span
                         class="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-xs leading-none font-semibold text-primary-foreground ring-2 ring-background"
                         aria-hidden="true"
-                        data-testid="deploys-live">{running}</span
+                        data-testid="deploys-live"
                     >
+                        {running}
+                    </span>
                     <span id="tabs-deploys-running" hidden>{running} running</span>
                 {/if}
             </span>

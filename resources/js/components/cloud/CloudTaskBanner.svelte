@@ -50,12 +50,13 @@
         data-testid="cloud-task-banner"
     >
         <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" />
-        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]"
-            >{task.error}</span
-        >
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
+            {task.error}
+        </span>
         {#if cloud.can.retry}
-            <Button variant="outline" size="sm" class="max-sm:ml-7" disabled={working} onclick={retry}>Try again</Button
-            >
+            <Button variant="outline" size="sm" class="max-sm:ml-7" disabled={working} onclick={retry}>
+                Try again
+            </Button>
         {/if}
         {#if cloud.can.detach}
             <Button variant="ghost" size="sm" onclick={ondetach}>Detach</Button>
@@ -77,9 +78,9 @@
         data-testid="cloud-task-banner"
     >
         <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" />
-        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]"
-            >{resize.error}</span
-        >
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
+            {resize.error}
+        </span>
         {#if cloud.can.dismiss}
             <Button variant="ghost" size="sm" class="max-sm:ml-7" disabled={working} onclick={dismiss}>Dismiss</Button>
         {/if}

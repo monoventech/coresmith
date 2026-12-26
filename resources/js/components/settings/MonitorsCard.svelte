@@ -184,8 +184,10 @@
                         size="sm"
                         disabled={!changeable}
                         aria-label="Change the limit for {monitor.name}"
-                        onclick={() => edit(monitor)}>Change</Button
+                        onclick={() => edit(monitor)}
                     >
+                        Change
+                    </Button>
                 {/if}
                 <Switch
                     bind:checked={() => monitor.enabled, (on) => flip(monitor, on)}
@@ -206,35 +208,41 @@
                 size="sm"
                 class="ml-auto max-sm:ml-0"
                 disabled={!changeable || monitors.servers.length === 0}
-                onclick={() => editServer(null)}>Set limits for a server</Button
+                onclick={() => editServer(null)}
             >
+                Set limits for a server
+            </Button>
         </div>
         {#each monitors.overrides as override (`${override.server.id}:${override.kind}`)}
             <div
                 class="flex min-h-12 flex-wrap items-center gap-3 border-t border-border py-1.5"
                 data-testid="monitor-override"
             >
-                <span class="w-27.5 truncate font-mono text-[13px] font-medium" title={override.server.name}
-                    >{override.server.name}</span
-                >
-                <span class="min-w-50 flex-1 text-[13px] text-muted-foreground max-sm:min-w-0 max-sm:basis-full"
-                    >{override.rule}</span
-                >
+                <span class="w-27.5 truncate font-mono text-[13px] font-medium" title={override.server.name}>
+                    {override.server.name}
+                </span>
+                <span class="min-w-50 flex-1 text-[13px] text-muted-foreground max-sm:min-w-0 max-sm:basis-full">
+                    {override.rule}
+                </span>
                 <Button
                     variant="outline"
                     size="sm"
                     disabled={!changeable}
                     aria-label="Change the {nameOf(override.kind).toLowerCase()} limit for {override.server.name}"
-                    onclick={() => editServer(override)}>Change</Button
+                    onclick={() => editServer(override)}
                 >
+                    Change
+                </Button>
                 <Button
                     variant="outline"
                     size="sm"
                     class="text-destructive"
                     disabled={!monitors.canChange || busy[`${override.server.id}:${override.kind}`]}
                     aria-label="Remove the {nameOf(override.kind).toLowerCase()} limit for {override.server.name}"
-                    onclick={() => remove(override)}>Remove</Button
+                    onclick={() => remove(override)}
                 >
+                    Remove
+                </Button>
             </div>
         {:else}
             <p class="m-0 border-t border-border pt-3 text-[13px] text-muted-foreground">
@@ -280,11 +288,11 @@
     <Dialog.Content class="sm:max-w-110">
         <form onsubmit={saveServer} class="flex flex-col gap-4">
             <Dialog.Header>
-                <Dialog.Title
-                    >{overriding
+                <Dialog.Title>
+                    {overriding
                         ? `Change the ${nameOf(overriding.kind).toLowerCase()} limit for ${overriding.server.name}`
-                        : 'Set limits for a server'}</Dialog.Title
-                >
+                        : 'Set limits for a server'}
+                </Dialog.Title>
                 <Dialog.Description>This server stops following the team's limit for this monitor.</Dialog.Description>
             </Dialog.Header>
             <div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1">

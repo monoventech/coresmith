@@ -81,9 +81,9 @@
                 </p>
             {/if}
 
-            <Button type="submit" class="w-full" disabled={processing} data-test="register-user-button"
-                >Create account</Button
-            >
+            <Button type="submit" class="w-full" disabled={processing} data-test="register-user-button">
+                Create account
+            </Button>
 
             <p class="m-0 text-[13px] text-muted-foreground">
                 Already have one? <TextLink href={route('login')}>Sign in</TextLink>

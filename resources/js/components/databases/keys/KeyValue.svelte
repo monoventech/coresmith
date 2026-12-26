@@ -126,9 +126,9 @@
 
 <section class="rounded-xl border border-border bg-card" aria-label="Value" data-testid="key-value">
     <div class="border-b border-border px-5 py-4 max-sm:px-4">
-        <Button variant="ghost" size="sm" class="mb-2 -ml-3 h-11 lg:hidden" onclick={onclose}
-            ><ArrowLeft aria-hidden="true" /> All keys</Button
-        >
+        <Button variant="ghost" size="sm" class="mb-2 -ml-3 h-11 lg:hidden" onclick={onclose}>
+            <ArrowLeft aria-hidden="true" /> All keys
+        </Button>
         <div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
             <div class="min-w-0 flex-1 basis-60">
                 <h2
@@ -146,20 +146,18 @@
                 <div class="flex gap-1.5">
                     {#if value.kind === 'string' && value.items[0]?.text}
                         {@const whole = value.items[0].text}
-                        <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => copy(whole)}
-                            >{copied === 'copied'
-                                ? 'Copied'
-                                : copied === 'blocked'
-                                  ? 'Copying is blocked'
-                                  : 'Copy'}</Button
-                        >
+                        <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => copy(whole)}>
+                            {copied === 'copied' ? 'Copied' : copied === 'blocked' ? 'Copying is blocked' : 'Copy'}
+                        </Button>
                     {/if}
                     <Button
                         variant="outline"
                         size="sm"
                         class="text-destructive-strong max-sm:h-11"
-                        onclick={() => (deleting = true)}>Delete</Button
+                        onclick={() => (deleting = true)}
                     >
+                        Delete
+                    </Button>
                 </div>
             {/if}
         </div>
@@ -174,8 +172,10 @@
                         size="sm"
                         class="max-sm:h-11"
                         disabled={reading}
-                        onclick={() => read(trail)}>{reading ? 'Trying…' : 'Try again'}</Button
+                        onclick={() => read(trail)}
                     >
+                        {reading ? 'Trying…' : 'Try again'}
+                    </Button>
                 {/snippet}
             </DataTrouble>
         {:else if gone}
@@ -199,9 +199,9 @@
                     <thead>
                         <tr class="text-left text-muted-foreground">
                             {#if nameColumn}
-                                <th scope="col" class={cn('pr-4 pb-2 font-normal', WIDTHS[value.kind] ?? 'w-1/3')}
-                                    >{nameColumn}</th
-                                >
+                                <th scope="col" class={cn('pr-4 pb-2 font-normal', WIDTHS[value.kind] ?? 'w-1/3')}>
+                                    {nameColumn}
+                                </th>
                             {/if}
                             <th scope="col" class="pb-2 font-normal">{valueColumn}</th>
                         </tr>
@@ -213,8 +213,9 @@
                                     <th
                                         scope="row"
                                         class="py-2 pr-4 text-left font-mono font-normal wrap-anywhere whitespace-pre-wrap text-muted-foreground"
-                                        >{item.name}</th
                                     >
+                                        {item.name}
+                                    </th>
                                 {/if}
                                 <td class="py-2">{@render text(item)}</td>
                             </tr>
@@ -231,15 +232,19 @@
                                 size="sm"
                                 class="max-sm:h-11"
                                 disabled={trail.length === 1}
-                                onclick={() => !reading && read(trail.slice(0, -1))}>Previous</Button
+                                onclick={() => !reading && read(trail.slice(0, -1))}
                             >
+                                Previous
+                            </Button>
                             <Button
                                 variant="outline"
                                 size="sm"
                                 class="max-sm:h-11"
                                 disabled={after === null}
-                                onclick={() => !reading && after !== null && read([...trail, after])}>Next</Button
+                                onclick={() => !reading && after !== null && read([...trail, after])}
                             >
+                                Next
+                            </Button>
                         </div>
                     </div>
                 {/if}
@@ -252,19 +257,19 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Delete this key?</Dialog.Title>
-            <Dialog.Description
-                ><span class="font-mono wrap-anywhere text-foreground">{key.name}</span> is gone for good, and {usedBy} can't
-                read it any more.</Dialog.Description
-            >
+            <Dialog.Description>
+                <span class="font-mono wrap-anywhere text-foreground">{key.name}</span> is gone for good, and {usedBy} can't
+                read it any more.
+            </Dialog.Description>
         </Dialog.Header>
         {#if refused}
             <DataTrouble trouble={refused} />
         {/if}
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (deleting = false)}>Keep it</Button>
-            <Button variant="destructive" disabled={working} onclick={remove}
-                >{working ? 'Deleting…' : 'Delete the key'}</Button
-            >
+            <Button variant="destructive" disabled={working} onclick={remove}>
+                {working ? 'Deleting…' : 'Delete the key'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

@@ -344,26 +344,26 @@
             <h1 class="type-h1 m-0 max-sm:text-[24px]">
                 Deploying <span class="font-mono font-medium">{application.name}</span>
             </h1>
-            <Badge variant={live.state.tone} dot pulse={live.state.live} data-testid="deployment-status"
-                >{live.status === 'failed' ? 'Failed' : live.state.label}</Badge
-            >
+            <Badge variant={live.state.tone} dot pulse={live.state.live} data-testid="deployment-status">
+                {live.status === 'failed' ? 'Failed' : live.state.label}
+            </Badge>
         </div>
         <p class="type-body-sm mt-1.5 text-muted-foreground max-sm:text-[12.5px]">
-            {#if live.release}<span
-                    >Release <span class="font-mono text-[13px] max-sm:text-[12px]">{live.release}</span></span
-                >{:else}<span>Queued</span>{/if}
+            {#if live.release}<span>
+                    Release <span class="font-mono text-[13px] max-sm:text-[12px]">{live.release}</span>
+                </span>{:else}<span>Queued</span>{/if}
             {#if live.branch}<span>· <span class="max-sm:hidden">branch</span> {live.branch}</span>{/if}
-            {#if live.commit}<span
-                    >· <span class="max-sm:hidden">commit</span>
-                    <span class="font-mono text-[13px] max-sm:text-[12px]">{live.commit}</span></span
-                >{/if}
+            {#if live.commit}<span>
+                    · <span class="max-sm:hidden">commit</span>
+                    <span class="font-mono text-[13px] max-sm:text-[12px]">{live.commit}</span>
+                </span>{/if}
             {#if elapsed}<span class="max-sm:hidden">· {elapsed} elapsed</span>{/if}
         </p>
     </div>
     {#if running && can.deploy && (live.cancellable || live.cancel_requested)}
-        <Button variant="outline" class="max-sm:hidden" disabled={stopping} onclick={cancel}
-            >{stopping ? 'Cancelling…' : 'Cancel'}</Button
-        >
+        <Button variant="outline" class="max-sm:hidden" disabled={stopping} onclick={cancel}>
+            {stopping ? 'Cancelling…' : 'Cancel'}
+        </Button>
     {:else if live.status === 'succeeded'}
         <Button variant="outline" href={application.releases_href} class="max-sm:hidden">View releases</Button>
     {:else if live.status === 'cancelled' && can.deploy}
@@ -392,9 +392,9 @@
                 <span class="font-semibold">{`Live, but the app answered ${live.live_answer.status}.`}</span>
                 {#if live.live_answer.detail}
                     The app logged:
-                    <span class="font-mono text-[12.5px] wrap-anywhere max-sm:text-[12px]"
-                        >{live.live_answer.detail}</span
-                    >
+                    <span class="font-mono text-[12.5px] wrap-anywhere max-sm:text-[12px]">
+                        {live.live_answer.detail}
+                    </span>
                 {/if}
             </div>
         </div>
@@ -422,9 +422,9 @@
                     ? ` ${live.failure_reason}`
                     : ` releases/${live.release} is live. Check its processes before pushing again.`}
             {:else}
-                <span class="font-semibold"
-                    >{FAILURES[live.failed_step ?? live.failed_phase ?? ''] ?? 'The deploy failed'}, so nothing changed.</span
-                >
+                <span class="font-semibold">
+                    {FAILURES[live.failed_step ?? live.failed_phase ?? ''] ?? 'The deploy failed'}, so nothing changed.
+                </span>
                 {#if live.failure_reason}
                     {` ${live.failure_reason}`}
                 {:else if application.current_release}
@@ -446,8 +446,10 @@
                 class="ml-auto shrink-0 max-sm:hidden"
                 disabled={asking || !ai?.ask}
                 aria-describedby={ai?.off?.disabled ? 'ai-off' : undefined}
-                onclick={() => askAi()}>Ask AI why</Button
+                onclick={() => askAi()}
             >
+                Ask AI why
+            </Button>
         {/if}
     </div>
     {#if (ai?.ask || ai?.off?.disabled) && answer === null}
@@ -456,8 +458,10 @@
             class="-mt-2 mb-3.5 w-full sm:hidden"
             disabled={asking || !ai?.ask}
             aria-describedby={ai?.off?.disabled ? 'ai-off' : undefined}
-            onclick={() => askAi()}>Ask AI why</Button
+            onclick={() => askAi()}
         >
+            Ask AI why
+        </Button>
     {/if}
     {#if answer}
         <AiAnswerCard state={answer} onAgain={() => askAi(true)} onLine={(line) => log?.showLine(line - 1)} />
@@ -471,8 +475,10 @@
             {#if ai.off.href && ai.off.action}
                 <a
                     class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline max-sm:py-3.5"
-                    href={ai.off.href}>{ai.off.action}</a
-                >.
+                    href={ai.off.href}
+                >
+                    {ai.off.action}
+                </a>.
             {/if}
         </p>
     {/if}
@@ -483,16 +489,16 @@
     >
         <CircleSlash class="mt-0.5 size-4.5 shrink-0 text-muted-foreground max-sm:size-4" />
         <div class="text-[13.5px] leading-[1.55] max-sm:text-[12.5px] max-sm:leading-normal">
-            <span class="font-semibold"
-                >{live.cancelled_by
+            <span class="font-semibold">
+                {live.cancelled_by
                     ? `${live.cancelled_by} cancelled this deploy, so nothing changed.`
-                    : 'This deploy was cancelled, so nothing changed.'}</span
-            >
+                    : 'This deploy was cancelled, so nothing changed.'}
+            </span>
             {#if application.current_release}
-                <span
-                    ><span class="font-mono text-[12.5px]">{application.current_release}</span> is still live, so visitors
-                    saw no change.</span
-                >
+                <span>
+                    <span class="font-mono text-[12.5px]">{application.current_release}</span> is still live, so visitors
+                    saw no change.
+                </span>
             {:else}
                 <span>Nothing was live yet.</span>
             {/if}
@@ -552,14 +558,14 @@
         The current release keeps serving traffic until the new one goes live.
     </p>
 {:else if live.status === 'succeeded'}
-    <Button variant="outline" size="lg" href={application.releases_href} class="mt-3.5 w-full sm:hidden"
-        >View releases</Button
-    >
+    <Button variant="outline" size="lg" href={application.releases_href} class="mt-3.5 w-full sm:hidden">
+        View releases
+    </Button>
 {:else if live.status === 'failed' && can.deploy}
     {#if live.reached_users}
-        <Button variant="outline" size="lg" href={application.releases_href} class="mt-3.5 w-full sm:hidden"
-            >Roll back</Button
-        >
+        <Button variant="outline" size="lg" href={application.releases_href} class="mt-3.5 w-full sm:hidden">
+            Roll back
+        </Button>
     {/if}
     {#if fix}
         <Button variant="outline" size="lg" href={fix.href} class="mt-2.5 w-full sm:hidden">{fix.label}</Button>

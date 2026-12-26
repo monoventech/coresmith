@@ -59,8 +59,9 @@
             title="Read the tables again"
             disabled={reading}
             onclick={onrefresh}
-            ><RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" /></Button
         >
+            <RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" />
+        </Button>
     </div>
     {#if list.tables.length > 8}
         <Input
@@ -98,12 +99,10 @@
                         {#if table.view}
                             <span class="text-[12px] text-muted-foreground">view</span>
                         {:else if table.rows !== null}
-                            <span class="text-[12px] text-muted-foreground tabular-nums"
-                                ><span class="sr-only">about</span>
-                                {about(table.rows)}<span class="sr-only">
-                                    {table.rows === 1 ? 'row' : 'rows'}</span
-                                ></span
-                            >
+                            <span class="text-[12px] text-muted-foreground tabular-nums">
+                                <span class="sr-only">about</span>
+                                {about(table.rows)}<span class="sr-only"> {table.rows === 1 ? 'row' : 'rows'}</span>
+                            </span>
                         {/if}
                     </Link>
                 </li>
@@ -119,15 +118,19 @@
                     size="sm"
                     class="max-lg:h-11"
                     disabled={page === 1}
-                    onclick={() => (turned = page - 1)}>Previous</Button
+                    onclick={() => (turned = page - 1)}
                 >
+                    Previous
+                </Button>
                 <Button
                     variant="outline"
                     size="sm"
                     class="max-lg:h-11"
                     disabled={page === last}
-                    onclick={() => (turned = page + 1)}>Next</Button
+                    onclick={() => (turned = page + 1)}
                 >
+                    Next
+                </Button>
             </div>
         </div>
     {/if}

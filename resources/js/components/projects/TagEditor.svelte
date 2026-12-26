@@ -133,9 +133,9 @@
         >
             <Popover.Header>
                 <Popover.Title id="{uid}-title" class="wrap-anywhere">Tags on {name}</Popover.Title>
-                <Popover.Description id="{uid}-hint" class="text-[12.5px] text-muted-foreground"
-                    >Changes save as you make them.</Popover.Description
-                >
+                <Popover.Description id="{uid}-hint" class="text-[12.5px] text-muted-foreground">
+                    Changes save as you make them.
+                </Popover.Description>
             </Popover.Header>
             <TagInput
                 bind:this={editor}

@@ -106,11 +106,11 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Resize {server.name}</Dialog.Title>
-                    <Dialog.Description
-                        >{powerCycle
+                    <Dialog.Description>
+                        {powerCycle
                             ? `${server.name} shuts down, ${provider} moves it to the new size, and it starts again. Apps are offline for a few minutes.`
-                            : `${provider} moves ${server.name} to the new size and starts it again. Apps are offline for a few minutes.`}</Dialog.Description
-                    >
+                            : `${provider} moves ${server.name} to the new size and starts it again. Apps are offline for a few minutes.`}
+                    </Dialog.Description>
                 </Dialog.Header>
 
                 <div class="mt-4">

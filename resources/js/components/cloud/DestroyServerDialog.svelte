@@ -51,18 +51,20 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Destroy {server.name}?</Dialog.Title>
-                    <Dialog.Description
-                        >{uncertain
+                    <Dialog.Description>
+                        {uncertain
                             ? `Coresmith could not confirm whether ${provider} created ${server.name}. If it did, ${provider} deletes it and its disk, and billing for it stops. Either way, ${server.name} leaves Coresmith.`
-                            : `${provider} deletes the server and its disk. Everything on it is gone and can't be recovered, and billing for it stops.`}</Dialog.Description
-                    >
+                            : `${provider} deletes the server and its disk. Everything on it is gone and can't be recovered, and billing for it stops.`}
+                    </Dialog.Description>
                 </Dialog.Header>
                 <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground">
                     To keep the server and only stop managing it here, <button
                         type="button"
                         class="focus-ring cursor-pointer rounded-sm bg-transparent p-0 font-medium text-primary-strong underline-offset-2 hover:underline"
-                        onclick={detachInstead}>detach it instead</button
-                    >.
+                        onclick={detachInstead}
+                    >
+                        detach it instead
+                    </button>.
                 </p>
                 <div class="mt-4">
                     <TypeToConfirm
@@ -76,9 +78,9 @@
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={close}>Keep it</Button>
-                    <Button variant="destructive" type="submit" disabled={processing || typed !== server.name}
-                        >Destroy server</Button
-                    >
+                    <Button variant="destructive" type="submit" disabled={processing || typed !== server.name}>
+                        Destroy server
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>

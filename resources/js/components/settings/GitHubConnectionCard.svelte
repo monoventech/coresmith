@@ -66,8 +66,9 @@
         {/if}
     </div>
     <p class="mb-3 text-[12.5px] text-muted-foreground">
-        Installed on <span class="font-mono text-[12px]">{connection.account}</span
-        >{#if repositories}{` · ${repositories}`}{/if}
+        Installed on <span class="font-mono text-[12px]">
+            {connection.account}
+        </span>{#if repositories}{` · ${repositories}`}{/if}
         · {connection.permissions}
     </p>
     {#if connection.suspended}
@@ -89,16 +90,18 @@
                     size="sm"
                     href={connection.manage_url}
                     target="_blank"
-                    rel="noopener noreferrer">Manage repositories</Button
+                    rel="noopener noreferrer"
                 >
+                    Manage repositories
+                </Button>
             {/if}
-            <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (disconnecting = true)}
-                >Disconnect</Button
-            >
+            <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (disconnecting = true)}>
+                Disconnect
+            </Button>
             {#if connect}
-                <Button variant="ghost" size="sm" href={connect.install_href} target="_self"
-                    >Connect another account</Button
-                >
+                <Button variant="ghost" size="sm" href={connect.install_href} target="_self">
+                    Connect another account
+                </Button>
             {/if}
         </div>
     {/if}

@@ -83,11 +83,11 @@
                     {:else}
                         <PhaseIcon state={phase.state} />
                     {/if}
-                    <span class="text-[13.5px]"
-                        ><span class="font-medium">{phase.name}</span><span class="text-muted-foreground"
-                            >, {phase.desc}</span
-                        ></span
-                    >
+                    <span class="text-[13.5px]">
+                        <span class="font-medium">{phase.name}</span><span class="text-muted-foreground">
+                            , {phase.desc}
+                        </span>
+                    </span>
                 </div>
                 {#if phase.state === 'failed' && provisioning.error}
                     <div class="mb-1 ml-7" data-testid="phase-error">

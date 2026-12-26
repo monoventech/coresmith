@@ -68,9 +68,9 @@
                         </div>
                     </div>
                     <div>
-                        <Button type="submit" disabled={processing} data-test="update-password-button"
-                            >Save password</Button
-                        >
+                        <Button type="submit" disabled={processing} data-test="update-password-button">
+                            Save password
+                        </Button>
                     </div>
                 </div>
             {/snippet}
@@ -89,8 +89,9 @@
                     Sign-ins ask for a code from an authenticator app on your phone as well as your password.
                 </p>
                 {#if twoFactorAuth.hasSetupData()}
-                    <Button onclick={() => (showSetupModal = true)}><ShieldCheck class="size-4" />Continue setup</Button
-                    >
+                    <Button onclick={() => (showSetupModal = true)}>
+                        <ShieldCheck class="size-4" />Continue setup
+                    </Button>
                 {:else}
                     <Form method="post" action={route('two-factor.enable')} onSuccess={() => (showSetupModal = true)}>
                         {#snippet children({ processing })}
@@ -109,8 +110,10 @@
                                 variant="outline"
                                 class="text-destructive-strong"
                                 type="submit"
-                                disabled={processing}>Disable 2FA</Button
+                                disabled={processing}
                             >
+                                Disable 2FA
+                            </Button>
                         {/snippet}
                     </Form>
                     <TwoFactorRecoveryCodes />

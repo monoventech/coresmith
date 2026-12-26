@@ -256,8 +256,9 @@
             preserveState
             preserveScroll
             class="focus-ring -ml-1 inline-flex min-h-11 items-center gap-1.5 rounded-sm px-1 text-[13px] font-medium text-muted-foreground no-underline lg:hidden"
-            ><ArrowLeft class="size-4" aria-hidden="true" />Tables</Link
         >
+            <ArrowLeft class="size-4" aria-hidden="true" />Tables
+        </Link>
         <div class="min-w-0 flex-1 max-lg:basis-full">
             <h2 class="m-0 truncate font-mono text-[14px] font-semibold" title={label}>{label}</h2>
             <p class="m-0 mt-0.5 text-[12.5px] text-muted-foreground" role="status" data-testid="rows-range">
@@ -268,9 +269,9 @@
         </div>
         <div class="flex flex-wrap gap-2">
             {#if !table.view}
-                <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => ((adding = true), (said = ''))}
-                    >Add a row</Button
-                >
+                <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => ((adding = true), (said = ''))}>
+                    Add a row
+                </Button>
             {/if}
             <Button
                 variant="outline"
@@ -279,8 +280,9 @@
                 aria-expanded={filtering}
                 aria-controls="rows-filter"
                 onclick={() => (filtering = !filtering)}
-                ><ListFilter aria-hidden="true" />{filter ? 'Filtered' : 'Filter'}</Button
             >
+                <ListFilter aria-hidden="true" />{filter ? 'Filtered' : 'Filter'}
+            </Button>
             <Link
                 href="{urls.page}?{new URLSearchParams({
                     tab: 'sql',
@@ -291,15 +293,19 @@
                 preserveState
                 preserveScroll
                 class={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'max-sm:h-11')}
-                onbefore={() => answer && onsql(answer.sql)}>Open in SQL</Link
+                onbefore={() => answer && onsql(answer.sql)}
             >
+                Open in SQL
+            </Link>
             <Button
                 variant="outline"
                 size="sm"
                 class="max-sm:h-11"
                 disabled={saving || !answer?.rows.length}
-                onclick={save}>{saving ? 'Preparing…' : 'Download CSV'}</Button
+                onclick={save}
             >
+                {saving ? 'Preparing…' : 'Download CSV'}
+            </Button>
         </div>
     </div>
 
@@ -400,15 +406,18 @@
                     class="max-sm:h-11 max-sm:flex-1"
                     disabled={page === 1 || reading}
                     onclick={() => (turned = { order, page: page - 1 })}
-                    ><ChevronLeft aria-hidden="true" />Previous</Button
                 >
+                    <ChevronLeft aria-hidden="true" />Previous
+                </Button>
                 <Button
                     variant="outline"
                     size="sm"
                     class="max-sm:h-11 max-sm:flex-1"
                     disabled={!answer.more || reading}
-                    onclick={() => (turned = { order, page: page + 1 })}>Next<ChevronRight aria-hidden="true" /></Button
+                    onclick={() => (turned = { order, page: page + 1 })}
                 >
+                    Next<ChevronRight aria-hidden="true" />
+                </Button>
             {:else}
                 {#if page > 1}
                     <Link
@@ -417,12 +426,14 @@
                         preserveState
                         preserveScroll
                         rel="prev"
-                        class={step}><ChevronLeft aria-hidden="true" />Previous</Link
+                        class={step}
                     >
+                        <ChevronLeft aria-hidden="true" />Previous
+                    </Link>
                 {:else}
-                    <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true"
-                        ><ChevronLeft />Previous</span
-                    >
+                    <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true">
+                        <ChevronLeft />Previous
+                    </span>
                 {/if}
                 {#if answer.more}
                     <Link
@@ -431,12 +442,14 @@
                         preserveState
                         preserveScroll
                         rel="next"
-                        class={step}>Next<ChevronRight aria-hidden="true" /></Link
+                        class={step}
                     >
+                        Next<ChevronRight aria-hidden="true" />
+                    </Link>
                 {:else}
-                    <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true"
-                        >Next<ChevronRight /></span
-                    >
+                    <span class={cn(step, 'pointer-events-none opacity-50')} aria-hidden="true">
+                        Next<ChevronRight />
+                    </span>
                 {/if}
             {/if}
         </nav>

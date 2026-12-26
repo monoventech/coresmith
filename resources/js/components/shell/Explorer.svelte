@@ -499,8 +499,10 @@
             )}
             aria-expanded={expanded.includes(key)}
             onclick={() => toggleExpanded(key)}
-            data-testid="explorer-more">{expanded.includes(key) ? 'Show fewer' : `Show ${hidden} more`}</button
+            data-testid="explorer-more"
         >
+            {expanded.includes(key) ? 'Show fewer' : `Show ${hidden} more`}
+        </button>
     {/if}
 {/snippet}
 
@@ -532,8 +534,10 @@
         >
             <span
                 class="inline-flex size-6.5 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-xs font-semibold text-muted-foreground"
-                aria-hidden="true">{getInitials(explorer.team.name)}</span
+                aria-hidden="true"
             >
+                {getInitials(explorer.team.name)}
+            </span>
             <span class="flex min-w-0 flex-col leading-tight">
                 <span class="truncate text-sm font-semibold">{explorer.team.name}</span>
                 <span class="truncate text-xs text-muted-foreground">{explorer.team.detail}</span>
@@ -613,10 +617,9 @@
                                         aria-hidden="true"
                                     ></span>
                                 {/if}
-                                <span class="min-w-0 flex-1 truncate font-mono text-[13px]"
-                                    >{before}<mark class="rounded-xs bg-primary/30 text-inherit">{match}</mark
-                                    >{after}</span
-                                >
+                                <span class="min-w-0 flex-1 truncate font-mono text-[13px]">
+                                    {before}<mark class="rounded-xs bg-primary/30 text-inherit">{match}</mark>{after}
+                                </span>
                                 <span class="shrink-0 truncate text-xs text-muted-foreground">{entry.note}</span>
                             </Link>
                         </li>
@@ -635,8 +638,10 @@
                 <button
                     type="button"
                     class="focus-ring cursor-pointer rounded-sm bg-transparent p-0 font-medium text-primary-strong pointer-coarse:min-h-11"
-                    onclick={() => onSearch(query.trim())}>Search everything</button
+                    onclick={() => onSearch(query.trim())}
                 >
+                    Search everything
+                </button>
                 <kbd class="font-mono text-xs" aria-hidden="true">{shortcut}</kbd>
             </p>
         </div>
@@ -671,8 +676,10 @@
                 {#if explorer.can.createServer}
                     <Link
                         href={route('servers.create')}
-                        class="focus-ring w-fit rounded-sm font-medium text-primary-strong">Provision a server</Link
+                        class="focus-ring w-fit rounded-sm font-medium text-primary-strong"
                     >
+                        Provision a server
+                    </Link>
                 {/if}
             </div>
         {/if}
@@ -686,8 +693,10 @@
                             href={route('projects.index', { create: 1 })}
                             class="focus-ring inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted pointer-coarse:size-11"
                             aria-label="Create a project"
-                            title="Create a project"><Plus class="size-3.5" /></Link
+                            title="Create a project"
                         >
+                            <Plus class="size-3.5" />
+                        </Link>
                     {/if}
                 </div>
                 {#if opened.projects}
@@ -735,18 +744,19 @@
                                               : plural(each.project.apps.length, 'app', 'apps')
                                     ].join(', ')}
                                     class="focus-ring min-w-0 flex-1 truncate rounded-sm text-sm font-medium text-foreground no-underline pointer-coarse:leading-11"
-                                    >{each.project.name}</Link
                                 >
+                                    {each.project.name}
+                                </Link>
                                 {#if each.alerts.count > 0}
                                     {@render alertBadge(each.alerts.count, each.alerts.critical)}
                                 {:else if deploying}
-                                    <span class="shrink-0 text-xs text-primary-strong" aria-hidden="true"
-                                        >deploying</span
-                                    >
+                                    <span class="shrink-0 text-xs text-primary-strong" aria-hidden="true">
+                                        deploying
+                                    </span>
                                 {:else}
-                                    <span class="shrink-0 text-xs text-muted-foreground" aria-hidden="true"
-                                        >{plural(each.project.apps.length, 'app', 'apps')}</span
-                                    >
+                                    <span class="shrink-0 text-xs text-muted-foreground" aria-hidden="true">
+                                        {plural(each.project.apps.length, 'app', 'apps')}
+                                    </span>
                                 {/if}
                             </div>
                             {#if each.open}
@@ -765,8 +775,9 @@
                                                     href={route('applications.new', { project: each.project.id })}
                                                     aria-label="Add an app to {each.project.name}"
                                                     class="focus-ring rounded-sm font-medium text-primary-strong pointer-coarse:leading-11"
-                                                    >Add an app</Link
                                                 >
+                                                    Add an app
+                                                </Link>
                                             {/if}
                                         </p>
                                     {/if}
@@ -793,8 +804,10 @@
                             href={route('applications.new')}
                             class="focus-ring inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted pointer-coarse:size-11"
                             aria-label="Add an app"
-                            title="Add an app"><Plus class="size-3.5" /></Link
+                            title="Add an app"
                         >
+                            <Plus class="size-3.5" />
+                        </Link>
                     {/if}
                 </div>
                 {#if opened.apps}
@@ -826,8 +839,10 @@
                             href={route('services.new')}
                             class="focus-ring inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted pointer-coarse:size-11"
                             aria-label="Add a service"
-                            title="Add a service"><Plus class="size-3.5" /></Link
+                            title="Add a service"
                         >
+                            <Plus class="size-3.5" />
+                        </Link>
                     {/if}
                 </div>
                 {#if opened.services}
@@ -859,8 +874,10 @@
                             href={route('servers.create')}
                             class="focus-ring inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-muted pointer-coarse:size-11"
                             aria-label="Add a server"
-                            title="Add a server"><Plus class="size-3.5" /></Link
+                            title="Add a server"
                         >
+                            <Plus class="size-3.5" />
+                        </Link>
                     {/if}
                 </div>
                 {#if opened.servers}

@@ -58,13 +58,13 @@
     </p>
     {#if on}
         {#if needed.deploy_href}
-            <Button variant="outline" size="sm" class="text-foreground max-sm:h-11" href={needed.deploy_href}
-                >Back to the deploy</Button
-            >
+            <Button variant="outline" size="sm" class="text-foreground max-sm:h-11" href={needed.deploy_href}>
+                Back to the deploy
+            </Button>
         {/if}
     {:else if change?.state !== 'running'}
-        <Button size="sm" class="max-sm:h-11" disabled={busy || working} onclick={turnOn}
-            >{change?.error ? 'Try again' : `Turn on ${needed.label}`}</Button
-        >
+        <Button size="sm" class="max-sm:h-11" disabled={busy || working} onclick={turnOn}>
+            {change?.error ? 'Try again' : `Turn on ${needed.label}`}
+        </Button>
     {/if}
 </div>

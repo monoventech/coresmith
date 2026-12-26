@@ -97,18 +97,18 @@
     {/if}
     {#if canManage}
         <div class="mt-auto flex flex-wrap gap-2 pt-3">
-            <Button variant="outline" size="sm" onclick={() => (editing = true)}
-                >{on ? 'Change' : 'Set up email'}</Button
-            >
+            <Button variant="outline" size="sm" onclick={() => (editing = true)}>
+                {on ? 'Change' : 'Set up email'}
+            </Button>
             {#if on}
-                <Button variant="ghost" size="sm" disabled={testing} onclick={sendTest}
-                    >{testing ? 'Sending…' : 'Send a test'}</Button
-                >
+                <Button variant="ghost" size="sm" disabled={testing} onclick={sendTest}>
+                    {testing ? 'Sending…' : 'Send a test'}
+                </Button>
             {/if}
             {#if settings.state === 'saved'}
-                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (turningOff = true)}
-                    >Turn off</Button
-                >
+                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (turningOff = true)}>
+                    Turn off
+                </Button>
             {/if}
         </div>
     {/if}
@@ -126,10 +126,10 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>{on ? 'Change email settings' : 'Set up email'}</Dialog.Title>
-                    <Dialog.Description
-                        >Your email provider lists these under SMTP. Coresmith sends you a test and saves only if it
-                        goes through.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Your email provider lists these under SMTP. Coresmith sends you a test and saves only if it goes
+                        through.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div id="email-fields" class="mt-4 flex flex-col gap-3">
                     <div class="grid grid-cols-[minmax(0,1fr)_4.75rem] items-start gap-3">
@@ -224,9 +224,9 @@
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (editing = false)}>Cancel</Button>
-                    <Button type="submit" disabled={processing}
-                        >{processing ? 'Sending a test…' : 'Save and send a test'}</Button
-                    >
+                    <Button type="submit" disabled={processing}>
+                        {processing ? 'Sending a test…' : 'Save and send a test'}
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>
@@ -237,17 +237,17 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Turn off email?</Dialog.Title>
-            <Dialog.Description
-                >{settings.in_file
+            <Dialog.Description>
+                {settings.in_file
                     ? 'Coresmith goes back to the email settings in its .env file.'
-                    : "Alerts stop, and you pass on invitations and password resets yourself. To turn it back on, you'll need the password again."}</Dialog.Description
-            >
+                    : "Alerts stop, and you pass on invitations and password resets yourself. To turn it back on, you'll need the password again."}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (turningOff = false)}>Keep it on</Button>
-            <Button variant="destructive" disabled={working} onclick={turnOff}
-                >{working ? 'Turning off…' : 'Turn off'}</Button
-            >
+            <Button variant="destructive" disabled={working} onclick={turnOff}>
+                {working ? 'Turning off…' : 'Turn off'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

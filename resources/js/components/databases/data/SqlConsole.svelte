@@ -261,16 +261,19 @@
             variant="outline"
             class="max-sm:h-11 max-sm:flex-1"
             disabled={draft.sql.trim() === ''}
-            onclick={() => (saving = true)}>{draft.query === null ? 'Save query' : 'Save as new'}</Button
+            onclick={() => (saving = true)}
         >
+            {draft.query === null ? 'Save query' : 'Save as new'}
+        </Button>
         <Button
             class="max-sm:h-11 max-sm:flex-1"
             disabled={running || draft.sql.trim() === ''}
             aria-keyshortcuts="Meta+Enter Control+Enter"
             onclick={() => void execute()}
-            >{running ? 'Running…' : selected ? 'Run the selection' : 'Run'}
-            <kbd class="ml-1 font-mono text-[12px] opacity-80 max-sm:hidden" aria-hidden="true">{keys}</kbd></Button
         >
+            {running ? 'Running…' : selected ? 'Run the selection' : 'Run'}
+            <kbd class="ml-1 font-mono text-[12px] opacity-80 max-sm:hidden" aria-hidden="true">{keys}</kbd>
+        </Button>
     </div>
 </div>
 
@@ -289,9 +292,9 @@
                 {#if trouble?.kind === 'changes' && refused === wanted}
                     <Button size="sm" class="max-sm:h-11" onclick={allowAndRun}>Allow changes and run it</Button>
                 {:else if trouble?.kind === 'unreachable' || trouble?.kind === 'unanswered'}
-                    <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => void execute()}
-                        >Try again</Button
-                    >
+                    <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => void execute()}>
+                        Try again
+                    </Button>
                 {/if}
             {/snippet}
         </DataTrouble>
@@ -312,8 +315,10 @@
                         size="sm"
                         class="max-sm:h-11"
                         aria-pressed={index === shown}
-                        onclick={() => ((shown = index), (opened = null))}>{index + 1}. {each.done}</Button
+                        onclick={() => ((shown = index), (opened = null))}
                     >
+                        {index + 1}. {each.done}
+                    </Button>
                 {/each}
             </div>
         {/if}
@@ -326,13 +331,15 @@
                 <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3">
                     <p class="m-0 text-[13px]">
                         <span class="font-medium">{result.done}</span>{#if result.took}<span
-                                class="text-muted-foreground">&nbsp;· {result.took}</span
-                            >{/if}
+                                class="text-muted-foreground"
+                            >
+                                &nbsp;· {result.took}
+                            </span>{/if}
                     </p>
                     {#if !lines && result.rows.length > 0}
-                        <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => save(result)}
-                            >Download CSV</Button
-                        >
+                        <Button variant="outline" size="sm" class="max-sm:h-11" onclick={() => save(result)}>
+                            Download CSV
+                        </Button>
                     {/if}
                 </div>
                 {#if lines}
@@ -397,8 +404,10 @@
                 variant="destructive"
                 type="button"
                 disabled={running}
-                onclick={() => void execute(true, check?.sql)}>{running ? 'Running…' : 'Run it'}</Button
+                onclick={() => void execute(true, check?.sql)}
             >
+                {running ? 'Running…' : 'Run it'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

@@ -113,8 +113,10 @@
             <button
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]!"
-                onclick={() => copy(code.text)}>{copied ? 'Copied' : 'Copy'}</button
+                onclick={() => copy(code.text)}
             >
+                {copied ? 'Copied' : 'Copy'}
+            </button>
         </div>
         <Form
             method="post"
@@ -135,8 +137,9 @@
                 <FieldError message={errors.file} />
                 <div class="mt-3 flex flex-wrap gap-2.5">
                     <Button type="submit" variant="outline" size="sm" disabled={processing}>Upload</Button>
-                    <Button type="button" variant="ghost" size="sm" onclick={() => remove(code)}>Remove the code</Button
-                    >
+                    <Button type="button" variant="ghost" size="sm" onclick={() => remove(code)}>
+                        Remove the code
+                    </Button>
                 </div>
             {/snippet}
         </Form>
@@ -168,8 +171,9 @@
                     <Link
                         href={moves.billing}
                         class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline"
-                        >Go to Billing</Link
                     >
+                        Go to Billing
+                    </Link>
                 {/if}
             </p>
         {/if}

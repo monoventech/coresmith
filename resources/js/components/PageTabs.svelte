@@ -106,7 +106,9 @@
             preserveState={stay ? true : null}
             preserveScroll
             aria-current={current ? 'page' : undefined}
-            class={look}>{@render words()}</Link
+            class={look}
         >
+            {@render words()}
+        </Link>
     {/each}
 </nav>

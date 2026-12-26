@@ -80,9 +80,9 @@
 <div class="min-w-0" data-testid="trend-{name.replace('_', '-')}">
     <div class="flex items-baseline justify-between gap-3">
         <h4 class="m-0 min-w-0 truncate text-[12px] font-normal text-muted-foreground">{label}</h4>
-        <span class="shrink-0 text-[13.5px] font-medium" data-testid="trend-value"
-            >{value === null ? 'No reading' : shown(name, value)}</span
-        >
+        <span class="shrink-0 text-[13.5px] font-medium" data-testid="trend-value">
+            {value === null ? 'No reading' : shown(name, value)}
+        </span>
     </div>
     <span class="mt-1 block text-[11px] leading-4 text-muted-foreground" aria-hidden="true">{shown(name, top)}</span>
     <div

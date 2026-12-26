@@ -101,9 +101,9 @@
         </p>
         {#if shared_redis.can_turn_off && can.update}
             <div class="mt-3">
-                <Button variant="outline" size="sm" disabled={working} onclick={() => (turningOff = true)}
-                    >Turn off the shared Redis</Button
-                >
+                <Button variant="outline" size="sm" disabled={working} onclick={() => (turningOff = true)}>
+                    Turn off the shared Redis
+                </Button>
             </div>
         {/if}
     </div>
@@ -116,8 +116,9 @@
             <Link
                 href={held.href}
                 class="focus-ring rounded-sm font-medium whitespace-nowrap text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
-                >{held.server}</Link
-            >{:else}<span class="whitespace-nowrap">{held.server}</span>{/if}. Its databases are listed there.
+            >
+                {held.server}
+            </Link>{:else}<span class="whitespace-nowrap">{held.server}</span>{/if}. Its databases are listed there.
     </p>
 {/each}
 
@@ -158,21 +159,21 @@
                 )}
             >
                 <span class="truncate font-mono text-[14px] font-medium">{database.name}</span>
-                <span class="text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{ENGINES[database.type] ?? database.type}{database.is_external ? ' · existing server' : ''}</span
-                >
-                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{database.type === 'sqlite'
+                <span class="text-[12.5px] text-muted-foreground max-sm:hidden">
+                    {ENGINES[database.type] ?? database.type}{database.is_external ? ' · existing server' : ''}
+                </span>
+                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-sm:hidden">
+                    {database.type === 'sqlite'
                         ? `only ${database.app}`
                         : database.type !== 'redis'
                           ? database.db_user
                           : database.shared_redis
                             ? 'none, shared'
-                            : 'password'}</span
-                >
-                <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{database.type === 'sqlite' ? 'none' : database.port}</span
-                >
+                            : 'password'}
+                </span>
+                <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden">
+                    {database.type === 'sqlite' ? 'none' : database.port}
+                </span>
                 <span class={cn('inline-flex items-center gap-1.5 text-[12.5px] font-medium', toneText(state.tone))}>
                     <StateDot tone={state.tone} state={state.key} size="sm" />{state.label}
                 </span>
@@ -210,13 +211,13 @@
 <Dialog.Root bind:open={turningOff}>
     <Dialog.Content>
         <Dialog.Header>
-            <Dialog.Title
-                >Turn off the shared Redis on <span class="whitespace-nowrap">{server.name}?</span></Dialog.Title
-            >
-            <Dialog.Description
-                >Coresmith first checks that no app still connects to it, and stops only if none does. Whatever is in it
-                stays on disk.</Dialog.Description
-            >
+            <Dialog.Title>
+                Turn off the shared Redis on <span class="whitespace-nowrap">{server.name}?</span>
+            </Dialog.Title>
+            <Dialog.Description>
+                Coresmith first checks that no app still connects to it, and stops only if none does. Whatever is in it
+                stays on disk.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (turningOff = false)}>Keep it on</Button>

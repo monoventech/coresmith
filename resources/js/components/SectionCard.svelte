@@ -49,9 +49,9 @@
     >
         <div class="min-w-0 flex-1 basis-80">
             <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <svelte:element this={level === 2 ? 'h2' : 'h3'} id={titleId} class="type-h3 m-0 max-sm:text-[16px]"
-                    >{title}</svelte:element
-                >
+                <svelte:element this={level === 2 ? 'h2' : 'h3'} id={titleId} class="type-h3 m-0 max-sm:text-[16px]">
+                    {title}
+                </svelte:element>
                 {@render badge?.()}
             </div>
             {#if typeof description === 'string'}

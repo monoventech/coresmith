@@ -92,8 +92,9 @@
             <Badge variant="outline">Waiting for DNS</Badge>
         {/if}
         {#if connection && sso.can_manage}
-            <span class="ml-auto"><Button variant="ghost" size="sm" onclick={() => (editing = true)}>Edit</Button></span
-            >
+            <span class="ml-auto">
+                <Button variant="ghost" size="sm" onclick={() => (editing = true)}>Edit</Button>
+            </span>
         {/if}
     </div>
 
@@ -137,9 +138,9 @@
 
                 {#if !connection.verified}
                     <p class="mt-3 mb-2 text-[12.5px] text-muted-foreground">
-                        Add this record at your DNS provider to prove you own <span class="font-mono text-[12px]"
-                            >{connection.email_domain}</span
-                        >, then check it.
+                        Add this record at your DNS provider to prove you own <span class="font-mono text-[12px]">
+                            {connection.email_domain}
+                        </span>, then check it.
                     </p>
                     <div
                         class="grid grid-cols-[52px_1fr_auto] items-center gap-2.5 border-t border-border py-2"
@@ -147,13 +148,15 @@
                     >
                         <span class="font-mono text-[11.5px] text-muted-foreground">{connection.record.type}</span>
                         <span class="min-w-0">
-                            <span class="block truncate font-mono text-[12px]" title={connection.record.name}
-                                >{connection.record.name}</span
-                            >
+                            <span class="block truncate font-mono text-[12px]" title={connection.record.name}>
+                                {connection.record.name}
+                            </span>
                             <span
                                 class="block truncate font-mono text-[12px] text-muted-foreground"
-                                title={connection.record.value}>{connection.record.value}</span
+                                title={connection.record.value}
                             >
+                                {connection.record.value}
+                            </span>
                         </span>
                         <Button
                             variant="outline"
@@ -201,9 +204,9 @@
             {#each sso.redirect_uris as uri (uri)}
                 <div class="flex min-h-10 items-center gap-2.5 border-t border-border">
                     <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]" title={uri}>{uri}</span>
-                    <Button variant="outline" size="xs" aria-label="Copy {uri}" onclick={() => copy(uri)}
-                        >{copied === uri ? 'Copied' : 'Copy'}</Button
-                    >
+                    <Button variant="outline" size="xs" aria-label="Copy {uri}" onclick={() => copy(uri)}>
+                        {copied === uri ? 'Copied' : 'Copy'}
+                    </Button>
                 </div>
             {/each}
         </div>
@@ -217,20 +220,21 @@
                 <Button variant="outline" size="sm" onclick={() => (editing = true)}>Set up single sign-on</Button>
             {:else}
                 {#if !connection.verified}
-                    <Button size="sm" disabled={checking} onclick={check}>{checking ? 'Checking…' : 'Check DNS'}</Button
-                    >
+                    <Button size="sm" disabled={checking} onclick={check}>
+                        {checking ? 'Checking…' : 'Check DNS'}
+                    </Button>
                 {:else if connection.enabled}
-                    <Button variant="outline" size="sm" disabled={switching} onclick={() => setEnabled(false)}
-                        >Turn off</Button
-                    >
+                    <Button variant="outline" size="sm" disabled={switching} onclick={() => setEnabled(false)}>
+                        Turn off
+                    </Button>
                 {:else}
-                    <Button size="sm" disabled={switching} onclick={() => setEnabled(true)}
-                        >{switching ? 'Checking…' : 'Turn on'}</Button
-                    >
+                    <Button size="sm" disabled={switching} onclick={() => setEnabled(true)}>
+                        {switching ? 'Checking…' : 'Turn on'}
+                    </Button>
                 {/if}
-                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (removing = true)}
-                    >Remove</Button
-                >
+                <Button variant="ghost" size="sm" class="text-destructive-strong" onclick={() => (removing = true)}>
+                    Remove
+                </Button>
             {/if}
         </div>
     {:else if planNote}
@@ -251,9 +255,9 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>{connection ? 'Edit single sign-on' : 'Set up single sign-on'}</Dialog.Title>
-                    <Dialog.Description
-                        >Copy these details from the OpenID Connect app you created at your identity provider.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Copy these details from the OpenID Connect app you created at your identity provider.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
                     <div>

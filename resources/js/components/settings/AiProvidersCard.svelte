@@ -55,11 +55,11 @@
             <h2 id="ai-providers-heading" class="type-h3 m-0">Providers</h2>
             <span class="font-mono text-[12px] text-muted-foreground">{total}</span>
             {#if ai.can_manage && ai.providers.length > 0}
-                <span class="max-sm:basis-full sm:ml-auto"
-                    ><Button variant="ghost" size="sm" class="max-sm:-ml-3" onclick={() => (connecting = true)}
-                        >Connect a provider</Button
-                    ></span
-                >
+                <span class="max-sm:basis-full sm:ml-auto">
+                    <Button variant="ghost" size="sm" class="max-sm:-ml-3" onclick={() => (connecting = true)}>
+                        Connect a provider
+                    </Button>
+                </span>
             {/if}
         </div>
         <p class="mt-1 mb-0 text-[12.5px] text-muted-foreground">
@@ -110,9 +110,9 @@
                             class="flex items-center gap-1 max-sm:-ml-3 max-sm:basis-full"
                             data-testid="ai-provider-actions"
                         >
-                            <Button variant="ghost" size="sm" onclick={() => askEdit(provider)}
-                                >{provider.base_url ? 'Edit' : 'Replace key'}</Button
-                            >
+                            <Button variant="ghost" size="sm" onclick={() => askEdit(provider)}>
+                                {provider.base_url ? 'Edit' : 'Replace key'}
+                            </Button>
                             <button
                                 type="button"
                                 class="focus-ring inline-flex size-8 cursor-pointer items-center justify-center rounded-md bg-transparent text-muted-foreground transition-colors duration-(--dur-fast) hover:bg-muted max-sm:ml-auto max-sm:size-11"
@@ -140,11 +140,11 @@
         <Dialog.Content>
             <Dialog.Header>
                 <Dialog.Title>Remove {removing?.label}?</Dialog.Title>
-                <Dialog.Description
-                    >AI help stops using its models.{removing?.key_hint
+                <Dialog.Description>
+                    AI help stops using its models.{removing?.key_hint
                         ? ` Revoke the key at ${removing.name} too.`
-                        : ''}</Dialog.Description
-                >
+                        : ''}
+                </Dialog.Description>
             </Dialog.Header>
             <Dialog.Footer>
                 <Button variant="ghost" onclick={() => (removeOpen = false)}>Keep it</Button>

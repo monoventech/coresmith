@@ -49,8 +49,10 @@
                 {#snippet body()}
                     <span
                         class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-xs font-semibold text-muted-foreground"
-                        aria-hidden="true">{getInitials(team.name)}</span
+                        aria-hidden="true"
                     >
+                        {getInitials(team.name)}
+                    </span>
                     <span class="flex min-w-0 flex-1 flex-col leading-tight">
                         <span class="truncate text-sm font-medium">{team.name}</span>
                         <span class="truncate text-xs text-muted-foreground">

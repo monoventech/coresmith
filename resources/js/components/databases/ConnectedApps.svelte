@@ -69,8 +69,10 @@
                 size="sm"
                 class="max-sm:h-11"
                 disabled={unavailable}
-                onclick={() => (connecting = true)}>Connect an app</Button
+                onclick={() => (connecting = true)}
             >
+                Connect an app
+            </Button>
         {/if}
     </div>
     {#if connected.length === 0}
@@ -89,12 +91,13 @@
                         <Link
                             href={app.href}
                             class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
-                            >{app.name}</Link
-                        >{#if app.server}<span class="text-muted-foreground"
-                                >&nbsp;on {app.server}{app.link?.state === 'linking' ? ', linking…' : ''}</span
-                            >{/if}{#if app.left}<span class="text-muted-foreground"
-                                >&nbsp;runs with it until it restarts or deploys</span
-                            >{/if}
+                        >
+                            {app.name}
+                        </Link>{#if app.server}<span class="text-muted-foreground">
+                                &nbsp;on {app.server}{app.link?.state === 'linking' ? ', linking…' : ''}
+                            </span>{/if}{#if app.left}<span class="text-muted-foreground">
+                                &nbsp;runs with it until it restarts or deploys
+                            </span>{/if}
                     </span>
                     {#if app.disconnect_href}
                         <Button
@@ -103,16 +106,18 @@
                             class="-mr-3 text-muted-foreground max-sm:h-11"
                             aria-label="Disconnect {app.name}"
                             disabled={working}
-                            onclick={() => (leaving = app)}>Disconnect</Button
+                            onclick={() => (leaving = app)}
                         >
+                            Disconnect
+                        </Button>
                     {/if}
                 </li>
             {/each}
         </ul>
         {#if connected.length > SHOWN}
-            <Button variant="ghost" size="sm" class="-ml-3 max-sm:h-11" onclick={() => (all = !all)}
-                >{all ? 'Show fewer' : `Show all ${connected.length}`}</Button
-            >
+            <Button variant="ghost" size="sm" class="-ml-3 max-sm:h-11" onclick={() => (all = !all)}>
+                {all ? 'Show fewer' : `Show all ${connected.length}`}
+            </Button>
         {/if}
         <OlderSettings apps={connected} href={restartHref} reload={['connected', 'pool']} class="mt-2.5" />
         {#each unlinked as app (app.href)}
@@ -129,8 +134,10 @@
                         size="sm"
                         class="mt-2.5 max-sm:h-11"
                         disabled={working}
-                        onclick={() => relink(retryHref)}>Try again</Button
+                        onclick={() => relink(retryHref)}
                     >
+                        Try again
+                    </Button>
                 {/if}
             </div>
         {/each}
@@ -155,10 +162,10 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Disconnect {leaving?.name}?</Dialog.Title>
-            <Dialog.Description
-                >Its variables stay as they are, so it keeps using {database} until you change them. Coresmith stops updating
-                them when the password or port changes.</Dialog.Description
-            >
+            <Dialog.Description>
+                Its variables stay as they are, so it keeps using {database} until you change them. Coresmith stops updating
+                them when the password or port changes.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (leaving = null)}>Keep it</Button>

@@ -175,9 +175,9 @@
                         </span>
                         <span class="min-w-0 truncate pt-0.5 text-[13px] max-[900px]:hidden">{event.actor.name}</span>
                         <span class="block min-w-0">
-                            <span class="block text-[13.5px] font-medium" data-testid="audit-event-name"
-                                >{event.event}</span
-                            >
+                            <span class="block text-[13.5px] font-medium" data-testid="audit-event-name">
+                                {event.event}
+                            </span>
                             {#if event.subject.name || event.subject.kind}
                                 <span
                                     class="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[12px] text-muted-foreground"
@@ -189,17 +189,18 @@
                                             <Link
                                                 href={event.subject.href}
                                                 class="focus-ring min-w-0 truncate rounded-sm font-mono text-foreground underline-offset-4 hover:underline"
-                                                >{event.subject.name}</Link
                                             >
+                                                {event.subject.name}
+                                            </Link>
                                         {:else}
                                             <span class="min-w-0 truncate font-mono">{event.subject.name}</span>
                                         {/if}
                                     {/if}
                                 </span>
                             {/if}
-                            <span class="mt-0.5 hidden text-[12px] text-muted-foreground max-[900px]:block"
-                                >{event.actor.name} · {event.when}</span
-                            >
+                            <span class="mt-0.5 hidden text-[12px] text-muted-foreground max-[900px]:block">
+                                {event.actor.name} · {event.when}
+                            </span>
                         </span>
                         <button
                             type="button"
@@ -229,9 +230,9 @@
                             <dd class="m-0 max-sm:mb-1.5">{event.full}</dd>
                             <dt class="text-muted-foreground">By</dt>
                             <dd class="m-0 max-sm:mb-1.5">
-                                {event.actor.name}{#if event.actor.email}&nbsp;<span class="text-muted-foreground"
-                                        >({event.actor.email})</span
-                                    >{/if}
+                                {event.actor.name}{#if event.actor.email}&nbsp;<span class="text-muted-foreground">
+                                        ({event.actor.email})
+                                    </span>{/if}
                             </dd>
                             {#each event.details as detail, index (`${index}:${detail.key}`)}
                                 <dt class="text-muted-foreground">{detail.key}</dt>
