@@ -109,11 +109,12 @@
                                         <Label
                                             for="add-{item.id}"
                                             class="min-w-0 flex-1 truncate font-mono text-[13px] font-normal"
-                                            >{item.name}</Label
                                         >
-                                        <span class="max-w-[45%] shrink-0 truncate text-[12px] text-muted-foreground"
-                                            >{item.where === 'No project' ? item.where : `In ${item.where}`}</span
-                                        >
+                                            {item.name}
+                                        </Label>
+                                        <span class="max-w-[45%] shrink-0 truncate text-[12px] text-muted-foreground">
+                                            {item.where === 'No project' ? item.where : `In ${item.where}`}
+                                        </span>
                                     </div>
                                 {/each}
                             </fieldset>

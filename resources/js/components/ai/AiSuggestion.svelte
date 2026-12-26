@@ -67,8 +67,10 @@
                 type="button"
                 class="m-0 cursor-not-allowed rounded-sm bg-transparent p-0 font-medium text-primary-strong opacity-50"
                 disabled
-                aria-describedby="ai-off-{field}">Ask AI to suggest one</button
+                aria-describedby="ai-off-{field}"
             >
+                Ask AI to suggest one
+            </button>
             <p id="ai-off-{field}" class="mt-0.5 mb-0 text-pretty text-muted-foreground">
                 {off}
                 {#if upgrade}<AiUpgradeLink {upgrade} />.{/if}
@@ -77,15 +79,17 @@
             <button
                 type="button"
                 class="focus-ring min-h-11 cursor-pointer rounded-sm bg-transparent p-0 font-medium text-primary-strong underline-offset-2 hover:underline sm:min-h-0"
-                onclick={suggest}>Ask AI to suggest one</button
+                onclick={suggest}
             >
+                Ask AI to suggest one
+            </button>
         {:else if current.status === 'pending'}
             <p class="m-0 text-muted-foreground" role="status">Asking AI…</p>
         {:else if suggestion}
             <p class="m-0" role="status">
-                AI suggests <code class="rounded-sm bg-muted px-1 py-px font-mono text-[12px] wrap-anywhere"
-                    >{suggestion.value}</code
-                >, from {suggestion.file}{suggestion.line ? `, line ${suggestion.line}` : ''}.
+                AI suggests <code class="rounded-sm bg-muted px-1 py-px font-mono text-[12px] wrap-anywhere">
+                    {suggestion.value}
+                </code>, from {suggestion.file}{suggestion.line ? `, line ${suggestion.line}` : ''}.
                 <span class="text-muted-foreground">{suggestion.why}</span>
             </p>
             <div class="mt-1.5 flex gap-2">

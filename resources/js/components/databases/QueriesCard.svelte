@@ -30,9 +30,9 @@
     <div class="mb-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 class="type-h3 m-0">Slow queries</h3>
         {#if queries.state === 'read' && queries.count > queries.rows.length}
-            <Link {href} class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
-                >See all {queries.count}</Link
-            >
+            <Link {href} class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5">
+                See all {queries.count}
+            </Link>
         {/if}
     </div>
     {#if queries.state === 'off'}
@@ -61,9 +61,9 @@
             {/each}
         </ul>
         {#if queries.count <= queries.rows.length}
-            <Link {href} class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
-                >See them in full</Link
-            >
+            <Link {href} class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5">
+                See them in full
+            </Link>
         {/if}
     {/if}
 </div>

@@ -112,8 +112,9 @@
                         <Label
                             for="move-away-hand-over"
                             class="flex min-h-11 flex-1 items-center text-[13px] font-normal"
-                            >Hand {machine} over to Coresmith Cloud</Label
                         >
+                            Hand {machine} over to Coresmith Cloud
+                        </Label>
                     </div>
                     <p id="move-away-hand-over-hint" class="m-0 -mt-1.5 pl-6.5 text-[12px] text-muted-foreground">
                         {machine} is the machine this Coresmith runs on. Coresmith Cloud signs in to it as root with a key,

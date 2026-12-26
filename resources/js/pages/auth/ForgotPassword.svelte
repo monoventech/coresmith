@@ -32,8 +32,10 @@
             <p class="m-0 mb-1.5">The only owner? Create the link on Coresmith's server, with your own address:</p>
             <code
                 class="block rounded-md bg-muted px-3 py-2 font-mono text-[12px] wrap-anywhere select-all"
-                data-testid="server-command">{serverCommand}</code
+                data-testid="server-command"
             >
+                {serverCommand}
+            </code>
         </div>
         <p class="m-0 text-[13px] text-muted-foreground">
             Remembered it? <TextLink href={route('login')}>Sign in</TextLink>
@@ -59,9 +61,9 @@
                     />
                     <InputError message={errors.email} />
                 </div>
-                <Button type="submit" class="w-full" disabled={processing} data-test="email-password-reset-link-button"
-                    >Send the reset link</Button
-                >
+                <Button type="submit" class="w-full" disabled={processing} data-test="email-password-reset-link-button">
+                    Send the reset link
+                </Button>
                 <p class="m-0 text-[13px] text-muted-foreground">
                     Remembered it? <TextLink href={route('login')}>Sign in</TextLink>
                 </p>

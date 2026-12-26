@@ -70,9 +70,9 @@
     >
         <TriangleAlert class="size-4.5 shrink-0 text-warning" aria-hidden="true" />
         <span class="min-w-0 flex-1 text-[13.5px]">{network.text}</span>
-        <Link href={network.href} class="focus-ring quick-action h-8! px-3! text-[12.5px]! no-underline"
-            >{network.action}</Link
-        >
+        <Link href={network.href} class="focus-ring quick-action h-8! px-3! text-[12.5px]! no-underline">
+            {network.action}
+        </Link>
     </div>
 {/if}
 
@@ -107,15 +107,17 @@
                     'focus-ring min-h-13 w-full items-center border-b border-border px-5.5 py-2 text-left text-[13.5px] text-foreground no-underline transition-colors duration-(--dur-fast) hover:bg-muted'
                 )}
             >
-                <span class="min-w-0 truncate"
-                    ><span class="font-mono text-[14px] font-medium">{application.name}</span><span
-                        class="text-muted-foreground">{` · ${application.kind}`}</span
-                    ></span
-                >
+                <span class="min-w-0 truncate">
+                    <span class="font-mono text-[14px] font-medium">{application.name}</span><span
+                        class="text-muted-foreground"
+                    >
+                        {` · ${application.kind}`}
+                    </span>
+                </span>
                 <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden">{application.runtime}</span>
-                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{application.domain ?? 'No domain'}</span
-                >
+                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-sm:hidden">
+                    {application.domain ?? 'No domain'}
+                </span>
                 <span
                     class={cn(
                         'truncate text-[12.5px] max-sm:hidden',
@@ -123,11 +125,13 @@
                             ? toneText(application.processes.tone)
                             : 'text-muted-foreground'
                     )}
-                    data-testid="app-processes">{application.processes?.label ?? 'None'}</span
+                    data-testid="app-processes"
                 >
-                <span class="text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{application.deployed ?? 'Not yet'}</span
-                >
+                    {application.processes?.label ?? 'None'}
+                </span>
+                <span class="text-[12.5px] text-muted-foreground max-sm:hidden">
+                    {application.deployed ?? 'Not yet'}
+                </span>
                 <span
                     class={cn(
                         'inline-flex items-center gap-1.5 text-[12.5px] font-medium',

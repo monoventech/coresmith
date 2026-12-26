@@ -82,10 +82,10 @@
 
 {#snippet restartAll()}
     {#if restartAllHref}
-        {@const href = restartAllHref}
-        <Button variant="outline" size="sm" disabled={restarting !== null} onclick={() => restart(href, '*')}
-            >{restarting === '*' ? 'Restarting…' : 'Restart all'}</Button
-        >
+        {const href = $derived(restartAllHref)}
+        <Button variant="outline" size="sm" disabled={restarting !== null} onclick={() => restart(href, '*')}>
+            {restarting === '*' ? 'Restarting…' : 'Restart all'}
+        </Button>
     {/if}
 {/snippet}
 
@@ -115,8 +115,8 @@
             </thead>
             <tbody class="max-sm:block">
                 {#each processes as row (row.key)}
-                    {@const toggle = toggleFor(row.toggle)}
-                    {@const now = shown(row, toggle)}
+                    {const toggle = $derived(toggleFor(row.toggle))}
+                    {const now = $derived(shown(row, toggle))}
                     <tr
                         class="border-t border-border align-middle max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-4 max-sm:py-3"
                         data-testid={toggle ? `toggle-${toggle.key}` : `process-${row.key}`}
@@ -148,12 +148,11 @@
                         <td class="px-3 py-3 max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
                             {#if toggle}
                                 <Switch
-                                    checked={toggle.on}
+                                    bind:checked={() => toggle.on, (value) => onflip(toggle, value)}
                                     busy={busy[toggle.key]}
                                     disabled={!canUpdate || toggle.disabled || busy[toggle.key]}
                                     aria-labelledby="process-{row.key}-label"
                                     aria-describedby={row.description ? `process-${row.key}-description` : undefined}
-                                    onCheckedChange={(value) => onflip(toggle, value)}
                                 />
                             {:else}
                                 <span class="text-[12px] text-muted-foreground">Always</span>
@@ -162,34 +161,36 @@
                         <td class="px-3 py-3 max-sm:col-span-2 max-sm:p-0 max-sm:pl-4.5">
                             <span class={cn('text-[13px]', words[now.tone] ?? words.default)}>{now.label}</span>
                             {#if row.memory || row.since}
-                                <span class="text-[12px] text-muted-foreground sm:hidden"
-                                    >{` · ${[row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')}`}</span
-                                >
+                                <span class="text-[12px] text-muted-foreground sm:hidden">
+                                    {` · ${[row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')}`}
+                                </span>
                             {/if}
                         </td>
                         <td
                             class="px-3 py-3 font-mono text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden"
-                            >{row.memory ?? ''}</td
                         >
-                        <td class="px-3 py-3 text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden"
-                            >{row.since ?? ''}</td
-                        >
+                            {row.memory ?? ''}
+                        </td>
+                        <td class="px-3 py-3 text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden">
+                            {row.since ?? ''}
+                        </td>
                         <td
                             class="py-3 pr-5.5 pl-3 text-right max-sm:col-span-2 max-sm:p-0 max-sm:pl-4.5 max-sm:text-left"
                         >
                             <div class="inline-flex gap-1.5 max-sm:flex max-sm:gap-2">
                                 {#if row.restart_href}
-                                    {@const href = row.restart_href}
+                                    {const href = $derived(row.restart_href)}
                                     <Button
                                         variant="outline"
                                         size="sm"
                                         class="max-sm:min-h-11 max-sm:flex-1"
                                         disabled={restarting !== null}
                                         onclick={() => restart(href, row.key)}
-                                        >{restarting === row.key ? 'Restarting…' : 'Restart'}<span class="sr-only">
-                                            {row.label}</span
-                                        ></Button
                                     >
+                                        {restarting === row.key ? 'Restarting…' : 'Restart'}<span class="sr-only">
+                                            {row.label}
+                                        </span>
+                                    </Button>
                                 {/if}
                                 {#if row.log_href}
                                     <Link
@@ -197,8 +198,10 @@
                                         class={cn(
                                             buttonVariants({ variant: 'ghost', size: 'sm' }),
                                             'max-sm:min-h-11 max-sm:flex-1'
-                                        )}>Log<span class="sr-only"> of {row.label}</span></Link
+                                        )}
                                     >
+                                        Log<span class="sr-only"> of {row.label}</span>
+                                    </Link>
                                 {/if}
                             </div>
                         </td>

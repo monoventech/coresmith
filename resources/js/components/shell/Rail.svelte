@@ -72,7 +72,7 @@
     </Link>
 
     {#each items as item (item.id)}
-        {@const active = section === item.id}
+        {const active = $derived(section === item.id)}
         <Link
             href={item.href}
             aria-current={active ? 'page' : undefined}
@@ -92,14 +92,16 @@
                     <span
                         class="absolute -top-1.5 -right-2.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-xs leading-none font-semibold text-primary-foreground ring-2 ring-card"
                         aria-hidden="true"
-                        data-testid="deploys-live">{running}</span
+                        data-testid="deploys-live"
                     >
+                        {running}
+                    </span>
                     <span id="rail-deploys-running" hidden>{running} running</span>
                 {/if}
             </span>
-            <span class="text-xs font-medium"
-                >{item.label}{#if item.detail}<span class="sr-only">{item.detail}</span>{/if}</span
-            >
+            <span class="text-xs font-medium">
+                {item.label}{#if item.detail}<span class="sr-only">{item.detail}</span>{/if}
+            </span>
             {#if item.badge}
                 <span class="font-mono text-xs text-primary-strong" aria-hidden="true">{item.badge}</span>
             {/if}

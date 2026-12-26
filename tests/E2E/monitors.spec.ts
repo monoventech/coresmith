@@ -7,6 +7,7 @@ import {
     gotoApplication,
     gotoServerTab,
     gotoSettings,
+    refusing,
     test,
     toast,
     useTheme,
@@ -149,6 +150,20 @@ test.describe('Monitors in Settings, Notifications', () => {
         await expect(toggle).not.toBeChecked()
 
         await toggle.click()
+        await expect(toggle).toBeChecked()
+    })
+
+    test('a monitor the server keeps on stays on', async ({ page }, testInfo) => {
+        const monitor = mine(testInfo)
+
+        await gotoSettings(page, 'Notifications')
+
+        const toggle = page.getByTestId(`monitor-${monitor.kind}`).getByRole('switch')
+
+        await expect(toggle).toBeChecked()
+        await refusing(page, /\/settings\/monitors\/[a-z]+$/, () => toggle.click())
+
+        await expect(toggle).not.toHaveAttribute('aria-busy')
         await expect(toggle).toBeChecked()
     })
 

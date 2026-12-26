@@ -15,9 +15,9 @@
     <div class={cn('flex justify-between text-[11.5px] text-muted-foreground', !tall && 'mb-1.25')}>
         <span>{label}</span>
         {#if value !== null}
-            <span class={cn('font-mono', tall && 'text-foreground', warning && tall && 'text-warning-strong')}
-                >{value}%</span
-            >
+            <span class={cn('font-mono', tall && 'text-foreground', warning && tall && 'text-warning-strong')}>
+                {value}%
+            </span>
         {/if}
     </div>
     <div class={cn(tall && 'flex h-7 items-center')}>

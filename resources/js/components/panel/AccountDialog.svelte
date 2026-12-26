@@ -48,7 +48,7 @@
                 data-testid="team-switcher"
             >
                 {#each panel.teams as team (team.id)}
-                    {@const current = team.id === panel.team?.id}
+                    {const current = $derived(team.id === panel.team?.id)}
                     {#snippet row()}
                         <span
                             class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground"
@@ -97,11 +97,12 @@
         <div class="mt-4 flex flex-wrap justify-between gap-2">
             <Button variant="ghost" onclick={signOut} data-testid="sign-out">Sign out</Button>
             <div class="flex gap-2">
-                <Button variant="ghost" href={route('profile.edit')} onclick={() => (open = false)}>Your account</Button
-                >
-                <Button variant="outline" href={route('settings.general')} onclick={() => (open = false)}
-                    >Settings</Button
-                >
+                <Button variant="ghost" href={route('profile.edit')} onclick={() => (open = false)}>
+                    Your account
+                </Button>
+                <Button variant="outline" href={route('settings.general')} onclick={() => (open = false)}>
+                    Settings
+                </Button>
             </div>
         </div>
     </Dialog.Content>

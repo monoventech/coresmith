@@ -42,7 +42,7 @@
 
 <nav class="mb-4 flex flex-wrap gap-2" aria-label="Show">
     {#each filters as chip (chip.key)}
-        {@const selected = chip.key === show}
+        {const selected = $derived(chip.key === show)}
         <Link
             href={chip.href}
             preserveScroll
@@ -50,8 +50,10 @@
             class={cn(
                 'focus-ring inline-flex h-8 items-center rounded-md border px-3 text-[12.5px] font-medium no-underline transition-colors duration-(--dur-fast)',
                 selected ? 'chip-selected text-foreground' : 'border-border bg-transparent text-muted-foreground'
-            )}>{chip.label}</Link
+            )}
         >
+            {chip.label}
+        </Link>
     {/each}
 </nav>
 

@@ -2,12 +2,12 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import StayLink from '@/components/StayLink.svelte'
     import { Button } from '@/components/ui/button'
     import { Input } from '@/components/ui/input'
     import type { ListedTable, TableList, TableName } from '@/lib/databaseData'
     import { about, tableLabel } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
     import { RefreshCw } from '@lucide/svelte'
 
     let {
@@ -59,8 +59,9 @@
             title="Read the tables again"
             disabled={reading}
             onclick={onrefresh}
-            ><RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" /></Button
         >
+            <RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" />
+        </Button>
     </div>
     {#if list.tables.length > 8}
         <Input
@@ -79,11 +80,13 @@
     {:else}
         <ul class="m-0 mt-2 list-none p-0">
             {#each shown as table (tableLabel(table))}
-                {@const label = tableLabel(table)}
+                {const label = $derived(tableLabel(table))}
                 <li>
-                    <StayLink
+                    <Link
                         href={hrefOf(table)}
                         only={['view']}
+                        preserveState
+                        preserveScroll
                         aria-current={label === current ? 'true' : undefined}
                         class={cn(
                             'focus-ring flex min-h-8 items-center gap-2 rounded-md px-2.5 py-1 text-[12.5px] no-underline transition-colors duration-(--dur-fast) max-lg:min-h-11',
@@ -96,14 +99,12 @@
                         {#if table.view}
                             <span class="text-[12px] text-muted-foreground">view</span>
                         {:else if table.rows !== null}
-                            <span class="text-[12px] text-muted-foreground tabular-nums"
-                                ><span class="sr-only">about</span>
-                                {about(table.rows)}<span class="sr-only">
-                                    {table.rows === 1 ? 'row' : 'rows'}</span
-                                ></span
-                            >
+                            <span class="text-[12px] text-muted-foreground tabular-nums">
+                                <span class="sr-only">about</span>
+                                {about(table.rows)}<span class="sr-only"> {table.rows === 1 ? 'row' : 'rows'}</span>
+                            </span>
                         {/if}
-                    </StayLink>
+                    </Link>
                 </li>
             {/each}
         </ul>
@@ -117,15 +118,19 @@
                     size="sm"
                     class="max-lg:h-11"
                     disabled={page === 1}
-                    onclick={() => (turned = page - 1)}>Previous</Button
+                    onclick={() => (turned = page - 1)}
                 >
+                    Previous
+                </Button>
                 <Button
                     variant="outline"
                     size="sm"
                     class="max-lg:h-11"
                     disabled={page === last}
-                    onclick={() => (turned = page + 1)}>Next</Button
+                    onclick={() => (turned = page + 1)}
                 >
+                    Next
+                </Button>
             </div>
         </div>
     {/if}

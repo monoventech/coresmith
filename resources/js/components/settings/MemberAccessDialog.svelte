@@ -343,7 +343,7 @@
 </script>
 
 {#snippet row(kind: Kind, item: ShareableItem, project: SharedProject | null, prefix: string)}
-    {@const note = mine(item) ? 'Theirs' : item.developer ? `Added by ${item.developer.name}` : null}
+    {const note = $derived(mine(item) ? 'Theirs' : item.developer ? `Added by ${item.developer.name}` : null)}
     <div
         class="flex min-h-9 items-center gap-2.5 pl-6.5"
         data-testid={kind === 'applications' ? 'share-app' : 'share-database'}
@@ -361,9 +361,9 @@
                 <span class="ml-auto shrink-0 pr-2 text-[12px] text-muted-foreground">Database</span>
             </Label>
         {:else}
-            <Label for="{prefix}-{item.id}" class="min-w-0 truncate font-mono text-[13px] font-normal"
-                >{item.name}</Label
-            >
+            <Label for="{prefix}-{item.id}" class="min-w-0 truncate font-mono text-[13px] font-normal">
+                {item.name}
+            </Label>
             {#if item.tags && item.tags.length > 0}
                 <AppTags tags={item.tags} limit={2} class="shrink-0 flex-nowrap" chipClass="max-w-20" />
             {/if}
@@ -379,21 +379,21 @@
         <form onsubmit={save} novalidate data-testid="access-dialog">
             <Dialog.Header>
                 <Dialog.Title>What {member?.name} can see</Dialog.Title>
-                <Dialog.Description
-                    >{everything
+                <Dialog.Description>
+                    {everything
                         ? `${member?.name} sees every project, server and app in ${team.name}, and anything added later${keptByDevelopers ? ', apart from what developers add for themselves' : ''}.`
                         : developer
                           ? `${member?.name} sees what they add and what you tick. A project brings everything in it apart from what you untick. A server lets ${member?.name} add apps and databases to it and shows only what you tick under it.`
-                          : `${member?.name} sees only what you tick. A project or a server brings everything in it apart from what you untick.`}</Dialog.Description
-                >
+                          : `${member?.name} sees only what you tick. A project or a server brings everything in it apart from what you untick.`}
+                </Dialog.Description>
             </Dialog.Header>
             {#if developer}
                 <div class="mt-4 border-t border-border"></div>
             {:else}
                 <div class="mt-4 flex min-h-12 items-center gap-4 border-y border-border py-2">
-                    <Label for="access-everything" class="flex-1 text-[14px] font-medium"
-                        >Everything in {team.name}</Label
-                    >
+                    <Label for="access-everything" class="flex-1 text-[14px] font-medium">
+                        Everything in {team.name}
+                    </Label>
                     <Switch id="access-everything" bind:checked={everything} />
                 </div>
             {/if}
@@ -408,8 +408,8 @@
                             <fieldset class="m-0 border-0 p-0">
                                 <legend class="type-label pt-1.5 text-muted-foreground">Projects</legend>
                                 {#each shareable.projects as project (project.id)}
-                                    {@const shown = expanded.includes(project.id)}
-                                    {@const listed = contents(project)}
+                                    {const shown = $derived(expanded.includes(project.id))}
+                                    {const listed = $derived(contents(project))}
                                     <div class="flex min-h-10 items-center gap-2.5" data-testid="share-project">
                                         <Checkbox
                                             id="share-project-{project.id}"
@@ -419,8 +419,10 @@
                                         />
                                         <Label
                                             for="share-project-{project.id}"
-                                            class="min-w-0 truncate text-[13px] font-normal">{project.name}</Label
+                                            class="min-w-0 truncate text-[13px] font-normal"
                                         >
+                                            {project.name}
+                                        </Label>
                                         {#if listed !== ''}
                                             <button
                                                 type="button"
@@ -462,12 +464,14 @@
                                 <legend
                                     class={shareable.projects.length > 0
                                         ? 'type-label pt-3 text-muted-foreground'
-                                        : 'sr-only'}>Servers and apps to share</legend
+                                        : 'sr-only'}
                                 >
+                                    Servers and apps to share
+                                </legend>
                                 {#each shareable.servers as server (server.id)}
-                                    {@const whole = servers.includes(server.id)}
-                                    {@const shown = expanded.includes(server.id)}
-                                    {@const listed = contents(server)}
+                                    {const whole = $derived(servers.includes(server.id))}
+                                    {const shown = $derived(expanded.includes(server.id))}
+                                    {const listed = $derived(contents(server))}
                                     <div class="flex min-h-10 items-center gap-2.5" data-testid="share-server">
                                         <Checkbox
                                             id="share-server-{server.id}"
@@ -478,8 +482,9 @@
                                         <Label
                                             for="share-server-{server.id}"
                                             class="min-w-0 truncate font-mono text-[13px] font-normal"
-                                            >{server.name}</Label
                                         >
+                                            {server.name}
+                                        </Label>
                                         {#if listed !== ''}
                                             <button
                                                 type="button"

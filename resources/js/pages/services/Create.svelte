@@ -88,7 +88,7 @@
         {:else}
             <Form method="post" action={route('servers.services.store', server.id)} data-testid="service-form">
                 {#snippet children({ errors, processing })}
-                    {@const opened = more || Boolean(errors.folder || errors.variables)}
+                    {const opened = $derived(more || Boolean(errors.folder || errors.variables))}
                     <div class="flex flex-col gap-5">
                         <fieldset class="m-0 border-0 p-0">
                             <legend class="mb-2 p-0 text-[13px] font-medium">What should it run?</legend>
@@ -121,12 +121,16 @@
                                                 class={cn(
                                                     'text-[13.5px] font-medium',
                                                     !option.included && 'text-muted-foreground'
-                                                )}>{option.label}</span
+                                                )}
                                             >
+                                                {option.label}
+                                            </span>
                                             <span
                                                 id="kind-{option.value}-about"
-                                                class="text-[12.5px] text-muted-foreground">{ABOUT[option.value]}</span
+                                                class="text-[12.5px] text-muted-foreground"
                                             >
+                                                {ABOUT[option.value]}
+                                            </span>
                                         </span>
                                     </label>
                                 {/each}
@@ -303,10 +307,9 @@
             {#each KEEPS as [name, about], index (name)}
                 <li class="flex items-baseline gap-3 py-1.75">
                     <span class="w-4 flex-none font-mono text-[12px] text-primary-strong">{index + 1}</span>
-                    <span class="text-[13.5px]"
-                        ><span class="font-medium">{name}</span><span class="text-muted-foreground">{`, ${about}`}</span
-                        ></span
-                    >
+                    <span class="text-[13.5px]">
+                        <span class="font-medium">{name}</span><span class="text-muted-foreground">{`, ${about}`}</span>
+                    </span>
                 </li>
             {/each}
         </ol>

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Jobs\BackUpPanel;
+use App\Services\Panel\NightlyRun;
 use App\Services\Panel\PanelBackup;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
@@ -276,12 +277,41 @@ test('only one backup job can be queued at a time', function () {
         ->and($job->queue)->toBe('default');
 });
 
-test('the panel is backed up every night at four', function () {
+test('the panel is backed up once a night, at four or as soon as Coresmith is back that day', function () {
     $event = collect(app(Schedule::class)->events())->firstWhere('description', 'coresmith:backup');
 
     expect($event)->not->toBeNull()
-        ->and($event->expression)->toBe('0 4 * * *')
+        ->and($event->command)->toEndWith('coresmith:backup --nightly')
+        ->and($event->expression)->toBe('* * * * *')
         ->and($event->withoutOverlapping)->toBeTrue();
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-26 03:59:00'));
+
+    expect($event->filtersPass(app()))->toBeFalse();
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-26 13:21:00'));
+
+    expect($event->filtersPass(app()))->toBeTrue();
+
+    app(NightlyRun::class)->ran('backup');
+
+    expect($event->filtersPass(app()))->toBeFalse();
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-27 04:00:00'));
+
+    expect($event->filtersPass(app()))->toBeTrue();
+});
+
+test('the night\'s backup is not tried again that day once it has failed', function () {
+    backupUseProbeDatabase($this->backupRoot);
+    (require base_path('database/migrations/2026_08_08_120000_create_instance_settings_table.php'))->up();
+    $work = backupDirectory() . '/coresmith-20260913-140509';
+    File::ensureDirectoryExists($work);
+    file_put_contents($work . '/database.sqlite', 'left over from an interrupted backup');
+
+    $this->artisan('coresmith:backup --nightly')->assertFailed();
+
+    expect(app(NightlyRun::class)->due('backup'))->toBeFalse();
 });
 
 function backupRestoreArgument(PendingProcess $process, string $prefix): ?string

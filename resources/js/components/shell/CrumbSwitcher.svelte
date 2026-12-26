@@ -110,9 +110,9 @@
                     aria-controls="{uid}-list"
                 />
                 <Command.List id="{uid}-list" tabindex={0} class="focus-ring max-h-80 rounded-md">
-                    <Command.Empty class="px-2 py-3 text-[13px] text-muted-foreground"
-                        >No {noun[0]} matches.</Command.Empty
-                    >
+                    <Command.Empty class="px-2 py-3 text-[13px] text-muted-foreground">
+                        No {noun[0]} matches.
+                    </Command.Empty>
                     {#each groups as group, index (`${index}:${group.heading ?? ''}`)}
                         <Command.Group heading={group.heading ?? undefined}>
                             {#each group.options as option (option.id)}
@@ -133,9 +133,9 @@
                                             aria-hidden="true"
                                         ></span>
                                     {/if}
-                                    <span class={cn('min-w-0 flex-1 truncate text-[13px]', mono && 'font-mono')}
-                                        >{option.name}</span
-                                    >
+                                    <span class={cn('min-w-0 flex-1 truncate text-[13px]', mono && 'font-mono')}>
+                                        {option.name}
+                                    </span>
                                     {#if option.tags && option.tags.length > 0}
                                         <AppTags
                                             tags={option.tags}
@@ -145,9 +145,9 @@
                                         />
                                     {/if}
                                     {#if option.hint}
-                                        <span class="shrink-0 font-mono text-xs text-muted-foreground"
-                                            >{option.hint}</span
-                                        >
+                                        <span class="shrink-0 font-mono text-xs text-muted-foreground">
+                                            {option.hint}
+                                        </span>
                                     {/if}
                                 </Command.Item>
                             {/each}

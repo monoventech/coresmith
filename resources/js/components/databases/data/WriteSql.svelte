@@ -105,8 +105,10 @@
             variant="outline"
             class="shrink-0 max-sm:h-11"
             disabled={!ai.href || writing || words.trim() === ''}
-            aria-describedby={ai.href ? undefined : 'sql-words-help'}>{writing ? 'Writing…' : 'Write the SQL'}</Button
+            aria-describedby={ai.href ? undefined : 'sql-words-help'}
         >
+            {writing ? 'Writing…' : 'Write the SQL'}
+        </Button>
     </div>
     <p id="sql-words-help" class="mt-1.5 mb-0 text-[12.5px] text-pretty text-muted-foreground">
         {#if !ai.href}

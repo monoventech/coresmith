@@ -96,8 +96,10 @@
             type="button"
             class="max-sm:w-full"
             disabled={working || draft.trim() === ''}
-            onclick={improve}>Ask AI to improve it</Button
+            onclick={improve}
         >
+            Ask AI to improve it
+        </Button>
     {:else if off}
         <Button
             variant="outline"
@@ -105,8 +107,10 @@
             type="button"
             class="max-sm:w-full"
             disabled
-            aria-describedby="deploy-script-ai-off">Ask AI to improve it</Button
+            aria-describedby="deploy-script-ai-off"
         >
+            Ask AI to improve it
+        </Button>
         <p id="deploy-script-ai-off" class="m-0 mt-1.5 text-pretty text-muted-foreground">
             {off}
             {#if upgrade}<AiUpgradeLink {upgrade} />.{/if}
@@ -165,11 +169,12 @@
                                 <span
                                     class="w-7 shrink-0 text-center text-muted-foreground select-none"
                                     aria-hidden="true"
-                                    >{line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ''}</span
                                 >
-                                {#if line.kind !== 'same'}<span class="sr-only"
-                                        >{line.kind === 'added' ? 'Added: ' : 'Removed: '}</span
-                                    >{/if}<code class="pr-4 whitespace-pre">{line.text}</code>
+                                    {line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ''}
+                                </span>
+                                {#if line.kind !== 'same'}<span class="sr-only">
+                                        {line.kind === 'added' ? 'Added: ' : 'Removed: '}
+                                    </span>{/if}<code class="pr-4 whitespace-pre">{line.text}</code>
                             </li>
                         {/each}
                     </ol>

@@ -45,12 +45,14 @@
         <p class="m-0 px-2.5 pt-1.5 pb-1 text-xs font-semibold tracking-[0.04em] text-muted-foreground">Teams</p>
         <ul class="m-0 flex max-h-[min(20rem,50dvh)] list-none flex-col gap-px overflow-y-auto p-0">
             {#each teams as team (team.id)}
-                {@const here = team.id === panel?.team?.id}
+                {const here = $derived(team.id === panel?.team?.id)}
                 {#snippet body()}
                     <span
                         class="inline-flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-xs font-semibold text-muted-foreground"
-                        aria-hidden="true">{getInitials(team.name)}</span
+                        aria-hidden="true"
                     >
+                        {getInitials(team.name)}
+                    </span>
                     <span class="flex min-w-0 flex-1 flex-col leading-tight">
                         <span class="truncate text-sm font-medium">{team.name}</span>
                         <span class="truncate text-xs text-muted-foreground">

@@ -2,9 +2,9 @@
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import StayLink from '@/components/StayLink.svelte'
     import type { Cell, GridColumn } from '@/lib/databaseData'
     import { cn } from '@/lib/utils'
+    import { Link } from '@inertiajs/svelte'
     import { ArrowDown, ArrowUp, KeyRound } from '@lucide/svelte'
 
     let {
@@ -57,10 +57,11 @@
                 <th
                     scope="col"
                     class="sticky top-0 left-0 z-20 w-0 border-r border-b border-border bg-card px-2 text-right font-normal text-muted-foreground"
-                    ><span class="sr-only">Row</span></th
                 >
+                    <span class="sr-only">Row</span>
+                </th>
                 {#each columns as column, index (index)}
-                    {@const sorted = sort === column.name}
+                    {const sorted = $derived(sort === column.name)}
                     <th
                         scope="col"
                         class="sticky top-0 z-10 border-b border-border bg-card p-0 font-medium whitespace-nowrap"
@@ -82,18 +83,22 @@
                                 {/if}
                             </span>
                             {#if column.type}
-                                <span class="block max-w-48 truncate text-[12px] font-normal text-muted-foreground"
-                                    >{column.type}</span
-                                >
+                                <span class="block max-w-48 truncate text-[12px] font-normal text-muted-foreground">
+                                    {column.type}
+                                </span>
                             {/if}
                         {/snippet}
                         {#if sortHref}
-                            <StayLink
+                            <Link
                                 href={sortHref(column.name)}
                                 only={['view']}
+                                preserveState
+                                preserveScroll
                                 class="focus-ring-inset block px-3 py-2 text-foreground no-underline hover:bg-accent/60"
-                                title="Sort by {column.name}">{@render heading()}</StayLink
+                                title="Sort by {column.name}"
                             >
+                                {@render heading()}
+                            </Link>
                         {:else}
                             <span class="block px-3 py-2">{@render heading()}</span>
                         {/if}
@@ -114,17 +119,20 @@
                             onclick={(event) => {
                                 event.stopPropagation()
                                 onopen(index)
-                            }}>{first + index}</button
+                            }}
                         >
+                            {first + index}
+                        </button>
                     </td>
                     {#each row as cell, column (column)}
                         <td
                             class="max-w-72 truncate border-b border-border px-3 py-1.5 font-mono group-hover:bg-accent/50"
-                            >{#if cell === null}<span class="text-muted-foreground">NULL</span>{:else}{cell.slice(
+                        >
+                            {#if cell === null}<span class="text-muted-foreground">NULL</span>{:else}{cell.slice(
                                     0,
                                     SHOWN
-                                )}{/if}</td
-                        >
+                                )}{/if}
+                        </td>
                     {/each}
                 </tr>
             {/each}

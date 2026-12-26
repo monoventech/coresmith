@@ -389,9 +389,9 @@
                     autocomplete="off"
                     spellcheck="false"
                 />
-                <span class="rounded-sm border border-border px-1.25 py-px font-mono text-[11px] text-muted-foreground"
-                    >esc</span
-                >
+                <span class="rounded-sm border border-border px-1.25 py-px font-mono text-[11px] text-muted-foreground">
+                    esc
+                </span>
             </div>
 
             {#if rows.length > 0}
@@ -408,11 +408,12 @@
                                 {section.heading}
                             </div>
                             {#each section.rows as row (row.id)}
-                                {@const index = indexOf.get(row.id) ?? 0}
-                                {@const Icon =
+                                {const index = $derived(indexOf.get(row.id) ?? 0)}
+                                {const Icon = $derived(
                                     row.type === 'more'
                                         ? ChevronsDown
-                                        : (icons[row.item.icon as keyof typeof icons] ?? Layers)}
+                                        : (icons[row.item.icon as keyof typeof icons] ?? Layers)
+                                )}
                                 <button
                                     id="palette-option-{index}"
                                     type="button"
@@ -439,12 +440,15 @@
                                                 class={cn(
                                                     'min-w-0 flex-1 truncate font-medium max-sm:w-full max-sm:flex-none',
                                                     !focus && MACHINE.includes(row.item.kind) && 'font-mono text-[13px]'
-                                                )}>{row.item.label}</span
+                                                )}
                                             >
+                                                {row.item.label}
+                                            </span>
                                             <span
                                                 class="max-w-[45%] shrink-0 truncate text-[12px] text-muted-foreground max-sm:max-w-full"
-                                                >{row.item.hint}</span
                                             >
+                                                {row.item.hint}
+                                            </span>
                                         </span>
                                         {#if !focus && hasDestinations(row.item)}
                                             <span

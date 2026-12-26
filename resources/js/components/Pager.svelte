@@ -144,12 +144,14 @@
                     class={step}
                     data-testid="pager-previous"
                     data-pager-control="previous"
-                    onclick={remember('previous', pages.newer)}><ChevronLeft aria-hidden="true" />{steps.previous}</Link
+                    onclick={remember('previous', pages.newer)}
                 >
+                    <ChevronLeft aria-hidden="true" />{steps.previous}
+                </Link>
             {:else}
-                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}
-                    ><ChevronLeft />{steps.previous}</span
-                >
+                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}>
+                    <ChevronLeft />{steps.previous}
+                </span>
             {/if}
             {#each pages.links as link, index (link ? `page-${link.page}` : `gap-${index}`)}
                 {#if link}
@@ -167,8 +169,10 @@
                                 size: 'icon-sm'
                             }),
                             'font-mono text-[12.5px] max-sm:hidden'
-                        )}>{link.page}</Link
+                        )}
                     >
+                        {link.page}
+                    </Link>
                 {:else}
                     <span aria-hidden="true" class="w-5 text-center text-muted-foreground max-sm:hidden">…</span>
                 {/if}
@@ -182,12 +186,14 @@
                     class={step}
                     data-testid="pager-next"
                     data-pager-control="next"
-                    onclick={remember('next', pages.older)}>{steps.next}<ChevronRight aria-hidden="true" /></Link
+                    onclick={remember('next', pages.older)}
                 >
+                    {steps.next}<ChevronRight aria-hidden="true" />
+                </Link>
             {:else}
-                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}
-                    >{steps.next}<ChevronRight /></span
-                >
+                <span aria-hidden="true" class={cn(step, 'pointer-events-none opacity-50')}>
+                    {steps.next}<ChevronRight />
+                </span>
             {/if}
         </div>
     </nav>

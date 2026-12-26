@@ -40,12 +40,12 @@
                     {/if}
                     <div class="min-w-0">
                         <p class="m-0">
-                            <span class="font-medium"
-                                >{finding.level === 'problem' ? 'Problem' : 'Suggestion'} on line {finding.line}:</span
-                            >
-                            <code class="rounded-sm bg-muted px-1 py-px font-mono text-[12px] wrap-anywhere"
-                                >{finding.text}</code
-                            >
+                            <span class="font-medium">
+                                {finding.level === 'problem' ? 'Problem' : 'Suggestion'} on line {finding.line}:
+                            </span>
+                            <code class="rounded-sm bg-muted px-1 py-px font-mono text-[12px] wrap-anywhere">
+                                {finding.text}
+                            </code>
                         </p>
                         <p class="m-0 mt-0.5 text-pretty text-muted-foreground"><CodeText text={finding.message} /></p>
                     </div>

@@ -11,5 +11,7 @@
 <Link
     href={upgrade.href}
     class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-2 hover:underline max-sm:py-3.5"
-    data-testid="ai-upgrade-link">{upgrade.label}</Link
+    data-testid="ai-upgrade-link"
 >
+    {upgrade.label}
+</Link>

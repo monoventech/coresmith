@@ -33,13 +33,13 @@
             data-testid="deleted-database"
         >
             <span class="truncate font-mono text-[14px] font-medium">{database.name}</span>
-            <span class="text-[12.5px] text-muted-foreground max-sm:hidden"
-                >{ENGINES[database.type] ?? database.type}</span
-            >
+            <span class="text-[12.5px] text-muted-foreground max-sm:hidden">
+                {ENGINES[database.type] ?? database.type}
+            </span>
             <span class="text-[12.5px] whitespace-nowrap text-muted-foreground">Deleted {database.deleted_on}</span>
-            <span class="text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden"
-                >Backups until {database.kept_until}</span
-            >
+            <span class="text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden">
+                Backups until {database.kept_until}
+            </span>
         </Link>
     {/each}
     <Pager

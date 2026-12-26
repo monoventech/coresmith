@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Services\Panel\NightlyRun;
 use App\Services\Panel\PanelBackup;
 use Illuminate\Console\Command;
 use Illuminate\Support\Number;
@@ -15,12 +16,17 @@ use Throwable;
 
 final class BackupPanelCommand extends Command
 {
-    protected $signature = 'coresmith:backup';
+    protected $signature = 'coresmith:backup
+        {--nightly : Take the night\'s backup, which runs once a day from 04:00}';
 
     protected $description = 'Back up the Coresmith database and environment, keeping the last fourteen';
 
-    public function handle(PanelBackup $backups): int
+    public function handle(PanelBackup $backups, NightlyRun $nightly): int
     {
+        if ($this->option('nightly')) {
+            $nightly->ran('backup');
+        }
+
         try {
             $backup = $backups->run();
         } catch (Throwable $e) {

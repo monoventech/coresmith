@@ -86,9 +86,14 @@
                     />
                     <span class="text-[13px] text-muted-foreground">MB</span>
                     {#if memory !== engine.suggested_mb && !engine.changing && !engine.upgrading}
-                        <Button variant="outline" size="sm" type="button" onclick={() => (memory = engine.suggested_mb)}
-                            >Use {megabytes(engine.suggested_mb)}</Button
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            onclick={() => (memory = engine.suggested_mb)}
                         >
+                            Use {megabytes(engine.suggested_mb)}
+                        </Button>
                     {/if}
                 </div>
                 <p id="engine-memory-hint" class="m-0 text-[12px] text-muted-foreground">
@@ -121,9 +126,9 @@
             </div>
 
             <div>
-                <Button type="submit" size="sm" disabled={!changed || saving || engine.changing || engine.upgrading}
-                    >Save</Button
-                >
+                <Button type="submit" size="sm" disabled={!changed || saving || engine.changing || engine.upgrading}>
+                    Save
+                </Button>
             </div>
         </form>
     {:else}
@@ -138,14 +143,14 @@
 <Dialog.Root bind:open={asking}>
     <Dialog.Content>
         <Dialog.Header>
-            <Dialog.Title
-                >Restart {engine.name} on
-                <span class="inline-block max-w-full wrap-break-word">{serverName}?</span></Dialog.Title
-            >
-            <Dialog.Description
-                >It takes a few seconds. Until it's back, apps can't reach their {engine.name} databases and visitors may
-                see errors.</Dialog.Description
-            >
+            <Dialog.Title>
+                Restart {engine.name} on
+                <span class="inline-block max-w-full wrap-break-word">{serverName}?</span>
+            </Dialog.Title>
+            <Dialog.Description>
+                It takes a few seconds. Until it's back, apps can't reach their {engine.name} databases and visitors may see
+                errors.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (asking = false)}>Cancel</Button>
