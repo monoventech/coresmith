@@ -146,13 +146,13 @@
                 </p>
             {/if}
             <div class="mt-2.5 flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onclick={() => copy('server')}
-                    >{copied === 'server' ? 'Copied' : 'Copy the address'}</Button
-                >
+                <Button variant="outline" size="sm" onclick={() => copy('server')}>
+                    {copied === 'server' ? 'Copied' : 'Copy the address'}
+                </Button>
                 {#if tunnel?.allowed}
-                    <Button variant="outline" size="sm" onclick={() => copy('computer')}
-                        >{copied === 'computer' ? 'Copied' : 'Copy it for your computer'}</Button
-                    >
+                    <Button variant="outline" size="sm" onclick={() => copy('computer')}>
+                        {copied === 'computer' ? 'Copied' : 'Copy it for your computer'}
+                    </Button>
                 {/if}
             </div>
             <p class="m-0 mt-2.5 text-[12px] text-muted-foreground">
@@ -178,16 +178,19 @@
                                     'max-sm:size-11 pointer-coarse:size-11'
                                 )}
                                 aria-label="More for {user.name}"
-                                ><EllipsisVertical class="size-4" aria-hidden="true" /></DropdownMenu.Trigger
                             >
+                                <EllipsisVertical class="size-4" aria-hidden="true" />
+                            </DropdownMenu.Trigger>
                             <DropdownMenu.Content align="end" class="min-w-52">
-                                <DropdownMenu.Item onSelect={() => (asking = { what: 'password', user })}
-                                    >Rotate password</DropdownMenu.Item
-                                >
+                                <DropdownMenu.Item onSelect={() => (asking = { what: 'password', user })}>
+                                    Rotate password
+                                </DropdownMenu.Item>
                                 <DropdownMenu.Item
                                     class="text-destructive-strong"
-                                    onSelect={() => (asking = { what: 'remove', user })}>Remove</DropdownMenu.Item
+                                    onSelect={() => (asking = { what: 'remove', user })}
                                 >
+                                    Remove
+                                </DropdownMenu.Item>
                             </DropdownMenu.Content>
                         </DropdownMenu.Root>
                     {/if}
@@ -246,12 +249,12 @@
                                 aria-describedby="user-access-{option.value}-note"
                             />
                             <span class="flex min-w-0 flex-col gap-0.5">
-                                <span id="user-access-{option.value}" class="text-[13.5px] font-medium"
-                                    >{option.label}</span
-                                >
-                                <span id="user-access-{option.value}-note" class="text-[12px] text-muted-foreground"
-                                    >{option.description}</span
-                                >
+                                <span id="user-access-{option.value}" class="text-[13.5px] font-medium">
+                                    {option.label}
+                                </span>
+                                <span id="user-access-{option.value}-note" class="text-[12px] text-muted-foreground">
+                                    {option.description}
+                                </span>
                             </span>
                         </label>
                     {/each}
@@ -260,9 +263,9 @@
             </div>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (adding = false)}>Cancel</Button>
-                <Button type="submit" disabled={working || name.trim() === ''}
-                    >{working ? 'Adding…' : 'Add user'}</Button
-                >
+                <Button type="submit" disabled={working || name.trim() === ''}>
+                    {working ? 'Adding…' : 'Add user'}
+                </Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>
@@ -271,22 +274,26 @@
 <Dialog.Root open={asking !== null} onOpenChange={(open) => !open && (asking = null)}>
     <Dialog.Content>
         <Dialog.Header>
-            <Dialog.Title
-                >{asking?.what === 'remove'
+            <Dialog.Title>
+                {asking?.what === 'remove'
                     ? `Remove ${asking.user.name} from ${database.name}?`
-                    : `Rotate the password of ${asking?.user.name}?`}</Dialog.Title
-            >
-            <Dialog.Description
-                >{asking?.what === 'remove'
+                    : `Rotate the password of ${asking?.user.name}?`}
+            </Dialog.Title>
+            <Dialog.Description>
+                {asking?.what === 'remove'
                     ? 'Whatever signs in with it loses access right away. The data stays.'
-                    : "Whatever uses the old password can't sign in until you give it the new one."}</Dialog.Description
-            >
+                    : "Whatever uses the old password can't sign in until you give it the new one."}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (asking = null)}>Keep it</Button>
-            <Button variant={asking?.what === 'remove' ? 'destructive' : 'default'} disabled={working} onclick={confirm}
-                >{asking?.what === 'remove' ? 'Remove it' : 'Rotate it'}</Button
+            <Button
+                variant={asking?.what === 'remove' ? 'destructive' : 'default'}
+                disabled={working}
+                onclick={confirm}
             >
+                {asking?.what === 'remove' ? 'Remove it' : 'Rotate it'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

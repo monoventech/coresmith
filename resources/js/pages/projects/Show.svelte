@@ -91,9 +91,9 @@
 </script>
 
 {#snippet where(server: Place)}
-    on {#if server.href}<Link href={server.href} class="focus-ring rounded-sm font-mono text-muted-foreground"
-            >{server.name}</Link
-        >{:else}<span class="font-mono">{server.name}</span>{/if}
+    on {#if server.href}<Link href={server.href} class="focus-ring rounded-sm font-mono text-muted-foreground">
+            {server.name}
+        </Link>{:else}<span class="font-mono">{server.name}</span>{/if}
 {/snippet}
 
 {#snippet addApp()}
@@ -117,8 +117,10 @@
                             <Link
                                 href={target.href}
                                 class="focus-ring flex min-h-10 items-center rounded-md px-2.5 font-mono text-[13px] text-foreground no-underline hover:bg-muted"
-                                onclick={() => (picking = false)}>{target.name}</Link
+                                onclick={() => (picking = false)}
                             >
+                                {target.name}
+                            </Link>
                         </li>
                     {/each}
                 </ul>
@@ -149,9 +151,9 @@
             {#if can.manage}
                 <div class="flex gap-2">
                     <Button variant="outline" onclick={() => (renaming = true)}>Rename</Button>
-                    <Button variant="ghost" class="text-destructive-strong" onclick={() => (deleting = true)}
-                        >Delete</Button
-                    >
+                    <Button variant="ghost" class="text-destructive-strong" onclick={() => (deleting = true)}>
+                        Delete
+                    </Button>
                 </div>
             {/if}
         </div>
@@ -174,9 +176,9 @@
                 >
                     <StateDot tone={item.severity === 'critical' ? 'destructive' : 'warning'} />
                     {#if item.href}
-                        <Link href={item.href} class="focus-ring rounded-sm font-mono font-medium text-foreground"
-                            >{item.subject}</Link
-                        >
+                        <Link href={item.href} class="focus-ring rounded-sm font-mono font-medium text-foreground">
+                            {item.subject}
+                        </Link>
                     {:else}
                         <span class="font-mono font-medium">{item.subject}</span>
                     {/if}
@@ -236,14 +238,17 @@
                                     <Link
                                         href={application.href}
                                         class="focus-ring rounded-sm font-mono text-[14px] font-medium wrap-anywhere text-foreground"
-                                        >{application.name}</Link
                                     >
+                                        {application.name}
+                                    </Link>
                                     <span
                                         class={cn(
                                             'text-[12px] font-medium whitespace-nowrap',
                                             toneText(application.state.tone)
-                                        )}>{application.state.label}</span
+                                        )}
                                     >
+                                        {application.state.label}
+                                    </span>
                                     <TagEditor
                                         name={application.name}
                                         tags={application.tags}
@@ -257,18 +262,19 @@
                                     <span>{application.kind}</span>
                                     <span class={dot}>{@render where(application.server)}</span>
                                     {#if application.domain}
-                                        <span class={dot}
-                                            ><a
+                                        <span class={dot}>
+                                            <a
                                                 href={application.domain.href}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
                                                 class="focus-ring inline-flex items-center gap-0.5 rounded-sm font-mono text-muted-foreground hover:text-foreground"
-                                                >{application.domain.label}<ArrowUpRight
+                                            >
+                                                {application.domain.label}<ArrowUpRight
                                                     class="size-3"
                                                     aria-hidden="true"
-                                                /><span class="sr-only"> (opens in a new tab)</span></a
-                                            ></span
-                                        >
+                                                /><span class="sr-only"> (opens in a new tab)</span>
+                                            </a>
+                                        </span>
                                     {/if}
                                 </p>
                                 <p
@@ -283,12 +289,14 @@
                                                     class={cn(
                                                         'focus-ring rounded-sm font-medium',
                                                         toneText(last.state.tone)
-                                                    )}>{last.state.label}</Link
+                                                    )}
                                                 >
+                                                    {last.state.label}
+                                                </Link>
                                             {:else}
-                                                <span class={cn('font-medium', toneText(last.state.tone))}
-                                                    >{last.state.label}</span
-                                                >
+                                                <span class={cn('font-medium', toneText(last.state.tone))}>
+                                                    {last.state.label}
+                                                </span>
                                             {/if}
                                             <span title={last.full}>{last.when}</span>
                                         </span>
@@ -312,8 +320,10 @@
                                             size="sm"
                                             disabled={working !== null || application.state.key === 'deploying'}
                                             onclick={() => deploy(href)}
-                                            aria-label="Deploy {application.name}">Deploy</Button
+                                            aria-label="Deploy {application.name}"
                                         >
+                                            Deploy
+                                        </Button>
                                     {/if}
                                     {#if application.remove_href}
                                         {@const href = application.remove_href}
@@ -323,8 +333,9 @@
                                             disabled={working !== null}
                                             onclick={() => takeOut(href)}
                                             aria-label="Take out {application.name} from {project.name}"
-                                            >Take out</Button
                                         >
+                                            Take out
+                                        </Button>
                                     {/if}
                                 </div>
                             {/if}
@@ -353,8 +364,9 @@
                                 <Link
                                     href={database.href}
                                     class="focus-ring rounded-sm font-mono text-[14px] font-medium wrap-anywhere text-foreground"
-                                    >{database.name}</Link
                                 >
+                                    {database.name}
+                                </Link>
                                 <p
                                     class="m-0 mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted-foreground"
                                 >
@@ -363,9 +375,9 @@
                                     {#if database.down}
                                         <span class={cn(dot, 'font-medium text-destructive')}>Not running</span>
                                     {:else if database.offsite}
-                                        <span class={cn(dot, 'font-medium', toneText(database.offsite.tone))}
-                                            >{database.offsite.label}</span
-                                        >
+                                        <span class={cn(dot, 'font-medium', toneText(database.offsite.tone))}>
+                                            {database.offsite.label}
+                                        </span>
                                     {/if}
                                 </p>
                             </div>
@@ -376,8 +388,10 @@
                                     size="sm"
                                     disabled={working !== null}
                                     onclick={() => takeOut(href)}
-                                    aria-label="Take {database.name} out of {project.name}">Take out</Button
+                                    aria-label="Take {database.name} out of {project.name}"
                                 >
+                                    Take out
+                                </Button>
                             {/if}
                         </li>
                     {/each}
@@ -406,17 +420,18 @@
                                 <Link
                                     href={server.href}
                                     class="focus-ring min-w-0 truncate rounded-sm font-mono text-[13px] font-medium text-foreground"
-                                    >{server.name}</Link
                                 >
+                                    {server.name}
+                                </Link>
                             {:else}
-                                <span class="min-w-0 truncate font-mono text-[13px] text-muted-foreground"
-                                    >{server.name}</span
-                                >
+                                <span class="min-w-0 truncate font-mono text-[13px] text-muted-foreground">
+                                    {server.name}
+                                </span>
                             {/if}
                             {#if server.state}
-                                <span class={cn('ml-auto text-[12px] whitespace-nowrap', toneText(server.state.tone))}
-                                    >{server.state.label}</span
-                                >
+                                <span class={cn('ml-auto text-[12px] whitespace-nowrap', toneText(server.state.tone))}>
+                                    {server.state.label}
+                                </span>
                             {/if}
                         </div>
                         {#if server.cpu !== null || server.memory !== null || server.disk !== null}
@@ -454,8 +469,9 @@
                 <Link
                     href={access_href}
                     class="focus-ring mt-1.5 inline-block rounded-sm text-[12.5px] font-medium text-primary-strong"
-                    >Change who can see it</Link
                 >
+                    Change who can see it
+                </Link>
             {/if}
         </section>
     {/if}
@@ -475,8 +491,9 @@
                 <Link
                     href={deploys_href}
                     class="focus-ring rounded-sm text-[12.5px] font-medium text-muted-foreground hover:text-foreground"
-                    >See all</Link
                 >
+                    See all
+                </Link>
             </div>
             <ul class="m-0 list-none px-5.5 pb-2 max-sm:px-4">
                 {#each deploys as deployment (deployment.id)}
@@ -486,26 +503,29 @@
                                 href={deployment.href}
                                 aria-label="Deploy of {deployment.application}, {deployment.release}"
                                 class="focus-ring min-w-0 truncate rounded-sm font-mono text-foreground"
-                                >{deployment.application}<span class="text-muted-foreground max-sm:hidden"
-                                    >{` · ${deployment.release}`}</span
-                                ></Link
                             >
+                                {deployment.application}<span class="text-muted-foreground max-sm:hidden">
+                                    {` · ${deployment.release}`}
+                                </span>
+                            </Link>
                         {:else}
-                            <span class="min-w-0 truncate font-mono"
-                                >{deployment.application}<span class="text-muted-foreground max-sm:hidden"
-                                    >{` · ${deployment.release}`}</span
-                                ></span
-                            >
+                            <span class="min-w-0 truncate font-mono">
+                                {deployment.application}<span class="text-muted-foreground max-sm:hidden">
+                                    {` · ${deployment.release}`}
+                                </span>
+                            </span>
                         {/if}
-                        <span class="text-[12.5px] whitespace-nowrap text-muted-foreground" title={deployment.full}
-                            >{deployment.when}</span
-                        >
+                        <span class="text-[12.5px] whitespace-nowrap text-muted-foreground" title={deployment.full}>
+                            {deployment.when}
+                        </span>
                         <span
                             class={cn(
                                 'ml-auto text-[12px] font-medium whitespace-nowrap',
                                 toneText(deployment.state.tone)
-                            )}>{deployment.state.label}</span
+                            )}
                         >
+                            {deployment.state.label}
+                        </span>
                     </li>
                 {/each}
             </ul>
@@ -547,15 +567,16 @@
         <Dialog.Content>
             <Dialog.Header>
                 <Dialog.Title class="wrap-anywhere">Delete {project.name}?</Dialog.Title>
-                <Dialog.Description
-                    >Its apps and databases keep running where they are and move to No project. Anyone it was shared
-                    with loses access to them through it.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Its apps and databases keep running where they are and move to No project. Anyone it was shared with
+                    loses access to them through it.
+                </Dialog.Description>
             </Dialog.Header>
             <Dialog.Footer>
                 <Button variant="ghost" onclick={() => (deleting = false)}>Cancel</Button>
-                <Button variant="destructive" disabled={working !== null} onclick={remove}>Delete {project.name}</Button
-                >
+                <Button variant="destructive" disabled={working !== null} onclick={remove}>
+                    Delete {project.name}
+                </Button>
             </Dialog.Footer>
         </Dialog.Content>
     </Dialog.Root>

@@ -199,10 +199,10 @@
         <form onsubmit={submit} novalidate>
             <Dialog.Header>
                 <Dialog.Title>{job ? 'Edit cron job' : 'Add a cron job'}</Dialog.Title>
-                <Dialog.Description
-                    >It runs in the current release with the app's permissions and environment variables. Keep secrets
-                    in those variables, not in the command.</Dialog.Description
-                >
+                <Dialog.Description>
+                    It runs in the current release with the app's permissions and environment variables. Keep secrets in
+                    those variables, not in the command.
+                </Dialog.Description>
             </Dialog.Header>
 
             <div class="mt-4 flex flex-col gap-4">
@@ -247,8 +247,10 @@
                                     class="shrink-0"
                                     disabled={!aiHref || writing || words.trim() === ''}
                                     aria-describedby={aiHref ? undefined : 'cron-words-help'}
-                                    onclick={write}>{writing ? 'Writing…' : 'Write the schedule'}</Button
+                                    onclick={write}
                                 >
+                                    {writing ? 'Writing…' : 'Write the schedule'}
+                                </Button>
                             </div>
                             <p id="cron-words-help" class="mt-1.5 mb-0 text-[12px] text-pretty text-muted-foreground">
                                 {aiHref ? 'For example: every weekday at 6am' : aiOff}
@@ -322,9 +324,9 @@
                                 aria-invalid={errors.schedule ? true : undefined}
                             />
                             <p id="cron-expression-help" class="mt-1.5 text-[12px] text-muted-foreground">
-                                Minute, hour, day of the month, month and day of the week. <span class="font-mono"
-                                    >*/5 * * * *</span
-                                > runs every 5 minutes.
+                                Minute, hour, day of the month, month and day of the week. <span class="font-mono">
+                                    */5 * * * *
+                                </span> runs every 5 minutes.
                             </p>
                         </div>
                     {/if}

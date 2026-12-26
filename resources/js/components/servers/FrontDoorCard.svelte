@@ -86,8 +86,9 @@
     {#if frontDoor.door}<a
             href={frontDoor.door.url}
             class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
-            >{frontDoor.door.name}</a
-        >{:else}{doorName}{/if}
+        >
+            {frontDoor.door.name}
+        </a>{:else}{doorName}{/if}
 {/snippet}
 
 <section
@@ -215,11 +216,9 @@
             data-testid="front-door-error"
         >
             <CircleAlert class="mt-0.5 size-3.75 shrink-0" aria-hidden="true" />
-            <span class="wrap-anywhere"
-                >{frontDoor.state === 'open'
-                    ? `The last check didn't finish. ${frontDoor.error}`
-                    : frontDoor.error}</span
-            >
+            <span class="wrap-anywhere">
+                {frontDoor.state === 'open' ? `The last check didn't finish. ${frontDoor.error}` : frontDoor.error}
+            </span>
         </div>
     {/if}
 
@@ -237,12 +236,12 @@
                 <Button disabled={sending} onclick={checkAgain}>{sending ? 'Trying again…' : 'Try again'}</Button>
                 <Button variant="outline" onclick={() => (closing = true)}>Turn off</Button>
             {:else if frontDoor.state === 'open'}
-                <Button variant="outline" size="sm" disabled={sending} onclick={checkAgain}
-                    >{sending ? 'Checking…' : 'Check again'}</Button
-                >
-                <Button variant="ghost" size="sm" onclick={() => (closing = true)} data-testid="front-door-turn-off"
-                    >Turn off</Button
-                >
+                <Button variant="outline" size="sm" disabled={sending} onclick={checkAgain}>
+                    {sending ? 'Checking…' : 'Check again'}
+                </Button>
+                <Button variant="ghost" size="sm" onclick={() => (closing = true)} data-testid="front-door-turn-off">
+                    Turn off
+                </Button>
             {/if}
         </div>
     {:else if frontDoor.can_manage && frontDoor.state === 'closing' && frontDoor.error}
@@ -317,9 +316,9 @@
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (closing = false)}>Cancel</Button>
-            <Button variant="destructive" disabled={sending} onclick={turnOff}
-                >{sending ? 'Turning off…' : 'Turn off'}</Button
-            >
+            <Button variant="destructive" disabled={sending} onclick={turnOff}>
+                {sending ? 'Turning off…' : 'Turn off'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

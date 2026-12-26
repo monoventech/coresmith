@@ -120,9 +120,9 @@
                 <Button variant="outline" size="sm" disabled={busy} onclick={() => ask('upgrade')}>Upgrade</Button>
             {/if}
             {#if goesBack}
-                <Button variant="outline" size="sm" disabled={busy} onclick={() => ask('back')}
-                    >Go back to {named(version.kept)}</Button
-                >
+                <Button variant="outline" size="sm" disabled={busy} onclick={() => ask('back')}>
+                    Go back to {named(version.kept)}
+                </Button>
             {/if}
         </div>
     {/if}
@@ -132,18 +132,18 @@
     <Dialog.Content>
         <form onsubmit={send}>
             <Dialog.Header>
-                <Dialog.Title
-                    >{#if asking === 'back'}Go back to {version.name} {named(version.kept)}?{:else}Upgrade {version.name}
+                <Dialog.Title>
+                    {#if asking === 'back'}Go back to {version.name} {named(version.kept)}?{:else}Upgrade {version.name}
                         on
-                        <span class="inline-block max-w-full wrap-break-word">{server.name}</span>{/if}</Dialog.Title
-                >
-                <Dialog.Description
-                    >{asking === 'back'
+                        <span class="inline-block max-w-full wrap-break-word">{server.name}</span>{/if}
+                </Dialog.Title>
+                <Dialog.Description>
+                    {asking === 'back'
                         ? `Every ${version.name} database on ${server.name} goes back to what it held before the upgrade. Anything written since then is lost.`
                         : mysql
                           ? `Every ${version.name} database on ${server.name} moves together. Coresmith backs them up, keeps a copy of the data, then starts the new version on it. Apps can't reach their databases while ${version.name} is stopped, and more data takes longer.`
-                          : `Every ${version.name} database on ${server.name} moves together. Coresmith backs them up, copies the data into the new version, then switches over. Apps can't reach their databases during the switch, and more data takes longer.`}</Dialog.Description
-                >
+                          : `Every ${version.name} database on ${server.name} moves together. Coresmith backs them up, copies the data into the new version, then switches over. Apps can't reach their databases during the switch, and more data takes longer.`}
+                </Dialog.Description>
             </Dialog.Header>
             {#if asking === 'upgrade'}
                 <div class="mt-4">
@@ -178,9 +178,9 @@
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (asking = null)}>Cancel</Button>
                 {#if asking === 'back'}
-                    <Button type="submit" variant="destructive" disabled={working || typed !== server.name}
-                        >Go back to {named(version.kept)}</Button
-                    >
+                    <Button type="submit" variant="destructive" disabled={working || typed !== server.name}>
+                        Go back to {named(version.kept)}
+                    </Button>
                 {:else}
                     <Button type="submit" disabled={working || to === ''}>Upgrade to {named(Number(to))}</Button>
                 {/if}

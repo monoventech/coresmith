@@ -28,14 +28,14 @@
                 {/if}
                 <span class="block font-mono text-[12px] wrap-anywhere text-muted-foreground">{record.value}</span>
                 {#if record.closed}
-                    <span class="block text-[11.5px] text-warning-strong"
-                        >The internet can't reach this address on ports 80 and 443 yet.</span
-                    >
+                    <span class="block text-[11.5px] text-warning-strong">
+                        The internet can't reach this address on ports 80 and 443 yet.
+                    </span>
                 {/if}
                 {#if record.note}
-                    <span class="block text-[11.5px] text-muted-foreground" data-testid="dns-record-note"
-                        >{record.note}</span
-                    >
+                    <span class="block text-[11.5px] text-muted-foreground" data-testid="dns-record-note">
+                        {record.note}
+                    </span>
                 {/if}
             </span>
             <button

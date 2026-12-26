@@ -90,8 +90,10 @@
         {#if link}
             <code
                 class="mt-4 block rounded-md bg-muted px-3 py-2 font-mono text-[12px] break-all select-all"
-                data-testid="password-link">{link}</code
+                data-testid="password-link"
             >
+                {link}
+            </code>
             {#if copyFailed}
                 <p class="m-0 mt-2 text-[12px] text-destructive-strong" role="status">
                     The link could not be copied here. Select it and copy it yourself.
@@ -100,8 +102,10 @@
         {:else if command}
             <code
                 class="mt-4 block rounded-md bg-muted px-3 py-2 font-mono text-[12px] wrap-anywhere select-all"
-                data-testid="password-command">{command}</code
+                data-testid="password-command"
             >
+                {command}
+            </code>
         {/if}
         <Dialog.Footer>
             {#if command}

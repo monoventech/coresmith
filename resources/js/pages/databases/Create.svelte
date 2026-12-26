@@ -105,9 +105,9 @@
         {#if apps.length === 0}
             <div class="flex flex-col items-start gap-4" data-testid="database-needs-app">
                 <p class="m-0 text-[14px]">
-                    Each database Coresmith creates is for an app, so <span class="font-mono text-[13px]"
-                        >{server.name}</span
-                    > needs an app first.
+                    Each database Coresmith creates is for an app, so <span class="font-mono text-[13px]">
+                        {server.name}
+                    </span> needs an app first.
                 </p>
                 {#if add_app_href}
                     <Button href={add_app_href} class="max-sm:w-full">Add an app</Button>
@@ -141,8 +141,9 @@
                                         <Link
                                             href={held.create_href}
                                             class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5 sm:whitespace-nowrap"
-                                            >Create it on {held.server}</Link
                                         >
+                                            Create it on {held.server}
+                                        </Link>
                                     {:else}
                                         Create it on {held?.server}.
                                     {/if}
@@ -214,9 +215,9 @@
                                         ? '.'
                                         : ', with a user of the same name.'}
                                 {:else}
-                                    Called <span class="font-mono text-[12px] text-foreground"
-                                        >{chosen.names[engine]}</span
-                                    >{redis ? '.' : ', with a user of the same name.'}
+                                    Called <span class="font-mono text-[12px] text-foreground">
+                                        {chosen.names[engine]}
+                                    </span>{redis ? '.' : ', with a user of the same name.'}
                                 {/if}
                             </p>
                         </div>
@@ -254,10 +255,9 @@
             {#each boundaries as [name, desc], index (name)}
                 <li class="flex items-baseline gap-3 py-1.75">
                     <span class="w-4 flex-none font-mono text-[12px] text-primary-strong">{index + 1}</span>
-                    <span class="text-[13.5px]"
-                        ><span class="font-medium">{name}</span><span class="text-muted-foreground">{`, ${desc}`}</span
-                        ></span
-                    >
+                    <span class="text-[13.5px]">
+                        <span class="font-medium">{name}</span><span class="text-muted-foreground">{`, ${desc}`}</span>
+                    </span>
                 </li>
             {/each}
         </ol>

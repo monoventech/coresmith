@@ -125,9 +125,9 @@
                 {:else if failed || preview === null}
                     <div class="flex flex-wrap items-center gap-3 text-[13px]" role="alert">
                         <span class="min-w-0 flex-1">Coresmith couldn't load the servers {name} can move to.</span>
-                        <Button type="button" variant="outline" size="sm" class="max-sm:h-11" onclick={load}
-                            >Try again</Button
-                        >
+                        <Button type="button" variant="outline" size="sm" class="max-sm:h-11" onclick={load}>
+                            Try again
+                        </Button>
                     </div>
                 {:else if preview.refusal}
                     <div
@@ -186,16 +186,20 @@
                                                 class={cn(
                                                     'font-mono text-[13px] font-medium break-all',
                                                     !server.usable && 'text-muted-foreground'
-                                                )}>{server.name}</span
+                                                )}
                                             >
+                                                {server.name}
+                                            </span>
                                             {#if server.reason || server.note}
                                                 <span
                                                     id={`move-target-${server.id}-detail`}
                                                     class={cn(
                                                         'text-[12.5px]',
                                                         server.reason ? 'text-muted-foreground' : 'text-warning-strong'
-                                                    )}>{server.reason ?? server.note}</span
+                                                    )}
                                                 >
+                                                    {server.reason ?? server.note}
+                                                </span>
                                             {/if}
                                         </span>
                                     </label>
@@ -238,8 +242,8 @@
                                         <span class="text-muted-foreground">
                                             · {domain.coresmith
                                                 ? 'Coresmith moves its DNS record.'
-                                                : 'Point it at the new server after the move. The Domains card shows the record.'}</span
-                                        >
+                                                : 'Point it at the new server after the move. The Domains card shows the record.'}
+                                        </span>
                                     </li>
                                 {/each}
                             </ul>
@@ -256,13 +260,13 @@
             </div>
 
             <Dialog.Footer class="mt-6">
-                <Button type="button" variant="ghost" onclick={() => (open = false)}
-                    >{movable ? 'Cancel' : 'Close'}</Button
-                >
+                <Button type="button" variant="ghost" onclick={() => (open = false)}>
+                    {movable ? 'Cancel' : 'Close'}
+                </Button>
                 {#if movable}
-                    <Button type="submit" disabled={working || target === null}
-                        >{target ? `Move to ${target.name}` : 'Move'}</Button
-                    >
+                    <Button type="submit" disabled={working || target === null}>
+                        {target ? `Move to ${target.name}` : 'Move'}
+                    </Button>
                 {/if}
             </Dialog.Footer>
         </form>

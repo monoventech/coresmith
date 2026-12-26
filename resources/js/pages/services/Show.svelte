@@ -208,9 +208,9 @@
     <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-3">
             <h1 class="type-h1 m-0 font-mono font-medium wrap-anywhere">{service.name}</h1>
-            <Badge variant={status.tone} dot pulse={CHANGING.includes(status.key)} data-testid="service-state"
-                >{status.label}</Badge
-            >
+            <Badge variant={status.tone} dot pulse={CHANGING.includes(status.key)} data-testid="service-state">
+                {status.label}
+            </Badge>
         </div>
         <p class="type-body-sm mt-1.5 text-muted-foreground">
             {service.agent ? service.kind : 'Service'} · on <span class="font-mono text-[13px]">{server.name}</span>
@@ -232,8 +232,10 @@
                     disabled={working || terminal.unavailable !== null}
                     title={terminal.unavailable ?? undefined}
                     onclick={() => askTerminal('terminal')}
-                    data-testid="service-terminal">Terminal</Button
+                    data-testid="service-terminal"
                 >
+                    Terminal
+                </Button>
             {/if}
         </div>
     {/if}
@@ -246,10 +248,10 @@
         data-testid="service-installing"
     >
         <span class="status-dot-working size-2 shrink-0 rounded-full bg-primary" aria-hidden="true"></span>
-        <span class="text-[13.5px]"
-            ><span class="font-semibold">Setting up {service.name}.</span>
-            {service.step} This page updates when it's done.</span
-        >
+        <span class="text-[13.5px]">
+            <span class="font-semibold">Setting up {service.name}.</span>
+            {service.step} This page updates when it's done.
+        </span>
     </div>
 {:else if status.key === 'failed'}
     <div
@@ -267,8 +269,10 @@
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:ml-7 max-sm:h-11!"
                 disabled={working}
-                onclick={() => act(route('servers.services.retry', ids))}>Try again</button
+                onclick={() => act(route('servers.services.retry', ids))}
             >
+                Try again
+            </button>
         {/if}
     </div>
 {:else if service.error}
@@ -289,10 +293,10 @@
         data-testid="service-down"
     >
         <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" aria-hidden="true" />
-        <span class="min-w-0 flex-1 text-[13.5px] max-sm:text-[12.5px]"
-            ><span class="font-semibold">{service.name} isn't running.</span> It should be, and it's stopped on
-            {server.name}. {can.update ? 'Start it again here.' : 'Someone who can change it has to start it.'}</span
-        >
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:text-[12.5px]">
+            <span class="font-semibold">{service.name} isn't running.</span> It should be, and it's stopped on
+            {server.name}. {can.update ? 'Start it again here.' : 'Someone who can change it has to start it.'}
+        </span>
     </div>
 {/if}
 
@@ -303,19 +307,21 @@
         data-testid="service-trouble"
     >
         <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" aria-hidden="true" />
-        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]"
-            ><span class="font-semibold">{service.name} keeps stopping.</span> Coresmith starts it again each time. The
+        <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
+            <span class="font-semibold">{service.name} keeps stopping.</span> Coresmith starts it again each time. The
             log below shows what it said last{service.agent
                 ? `, and it stops like this when ${service.agent.name} isn't signed in`
-                : ''}.</span
-        >
+                : ''}.
+        </span>
         {#if service.agent && can.terminal}
             <button
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:ml-7 max-sm:h-11!"
                 disabled={working || terminal.unavailable !== null}
-                onclick={() => askTerminal('sign-in')}>Sign in to {service.agent.name}</button
+                onclick={() => askTerminal('sign-in')}
             >
+                Sign in to {service.agent.name}
+            </button>
         {/if}
     </div>
 {/if}
@@ -334,13 +340,15 @@
                     {#if can.terminal}
                         <Button
                             disabled={working || terminal.unavailable !== null}
-                            onclick={() => askTerminal('sign-in')}>Sign in to {service.agent.name}</Button
+                            onclick={() => askTerminal('sign-in')}
                         >
+                            Sign in to {service.agent.name}
+                        </Button>
                     {/if}
                     {#if can.update}
-                        <Button variant="outline" disabled={working} onclick={() => power('start')}
-                            >I've signed in, start it</Button
-                        >
+                        <Button variant="outline" disabled={working} onclick={() => power('start')}>
+                            I've signed in, start it
+                        </Button>
                     {/if}
                 </div>
                 {#if terminal.unavailable}
@@ -359,17 +367,17 @@
     {#if ready}
         <SectionCard title="Now" testid="service-now">
             <CardFacts>
-                <CardFact label="Memory" mono
-                    >{service.memory === null
+                <CardFact label="Memory" mono>
+                    {service.memory === null
                         ? `Up to ${service.memory_limit}`
-                        : `${service.memory} of ${service.memory_limit}`}</CardFact
-                >
+                        : `${service.memory} of ${service.memory_limit}`}
+                </CardFact>
                 <CardFact label="Up for">{upFor(service.since, now) ?? 'Not running'}</CardFact>
-                <CardFact label="Restarted by itself today"
-                    >{service.restarts_today === 0
+                <CardFact label="Restarted by itself today">
+                    {service.restarts_today === 0
                         ? 'No'
-                        : `${service.restarts_today} ${service.restarts_today === 1 ? 'time' : 'times'}`}</CardFact
-                >
+                        : `${service.restarts_today} ${service.restarts_today === 1 ? 'time' : 'times'}`}
+                </CardFact>
                 <CardFact label="Home folder" mono wide>{service.home}</CardFact>
                 {#if service.runtimes.length > 0}
                     <CardFact label="Ready to use" wide>{service.runtimes.join(', ')}</CardFact>
@@ -380,9 +388,9 @@
 
     {#if can.logs && ready && !awaiting}
         {#snippet openLogs()}
-            <Button href={route('servers.services.logs', [server.key, service.slug])} variant="outline" size="sm"
-                >Open logs</Button
-            >
+            <Button href={route('servers.services.logs', [server.key, service.slug])} variant="outline" size="sm">
+                Open logs
+            </Button>
         {/snippet}
         <SectionCard title="Log" actions={openLogs} testid="service-log-card">
             <div class={cn('border-t border-border py-4', bandX)}>
@@ -494,9 +502,9 @@
                     testid="service-local-network"
                 />
                 <div class={cn('border-t border-border py-4', bandX)}>
-                    <Button type="submit" size="sm" class="max-sm:min-h-11 max-sm:w-full" disabled={!changed || saving}
-                        >Save</Button
-                    >
+                    <Button type="submit" size="sm" class="max-sm:min-h-11 max-sm:w-full" disabled={!changed || saving}>
+                        Save
+                    </Button>
                 </div>
             </form>
         </SectionCard>
@@ -514,8 +522,10 @@
                     variant="outline"
                     size="sm"
                     class="text-destructive-strong max-sm:min-h-11 max-sm:w-full"
-                    onclick={() => ((typed = ''), (deleting = true))}>Delete this service</Button
+                    onclick={() => ((typed = ''), (deleting = true))}
                 >
+                    Delete this service
+                </Button>
             </div>
         </SectionCard>
     {/if}
@@ -525,10 +535,10 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Delete {service.name}?</Dialog.Title>
-            <Dialog.Description
-                >Coresmith stops it and deletes <span class="font-mono">{service.home}</span> with everything in it. There
-                is no copy to bring back.</Dialog.Description
-            >
+            <Dialog.Description>
+                Coresmith stops it and deletes <span class="font-mono">{service.home}</span> with everything in it. There
+                is no copy to bring back.
+            </Dialog.Description>
         </Dialog.Header>
         <div>
             <TypeToConfirm
@@ -540,9 +550,9 @@
         </div>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (deleting = false)}>Keep it</Button>
-            <Button variant="destructive" disabled={working || typed !== service.name} onclick={destroy}
-                >Delete service</Button
-            >
+            <Button variant="destructive" disabled={working || typed !== service.name} onclick={destroy}>
+                Delete service
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
@@ -556,11 +566,11 @@
             }}
         >
             <Dialog.Header>
-                <Dialog.Title
-                    >{opening === 'sign-in' && service.agent
+                <Dialog.Title>
+                    {opening === 'sign-in' && service.agent
                         ? `Sign in to ${service.agent.name}`
-                        : `Open a terminal as ${service.name}`}</Dialog.Title
-                >
+                        : `Open a terminal as ${service.name}`}
+                </Dialog.Title>
                 <Dialog.Description>Confirm it's you with your Coresmith password.</Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
@@ -579,9 +589,9 @@
             </div>
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (opening = null)}>Cancel</Button>
-                <Button type="submit" disabled={working || (terminal.asks_password && password === '')}
-                    >Open terminal</Button
-                >
+                <Button type="submit" disabled={working || (terminal.asks_password && password === '')}>
+                    Open terminal
+                </Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>

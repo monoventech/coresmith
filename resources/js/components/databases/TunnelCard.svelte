@@ -46,9 +46,9 @@
         {#if !tunnel.signs_in}
             <p class="tint-warning m-0 mb-3 rounded-lg border px-3.5 py-2.5 text-[12.5px]" data-testid="tunnel-no-key">
                 Your SSH key isn't on {serverName}. Owners, admins and whoever added the server can add one in
-                <Link href={route('settings.general')} class="text-foreground underline underline-offset-2"
-                    >Settings</Link
-                >.
+                <Link href={route('settings.general')} class="text-foreground underline underline-offset-2">
+                    Settings
+                </Link>.
             </p>
         {/if}
         <pre
@@ -72,16 +72,16 @@
             </p>
         {/if}
         <div class="mt-3 flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onclick={() => copy('command')}
-                >{copied === 'command' ? 'Copied' : 'Copy the command'}</Button
-            >
-            <Button variant="outline" size="sm" onclick={() => copy('url')}
-                >{copied === 'url' ? 'Copied' : 'Copy the address'}</Button
-            >
+            <Button variant="outline" size="sm" onclick={() => copy('command')}>
+                {copied === 'command' ? 'Copied' : 'Copy the command'}
+            </Button>
+            <Button variant="outline" size="sm" onclick={() => copy('url')}>
+                {copied === 'url' ? 'Copied' : 'Copy the address'}
+            </Button>
             {#if !tunnel.own_machine}
-                <Button variant="ghost" size="sm" href={tablePlusUrl(tunnel, database, password)}
-                    >Open in TablePlus</Button
-                >
+                <Button variant="ghost" size="sm" href={tablePlusUrl(tunnel, database, password)}>
+                    Open in TablePlus
+                </Button>
             {/if}
         </div>
     {/if}

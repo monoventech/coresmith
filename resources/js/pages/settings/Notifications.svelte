@@ -47,9 +47,9 @@
             >
                 Coresmith can't send email yet, so none of these arrive.
                 {#if emailMissing.can_set_up}
-                    <TextLink href="{route('settings.general')}#email" class="whitespace-nowrap max-sm:py-3.5"
-                        >Set up email</TextLink
-                    >
+                    <TextLink href="{route('settings.general')}#email" class="whitespace-nowrap max-sm:py-3.5">
+                        Set up email
+                    </TextLink>
                 {:else}
                     An owner can set it up.
                 {/if}

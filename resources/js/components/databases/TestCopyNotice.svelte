@@ -86,12 +86,12 @@
     {#if running && restore}
         <p class="m-0 flex items-start gap-2" role="status">
             <Spinner role="presentation" aria-hidden="true" class="mt-0.5 size-4 shrink-0" />
-            <span
-                ><span class="font-medium"
-                    >{restore.step === 'queued' ? 'Waiting to start.' : `Filling ${database} from ${source}.`}</span
-                >
-                {restoreStep(restore.step, source, true)}</span
-            >
+            <span>
+                <span class="font-medium">
+                    {restore.step === 'queued' ? 'Waiting to start.' : `Filling ${database} from ${source}.`}
+                </span>
+                {restoreStep(restore.step, source, true)}
+            </span>
         </p>
     {:else}
         {#if restore?.state === 'failed' && restore.error}
@@ -104,8 +104,9 @@
                 A test copy of <Link
                     href={copy.source.href}
                     class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline max-sm:py-2"
-                    >{source}</Link
-                >.
+                >
+                    {source}
+                </Link>.
             {:else if copy.source}
                 A test copy of <span class="font-mono">{source}</span>.
             {:else}
@@ -117,9 +118,9 @@
         {#if copy.refusal}
             <p class="m-0 mt-2 text-[12.5px] text-muted-foreground">{copy.refusal}</p>
         {:else if copy.refresh_href}
-            <Button variant="outline" size="sm" class="mt-3" onclick={() => (asking = true)}
-                >Refresh from {source}</Button
-            >
+            <Button variant="outline" size="sm" class="mt-3" onclick={() => (asking = true)}>
+                Refresh from {source}
+            </Button>
         {/if}
     {/if}
 </div>
@@ -129,10 +130,10 @@
         <form onsubmit={send}>
             <Dialog.Header>
                 <Dialog.Title>Refresh <span class="wrap-break-word">{database}</span> from {source}?</Dialog.Title>
-                <Dialog.Description
-                    >Everything in {database} is replaced with {source}'s data, and the hidden columns are hidden again.
-                    Its address, users and password stay the same.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Everything in {database} is replaced with {source}'s data, and the hidden columns are hidden again.
+                    Its address, users and password stay the same.
+                </Dialog.Description>
             </Dialog.Header>
 
             <fieldset class="m-0 mt-4 border-0 p-0">
@@ -146,9 +147,9 @@
                             )}
                         >
                             <RadioGroup.Item value={option.value} aria-labelledby="test-copy-refresh-{option.value}" />
-                            <span id="test-copy-refresh-{option.value}" class="text-[13.5px] font-medium"
-                                >{option.label}</span
-                            >
+                            <span id="test-copy-refresh-{option.value}" class="text-[13.5px] font-medium">
+                                {option.label}
+                            </span>
                         </label>
                     {/each}
                 </RadioGroup.Root>
@@ -169,9 +170,9 @@
                 {:else}
                     <p class="m-0 mt-4 text-[12.5px]">
                         {hidden}
-                        <Button variant="link" class="text-[12.5px] max-sm:min-h-11" onclick={() => (changing = true)}
-                            >Change the hidden columns</Button
-                        >
+                        <Button variant="link" class="text-[12.5px] max-sm:min-h-11" onclick={() => (changing = true)}>
+                            Change the hidden columns
+                        </Button>
                     </p>
                 {/if}
             {/if}
@@ -190,9 +191,9 @@
 
             <Dialog.Footer class="mt-5">
                 <Button type="button" variant="outline" onclick={() => (asking = false)}>Cancel</Button>
-                <Button type="submit" disabled={working || typed !== database || (changing && !ready)}
-                    >Refresh {database}</Button
-                >
+                <Button type="submit" disabled={working || typed !== database || (changing && !ready)}>
+                    Refresh {database}
+                </Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>

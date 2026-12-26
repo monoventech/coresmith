@@ -156,10 +156,10 @@
         <form class="flex flex-col gap-4" onsubmit={connect}>
             <Dialog.Header>
                 <Dialog.Title>Connect an app to {database}</Dialog.Title>
-                <Dialog.Description
-                    >Coresmith puts {database}'s address{password ? ' and password' : ''} in the app's variables, and updates
-                    them when they change.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Coresmith puts {database}'s address{password ? ' and password' : ''} in the app's variables, and updates
+                    them when they change.
+                </Dialog.Description>
             </Dialog.Header>
             <Command.Root shouldFilter={false} class="rounded-lg border border-border">
                 <Command.Input bind:value={query} oninput={typed} placeholder="Find an app" aria-label="Find an app" />
@@ -189,8 +189,9 @@
                                 <span class="min-w-0 truncate font-mono text-[12.5px] sm:flex-1">{app.name}</span>
                                 <span
                                     class="min-w-0 truncate text-[11.5px] text-muted-foreground empty:hidden sm:max-w-1/2"
-                                    >{[app.server, uses(app)].filter(Boolean).join(' · ')}</span
                                 >
+                                    {[app.server, uses(app)].filter(Boolean).join(' · ')}
+                                </span>
                             </span>
                         </Command.Item>
                     {/each}
@@ -264,9 +265,9 @@
             <FieldError message={error} />
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (open = false)}>Cancel</Button>
-                <Button type="submit" disabled={working || waits || picked === null || picked.reason !== null}
-                    >{restarts ? 'Connect and restart' : 'Connect'}</Button
-                >
+                <Button type="submit" disabled={working || waits || picked === null || picked.reason !== null}>
+                    {restarts ? 'Connect and restart' : 'Connect'}
+                </Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>

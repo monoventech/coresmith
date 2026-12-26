@@ -177,8 +177,9 @@
                             {#if app.server}
                                 <span
                                     class="mt-0.5 hidden truncate text-[11.5px] text-muted-foreground max-[900px]:block"
-                                    >{app.server}</span
                                 >
+                                    {app.server}
+                                </span>
                             {/if}
                         </span>
                         <span class="truncate text-muted-foreground max-[900px]:hidden">{app.server ?? ''}</span>
@@ -187,9 +188,9 @@
                                 <span class="flex min-w-0 items-center gap-2">
                                     <span class="min-w-0 truncate font-mono text-[12.5px]">{app.release}</span>
                                     {#if app.rolled_back}
-                                        <Badge variant="warning" class="shrink-0" data-testid="releases-rolled-back"
-                                            >rolled back</Badge
-                                        >
+                                        <Badge variant="warning" class="shrink-0" data-testid="releases-rolled-back">
+                                            rolled back
+                                        </Badge>
                                     {/if}
                                 </span>
                                 {#if app.tag || app.commit}
@@ -201,23 +202,23 @@
                                         {#if app.tag}<span class="shrink-0 font-mono">{app.tag}</span>{/if}
                                         {#if app.tag && app.commit}<span aria-hidden="true">·</span>{/if}
                                         {#if app.commit}<span class="shrink-0 font-mono">{app.commit}</span>{/if}
-                                        {#if app.commit && app.subject}<span class="min-w-0 truncate"
-                                                >{app.subject}</span
-                                            >{/if}
+                                        {#if app.commit && app.subject}<span class="min-w-0 truncate">
+                                                {app.subject}
+                                            </span>{/if}
                                     </span>
                                 {/if}
                             {:else}
                                 <span class="text-[12.5px] text-muted-foreground">Nothing live yet</span>
                             {/if}
                             {#if app.tag || app.when}
-                                <span class="mt-0.5 hidden text-[11.5px] text-muted-foreground max-[900px]:block"
-                                    >{[app.tag, app.when].filter(Boolean).join(' · ')}</span
-                                >
+                                <span class="mt-0.5 hidden text-[11.5px] text-muted-foreground max-[900px]:block">
+                                    {[app.tag, app.when].filter(Boolean).join(' · ')}
+                                </span>
                             {/if}
                         </span>
-                        <span class="text-muted-foreground max-[900px]:hidden" title={app.full ?? undefined}
-                            >{app.when ?? ''}</span
-                        >
+                        <span class="text-muted-foreground max-[900px]:hidden" title={app.full ?? undefined}>
+                            {app.when ?? ''}
+                        </span>
                         <ChevronRight
                             class="size-4 text-muted-foreground max-[900px]:col-start-2 max-[900px]:row-span-2 max-[900px]:row-start-1 max-[900px]:self-center"
                             aria-hidden="true"

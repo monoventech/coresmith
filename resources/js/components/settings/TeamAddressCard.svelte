@@ -36,9 +36,9 @@
     </p>
     <div class="flex min-h-10 items-center gap-2.5 border-t border-border">
         <span class="min-w-0 flex-1 truncate font-mono text-[12.5px]">{path}</span>
-        <button type="button" class="focus-ring quick-action h-8! px-3! text-[12.5px]!" onclick={copy}
-            >{copied ? 'Copied' : 'Copy'}</button
-        >
+        <button type="button" class="focus-ring quick-action h-8! px-3! text-[12.5px]!" onclick={copy}>
+            {copied ? 'Copied' : 'Copy'}
+        </button>
     </div>
 </div>
 
@@ -48,16 +48,16 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Change the team address</Dialog.Title>
-                    <Dialog.Description
-                        >Old links stop working straight away, so update any bookmarks you shared.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Old links stop working straight away, so update any bookmarks you shared.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4">
                     <Label for="team-slug" class="mb-1.5">Address</Label>
                     <div class="flex items-center gap-2">
-                        <span class="shrink-0 font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
-                            >{prefix}</span
-                        >
+                        <span class="shrink-0 font-mono text-[12.5px] text-muted-foreground max-sm:hidden">
+                            {prefix}
+                        </span>
                         <Input
                             id="team-slug"
                             name="slug"

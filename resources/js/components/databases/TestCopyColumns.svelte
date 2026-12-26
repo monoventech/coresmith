@@ -210,10 +210,13 @@
                             for="{id}-column-{at}"
                             class="flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center font-mono text-[12.5px] font-normal"
                             title={label}
-                            ><span class="max-w-full truncate">{label}</span>{#if missing.has(key)}<span
-                                    class="font-sans text-[11.5px] text-muted-foreground">Not in {database} now</span
-                                >{/if}</Label
                         >
+                            <span class="max-w-full truncate">{label}</span>{#if missing.has(key)}<span
+                                    class="font-sans text-[11.5px] text-muted-foreground"
+                                >
+                                    Not in {database} now
+                                </span>{/if}
+                        </Label>
                         {#if on}
                             <div class="w-28 shrink-0">
                                 <NativeSelect
@@ -232,16 +235,16 @@
 
         {#if pages > 1}
             <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[12.5px] text-muted-foreground">
-                <span aria-live="polite"
-                    >Columns {(page - 1) * PER_PAGE + 1} to {Math.min(page * PER_PAGE, matching.length)} of {matching.length}</span
-                >
+                <span aria-live="polite">
+                    Columns {(page - 1) * PER_PAGE + 1} to {Math.min(page * PER_PAGE, matching.length)} of {matching.length}
+                </span>
                 <span class="flex gap-2">
-                    <Button variant="outline" size="sm" disabled={page === 1} onclick={() => (page -= 1)}
-                        >Previous</Button
-                    >
-                    <Button variant="outline" size="sm" disabled={page === pages} onclick={() => (page += 1)}
-                        >Next</Button
-                    >
+                    <Button variant="outline" size="sm" disabled={page === 1} onclick={() => (page -= 1)}>
+                        Previous
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={page === pages} onclick={() => (page += 1)}>
+                        Next
+                    </Button>
                 </span>
             </div>
         {/if}
@@ -252,9 +255,9 @@
                     ? `Hides nothing, so the copy keeps ${database}'s data as it is.`
                     : `Hides ${count} ${count === 1 ? 'column' : 'columns'}.`}
             </p>
-            <Button variant="link" class="text-[12.5px] max-sm:min-h-11" onclick={() => show(!every)}
-                >{every ? 'Show the suggested ones' : 'Show every column'}</Button
-            >
+            <Button variant="link" class="text-[12.5px] max-sm:min-h-11" onclick={() => show(!every)}>
+                {every ? 'Show the suggested ones' : 'Show every column'}
+            </Button>
         </div>
     {/if}
     <FieldError message={error} />

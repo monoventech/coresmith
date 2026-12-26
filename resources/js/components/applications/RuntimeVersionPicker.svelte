@@ -109,9 +109,9 @@
                     class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1"
                 >
                     <span class="font-mono text-[13px]">{option.version}</span>
-                    {#if option.line === runtime.recommended}<span class="text-[12px] text-muted-foreground"
-                            >recommended</span
-                        >{/if}
+                    {#if option.line === runtime.recommended}<span class="text-[12px] text-muted-foreground">
+                            recommended
+                        </span>{/if}
                     {#if option.status.label}<Badge variant={option.status.tone}>{option.status.label}</Badge>{/if}
                 </span>
             </label>

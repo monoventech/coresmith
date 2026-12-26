@@ -17,8 +17,9 @@
         <Link
             href={billing.href}
             class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline"
-            >{action}</Link
         >
+            {action}
+        </Link>
     {:else if !billing?.read_only && !free}
         Ask an owner to change the plan.
     {/if}

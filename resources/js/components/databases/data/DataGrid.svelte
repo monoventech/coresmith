@@ -57,8 +57,9 @@
                 <th
                     scope="col"
                     class="sticky top-0 left-0 z-20 w-0 border-r border-b border-border bg-card px-2 text-right font-normal text-muted-foreground"
-                    ><span class="sr-only">Row</span></th
                 >
+                    <span class="sr-only">Row</span>
+                </th>
                 {#each columns as column, index (index)}
                     {@const sorted = sort === column.name}
                     <th
@@ -82,9 +83,9 @@
                                 {/if}
                             </span>
                             {#if column.type}
-                                <span class="block max-w-48 truncate text-[12px] font-normal text-muted-foreground"
-                                    >{column.type}</span
-                                >
+                                <span class="block max-w-48 truncate text-[12px] font-normal text-muted-foreground">
+                                    {column.type}
+                                </span>
                             {/if}
                         {/snippet}
                         {#if sortHref}
@@ -94,8 +95,10 @@
                                 preserveState
                                 preserveScroll
                                 class="focus-ring-inset block px-3 py-2 text-foreground no-underline hover:bg-accent/60"
-                                title="Sort by {column.name}">{@render heading()}</Link
+                                title="Sort by {column.name}"
                             >
+                                {@render heading()}
+                            </Link>
                         {:else}
                             <span class="block px-3 py-2">{@render heading()}</span>
                         {/if}
@@ -116,17 +119,20 @@
                             onclick={(event) => {
                                 event.stopPropagation()
                                 onopen(index)
-                            }}>{first + index}</button
+                            }}
                         >
+                            {first + index}
+                        </button>
                     </td>
                     {#each row as cell, column (column)}
                         <td
                             class="max-w-72 truncate border-b border-border px-3 py-1.5 font-mono group-hover:bg-accent/50"
-                            >{#if cell === null}<span class="text-muted-foreground">NULL</span>{:else}{cell.slice(
+                        >
+                            {#if cell === null}<span class="text-muted-foreground">NULL</span>{:else}{cell.slice(
                                     0,
                                     SHOWN
-                                )}{/if}</td
-                        >
+                                )}{/if}
+                        </td>
                     {/each}
                 </tr>
             {/each}

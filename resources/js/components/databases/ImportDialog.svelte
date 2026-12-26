@@ -91,13 +91,13 @@
         {#if step === 'where'}
             <Dialog.Header>
                 <Dialog.Title>Import data into {database.name}</Dialog.Title>
-                <Dialog.Description
-                    >{checking
+                <Dialog.Description>
+                    {checking
                         ? `Checking what's in ${database.name}…`
                         : empty
                           ? `${database.name} has no tables yet, so nothing is replaced.`
-                          : `It replaces everything in ${database.name}. Coresmith backs up what's there first, so you can go back.`}</Dialog.Description
-                >
+                          : `It replaces everything in ${database.name}. Coresmith backs up what's there first, so you can go back.`}
+                </Dialog.Description>
             </Dialog.Header>
             <form class="mt-4" onsubmit={next}>
                 <Label for="import-from" class="mb-1.5">Where the data is</Label>
@@ -124,17 +124,17 @@
                 <StopApps id="import" {apps} bind:stop {errors} />
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (open = false)}>Cancel</Button>
-                    <Button type="submit" disabled={processing || checking || from.trim() === ''}
-                        >{empty ? 'Import data' : 'Continue'}</Button
-                    >
+                    <Button type="submit" disabled={processing || checking || from.trim() === ''}>
+                        {empty ? 'Import data' : 'Continue'}
+                    </Button>
                 </Dialog.Footer>
             </form>
         {:else}
             <Dialog.Header>
                 <Dialog.Title>Type {database.name} to replace its data.</Dialog.Title>
-                <Dialog.Description
-                    >{database.name} stays as it is until the other data has been copied to {server.name}.</Dialog.Description
-                >
+                <Dialog.Description>
+                    {database.name} stays as it is until the other data has been copied to {server.name}.
+                </Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
                 <TypeToConfirm
@@ -152,8 +152,10 @@
                     variant="destructive"
                     type="button"
                     disabled={processing || typed !== database.name}
-                    onclick={() => start(typed)}>Replace its data</Button
+                    onclick={() => start(typed)}
                 >
+                    Replace its data
+                </Button>
             </Dialog.Footer>
         {/if}
     </Dialog.Content>

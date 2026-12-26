@@ -93,8 +93,10 @@
                         'max-sm:min-h-11 max-sm:border max-sm:border-border max-sm:px-3.5',
                         active === section.id &&
                             'font-semibold text-foreground shadow-[inset_0_-2px_0_var(--foreground)] max-sm:border-foreground max-sm:bg-foreground max-sm:text-background max-sm:shadow-none'
-                    )}>{section.label}</a
+                    )}
                 >
+                    {section.label}
+                </a>
             </li>
         {/each}
     </ul>

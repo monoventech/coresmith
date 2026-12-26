@@ -147,11 +147,11 @@
 
 {#snippet summary(id: string, text: string)}
     {@const items = text.split(' · ')}
-    <span {id} class="text-[12px] text-muted-foreground"
-        >{#each items as item, index (index)}<span class="inline-block" data-testid="plan-summary-item"
-                >{item}{#if index < items.length - 1}&nbsp;·&nbsp;{/if}</span
-            >{/each}</span
-    >
+    <span {id} class="text-[12px] text-muted-foreground">
+        {#each items as item, index (index)}<span class="inline-block" data-testid="plan-summary-item">
+                {item}{#if index < items.length - 1}&nbsp;·&nbsp;{/if}
+            </span>{/each}
+    </span>
 {/snippet}
 
 <Dialog.Root bind:open>
@@ -170,10 +170,9 @@
                 class="mt-4 flex-wrap"
             >
                 <ToggleGroup.Item value="month" class={periodChip}>Monthly</ToggleGroup.Item>
-                <ToggleGroup.Item value="year" class={periodChip}
-                    >Yearly {#if yearlyNote}<span class="font-normal text-muted-foreground">· {yearlyNote}</span
-                        >{/if}</ToggleGroup.Item
-                >
+                <ToggleGroup.Item value="year" class={periodChip}>
+                    Yearly {#if yearlyNote}<span class="font-normal text-muted-foreground">· {yearlyNote}</span>{/if}
+                </ToggleGroup.Item>
             </ToggleGroup.Root>
         {/if}
 
@@ -250,8 +249,9 @@
                         target="_blank"
                         rel="noopener noreferrer"
                         class="focus-ring mt-1.5 inline-block rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
-                        >Read how to self-host</a
                     >
+                        Read how to self-host
+                    </a>
                     <div class="mt-3 flex flex-col gap-1.5 border-t border-border pt-3">
                         <Label for="move-code">Move code</Label>
                         <p class="m-0 text-muted-foreground" id="move-code-hint">
@@ -277,8 +277,9 @@
                                 <Link
                                     href={link.href}
                                     class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
-                                    >{link.label}</Link
                                 >
+                                    {link.label}
+                                </Link>
                             {/each}
                         </div>
                     </div>
@@ -300,8 +301,10 @@
                     type="button"
                     variant={selfHosted && !moving ? 'destructive' : 'default'}
                     disabled={blocked || processing}
-                    onclick={submit}>{action}</Button
+                    onclick={submit}
                 >
+                    {action}
+                </Button>
             {/if}
         </Dialog.Footer>
     </Dialog.Content>

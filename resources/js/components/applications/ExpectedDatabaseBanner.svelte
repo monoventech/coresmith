@@ -31,16 +31,20 @@
                     type="button"
                     class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-auto! max-sm:min-h-11 max-sm:py-2! max-sm:text-left"
                     disabled={working}
-                    onclick={() => banner.create && use(banner.create.value)}>{banner.create.label}</button
+                    onclick={() => banner.create && use(banner.create.value)}
                 >
+                    {banner.create.label}
+                </button>
             {/if}
             {#if banner.existing.length === 1}
                 <button
                     type="button"
                     class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11!"
                     disabled={working}
-                    onclick={() => use(banner.existing[0].value)}>Use {banner.existing[0].label}</button
+                    onclick={() => use(banner.existing[0].value)}
                 >
+                    Use {banner.existing[0].label}
+                </button>
             {:else if banner.existing.length > 1}
                 <div class="flex items-center gap-2 max-sm:w-full">
                     <NativeSelect
@@ -54,8 +58,10 @@
                         type="button"
                         class="focus-ring quick-action h-8! shrink-0 px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:h-11!"
                         disabled={working || picked === ''}
-                        onclick={() => use(picked)}>Use it</button
+                        onclick={() => use(picked)}
                     >
+                        Use it
+                    </button>
                 </div>
             {/if}
         </div>

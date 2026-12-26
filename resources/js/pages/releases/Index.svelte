@@ -119,9 +119,9 @@
     <div class="min-w-0">
         <div class="flex min-w-0 items-start gap-1">
             <h1 class="type-h1 m-0 min-w-0 wrap-break-word">
-                {application ? 'Releases · ' : 'Releases'}{#if application}<span class="font-mono font-medium"
-                        >{application.name}</span
-                    >{/if}
+                {application ? 'Releases · ' : 'Releases'}{#if application}<span class="font-mono font-medium">
+                        {application.name}
+                    </span>{/if}
             </h1>
             {#if application}
                 <span class="mt-0.5 shrink-0"><AppSwitcher href={appsHref} current={application.id} /></span>
@@ -142,10 +142,10 @@
         data-testid="rolled-back"
     >
         <Undo2 class="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
-        <span class="min-w-0"
-            >Rolled back. <span class="font-mono text-[12.5px] break-all">releases/{application.rolled_back}</span> is live.
-            The newer release stays on disk.</span
-        >
+        <span class="min-w-0">
+            Rolled back. <span class="font-mono text-[12.5px] break-all">releases/{application.rolled_back}</span> is live.
+            The newer release stays on disk.
+        </span>
     </div>
 {/if}
 
@@ -159,9 +159,9 @@
                 {#if application && can.deploy}
                     <Button disabled={working} onclick={() => deploy()}>Deploy</Button>
                 {:else}
-                    <Button variant="outline" href={application?.href ?? route('dashboard')}
-                        >{application ? `Open ${application.name}` : 'Open the fleet'}</Button
-                    >
+                    <Button variant="outline" href={application?.href ?? route('dashboard')}>
+                        {application ? `Open ${application.name}` : 'Open the fleet'}
+                    </Button>
                 {/if}
             {/snippet}
         </EmptyState>
@@ -188,12 +188,9 @@
                 data-current={release.current}
             >
                 <span class="block min-w-0">
-                    <span class="block truncate font-mono text-[13px]"
-                        ><span class="max-sm:hidden">releases/</span>{release.directory.replace(
-                            /^releases\//,
-                            ''
-                        )}</span
-                    >
+                    <span class="block truncate font-mono text-[13px]">
+                        <span class="max-sm:hidden">releases/</span>{release.directory.replace(/^releases\//, '')}
+                    </span>
                     {#if release.subject || release.commit}
                         <span
                             class="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[11.5px] text-muted-foreground max-[900px]:line-clamp-2 max-[900px]:block"
@@ -201,22 +198,26 @@
                             {#if release.subject}
                                 <span
                                     class="min-w-0 truncate text-foreground/80 max-[900px]:inline max-[900px]:whitespace-normal"
-                                    data-testid="release-subject">{release.subject}</span
+                                    data-testid="release-subject"
                                 >
+                                    {release.subject}
+                                </span>
                             {/if}
                             {#if release.commit}
                                 <span
                                     class="shrink-0 whitespace-nowrap max-[900px]:inline max-[900px]:whitespace-normal"
-                                    >{release.subject ? '· ' : ''}commit
-                                    <span class="font-mono">{release.commit}</span
-                                    >{#if release.author}{` by ${release.author}`}{/if}</span
                                 >
+                                    {release.subject ? '· ' : ''}commit
+                                    <span class="font-mono">
+                                        {release.commit}
+                                    </span>{#if release.author}{` by ${release.author}`}{/if}
+                                </span>
                             {/if}
                         </span>
                     {/if}
-                    <span class="mt-0.5 hidden text-[11.5px] text-muted-foreground max-[900px]:block"
-                        >{[release.tag, release.branch, release.when].filter(Boolean).join(' · ')}</span
-                    >
+                    <span class="mt-0.5 hidden text-[11.5px] text-muted-foreground max-[900px]:block">
+                        {[release.tag, release.branch, release.when].filter(Boolean).join(' · ')}
+                    </span>
                 </span>
                 {#if tagged}
                     <span class="inline-flex items-center gap-2 max-[900px]:hidden">
@@ -226,17 +227,19 @@
                                 class={cn(
                                     'text-[11px]',
                                     release.signed ? 'text-success-strong' : 'text-muted-foreground'
-                                )}>{release.signed ? 'signed' : 'unsigned'}</span
+                                )}
                             >
+                                {release.signed ? 'signed' : 'unsigned'}
+                            </span>
                         {/if}
                     </span>
                 {/if}
-                <span class="font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                    >{release.branch ?? '—'}</span
-                >
-                <span class="text-muted-foreground max-[900px]:hidden" title={release.full ?? undefined}
-                    >{release.when ?? '—'}</span
-                >
+                <span class="font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden">
+                    {release.branch ?? '—'}
+                </span>
+                <span class="text-muted-foreground max-[900px]:hidden" title={release.full ?? undefined}>
+                    {release.when ?? '—'}
+                </span>
                 <span
                     class={cn(
                         'flex justify-end',
@@ -253,8 +256,10 @@
                                     type="button"
                                     class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:opacity-50 max-sm:h-11!"
                                     disabled={working}
-                                    onclick={() => deploy(release.pin)}>Deploy this commit</button
+                                    onclick={() => deploy(release.pin)}
                                 >
+                                    Deploy this commit
+                                </button>
                             {/if}
                         </span>
                     {:else if !release.on_disk}
@@ -263,8 +268,10 @@
                         <button
                             type="button"
                             class="focus-ring quick-action h-8! px-3! text-[12.5px]!"
-                            onclick={() => (target = release)}>Roll back to this</button
+                            onclick={() => (target = release)}
                         >
+                            Roll back to this
+                        </button>
                     {/if}
                 </span>
             </div>

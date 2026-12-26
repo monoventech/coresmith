@@ -118,11 +118,11 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Detach {server.name}?</Dialog.Title>
-            <Dialog.Description
-                >{cloud.uncertain
+            <Dialog.Description>
+                {cloud.uncertain
                     ? `Coresmith could not confirm whether ${cloud.provider} created ${server.name}. Check your ${cloud.provider} account and delete it there if it exists.`
-                    : `Coresmith stops managing ${server.name}. It keeps running at ${cloud.provider}, and ${cloud.provider} keeps billing for it.`}</Dialog.Description
-            >
+                    : `Coresmith stops managing ${server.name}. It keeps running at ${cloud.provider}, and ${cloud.provider} keeps billing for it.`}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (detaching = false)}>Keep it</Button>
@@ -135,9 +135,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Remove {server.name}?</Dialog.Title>
-            <Dialog.Description
-                >Nothing was created at {cloud.provider}, so there is nothing to destroy.</Dialog.Description
-            >
+            <Dialog.Description>
+                Nothing was created at {cloud.provider}, so there is nothing to destroy.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (removing = false)}>Keep it</Button>

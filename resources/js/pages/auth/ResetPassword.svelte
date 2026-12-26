@@ -48,9 +48,9 @@
                 <PasswordInput id="password_confirmation" name="password_confirmation" autocomplete="new-password" />
                 <InputError message={errors.password_confirmation} />
             </div>
-            <Button type="submit" class="w-full" disabled={processing} data-test="reset-password-button"
-                >Save the new password</Button
-            >
+            <Button type="submit" class="w-full" disabled={processing} data-test="reset-password-button">
+                Save the new password
+            </Button>
         </div>
     {/snippet}
 </Form>

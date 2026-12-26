@@ -125,12 +125,12 @@
                                 aria-describedby={`redis-role-${option.value}-note`}
                             />
                             <span class="flex min-w-0 flex-col gap-0.5">
-                                <span id={`redis-role-${option.value}`} class="text-[13.5px] font-medium"
-                                    >{option.label}</span
-                                >
-                                <span id={`redis-role-${option.value}-note`} class="text-[12px] text-muted-foreground"
-                                    >{option.description}</span
-                                >
+                                <span id={`redis-role-${option.value}`} class="text-[13.5px] font-medium">
+                                    {option.label}
+                                </span>
+                                <span id={`redis-role-${option.value}-note`} class="text-[12px] text-muted-foreground">
+                                    {option.description}
+                                </span>
                             </span>
                         </label>
                     {/each}

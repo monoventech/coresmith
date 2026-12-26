@@ -129,8 +129,10 @@
                         size="sm"
                         class="max-sm:h-11"
                         disabled={reading}
-                        onclick={() => readTables()}>{reading ? 'Trying…' : 'Try again'}</Button
+                        onclick={() => readTables()}
                     >
+                        {reading ? 'Trying…' : 'Try again'}
+                    </Button>
                 {/snippet}
             </DataTrouble>
         {:else if list === null}

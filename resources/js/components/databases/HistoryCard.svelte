@@ -137,8 +137,9 @@
                 <Link
                     href={route('teams.index')}
                     class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline"
-                    >Connect one in Settings, Team</Link
                 >
+                    Connect one in Settings, Team
+                </Link>
             </p>
         {:else if history.plan_note}
             <div class="mt-3"><PlanNote note={history.plan_note} /></div>
@@ -148,8 +149,10 @@
                     variant="outline"
                     size="sm"
                     disabled={busy || stopped || working}
-                    onclick={() => (asking = 'on')}>Turn on</Button
+                    onclick={() => (asking = 'on')}
                 >
+                    Turn on
+                </Button>
             </div>
         {/if}
         {#if history.state === 'failed' && history.can_turn_off}
@@ -229,8 +232,10 @@
                                 <button
                                     type="button"
                                     class="focus-ring min-h-7 cursor-pointer rounded-sm text-[12.5px] font-medium text-primary-strong underline-offset-4 hover:underline max-sm:min-h-11"
-                                    onclick={() => ((picked = each.moment), (errors = {}))}>{each.label}</button
+                                    onclick={() => ((picked = each.moment), (errors = {}))}
                                 >
+                                    {each.label}
+                                </button>
                             {/each}
                         </div>
                     {/if}
@@ -247,8 +252,9 @@
                             size="sm"
                             class="max-sm:h-11"
                             disabled={busy || working || chosen === '' || (history.places.length > 0 && on === '')}
-                            >{working ? 'Starting…' : 'Make a database as it was'}</Button
                         >
+                            {working ? 'Starting…' : 'Make a database as it was'}
+                        </Button>
                     </div>
                 </form>
             {/if}
@@ -262,29 +268,29 @@
 
 {#snippet turnOff()}
     <div class="mt-4 border-t border-border pt-3.5">
-        <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (asking = 'off')}
-            >Turn off</Button
-        >
+        <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (asking = 'off')}>
+            Turn off
+        </Button>
     </div>
 {/snippet}
 
 <Dialog.Root open={asking !== null} onOpenChange={(open) => !open && (asking = null)}>
     <Dialog.Content>
         <Dialog.Header>
-            <Dialog.Title
-                >{asking === 'off' ? 'Turn off going back in time?' : 'Turn on going back in time?'}</Dialog.Title
-            >
-            <Dialog.Description
-                >{asking === 'off'
+            <Dialog.Title>
+                {asking === 'off' ? 'Turn off going back in time?' : 'Turn on going back in time?'}
+            </Dialog.Title>
+            <Dialog.Description>
+                {asking === 'off'
                     ? `Coresmith stops keeping changes to ${server.name}'s ${history.engine} databases and deletes these copies from your bucket. Your other backups carry on.`
-                    : `It covers every ${history.engine} database on ${server.name}. Coresmith sends their changes to your bucket every minute and a full copy every night, and keeps 7 days of them. ${history.restarts ? `${history.engine} restarts once now, so apps can't reach it for a few seconds.` : 'Nothing restarts.'}`}</Dialog.Description
-            >
+                    : `It covers every ${history.engine} database on ${server.name}. Coresmith sends their changes to your bucket every minute and a full copy every night, and keeps 7 days of them. ${history.restarts ? `${history.engine} restarts once now, so apps can't reach it for a few seconds.` : 'Nothing restarts.'}`}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (asking = null)}>Cancel</Button>
-            <Button variant={asking === 'off' ? 'destructive' : 'default'} disabled={working} onclick={change}
-                >{asking === 'off' ? 'Turn it off' : 'Turn it on'}</Button
-            >
+            <Button variant={asking === 'off' ? 'destructive' : 'default'} disabled={working} onclick={change}>
+                {asking === 'off' ? 'Turn it off' : 'Turn it on'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

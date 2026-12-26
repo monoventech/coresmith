@@ -36,7 +36,9 @@
             class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-2 hover:underline"
             href={type.token_url}
             target="_blank"
-            rel="noopener noreferrer">Open {type.label} token settings</a
+            rel="noopener noreferrer"
         >
+            Open {type.label} token settings
+        </a>
     </p>
 </div>

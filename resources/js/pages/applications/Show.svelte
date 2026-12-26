@@ -776,8 +776,10 @@
 </script>
 
 {#snippet dotted(name: string)}{#each name.split('.') as part, index (index)}{#if index > 0}<wbr />.{/if}<span
-            class={part.length <= 30 ? 'whitespace-nowrap' : undefined}>{part}</span
-        >{/each}{/snippet}
+            class={part.length <= 30 ? 'whitespace-nowrap' : undefined}
+        >
+            {part}
+        </span>{/each}{/snippet}
 
 <AppHead title={application.name} />
 
@@ -789,9 +791,9 @@
             <h1 class="type-h1 m-0 font-mono font-medium wrap-anywhere max-sm:text-[24px]">
                 {application.name}
             </h1>
-            <Badge variant={application.state.tone} dot pulse={application.state.key === 'deploying'}
-                >{application.state.label}</Badge
-            >
+            <Badge variant={application.state.tone} dot pulse={application.state.key === 'deploying'}>
+                {application.state.label}
+            </Badge>
             <button
                 type="button"
                 class={cn(
@@ -809,23 +811,24 @@
         </div>
         <p class="type-body-sm mt-1.5 text-muted-foreground max-sm:text-[12.5px]">
             <span>{application.kind} · {application.runtime}</span>
-            <span data-testid="app-server"
-                >· on {#if server.href}<Link
+            <span data-testid="app-server">
+                · on {#if server.href}<Link
                         href={server.href}
                         class="focus-ring rounded-sm font-mono text-[13px] text-muted-foreground max-sm:text-[12px]"
-                        >{server.name}</Link
-                    >{:else}<span class="font-mono text-[13px] max-sm:text-[12px]">{server.name}</span>{/if}</span
-            >
-            {#if place}<span data-testid="app-project"
-                    >· {#if place.href}<Link href={place.href} class="focus-ring rounded-sm text-muted-foreground"
-                            >{place.label}</Link
-                        >{:else}{place.label}{/if}</span
-                >{/if}
-            {#if application.domain}<span class="sm:hidden"
-                    >· <span class="inline-block max-w-full truncate align-bottom font-mono text-[12px]"
-                        >{application.domain}</span
-                    ></span
-                >{/if}
+                    >
+                        {server.name}
+                    </Link>{:else}<span class="font-mono text-[13px] max-sm:text-[12px]">{server.name}</span>{/if}
+            </span>
+            {#if place}<span data-testid="app-project">
+                    · {#if place.href}<Link href={place.href} class="focus-ring rounded-sm text-muted-foreground">
+                            {place.label}
+                        </Link>{:else}{place.label}{/if}
+                </span>{/if}
+            {#if application.domain}<span class="sm:hidden">
+                    · <span class="inline-block max-w-full truncate align-bottom font-mono text-[12px]">
+                        {application.domain}
+                    </span>
+                </span>{/if}
         </p>
         {#if application.tags.length > 0 || application.tags_href}
             <div class="mt-2" data-testid="app-tags-row">
@@ -847,8 +850,10 @@
                     disabled={working || application.repository_check !== null}
                     aria-describedby={application.repository_check ? 'repository-check-heading' : undefined}
                     onclick={() => deploy()}
-                    class="max-sm:w-full sm:hidden">Deploy</Button
+                    class="max-sm:w-full sm:hidden"
                 >
+                    Deploy
+                </Button>
             {/if}
             {#if application.visit_href}
                 <Button
@@ -859,26 +864,31 @@
                     title={application.domain}
                     class="max-sm:w-full"
                     data-testid="visit-app"
-                    >Visit<span class="sr-only">{` ${application.domain}, opens in a new tab`}</span><ExternalLink
-                        aria-hidden="true"
-                    /></Button
                 >
+                    Visit<span class="sr-only">{` ${application.domain}, opens in a new tab`}</span><ExternalLink
+                        aria-hidden="true"
+                    />
+                </Button>
             {/if}
             {#if can.viewLogs}
                 <Button
                     variant="outline"
                     href={application.logs_href}
                     class="max-sm:w-full sm:hidden"
-                    data-testid="open-logs-phone">Logs</Button
+                    data-testid="open-logs-phone"
                 >
+                    Logs
+                </Button>
             {/if}
             {#if application.terminal_href}
                 <Button
                     variant="outline"
                     href={application.terminal_href}
                     class="max-sm:w-full"
-                    data-testid="open-terminal">Terminal</Button
+                    data-testid="open-terminal"
                 >
+                    Terminal
+                </Button>
             {/if}
             {#if can.update}
                 <Button variant="outline" class="max-sm:w-full" onclick={openRename}>Rename</Button>
@@ -892,8 +902,10 @@
         <button
             type="button"
             class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
-            onclick={() => (moving = true)}>Move it</button
+            onclick={() => (moving = true)}
         >
+            Move it
+        </button>
     {/snippet}
     <AwayNotice
         server={server.name}
@@ -928,8 +940,10 @@
             <button
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
-                onclick={power}>Start it</button
+                onclick={power}
             >
+                Start it
+            </button>
         {/if}
     </div>
 {/if}
@@ -952,21 +966,23 @@
     >
         <OctagonAlert class="size-4.5 shrink-0 text-destructive max-sm:size-4" />
         <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
-            <span class="font-semibold"
-                >{application.last_failed_live
+            <span class="font-semibold">
+                {application.last_failed_live
                     ? 'The last deploy went live but did not finish.'
-                    : 'The last deploy failed, so nothing changed.'}</span
-            >
+                    : 'The last deploy failed, so nothing changed.'}
+            </span>
             {` ${failedDeploy}`}
         </span>
         <Link
             href={application.latest_deployment.href}
-            class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!">Read the log</Link
+            class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
         >
+            Read the log
+        </Link>
         {#if setup.href}
-            <Link href={setup.href} class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:h-11!"
-                >Edit setup</Link
-            >
+            <Link href={setup.href} class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:h-11!">
+                Edit setup
+            </Link>
         {/if}
     </div>
 {/if}
@@ -1023,8 +1039,10 @@
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
                 disabled={cronBusy}
-                onclick={retryCron}>Try again</button
+                onclick={retryCron}
             >
+                Try again
+            </button>
         {/if}
     </div>
 {/if}
@@ -1036,9 +1054,9 @@
     >
         <TriangleAlert class="size-4.5 shrink-0 text-warning max-sm:size-4" />
         <span class="min-w-0 flex-1 text-[13.5px] max-sm:text-[12.5px]">
-            <span class="font-semibold"
-                >{`The ${application.oom.process} process was killed ${application.oom.when} for going over its ${application.oom.limit_mb} MB memory limit.`}</span
-            >
+            <span class="font-semibold">
+                {`The ${application.oom.process} process was killed ${application.oom.when} for going over its ${application.oom.limit_mb} MB memory limit.`}
+            </span>
             {` it was started again. If it keeps happening, the app needs more memory than the ${application.oom.size} size gives it.`}
         </span>
     </div>
@@ -1051,9 +1069,9 @@
     >
         <TriangleAlert class="size-4.5 shrink-0 text-warning max-sm:size-4" />
         <span class="min-w-0 flex-1 text-[13.5px] max-sm:text-[12.5px]">
-            <span class="font-semibold"
-                >{`This app runs ${application.runtime_eol.runtime}, which stopped getting security fixes on ${application.runtime_eol.ended}.`}</span
-            >
+            <span class="font-semibold">
+                {`This app runs ${application.runtime_eol.runtime}, which stopped getting security fixes on ${application.runtime_eol.ended}.`}
+            </span>
             {` ${application.runtime_eol.fix}`}
         </span>
     </div>
@@ -1066,9 +1084,9 @@
     >
         <CircleArrowUp class="size-4.5 shrink-0 text-muted-foreground max-sm:size-4" />
         <span class="min-w-0 flex-1 text-[13.5px] max-sm:text-[12.5px]">
-            <span class="font-semibold"
-                >{`PHP ${held.newest} is out. composer.lock holds this app on ${held.current}.`}</span
-            >
+            <span class="font-semibold">
+                {`PHP ${held.newest} is out. composer.lock holds this app on ${held.current}.`}
+            </span>
             Run <code class="font-mono text-[12.5px]">{held.command}</code>, commit composer.lock and deploy.
         </span>
     </div>
@@ -1081,19 +1099,21 @@
     >
         <TriangleAlert class="size-4.5 shrink-0 text-warning max-sm:size-4" />
         <span class="min-w-0 flex-1 text-[13.5px] max-sm:basis-[calc(100%-1.75rem)] max-sm:text-[12.5px]">
-            <span class="font-semibold"
-                >This app clones <span class="font-mono text-[12.5px] max-sm:text-[12px]"
-                    >{application.github.repository}</span
-                >
+            <span class="font-semibold">
+                This app clones <span class="font-mono text-[12.5px] max-sm:text-[12px]">
+                    {application.github.repository}
+                </span>
                 through GitHub, and that connection
-                {application.github.problem === 'suspended' ? 'is suspended' : 'was removed'}.</span
-            >
+                {application.github.problem === 'suspended' ? 'is suspended' : 'was removed'}.
+            </span>
             Public repositories still deploy. Private ones need GitHub connected again.
         </span>
         <Link
             href={application.github.settings_href}
-            class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!">Open Git settings</Link
+            class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
         >
+            Open Git settings
+        </Link>
     </div>
 {/if}
 
@@ -1125,11 +1145,11 @@
                 <CardFacts testid="release-facts">
                     <CardFact label="Release" mono>{release.id}</CardFact>
                     {#if release.commit}
-                        <CardFact label="Commit" mono
-                            >{release.commit}{#if release.branch}<span class="font-sans text-muted-foreground"
-                                    >&nbsp;on&nbsp;</span
-                                >{release.branch}{/if}</CardFact
-                        >
+                        <CardFact label="Commit" mono>
+                            {release.commit}{#if release.branch}<span class="font-sans text-muted-foreground">
+                                    &nbsp;on&nbsp;
+                                </span>{release.branch}{/if}
+                        </CardFact>
                     {:else if release.branch}
                         <CardFact label="Branch" mono>{release.branch}</CardFact>
                     {/if}
@@ -1148,8 +1168,9 @@
                         <Link
                             href={application.deployments_href}
                             class="focus-ring rounded-sm py-2 text-[12.5px] font-medium text-muted-foreground no-underline hover:text-foreground max-sm:py-3.5"
-                            >See all</Link
                         >
+                            See all
+                        </Link>
                     </div>
                     <ul class="m-0 list-none p-0">
                         {#each recent_deploys as deploy (deploy.id)}
@@ -1163,19 +1184,22 @@
                                             deployDots.default}"
                                         aria-hidden="true"
                                     ></span>
-                                    <span class="truncate"
-                                        >{deploy.state.label}{#if deploy.release}<span
+                                    <span class="truncate">
+                                        {deploy.state.label}{#if deploy.release}<span
                                                 class="font-mono text-[12.5px] text-muted-foreground"
-                                                >{` · ${deploy.release}`}</span
-                                            >{/if}</span
-                                    >
+                                            >
+                                                {` · ${deploy.release}`}
+                                            </span>{/if}
+                                    </span>
                                     <span
                                         class="text-right text-[12.5px] text-muted-foreground"
-                                        title={deploy.full ?? undefined}>{deploy.when ?? ''}</span
+                                        title={deploy.full ?? undefined}
                                     >
-                                    <span class="text-right font-mono text-[12px] text-muted-foreground max-sm:hidden"
-                                        >{deploy.duration ?? ''}</span
-                                    >
+                                        {deploy.when ?? ''}
+                                    </span>
+                                    <span class="text-right font-mono text-[12px] text-muted-foreground max-sm:hidden">
+                                        {deploy.duration ?? ''}
+                                    </span>
                                 </Link>
                             </li>
                         {/each}
@@ -1274,9 +1298,9 @@
         {/snippet}
         {#snippet domainActions()}
             {#if domains.length > 0}
-                <Button variant="ghost" size="sm" disabled={checkingReach} onclick={checkReach}
-                    >{reachChecked.length > 0 ? 'Check again' : 'Check from outside'}</Button
-                >
+                <Button variant="ghost" size="sm" disabled={checkingReach} onclick={checkReach}>
+                    {reachChecked.length > 0 ? 'Check again' : 'Check from outside'}
+                </Button>
             {/if}
             <Button variant="outline" size="sm" onclick={openDomain}>Add domain</Button>
         {/snippet}
@@ -1294,16 +1318,18 @@
                 >
                     <span
                         class="min-w-0 flex-1 truncate py-2 font-mono text-[12.5px] max-sm:overflow-visible max-sm:wrap-anywhere max-sm:whitespace-normal"
-                        title={domain}>{@render dotted(domain)}</span
+                        title={domain}
                     >
+                        {@render dotted(domain)}
+                    </span>
                     {#if certificate}
-                        <Badge variant={certificateTones[certificate.state]} title={certificate.title}
-                            >{certificate.label}</Badge
-                        >
+                        <Badge variant={certificateTones[certificate.state]} title={certificate.title}>
+                            {certificate.label}
+                        </Badge>
                     {/if}
-                    <span class="text-[12px] text-muted-foreground" data-testid="domain-role"
-                        >{domainRole(domain, index)}</span
-                    >
+                    <span class="text-[12px] text-muted-foreground" data-testid="domain-role">
+                        {domainRole(domain, index)}
+                    </span>
                     {#if application.domain_remove_href}
                         <button
                             type="button"
@@ -1311,8 +1337,10 @@
                             aria-label="Remove {domain}"
                             title="Remove {domain}"
                             onclick={() => askToDrop(domain)}
-                            data-testid="domain-remove"><X class="size-4" aria-hidden="true" /></button
+                            data-testid="domain-remove"
                         >
+                            <X class="size-4" aria-hidden="true" />
+                        </button>
                     {/if}
                 </div>
             {:else}
@@ -1327,26 +1355,26 @@
                     data-testid="default-address-offer"
                 >
                     {#if offer.state === 'open' && offer.address}
-                        <span class="min-w-0 flex-1 basis-56"
-                            >This app can answer at <span class="font-mono text-[12px] wrap-anywhere text-foreground"
-                                >{offer.address}</span
-                            >.</span
-                        >
-                        <Button variant="outline" size="sm" disabled={working} onclick={useDefaultAddress}
-                            >Add the address</Button
-                        >
+                        <span class="min-w-0 flex-1 basis-56">
+                            This app can answer at <span class="font-mono text-[12px] wrap-anywhere text-foreground">
+                                {offer.address}
+                            </span>.
+                        </span>
+                        <Button variant="outline" size="sm" disabled={working} onclick={useDefaultAddress}>
+                            Add the address
+                        </Button>
                     {:else if offer.address}
-                        <span class="min-w-0 flex-1 basis-56"
-                            ><span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.address}</span>
+                        <span class="min-w-0 flex-1 basis-56">
+                            <span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.address}</span>
                             {offer.state === 'taken' ? 'is taken' : "isn't available"}, so this app has no address on
                             <span class="font-mono text-[12px] text-foreground">{offer.domain}</span>. Rename the app to
-                            give it one.</span
-                        >
+                            give it one.
+                        </span>
                     {:else}
-                        <span class="min-w-0 flex-1 basis-56"
-                            >Give the app a name with a letter or number, and it can answer at that name on
-                            <span class="font-mono text-[12px] text-foreground">{offer.domain}</span>.</span
-                        >
+                        <span class="min-w-0 flex-1 basis-56">
+                            Give the app a name with a letter or number, and it can answer at that name on
+                            <span class="font-mono text-[12px] text-foreground">{offer.domain}</span>.
+                        </span>
                     {/if}
                 </div>
             {/if}
@@ -1358,16 +1386,18 @@
                 >
                     <span
                         class="min-w-0 flex-1 truncate py-2 font-mono text-[12.5px] max-sm:overflow-visible max-sm:wrap-anywhere max-sm:whitespace-normal"
-                        title={redirect.domain}>{@render dotted(redirect.domain)}</span
+                        title={redirect.domain}
                     >
+                        {@render dotted(redirect.domain)}
+                    </span>
                     {#if certificate && !waitingForDns(redirect.domain)}
-                        <Badge variant={certificateTones[certificate.state]} title={certificate.title}
-                            >{certificate.label}</Badge
-                        >
+                        <Badge variant={certificateTones[certificate.state]} title={certificate.title}>
+                            {certificate.label}
+                        </Badge>
                     {/if}
-                    <span class="text-[12px] text-muted-foreground" title="Sends visitors to {redirect.to}"
-                        >redirect<span class="sr-only"> to {redirect.to}</span></span
-                    >
+                    <span class="text-[12px] text-muted-foreground" title="Sends visitors to {redirect.to}">
+                        redirect<span class="sr-only"> to {redirect.to}</span>
+                    </span>
                     {#if application.redirect_href}
                         <button
                             type="button"
@@ -1376,8 +1406,10 @@
                             title="Stop redirecting {redirect.domain}"
                             disabled={working}
                             onclick={() => stopRedirect(redirect)}
-                            data-testid="redirect-remove"><X class="size-4" aria-hidden="true" /></button
+                            data-testid="redirect-remove"
                         >
+                            <X class="size-4" aria-hidden="true" />
+                        </button>
                     {/if}
                 </div>
             {/each}
@@ -1386,14 +1418,14 @@
                     class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-3 text-[12.5px] text-muted-foreground max-sm:px-4"
                     data-testid="redirect-offer"
                 >
-                    <span class="min-w-0 flex-1 basis-56"
-                        ><span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.domain}</span> can
+                    <span class="min-w-0 flex-1 basis-56">
+                        <span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.domain}</span> can
                         redirect to
-                        <span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.to}</span>.</span
-                    >
-                    <Button variant="outline" size="sm" disabled={working} onclick={() => startRedirect(offer)}
-                        >Add the redirect</Button
-                    >
+                        <span class="font-mono text-[12px] wrap-anywhere text-foreground">{offer.to}</span>.
+                    </span>
+                    <Button variant="outline" size="sm" disabled={working} onclick={() => startRedirect(offer)}>
+                        Add the redirect
+                    </Button>
                 </div>
             {/each}
             {#if advice.length > 0}
@@ -1483,9 +1515,9 @@
         >
             <CardFacts>
                 {#each setup.rows as row (row.label)}
-                    <CardFact label={row.label} mono={row.label !== 'Size'} wide={row.label === 'Repository'}
-                        >{row.value === '' ? 'Not set' : row.value}</CardFact
-                    >
+                    <CardFact label={row.label} mono={row.label !== 'Size'} wide={row.label === 'Repository'}>
+                        {row.value === '' ? 'Not set' : row.value}
+                    </CardFact>
                 {/each}
             </CardFacts>
             {#if sourceAccess}
@@ -1518,16 +1550,20 @@
                                     size="sm"
                                     class="max-sm:min-h-11 max-sm:w-full"
                                     disabled={linking}
-                                    onclick={linkAgain}>{linking ? 'Trying again…' : 'Try again'}</Button
+                                    onclick={linkAgain}
                                 >
+                                    {linking ? 'Trying again…' : 'Try again'}
+                                </Button>
                             {/if}
                             {#if application.deploy_key}
                                 <Button
                                     variant="outline"
                                     size="sm"
                                     class="max-sm:min-h-11 max-sm:w-full"
-                                    onclick={copyKey}>{copied ? 'Copied' : 'Copy public key'}</Button
+                                    onclick={copyKey}
                                 >
+                                    {copied ? 'Copied' : 'Copy public key'}
+                                </Button>
                             {/if}
                         </div>
                     {/if}
@@ -1551,8 +1587,10 @@
                             size="sm"
                             class="max-sm:min-h-11 max-sm:w-full"
                             disabled={working || application.repository_check !== null}
-                            onclick={() => deploy(true)}>Deploy from scratch</Button
+                            onclick={() => deploy(true)}
                         >
+                            Deploy from scratch
+                        </Button>
                     {/if}
                 </div>
             {/if}
@@ -1590,8 +1628,9 @@
                     <Link
                         href={application.sqlite.href}
                         class="focus-ring rounded-sm text-primary-strong underline-offset-4 hover:underline"
-                        >{application.sqlite.failing ? 'See what went wrong' : 'See the backups'}</Link
                     >
+                        {application.sqlite.failing ? 'See what went wrong' : 'See the backups'}
+                    </Link>
                 </p>
             {/if}
             {#if application.databases.length > 0}
@@ -1603,8 +1642,9 @@
                               : ', '}<Link
                             href={database.href}
                             class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
-                            >{database.name}</Link
-                        >{database.server ? ` on ${database.server}` : ''}{database.status === 'creating'
+                        >
+                            {database.name}
+                        </Link>{database.server ? ` on ${database.server}` : ''}{database.status === 'creating'
                             ? ' (being created)'
                             : database.status === 'failed'
                               ? ' (not created)'
@@ -1637,9 +1677,9 @@
                     <div class="font-mono text-[12.5px] leading-[1.8] text-muted-foreground" data-testid="env-preview">
                         {#each application.environment as line (line.key)}
                             <div class="truncate">
-                                {line.key}={line.value}{#if line.empty}<span class="text-warning-strong"
-                                        >&nbsp;· not set</span
-                                    >{:else if line.secret}<span>&nbsp;· redacted in logs</span>{/if}
+                                {line.key}={line.value}{#if line.empty}<span class="text-warning-strong">
+                                        &nbsp;· not set
+                                    </span>{:else if line.secret}<span>&nbsp;· redacted in logs</span>{/if}
                             </div>
                         {/each}
                     </div>
@@ -1676,8 +1716,10 @@
                         variant="outline"
                         size="sm"
                         class="text-destructive-strong"
-                        onclick={() => (dialog = 'remove')}>Remove this app</Button
+                        onclick={() => (dialog = 'remove')}
                     >
+                        Remove this app
+                    </Button>
                 {/if}
             {/snippet}
             <SectionCard
@@ -1701,13 +1743,13 @@
         <form onsubmit={saveEnv}>
             <Dialog.Header>
                 <Dialog.Title>Edit environment</Dialog.Title>
-                <Dialog.Description
-                    >Values are handed to the app when it starts, and the app never reads the file itself. {application.restarts
+                <Dialog.Description>
+                    Values are handed to the app when it starts, and the app never reads the file itself. {application.restarts
                         ? `If ${application.name} doesn't start with the new ones, it goes back to the older ones.`
                         : application.starts_later
                           ? `${application.name} uses them when it starts.`
-                          : 'They apply at the next deploy.'}</Dialog.Description
-                >
+                          : 'They apply at the next deploy.'}
+                </Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
                 <Textarea
@@ -1765,9 +1807,9 @@
                     <Dialog.Description>
                         Type the name you want before <span class="font-mono text-[12.5px]">.{pick.domain}</span>.
                         {#if application.default_domain}
-                            It replaces <span class="font-mono text-[12.5px]"
-                                >{@render dotted(application.default_domain)}</span
-                            >, which stops working.
+                            It replaces <span class="font-mono text-[12.5px]">
+                                {@render dotted(application.default_domain)}
+                            </span>, which stops working.
                         {:else}
                             Coresmith points it at this app and handles the certificate.
                         {/if}
@@ -1792,8 +1834,9 @@
                         <span
                             id="address-suffix"
                             class="flex shrink-0 items-center rounded-r-md border border-l-0 border-input bg-muted px-3 font-mono text-[13px] text-muted-foreground"
-                            >.{pick.domain}</span
                         >
+                            .{pick.domain}
+                        </span>
                     </div>
                     <FieldError message={labelError} />
                     <p
@@ -1807,8 +1850,10 @@
                 <button
                     type="button"
                     class="focus-ring mt-4 inline-flex min-h-11 items-center rounded-sm text-[13px] font-medium text-primary-strong sm:min-h-0"
-                    onclick={() => (domainMode = 'own')}>Use your own domain instead</button
+                    onclick={() => (domainMode = 'own')}
                 >
+                    Use your own domain instead
+                </button>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
                     <Button type="submit" disabled={working}>Save address</Button>
@@ -1843,12 +1888,12 @@
                     {#if twin}
                         <div class="mt-3 flex items-center gap-2.5 max-sm:min-h-11" data-testid="redirect-twin">
                             <Checkbox id="add-domain-redirect" bind:checked={redirectTwin} />
-                            <Label for="add-domain-redirect" class="block min-w-0 font-normal"
-                                >Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span> to
-                                <span class="font-mono text-[12.5px] wrap-anywhere"
-                                    >{domainInput.trim().toLowerCase()}</span
-                                ></Label
-                            >
+                            <Label for="add-domain-redirect" class="block min-w-0 font-normal">
+                                Redirect <span class="font-mono text-[12.5px] wrap-anywhere">{twin}</span> to
+                                <span class="font-mono text-[12.5px] wrap-anywhere">
+                                    {domainInput.trim().toLowerCase()}
+                                </span>
+                            </Label>
                         </div>
                     {/if}
                 </div>
@@ -1862,8 +1907,9 @@
                         type="button"
                         class="focus-ring mt-4 inline-flex min-h-11 items-center rounded-sm text-[13px] font-medium text-primary-strong sm:min-h-0"
                         onclick={() => (domainMode = 'address')}
-                        >Use an address on {application.address_pick.domain} instead</button
                     >
+                        Use an address on {application.address_pick.domain} instead
+                    </button>
                 {/if}
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (dialog = null)}>Cancel</Button>
@@ -1885,19 +1931,20 @@
                     {:else if !renameAddress}
                         Use a letter or number, since the name becomes the app's address.
                     {:else if application.address_picked && application.default_domain}
-                        Its address stays <span class="font-mono text-[12.5px]"
-                            >{@render dotted(application.default_domain)}</span
-                        >.
+                        Its address stays <span class="font-mono text-[12.5px]">
+                            {@render dotted(application.default_domain)}
+                        </span>.
                     {:else if renameAddress === application.default_domain}
                         Its address stays <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span>.
                     {:else if application.default_domain}
-                        Its address moves to <span class="font-mono text-[12.5px]">{@render dotted(renameAddress)}</span
-                        >, and
+                        Its address moves to <span class="font-mono text-[12.5px]">
+                            {@render dotted(renameAddress)}
+                        </span>, and
                         <span class="font-mono text-[12.5px]">{@render dotted(application.default_domain)}</span> stops working.
                     {:else}
-                        With this name it answers at <span class="font-mono text-[12.5px]"
-                            >{@render dotted(renameAddress)}</span
-                        >, if no other app has that address.
+                        With this name it answers at <span class="font-mono text-[12.5px]">
+                            {@render dotted(renameAddress)}
+                        </span>, if no other app has that address.
                     {/if}
                 </Dialog.Description>
             </Dialog.Header>
@@ -1960,10 +2007,10 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Remove {application.name}?</Dialog.Title>
-            <Dialog.Description
-                >The app is stopped and detached from {server.name}. Its releases stay on disk for 7 days in case you
-                change your mind.</Dialog.Description
-            >
+            <Dialog.Description>
+                The app is stopped and detached from {server.name}. Its releases stay on disk for 7 days in case you
+                change your mind.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (dialog = null)}>Keep it</Button>

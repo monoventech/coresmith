@@ -81,12 +81,12 @@
         {/if}
         <div class="flex flex-col gap-1 border-t border-border pt-3">
             <span class="truncate font-mono text-[12.5px]">s3://{offsite.bucket}/{offsite.prefix ?? ''}</span>
-            <span class="truncate font-mono text-[12.5px] text-muted-foreground"
-                >{offsite.region}{endpointHost ? ` · ${endpointHost}` : ''}</span
-            >
-            <span class="text-[12.5px] text-muted-foreground"
-                >{offsite.last_run ? `last run ${offsite.last_run}` : 'not run yet'}</span
-            >
+            <span class="truncate font-mono text-[12.5px] text-muted-foreground">
+                {offsite.region}{endpointHost ? ` · ${endpointHost}` : ''}
+            </span>
+            <span class="text-[12.5px] text-muted-foreground">
+                {offsite.last_run ? `last run ${offsite.last_run}` : 'not run yet'}
+            </span>
         </div>
         {#if !planNote}
             <p class="mt-3 mb-0 text-[12.5px] text-muted-foreground" data-testid="offsite-kept">
@@ -129,10 +129,10 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Send databases to S3</Dialog.Title>
-                    <Dialog.Description
-                        >Use a bucket of its own, and an access key that reaches only that bucket. The key is sealed and
-                        never shown again.</Dialog.Description
-                    >
+                    <Dialog.Description>
+                        Use a bucket of its own, and an access key that reaches only that bucket. The key is sealed and
+                        never shown again.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
                     {#if hourlyNote}

@@ -69,9 +69,9 @@
 <div class="mb-6 flex flex-wrap items-end justify-between gap-6">
     <div class="min-w-0">
         <h1 class="type-h1 m-0 min-w-0 wrap-break-word">
-            {application ? 'Deployments · ' : 'Deployments'}{#if application}<span class="font-mono font-medium"
-                    >{application.name}</span
-                >{/if}
+            {application ? 'Deployments · ' : 'Deployments'}{#if application}<span class="font-mono font-medium">
+                    {application.name}
+                </span>{/if}
         </h1>
         <p class="type-body-sm mt-1.5 text-muted-foreground">
             {application
@@ -149,28 +149,30 @@
                     <span class="truncate font-mono text-[13.5px] font-medium">{row.release ?? '—'}</span>
                 {:else}
                     <span class="truncate font-mono text-[13.5px] font-medium">{row.application}</span>
-                    <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                        >{row.server}</span
-                    >
-                    <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                        >{row.release ?? '—'}</span
-                    >
+                    <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden">
+                        {row.server}
+                    </span>
+                    <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden">
+                        {row.release ?? '—'}
+                    </span>
                 {/if}
-                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                    >{row.branch ?? '—'}</span
-                >
-                <span class="text-muted-foreground max-[900px]:hidden" title={row.full ?? undefined}
-                    >{row.when ?? '—'}</span
-                >
-                <span class="font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden"
-                    >{row.duration ?? '—'}</span
-                >
+                <span class="truncate font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden">
+                    {row.branch ?? '—'}
+                </span>
+                <span class="text-muted-foreground max-[900px]:hidden" title={row.full ?? undefined}>
+                    {row.when ?? '—'}
+                </span>
+                <span class="font-mono text-[12.5px] text-muted-foreground max-[900px]:hidden">
+                    {row.duration ?? '—'}
+                </span>
                 <span class="flex items-center justify-end gap-2.5">
                     <Badge
                         variant={row.state.tone}
                         dot={row.state.live || row.state.key === 'cancelling'}
-                        pulse={row.state.live}>{row.state.label}</Badge
+                        pulse={row.state.live}
                     >
+                        {row.state.label}
+                    </Badge>
                     {#if row.state.live || row.state.key === 'cancelling'}
                         <span class="text-[12.5px] font-medium text-primary-strong">Watch</span>
                     {/if}

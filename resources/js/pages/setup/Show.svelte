@@ -158,8 +158,9 @@
         <Link
             href={move_href}
             class="focus-ring rounded-sm font-medium text-primary-strong no-underline underline-offset-4 hover:underline"
-            >Move your team here instead</Link
-        >.
+        >
+            Move your team here instead
+        </Link>.
     </p>
 {/if}
 
@@ -191,8 +192,10 @@
                 class={cn(
                     'text-[13px] font-medium',
                     item.done || isCurrent ? 'text-foreground' : 'text-muted-foreground'
-                )}>{item.label}</span
+                )}
             >
+                {item.label}
+            </span>
         </button>
         {#if index < steps.length - 1}
             <span class="h-px w-5 flex-none bg-border" aria-hidden="true"></span>
@@ -227,9 +230,9 @@
             {#if github?.connected}
                 <div class="flex flex-wrap items-center gap-3">
                     {@render onward('default')}
-                    <span class="text-[12.5px] text-muted-foreground"
-                        >Connected as <span class="font-mono text-[12px]">{github.name}</span></span
-                    >
+                    <span class="text-[12.5px] text-muted-foreground">
+                        Connected as <span class="font-mono text-[12px]">{github.name}</span>
+                    </span>
                 </div>
             {:else if github?.connect_href}
                 <div class="flex flex-wrap items-center gap-3">
@@ -299,9 +302,9 @@
             {#if server}
                 <p class="mb-4 text-[13px]">
                     <span class="font-mono">{server.name}</span> is already added.
-                    <Link href={server.href} class="focus-ring rounded-sm font-medium text-primary-strong no-underline"
-                        >Open it</Link
-                    >
+                    <Link href={server.href} class="focus-ring rounded-sm font-medium text-primary-strong no-underline">
+                        Open it
+                    </Link>
                 </p>
                 <div class="flex gap-3">
                     <Button variant="outline" onclick={() => go(0)}>Back</Button>
@@ -349,16 +352,18 @@
                                                         variant="outline"
                                                         size="sm"
                                                         href={route('cloud-providers.index')}
-                                                        >Open cloud providers</Button
                                                     >
+                                                        Open cloud providers
+                                                    </Button>
                                                 {:else}
                                                     <Button
                                                         class="mt-2.5"
                                                         variant="outline"
                                                         size="sm"
                                                         onclick={() => router.reload({ only: ['catalog'] })}
-                                                        >Try again</Button
                                                     >
+                                                        Try again
+                                                    </Button>
                                                 {/if}
                                             </div>
                                         {:else if catalog}
@@ -370,9 +375,9 @@
                         </div>
                         <div class="flex gap-3">
                             <Button variant="outline" type="button" onclick={() => go(0)}>Back</Button>
-                            <Button type="submit" disabled={processing || !catalog || catalog.error !== null}
-                                >Continue</Button
-                            >
+                            <Button type="submit" disabled={processing || !catalog || catalog.error !== null}>
+                                Continue
+                            </Button>
                         </div>
                     {/snippet}
                 </Form>
@@ -468,11 +473,11 @@
                     {#each provisioning.phases as phase (phase.name)}
                         <div class="flex items-center gap-3 py-1.5 text-muted-foreground">
                             <PhaseIcon state="pending" />
-                            <span class="text-[13.5px]"
-                                ><span class="font-medium">{phase.name}</span><span class="text-muted-foreground"
-                                    >{`, ${phase.desc}`}</span
-                                ></span
-                            >
+                            <span class="text-[13.5px]">
+                                <span class="font-medium">{phase.name}</span><span class="text-muted-foreground">
+                                    {`, ${phase.desc}`}
+                                </span>
+                            </span>
                         </div>
                     {/each}
                 </div>
@@ -506,11 +511,11 @@
                             )}
                         >
                             <PhaseIcon state={phase.state} />
-                            <span class="text-[13.5px]"
-                                ><span class="font-medium">{phase.name}</span><span class="text-muted-foreground"
-                                    >{`, ${phase.desc}`}</span
-                                ></span
-                            >
+                            <span class="text-[13.5px]">
+                                <span class="font-medium">{phase.name}</span><span class="text-muted-foreground">
+                                    {`, ${phase.desc}`}
+                                </span>
+                            </span>
                         </div>
                     {/each}
                 </div>
@@ -540,9 +545,9 @@
                 <div class="mb-4 rounded-md border border-border p-4">
                     <div class="mb-2.5 flex flex-wrap items-center gap-2.5">
                         <GitBranch class="size-4" />
-                        <span class="font-mono text-[14px] font-medium"
-                            >{application.repository ?? application.name}</span
-                        >
+                        <span class="font-mono text-[14px] font-medium">
+                            {application.repository ?? application.name}
+                        </span>
                         <Badge variant="accent">{application.kind}</Badge>
                     </div>
                     <div class="text-[12.5px] leading-[1.7] text-muted-foreground">
