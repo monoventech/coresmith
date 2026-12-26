@@ -84,6 +84,7 @@ test('the framework comes from go.mod, whatever major version it is on', functio
     'Beego v2' => [['github.com/beego/beego/v2' => 'v2.3.4'], 'beego', 'github.com/beego/beego in go.mod'],
     'Laravel Go' => [['go.laravel.com' => 'v0.1.0'], 'laravel-go', 'go.laravel.com in go.mod'],
     'Laravel Go beside Gin' => [['github.com/gin-gonic/gin' => 'v1.10.0', 'go.laravel.com' => 'v0.1.0'], 'laravel-go', 'go.laravel.com in go.mod'],
+    'Encore v2 beside Chi' => [['github.com/go-chi/chi/v5' => 'v5.2.1', 'sdk.encore.dev/v2' => 'v2.0.6'], 'encore', 'sdk.encore.dev/v2 in go.mod'],
     'a gRPC client only' => [['google.golang.org/grpc' => 'v1.70.0'], 'net-http', 'no web framework in go.mod'],
 ]);
 
@@ -198,8 +199,57 @@ test('a main package typed by hand is built and run even when the scan did not r
 test('apps Coresmith cannot build with go build are refused with the reason', function (array $files, string $reason) {
     expect(goBlockers(goFacts($files))[0]['reason'] ?? null)->toBe($reason);
 })->with([
-    'Encore' => [['go.mod' => goMod(['encore.dev' => 'v1.46.0']), 'main.go' => goMain('')], "This is an Encore app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build."],
+    'Encore v1' => [['go.mod' => goMod(['encore.dev' => 'v1.46.0']), 'main.go' => goMain('')], "This is an Encore v1 app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build."],
     'Revel' => [['go.mod' => goMod(['github.com/revel/revel' => 'v1.1.0']), 'app/init.go' => "package app\n"], "This is a Revel app. Revel writes the app's main package during revel build, and Coresmith builds Go apps with go build."],
+]);
+
+test('an Encore v2 service on the SDK alone is claimed as Encore and has nothing in its way', function () {
+    $facts = goFacts([
+        'go.mod' => "module hello\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'encore.service.json' => "{\"name\": \"hello\", \"lang\": \"go\"}\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n)\n\nfunc main() {\n\tif err := encore.Run(http.NewServeMux()); err != nil {\n\t\tpanic(err)\n\t}\n}\n",
+    ], ['go.sum']);
+
+    expect(goDetect($facts)['framework'])->toBe('encore')
+        ->and(goToolingFor($facts, framework: 'encore'))->toMatchArray(['mains' => ['.' => 'hello'], 'web' => '.'])
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test("an Encore app's root, which has no go.mod of its own, is pointed at a service's folder", function () {
+    expect(goBlockers(goFacts([], ['encore.app.json'])))->toBe([[
+        'field' => 'repository',
+        'reason' => "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod at the repository's root.",
+        'fix' => "Set Folder to one service's folder, the one with its encore.service.json and go.mod.",
+    ]]);
+});
+
+test('an Encore v2 service with no go.sum is asked to pin its SDK', function () {
+    $facts = goFacts([
+        'go.mod' => "module hello\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.0\n",
+        'main.go' => "package main\n\nimport encore \"sdk.encore.dev/v2\"\n\nfunc main() {\n\tencore.Run(nil)\n}\n",
+    ]);
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([[
+        'field' => 'repository',
+        'reason' => "There is no go.sum at the repository's root, and an Encore service needs its SDK pinned there to build with go build.",
+        'fix' => "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.",
+    ]]);
+});
+
+test('an Encore v2 service that imports more of the SDK than its root is refused at that line', function (string $import, string $package) {
+    $facts = goFacts([
+        'go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n\t{$import}\n)\n\nfunc main() {\n\tencore.Run(http.NewServeMux())\n}\n",
+    ]);
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([[
+        'field' => 'framework',
+        'reason' => "main.go line 7 imports {$package}, which needs the runtime config Encore gives its services, and Coresmith doesn't write one.",
+        'fix' => 'Deploy this service with Encore. Coresmith deploys Encore services that import only sdk.encore.dev/v2.',
+    ]]);
+})->with([
+    'a Postgres database' => ['"sdk.encore.dev/v2/storage/postgres"', 'sdk.encore.dev/v2/storage/postgres'],
+    'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
 ]);
 
 test("a port set in Beego's or go-zero's config file is refused with the framework's way to read PORT", function (string $framework, array $files, string $fix) {

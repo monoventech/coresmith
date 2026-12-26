@@ -19,6 +19,7 @@ final class NativeGoTools extends NativeTools
     private const PACKAGES = [
         'github.com/mattn/go-sqlite3' => ['apt' => ['gcc'], 'dnf' => ['gcc']],
         'github.com/confluentinc/confluent-kafka-go' => ['apt' => ['gcc'], 'dnf' => ['gcc']],
+        'sdk.encore.dev/v2' => ['apt' => ['gcc'], 'dnf' => ['gcc']],
         'github.com/davidbyttow/govips' => ['apt' => ['pkg-config', 'libvips-dev'], 'dnf' => ['pkgconf-pkg-config', 'vips-devel']],
         'github.com/h2non/bimg' => ['apt' => ['pkg-config', 'libvips-dev'], 'dnf' => ['pkgconf-pkg-config', 'vips-devel']],
         'gopkg.in/gographics/imagick' => ['apt' => ['pkg-config', 'libmagickwand-dev'], 'dnf' => ['pkgconf-pkg-config', 'ImageMagick-devel']],
