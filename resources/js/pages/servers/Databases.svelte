@@ -150,7 +150,7 @@
             <span class="type-caption text-muted-foreground">Status</span>
         </div>
         {#each databases as database (database.id)}
-            {@const state = databaseState(database.status, database.backups_failing)}
+            {const state = $derived(databaseState(database.status, database.backups_failing))}
             <Link
                 href={database.href}
                 class={cn(

@@ -257,7 +257,7 @@
                 class="max-h-72 overflow-y-auto p-1.5"
             >
                 {#each filtered as repository, index (repository.id)}
-                    {@const selected = picked?.id === repository.id}
+                    {const selected = $derived(picked?.id === repository.id)}
                     <button
                         id={optionId(repository)}
                         type="button"

@@ -1141,7 +1141,7 @@
             testid="release-card"
         >
             {#if application.release}
-                {@const release = application.release}
+                {const release = $derived(application.release)}
                 <CardFacts testid="release-facts">
                     <CardFact label="Release" mono>{release.id}</CardFact>
                     {#if release.commit}
@@ -1311,7 +1311,7 @@
             testid="domains-card"
         >
             {#each domains as domain, index (domain)}
-                {@const certificate = application.certificates?.domains[domain]}
+                {const certificate = $derived(application.certificates?.domains[domain])}
                 <div
                     class="flex min-h-10 items-center gap-2.5 border-t border-border px-5.5 text-[13px] max-sm:min-h-11 max-sm:px-4"
                     data-testid="domain-row"
@@ -1349,7 +1349,7 @@
                 </p>
             {/each}
             {#if application.default_address}
-                {@const offer = application.default_address}
+                {const offer = $derived(application.default_address)}
                 <div
                     class="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border px-5.5 py-3 text-[12.5px] text-muted-foreground max-sm:px-4"
                     data-testid="default-address-offer"
@@ -1379,7 +1379,7 @@
                 </div>
             {/if}
             {#each application.redirects as redirect (redirect.domain)}
-                {@const certificate = application.certificates?.domains[redirect.domain]}
+                {const certificate = $derived(application.certificates?.domains[redirect.domain])}
                 <div
                     class="flex min-h-10 items-center gap-2.5 border-t border-border px-5.5 text-[13px] max-sm:min-h-11 max-sm:px-4"
                     data-testid="domain-redirect-row"
@@ -1461,7 +1461,7 @@
             testid="visitors-card"
         >
             {#if maintenanceToggle}
-                {@const toggle = maintenanceToggle}
+                {const toggle = $derived(maintenanceToggle)}
                 <ToggleRow
                     label={toggle.label}
                     description={toggle.description}
@@ -1595,7 +1595,7 @@
                 </div>
             {/if}
             {#if autoDeployToggle}
-                {@const toggle = autoDeployToggle}
+                {const toggle = $derived(autoDeployToggle)}
                 <ToggleRow
                     label={toggle.label}
                     description={toggle.description}
@@ -1800,7 +1800,7 @@
 <Dialog.Root open={dialog === 'domain'} onOpenChange={(open) => !open && (dialog = null)}>
     <Dialog.Content>
         {#if domainMode === 'address' && application.address_pick}
-            {@const pick = application.address_pick}
+            {const pick = $derived(application.address_pick)}
             <form onsubmit={pickAddress} novalidate data-testid="address-pick">
                 <Dialog.Header>
                     <Dialog.Title>Add a domain</Dialog.Title>
@@ -1841,8 +1841,7 @@
                     <FieldError message={labelError} />
                     <p
                         id="address-hint"
-                        class="m-0 mt-1.5 text-[12.5px] text-muted-foreground"
-                        class:sr-only={labelError !== null}
+                        class={['m-0 mt-1.5 text-[12.5px] text-muted-foreground', labelError !== null && 'sr-only']}
                     >
                         Letters, numbers and dashes.
                     </p>

@@ -287,7 +287,7 @@
 <Dialog.Root open={shown !== null} onOpenChange={(open) => !open && (linkOf = null)}>
     <Dialog.Content class="sm:max-w-150">
         {#if shown?.link}
-            {@const link = shown.link}
+            {const link = $derived(shown.link)}
             <Dialog.Header>
                 <Dialog.Title>Link for {shown.name}</Dialog.Title>
                 <Dialog.Description>
@@ -350,7 +350,7 @@
                     </div>
                 {/if}
                 {#if tooSoon}
-                    {@const row = shown}
+                    {const row = $derived(shown)}
                     <div
                         class="tint-warning flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2.5 text-[13px]"
                         role="status"

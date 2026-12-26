@@ -82,7 +82,7 @@
 
 {#snippet restartAll()}
     {#if restartAllHref}
-        {@const href = restartAllHref}
+        {const href = $derived(restartAllHref)}
         <Button variant="outline" size="sm" disabled={restarting !== null} onclick={() => restart(href, '*')}>
             {restarting === '*' ? 'Restarting…' : 'Restart all'}
         </Button>
@@ -115,8 +115,8 @@
             </thead>
             <tbody class="max-sm:block">
                 {#each processes as row (row.key)}
-                    {@const toggle = toggleFor(row.toggle)}
-                    {@const now = shown(row, toggle)}
+                    {const toggle = $derived(toggleFor(row.toggle))}
+                    {const now = $derived(shown(row, toggle))}
                     <tr
                         class="border-t border-border align-middle max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-3 max-sm:gap-y-2 max-sm:px-4 max-sm:py-3"
                         data-testid={toggle ? `toggle-${toggle.key}` : `process-${row.key}`}
@@ -179,7 +179,7 @@
                         >
                             <div class="inline-flex gap-1.5 max-sm:flex max-sm:gap-2">
                                 {#if row.restart_href}
-                                    {@const href = row.restart_href}
+                                    {const href = $derived(row.restart_href)}
                                     <Button
                                         variant="outline"
                                         size="sm"

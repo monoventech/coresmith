@@ -375,7 +375,7 @@
 </div>
 
 {#if result && opened !== null}
-    {@const at = opened}
+    {const at = $derived(opened)}
     <RowSheet
         bind:open={() => opened !== null, (open) => !open && (opened = null)}
         title="Row {at + 1}"

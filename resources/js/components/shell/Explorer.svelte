@@ -589,7 +589,7 @@
             {#if shown.length > 0}
                 <ul class="m-0 flex list-none flex-col gap-px p-0">
                     {#each shown as entry, index (entry.key)}
-                        {@const [before, match, after] = highlight(entry.name, query)}
+                        {const [before, match, after] = $derived(highlight(entry.name, query))}
                         <li>
                             <Link
                                 href={entry.href}
@@ -701,7 +701,7 @@
                 </div>
                 {#if opened.projects}
                     {#each projectList.shown as each (each.project.id)}
-                        {@const deploying = each.project.deploying}
+                        {const deploying = $derived(each.project.deploying)}
                         <div class="flex flex-col gap-px" data-testid="explorer-project">
                             <div
                                 class={cn(

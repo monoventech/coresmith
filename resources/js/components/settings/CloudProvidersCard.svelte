@@ -216,8 +216,8 @@
 <Dialog.Root bind:open={replaceOpen}>
     <Dialog.Content>
         {#if replacing && replaceType}
-            {@const account = replacing}
-            {@const accountType = replaceType}
+            {const account = $derived(replacing)}
+            {const accountType = $derived(replaceType)}
             <Form
                 method="put"
                 action={route('cloud-providers.update', account.id)}
@@ -249,7 +249,7 @@
 <Dialog.Root bind:open={renameOpen}>
     <Dialog.Content>
         {#if renaming}
-            {@const account = renaming}
+            {const account = $derived(renaming)}
             <Form
                 method="put"
                 action={route('cloud-providers.update', account.id)}

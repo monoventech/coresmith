@@ -105,7 +105,9 @@
             {move.failure ?? ''}
         {/if}
         {#each move.notes as note (note)}
-            <span class="mt-1 block text-muted-foreground" class:font-semibold={move.state === 'finished'}>{note}</span>
+            <span class={['mt-1 block text-muted-foreground', move.state === 'finished' && 'font-semibold']}>
+                {note}
+            </span>
         {/each}
     </span>
     {#if move.deploy_href || move.cancel_href || move.finish_href}

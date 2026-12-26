@@ -48,7 +48,7 @@
                 data-testid="team-switcher"
             >
                 {#each panel.teams as team (team.id)}
-                    {@const current = team.id === panel.team?.id}
+                    {const current = $derived(team.id === panel.team?.id)}
                     {#snippet row()}
                         <span
                             class="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold text-muted-foreground"

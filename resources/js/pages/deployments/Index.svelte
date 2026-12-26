@@ -87,7 +87,7 @@
 <div class="mb-4 flex flex-wrap items-center gap-2">
     <nav class="flex flex-wrap gap-2" aria-label="Filter deployments">
         {#each filters as chip (chip.key)}
-            {@const selected = chip.key === filter}
+            {const selected = $derived(chip.key === filter)}
             <Link
                 href={chip.href}
                 preserveScroll

@@ -457,7 +457,7 @@
 </section>
 
 {#if answer && opened !== null}
-    {@const at = opened}
+    {const at = $derived(opened)}
     <RowSheet
         bind:open={() => opened !== null, (open) => !open && (opened = null)}
         title="Row {answer.from + at}"

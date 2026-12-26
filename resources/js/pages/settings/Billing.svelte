@@ -170,7 +170,7 @@
                 </p>
             {/if}
             {#if plan.upgrade}
-                {@const upgrade = plan.upgrade}
+                {const upgrade = $derived(plan.upgrade)}
                 <div class="tint-primary mt-4 rounded-lg border px-4 py-3.5" data-testid="ai-upgrade">
                     <p class="m-0 flex items-center gap-2 text-[13.5px] font-medium">
                         <Sparkles class="size-4 shrink-0 text-primary-strong" aria-hidden="true" />{upgrade.title}
