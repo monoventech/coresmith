@@ -80,7 +80,7 @@ test('the connection only offers the ssh algorithms the security checklist allow
         ->and(array_values($preferred['hostkey']))->toBe(['ssh-ed25519', 'rsa-sha2-512', 'rsa-sha2-256']);
 
     foreach (['client_to_server', 'server_to_client'] as $direction) {
-        expect(array_values($preferred[$direction]['crypt']))->toBe(['chacha20-poly1305@openssh.com', 'aes256-gcm@openssh.com', 'aes128-gcm@openssh.com'])
+        expect(array_values($preferred[$direction]['crypt']))->toBe(['aes256-gcm@openssh.com', 'aes128-gcm@openssh.com', 'chacha20-poly1305@openssh.com'])
             ->and(array_values($preferred[$direction]['mac']))->toBe(['hmac-sha2-512-etm@openssh.com', 'hmac-sha2-256-etm@openssh.com'])
             ->and(array_values($preferred[$direction]['comp']))->toBe(['none']);
     }
