@@ -77,8 +77,10 @@
                             'focus-ring relative inline-block rounded-sm underline-offset-4 hover:underline pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3',
                             failed > 0 ? 'text-destructive-strong' : trouble ? 'text-warning-strong' : 'text-foreground'
                         )}
-                        data-testid="health-processes">{summary}</a
+                        data-testid="health-processes"
                     >
+                        {summary}
+                    </a>
                 </CardFact>
             {/if}
         </CardFacts>

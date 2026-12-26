@@ -128,8 +128,10 @@
             <Badge
                 variant={updates.badge.tone}
                 dot={updates.badge.tone === 'accent'}
-                pulse={updates.badge.tone === 'accent'}>{updates.badge.label}</Badge
+                pulse={updates.badge.tone === 'accent'}
             >
+                {updates.badge.label}
+            </Badge>
         {/if}
     </div>
     <p class="mb-3.5 text-[12.5px] text-muted-foreground" data-testid="panel-updates-line">{updates.line}</p>
@@ -191,8 +193,10 @@
                                 variant="ghost"
                                 size="sm"
                                 disabled={!updates.managed || !(updates.available?.version ?? run.to)}
-                                onclick={() => confirm(updates.available?.version ?? run.to)}>Try again</Button
+                                onclick={() => confirm(updates.available?.version ?? run.to)}
                             >
+                                Try again
+                            </Button>
                         {:else if run.state === 'interrupted'}
                             <Button variant="ghost" size="sm" onclick={recover}>Recover</Button>
                         {/if}
@@ -216,8 +220,9 @@
                             target="_blank"
                             rel="noreferrer"
                             class="focus-ring mt-1 inline-block rounded-sm text-[12.5px] font-medium text-primary-strong no-underline underline-offset-4 hover:underline"
-                            >Release notes</a
                         >
+                            Release notes
+                        </a>
                     {/if}
                 </div>
                 {#if updates.managed}

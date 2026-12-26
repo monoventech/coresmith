@@ -221,15 +221,18 @@
                 title="Read the keys again"
                 disabled={reading}
                 onclick={again}
-                ><RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" /></Button
             >
+                <RefreshCw class={cn(reading && 'motion-safe:animate-spin')} aria-hidden="true" />
+            </Button>
             {#if !database.shared && current && current.keys > 0 && !trouble && number === found.number}
                 <Button
                     variant="ghost"
                     size="sm"
                     class="ml-auto text-destructive-strong max-sm:ml-0 max-sm:h-11"
-                    onclick={() => (emptying = true)}>Empty db{current.number}</Button
+                    onclick={() => (emptying = true)}
                 >
+                    Empty db{current.number}
+                </Button>
             {/if}
         </form>
     {/if}
@@ -237,9 +240,9 @@
     {#if trouble}
         <DataTrouble {trouble}>
             {#snippet action()}
-                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={reading} onclick={() => find(trail)}
-                    >{reading ? 'Trying…' : 'Try again'}</Button
-                >
+                <Button variant="outline" size="sm" class="max-sm:h-11" disabled={reading} onclick={() => find(trail)}>
+                    {reading ? 'Trying…' : 'Try again'}
+                </Button>
             {/snippet}
         </DataTrouble>
     {:else if found === null}
@@ -273,8 +276,10 @@
                     size="sm"
                     class="mt-3 max-sm:h-11"
                     disabled={reading}
-                    onclick={() => find([...trail, cursor])}>{reading ? 'Looking…' : 'Keep looking'}</Button
+                    onclick={() => find([...trail, cursor])}
                 >
+                    {reading ? 'Looking…' : 'Keep looking'}
+                </Button>
             {/if}
         </div>
     {:else}
@@ -326,11 +331,11 @@
         >
             <Dialog.Header>
                 <Dialog.Title>Empty db{current?.number} of {database.name}?</Dialog.Title>
-                <Dialog.Description
-                    >This deletes {current ? keysIn(current) : 'every key'} for good. If {usedBy}
+                <Dialog.Description>
+                    This deletes {current ? keysIn(current) : 'every key'} for good. If {usedBy}
                     {used_by.length === 1 ? 'keeps' : 'keep'} sessions or queued jobs there, people are signed out and those
-                    jobs never run.</Dialog.Description
-                >
+                    jobs never run.
+                </Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
                 <TypeToConfirm
@@ -345,9 +350,9 @@
             {/if}
             <Dialog.Footer>
                 <Button variant="ghost" type="button" onclick={() => (emptying = false)}>Keep them</Button>
-                <Button variant="destructive" type="submit" disabled={working || confirmed !== database.name}
-                    >{working ? 'Emptying…' : `Empty db${current?.number}`}</Button
-                >
+                <Button variant="destructive" type="submit" disabled={working || confirmed !== database.name}>
+                    {working ? 'Emptying…' : `Empty db${current?.number}`}
+                </Button>
             </Dialog.Footer>
         </form>
     </Dialog.Content>

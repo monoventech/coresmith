@@ -60,14 +60,14 @@
 <Dialog.Root bind:open={asking}>
     <Dialog.Content>
         <Dialog.Header>
-            <Dialog.Title
-                >Restart {queries.engine} on
-                <span class="inline-block max-w-full wrap-break-word">{serverName}?</span></Dialog.Title
-            >
-            <Dialog.Description
-                >It has to restart once to start keeping track. It takes a few seconds, and until it's back, apps can't
-                reach their {queries.engine} databases.</Dialog.Description
-            >
+            <Dialog.Title>
+                Restart {queries.engine} on
+                <span class="inline-block max-w-full wrap-break-word">{serverName}?</span>
+            </Dialog.Title>
+            <Dialog.Description>
+                It has to restart once to start keeping track. It takes a few seconds, and until it's back, apps can't
+                reach their {queries.engine} databases.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (asking = false)}>Cancel</Button>

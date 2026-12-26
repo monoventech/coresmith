@@ -49,8 +49,9 @@
             <Link
                 href={logsHref}
                 class="focus-ring rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
-                >See the engine's log</Link
             >
+                See the engine's log
+            </Link>
         {/if}
     </div>
     {#if stopped}
@@ -84,8 +85,9 @@
                     Raise the limit under <a
                         href="#settings"
                         class="focus-ring rounded-sm font-medium text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
-                        >Memory and connections</a
-                    >.
+                    >
+                        Memory and connections
+                    </a>.
                 {/if}
             </p>
         {/if}
@@ -99,14 +101,17 @@
                                 <Link
                                     href={rowsOf(table.name)}
                                     class="focus-ring min-w-0 flex-1 truncate rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline max-sm:py-3.5"
-                                    title="See the rows of {table.name}">{table.name}</Link
+                                    title="See the rows of {table.name}"
                                 >
+                                    {table.name}
+                                </Link>
                             {:else}
                                 <span class="min-w-0 flex-1 truncate font-mono" title={table.name}>{table.name}</span>
                             {/if}
-                            <span class="text-muted-foreground"
-                                >{count.format(table.rows)} {table.rows === 1 ? 'row' : 'rows'}</span
-                            >
+                            <span class="text-muted-foreground">
+                                {count.format(table.rows)}
+                                {table.rows === 1 ? 'row' : 'rows'}
+                            </span>
                             <span class="w-18 text-right tabular-nums">{table.size}</span>
                         </div>
                         <div class="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">

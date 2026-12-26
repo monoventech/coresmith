@@ -111,9 +111,9 @@
                         <span class="min-w-0 truncate font-mono font-medium">{row.name}</span>
                         <span class={cn('text-[12.5px]', toneText(row.state.tone))}>{row.state.label}</span>
                         {#if row.last}
-                            <span class="ml-auto text-[12.5px] text-muted-foreground max-sm:hidden"
-                                >last call {row.last}</span
-                            >
+                            <span class="ml-auto text-[12.5px] text-muted-foreground max-sm:hidden">
+                                last call {row.last}
+                            </span>
                         {/if}
                     </li>
                 {/each}
@@ -121,8 +121,9 @@
             <Link
                 href={settings}
                 class="focus-ring mt-2 inline-block rounded-sm text-[12.5px] font-medium text-primary-strong max-sm:py-3.5"
-                >{check_ins.more > 0 ? `See ${check_ins.more} more` : 'Manage check-in links'}</Link
             >
+                {check_ins.more > 0 ? `See ${check_ins.more} more` : 'Manage check-in links'}
+            </Link>
         </section>
     {/if}
 {/snippet}
@@ -139,8 +140,10 @@
                         <Button
                             href={route('servers.create')}
                             variant={can.createApplication ? 'outline' : 'default'}
-                            class="max-sm:hidden">Provision a server</Button
+                            class="max-sm:hidden"
                         >
+                            Provision a server
+                        </Button>
                     {/if}
                 </div>
             {/if}
@@ -178,14 +181,14 @@
                     data-testid="live-deploy"
                 >
                     <span class="status-dot-working size-2 shrink-0 rounded-full bg-primary" aria-hidden="true"></span>
-                    <span class="text-[14px] font-medium max-sm:flex-1 max-sm:text-[13.5px]"
-                        >{live.application} is deploying <span class="max-sm:hidden">to {live.server}</span></span
-                    >
+                    <span class="text-[14px] font-medium max-sm:flex-1 max-sm:text-[13.5px]">
+                        {live.application} is deploying <span class="max-sm:hidden">to {live.server}</span>
+                    </span>
                     <PhaseSegments states={live.states} class="w-33 shrink-0 max-sm:hidden" />
                     <span class="text-[13px] text-muted-foreground max-sm:hidden">{live.phase}</span>
-                    <span class="ml-auto shrink-0 text-[13px] font-medium text-primary-strong max-sm:text-[12.5px]"
-                        >Watch <span class="max-sm:hidden">live</span></span
-                    >
+                    <span class="ml-auto shrink-0 text-[13px] font-medium text-primary-strong max-sm:text-[12.5px]">
+                        Watch <span class="max-sm:hidden">live</span>
+                    </span>
                 </Link>
             {/key}
         {/if}
@@ -248,8 +251,10 @@
                                 'ml-auto text-[12px] font-medium whitespace-nowrap max-sm:text-[11.5px]',
                                 toneText(server.state.tone)
                             )}
-                            data-testid="server-state">{server.state.label}</span
+                            data-testid="server-state"
                         >
+                            {server.state.label}
+                        </span>
                     </div>
                     {#if server.tags.length > 0}
                         <AppTags tags={server.tags} class="mb-1.5 max-sm:mt-1" />
@@ -285,17 +290,18 @@
                                         aria-hidden="true"
                                     ></span>
                                     <span class="min-w-0 truncate font-mono text-[12px]">{application.name}</span>
-                                    <span class={cn('shrink-0 text-[11.5px]', toneText(application.state.tone))}
-                                        >{application.state.label}</span
-                                    >
+                                    <span class={cn('shrink-0 text-[11.5px]', toneText(application.state.tone))}>
+                                        {application.state.label}
+                                    </span>
                                 </Link>
                             {/each}
                             {#if attention.length > ATTENTION_SHOWN}
                                 <Link
                                     href={server.href}
                                     class="focus-ring rounded-sm px-1 text-[12px] text-muted-foreground no-underline hover:text-foreground"
-                                    >and {attention.length - ATTENTION_SHOWN} more</Link
                                 >
+                                    and {attention.length - ATTENTION_SHOWN} more
+                                </Link>
                             {/if}
                         </div>
                     {/if}
@@ -307,21 +313,27 @@
                         {:else if server.applications.length === 0}
                             <Link
                                 href={route('servers.applications.create', server.key)}
-                                class="focus-ring quick-action">Add an app</Link
+                                class="focus-ring quick-action"
                             >
+                                Add an app
+                            </Link>
                         {:else}
                             <button
                                 type="button"
                                 class="focus-ring quick-action"
-                                onclick={(event) => quickDeploy(event, server)}>Deploy</button
+                                onclick={(event) => quickDeploy(event, server)}
                             >
+                                Deploy
+                            </button>
                         {/if}
                         <Link href={server.logs_href} class="focus-ring quick-action">Logs</Link>
                         {#if server.cost}
                             <span
                                 class="ml-auto self-center font-mono text-[12px] text-muted-foreground"
-                                title="{server.provider} list price before tax">{server.cost}</span
+                                title="{server.provider} list price before tax"
                             >
+                                {server.cost}
+                            </span>
                         {/if}
                     </div>
                 </article>
@@ -378,9 +390,9 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Deploy on {deployFrom?.name}</Dialog.Title>
-            <Dialog.Description
-                >Each app builds into a new release while the current one keeps serving.</Dialog.Description
-            >
+            <Dialog.Description>
+                Each app builds into a new release while the current one keeps serving.
+            </Dialog.Description>
         </Dialog.Header>
         <div class="-mx-1 mt-4 flex max-h-[min(24rem,50dvh)] flex-col overflow-y-auto p-1">
             {#each deployFrom?.applications ?? [] as application (application.id)}
@@ -394,8 +406,10 @@
                         size="sm"
                         variant="outline"
                         disabled={deploying !== null}
-                        onclick={() => deploy(application.deploy_href)}>Deploy</Button
+                        onclick={() => deploy(application.deploy_href)}
                     >
+                        Deploy
+                    </Button>
                 </div>
             {/each}
         </div>

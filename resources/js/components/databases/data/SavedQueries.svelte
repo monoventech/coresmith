@@ -191,8 +191,9 @@
                         class="max-sm:h-11"
                         disabled={busy}
                         onclick={() => change(opened)}
-                        >{busy && !saving && !deleting ? 'Saving…' : 'Save changes'}</Button
                     >
+                        {busy && !saving && !deleting ? 'Saving…' : 'Save changes'}
+                    </Button>
                 {/if}
                 <Button
                     variant="ghost"
@@ -203,8 +204,10 @@
                         doomed = opened
                         dialogError = null
                         deleting = true
-                    }}>Delete</Button
+                    }}
                 >
+                    Delete
+                </Button>
             {/if}
             {#if draft.goesBack}
                 <Button
@@ -214,8 +217,10 @@
                     onclick={(event) => {
                         error = null
                         onback(event.detail === 0)
-                    }}>Put my SQL back</Button
+                    }}
                 >
+                    Put my SQL back
+                </Button>
             {/if}
         </div>
         <FieldError message={error} />
@@ -254,16 +259,16 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title class="wrap-anywhere">Delete {doomed?.name}?</Dialog.Title>
-            <Dialog.Description
-                >This removes it for everyone who can open the data of {database}. The data itself stays as it is.</Dialog.Description
-            >
+            <Dialog.Description>
+                This removes it for everyone who can open the data of {database}. The data itself stays as it is.
+            </Dialog.Description>
         </Dialog.Header>
         <FieldError message={dialogError} />
         <Dialog.Footer>
             <Button variant="ghost" type="button" onclick={() => (deleting = false)}>Keep it</Button>
-            <Button variant="destructive" type="button" disabled={busy} onclick={() => doomed && remove(doomed)}
-                >{busy ? 'Deleting…' : 'Delete it'}</Button
-            >
+            <Button variant="destructive" type="button" disabled={busy} onclick={() => doomed && remove(doomed)}>
+                {busy ? 'Deleting…' : 'Delete it'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

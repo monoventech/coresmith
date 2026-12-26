@@ -163,9 +163,9 @@
                 error={momentError}
             />
             <div class="mt-4">
-                <Button disabled={working || (moment_places.length > 0 && momentOn === '')} onclick={bringBackMoment}
-                    >{working ? 'Bringing it back…' : 'Bring it back'}</Button
-                >
+                <Button disabled={working || (moment_places.length > 0 && momentOn === '')} onclick={bringBackMoment}>
+                    {working ? 'Bringing it back…' : 'Bring it back'}
+                </Button>
             </div>
         </section>
     {:else if soon}
@@ -202,8 +202,10 @@
             <Button
                 variant="outline"
                 class="text-destructive-strong max-sm:min-h-11"
-                onclick={() => (forgetting = true)}>Delete its backups</Button
+                onclick={() => (forgetting = true)}
             >
+                Delete its backups
+            </Button>
         {/snippet}
         <SectionCard
             title="Danger zone"
@@ -229,11 +231,11 @@
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
                     <Dialog.Title>Delete the backups of {database.name}?</Dialog.Title>
-                    <Dialog.Description
-                        >Coresmith deletes them from {server.name}{database.s3
+                    <Dialog.Description>
+                        Coresmith deletes them from {server.name}{database.s3
                             ? ', and the copies in your bucket too'
-                            : ''}. You can't bring {database.name} back after that.</Dialog.Description
-                    >
+                            : ''}. You can't bring {database.name} back after that.
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4">
                     <TypeToConfirm
@@ -247,9 +249,9 @@
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={stopForgetting}>Keep them</Button>
-                    <Button variant="destructive" type="submit" disabled={processing || typed !== database.name}
-                        >Delete them</Button
-                    >
+                    <Button variant="destructive" type="submit" disabled={processing || typed !== database.name}>
+                        Delete them
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>
@@ -260,10 +262,10 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Bring {database.name} back from {copying?.when}?</Dialog.Title>
-            <Dialog.Description
-                >Coresmith makes a new database with its own user and password, and fills it with the backup from {copying?.when}.
-                Then you can switch the apps that used {database.name} to it.</Dialog.Description
-            >
+            <Dialog.Description>
+                Coresmith makes a new database with its own user and password, and fills it with the backup from {copying?.when}.
+                Then you can switch the apps that used {database.name} to it.
+            </Dialog.Description>
         </Dialog.Header>
         <RestorePlaceSelect
             id="copy-on"
@@ -274,9 +276,9 @@
         />
         <Dialog.Footer class="mt-6">
             <Button variant="ghost" type="button" onclick={() => (copying = null)}>Cancel</Button>
-            <Button disabled={working || (restore_places.length > 0 && copyOn === '')} onclick={copyBackup}
-                >{working ? 'Bringing it back…' : 'Bring it back'}</Button
-            >
+            <Button disabled={working || (restore_places.length > 0 && copyOn === '')} onclick={copyBackup}>
+                {working ? 'Bringing it back…' : 'Bring it back'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

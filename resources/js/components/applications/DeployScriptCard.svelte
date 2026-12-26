@@ -172,8 +172,10 @@
                         <li class="flex">
                             <span
                                 class="w-9 shrink-0 pr-3 text-right text-muted-foreground/70 select-none"
-                                aria-hidden="true">{index + 1}</span
+                                aria-hidden="true"
                             >
+                                {index + 1}
+                            </span>
                             <code class="pr-4 whitespace-pre">{line}</code>
                         </li>
                     {/each}
@@ -225,10 +227,10 @@
         <form onsubmit={save} novalidate data-testid="deploy-script-dialog">
             <Dialog.Header>
                 <Dialog.Title class="wrap-anywhere">Deploy script for {name}</Dialog.Title>
-                <Dialog.Description
-                    >Runs in the new release with the app's runtimes on its path. The first command that fails stops the
-                    deploy.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Runs in the new release with the app's runtimes on its path. The first command that fails stops the
+                    deploy.
+                </Dialog.Description>
             </Dialog.Header>
             <Label for="{uid}-script" class="mt-4 mb-1.5">Script</Label>
             <div
@@ -279,9 +281,9 @@
             {/if}
             <Dialog.Footer class="max-sm:flex-col">
                 {#if script.check_href}
-                    <Button variant="outline" type="button" class="sm:mr-auto" disabled={checking} onclick={check}
-                        >Check script</Button
-                    >
+                    <Button variant="outline" type="button" class="sm:mr-auto" disabled={checking} onclick={check}>
+                        Check script
+                    </Button>
                 {/if}
                 <Button variant="ghost" type="button" onclick={() => (open = false)}>Cancel</Button>
                 <Button type="submit" disabled={saving}>Save script</Button>

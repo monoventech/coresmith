@@ -83,9 +83,9 @@
 {#snippet restartAll()}
     {#if restartAllHref}
         {@const href = restartAllHref}
-        <Button variant="outline" size="sm" disabled={restarting !== null} onclick={() => restart(href, '*')}
-            >{restarting === '*' ? 'Restarting…' : 'Restart all'}</Button
-        >
+        <Button variant="outline" size="sm" disabled={restarting !== null} onclick={() => restart(href, '*')}>
+            {restarting === '*' ? 'Restarting…' : 'Restart all'}
+        </Button>
     {/if}
 {/snippet}
 
@@ -161,18 +161,19 @@
                         <td class="px-3 py-3 max-sm:col-span-2 max-sm:p-0 max-sm:pl-4.5">
                             <span class={cn('text-[13px]', words[now.tone] ?? words.default)}>{now.label}</span>
                             {#if row.memory || row.since}
-                                <span class="text-[12px] text-muted-foreground sm:hidden"
-                                    >{` · ${[row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')}`}</span
-                                >
+                                <span class="text-[12px] text-muted-foreground sm:hidden">
+                                    {` · ${[row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')}`}
+                                </span>
                             {/if}
                         </td>
                         <td
                             class="px-3 py-3 font-mono text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden"
-                            >{row.memory ?? ''}</td
                         >
-                        <td class="px-3 py-3 text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden"
-                            >{row.since ?? ''}</td
-                        >
+                            {row.memory ?? ''}
+                        </td>
+                        <td class="px-3 py-3 text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden">
+                            {row.since ?? ''}
+                        </td>
                         <td
                             class="py-3 pr-5.5 pl-3 text-right max-sm:col-span-2 max-sm:p-0 max-sm:pl-4.5 max-sm:text-left"
                         >
@@ -185,10 +186,11 @@
                                         class="max-sm:min-h-11 max-sm:flex-1"
                                         disabled={restarting !== null}
                                         onclick={() => restart(href, row.key)}
-                                        >{restarting === row.key ? 'Restarting…' : 'Restart'}<span class="sr-only">
-                                            {row.label}</span
-                                        ></Button
                                     >
+                                        {restarting === row.key ? 'Restarting…' : 'Restart'}<span class="sr-only">
+                                            {row.label}
+                                        </span>
+                                    </Button>
                                 {/if}
                                 {#if row.log_href}
                                     <Link
@@ -196,8 +198,10 @@
                                         class={cn(
                                             buttonVariants({ variant: 'ghost', size: 'sm' }),
                                             'max-sm:min-h-11 max-sm:flex-1'
-                                        )}>Log<span class="sr-only"> of {row.label}</span></Link
+                                        )}
                                     >
+                                        Log<span class="sr-only"> of {row.label}</span>
+                                    </Link>
                                 {/if}
                             </div>
                         </td>

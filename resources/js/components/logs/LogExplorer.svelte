@@ -636,8 +636,10 @@
                     'focus-ring h-9 px-3 text-[12.5px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground max-sm:h-11',
                     index > 0 && 'border-l border-border'
                 )}
-                onclick={() => chooseLevel(option.key)}>{option.label}</button
+                onclick={() => chooseLevel(option.key)}
             >
+                {option.label}
+            </button>
         {/each}
     </div>
     <div role="group" aria-label="Sources" class="flex flex-wrap gap-2" data-testid="logs-sources">
@@ -650,8 +652,9 @@
                     source.key.startsWith('process:') && 'font-mono'
                 )}
                 onclick={() => toggleSource(source.key)}
-                >{source.label}<span class="font-mono text-[11px] text-muted-foreground">{source.count}</span></button
             >
+                {source.label}<span class="font-mono text-[11px] text-muted-foreground">{source.count}</span>
+            </button>
         {/each}
     </div>
 {/snippet}
@@ -676,8 +679,10 @@
                                       ? 'warning'
                                       : 'success'
                             )
-                        )}>{entry.request.status}</span
-                    >, {statusMeaning(entry.request.status)} · {duration(entry.request.ms)}
+                        )}
+                    >
+                        {entry.request.status}
+                    </span>, {statusMeaning(entry.request.status)} · {duration(entry.request.ms)}
                 </p>
             </div>
             <dl class="m-0 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
@@ -704,12 +709,12 @@
                 </p>
             {/if}
             <div class="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onclick={() => showAround(entry)} data-testid="logs-around"
-                    >Show logs around this</Button
-                >
-                <Button variant="outline" size="sm" onclick={() => copyLine(entry)}
-                    >{copied ? 'Copied' : 'Copy line'}</Button
-                >
+                <Button variant="outline" size="sm" onclick={() => showAround(entry)} data-testid="logs-around">
+                    Show logs around this
+                </Button>
+                <Button variant="outline" size="sm" onclick={() => copyLine(entry)}>
+                    {copied ? 'Copied' : 'Copy line'}
+                </Button>
             </div>
         </div>
     {/if}
@@ -736,9 +741,9 @@
         {#if around !== null}
             <Button variant="outline" size="sm" onclick={backToLive}>Back to live</Button>
         {:else if !searching}
-            <Button variant="outline" size="sm" onclick={togglePause} data-testid="logs-pause"
-                >{halted ? 'Resume' : 'Pause'}</Button
-            >
+            <Button variant="outline" size="sm" onclick={togglePause} data-testid="logs-pause">
+                {halted ? 'Resume' : 'Pause'}
+            </Button>
         {/if}
     </div>
 </div>
@@ -749,9 +754,9 @@
             class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
             <span class="text-[12px] font-medium text-muted-foreground">Requests, {spanLabel.toLowerCase()}</span>
-            <span class="font-mono text-[22px] font-medium max-sm:text-[19px]"
-                >{stats ? stats.requests.toLocaleString() : '—'}</span
-            >
+            <span class="font-mono text-[22px] font-medium max-sm:text-[19px]">
+                {stats ? stats.requests.toLocaleString() : '—'}
+            </span>
             <span class="text-[12px] text-muted-foreground max-sm:hidden">{stats ? rate(stats) : 'Reading'}</span>
         </div>
         <div
@@ -762,42 +767,44 @@
                 class={cn(
                     'font-mono text-[22px] font-medium max-sm:text-[19px]',
                     stats && stats.server_errors > 0 && 'text-destructive-strong'
-                )}>{stats?.error_rate == null ? '—' : `${stats.error_rate}%`}</span
+                )}
             >
-            <span class="text-[12px] text-muted-foreground max-sm:hidden"
-                >{stats
+                {stats?.error_rate == null ? '—' : `${stats.error_rate}%`}
+            </span>
+            <span class="text-[12px] text-muted-foreground max-sm:hidden">
+                {stats
                     ? `${stats.server_errors.toLocaleString()} of ${stats.requests.toLocaleString()} answered 5xx`
-                    : 'Reading'}</span
-            >
+                    : 'Reading'}
+            </span>
         </div>
         <div
             class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
             <span class="text-[12px] font-medium text-muted-foreground">Response time, p95</span>
             <span class="font-mono text-[22px] font-medium max-sm:text-[19px]">{duration(stats?.p95 ?? null)}</span>
-            <span class="text-[12px] text-muted-foreground max-sm:hidden"
-                >{stats?.p50 == null
+            <span class="text-[12px] text-muted-foreground max-sm:hidden">
+                {stats?.p50 == null
                     ? 'Reading'
                     : stats.p50 < 1
                       ? 'Half answer in under 1 ms'
-                      : `Half answer within ${duration(stats.p50)}`}</span
-            >
+                      : `Half answer within ${duration(stats.p50)}`}
+            </span>
         </div>
         <div
             class="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-4.5 py-4 max-sm:px-3.5 max-sm:py-3"
         >
-            <span class="text-[12px] font-medium text-muted-foreground"
-                >{stats && stats.slowest.length === 1 ? 'Slowest path' : 'Slowest paths'}</span
-            >
+            <span class="text-[12px] font-medium text-muted-foreground">
+                {stats && stats.slowest.length === 1 ? 'Slowest path' : 'Slowest paths'}
+            </span>
             {#if stats && stats.slowest.length > 0}
                 <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 font-mono text-[12.5px]">
                     {#each stats.slowest as path, index (path.path)}
-                        <span class={cn('truncate', index > 0 && 'max-sm:hidden')} title={path.path}
-                            >{path.path.replace(/^[A-Z]+ /, '')}</span
-                        >
-                        <span class={cn(path.ms >= 1000 && 'text-warning-strong', index > 0 && 'max-sm:hidden')}
-                            >{duration(path.ms)}</span
-                        >
+                        <span class={cn('truncate', index > 0 && 'max-sm:hidden')} title={path.path}>
+                            {path.path.replace(/^[A-Z]+ /, '')}
+                        </span>
+                        <span class={cn(path.ms >= 1000 && 'text-warning-strong', index > 0 && 'max-sm:hidden')}>
+                            {duration(path.ms)}
+                        </span>
                     {/each}
                 </div>
             {:else}
@@ -818,11 +825,11 @@
             <div class="flex min-w-0 items-center gap-2.5">
                 <StateDot tone={process.state.tone} size="sm" />
                 <span class="font-mono text-[13px]">{process.process}</span>
-                <span class="text-[12.5px] text-muted-foreground"
-                    >{process.state.label}{process.state.key === 'running' && process.since
+                <span class="text-[12.5px] text-muted-foreground">
+                    {process.state.label}{process.state.key === 'running' && process.since
                         ? ` since ${process.since}`
-                        : ''}{process.memory ? `, ${process.memory}` : ''}</span
-                >
+                        : ''}{process.memory ? `, ${process.memory}` : ''}
+                </span>
             </div>
         {/each}
     </section>
@@ -875,8 +882,10 @@
             size="sm"
             class="max-sm:w-full"
             disabled={asking}
-            onclick={() => askAi(answer !== null)}>Ask AI about these errors</Button
+            onclick={() => askAi(answer !== null)}
         >
+            Ask AI about these errors
+        </Button>
     </div>
 {:else if ai?.panel.off?.disabled && hasErrors}
     <div class="mb-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-3.5" data-testid="ai-off">
@@ -886,9 +895,9 @@
                 <AiUpgradeLink upgrade={{ label: ai.panel.off.action, href: ai.panel.off.href }} />.
             {/if}
         </p>
-        <Button variant="outline" size="sm" class="max-sm:w-full" disabled aria-describedby="logs-ai-off"
-            >Ask AI about these errors</Button
-        >
+        <Button variant="outline" size="sm" class="max-sm:w-full" disabled aria-describedby="logs-ai-off">
+            Ask AI about these errors
+        </Button>
     </div>
 {/if}
 
@@ -924,9 +933,9 @@
                     data-source={entry.source}
                     data-level={entry.level}
                 >
-                    <span class="log-time" aria-label={entry.at === null ? 'No time on this line' : undefined}
-                        >{time(entry.at)}</span
-                    >
+                    <span class="log-time" aria-label={entry.at === null ? 'No time on this line' : undefined}>
+                        {time(entry.at)}
+                    </span>
                     <span class="log-tag" title={tag(entry)}>{tag(entry)}</span>
                     <div class="min-w-0">
                         {#if entry.request}
@@ -937,11 +946,13 @@
                                 onclick={() => (selected = selected?.id === entry.id ? null : entry)}
                             >
                                 <span class="font-medium">{entry.request.method}</span>
-                                {entry.request.path}&nbsp;&nbsp;<span class={statusTone(entry.request.status)}
-                                    >{entry.request.status}</span
-                                >&nbsp;&nbsp;<span class={entry.request.ms >= 500 ? 'log-status-warn' : 'log-time'}
-                                    >{duration(entry.request.ms)}</span
-                                ><span class="log-time max-sm:hidden">{` · ${size(entry.request.bytes)}`}</span>
+                                {entry.request.path}&nbsp;&nbsp;<span class={statusTone(entry.request.status)}>
+                                    {entry.request.status}
+                                </span>&nbsp;&nbsp;<span
+                                    class={entry.request.ms >= 500 ? 'log-status-warn' : 'log-time'}
+                                >
+                                    {duration(entry.request.ms)}
+                                </span><span class="log-time max-sm:hidden">{` · ${size(entry.request.bytes)}`}</span>
                             </button>
                         {:else if entry.href}
                             <Link href={entry.href} class="log-link wrap-anywhere">{entry.text}</Link>
@@ -954,10 +965,11 @@
                                     aria-expanded={expanded.has(entry.id)}
                                     onclick={() =>
                                         expanded.has(entry.id) ? expanded.delete(entry.id) : expanded.add(entry.id)}
-                                    >{expanded.has(entry.id)
-                                        ? 'Show less'
-                                        : `${entry.more.length} more ${entry.more.length === 1 ? 'line' : 'lines'}`}</button
                                 >
+                                    {expanded.has(entry.id)
+                                        ? 'Show less'
+                                        : `${entry.more.length} more ${entry.more.length === 1 ? 'line' : 'lines'}`}
+                                </button>
                                 {#if expanded.has(entry.id)}
                                     <pre
                                         class="m-0 mt-1 font-mono text-[11.5px] wrap-anywhere whitespace-pre-wrap text-[oklch(0.76_0.01_80)]">{entry.more.join(
@@ -980,8 +992,10 @@
                             <button
                                 type="button"
                                 class="focus-ring cursor-pointer rounded-sm text-[oklch(0.84_0.14_45)] underline underline-offset-2"
-                                onclick={() => chooseSpan('24h')}>Look at the last 24 hours</button
+                                onclick={() => chooseSpan('24h')}
                             >
+                                Look at the last 24 hours
+                            </button>
                         {/if}
                     {/if}
                 </div>

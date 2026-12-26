@@ -276,16 +276,16 @@
                         onclick={() => choose(repository)}
                     >
                         <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
-                            <span class="max-w-full truncate font-mono text-[13px] font-medium"
-                                >{repository.full_name}</span
-                            >
+                            <span class="max-w-full truncate font-mono text-[13px] font-medium">
+                                {repository.full_name}
+                            </span>
                             {#if repository.private}
                                 <Badge variant="outline">private</Badge>
                             {/if}
                         </span>
-                        <span class="shrink-0 font-mono text-[12px] text-muted-foreground"
-                            >{repository.default_branch}</span
-                        >
+                        <span class="shrink-0 font-mono text-[12px] text-muted-foreground">
+                            {repository.default_branch}
+                        </span>
                         <Check class={cn('size-4 shrink-0 text-primary', !selected && 'invisible')} />
                     </button>
                 {/each}
@@ -296,9 +296,9 @@
                     <CircleAlert class="mt-0.5 size-3.75 shrink-0" />
                     {failure}
                 </p>
-                <Button variant="outline" size="sm" onclick={(event: MouseEvent) => void retry(event.detail === 0)}
-                    >Try again</Button
-                >
+                <Button variant="outline" size="sm" onclick={(event: MouseEvent) => void retry(event.detail === 0)}>
+                    Try again
+                </Button>
             </div>
         {/if}
         <div class={cn('flex flex-wrap items-center gap-x-3 gap-y-2', status && 'px-3.5 py-3')}>
@@ -309,8 +309,10 @@
                     size="sm"
                     href={connection.manage_url}
                     target="_blank"
-                    rel="noopener noreferrer">Manage repositories</Button
+                    rel="noopener noreferrer"
                 >
+                    Manage repositories
+                </Button>
             {/if}
         </div>
     </div>

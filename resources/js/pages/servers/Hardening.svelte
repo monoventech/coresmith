@@ -144,9 +144,9 @@
 <div class="rounded-xl border border-border bg-card px-5.5 py-5" data-testid="protections">
     <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 class="type-h3 m-0">Server hardening</h3>
-        <span class="text-[12px] text-muted-foreground" data-testid="protections-checked"
-            >{protections.checked ? `Checked ${protections.checked}` : 'Not checked yet'}</span
-        >
+        <span class="text-[12px] text-muted-foreground" data-testid="protections-checked">
+            {protections.checked ? `Checked ${protections.checked}` : 'Not checked yet'}
+        </span>
     </div>
     <p class="mt-1 mb-2 text-[12.5px] text-muted-foreground">
         Coresmith sets these up when it provisions the server, and checks them every hour.
@@ -164,9 +164,9 @@
                     <p class="m-0 text-[12.5px] wrap-anywhere text-muted-foreground">{row.detail}</p>
                 </div>
                 {#if row.fix && server.can.update}
-                    <Button variant="outline" size="sm" disabled={restoring !== null} onclick={() => restore(row.key)}
-                        >{row.fix}</Button
-                    >
+                    <Button variant="outline" size="sm" disabled={restoring !== null} onclick={() => restore(row.key)}>
+                        {row.fix}
+                    </Button>
                 {:else}
                     <span class={cn('text-[12.5px] font-medium', toneText(TONES[row.state]))}>{LABELS[row.state]}</span>
                 {/if}
@@ -198,9 +198,9 @@
                 <span class="font-mono text-[12px]">{firewall.open.join(', ')}</span> and kept its SSH rules. Changes Coresmith
                 applied are listed here.
             {:else}
-                Closed by default. Provisioning opened <span class="font-mono text-[12px]"
-                    >{firewall.open.join(', ')}</span
-                >. Changes Coresmith applied are listed here.
+                Closed by default. Provisioning opened <span class="font-mono text-[12px]">
+                    {firewall.open.join(', ')}
+                </span>. Changes Coresmith applied are listed here.
             {/if}
         </p>
         <div class="flex flex-col">
@@ -208,9 +208,9 @@
                 <div class="flex items-baseline gap-3 border-t border-border py-2.5">
                     <span class="w-13 flex-none font-mono text-[12px] text-muted-foreground">{clock(change.at)}</span>
                     <span class="text-[13.5px]">
-                        <span class="font-mono">{change.action} {change.port}</span><span class="text-muted-foreground"
-                            >{change.from ? ' from ' : ''}</span
-                        ><span class="font-mono">{change.from ?? ''}</span>
+                        <span class="font-mono">{change.action} {change.port}</span><span class="text-muted-foreground">
+                            {change.from ? ' from ' : ''}
+                        </span><span class="font-mono">{change.from ?? ''}</span>
                     </span>
                 </div>
             {:else}
@@ -325,8 +325,9 @@
                 </ol>
                 {#if server.can.update}
                     <div class="mt-3 flex flex-wrap items-center gap-3">
-                        <Button variant="outline" size="sm" disabled={checking} onclick={checkAgain}>Check again</Button
-                        >
+                        <Button variant="outline" size="sm" disabled={checking} onclick={checkAgain}>
+                            Check again
+                        </Button>
                         {#if ssh.checked}
                             <span class="text-[12px] text-muted-foreground">Last checked {ssh.checked}</span>
                         {/if}
@@ -358,16 +359,17 @@
                     >
                         <span class="min-w-0 flex-1 truncate font-medium">{person.name}</span>
                         <span class="text-[12px] text-muted-foreground">{person.role}</span>
-                        <span class="w-13 text-right font-mono text-[12px] text-muted-foreground"
-                            >{person.keys} {person.keys === 1 ? 'key' : 'keys'}</span
-                        >
+                        <span class="w-13 text-right font-mono text-[12px] text-muted-foreground">
+                            {person.keys}
+                            {person.keys === 1 ? 'key' : 'keys'}
+                        </span>
                     </div>
                 {:else}
                     <p class="m-0 border-t border-border pt-3 text-[12.5px] text-muted-foreground">
                         No one's keys are here yet. Each person adds theirs in
-                        <Link href={route('settings.general')} class="text-foreground underline underline-offset-2"
-                            >Settings</Link
-                        >.
+                        <Link href={route('settings.general')} class="text-foreground underline underline-offset-2">
+                            Settings
+                        </Link>.
                     </p>
                 {/each}
             {/if}

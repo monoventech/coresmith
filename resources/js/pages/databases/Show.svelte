@@ -544,14 +544,16 @@
         <p class="type-body-sm mt-1.5 text-muted-foreground">
             {ENGINES[database.type] ?? database.type} · on {server.name} · {#if sqlite}part of <Link
                     href={sqlite.href}
-                    class="focus-ring rounded-sm font-mono text-muted-foreground">{sqlite.app}</Link
-                >{:else if database.is_external}existing server{:else}{linkedTo === ''
+                    class="focus-ring rounded-sm font-mono text-muted-foreground"
+                >
+                    {sqlite.app}
+                </Link>{:else if database.is_external}existing server{:else}{linkedTo === ''
                     ? 'localhost only'
-                    : 'your servers only'}{/if}{#if place}<span data-testid="database-project"
-                    >&nbsp;· {#if place.href}<Link href={place.href} class="focus-ring rounded-sm text-muted-foreground"
-                            >{place.label}</Link
-                        >{:else}{place.label}{/if}</span
-                >{/if}
+                    : 'your servers only'}{/if}{#if place}<span data-testid="database-project">
+                    &nbsp;· {#if place.href}<Link href={place.href} class="focus-ring rounded-sm text-muted-foreground">
+                            {place.label}
+                        </Link>{:else}{place.label}{/if}
+                </span>{/if}
         </p>
         {#if offsite && !offsite.error}
             <p class="type-body-sm mt-1 text-muted-foreground" data-testid="offsite-status">
@@ -570,16 +572,20 @@
             <Link
                 href={data_href}
                 class={cn(buttonVariants({ variant: 'outline' }), 'max-sm:h-11 max-sm:flex-1')}
-                data-testid="browse-data">Browse data</Link
+                data-testid="browse-data"
             >
+                Browse data
+            </Link>
         {/if}
         {#if can.backup}
             <Button
                 variant="outline"
                 class="max-sm:h-11 max-sm:flex-1"
                 disabled={unavailable || database.status === 'away'}
-                onclick={backup}>Back up now</Button
+                onclick={backup}
             >
+                Back up now
+            </Button>
         {/if}
     </div>
 </div>
@@ -609,8 +615,10 @@
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:ml-7 max-sm:h-11!"
                 disabled={working}
-                onclick={retry}>Try again</button
+                onclick={retry}
             >
+                Try again
+            </button>
         {/if}
     </div>
 {:else if creating}
@@ -636,8 +644,10 @@
                 type="button"
                 class="focus-ring quick-action h-8! px-3! text-[12.5px]! disabled:cursor-not-allowed disabled:opacity-50 max-sm:ml-7 max-sm:h-11!"
                 disabled={working || startPolls < START_POLLS}
-                onclick={startEngine}>{startPolls < START_POLLS ? 'Starting…' : `Start ${stopped.name}`}</button
+                onclick={startEngine}
             >
+                {startPolls < START_POLLS ? 'Starting…' : `Start ${stopped.name}`}
+            </button>
         {/if}
     </div>
 {/if}
@@ -648,9 +658,9 @@
 
 {#if database.status === 'away' && !replica?.down}
     {#snippet toItsBackups()}
-        <a href="#backups" class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!"
-            >Go to its backups</a
-        >
+        <a href="#backups" class="focus-ring quick-action h-8! px-3! text-[12.5px]! max-sm:ml-7 max-sm:h-11!">
+            Go to its backups
+        </a>
     {/snippet}
     <AwayNotice
         server={server.name}
@@ -751,23 +761,25 @@
                             {#if can.viewCredentials}
                                 <div class="mt-3 flex flex-wrap gap-2">
                                     {#if password === null && !database.password_shown}
-                                        <Button variant="outline" size="sm" disabled={working} onclick={showPassword}
-                                            >Show password</Button
-                                        >
+                                        <Button variant="outline" size="sm" disabled={working} onclick={showPassword}>
+                                            Show password
+                                        </Button>
                                     {:else if password !== null}
-                                        <Button variant="outline" size="sm" onclick={() => copy('password', password)}
-                                            >{copied === 'password' ? 'Copied' : 'Copy password'}</Button
-                                        >
-                                        <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}
-                                            >{copied === 'url' ? 'Copied' : 'Copy URL'}</Button
-                                        >
+                                        <Button variant="outline" size="sm" onclick={() => copy('password', password)}>
+                                            {copied === 'password' ? 'Copied' : 'Copy password'}
+                                        </Button>
+                                        <Button variant="outline" size="sm" onclick={() => copy('url', dsn)}>
+                                            {copied === 'url' ? 'Copied' : 'Copy URL'}
+                                        </Button>
                                     {/if}
                                     <Button
                                         variant="ghost"
                                         size="sm"
                                         disabled={working}
-                                        onclick={() => (rotating = true)}>Rotate password</Button
+                                        onclick={() => (rotating = true)}
                                     >
+                                        Rotate password
+                                    </Button>
                                 </div>
                             {/if}
                         {:else if !database.has_password}
@@ -780,8 +792,10 @@
                                         variant="outline"
                                         size="sm"
                                         disabled={working}
-                                        onclick={() => (moving = true)}>Give it its own Redis</Button
+                                        onclick={() => (moving = true)}
                                     >
+                                        Give it its own Redis
+                                    </Button>
                                 </div>
                             {/if}
                         {/if}
@@ -910,8 +924,10 @@
                                     variant="outline"
                                     size="sm"
                                     disabled={unavailable}
-                                    onclick={() => (importing = true)}>Import data</Button
+                                    onclick={() => (importing = true)}
                                 >
+                                    Import data
+                                </Button>
                             </div>
                         {/if}
                         {#if test_copies?.role === 'source'}
@@ -987,8 +1003,10 @@
                 variant="outline"
                 size="sm"
                 class="text-destructive-strong max-sm:min-h-11"
-                onclick={() => (deleting = true)}>{sqlite ? 'Stop its backups' : 'Delete this database'}</Button
+                onclick={() => (deleting = true)}
             >
+                {sqlite ? 'Stop its backups' : 'Delete this database'}
+            </Button>
         {/snippet}
         <SectionCard
             title="Danger zone"
@@ -1015,13 +1033,12 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Give {database.name} a Redis of its own?</Dialog.Title>
-            <Dialog.Description
-                >Coresmith starts a Redis on a free port with its own password and shows the password once. What's in
-                the shared Redis stays there: queued jobs, sessions and cached values don't move. {connected.length ===
-                0
+            <Dialog.Description>
+                Coresmith starts a Redis on a free port with its own password and shows the password once. What's in the
+                shared Redis stays there: queued jobs, sessions and cached values don't move. {connected.length === 0
                     ? 'Apps keep using the shared Redis until you give them the new port and password.'
-                    : handsOver('the new port and password')}</Dialog.Description
-            >
+                    : handsOver('the new port and password')}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (moving = false)}>Keep it shared</Button>
@@ -1034,10 +1051,10 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Restore the backup from {copying?.when} as a new database?</Dialog.Title>
-            <Dialog.Description
-                >Coresmith creates a database{restore_places.length > 1 ? '' : ` on ${server.name}`} with a user and password
-                of its own, and fills it with that backup. {database.name} and the apps using it stay as they are.</Dialog.Description
-            >
+            <Dialog.Description>
+                Coresmith creates a database{restore_places.length > 1 ? '' : ` on ${server.name}`} with a user and password
+                of its own, and fills it with that backup. {database.name} and the apps using it stay as they are.
+            </Dialog.Description>
         </Dialog.Header>
         <RestorePlaceSelect
             id="copy-on"
@@ -1048,9 +1065,9 @@
         />
         <Dialog.Footer class="mt-6">
             <Button variant="ghost" type="button" onclick={() => (copying = null)}>Cancel</Button>
-            <Button disabled={working || (restore_places.length > 0 && copyOn === '')} onclick={copyBackup}
-                >{working ? 'Creating…' : 'Create the database'}</Button
-            >
+            <Button disabled={working || (restore_places.length > 0 && copyOn === '')} onclick={copyBackup}>
+                {working ? 'Creating…' : 'Create the database'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
@@ -1059,11 +1076,11 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Rotate the password of {database.name}?</Dialog.Title>
-            <Dialog.Description
-                >{connected.length === 0
+            <Dialog.Description>
+                {connected.length === 0
                     ? 'Apps using the current password lose access until you give them the new one.'
-                    : handsOver('the new password')}</Dialog.Description
-            >
+                    : handsOver('the new password')}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (rotating = false)}>Keep it</Button>
@@ -1082,11 +1099,11 @@
         >
             {#snippet children({ errors, processing })}
                 <Dialog.Header>
-                    <Dialog.Title
-                        >{sqlite ? `Stop backing up ${database.name}?` : `Delete ${database.name}?`}</Dialog.Title
-                    >
-                    <Dialog.Description
-                        >{database.shared_redis
+                    <Dialog.Title>
+                        {sqlite ? `Stop backing up ${database.name}?` : `Delete ${database.name}?`}
+                    </Dialog.Title>
+                    <Dialog.Description>
+                        {database.shared_redis
                             ? `It's removed from Coresmith. The shared Redis on ${server.name} keeps running and keeps what's in it.`
                             : redis
                               ? `Coresmith stops and removes its Redis instance on ${server.name}. Everything in it is gone, and ${losers}.`
@@ -1096,8 +1113,8 @@
                                   ? `Coresmith removes it from this list. It's the database Coresmith itself uses on ${server.name}, so it stays there.`
                                   : after_delete.keeps
                                     ? `Coresmith drops it and its user from ${server.name}, and ${losers}. For 7 days, you can bring it back from the server's Databases tab. Back it up first if you need its latest changes.`
-                                    : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}</Dialog.Description
-                    >
+                                    : `Coresmith drops it and its user from ${server.name}. Everything in it is gone, and ${losers}. Take a backup first if anything still needs the data.`}
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4">
                     <TypeToConfirm
@@ -1110,12 +1127,12 @@
                     />
                 </div>
                 <Dialog.Footer>
-                    <Button variant="ghost" type="button" onclick={stopDeleting}
-                        >{sqlite ? 'Keep them' : 'Keep it'}</Button
-                    >
-                    <Button variant="destructive" type="submit" disabled={processing || typed !== database.name}
-                        >{sqlite ? 'Stop its backups' : 'Delete it'}</Button
-                    >
+                    <Button variant="ghost" type="button" onclick={stopDeleting}>
+                        {sqlite ? 'Keep them' : 'Keep it'}
+                    </Button>
+                    <Button variant="destructive" type="submit" disabled={processing || typed !== database.name}>
+                        {sqlite ? 'Stop its backups' : 'Delete it'}
+                    </Button>
                 </Dialog.Footer>
             {/snippet}
         </Form>

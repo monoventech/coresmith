@@ -108,9 +108,9 @@
                 </div>
             {/if}
             <Dialog.Footer>
-                <Button variant="ghost" type="button" bind:ref={keep} onclick={() => (open = false)}
-                    >Keep Coresmith</Button
-                >
+                <Button variant="ghost" type="button" bind:ref={keep} onclick={() => (open = false)}>
+                    Keep Coresmith
+                </Button>
                 <Button type="button" disabled={!removal.helper} onclick={() => (step = 'sure')}>Continue</Button>
             </Dialog.Footer>
         {:else}
@@ -122,11 +122,11 @@
             >
                 <Dialog.Header>
                     <Dialog.Title>Remove Coresmith for good?</Dialog.Title>
-                    <Dialog.Description
-                        >{removal.two_factor
+                    <Dialog.Description>
+                        {removal.two_factor
                             ? `There's no undo. Type ${removal.address}, your password and a code from your authenticator app to remove Coresmith.`
-                            : `There's no undo. Type ${removal.address} and your password to remove Coresmith.`}</Dialog.Description
-                    >
+                            : `There's no undo. Type ${removal.address} and your password to remove Coresmith.`}
+                    </Dialog.Description>
                 </Dialog.Header>
                 <div class="mt-4 flex flex-col gap-3">
                     <div>
@@ -175,9 +175,9 @@
                 </div>
                 <Dialog.Footer>
                     <Button variant="ghost" type="button" onclick={() => (open = false)}>Keep Coresmith</Button>
-                    <Button variant="destructive" type="submit" disabled={processing || address !== removal.address}
-                        >Remove Coresmith</Button
-                    >
+                    <Button variant="destructive" type="submit" disabled={processing || address !== removal.address}>
+                        Remove Coresmith
+                    </Button>
                 </Dialog.Footer>
             </form>
         {/if}

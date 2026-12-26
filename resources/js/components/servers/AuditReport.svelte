@@ -39,9 +39,9 @@
             changes a thing.
         </p>
         {#if server.can.update}
-            <Button variant="outline" size="sm" disabled={busy} onclick={() => post(route('servers.audit', server.id))}
-                >Check the server</Button
-            >
+            <Button variant="outline" size="sm" disabled={busy} onclick={() => post(route('servers.audit', server.id))}>
+                Check the server
+            </Button>
         {/if}
     {:else if audit.state === 'running'}
         <div class="flex flex-wrap items-center gap-2.5">
@@ -63,8 +63,10 @@
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    onclick={() => post(route('servers.audit', server.id))}>Check again</Button
+                    onclick={() => post(route('servers.audit', server.id))}
                 >
+                    Check again
+                </Button>
             </div>
         {/if}
     {:else if audit.state === 'failed'}
@@ -78,8 +80,10 @@
                     variant="outline"
                     size="sm"
                     disabled={busy}
-                    onclick={() => post(route('servers.audit', server.id))}>Check again</Button
+                    onclick={() => post(route('servers.audit', server.id))}
                 >
+                    Check again
+                </Button>
             </div>
         {/if}
     {:else}
@@ -105,17 +109,17 @@
                     data-testid="audit-finding"
                     data-severity={finding.severity}
                 >
-                    <Badge variant={SEVERITY[finding.severity].variant} class="mt-0.5 min-w-17 justify-center"
-                        >{SEVERITY[finding.severity].label}</Badge
-                    >
+                    <Badge variant={SEVERITY[finding.severity].variant} class="mt-0.5 min-w-17 justify-center">
+                        {SEVERITY[finding.severity].label}
+                    </Badge>
                     <div class="min-w-0 flex-1 max-sm:basis-full">
                         <div class="text-[13.5px] font-medium">{finding.title}</div>
                         <div class="mt-0.5 text-[12.5px] text-muted-foreground">{finding.detail}</div>
                     </div>
                     {#if finding.fix && server.can.update}
-                        <Button variant="outline" size="sm" onclick={() => (fixing = finding)}
-                            >Stop {service(finding.fix)}</Button
-                        >
+                        <Button variant="outline" size="sm" onclick={() => (fixing = finding)}>
+                            Stop {service(finding.fix)}
+                        </Button>
                     {/if}
                 </li>
             {/each}
@@ -124,17 +128,19 @@
             <div class="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-4">
                 <Button
                     disabled={!audit.can_proceed || busy}
-                    onclick={() => post(route('servers.provision', server.id))}>Proceed with provisioning</Button
+                    onclick={() => post(route('servers.provision', server.id))}
                 >
-                <Button variant="ghost" disabled={busy} onclick={() => post(route('servers.audit', server.id))}
-                    >Check again</Button
-                >
+                    Proceed with provisioning
+                </Button>
+                <Button variant="ghost" disabled={busy} onclick={() => post(route('servers.audit', server.id))}>
+                    Check again
+                </Button>
                 {#if audit.blockers > 0}
                     <span class="text-[12.5px] text-muted-foreground">Resolve the blockers to continue.</span>
                 {:else if !audit.fresh}
-                    <span class="text-[12.5px] text-muted-foreground"
-                        >The check is over an hour old. Check again first.</span
-                    >
+                    <span class="text-[12.5px] text-muted-foreground">
+                        The check is over an hour old. Check again first.
+                    </span>
                 {/if}
             </div>
         {/if}

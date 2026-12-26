@@ -77,8 +77,9 @@
                         size="sm"
                         class="ml-auto max-sm:ml-0 max-sm:min-h-11 max-sm:w-full"
                         onclick={() => onchange?.(row.runtime)}
-                        >Change version<span class="sr-only"> of {row.name}</span></Button
                     >
+                        Change version<span class="sr-only"> of {row.name}</span>
+                    </Button>
                 {/if}
             </div>
 
@@ -124,8 +125,10 @@
                             variant="secondary"
                             size="sm"
                             class="max-sm:min-h-11 max-sm:w-full"
-                            onclick={() => (confirming = row)}>Update to {row.newest}</Button
+                            onclick={() => (confirming = row)}
                         >
+                            Update to {row.newest}
+                        </Button>
                     {/if}
                 </div>
             {/if}
@@ -150,9 +153,9 @@
                 yet goes out too.
             </p>
             <Dialog.Footer>
-                <Button variant="ghost" type="button" disabled={sending} onclick={() => (confirming = null)}
-                    >Cancel</Button
-                >
+                <Button variant="ghost" type="button" disabled={sending} onclick={() => (confirming = null)}>
+                    Cancel
+                </Button>
                 <Button type="button" disabled={sending} onclick={update}>Update and deploy</Button>
             </Dialog.Footer>
         {/if}

@@ -109,8 +109,10 @@
                 variant={server.state.tone}
                 dot
                 pulse={server.state.key === 'provisioning'}
-                data-testid="server-state">{server.state.label}</Badge
+                data-testid="server-state"
             >
+                {server.state.label}
+            </Badge>
         </div>
         <p class="type-body-sm mt-1.5 text-muted-foreground">{server.meta}</p>
         {#if server.cloud}
@@ -137,16 +139,19 @@
             {#if main || addsServices}
                 <div class="flex flex-wrap gap-2 max-sm:w-full">
                     {#if main}
-                        <Button href={main.href} class="max-sm:flex-1" data-testid="server-primary">{main.label}</Button
-                        >
+                        <Button href={main.href} class="max-sm:flex-1" data-testid="server-primary">
+                            {main.label}
+                        </Button>
                     {/if}
                     {#if addsServices}
                         <Button
                             variant="outline"
                             href={route('servers.services.create', server.key)}
                             class="max-sm:flex-1"
-                            data-testid="server-add-service">Add a service</Button
+                            data-testid="server-add-service"
                         >
+                            Add a service
+                        </Button>
                     {/if}
                 </div>
             {/if}
@@ -155,14 +160,18 @@
                     {#if server.can.update}
                         <Button variant="outline" onclick={openRename}>Rename</Button>
                         {#if !server.provisioning}
-                            <Button variant="outline" href={route('servers.logs', server.key)} data-testid="server-logs"
-                                >Logs</Button
+                            <Button
+                                variant="outline"
+                                href={route('servers.logs', server.key)}
+                                data-testid="server-logs"
                             >
+                                Logs
+                            </Button>
                         {/if}
                         {#if server.terminal_href}
-                            <Button variant="outline" href={server.terminal_href} data-testid="server-terminal"
-                                >Terminal</Button
-                            >
+                            <Button variant="outline" href={server.terminal_href} data-testid="server-terminal">
+                                Terminal
+                            </Button>
                         {/if}
                         {#if server.active && server.cloud?.task?.state !== 'running'}
                             <Button
@@ -171,21 +180,23 @@
                                 disabled={server.unreachable?.can_reboot === false}
                                 aria-describedby={server.unreachable?.can_reboot === false
                                     ? 'reboot-needs-ssh'
-                                    : undefined}>Reboot server</Button
+                                    : undefined}
                             >
+                                Reboot server
+                            </Button>
                         {/if}
                         {#if server.cloud?.can.resize}
                             <Button variant="outline" onclick={() => (resizing = true)}>Resize</Button>
                         {/if}
                     {/if}
                     {#if server.cloud?.can.destroy}
-                        <Button variant="ghost" class="text-destructive-strong" onclick={() => (destroying = true)}
-                            >Destroy</Button
-                        >
+                        <Button variant="ghost" class="text-destructive-strong" onclick={() => (destroying = true)}>
+                            Destroy
+                        </Button>
                     {:else if server.cloud ? server.cloud.can.detach : server.can.delete}
-                        <Button variant="ghost" class="text-destructive-strong" onclick={() => (detaching = true)}
-                            >Detach</Button
-                        >
+                        <Button variant="ghost" class="text-destructive-strong" onclick={() => (detaching = true)}>
+                            Detach
+                        </Button>
                     {/if}
                 </div>
             {/if}
@@ -215,9 +226,9 @@
         <span class="min-w-0 flex-1 text-[13.5px]">
             <span class="font-semibold">Coresmith can't reach {server.name} over SSH.</span>
             {`${server.unreachable.last_answer === null ? '' : ` The last answer was ${server.unreachable.last_answer}.`} ${server.unreachable.reason}`}
-            {#if !server.unreachable.can_reboot}<span id="reboot-needs-ssh"
-                    >Reboot server needs SSH, so restart the machine yourself until Coresmith can reach it.</span
-                >{/if}
+            {#if !server.unreachable.can_reboot}<span id="reboot-needs-ssh">
+                    Reboot server needs SSH, so restart the machine yourself until Coresmith can reach it.
+                </span>{/if}
         </span>
     </div>
 {/if}
@@ -232,9 +243,9 @@
             Disk is at {server.disk_warning.percent}%. Pruning keeps the last 5 releases of each app, plus the live one.
         </span>
         {#if server.can.update}
-            <button type="button" class="focus-ring quick-action h-8! px-3! text-[12.5px]!" onclick={prune}
-                >Prune old releases</button
-            >
+            <button type="button" class="focus-ring quick-action h-8! px-3! text-[12.5px]!" onclick={prune}>
+                Prune old releases
+            </button>
         {/if}
     </div>
 {/if}
@@ -245,8 +256,9 @@
             <div class="rounded-xl border border-border bg-card px-4.5 py-3.5">
                 <div class="mb-2 flex items-baseline justify-between">
                     <span class="type-caption text-muted-foreground">{metric.label}</span>
-                    <span class="font-mono text-[14px]">{metric.value.now === null ? '—' : `${metric.value.now}%`}</span
-                    >
+                    <span class="font-mono text-[14px]">
+                        {metric.value.now === null ? '—' : `${metric.value.now}%`}
+                    </span>
                 </div>
                 <Sparkline values={metric.value.series} stroke={metric.stroke} />
                 {#if metric.value.detail}
@@ -313,10 +325,10 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Reboot this machine?</Dialog.Title>
-            <Dialog.Description
-                >Coresmith runs here too, so it goes down with the machine and comes back once it has restarted. That
-                usually takes a minute or two.</Dialog.Description
-            >
+            <Dialog.Description>
+                Coresmith runs here too, so it goes down with the machine and comes back once it has restarted. That
+                usually takes a minute or two.
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (rebooting = false)}>Keep it running</Button>
@@ -329,8 +341,8 @@
     <Dialog.Content>
         <Dialog.Header>
             <Dialog.Title>Detach {server.name}?</Dialog.Title>
-            <Dialog.Description
-                >{server.this_machine
+            <Dialog.Description>
+                {server.this_machine
                     ? 'Coresmith takes its key off this machine and stops managing it. Apps and services keep running, and so does Coresmith. Add the machine again and they come back here.'
                     : server.cloud?.uncertain
                       ? `Coresmith could not confirm whether ${server.cloud.provider} created ${server.name}. Check your ${server.cloud.provider} account and delete it there if it exists.`
@@ -338,8 +350,8 @@
                         ? `Coresmith takes its key off ${server.name} and stops managing it. It keeps running at ${server.cloud.provider}, and ${server.cloud.provider} keeps billing for it. Add it again and its apps, databases and services come back here.`
                         : server.cloud
                           ? `Nothing was created at ${server.cloud.provider}, so ${server.name} only leaves Coresmith.`
-                          : 'Coresmith takes its key off this server and stops managing it. Its apps, databases and services keep running, and come back here if you add the server again.'}</Dialog.Description
-            >
+                          : 'Coresmith takes its key off this server and stops managing it. Its apps, databases and services keep running, and come back here if you add the server again.'}
+            </Dialog.Description>
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (detaching = false)}>Keep it</Button>

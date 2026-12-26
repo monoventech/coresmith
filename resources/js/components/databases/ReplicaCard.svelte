@@ -151,9 +151,9 @@
         {/if}
         {#if replica.can_change && replica.state === 'copying'}
             <div class="mt-3">
-                <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (removing = true)}
-                    >Stop copying</Button
-                >
+                <Button variant="ghost" size="sm" class="-ml-3" disabled={working} onclick={() => (removing = true)}>
+                    Stop copying
+                </Button>
             </div>
         {/if}
     {:else if replica.state === 'stopping' && !replica.stuck}
@@ -178,10 +178,13 @@
                     variant="outline"
                     size="sm"
                     disabled={busy || working}
-                    onclick={() => send('again', {}, () => {})}>Try again</Button
+                    onclick={() => send('again', {}, () => {})}
                 >
-                <Button variant="ghost" size="sm" disabled={working} onclick={() => (removing = true)}>Remove it</Button
-                >
+                    Try again
+                </Button>
+                <Button variant="ghost" size="sm" disabled={working} onclick={() => (removing = true)}>
+                    Remove it
+                </Button>
             </div>
         {/if}
     {:else}
@@ -195,8 +198,9 @@
                 <Link
                     href={replica.on.href}
                     class="focus-ring rounded-sm font-mono text-primary-strong underline-offset-4 hover:underline"
-                    >{other}</Link
                 >
+                    {other}
+                </Link>
             {:else}
                 <span class="font-mono">{other}</span>
             {/if}
@@ -237,8 +241,9 @@
                                     class="max-sm:h-11 max-sm:px-3.5"
                                     aria-label="Copy {address.value}"
                                     onclick={() => copy(address.value)}
-                                    >{copied === address.value ? 'Copied' : 'Copy'}</Button
                                 >
+                                    {copied === address.value ? 'Copied' : 'Copy'}
+                                </Button>
                             </dd>
                         </div>
                     {/each}
@@ -257,8 +262,10 @@
                     variant="outline"
                     size="sm"
                     disabled={busy || working || ((replica.error !== null || replica.catching_up) && !replica.down)}
-                    onclick={() => (switching = true)}>Switch to {other}</Button
+                    onclick={() => (switching = true)}
                 >
+                    Switch to {other}
+                </Button>
             {/if}
             <Button variant="ghost" size="sm" disabled={working} onclick={() => (removing = true)}>Remove</Button>
         </div>
@@ -312,13 +319,17 @@
                                         class={cn(
                                             'font-mono text-[13px] font-medium break-all',
                                             place.reason !== null && 'text-muted-foreground'
-                                        )}>{place.name}</span
+                                        )}
                                     >
+                                        {place.name}
+                                    </span>
                                     {#if place.reason}
                                         <span
                                             id={`replica-place-${place.id}-why`}
-                                            class="text-[12.5px] text-muted-foreground">{place.reason}</span
+                                            class="text-[12.5px] text-muted-foreground"
                                         >
+                                            {place.reason}
+                                        </span>
                                     {/if}
                                 </span>
                             </label>
@@ -328,15 +339,15 @@
                 <FieldError message={error} />
             </div>
             <Dialog.Footer class="mt-6">
-                <Button type="button" variant="ghost" onclick={() => (adding = false)}
-                    >{usable.length === 0 ? 'Close' : 'Cancel'}</Button
-                >
+                <Button type="button" variant="ghost" onclick={() => (adding = false)}>
+                    {usable.length === 0 ? 'Close' : 'Cancel'}
+                </Button>
                 {#if usable.length === 0}
                     <Link href={route('servers.create')} class={buttonVariants()}>Add a server</Link>
                 {:else}
-                    <Button type="submit" disabled={working || target === null}
-                        >{target ? `Copy to ${target.name}` : 'Add the replica'}</Button
-                    >
+                    <Button type="submit" disabled={working || target === null}>
+                        {target ? `Copy to ${target.name}` : 'Add the replica'}
+                    </Button>
                 {/if}
             </Dialog.Footer>
         </form>
@@ -348,8 +359,9 @@
 <Dialog.Root bind:open={switching}>
     <Dialog.Content data-testid="switch-dialog">
         <Dialog.Header>
-            <Dialog.Title>{without ? `Switch to ${other} without ${server.name}?` : `Switch to ${other}?`}</Dialog.Title
-            >
+            <Dialog.Title>
+                {without ? `Switch to ${other} without ${server.name}?` : `Switch to ${other}?`}
+            </Dialog.Title>
             <Dialog.Description>
                 {#if without}
                     {@render whole(other)} has every change up to {replica.current_until ?? 'the last one it got'}.
@@ -375,8 +387,9 @@
                 variant={without ? 'destructive' : 'default'}
                 disabled={working}
                 onclick={() => send('switch', { without }, () => (switching = false))}
-                >{working ? 'Switching…' : `Switch to ${other}`}</Button
             >
+                {working ? 'Switching…' : `Switch to ${other}`}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
@@ -393,9 +406,9 @@
         </Dialog.Header>
         <Dialog.Footer class="mt-6">
             <Button variant="ghost" onclick={() => (removing = false)}>Cancel</Button>
-            <Button variant="destructive" disabled={working} onclick={remove}
-                >{copying ? 'Stop and remove it' : 'Remove the replica'}</Button
-            >
+            <Button variant="destructive" disabled={working} onclick={remove}>
+                {copying ? 'Stop and remove it' : 'Remove the replica'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>

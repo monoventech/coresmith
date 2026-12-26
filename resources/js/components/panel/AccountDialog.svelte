@@ -97,11 +97,12 @@
         <div class="mt-4 flex flex-wrap justify-between gap-2">
             <Button variant="ghost" onclick={signOut} data-testid="sign-out">Sign out</Button>
             <div class="flex gap-2">
-                <Button variant="ghost" href={route('profile.edit')} onclick={() => (open = false)}>Your account</Button
-                >
-                <Button variant="outline" href={route('settings.general')} onclick={() => (open = false)}
-                    >Settings</Button
-                >
+                <Button variant="ghost" href={route('profile.edit')} onclick={() => (open = false)}>
+                    Your account
+                </Button>
+                <Button variant="outline" href={route('settings.general')} onclick={() => (open = false)}>
+                    Settings
+                </Button>
             </div>
         </div>
     </Dialog.Content>

@@ -70,10 +70,10 @@
         {#if backup && step === 'what'}
             <Dialog.Header>
                 <Dialog.Title>Restore {databaseName} from {backup.when}?</Dialog.Title>
-                <Dialog.Description
-                    >Everything in {databaseName} is replaced with the backup from {backup.when}. Changes since then are
-                    lost.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Everything in {databaseName} is replaced with the backup from {backup.when}. Changes since then are
+                    lost.
+                </Dialog.Description>
             </Dialog.Header>
             <p class="mt-3 mb-0 text-[13px] text-muted-foreground">
                 Coresmith backs up {databaseName} as it is now first, so you can go back.
@@ -109,8 +109,10 @@
                     variant="destructive"
                     type="button"
                     disabled={processing || typed !== databaseName}
-                    onclick={restore}>Restore {databaseName}</Button
+                    onclick={restore}
                 >
+                    Restore {databaseName}
+                </Button>
             </Dialog.Footer>
         {/if}
     </Dialog.Content>

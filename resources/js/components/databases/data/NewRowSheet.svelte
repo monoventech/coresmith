@@ -51,9 +51,9 @@
     >
         <Sheet.Header class="border-b border-border px-5 py-4 pr-14">
             <Sheet.Title class="type-h3 m-0 min-w-0 truncate">Add a row to {table}</Sheet.Title>
-            <Sheet.Description class="m-0 text-[12.5px] text-muted-foreground"
-                >What you leave alone takes the database's own default.</Sheet.Description
-            >
+            <Sheet.Description class="m-0 text-[12.5px] text-muted-foreground">
+                What you leave alone takes the database's own default.
+            </Sheet.Description>
         </Sheet.Header>
         <RowForm
             {columns}

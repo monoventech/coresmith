@@ -91,11 +91,9 @@
             >
                 <span class="truncate font-mono text-[14px] font-medium">{service.name}</span>
                 <span class="truncate text-[12.5px] text-muted-foreground max-sm:hidden">{service.kind}</span>
-                <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden"
-                    >{service.memory === null
-                        ? service.memory_limit
-                        : `${service.memory} of ${service.memory_limit}`}</span
-                >
+                <span class="font-mono text-[12.5px] text-muted-foreground max-sm:hidden">
+                    {service.memory === null ? service.memory_limit : `${service.memory} of ${service.memory_limit}`}
+                </span>
                 <span class="text-[12.5px] text-muted-foreground max-sm:hidden">{upFor(service.since, now) ?? ''}</span>
                 <span
                     class={cn(

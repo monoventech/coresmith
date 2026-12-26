@@ -151,8 +151,10 @@
                     title="Use the arrow keys to read another moment"
                     onkeydown={step}
                     onblur={() => (picked = null)}
-                    data-testid="numbers-moment">{picked === null ? 'Now' : said(moment(picked))}</span
+                    data-testid="numbers-moment"
                 >
+                    {picked === null ? 'Now' : said(moment(picked))}
+                </span>
                 <div
                     role="group"
                     aria-label="How far back"
@@ -166,8 +168,10 @@
                                 'focus-ring h-8 cursor-pointer px-3 text-[12.5px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground max-sm:h-11',
                                 index > 0 && 'border-l border-border'
                             )}
-                            onclick={() => choose(each.key)}>{each.label}</button
+                            onclick={() => choose(each.key)}
                         >
+                            {each.label}
+                        </button>
                     {/each}
                 </div>
             </div>
@@ -202,8 +206,10 @@
                 class="-ml-3"
                 aria-expanded={table}
                 aria-controls="numbers-table"
-                onclick={() => (table = !table)}>{table ? 'Hide the table' : 'Show as a table'}</Button
+                onclick={() => (table = !table)}
             >
+                {table ? 'Hide the table' : 'Show as a table'}
+            </Button>
         </div>
         {#if table}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
@@ -221,22 +227,23 @@
                         <tr class="text-left align-bottom text-muted-foreground">
                             <th scope="col" class="py-1.5 pr-3 font-normal">{range === 'day' ? 'Hour' : 'Day'}</th>
                             {#each charts as chart (chart.name)}
-                                <th scope="col" class="py-1.5 pl-3 text-right font-normal max-sm:pl-2">{chart.label}</th
-                                >
+                                <th scope="col" class="py-1.5 pl-3 text-right font-normal max-sm:pl-2">
+                                    {chart.label}
+                                </th>
                             {/each}
                         </tr>
                     </thead>
                     <tbody>
                         {#each rows(current, chosen.row) as row (row.at)}
                             <tr class="border-t border-border">
-                                <th scope="row" class="py-1.5 pr-3 text-left font-normal whitespace-nowrap"
-                                    >{(range === 'day' ? clock.format : day)(new Date(row.at * 1000))}</th
-                                >
+                                <th scope="row" class="py-1.5 pr-3 text-left font-normal whitespace-nowrap">
+                                    {(range === 'day' ? clock.format : day)(new Date(row.at * 1000))}
+                                </th>
                                 {#each charts as chart (chart.name)}
                                     {@const value = row.values[chart.name]}
-                                    <td class="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums max-sm:pl-2"
-                                        >{value === null ? 'None' : shown(chart.name, value)}</td
-                                    >
+                                    <td class="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums max-sm:pl-2">
+                                        {value === null ? 'None' : shown(chart.name, value)}
+                                    </td>
                                 {/each}
                             </tr>
                         {/each}

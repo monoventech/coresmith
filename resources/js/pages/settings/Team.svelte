@@ -245,14 +245,16 @@
                     class="flex min-w-0 flex-1 items-center gap-3.5 @max-[920px]:flex-col @max-[920px]:items-start @max-[920px]:gap-0 @max-[830px]:basis-[calc(100%-2.75rem)]"
                 >
                     <span class="w-36 truncate font-medium @max-[920px]:w-full">
-                        {member.name}<span class="text-[12px] font-normal text-muted-foreground"
-                            >{member.is_you ? ' (you)' : ''}</span
-                        >
+                        {member.name}<span class="text-[12px] font-normal text-muted-foreground">
+                            {member.is_you ? ' (you)' : ''}
+                        </span>
                     </span>
                     <span
                         class="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground @max-[920px]:w-full"
-                        data-testid="member-email">{member.email}</span
+                        data-testid="member-email"
                     >
+                        {member.email}
+                    </span>
                 </span>
                 {#if manageable}
                     <div class="w-32">
@@ -268,25 +270,29 @@
                 {:else}
                     <span class="w-17.5 text-[12.5px] text-muted-foreground">{member.role_label}</span>
                 {/if}
-                <span class="w-15 shrink-0"
-                    ><Badge variant={member.two_factor ? 'success' : 'outline'}
-                        >{member.two_factor ? '2FA' : 'No 2FA'}</Badge
-                    ></span
-                >
+                <span class="w-15 shrink-0">
+                    <Badge variant={member.two_factor ? 'success' : 'outline'}>
+                        {member.two_factor ? '2FA' : 'No 2FA'}
+                    </Badge>
+                </span>
                 {#if member.access}
                     <span class="flex items-center gap-2.5 max-sm:order-last max-sm:basis-full">
                         <span
                             class="w-30 truncate text-[12.5px] text-muted-foreground max-sm:w-auto"
                             title={reach(member.access)}
-                            data-testid="member-access">{reach(member.access)}</span
+                            data-testid="member-access"
                         >
+                            {reach(member.access)}
+                        </span>
                         <Button
                             size="sm"
                             variant="outline"
                             class="h-8"
                             aria-label="Access for {member.name}"
-                            onclick={() => share(member)}>Access</Button
+                            onclick={() => share(member)}
                         >
+                            Access
+                        </Button>
                     </span>
                 {/if}
                 {#if manageable}
@@ -438,9 +444,9 @@
         </Dialog.Header>
         <Dialog.Footer>
             <Button variant="ghost" onclick={() => (removeOpen = false)}>Keep them</Button>
-            <Button variant="destructive" disabled={removingWorking} onclick={remove}
-                >{removing?.deletes_account ? 'Remove and delete account' : 'Remove from the team'}</Button
-            >
+            <Button variant="destructive" disabled={removingWorking} onclick={remove}>
+                {removing?.deletes_account ? 'Remove and delete account' : 'Remove from the team'}
+            </Button>
         </Dialog.Footer>
     </Dialog.Content>
 </Dialog.Root>
@@ -450,9 +456,9 @@
         <form onsubmit={saveTeamName}>
             <Dialog.Header>
                 <Dialog.Title>Rename team</Dialog.Title>
-                <Dialog.Description
-                    >Everyone in the team sees the new name. Its address stays the same.</Dialog.Description
-                >
+                <Dialog.Description>
+                    Everyone in the team sees the new name. Its address stays the same.
+                </Dialog.Description>
             </Dialog.Header>
             <div class="mt-4">
                 <Label for="team-name" class="mb-1.5">Team name</Label>

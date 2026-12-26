@@ -143,18 +143,23 @@
                     >
                         {twoFactorAuth.state.manualSetupKey ?? 'Loading the setup key…'}
                     </code>
-                    <Button variant="outline" size="sm" disabled={!twoFactorAuth.state.manualSetupKey} onclick={copyKey}
-                        >{copied ? 'Copied' : 'Copy'}</Button
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!twoFactorAuth.state.manualSetupKey}
+                        onclick={copyKey}
                     >
+                        {copied ? 'Copied' : 'Copy'}
+                    </Button>
                 </div>
             </div>
             <Dialog.Footer>
                 {#if !twoFactorEnabled}
                     <Button variant="ghost" onclick={() => (isOpen = false)}>Cancel</Button>
                 {/if}
-                <Button disabled={!twoFactorAuth.hasSetupData()} onclick={next}
-                    >{twoFactorEnabled ? 'Done' : 'Continue'}</Button
-                >
+                <Button disabled={!twoFactorAuth.hasSetupData()} onclick={next}>
+                    {twoFactorEnabled ? 'Done' : 'Continue'}
+                </Button>
             </Dialog.Footer>
         {:else}
             <Form
@@ -190,12 +195,12 @@
                         <FieldError message={errors.code} />
                     </div>
                     <Dialog.Footer>
-                        <Button type="button" variant="ghost" disabled={processing} onclick={() => (verifying = false)}
-                            >Back</Button
-                        >
-                        <Button type="submit" disabled={processing || code.length < 6}
-                            >{processing ? 'Turning it on…' : 'Turn it on'}</Button
-                        >
+                        <Button type="button" variant="ghost" disabled={processing} onclick={() => (verifying = false)}>
+                            Back
+                        </Button>
+                        <Button type="submit" disabled={processing || code.length < 6}>
+                            {processing ? 'Turning it on…' : 'Turn it on'}
+                        </Button>
                     </Dialog.Footer>
                 {/snippet}
             </Form>

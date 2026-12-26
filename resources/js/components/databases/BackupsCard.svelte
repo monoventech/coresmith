@@ -145,8 +145,10 @@
                                 size="sm"
                                 disabled={running}
                                 aria-label={action ? action.aria(row.when) : `Restore the backup from ${row.when}`}
-                                onclick={() => onRestore(row)}>{action?.label ?? 'Restore'}</Button
+                                onclick={() => onRestore(row)}
                             >
+                                {action?.label ?? 'Restore'}
+                            </Button>
                         {/if}
                         {#if canCopy || downloadHref}
                             <DropdownMenu.Root>
@@ -156,18 +158,19 @@
                                         'max-sm:size-11 pointer-coarse:size-11'
                                     )}
                                     aria-label="More for the backup from {row.when}"
-                                    ><EllipsisVertical class="size-4" aria-hidden="true" /></DropdownMenu.Trigger
                                 >
+                                    <EllipsisVertical class="size-4" aria-hidden="true" />
+                                </DropdownMenu.Trigger>
                                 <DropdownMenu.Content align="end" class="min-w-60">
                                     {#if canCopy}
-                                        <DropdownMenu.Item disabled={running} onSelect={() => onCopy(row)}
-                                            >Restore as a new database</DropdownMenu.Item
-                                        >
+                                        <DropdownMenu.Item disabled={running} onSelect={() => onCopy(row)}>
+                                            Restore as a new database
+                                        </DropdownMenu.Item>
                                     {/if}
                                     {#if downloadHref}
-                                        <DropdownMenu.Item onSelect={() => window.location.assign(downloadHref(row))}
-                                            >Download</DropdownMenu.Item
-                                        >
+                                        <DropdownMenu.Item onSelect={() => window.location.assign(downloadHref(row))}>
+                                            Download
+                                        </DropdownMenu.Item>
                                     {/if}
                                 </DropdownMenu.Content>
                             </DropdownMenu.Root>

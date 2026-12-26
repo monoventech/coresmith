@@ -160,9 +160,9 @@
             <p class="mb-4 text-[12.5px] text-muted-foreground">{plan.line}</p>
             <div class="flex items-baseline gap-2">
                 <span class="font-mono text-[32px] font-medium">{plan.amount}</span>
-                <span class="text-[13px] text-muted-foreground"
-                    >/ {interval === 'year' ? 'year' : 'month'} · {plan.usage}</span
-                >
+                <span class="text-[13px] text-muted-foreground">
+                    / {interval === 'year' ? 'year' : 'month'} · {plan.usage}
+                </span>
             </div>
             {#if plan.ai}
                 <p class="mt-3 mb-0 text-[12.5px] text-pretty text-muted-foreground" data-testid="ai-allowance">
@@ -177,9 +177,9 @@
                     </p>
                     <p class="mt-1 mb-0 text-[12.5px] text-pretty text-muted-foreground">{upgrade.body}</p>
                     {#if can_manage}
-                        <Button size="sm" class="mt-3 max-sm:w-full" onclick={() => openDialog(upgrade.plan)}
-                            >Switch to Pro</Button
-                        >
+                        <Button size="sm" class="mt-3 max-sm:w-full" onclick={() => openDialog(upgrade.plan)}>
+                            Switch to Pro
+                        </Button>
                     {:else}
                         <p class="mt-2 mb-0 text-[12.5px] text-muted-foreground">Ask an owner to switch to Pro.</p>
                     {/if}
@@ -194,9 +194,9 @@
                         <Button variant="outline" size="sm" disabled={working} onclick={primary}>{primaryLabel}</Button>
                     {/if}
                     {#if plan.self_host}
-                        <Button variant="ghost" size="sm" onclick={() => openDialog('self-hosted')}
-                            >Move to self-host</Button
-                        >
+                        <Button variant="ghost" size="sm" onclick={() => openDialog('self-hosted')}>
+                            Move to self-host
+                        </Button>
                     {/if}
                 </div>
             {:else}
@@ -210,22 +210,24 @@
                 {#if payment}
                     <span class="font-mono text-[13px] whitespace-nowrap">{payment.label}</span>
                     {#if payment.expires}
-                        <span class="text-[12.5px] whitespace-nowrap text-muted-foreground"
-                            >expires {payment.expires}</span
-                        >
+                        <span class="text-[12.5px] whitespace-nowrap text-muted-foreground">
+                            expires {payment.expires}
+                        </span>
                     {/if}
                 {:else}
                     <span class="min-w-0 flex-1 text-muted-foreground">{payment_note}</span>
                 {/if}
                 {#if portal}
-                    <span class="ml-auto"
-                        ><Button
+                    <span class="ml-auto">
+                        <Button
                             variant="ghost"
                             size="sm"
                             disabled={working}
-                            onclick={() => post(route('settings.billing.portal'))}>Update</Button
-                        ></span
-                    >
+                            onclick={() => post(route('settings.billing.portal'))}
+                        >
+                            Update
+                        </Button>
+                    </span>
                 {/if}
             </div>
         </div>
@@ -238,9 +240,10 @@
         <div class="flex items-baseline gap-2.5 border-b border-border px-5.5 py-4">
             <h3 class="type-h3 m-0">Invoices</h3>
             {#if invoice_count > 0}
-                <span class="font-mono text-[12px] text-muted-foreground"
-                    >{invoice_count} {invoice_count === 1 ? 'invoice' : 'invoices'}</span
-                >
+                <span class="font-mono text-[12px] text-muted-foreground">
+                    {invoice_count}
+                    {invoice_count === 1 ? 'invoice' : 'invoices'}
+                </span>
             {/if}
         </div>
         {#if invoices.length > 0}
@@ -251,12 +254,12 @@
                         data-testid="invoice-row"
                     >
                         <span class="w-27.5 shrink-0 max-sm:w-auto">{invoice.period}</span>
-                        <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted-foreground"
-                            >{invoice.number}</span
-                        >
-                        <span class="w-14 shrink-0 text-right font-mono text-[13px] max-sm:w-auto"
-                            >{invoice.amount}</span
-                        >
+                        <span class="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted-foreground">
+                            {invoice.number}
+                        </span>
+                        <span class="w-14 shrink-0 text-right font-mono text-[13px] max-sm:w-auto">
+                            {invoice.amount}
+                        </span>
                         <Badge variant={invoice.status.tone}>{invoice.status.label}</Badge>
                         {#if invoice.pdf}
                             <a

@@ -30,9 +30,9 @@
                 />
                 <InputError message={errors.password} />
             </div>
-            <Button type="submit" class="w-full" disabled={processing} data-test="confirm-password-button"
-                >Confirm</Button
-            >
+            <Button type="submit" class="w-full" disabled={processing} data-test="confirm-password-button">
+                Confirm
+            </Button>
         </div>
     {/snippet}
 </Form>

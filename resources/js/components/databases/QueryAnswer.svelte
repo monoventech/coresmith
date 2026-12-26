@@ -36,12 +36,12 @@
                 class="terminal mt-3 mb-0 text-[12px] wrap-break-word whitespace-pre-wrap"
                 data-testid="query-index">{answer.index}</pre>
             <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <Button variant="outline" size="sm" onclick={() => copy(answer.index ?? '')}
-                    >{copied ? 'Copied' : 'Copy the index'}</Button
-                >
-                <span class="text-[12.5px] text-muted-foreground"
-                    >Add it in a migration, so every copy of the app gets it.</span
-                >
+                <Button variant="outline" size="sm" onclick={() => copy(answer.index ?? '')}>
+                    {copied ? 'Copied' : 'Copy the index'}
+                </Button>
+                <span class="text-[12.5px] text-muted-foreground">
+                    Add it in a migration, so every copy of the app gets it.
+                </span>
             </div>
         {/if}
         <p class="mt-3 mb-0 text-[12px] text-muted-foreground">
