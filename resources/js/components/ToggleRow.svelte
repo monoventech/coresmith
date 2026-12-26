@@ -48,11 +48,10 @@
         >{busy ? '…' : checked ? 'On' : 'Off'}</span
     >
     <Switch
-        {checked}
+        bind:checked={() => checked, onchange}
         {busy}
         disabled={disabled || busy}
         aria-labelledby="{id}-label"
         aria-describedby="{id}-description"
-        onCheckedChange={(value) => onchange(value)}
     />
 </div>

@@ -140,8 +140,15 @@
 
     const assignable = $derived(can.grantOwner ? roles : roles.filter((role) => role.value !== 'owner'))
 
+    let picked = $state<Record<string, string>>({})
+
     function changeRole(member: Member, role: string) {
-        router.put(route('teams.members.update', [team.id, member.id]), { role }, { preserveScroll: true })
+        picked[member.id] = role
+        router.put(
+            route('teams.members.update', [team.id, member.id]),
+            { role },
+            { preserveScroll: true, onFinish: () => delete picked[member.id] }
+        )
     }
 
     function share(member: Member) {
@@ -252,9 +259,10 @@
                         <NativeSelect
                             class="h-8 text-[12.5px]"
                             aria-label="Role for {member.name}"
-                            value={member.role}
+                            bind:value={
+                                () => picked[member.id] ?? member.role, (role: string) => changeRole(member, role)
+                            }
                             options={assignable}
-                            onchange={(event) => changeRole(member, (event.currentTarget as HTMLSelectElement).value)}
                         />
                     </div>
                 {:else}

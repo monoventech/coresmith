@@ -148,12 +148,11 @@
                         <td class="px-3 py-3 max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
                             {#if toggle}
                                 <Switch
-                                    checked={toggle.on}
+                                    bind:checked={() => toggle.on, (value) => onflip(toggle, value)}
                                     busy={busy[toggle.key]}
                                     disabled={!canUpdate || toggle.disabled || busy[toggle.key]}
                                     aria-labelledby="process-{row.key}-label"
                                     aria-describedby={row.description ? `process-${row.key}-description` : undefined}
-                                    onCheckedChange={(value) => onflip(toggle, value)}
                                 />
                             {:else}
                                 <span class="text-[12px] text-muted-foreground">Always</span>

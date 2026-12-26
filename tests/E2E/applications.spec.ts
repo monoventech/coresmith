@@ -16,6 +16,7 @@ import {
     nav,
     own,
     pageData,
+    refusing,
     tabs,
     test,
     toast,
@@ -441,6 +442,18 @@ test.describe('changing an application', () => {
 
         await toggle(page, 'Queue worker').click()
         await expect(toggle(page, 'Queue worker')).not.toBeChecked()
+    })
+
+    test('a process the server keeps running stays switched on', async ({ page }) => {
+        await gotoApplication(page, 'forge-01', 'atlas')
+
+        const worker = toggle(page, 'Queue worker')
+
+        await expect(worker).toBeChecked()
+        await refusing(page, /\/toggles\/queue_worker$/, () => worker.click())
+
+        await expect(worker).not.toHaveAttribute('aria-busy')
+        await expect(worker).toBeChecked()
     })
 
     test('a worker being turned on is checked on until the server reports how it started', async ({
