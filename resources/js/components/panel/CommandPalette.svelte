@@ -408,11 +408,12 @@
                                 {section.heading}
                             </div>
                             {#each section.rows as row (row.id)}
-                                {@const index = indexOf.get(row.id) ?? 0}
-                                {@const Icon =
+                                {const index = $derived(indexOf.get(row.id) ?? 0)}
+                                {const Icon = $derived(
                                     row.type === 'more'
                                         ? ChevronsDown
-                                        : (icons[row.item.icon as keyof typeof icons] ?? Layers)}
+                                        : (icons[row.item.icon as keyof typeof icons] ?? Layers)
+                                )}
                                 <button
                                     id="palette-option-{index}"
                                     type="button"

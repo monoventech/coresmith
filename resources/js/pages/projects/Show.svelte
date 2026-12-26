@@ -230,7 +230,7 @@
                 </h2>
                 <ul class="m-0 list-none p-0">
                     {#each applications as application (application.id)}
-                        {@const last = application.last_deploy}
+                        {const last = $derived(application.last_deploy)}
                         <li class={cn(row, 'flex flex-wrap items-center gap-x-4 gap-y-2.5')} data-testid="project-app">
                             <div class="min-w-0 flex-1 basis-80">
                                 <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -314,7 +314,7 @@
                             {#if application.deploy_href || application.remove_href}
                                 <div class="flex shrink-0 flex-wrap gap-1.5 pl-4.5 max-sm:w-full">
                                     {#if application.deploy_href}
-                                        {@const href = application.deploy_href}
+                                        {const href = $derived(application.deploy_href)}
                                         <Button
                                             variant="outline"
                                             size="sm"
@@ -326,7 +326,7 @@
                                         </Button>
                                     {/if}
                                     {#if application.remove_href}
-                                        {@const href = application.remove_href}
+                                        {const href = $derived(application.remove_href)}
                                         <Button
                                             variant="ghost"
                                             size="sm"
@@ -382,7 +382,7 @@
                                 </p>
                             </div>
                             {#if database.remove_href}
-                                {@const href = database.remove_href}
+                                {const href = $derived(database.remove_href)}
                                 <Button
                                     variant="ghost"
                                     size="sm"

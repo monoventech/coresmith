@@ -4,7 +4,7 @@
     let { state }: { state: string } = $props()
 </script>
 
-<span class="inline-flex shrink-0" class:phase-spin={state === 'running'} data-state={state}>
+<span class={['inline-flex shrink-0', state === 'running' && 'phase-spin']} data-state={state}>
     {#if state === 'done'}
         <Check class="size-4 text-success" aria-label="Done" />
     {:else if state === 'running'}

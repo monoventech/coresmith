@@ -88,7 +88,7 @@
         {:else}
             <Form method="post" action={route('servers.services.store', server.id)} data-testid="service-form">
                 {#snippet children({ errors, processing })}
-                    {@const opened = more || Boolean(errors.folder || errors.variables)}
+                    {const opened = $derived(more || Boolean(errors.folder || errors.variables))}
                     <div class="flex flex-col gap-5">
                         <fieldset class="m-0 border-0 p-0">
                             <legend class="mb-2 p-0 text-[13px] font-medium">What should it run?</legend>

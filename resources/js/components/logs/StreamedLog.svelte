@@ -394,7 +394,7 @@
             onscroll={scrolled}
         >
             {#each log.lines as line, index (index)}
-                {@const kind = kindOf(line)}
+                {const kind = $derived(kindOf(line))}
                 <div
                     class={cn(
                         `log-${kind}`,

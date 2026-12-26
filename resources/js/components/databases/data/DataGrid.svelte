@@ -61,7 +61,7 @@
                     <span class="sr-only">Row</span>
                 </th>
                 {#each columns as column, index (index)}
-                    {@const sorted = sort === column.name}
+                    {const sorted = $derived(sort === column.name)}
                     <th
                         scope="col"
                         class="sticky top-0 z-10 border-b border-border bg-card p-0 font-medium whitespace-nowrap"

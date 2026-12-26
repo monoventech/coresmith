@@ -166,8 +166,8 @@
 
 <nav class="mb-6 flex flex-wrap items-center gap-1" aria-label="Setup steps">
     {#each steps as item, index (item.label)}
-        {@const clickable = index <= current}
-        {@const isCurrent = index === step}
+        {const clickable = $derived(index <= current)}
+        {const isCurrent = $derived(index === step)}
         <button
             type="button"
             class={cn(

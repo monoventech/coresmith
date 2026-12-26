@@ -30,7 +30,7 @@
     data-testid="mobile-nav"
 >
     {#each items as item (item.id)}
-        {@const active = section === item.id}
+        {const active = $derived(section === item.id)}
         <Link
             href={item.href}
             aria-current={active ? 'page' : undefined}

@@ -197,9 +197,9 @@
         {:else}
             <ul class="m-0 flex list-none flex-col p-0" data-testid="{id}-columns-list">
                 {#each shown as column, at (hiddenKey(column))}
-                    {@const key = hiddenKey(column)}
-                    {@const label = hiddenLabel(column)}
-                    {@const on = key in chosen}
+                    {const key = $derived(hiddenKey(column))}
+                    {const label = $derived(hiddenLabel(column))}
+                    {const on = $derived(key in chosen)}
                     <li class="flex min-h-11 min-w-0 items-center gap-2.5">
                         <Checkbox
                             id="{id}-column-{at}"

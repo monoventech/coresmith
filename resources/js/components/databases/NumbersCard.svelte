@@ -240,7 +240,7 @@
                                     {(range === 'day' ? clock.format : day)(new Date(row.at * 1000))}
                                 </th>
                                 {#each charts as chart (chart.name)}
-                                    {@const value = row.values[chart.name]}
+                                    {const value = $derived(row.values[chart.name])}
                                     <td class="py-1.5 pl-3 text-right whitespace-nowrap tabular-nums max-sm:pl-2">
                                         {value === null ? 'None' : shown(chart.name, value)}
                                     </td>

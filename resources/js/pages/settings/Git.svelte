@@ -319,7 +319,7 @@
                         {/if}{hook.sentence}
                     </p>
                     {#if hook.sync_href}
-                        {@const href = hook.sync_href}
+                        {const href = $derived(hook.sync_href)}
                         <Button variant="outline" size="sm" disabled={pointing !== null} onclick={() => point(href)}>
                             Point the webhook here
                         </Button>
