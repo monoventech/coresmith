@@ -14,8 +14,11 @@ final class GoFrameworks
 
     public const LARAVEL = 'laravel-go';
 
+    public const ENCORE = 'encore';
+
     public const ALL = [
         self::LARAVEL => ['Laravel Go', ['go.laravel.com'], ['APP_ENV' => 'production', 'APP_DEBUG' => 'false'], ['SERVER_HOST' => 'host', 'SERVER_PORT' => 'port'], 'migrate --force'],
+        self::ENCORE => ['Encore', ['sdk.encore.dev/v2'], [], ['ENCORE_LISTEN_ADDR' => 'address']],
         'gin' => ['Gin', ['github.com/gin-gonic/gin'], ['GIN_MODE' => 'release']],
         'echo' => ['Echo', ['github.com/labstack/echo'], []],
         'fiber' => ['Fiber', ['github.com/gofiber/fiber'], []],

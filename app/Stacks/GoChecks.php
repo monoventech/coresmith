@@ -22,6 +22,10 @@ final readonly class GoChecks
     {
         $module = GoModule::from($facts);
 
+        if ($module === null && $facts->exists('encore.app.json')) {
+            return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, the one with its encore.service.json and go.mod.")];
+        }
+
         if ($module === null) {
             return [new Blocker('repository', "There is no go.mod {$facts->at()}, so Coresmith can't build the app as a Go module.", 'Run go mod init with the module path, then commit go.mod and go.sum.')];
         }
@@ -30,7 +34,13 @@ final readonly class GoChecks
         $mains = $source->mains();
 
         if ($module->requires('encore.dev') !== null) {
-            return [new Blocker('framework', "This is an Encore app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build.", "Coresmith can't deploy Encore apps.")];
+            return [new Blocker('framework', "This is an Encore v1 app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build.", 'Move it to Encore v2, whose services build with go build, or deploy it with Encore.')];
+        }
+
+        $encore = $module->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source, $facts);
+
+        if ($encore !== null) {
+            return [$encore];
         }
 
         if ($mains === [] && $module->requires('github.com/revel/revel') !== null) {
@@ -44,6 +54,23 @@ final readonly class GoChecks
             $framework === 'beego' ? $this->configPort($facts, 'conf/app.conf', '/^\s*httpport\s*=\s*(\d+)\s*$/mi', 'httpport = %s', 'Change it to httpport = ${PORT||%s}, which Beego reads from the environment.') : null,
             $framework === 'go-zero' ? $this->goZeroPort($facts) : null,
         ]));
+    }
+
+    private function encore(GoSource $source, RepositoryFacts $facts): ?Blocker
+    {
+        $import = $source->encoreImport();
+
+        if ($import !== null) {
+            [$file, $number, $package] = $import;
+
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, which needs the runtime config Encore gives its services, and Coresmith doesn't write one.", 'Deploy this service with Encore. Coresmith deploys Encore services that import only sdk.encore.dev/v2.');
+        }
+
+        if (!$facts->exists('go.sum')) {
+            return new Blocker('repository', "There is no go.sum {$facts->at()}, and an Encore service needs its SDK pinned there to build with go build.", "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.");
+        }
+
+        return null;
     }
 
     private function hardcoded(GoSource $source, string $web, string $framework): ?Blocker

@@ -38,7 +38,7 @@ final class RepositoryProbe
 
     public const GO_GLOBS = ['*.go', '*/*.go', '*/*/*.go'];
 
-    public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:';
+    public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:|sdk\\.encore\\.dev/v2/';
 
     public const GO_LINES_PER_FILE = 60;
 
@@ -53,7 +53,7 @@ final class RepositoryProbe
     public const MARKERS = [
         'artisan', 'bin/rails', 'bin/console', 'config.ru', 'Rakefile', 'index.php', 'public/index.php', 'web/index.php',
         'index.html', 'public/index.html', 'main.ts', 'config/master.key', 'config/database.yml', 'symfony.lock', 'config/bundles.php', 'server.js', 'ace.js',
-        'uv.lock', 'poetry.lock', 'Pipfile.lock', 'alembic.ini', 'vendor/modules.txt', 'mvnw', 'gradlew', 'config.yml',
+        'uv.lock', 'poetry.lock', 'Pipfile.lock', 'alembic.ini', 'vendor/modules.txt', 'mvnw', 'gradlew', 'config.yml', 'encore.app.json', 'go.sum',
     ];
 
     public const ENV_SECRETS = ['APP_KEY', 'APP_SECRET', 'SECRET_KEY_BASE', 'RAILS_MASTER_KEY', 'SECRET_KEY'];

@@ -126,6 +126,27 @@ test('cgo and the C libraries Go packages build against get their system package
         ->and($tools->find('/var/coresmith/apps/shop/releases/1'))->toContain("'/var/coresmith/apps/shop/releases/1/go.mod'");
 });
 
+test('an Encore v2 service gets gcc for the SDK it links through cgo', function () {
+    $server = Server::factory()->make(['os_name' => 'ubuntu']);
+    $tools = app(NativeGoTools::class);
+
+    expect($tools->needed($server, "sdk.encore.dev/v2\n"))->toBe([
+        NativeGoTools::COMPILER => ['build-essential'],
+        'sdk.encore.dev/v2' => ['gcc'],
+    ])
+        ->and($tools->find('/var/coresmith/apps/shop/releases/1'))->toContain('sdk\.encore\.dev\/v2');
+});
+
+test('an Encore web unit listens on ENCORE_LISTEN_ADDR on loopback', function () {
+    $tooling = goDeployTooling(['mains' => ['.' => 'hello'], 'web' => '.']);
+    $application = goDeployApp(['framework' => 'encore'], $tooling);
+    $builder = app(SystemdUnitBuilder::class);
+    $web = $builder->build($application, 'web', (string) $builder->webCommand($application));
+
+    expect($web)->toContain('Environment="ENCORE_LISTEN_ADDR=127.0.0.1:4400"')
+        ->and($web)->toContain('Environment="PORT=4400"');
+});
+
 test('a Laravel Go deploy notes that bootstrap/app.go should trust Coresmith as its proxy, and says nothing once it does or for other apps', function (string $framework, ?string $bootstrap, bool $noted) {
     $facts = new RepositoryFacts($bootstrap === null ? [] : ['bootstrap/app.go' => $bootstrap], complete: true);
     $notes = ApplicationType::Go->language()->deployNotes(goDeployApp(['framework' => $framework]), $facts);

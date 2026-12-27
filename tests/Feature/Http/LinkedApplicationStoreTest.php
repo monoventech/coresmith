@@ -726,8 +726,9 @@ test('the add an app page offers Go with every framework it knows, Laravel Go fi
         ->assertInertia(fn($page) => $page
             ->component('applications/Create')
             ->where('go_frameworks.0', ['value' => 'laravel-go', 'label' => 'Laravel Go'])
-            ->where('go_frameworks.1', ['value' => 'gin', 'label' => 'Gin'])
-            ->where('go_frameworks.16', ['value' => 'net-http', 'label' => 'net/http'])
+            ->where('go_frameworks.1', ['value' => 'encore', 'label' => 'Encore'])
+            ->where('go_frameworks.2', ['value' => 'gin', 'label' => 'Gin'])
+            ->where('go_frameworks.17', ['value' => 'net-http', 'label' => 'net/http'])
             ->where('runtimes.go.label', 'Go')
             ->where('runtimes.go.recommended', '1.27')
             ->where('runtimes.go.sources', '.tool-versions or go.mod'));

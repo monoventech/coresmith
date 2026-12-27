@@ -1207,6 +1207,7 @@ test.describe('adding an application', () => {
         await expect(framework).toHaveValue('laravel-go')
         await expect(framework.locator('option')).toHaveText([
             'Laravel Go',
+            'Encore',
             'Gin',
             'Echo',
             'Fiber',
