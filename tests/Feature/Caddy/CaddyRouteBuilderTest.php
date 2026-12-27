@@ -271,3 +271,11 @@ test('the release before only fills in for built files, after the live release h
 test('an app that answers from its own server keeps serving its own files', function () {
     expect(previousFilesRoute((new CaddyRouteBuilder)->build(phpApp(['type' => ApplicationType::Js, 'base_port' => 8100]))))->toBeNull();
 });
+
+test("an Encore app's route deletes Encore's cron headers from every request, as Encore's gateway does, and other apps' routes leave headers alone", function () {
+    $requestHeaders = fn(Application $application): array => collect(builtHandlers((new CaddyRouteBuilder)->build($application)))->filter(fn(array $handler): bool => isset($handler['request']))->values()->all();
+
+    expect($requestHeaders(phpApp(['type' => ApplicationType::Go, 'framework' => 'encore'])))->toBe([
+        ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger']]],
+    ])->and($requestHeaders(phpApp()))->toBe([]);
+});

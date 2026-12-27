@@ -19,6 +19,8 @@ export type CronJob = {
     sentence: string | null
     preset: CronPreset
     scheduler: boolean
+    declared?: string
+    path?: string
     href: string
     run?: { state: 'succeeded' | 'failed' | 'missed' | 'running' | 'none'; text: string }
 }

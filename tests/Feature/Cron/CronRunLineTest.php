@@ -38,6 +38,12 @@ test('times are the server\'s own', function () {
     expect($line['text'])->toBe('Ran at 3:00 AM in 2 seconds · next tomorrow at 3:00 AM');
 });
 
+test("a declared job's next run is worked out in UTC, as Encore means it, and shown on the server's clock", function () {
+    $line = CronRunLine::for(['schedule' => '0 3 * * *', 'declared' => 'nightly'], ['last' => null], cronLineAt('2026-07-15 09:00:00', 'Europe/London'), 'Europe/London', null, true);
+
+    expect($line['text'])->toBe("Hasn't run yet · first tomorrow at 4:00 AM");
+});
+
 test('how long a run took reads in plain words', function (int $seconds, string $took) {
     expect(CronRunLine::took($seconds))->toBe($took);
 })->with([

@@ -38,9 +38,15 @@ final class RepositoryProbe
 
     public const GO_GLOBS = ['*.go', '*/*.go', '*/*/*.go'];
 
-    public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:|sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:';
+    public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:';
+
+    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|^\\}\\)|^[[:space:]]*/\\*|\\*/';
 
     public const GO_LINES_PER_FILE = 60;
+
+    public const ENCORE_LINES_PER_FILE = 120;
+
+    public const ENCORE_FILES = 100;
 
     public const RUST_GLOBS = ['src/main.rs', 'src/bin/*.rs', 'src/bin/*/main.rs', '*/src/main.rs', '*/src/bin/*.rs', '*/*/src/main.rs', '*/*/src/bin/*.rs'];
 
@@ -93,11 +99,16 @@ final class RepositoryProbe
       sed -n 's/^    solid_queue (\([^)]*\))$/@@locked solid_queue \1/p' Gemfile.lock | head -n 1
     fi
     if [ -f go.mod ] && [ ! -L go.mod ]; then
-      for f in {goglobs}; do
+      encore=""
+      if [ -f encore.service.json ] && [ ! -L encore.service.json ]; then
+        encore=$(grep -rlF --include='*.go' --exclude-dir=.git --exclude-dir=vendor --exclude-dir=node_modules --exclude-dir=testdata 'sdk.encore.dev/v2' . 2>/dev/null | sed 's|^\./||' | head -n {encorefiles})
+      fi
+      for f in $(printf '%s\n' {goglobs} $encore | awk '!seen[$0]++'); do
         case "/$f" in */vendor/*|*/testdata/*|*/examples/*|*/example/*|*/_examples/*|*/.*|*_test.go) continue ;; esac
         if [ -f "$f" ] && [ ! -L "$f" ]; then
           printf '@@gofile %s\n' "$f"
-          grep -nE {gopattern} "$f" 2>/dev/null | head -n {golines} | while IFS= read -r line; do printf '@@goline %s %s\n' "$f" "$(printf '%s' "$line" | base64 | tr -d '\n')"; done
+          if grep -qF 'sdk.encore.dev/v2' "$f"; then pattern={encorepattern}; lines={encorelines}; else pattern={gopattern}; lines={golines}; fi
+          grep -nE "$pattern" "$f" 2>/dev/null | head -n "$lines" | while IFS= read -r line; do printf '@@goline %s %s\n' "$f" "$(printf '%s' "$line" | base64 | tr -d '\n')"; done
         fi
       done
     fi
@@ -139,6 +150,9 @@ final class RepositoryProbe
             '{goglobs}' => implode(' ', self::GO_GLOBS),
             '{gopattern}' => escapeshellarg(self::GO_PATTERN),
             '{golines}' => (string) self::GO_LINES_PER_FILE,
+            '{encorepattern}' => escapeshellarg(self::GO_PATTERN . '|' . self::ENCORE_PATTERN),
+            '{encorelines}' => (string) self::ENCORE_LINES_PER_FILE,
+            '{encorefiles}' => (string) self::ENCORE_FILES,
             '{rustglobs}' => implode(' ', self::RUST_GLOBS),
             '{rustpattern}' => escapeshellarg(self::RUST_PATTERN),
             '{rustlines}' => (string) self::RUST_LINES_PER_FILE,
@@ -147,7 +161,12 @@ final class RepositoryProbe
 
     public static function goFile(string $path): bool
     {
-        return preg_match('~^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/){0,2}[A-Za-z0-9_][A-Za-z0-9_.-]*\.go\z~', $path) === 1 && !str_contains($path, '..');
+        return preg_match('~^(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/){0,8}[A-Za-z0-9_][A-Za-z0-9_.-]*\.go\z~', $path) === 1 && !str_contains($path, '..');
+    }
+
+    public static function goPattern(string $content): string
+    {
+        return str_contains($content, 'sdk.encore.dev/v2') ? self::GO_PATTERN . '|' . self::ENCORE_PATTERN : self::GO_PATTERN;
     }
 
     public static function rustFile(string $path): bool
