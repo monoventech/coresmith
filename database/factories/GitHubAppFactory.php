@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
  */
 class GitHubAppFactory extends Factory
 {
-    public const FIRST_APP_ID = 2000000;
+    public const FIRST_APP_ID = 3000000;
 
     private static ?string $pem = null;
 
