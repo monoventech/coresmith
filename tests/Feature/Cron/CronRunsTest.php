@@ -37,6 +37,13 @@ function cronRunsId(string $schedule, string $command): string
     return CronJobs::id(['schedule' => $schedule, 'command' => $command]);
 }
 
+function cronRunsEncore(): Application
+{
+    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *']]]];
+
+    return cronRunsApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'base_port' => 4400, 'cron_jobs' => null, 'cron_written_at' => now(), 'stack' => ['language_tooling' => $tooling]]);
+}
+
 test('one command, run as root, prints the last five runs of each job, what is running, and the server clock', function () {
     $records = sys_get_temp_dir() . '/coresmith-records-' . bin2hex(random_bytes(4));
     $id = str_repeat('a', 16);
@@ -104,6 +111,33 @@ test('each job keeps when Coresmith first saw it, its latest run and whether it 
         $backup => ['seen' => 1794700100, 'last' => null, 'running' => null],
     ]);
 });
+
+test("an Encore service's declared jobs are read and recorded, even when it has none of its own", function () {
+    $application = cronRunsEncore();
+    $id = app(CronJobs::class)->encore($application)[0]['id'];
+    $transport = (new FakeSSHTransport)->respondTo('for record in', "== shop/{$id}.runs\n1794700000 4 0\n== clock 1794700100 UTC\n");
+
+    app(CronRuns::class)->read((new SSHConnection($application->server, $transport))->connect(), collect([$application]));
+
+    expect($application->fresh()->cron_runs)->toEqual([$id => ['seen' => 1794700100, 'last' => ['started' => 1794700000, 'seconds' => 4, 'exit' => 0], 'running' => null]]);
+});
+
+test("a server found on another zone gets its Encore services' jobs written again, so their UTC times still hold", function (?string $known, string $read, bool $rewritten) {
+    Queue::fake();
+    $application = cronRunsEncore();
+    $application->server->forceFill(['meta' => $known === null ? [] : ['timezone' => $known]])->save();
+    $transport = (new FakeSSHTransport)->respondTo('for record in', "== clock 1794700100 {$read}\n");
+
+    app(CronRuns::class)->read((new SSHConnection($application->server->fresh(), $transport))->connect(), collect([$application->fresh()]));
+
+    expect($application->server->fresh()->meta['timezone'])->toBe($read);
+    $rewritten ? Queue::assertPushed(SyncApplicationCron::class, 1) : Queue::assertNotPushed(SyncApplicationCron::class);
+})->with([
+    'first read, UTC as assumed' => [null, 'UTC', false],
+    'first read, another zone' => [null, 'Europe/London', true],
+    'the zone changed' => ['Europe/London', 'Asia/Kolkata', true],
+    'the same zone' => ['Europe/London', 'Europe/London', false],
+]);
 
 test('an app with no cron jobs is not asked about', function () {
     $transport = new FakeSSHTransport;

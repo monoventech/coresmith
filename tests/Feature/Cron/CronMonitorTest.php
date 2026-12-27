@@ -66,6 +66,21 @@ function cronMonitorRun(Server $server, Application $application): void
     app(CronMonitor::class)->evaluate($server->fresh(), $application->fresh(), now()->getTimestamp(), 'UTC');
 }
 
+function cronMonitorEncore(Server $server): Application
+{
+    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *']]]];
+    $application = cronMonitorApp($server, ['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'base_port' => 4400, 'cron_jobs' => null, 'stack' => ['language_tooling' => $tooling]]);
+
+    return $application->fresh();
+}
+
+function cronMonitorDeclared(Application $application, ?array $last): Application
+{
+    $application->forceFill(['cron_runs' => [app(CronJobs::class)->encore($application)[0]['id'] => ['seen' => now()->subDays(10)->getTimestamp(), 'last' => $last, 'running' => null]]])->save();
+
+    return $application->fresh();
+}
+
 beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-11-15 09:00:00'));
     Notification::fake();
@@ -267,4 +282,24 @@ test('an app whose jobs Coresmith has not written since this release is not judg
 
     Notification::assertNothingSent();
     expect(MonitorAlert::query()->exists())->toBeFalse();
+});
+
+test("an Encore service's declared job that failed opens an alert like one of its own", function () {
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server), ['started' => now()->setTime(3, 0)->getTimestamp(), 'seconds' => 2, 'exit' => 22]);
+
+    cronMonitorRun($server, $application);
+
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'failed' && $notification->exit === 22 && $notification->job === 'nightly');
+});
+
+test("a declared job's schedule is read in UTC, as Encore means it, on a server in another zone", function () {
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server), ['started' => now()->subDay()->setTime(3, 0, 1)->getTimestamp(), 'seconds' => 2, 'exit' => 0]);
+
+    app(CronMonitor::class)->evaluate($server->fresh(), $application, now()->getTimestamp(), 'America/New_York');
+
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'missed' && $notification->moment === now()->setTime(3, 0)->getTimestamp());
 });

@@ -47,6 +47,31 @@ final class CronExpression
     }
 
     /**
+     * @return list<int>
+     */
+    public static function values(string $field, int $position): array
+    {
+        [, , , $min, $max] = self::FIELDS[$position];
+        $values = [];
+
+        foreach (explode(',', $field) as $item) {
+            preg_match(self::ITEM, $item, $matches);
+            $start = ($matches[2] ?? '') === '' ? $min : (int) $matches[2];
+            $end = ($matches[3] ?? '') !== '' ? (int) $matches[3] : (($matches[2] ?? '') === '' ? $max : $start);
+            $step = max(1, (int) ($matches[4] ?? 1));
+
+            for ($value = $start; $value <= $end; $value += $step) {
+                $values[] = $position === 4 && $value === 7 ? 0 : $value;
+            }
+        }
+
+        $values = array_values(array_unique($values));
+        sort($values);
+
+        return $values;
+    }
+
+    /**
      * @param  array{0: string, 1: string, 2: string, 3: int, 4: int}  $field
      */
     private static function itemProblem(string $item, array $field): ?string

@@ -70,8 +70,13 @@ final class CronJobs
     }
 
     /**
-     * @return array{id: string, schedule: string, command: string, description: string|null}|null
+     * @return list<array{id: string, schedule: string, command: string, description: string|null, declared?: string, path?: string}>
      */
+    public function all(Application $application): array
+    {
+        return [...$this->entries($application), ...$this->encore($application)];
+    }
+
     /**
      * @return list<array{id: string, schedule: string, command: string, description: string, declared: string, path: string}>
      */
@@ -95,6 +100,9 @@ final class CronJobs
         return $entries;
     }
 
+    /**
+     * @return array{id: string, schedule: string, command: string, description: string|null}|null
+     */
     public function find(Application $application, string $id): ?array
     {
         foreach ($this->entries($application) as $entry) {
@@ -298,7 +306,7 @@ final class CronJobs
         $timezone = self::timezone($application);
 
         return [
-            'jobs' => array_map(fn(array $entry): array => $this->row($entry, $timezone), [...$this->entries($application), ...$this->encore($application)]),
+            'jobs' => array_map(fn(array $entry): array => $this->row($entry, $timezone), $this->all($application)),
             'zone' => CronSchedule::zone($timezone),
             'limit' => self::MAX_ENTRIES,
             'state' => $this->state($application),
@@ -356,7 +364,7 @@ final class CronJobs
             'command_summary' => $summary,
             'title' => $title ?? $summary,
             'title_is_command' => $title === null,
-            'sentence' => CronSchedule::sentence($entry['schedule'], $timezone),
+            'sentence' => CronSchedule::sentence($entry['schedule'], isset($entry['declared']) ? 'UTC' : $timezone),
             'preset' => CronSchedule::preset($entry['schedule']),
             'scheduler' => $scheduler,
         ];
