@@ -44,7 +44,7 @@ final class ProbeOutput
             $lines[] = '@@gofile ' . $path;
 
             foreach (preg_split('/\r\n|\n|\r/', $content) ?: [] as $index => $line) {
-                if (preg_match('~' . RepositoryProbe::GO_PATTERN . '~', $line) === 1) {
+                if (preg_match('~' . RepositoryProbe::goPattern($content) . '~', $line) === 1) {
                     $lines[] = '@@goline ' . $path . ' ' . base64_encode(($index + 1) . ':' . $line);
                 }
             }

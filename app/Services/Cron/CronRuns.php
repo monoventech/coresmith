@@ -94,7 +94,7 @@ final class CronRuns
      */
     public function read(SSHConnection $connection, Collection $applications): void
     {
-        $watched = $applications->filter(fn(Application $application): bool => $this->jobs->entries($application) !== []);
+        $watched = $applications->filter(fn(Application $application): bool => $this->jobs->all($application) !== []);
 
         if ($watched->isEmpty()) {
             return;
@@ -106,12 +106,10 @@ final class CronRuns
         $now = $parsed['clock']['now'] ?? now()->getTimestamp();
         $timezone = $parsed['clock']['timezone'] ?? (string) (((array) $server->meta)['timezone'] ?? 'UTC');
 
-        if ($parsed['clock'] !== null) {
-            $this->remember($server, $timezone);
-        }
+        $rezoned = $parsed['clock'] !== null && $this->remember($server, $timezone);
 
         foreach ($watched as $application) {
-            if ($application->cron_written_at === null && $this->crontab->runs($application)) {
+            if (($application->cron_written_at === null || ($rezoned && $this->jobs->encore($application) !== [])) && $this->crontab->runs($application)) {
                 SyncApplicationCron::dispatch($application);
             }
 
@@ -130,7 +128,7 @@ final class CronRuns
         $before = (array) $application->cron_runs;
         $state = [];
 
-        foreach ($this->jobs->entries($application) as $entry) {
+        foreach ($this->jobs->all($application) as $entry) {
             $id = $entry['id'];
             $last = ($runs[$id] ?? []) === [] ? null : $runs[$id][array_key_last($runs[$id])];
 
@@ -149,13 +147,15 @@ final class CronRuns
         }
     }
 
-    private function remember(Server $server, string $timezone): void
+    private function remember(Server $server, string $timezone): bool
     {
         $meta = (array) $server->meta;
 
         if (($meta['timezone'] ?? null) !== $timezone) {
             $server->forceFill(['meta' => [...$meta, 'timezone' => $timezone]])->save();
         }
+
+        return ($meta['timezone'] ?? 'UTC') !== $timezone;
     }
 
     private static function timezone(string $name): string

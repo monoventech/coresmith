@@ -8,6 +8,8 @@ declare(strict_types=1);
 
 namespace App\Stacks;
 
+use App\Services\Deployment\CronExpression;
+
 final readonly class GoTooling
 {
     public const PACKAGE = '~^(?:\.|[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*)\z~';
@@ -23,6 +25,10 @@ final readonly class GoTooling
     public const ENCORE_NAME = '/^[a-z][a-z0-9_-]{0,62}\z/';
 
     public const ENCORE_SECRET = '/^[A-Za-z][A-Za-z0-9_]{0,127}\z/';
+
+    public const ENCORE_JOB = '/^[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\z/';
+
+    public const ENCORE_PATH = '~^/[A-Za-z0-9/_.\~-]*\z~';
 
     /**
      * @param  array<string, string>  $mains
@@ -67,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string}>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -83,6 +89,10 @@ final readonly class GoTooling
             'migrations' => is_string($migrations) && $migrations !== '.' && preg_match(self::PACKAGE, $migrations) === 1 && !str_contains($migrations, '..') ? $migrations : null,
             'redis' => $name($data['redis'] ?? null),
             'secrets' => array_values(array_filter((array) ($data['secrets'] ?? []), fn(mixed $secret): bool => is_string($secret) && preg_match(self::ENCORE_SECRET, $secret) === 1)),
+            'cron' => array_values(array_filter((array) ($data['cron'] ?? []), fn(mixed $job): bool => is_array($job)
+                && is_string($job['id'] ?? null) && preg_match(self::ENCORE_JOB, $job['id']) === 1
+                && is_string($job['path'] ?? null) && preg_match(self::ENCORE_PATH, $job['path']) === 1 && !str_contains($job['path'], '..')
+                && is_string($job['schedule'] ?? null) && CronExpression::problem($job['schedule']) === null)),
         ];
     }
 

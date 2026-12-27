@@ -99,6 +99,31 @@ test('in a Go module the probe lists each Go file two folders deep with only the
         ]);
 });
 
+test('in an Encore service the probe also reads Go files deeper down that use the SDK, and keeps Encore lines only in files that do', function () {
+    $directory = sys_get_temp_dir() . '/coresmith-probe-' . Str::random(8);
+    File::ensureDirectoryExists($directory . '/internal/store/postgres/schema');
+    File::ensureDirectoryExists($directory . '/internal/routes');
+    File::ensureDirectoryExists($directory . '/vendor/deep/down/below');
+    File::put($directory . '/go.mod', "module example.com/urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n");
+    File::put($directory . '/encore.service.json', "{\"name\": \"urls\", \"lang\": \"go\"}\n");
+    File::put($directory . '/main.go', "package main\n\nimport encore \"sdk.encore.dev/v2\"\n\nfunc main() {\n\tencore.Run(nil)\n}\n");
+    File::put($directory . '/internal/store/postgres/schema/db.go', "package schema\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar DB = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"migrations\",\n})\n");
+    File::put($directory . '/internal/routes/routes.go', "package routes\n\nvar All = []Route{\n\t{Path: \"/users\"},\n}\n");
+    File::put($directory . '/vendor/deep/down/below/lib.go', "package below\n\nimport \"sdk.encore.dev/v2/pubsub\"\n");
+
+    $result = Process::env([RepositoryProbe::DIRECTORY_VARIABLE => $directory])->input(app(RepositoryProbe::class)->script())->run('bash -s');
+    $facts = app(RepositoryProbe::class)->parse($result->output());
+
+    File::deleteDirectory($directory);
+
+    expect($result->successful())->toBeTrue()
+        ->and($facts->goLines)->toBe([
+            'main.go' => [[1, 'package main'], [6, 'encore.Run(nil)']],
+            'internal/routes/routes.go' => [[1, 'package routes']],
+            'internal/store/postgres/schema/db.go' => [[1, 'package schema'], [3, 'import "sdk.encore.dev/v2/storage/postgres"'], [5, 'var DB = postgres.NewDatabase("urls", postgres.DatabaseConfig{'], [6, 'Migrations: "migrations",'], [7, '})']],
+        ]);
+});
+
 test('outside a Go module the probe reads no Go files, and Go lines from anywhere else are dropped', function () {
     $output = "@@gofile ../etc/passwd.go\n@@goline ../etc/passwd.go " . base64_encode('1:package main') . "\n@@gofile main.go\n@@goline main.go " . base64_encode('1:package main') . "\n@@goline other.go " . base64_encode('1:package main') . "\n";
 
