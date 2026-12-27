@@ -30,12 +30,11 @@ final readonly class EncoreDispatcher
     }
 
     /**
-     * @param  array<string, mixed>|null  $stack
      * @return list<string>|null
      */
-    public function services(Application $gateway, ?array $stack = null): ?array
+    public function services(Application $gateway): ?array
     {
-        $encore = $gateway->framework === GoFrameworks::ENCORE ? GoTooling::fromArray(($stack ?? (array) $gateway->stack)['language_tooling'] ?? null)?->encore : null;
+        $encore = $gateway->framework === GoFrameworks::ENCORE ? EncoreGateways::encore($gateway) : null;
 
         if ($encore === null || $encore['gateway'] === null) {
             return null;
@@ -45,12 +44,11 @@ final readonly class EncoreDispatcher
     }
 
     /**
-     * @param  array<string, mixed>|null  $stack
      * @return array<string, mixed>|null
      */
-    public function server(Application $gateway, ?array $stack = null): ?array
+    public function server(Application $gateway): ?array
     {
-        $names = $this->services($gateway, $stack);
+        $names = $this->services($gateway);
 
         if ($names === null) {
             return null;
