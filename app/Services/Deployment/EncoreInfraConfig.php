@@ -1,0 +1,65 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Services\Deployment;
+
+use App\Enums\DatabaseType;
+use App\Models\Application;
+use App\Models\ManagedDatabase;
+use App\Services\Database\DatabaseConnections;
+use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
+
+final readonly class EncoreInfraConfig
+{
+    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment) {}
+
+    /**
+     * @param  array<string, mixed>|null  $stack
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>}|null
+     */
+    public static function declared(Application $application, ?array $stack = null): ?array
+    {
+        $stack ??= (array) $application->stack;
+        $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
+
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === []) ? null : $encore;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $stack
+     * @return array<string, mixed>|null
+     */
+    public function for(Application $application, ?array $stack = null): ?array
+    {
+        $encore = self::declared($application, $stack);
+
+        if ($encore === null) {
+            return null;
+        }
+
+        $databases = $application->databases()->get();
+        $postgres = $databases->first(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Postgresql);
+        $redis = $databases->first(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Redis);
+        $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production']];
+
+        if ($encore['postgres'] !== null && $postgres !== null) {
+            [$host, $port, $password] = $this->connections->address($application, $postgres);
+            $config['sql_servers'] = [['host' => "{$host}:{$port}", 'tls_config' => ['disabled' => true], 'databases' => [$encore['postgres'] => ['name' => (string) $postgres->name, 'username' => (string) $postgres->db_user, 'password' => $password]]]];
+        }
+
+        if ($encore['redis'] !== null && $redis !== null) {
+            [$host, $port, $password] = $this->connections->address($application, $redis);
+            $config['redis'] = [$encore['redis'] => ['host' => "{$host}:{$port}", 'tls_config' => ['disabled' => true], ...($password === '' ? [] : ['auth' => ['type' => 'auth_string', 'auth_string' => $password]])]];
+        }
+
+        $secrets = array_intersect_key($this->environment->parse((string) $application->env_variables), array_flip($encore['secrets']));
+
+        return $secrets === [] ? $config : [...$config, 'secrets' => $secrets];
+    }
+}

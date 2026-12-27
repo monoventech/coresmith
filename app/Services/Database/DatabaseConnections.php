@@ -31,9 +31,7 @@ final readonly class DatabaseConnections
      */
     public function variables(Application $application, ManagedDatabase $database): array
     {
-        $password = $database->hasPassword() ? (string) $database->db_password : '';
-        $host = ServerLinks::across($application, $database) ? LinkAddresses::of($database->server) : (string) $database->host;
-        $port = (string) $database->portForApps();
+        [$host, $port, $password] = $this->address($application, $database);
         $style = $this->style($application);
 
         if ($database->type === DatabaseType::Redis) {
@@ -51,6 +49,18 @@ final readonly class DatabaseConnections
             'spring' => ['SPRING_DATASOURCE_URL' => 'jdbc:' . ($postgres ? 'postgresql' : 'mysql') . '://' . $host . ':' . $port . '/' . $name, 'SPRING_DATASOURCE_USERNAME' => $user, 'SPRING_DATASOURCE_PASSWORD' => $password],
             default => ['DATABASE_URL' => $this->url($database, $host, $port)],
         };
+    }
+
+    /**
+     * @return array{string, string, string}
+     */
+    public function address(Application $application, ManagedDatabase $database): array
+    {
+        return [
+            ServerLinks::across($application, $database) ? LinkAddresses::of($database->server) : (string) $database->host,
+            (string) $database->portForApps(),
+            $database->hasPassword() ? (string) $database->db_password : '',
+        ];
     }
 
     public function url(ManagedDatabase $database, string $host, string $port): string

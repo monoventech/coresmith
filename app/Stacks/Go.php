@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Stacks;
 
 use App\Enums\ApplicationType;
+use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
@@ -23,6 +24,8 @@ use App\Services\SSH\Contracts\SSHTransport;
 final readonly class Go implements Language
 {
     public const BIN = '.coresmith/bin';
+
+    private const MIGRATE = 'v4.20.1';
 
     public function __construct(private AsdfManager $asdf, private JsCommands $js, private GoDetection $detection, private GoChecks $checks) {}
 
@@ -74,6 +77,12 @@ final readonly class Go implements Language
         }
 
         $go = $this->go($stack);
+        $encore = $tooling?->encore;
+
+        if ($encore !== null && $encore['postgres'] !== null && $encore['migrations'] !== null) {
+            return $go === null || !$application->databases()->where('type', DatabaseType::Postgresql->value)->exists() ? [] : ["{$go} run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@" . self::MIGRATE . ' -path ' . escapeshellarg($encore['migrations']) . ' -database "pgx5://${DATABASE_URL#*://}" up'];
+        }
+
         $environment = (string) $application->env_variables;
 
         if ($tooling?->goose === null || $go === null || preg_match('/^GOOSE_DBSTRING=\S/m', $environment) !== 1 || preg_match('/^GOOSE_DRIVER=\S/m', $environment) !== 1) {
