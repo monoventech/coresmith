@@ -35,7 +35,7 @@ final readonly class GoSource
 
     private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
 
-    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron'];
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env'];
 
     /**
      * @param  array<string, list<array{int, string}>>  $lines
@@ -156,20 +156,15 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{file: string, line: int, id: ?string, path: ?string, every: ?string, schedule: ?string}>}
+     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{file: string, line: int, id: ?string, path: ?string, every: ?string, schedule: ?string}>, calls: list<string>}
      */
     public function encoreResources(): array
     {
-        $aliases = [];
+        $aliases = $this->encoreAliases();
         $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => []];
         $jobs = [];
+        $calls = [];
         $open = null;
-
-        foreach ($this->encoreLines() as [, , $text]) {
-            if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && in_array($matches[2], self::ENCORE_PROVIDED, true)) {
-                $aliases[$matches[1] !== '' ? $matches[1] : basename($matches[2])] = basename($matches[2]);
-            }
-        }
 
         $declared = null;
 
@@ -186,6 +181,10 @@ final readonly class GoSource
 
             if ($found['migrations'] === null && $declared !== null && $file === $declared[0] && $number >= $declared[1] && preg_match('/\bMigrations:\s*"([^"]+)"/', $text, $matches) === 1) {
                 $found['migrations'] = self::encorePath(dirname($file), $matches[1]);
+            }
+
+            if (preg_match('/\b(\w+)\.(NewServiceClient|Service)\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === ($matches[2] === 'Service' ? 'env' : 'clients')) {
+                $calls[] = $matches[3];
             }
 
             if (preg_match('/\b(\w+)\.NewJob\(/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'cron') {
@@ -217,7 +216,54 @@ final readonly class GoSource
             'redis' => array_values(array_unique($found['redis'])),
             'secrets' => array_values(array_unique($found['secrets'])),
             'cron' => $jobs,
+            'calls' => array_values(array_unique($calls)),
         ];
+    }
+
+    /**
+     * @return array{string, int, string, string}|null
+     */
+    public function encoreLookup(): ?array
+    {
+        $aliases = $this->encoreAliases();
+
+        foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (preg_match('/\b(\w+)\.(Gateway|Frontend)\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'env') {
+                return [$file, $number, strtolower($matches[2]), $matches[3]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{string, int, string}|null
+     */
+    public function encoreGenerated(string $module): ?array
+    {
+        foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"(' . preg_quote($module, '~') . '/encore_gen/[^"]+)"$~', $text, $matches) === 1) {
+                return [$file, $number, $matches[1]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function encoreAliases(): array
+    {
+        $aliases = [];
+
+        foreach ($this->encoreLines() as [, , $text]) {
+            if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && in_array($matches[2], self::ENCORE_PROVIDED, true)) {
+                $aliases[$matches[1] !== '' ? $matches[1] : basename($matches[2])] = basename($matches[2]);
+            }
+        }
+
+        return $aliases;
     }
 
     public static function encoreSeconds(?string $every): ?int

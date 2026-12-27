@@ -17,6 +17,7 @@ use App\Jobs\ClearMovedApplication;
 use App\Jobs\CopyMovedData;
 use App\Jobs\MoveApplication;
 use App\Jobs\QuietMovedApplication;
+use App\Jobs\RefreshEncoreCallers;
 use App\Jobs\StartApplication;
 use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncApplicationRoute;
@@ -33,6 +34,7 @@ use App\Services\Database\DatabaseConnections;
 use App\Services\Deployment\DeploymentCancellation;
 use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
+use App\Stacks\GoFrameworks;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -146,6 +148,10 @@ final readonly class AppMoves
         $move->forceFill(['notes' => [...(array) $move->notes, 'dns' => $hosts]])->save();
 
         QuietMovedApplication::dispatch($move);
+
+        if ($application->framework === GoFrameworks::ENCORE) {
+            RefreshEncoreCallers::dispatch($application);
+        }
 
         $chain = array_values(array_filter([
             self::tunnelSync($move->fromServer),
