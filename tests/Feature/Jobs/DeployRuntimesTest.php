@@ -967,6 +967,33 @@ test('a Laravel Rust deploy runs its migrations with its own binary and notes wh
         ->and((string) $deployment->fresh()->log)->toContain('laravel rust: src/app.rs trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links.');
 });
 
+test('an Encore deploy that fails before going live puts back the config its running release reads', function () {
+    Queue::fake();
+    $saved = ['mains' => ['.' => 'urls'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => ['APIKey']]];
+    $application = stackApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'go_version' => '1.27.4', 'current_release' => '20250101000000', 'env_variables' => "APIKey=s3cret\n", 'stack' => ['language_tooling' => $saved]]);
+    $application->forceFill(['running_env' => "APIKey=s3cret\n"])->save();
+    $application->server->forceFill(['os_name' => 'ubuntu'])->save();
+    $deployment = Deployment::factory()->for($application)->create();
+    $probe = ProbeOutput::for(['go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n"], markers: ['go.sum'])
+        . ProbeOutput::go(['main.go' => "package main\n\nimport encore \"sdk.encore.dev/v2\"\n\nfunc main() {\n\tencore.Run(nil)\n}\n"]) . "@@done\n";
+    $transport = (new FakeSSHTransport)
+        ->respondTo('df /', "40\n")
+        ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, $probe)
+        ->respondTo("ls -1 '/opt/asdf-data/installs/go'", "1.27.4\n")
+        ->respondTo('build -trimpath', "main.go:6:2: undefined: nope\n", 1);
+
+    expect(fn() => stackDeploy($deployment, $transport))->toThrow(SSHCommandFailedException::class);
+
+    $commands = $transport->commands();
+    $removed = array_search("rm -f '/etc/coresmith/env/shop.encore.json'", $commands, true);
+    $restored = array_keys($commands, "install -m 600 -o root -g root /dev/null '/etc/coresmith/env/shop.encore.json'", true);
+
+    expect($removed)->toBeInt()
+        ->and($restored)->not->toBe([])
+        ->and(end($restored))->toBeGreaterThan($removed)
+        ->and(json_decode($transport->uploads()['/etc/coresmith/env/shop.encore.json'] ?? 'null', true)['secrets'] ?? null)->toBe(['APIKey' => 's3cret']);
+});
+
 test('a Go app downloads its modules, builds every package main and runs the server binary with the address variable it reads', function () {
     Queue::fake();
     $application = stackApp(['type' => ApplicationType::Go, 'framework' => 'chi', 'main_package' => 'cmd/api']);

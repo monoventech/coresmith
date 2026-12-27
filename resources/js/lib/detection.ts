@@ -50,6 +50,7 @@ export type DetectionRead = {
         unkept?: string[]
         missing?: string[]
         redis: boolean
+        encore?: { postgres: string | null; redis: string | null } | null
         horizon: boolean
     }
 }

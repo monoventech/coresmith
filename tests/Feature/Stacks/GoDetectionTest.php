@@ -67,7 +67,7 @@ test('a plain net/http app at the module root that reads PORT is ready, and buil
         'sources' => ['type' => 'From go.mod', 'framework' => 'no web framework in go.mod', 'main_package' => 'the only package main'],
         'unsettled' => [], 'fields' => ['main_package' => '.'], 'options' => ['main_package' => ['.']],
     ])
-        ->and(goToolingFor($facts))->toBe(['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null])
+        ->and(goToolingFor($facts))->toBe(['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => null])
         ->and(goBlockers($facts))->toBe([]);
 });
 
@@ -223,6 +223,48 @@ test("an Encore app's root, which has no go.mod of its own, is pointed at a serv
     ]]);
 });
 
+function goEncoreService(string $declarations, string $imports): RepositoryFacts
+{
+    return goFacts([
+        'go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n{$imports})\n\n{$declarations}\nfunc main() {\n\tencore.Run(http.NewServeMux())\n}\n",
+    ], ['go.sum']);
+}
+
+test('an Encore v2 service records the Postgres and Redis databases and secrets it declares, and has nothing in its way', function () {
+    $facts = goEncoreService(
+        "var db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"migrations\",\n})\n\nvar Sessions = cache.NewDatabase(\"sessions\", cache.DatabaseConfig{})\n\nvar apiKey = secrets.New[string](\"APIKey\")\nvar webhook = secrets.New[string](\"WebhookSecret\")\n",
+        "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret']])
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test('an Encore v2 service on the SDK alone records no infrastructure', function () {
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => []])
+        ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
+});
+
+test('an Encore v2 service with two databases of one kind is refused, naming both', function (string $declarations, string $imports, string $reason) {
+    expect(goBlockers(goEncoreService($declarations, $imports), framework: 'encore'))->toBe([[
+        'field' => 'framework',
+        'reason' => $reason,
+        'fix' => 'Keep one in this service and move the other into a service of its own.',
+    ]]);
+})->with([
+    'Postgres' => [
+        "var db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{})\nvar audit = postgres.NewDatabase(\"audit\", postgres.DatabaseConfig{})\n",
+        "\t\"sdk.encore.dev/v2/storage/postgres\"\n",
+        'This service declares two Postgres databases, urls and audit, and Coresmith gives an Encore service one.',
+    ],
+    'Redis' => [
+        "var a = redis.NewDatabase(\"sessions\", redis.DatabaseConfig{})\nvar b = redis.NewDatabase(\"rates\", redis.DatabaseConfig{})\n",
+        "\t\"sdk.encore.dev/v2/storage/redis\"\n",
+        'This service declares two Redis databases, sessions and rates, and Coresmith gives an Encore service one.',
+    ],
+]);
+
 test('an Encore v2 service with no go.sum is asked to pin its SDK', function () {
     $facts = goFacts([
         'go.mod' => "module hello\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.0\n",
@@ -248,7 +290,7 @@ test('an Encore v2 service that imports more of the SDK than its root is refused
         'fix' => 'Deploy this service with Encore. Coresmith deploys Encore services that import only sdk.encore.dev/v2.',
     ]]);
 })->with([
-    'a Postgres database' => ['"sdk.encore.dev/v2/storage/postgres"', 'sdk.encore.dev/v2/storage/postgres'],
+    'object storage' => ['"sdk.encore.dev/v2/storage/objects"', 'sdk.encore.dev/v2/storage/objects'],
     'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
 ]);
 
@@ -258,3 +300,29 @@ test("a port set in Beego's or go-zero's config file is refused with the framewo
     'Beego' => ['beego', ['conf/app.conf' => "appname = shop\nhttpport = 8080\nrunmode = prod\n"], 'Change it to httpport = ${PORT||8080}, which Beego reads from the environment.'],
     'go-zero' => ['go-zero', ['etc/shop-api.yaml' => "Name: shop-api\nHost: 0.0.0.0\nPort: 8888\n"], 'Set Port: ${PORT}, and load the file with conf.MustLoad(*configFile, &c, conf.UseEnv()) so go-zero reads it from the environment.'],
 ]);
+
+test("an Encore service's migrations folder is read in Encore's other forms, from the folder of the file that declares the database", function (array $files, ?string $migrations) {
+    $facts = goFacts(['go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n", ...$files], ['go.sum']);
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['migrations'])->toBe($migrations);
+})->with([
+    'a leading ./' => [['main.go' => "package main\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"./migrations/\",\n})\n"], 'migrations'],
+    'on the declaring line' => [['main.go' => "package main\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{Migrations: \"migrations\"})\n"], 'migrations'],
+    'declared in another package' => [['main.go' => "package main\n\nfunc main() {}\n", 'db/db.go' => "package db\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar DB = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"migrations\",\n})\n"], 'db/migrations'],
+]);
+
+test('commented-out Encore declarations and a name declared twice count once', function () {
+    $facts = goEncoreService(
+        "// var legacy = postgres.NewDatabase(\"legacy\", postgres.DatabaseConfig{})\nvar db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{})\nvar again = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{})\n",
+        "\t\"sdk.encore.dev/v2/storage/postgres\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['postgres'])->toBe('urls')
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test("an Encore service that reaches another service's database by name declares it too", function () {
+    $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
+
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => []]);
+});

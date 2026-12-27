@@ -87,6 +87,11 @@ final class ReleasePaths
         return '/etc/coresmith/env/' . SafeName::assertSlug($this->application->slug) . '.env';
     }
 
+    public function encoreConfig(): string
+    {
+        return '/etc/coresmith/env/' . SafeName::assertSlug($this->application->slug) . '.encore.json';
+    }
+
     public function blueprint(): string
     {
         return '/etc/coresmith/blueprints/' . SafeName::assertSlug($this->application->slug) . '.sh';

@@ -492,6 +492,32 @@ test.describe('Stack detection on Add an app', () => {
         await expect(page.getByText('Picked from DATABASE_URL in .env.example.')).toBeVisible()
     })
 
+    test('an Encore service gets a new PostgreSQL and Redis picked for the databases it declares, and says so', async ({
+        page
+    }) => {
+        await answer(page, [
+            {
+                ...READY,
+                environment: {
+                    example: null,
+                    database: 'postgresql',
+                    database_setting: null,
+                    redis: true,
+                    encore: { postgres: 'urls', redis: 'sessions' }
+                }
+            }
+        ])
+
+        await openAddApp(page)
+        await page.getByLabel('Repository', { exact: true }).fill('https://github.com/acme/urls.git')
+
+        await expect(detection(page)).toContainText('Filled in from the repository at 9f3c2e1.')
+        await expect(page.getByLabel('Database', { exact: true })).toHaveValue('new:postgresql')
+        await expect(page.getByText('Picked because the service declares the Postgres database urls.')).toBeVisible()
+        await expect(page.getByLabel('Redis', { exact: true })).toHaveValue('new')
+        await expect(page.getByText('Picked because the service declares the Redis database sessions.')).toBeVisible()
+    })
+
     test('a Laravel repository with Horizon gets a new Redis picked, since its queue worker needs one', async ({
         page
     }) => {

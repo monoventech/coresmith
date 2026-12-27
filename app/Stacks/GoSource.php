@@ -32,6 +32,10 @@ final readonly class GoSource
 
     private const LITERAL_PORT = '/"(?:[A-Za-z0-9.\-]*|\[[0-9A-Fa-f:]*\])?:(\d{2,5})"/';
 
+    private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
+
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets'];
+
     /**
      * @param  array<string, list<array{int, string}>>  $lines
      */
@@ -141,19 +145,77 @@ final readonly class GoSource
      */
     public function encoreImport(): ?array
     {
+        foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && !in_array($matches[2], self::ENCORE_PROVIDED, true)) {
+                return [$file, $number, 'sdk.encore.dev/v2/' . $matches[2]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>}
+     */
+    public function encoreResources(): array
+    {
+        $aliases = [];
+        $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => []];
+
+        foreach ($this->encoreLines() as [, , $text]) {
+            if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && in_array($matches[2], self::ENCORE_PROVIDED, true)) {
+                $aliases[$matches[1] !== '' ? $matches[1] : basename($matches[2])] = basename($matches[2]);
+            }
+        }
+
+        $declared = null;
+
+        foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (preg_match('/\b(\w+)\.(NewDatabase|Named)\(\s*"([^"]+)"/', $text, $matches) === 1 && in_array($aliases[$matches[1]] ?? null, ['postgres', 'redis'], true)) {
+                $found[$aliases[$matches[1]]][] = $matches[3];
+
+                if ($aliases[$matches[1]] === 'postgres' && $matches[2] === 'NewDatabase') {
+                    $declared ??= [$file, $number];
+                }
+            } elseif (preg_match('/\b(\w+)\.New\[[^\]]+\]\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'secrets') {
+                $found['secrets'][] = $matches[2];
+            }
+
+            if ($found['migrations'] === null && $declared !== null && $file === $declared[0] && $number >= $declared[1] && preg_match('/\bMigrations:\s*"([^"]+)"/', $text, $matches) === 1) {
+                $found['migrations'] = self::encorePath(dirname($file), $matches[1]);
+            }
+        }
+
+        return ['postgres' => array_values(array_unique($found['postgres'])), 'migrations' => $found['migrations'], 'redis' => array_values(array_unique($found['redis'])), 'secrets' => array_values(array_unique($found['secrets']))];
+    }
+
+    private static function encorePath(string $directory, string $path): string
+    {
+        $path = rtrim((string) preg_replace('~^(?:\./)+~', '', $path), '/');
+
+        return $directory === '.' || $path === '' ? $path : "{$directory}/{$path}";
+    }
+
+    /**
+     * @return list<array{string, int, string}>
+     */
+    private function encoreLines(): array
+    {
+        $lines = [];
+
         foreach ($this->packages() as $directory => $package) {
             if ($this->skipped($directory)) {
                 continue;
             }
 
             foreach ($package['lines'] as [$file, $number, $text]) {
-                if (!str_ends_with($file, '_test.go') && preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"(sdk\.encore\.dev/v2/[^"]+)"$~', trim($text), $matches) === 1) {
-                    return [$file, $number, $matches[1]];
+                if (!str_ends_with($file, '_test.go') && !str_starts_with(trim($text), '//')) {
+                    $lines[] = [$file, $number, trim($text)];
                 }
             }
         }
 
-        return null;
+        return $lines;
     }
 
     public function cgo(): bool

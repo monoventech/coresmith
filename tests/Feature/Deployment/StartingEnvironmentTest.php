@@ -119,7 +119,7 @@ test('the example says which database and whether Redis the app expects', functi
 test('the suggestion names the setting its database came from, so the form can say where', function () {
     $starting = app(StartingEnvironment::class);
 
-    expect($starting->suggestion(startingFacts(['.env.example' => "DATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"])))->toBe(['example' => '.env.example', 'database' => 'postgresql', 'database_setting' => 'DATABASE_URL', 'sqlite' => false, 'unkept' => [], 'missing' => [], 'redis' => false])
+    expect($starting->suggestion(startingFacts(['.env.example' => "DATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"])))->toBe(['example' => '.env.example', 'database' => 'postgresql', 'database_setting' => 'DATABASE_URL', 'sqlite' => false, 'unkept' => [], 'missing' => [], 'redis' => false, 'encore' => null])
         ->and($starting->suggestion(startingFacts(['.env.example' => "DB_CONNECTION=mysql\nDATABASE_URL=postgres://postgres@127.0.0.1/laravel\n"]))['database_setting'])->toBe('DB_CONNECTION')
         ->and($starting->suggestion(startingFacts(['.env.example' => "DB_CONNECTION=sqlite\n"]))['database_setting'])->toBeNull();
 });
@@ -153,3 +153,14 @@ test("a laravel rust or laravel go app leaves INERTIA_SSR to its switch, while o
     'laravel rust' => [ApplicationType::Rust, 'laravel-rust'],
     'laravel go' => [ApplicationType::Go, 'laravel-go'],
 ]);
+
+test("an Encore service's declared Postgres and Redis databases are suggested when its env example names neither", function () {
+    $lines = ['main.go' => [[1, 'package main'], [6, '"sdk.encore.dev/v2/storage/postgres"'], [7, 'cache "sdk.encore.dev/v2/storage/redis"'], [10, 'var db = postgres.NewDatabase("urls", postgres.DatabaseConfig{'], [14, 'var Sessions = cache.NewDatabase("sessions", cache.DatabaseConfig{})']]];
+    $module = "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n";
+    $declared = new RepositoryFacts(['go.mod' => $module], markers: ['go.sum'], complete: true, goLines: $lines);
+    $named = new RepositoryFacts(['go.mod' => $module, '.env.example' => "DATABASE_URL=mysql://root@127.0.0.1/shop\nCACHE_STORE=redis\n"], markers: ['go.sum'], complete: true, goLines: $lines);
+
+    expect(app(StartingEnvironment::class)->suggestion($declared))->toMatchArray(['database' => 'postgresql', 'database_setting' => null, 'redis' => true, 'encore' => ['postgres' => 'urls', 'redis' => 'sessions']])
+        ->and(app(StartingEnvironment::class)->suggestion($named))->toMatchArray(['database' => 'mysql', 'database_setting' => 'DATABASE_URL', 'redis' => true, 'encore' => null])
+        ->and(app(StartingEnvironment::class)->suggestion(new RepositoryFacts([], complete: true)))->toMatchArray(['encore' => null]);
+});
