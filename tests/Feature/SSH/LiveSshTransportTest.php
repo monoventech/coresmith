@@ -55,6 +55,20 @@ test('a real server negotiates only the algorithms coresmith pins', function () 
     $transport->disconnect();
 });
 
+test('a real server that offers AES-GCM and ChaCha20-Poly1305 gets AES-GCM', function () {
+    $transport = liveSshTransport();
+    $ssh = (new ReflectionProperty(Phpseclib3Transport::class, 'ssh'))->getValue($transport);
+    $offered = $ssh->getServerAlgorithms();
+    $negotiated = $transport->negotiatedAlgorithms();
+
+    foreach (['client_to_server', 'server_to_client'] as $direction) {
+        expect($offered[$direction]['crypt'])->toContain('aes256-gcm@openssh.com', 'chacha20-poly1305@openssh.com')
+            ->and($negotiated[$direction]['crypt'])->toBe('aes256-gcm@openssh.com');
+    }
+
+    $transport->disconnect();
+});
+
 test('a real server presents the same host key fingerprint on every connection', function () {
     $first = liveSshTransport();
     $fingerprint = HostKeyFingerprint::fromPublicKey($first->hostKey());

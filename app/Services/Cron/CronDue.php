@@ -19,9 +19,9 @@ final class CronDue
     /**
      * @param  array{seen?: int, last?: array{started: int, seconds: int, exit: int}|null, running?: int|null}  $state
      */
-    public static function missed(string $schedule, array $state, int $now, string $timezone, int $since = 0): ?int
+    public static function missed(string $schedule, array $state, int $now, string $timezone, int $since = 0, ?int $every = null): ?int
     {
-        $due = self::previous($schedule, $now - self::GRACE_SECONDS, $timezone);
+        $due = $every === null ? self::previous($schedule, $now - self::GRACE_SECONDS, $timezone) : self::previousEvery($every, $now - self::GRACE_SECONDS);
 
         if ($due <= max((int) ($state['seen'] ?? $now), $since)) {
             return null;
@@ -40,6 +40,16 @@ final class CronDue
     public static function next(string $schedule, int $moment, string $timezone): int
     {
         return (new CronExpression($schedule))->getNextRunDate(self::at($moment, $timezone), 0, false, $timezone)->getTimestamp();
+    }
+
+    public static function previousEvery(int $minutes, int $moment): int
+    {
+        return intdiv($moment, $minutes * 60) * $minutes * 60;
+    }
+
+    public static function nextEvery(int $minutes, int $moment): int
+    {
+        return self::previousEvery($minutes, $moment) + $minutes * 60;
     }
 
     private static function at(int $moment, string $timezone): DateTimeImmutable

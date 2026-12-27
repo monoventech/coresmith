@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Stacks;
 
+use App\Services\Deployment\CronExpression;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
 
@@ -22,6 +23,10 @@ final readonly class GoChecks
     {
         $module = GoModule::from($facts);
 
+        if ($module === null && $facts->exists('encore.app.json')) {
+            return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, the one with its encore.service.json and go.mod.")];
+        }
+
         if ($module === null) {
             return [new Blocker('repository', "There is no go.mod {$facts->at()}, so Coresmith can't build the app as a Go module.", 'Run go mod init with the module path, then commit go.mod and go.sum.')];
         }
@@ -30,7 +35,13 @@ final readonly class GoChecks
         $mains = $source->mains();
 
         if ($module->requires('encore.dev') !== null) {
-            return [new Blocker('framework', "This is an Encore app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build.", "Coresmith can't deploy Encore apps.")];
+            return [new Blocker('framework', "This is an Encore v1 app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build.", 'Move it to Encore v2, whose services build with go build, or deploy it with Encore.')];
+        }
+
+        $encore = $module->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source, $facts);
+
+        if ($encore !== null) {
+            return [$encore];
         }
 
         if ($mains === [] && $module->requires('github.com/revel/revel') !== null) {
@@ -44,6 +55,78 @@ final readonly class GoChecks
             $framework === 'beego' ? $this->configPort($facts, 'conf/app.conf', '/^\s*httpport\s*=\s*(\d+)\s*$/mi', 'httpport = %s', 'Change it to httpport = ${PORT||%s}, which Beego reads from the environment.') : null,
             $framework === 'go-zero' ? $this->goZeroPort($facts) : null,
         ]));
+    }
+
+    private function encore(GoSource $source, RepositoryFacts $facts): ?Blocker
+    {
+        $import = $source->encoreImport();
+
+        if ($import !== null) {
+            [$file, $number, $package] = $import;
+
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.", "Deploy this service with Encore, or remove what uses {$package}.");
+        }
+
+        $resources = $source->encoreResources();
+
+        foreach (['postgres' => 'Postgres', 'redis' => 'Redis'] as $kind => $label) {
+            if (count($resources[$kind]) > 1) {
+                return new Blocker('framework', "This service declares two {$label} databases, {$resources[$kind][0]} and {$resources[$kind][1]}, and Coresmith gives an Encore service one.", 'Keep one in this service and move the other into a service of its own.');
+            }
+        }
+
+        foreach ($resources['cron'] as $job) {
+            $blocker = $this->cronJob($job);
+
+            if ($blocker !== null) {
+                return $blocker;
+            }
+        }
+
+        if (!$facts->exists('go.sum')) {
+            return new Blocker('repository', "There is no go.sum {$facts->at()}, and an Encore service needs its SDK pinned there to build with go build.", "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.");
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{file: string, line: int, id: ?string, path: ?string, every: ?string, schedule: ?string}  $job
+     */
+    private function cronJob(array $job): ?Blocker
+    {
+        $id = $job['id'];
+
+        if ($id === null) {
+            return new Blocker('framework', "{$job['file']} line {$job['line']} declares a cron job, and Coresmith couldn't read its ID there.", 'Write the ID on that line, like cron.NewJob("sync", cron.JobConfig{...}).');
+        }
+
+        if (preg_match(GoTooling::ENCORE_JOB, $id) !== 1) {
+            $suggestion = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($id)), '-');
+
+            return new Blocker('framework', "The cron job {$id} has an ID Encore doesn't accept.", 'Use lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like ' . (preg_match(GoTooling::ENCORE_JOB, $suggestion) === 1 ? $suggestion : 'send-report') . '.');
+        }
+
+        if ($job['path'] === null || preg_match(GoTooling::ENCORE_PATH, $job['path']) !== 1 || str_contains($job['path'], '..')) {
+            return new Blocker('framework', "Coresmith couldn't read the path the cron job {$id} calls.", "Write its Path as a string that starts with /, like Path: \"/internal/{$id}\".");
+        }
+
+        if ($job['every'] !== null && $job['schedule'] !== null) {
+            return new Blocker('framework', "The cron job {$id} has both an Every and a Schedule, and Encore allows only one.", 'Keep the one you mean and remove the other.');
+        }
+
+        if (GoSource::encoreSchedule($job['every'], $job['schedule']) !== null || GoSource::encoreEvery($job['every'], $job['schedule']) !== null) {
+            return null;
+        }
+
+        $seconds = GoSource::encoreSeconds($job['every']);
+
+        return match (true) {
+            $job['schedule'] !== null => new Blocker('framework', "The cron job {$id} has the schedule {$job['schedule']}, which Coresmith can't schedule. " . CronExpression::problem($job['schedule']), 'Change its Schedule, then deploy again.'),
+            $seconds !== null && $seconds % 60 !== 0 => new Blocker('framework', "The cron job {$id} runs every {$seconds} seconds, and cron runs a job at most once a minute.", 'Give it an Every of whole minutes, or a Schedule.'),
+            $seconds !== null && $seconds > 0 => new Blocker('framework', "The cron job {$id} runs every " . (intdiv($seconds, 60) % 60 === 0 ? intdiv($seconds, 3600) . ' hours' : intdiv($seconds, 60) . ' minutes') . ", which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'),
+            default => new Blocker('framework', "Coresmith couldn't read how often the cron job {$id} runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'),
+        };
     }
 
     private function hardcoded(GoSource $source, string $web, string $framework): ?Blocker

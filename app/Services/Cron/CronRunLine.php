@@ -14,7 +14,7 @@ use Carbon\CarbonImmutable;
 final class CronRunLine
 {
     /**
-     * @param  array{schedule: string}  $entry
+     * @param  array{schedule: string, declared?: string, every?: int}  $entry
      * @param  array{seen?: int, last?: array{started: int, seconds: int, exit: int}|null, running?: int|null}  $state
      * @return array{state: 'succeeded'|'failed'|'missed'|'running'|'none', text: string}
      */
@@ -33,7 +33,7 @@ final class CronRunLine
         };
 
         if ($scheduled) {
-            $text .= ' · ' . ($kind === 'none' ? 'first ' : 'next ') . self::when(CronDue::next($entry['schedule'], $now, $timezone), $now, $timezone);
+            $text .= ' · ' . ($kind === 'none' ? 'first ' : 'next ') . self::when(isset($entry['every']) ? CronDue::nextEvery($entry['every'], $now) : CronDue::next($entry['schedule'], $now, isset($entry['declared']) ? 'UTC' : $timezone), $now, $timezone);
         }
 
         return ['state' => $kind, 'text' => $text];

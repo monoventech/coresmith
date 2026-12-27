@@ -66,6 +66,21 @@ function cronMonitorRun(Server $server, Application $application): void
     app(CronMonitor::class)->evaluate($server->fresh(), $application->fresh(), now()->getTimestamp(), 'UTC');
 }
 
+function cronMonitorEncore(Server $server, array $job = ['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *']): Application
+{
+    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [$job]]];
+    $application = cronMonitorApp($server, ['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'base_port' => 4400, 'cron_jobs' => null, 'stack' => ['language_tooling' => $tooling]]);
+
+    return $application->fresh();
+}
+
+function cronMonitorDeclared(Application $application, ?array $last): Application
+{
+    $application->forceFill(['cron_runs' => [app(CronJobs::class)->encore($application)[0]['id'] => ['seen' => now()->subDays(10)->getTimestamp(), 'last' => $last, 'running' => null]]])->save();
+
+    return $application->fresh();
+}
+
 beforeEach(function () {
     $this->travelTo(CarbonImmutable::parse('2026-11-15 09:00:00'));
     Notification::fake();
@@ -268,3 +283,49 @@ test('an app whose jobs Coresmith has not written since this release is not judg
     Notification::assertNothingSent();
     expect(MonitorAlert::query()->exists())->toBeFalse();
 });
+
+test("an Encore service's declared job that failed opens an alert like one of its own", function () {
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server), ['started' => now()->setTime(3, 0)->getTimestamp(), 'seconds' => 2, 'exit' => 22]);
+
+    cronMonitorRun($server, $application);
+
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'failed' && $notification->exit === 22 && $notification->job === 'nightly');
+});
+
+test("a declared job's schedule is read in UTC, as Encore means it, on a server in another zone", function () {
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server), ['started' => now()->subDay()->setTime(3, 0, 1)->getTimestamp(), 'seconds' => 2, 'exit' => 0]);
+
+    app(CronMonitor::class)->evaluate($server->fresh(), $application, now()->getTimestamp(), 'America/New_York');
+
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'missed' && $notification->moment === now()->setTime(3, 0)->getTimestamp());
+});
+
+test("a declared job with an interval isn't missed at a time its wider cron line covers but its interval doesn't", function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-15 07:05:00'));
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server, ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 * * * *', 'every' => 90]), ['started' => now()->setTime(6, 0, 1)->getTimestamp(), 'seconds' => 2, 'exit' => 0]);
+
+    cronMonitorRun($server, $application);
+
+    Notification::assertNothingSentTo($member);
+    expect(MonitorAlert::query()->count())->toBe(0);
+});
+
+test("a declared job's missed email names its schedule as the card does, in UTC or as its interval", function (array $job, string $last, string $now, string $schedule) {
+    $this->travelTo(CarbonImmutable::parse($now));
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server, $job), ['started' => CarbonImmutable::parse($last)->getTimestamp(), 'seconds' => 2, 'exit' => 0]);
+
+    app(CronMonitor::class)->evaluate($server->fresh(), $application, now()->getTimestamp(), 'Europe/London');
+
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => array_column($notification->toMail($member)->viewData['facts'], 'value', 'label')['Schedule'] === $schedule);
+})->with([
+    'daily, in UTC on a London server' => [['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *'], '2026-07-14 03:00:01', '2026-07-15 09:00:00', 'Daily at 3:00 AM UTC'],
+    'every 90 minutes' => [['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *', 'every' => 90], '2026-07-15 04:30:01', '2026-07-15 07:05:00', 'Every 90 minutes'],
+]);

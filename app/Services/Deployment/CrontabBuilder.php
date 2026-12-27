@@ -11,6 +11,7 @@ namespace App\Services\Deployment;
 use App\Enums\PowerState;
 use App\Exceptions\UnsafeNameException;
 use App\Models\Application;
+use App\Services\Cron\CronUtc;
 use App\Services\Panel\CronJobs;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
@@ -68,7 +69,7 @@ final class CrontabBuilder
         $lines = ["# Managed by Coresmith for {$slug}. Change these jobs on the app page."];
 
         foreach ($this->entries($application) as $index => $entry) {
-            $lines[] = $entry['schedule'] . ' root /bin/sh ' . escapeshellarg($scripts . '/' . $index . '.run');
+            $lines[] = ($entry['local'] ?? $entry['schedule']) . ' root /bin/sh ' . escapeshellarg($scripts . '/' . $index . '.run');
         }
 
         return implode("\n", $lines) . "\n";
@@ -85,13 +86,17 @@ final class CrontabBuilder
 
         foreach ($this->entries($application) as $index => $entry) {
             $scripts[$directory . '/' . $index . '.sh'] = 'exec >> ' . $log . " 2>&1\n{\n" . $entry['command'] . "\n} < /dev/null\n";
-            $scripts[$directory . '/' . $index . '.run'] = $this->wrapper($application, $index, $entry['id']);
+            $scripts[$directory . '/' . $index . '.run'] = $this->wrapper($application, $index, $entry['id'], match (true) {
+                $entry['every'] !== null => CronUtc::every($entry['every']),
+                $entry['local'] !== null => CronUtc::guard($entry['schedule']),
+                default => null,
+            });
         }
 
         return $scripts;
     }
 
-    public function wrapper(Application $application, int $index, string $id): string
+    public function wrapper(Application $application, int $index, string $id, ?string $guard = null): string
     {
         $paths = new ReleasePaths($application);
         $records = $this->recordDirectory($application);
@@ -101,6 +106,7 @@ final class CrontabBuilder
         $run = $this->shell->scheduled($application, $this->scriptDirectory($application) . '/' . $index . '.sh', $paths->appDirectory($paths->current()), $application->runtimeVersions(), app(StackDefaults::class)->process($application));
 
         return implode("\n", [
+            ...($guard === null ? [] : [$guard]),
             'umask 077',
             'started=$(date +%s)',
             'mkdir -p ' . escapeshellarg($records),
@@ -241,14 +247,18 @@ final class CrontabBuilder
     }
 
     /**
-     * @return list<array{id: string, schedule: string, command: string}>
+     * @return list<array{id: string, schedule: string, command: string, local: string|null, every: int|null}>
      */
     private function entries(Application $application): array
     {
+        $timezone = CronJobs::timezone($application);
+
         return array_map(fn(array $entry): array => [
             'id' => $entry['id'],
             'schedule' => self::assertSchedule($entry['schedule']),
             'command' => $entry['command'],
-        ], $this->cron->entries($application));
+            'local' => isset($entry['declared']) ? CronUtc::local($entry['schedule'], $timezone) : null,
+            'every' => $entry['every'] ?? null,
+        ], $this->cron->all($application));
     }
 }

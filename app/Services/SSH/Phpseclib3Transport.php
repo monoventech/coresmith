@@ -23,12 +23,12 @@ final class Phpseclib3Transport implements ShellTransport, SSHTransport
         'kex' => ['curve25519-sha256', 'curve25519-sha256@libssh.org'],
         'hostkey' => ['ssh-ed25519', 'rsa-sha2-512', 'rsa-sha2-256'],
         'client_to_server' => [
-            'crypt' => ['chacha20-poly1305@openssh.com', 'aes256-gcm@openssh.com', 'aes128-gcm@openssh.com'],
+            'crypt' => ['aes256-gcm@openssh.com', 'aes128-gcm@openssh.com', 'chacha20-poly1305@openssh.com'],
             'mac' => ['hmac-sha2-512-etm@openssh.com', 'hmac-sha2-256-etm@openssh.com'],
             'comp' => ['none'],
         ],
         'server_to_client' => [
-            'crypt' => ['chacha20-poly1305@openssh.com', 'aes256-gcm@openssh.com', 'aes128-gcm@openssh.com'],
+            'crypt' => ['aes256-gcm@openssh.com', 'aes128-gcm@openssh.com', 'chacha20-poly1305@openssh.com'],
             'mac' => ['hmac-sha2-512-etm@openssh.com', 'hmac-sha2-256-etm@openssh.com'],
             'comp' => ['none'],
         ],

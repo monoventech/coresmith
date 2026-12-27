@@ -13,6 +13,8 @@ use App\Exceptions\CronListRefused;
 use App\Jobs\SyncApplicationCron;
 use App\Models\Application;
 use App\Services\Deployment\LogSanitizer;
+use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -62,6 +64,37 @@ final class CronJobs
             }
 
             $entries[] = self::normalized($job);
+        }
+
+        return $entries;
+    }
+
+    /**
+     * @return list<array{id: string, schedule: string, command: string, description: string|null, declared?: string, path?: string, every?: int}>
+     */
+    public function all(Application $application): array
+    {
+        return [...$this->entries($application), ...$this->encore($application)];
+    }
+
+    /**
+     * @return list<array{id: string, schedule: string, command: string, description: string, declared: string, path: string, every?: int}>
+     */
+    public function encore(Application $application): array
+    {
+        if ($application->framework !== GoFrameworks::ENCORE) {
+            return [];
+        }
+
+        $entries = [];
+
+        foreach (GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore['cron'] ?? [] as $job) {
+            $entry = [
+                'schedule' => $job['schedule'],
+                'command' => 'curl -fsS -m 300 -o /dev/null -X POST -H "X-Encore-Cron-Execution: $(cat /proc/sys/kernel/random/uuid)" -H ' . escapeshellarg('X-Encore-Cron-Trigger: scheduled') . ' ' . escapeshellarg('http://127.0.0.1:' . (int) $application->base_port . $job['path']),
+                'description' => $job['id'],
+            ];
+            $entries[] = ['id' => self::id($entry), ...$entry, 'declared' => $job['id'], 'path' => $job['path'], ...(isset($job['every']) ? ['every' => $job['every']] : [])];
         }
 
         return $entries;
@@ -273,7 +306,7 @@ final class CronJobs
         $timezone = self::timezone($application);
 
         return [
-            'jobs' => array_map(fn(array $entry): array => $this->row($entry, $timezone), $this->entries($application)),
+            'jobs' => array_map(fn(array $entry): array => $this->row($entry, $timezone), $this->all($application)),
             'zone' => CronSchedule::zone($timezone),
             'limit' => self::MAX_ENTRIES,
             'state' => $this->state($application),
@@ -331,10 +364,18 @@ final class CronJobs
             'command_summary' => $summary,
             'title' => $title ?? $summary,
             'title_is_command' => $title === null,
-            'sentence' => CronSchedule::sentence($entry['schedule'], $timezone),
+            'sentence' => $this->sentence($entry, $timezone),
             'preset' => CronSchedule::preset($entry['schedule']),
             'scheduler' => $scheduler,
         ];
+    }
+
+    /**
+     * @param  array{schedule: string, declared?: string, every?: int}  $entry
+     */
+    public function sentence(array $entry, string $timezone): ?string
+    {
+        return isset($entry['every']) ? "Every {$entry['every']} minutes" : CronSchedule::sentence($entry['schedule'], isset($entry['declared']) ? 'UTC' : $timezone);
     }
 
     private static function summary(string $command): string

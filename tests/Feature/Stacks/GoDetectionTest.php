@@ -7,6 +7,7 @@ use App\Models\Application;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
+use App\Stacks\GoTooling;
 
 function goFacts(array $files, array $markers = []): RepositoryFacts
 {
@@ -23,7 +24,7 @@ function goFacts(array $files, array $markers = []): RepositoryFacts
         $goLines[$path] = [];
 
         foreach (preg_split('/\r\n|\n|\r/', $content) ?: [] as $index => $line) {
-            if (preg_match('~' . RepositoryProbe::GO_PATTERN . '~', $line) === 1) {
+            if (preg_match('~' . RepositoryProbe::goPattern($content) . '~', $line) === 1) {
                 $goLines[$path][] = [$index + 1, trim($line)];
             }
         }
@@ -67,7 +68,7 @@ test('a plain net/http app at the module root that reads PORT is ready, and buil
         'sources' => ['type' => 'From go.mod', 'framework' => 'no web framework in go.mod', 'main_package' => 'the only package main'],
         'unsettled' => [], 'fields' => ['main_package' => '.'], 'options' => ['main_package' => ['.']],
     ])
-        ->and(goToolingFor($facts))->toBe(['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null])
+        ->and(goToolingFor($facts))->toBe(['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => null])
         ->and(goBlockers($facts))->toBe([]);
 });
 
@@ -84,6 +85,7 @@ test('the framework comes from go.mod, whatever major version it is on', functio
     'Beego v2' => [['github.com/beego/beego/v2' => 'v2.3.4'], 'beego', 'github.com/beego/beego in go.mod'],
     'Laravel Go' => [['go.laravel.com' => 'v0.1.0'], 'laravel-go', 'go.laravel.com in go.mod'],
     'Laravel Go beside Gin' => [['github.com/gin-gonic/gin' => 'v1.10.0', 'go.laravel.com' => 'v0.1.0'], 'laravel-go', 'go.laravel.com in go.mod'],
+    'Encore v2 beside Chi' => [['github.com/go-chi/chi/v5' => 'v5.2.1', 'sdk.encore.dev/v2' => 'v2.0.6'], 'encore', 'sdk.encore.dev/v2 in go.mod'],
     'a gRPC client only' => [['google.golang.org/grpc' => 'v1.70.0'], 'net-http', 'no web framework in go.mod'],
 ]);
 
@@ -198,8 +200,170 @@ test('a main package typed by hand is built and run even when the scan did not r
 test('apps Coresmith cannot build with go build are refused with the reason', function (array $files, string $reason) {
     expect(goBlockers(goFacts($files))[0]['reason'] ?? null)->toBe($reason);
 })->with([
-    'Encore' => [['go.mod' => goMod(['encore.dev' => 'v1.46.0']), 'main.go' => goMain('')], "This is an Encore app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build."],
+    'Encore v1' => [['go.mod' => goMod(['encore.dev' => 'v1.46.0']), 'main.go' => goMain('')], "This is an Encore v1 app, which builds only with Encore's own compiler, and Coresmith builds Go apps with go build."],
     'Revel' => [['go.mod' => goMod(['github.com/revel/revel' => 'v1.1.0']), 'app/init.go' => "package app\n"], "This is a Revel app. Revel writes the app's main package during revel build, and Coresmith builds Go apps with go build."],
+]);
+
+test('an Encore v2 service on the SDK alone is claimed as Encore and has nothing in its way', function () {
+    $facts = goFacts([
+        'go.mod' => "module hello\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'encore.service.json' => "{\"name\": \"hello\", \"lang\": \"go\"}\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n)\n\nfunc main() {\n\tif err := encore.Run(http.NewServeMux()); err != nil {\n\t\tpanic(err)\n\t}\n}\n",
+    ], ['go.sum']);
+
+    expect(goDetect($facts)['framework'])->toBe('encore')
+        ->and(goToolingFor($facts, framework: 'encore'))->toMatchArray(['mains' => ['.' => 'hello'], 'web' => '.'])
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test("an Encore app's root, which has no go.mod of its own, is pointed at a service's folder", function () {
+    expect(goBlockers(goFacts([], ['encore.app.json'])))->toBe([[
+        'field' => 'repository',
+        'reason' => "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod at the repository's root.",
+        'fix' => "Set Folder to one service's folder, the one with its encore.service.json and go.mod.",
+    ]]);
+});
+
+function goEncoreService(string $declarations, string $imports): RepositoryFacts
+{
+    return goFacts([
+        'go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n{$imports})\n\n{$declarations}\nfunc main() {\n\tencore.Run(http.NewServeMux())\n}\n",
+    ], ['go.sum']);
+}
+
+test('an Encore v2 service records the Postgres and Redis databases and secrets it declares, and has nothing in its way', function () {
+    $facts = goEncoreService(
+        "var db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"migrations\",\n})\n\nvar Sessions = cache.NewDatabase(\"sessions\", cache.DatabaseConfig{})\n\nvar apiKey = secrets.New[string](\"APIKey\")\nvar webhook = secrets.New[string](\"WebhookSecret\")\n",
+        "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => []])
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test('an Encore v2 service on the SDK alone records no infrastructure', function () {
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => []])
+        ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
+});
+
+test('an Encore v2 service with two databases of one kind is refused, naming both', function (string $declarations, string $imports, string $reason) {
+    expect(goBlockers(goEncoreService($declarations, $imports), framework: 'encore'))->toBe([[
+        'field' => 'framework',
+        'reason' => $reason,
+        'fix' => 'Keep one in this service and move the other into a service of its own.',
+    ]]);
+})->with([
+    'Postgres' => [
+        "var db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{})\nvar audit = postgres.NewDatabase(\"audit\", postgres.DatabaseConfig{})\n",
+        "\t\"sdk.encore.dev/v2/storage/postgres\"\n",
+        'This service declares two Postgres databases, urls and audit, and Coresmith gives an Encore service one.',
+    ],
+    'Redis' => [
+        "var a = redis.NewDatabase(\"sessions\", redis.DatabaseConfig{})\nvar b = redis.NewDatabase(\"rates\", redis.DatabaseConfig{})\n",
+        "\t\"sdk.encore.dev/v2/storage/redis\"\n",
+        'This service declares two Redis databases, sessions and rates, and Coresmith gives an Encore service one.',
+    ],
+]);
+
+test('an Encore v2 service with no go.sum is asked to pin its SDK', function () {
+    $facts = goFacts([
+        'go.mod' => "module hello\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.0\n",
+        'main.go' => "package main\n\nimport encore \"sdk.encore.dev/v2\"\n\nfunc main() {\n\tencore.Run(nil)\n}\n",
+    ]);
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([[
+        'field' => 'repository',
+        'reason' => "There is no go.sum at the repository's root, and an Encore service needs its SDK pinned there to build with go build.",
+        'fix' => "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.",
+    ]]);
+});
+
+test('an Encore v2 service that imports more of the SDK than its root is refused at that line', function (string $import, string $package) {
+    $facts = goFacts([
+        'go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n\t{$import}\n)\n\nfunc main() {\n\tencore.Run(http.NewServeMux())\n}\n",
+    ]);
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([[
+        'field' => 'framework',
+        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.",
+        'fix' => "Deploy this service with Encore, or remove what uses {$package}.",
+    ]]);
+})->with([
+    'object storage' => ['"sdk.encore.dev/v2/storage/objects"', 'sdk.encore.dev/v2/storage/objects'],
+    'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
+    'Pub/Sub with a comment' => ['"sdk.encore.dev/v2/pubsub" // events', 'sdk.encore.dev/v2/pubsub'],
+    'calls to other services' => ['"sdk.encore.dev/v2/clients"', 'sdk.encore.dev/v2/clients'],
+]);
+
+test('an Encore cron job Coresmith cannot read is refused instead of dropped, naming what to change', function (string $declaration, string $imports, string $reason, string $fix) {
+    expect(goBlockers(goEncoreService($declaration, $imports), framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
+})->with([
+    'an ID on the next line' => [
+        "var job = cron.NewJob(\n\t\"sync\",\n\tcron.JobConfig{Path: \"/internal/sync\", Every: cron.Hour},\n)\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "main.go line 10 declares a cron job, and Coresmith couldn't read its ID there.",
+        'Write the ID on that line, like cron.NewJob("sync", cron.JobConfig{...}).',
+    ],
+    'an ID that is not kebab-case' => [
+        "var job = cron.NewJob(\"send_email\", cron.JobConfig{Path: \"/internal/send\", Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "The cron job send_email has an ID Encore doesn't accept.",
+        'Use lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like send-email.',
+    ],
+    'no path' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{\n\tEvery: cron.Hour,\n})\n\nvar routes = []Route{\n\t{Path: \"/users\"},\n}\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "Coresmith couldn't read the path the cron job sync calls.",
+        'Write its Path as a string that starts with /, like Path: "/internal/sync".',
+    ],
+    'a path from a constant' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{Path: syncPath, Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "Coresmith couldn't read the path the cron job sync calls.",
+        'Write its Path as a string that starts with /, like Path: "/internal/sync".',
+    ],
+    'a path with a query string' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync?full=1\", Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "Coresmith couldn't read the path the cron job sync calls.",
+        'Write its Path as a string that starts with /, like Path: "/internal/sync".',
+    ],
+    'both Every and Schedule' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{\n\tPath:     \"/internal/sync\",\n\tEvery:    cron.Hour,\n\tSchedule: \"0 4 * * *\",\n})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        'The cron job sync has both an Every and a Schedule, and Encore allows only one.',
+        'Keep the one you mean and remove the other.',
+    ],
+]);
+
+test("an Encore cron job's fields come only from its own declaration, not from comments or later code", function (string $declaration, array $jobs) {
+    $facts = goEncoreService($declaration, "\t\"sdk.encore.dev/v2/cron\" // scheduled work\n");
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['cron'])->toBe($jobs)
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+})->with([
+    'a Schedule in a later struct' => [
+        "var job = cron.NewJob(\"cleanup\", cron.JobConfig{\n\tPath:  \"/internal/cleanup\",\n\tEvery: 2 * cron.Hour,\n})\n\nvar report = Report{Schedule: \"0 9 * * 1\"}\n",
+        [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *']],
+    ],
+    'a Schedule in a comment' => [
+        "var job = cron.NewJob(\"cleanup\", cron.JobConfig{\n\tPath:  \"/internal/cleanup\", // not Path: \"/old\"\n\tEvery: 2 * cron.Hour, // was Schedule: \"0 4 * * *\"\n})\n",
+        [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *']],
+    ],
+    'a job in a block comment' => [
+        "/*\nvar old = cron.NewJob(\"old\", cron.JobConfig{\n\tPath:  \"/internal/old\",\n\tEvery: cron.Hour,\n})\n*/\n\nvar job = cron.NewJob(\"cleanup\", cron.JobConfig{Path: \"/internal/cleanup\", Every: cron.Hour})\n",
+        [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 * * * *']],
+    ],
+    'an interval as a sum, or with two factors' => [
+        "var a = cron.NewJob(\"half-day\", cron.JobConfig{Path: \"/a\", Every: 2 * cron.Hour * 6})\nvar b = cron.NewJob(\"hour-and-a-half\", cron.JobConfig{Path: \"/b\", Every: cron.Hour + 30*cron.Minute + 30*cron.Minute})\nvar c = cron.NewJob(\"seconds\", cron.JobConfig{Path: \"/c\", Every: 3600})\n",
+        [
+            ['id' => 'half-day', 'path' => '/a', 'schedule' => '0 */12 * * *'],
+            ['id' => 'hour-and-a-half', 'path' => '/b', 'schedule' => '0 */2 * * *'],
+            ['id' => 'seconds', 'path' => '/c', 'schedule' => '0 * * * *'],
+        ],
+    ],
 ]);
 
 test("a port set in Beego's or go-zero's config file is refused with the framework's way to read PORT", function (string $framework, array $files, string $fix) {
@@ -207,4 +371,82 @@ test("a port set in Beego's or go-zero's config file is refused with the framewo
 })->with([
     'Beego' => ['beego', ['conf/app.conf' => "appname = shop\nhttpport = 8080\nrunmode = prod\n"], 'Change it to httpport = ${PORT||8080}, which Beego reads from the environment.'],
     'go-zero' => ['go-zero', ['etc/shop-api.yaml' => "Name: shop-api\nHost: 0.0.0.0\nPort: 8888\n"], 'Set Port: ${PORT}, and load the file with conf.MustLoad(*configFile, &c, conf.UseEnv()) so go-zero reads it from the environment.'],
+]);
+
+test("an Encore service's migrations folder is read in Encore's other forms, from the folder of the file that declares the database", function (array $files, ?string $migrations) {
+    $facts = goFacts(['go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n", ...$files], ['go.sum']);
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['migrations'])->toBe($migrations);
+})->with([
+    'a leading ./' => [['main.go' => "package main\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"./migrations/\",\n})\n"], 'migrations'],
+    'on the declaring line' => [['main.go' => "package main\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{Migrations: \"migrations\"})\n"], 'migrations'],
+    'declared in another package' => [['main.go' => "package main\n\nfunc main() {}\n", 'db/db.go' => "package db\n\nimport \"sdk.encore.dev/v2/storage/postgres\"\n\nvar DB = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{\n\tMigrations: \"migrations\",\n})\n"], 'db/migrations'],
+]);
+
+test('commented-out Encore declarations and a name declared twice count once', function () {
+    $facts = goEncoreService(
+        "// var legacy = postgres.NewDatabase(\"legacy\", postgres.DatabaseConfig{})\nvar db = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{})\nvar again = postgres.NewDatabase(\"urls\", postgres.DatabaseConfig{})\n",
+        "\t\"sdk.encore.dev/v2/storage/postgres\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['postgres'])->toBe('urls')
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test("an Encore service that reaches another service's database by name declares it too", function () {
+    $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
+
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => []]);
+});
+
+test('an Encore service records the cron jobs it declares, with each interval as a cron schedule', function () {
+    $facts = goEncoreService(
+        "var cleanup = cron.NewJob(\"cleanup\", cron.JobConfig{\n\tTitle: \"Clean up\",\n\tPath:  \"/internal/cleanup\",\n\tEvery: 2 * cron.Hour,\n})\n\nvar digest = cron.NewJob(\"daily-digest\", cron.JobConfig{\n\tPath:     \"/internal/digest\",\n\tSchedule: \"30 6 * * 1-5\",\n})\n\nvar tick = cron.NewJob(\"tick\", cron.JobConfig{Path: \"/internal/tick\", Every: 10 * cron.Minute})\nvar hourly = cron.NewJob(\"hourly\", cron.JobConfig{Path: \"/internal/hourly\", Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['cron'])->toBe([
+        ['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *'],
+        ['id' => 'daily-digest', 'path' => '/internal/digest', 'schedule' => '30 6 * * 1-5'],
+        ['id' => 'tick', 'path' => '/internal/tick', 'schedule' => '*/10 * * * *'],
+        ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
+    ])->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test('an Encore cron job whose interval divides a day but fits no single cron line keeps its interval, on a line that covers every run', function () {
+    $facts = goEncoreService(
+        "var sync = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync\", Every: cron.Hour + 30*cron.Minute})\nvar pulse = cron.NewJob(\"pulse\", cron.JobConfig{Path: \"/internal/pulse\", Every: 45 * cron.Minute})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['cron'])->toBe([
+        ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *', 'every' => 90],
+        ['id' => 'pulse', 'path' => '/internal/pulse', 'schedule' => '0,15,30,45 * * * *', 'every' => 45],
+    ])->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test('a stored Encore cron job keeps its interval only when the interval divides a day', function () {
+    expect(GoTooling::encore(['cron' => [
+        ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 * * * *', 'every' => 90],
+        ['id' => 'odd', 'path' => '/internal/odd', 'schedule' => '0 * * * *', 'every' => 7],
+        ['id' => 'text', 'path' => '/internal/text', 'schedule' => '0 * * * *', 'every' => '90'],
+        ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
+    ]])['cron'])->toBe([
+        ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 * * * *', 'every' => 90],
+        ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
+    ]);
+});
+
+test('an Encore cron job Coresmith cannot schedule is refused, naming it', function (string $config, string $reason, string $fix) {
+    $facts = goEncoreService("var job = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync\", {$config}})\n", "\t\"sdk.encore.dev/v2/cron\"\n");
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
+})->with([
+    'every 7 hours' => ['Every: 7 * cron.Hour', "The cron job sync runs every 7 hours, which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'],
+    'every 50 minutes as a sum' => ['Every: 20*cron.Minute + 30*cron.Minute', "The cron job sync runs every 50 minutes, which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'],
+    'every 90 seconds' => ['Every: 90', 'The cron job sync runs every 90 seconds, and cron runs a job at most once a minute.', 'Give it an Every of whole minutes, or a Schedule.'],
+    'an interval from elsewhere' => ['Every: syncEvery', "Coresmith couldn't read how often the cron job sync runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'],
+    'a schedule that is not five fields' => ['Schedule: "@daily"', "The cron job sync has the schedule @daily, which Coresmith can't schedule. Write five fields separated by single spaces, using only digits and * / , - in each, such as */5 * * * *.", 'Change its Schedule, then deploy again.'],
+    'an hour past the last' => ['Schedule: "0 24 * * *"', "The cron job sync has the schedule 0 24 * * *, which Coresmith can't schedule. 24 isn't an hour. Hours run from 0 to 23.", 'Change its Schedule, then deploy again.'],
+    'a step with no range' => ['Schedule: "0/15 * * * *"', "The cron job sync has the schedule 0/15 * * * *, which Coresmith can't schedule. 0/15 has a step but no range. Write */15 or 0-59/15 instead.", 'Change its Schedule, then deploy again.'],
 ]);

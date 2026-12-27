@@ -12,10 +12,12 @@ use App\Jobs\SyncApplicationCron;
 use App\Jobs\SyncApplicationProcesses;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\Cron\CronUtc;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Panel\CronJobs;
+use App\Services\Panel\CronSchedule;
 use App\Services\SSH\SSHConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -663,4 +665,82 @@ test('a write notes when the crontab was written, so runs due before it are not 
     app(CrontabBuilder::class)->write(cronConnection(new FakeSSHTransport), $application);
 
     expect($application->fresh()->cron_written_at->toDateTimeString())->toBe('2026-11-15 10:00:00');
+});
+
+function cronEncoreApp(string $schedule = '0 */2 * * *', ?int $every = null): Application
+{
+    $job = ['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => $schedule, ...($every === null ? [] : ['every' => $every])];
+    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [$job]]];
+
+    return scheduledApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'base_port' => 4400, 'stack' => ['language_tooling' => $tooling]]);
+}
+
+test("an Encore service's declared cron jobs run after its own, each posting to its path on loopback with Encore's headers", function () {
+    $application = cronEncoreApp();
+    $builder = app(CrontabBuilder::class);
+    $command = 'curl -fsS -m 300 -o /dev/null -X POST -H "X-Encore-Cron-Execution: $(cat /proc/sys/kernel/random/uuid)" -H \'X-Encore-Cron-Trigger: scheduled\' \'http://127.0.0.1:4400/internal/cleanup\'';
+
+    expect($builder->build($application))->toContain(cronLine('* * * * *', 0) . "\n" . cronLine('0 */2 * * *', 1))
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.sh'])->toContain($command)
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.run'])->toContain("'/var/lib/coresmith/cron/shop/" . CronJobs::id(['schedule' => '0 */2 * * *', 'command' => $command, 'description' => 'cleanup']) . ".runs'");
+});
+
+test("the cron card lists an Encore service's declared jobs after its own, marked as declared and named by their id", function () {
+    $jobs = app(CronJobs::class)->describe(cronEncoreApp())['jobs'];
+
+    expect($jobs)->toHaveCount(2)
+        ->and($jobs[1])->toMatchArray(['schedule' => '0 */2 * * *', 'description' => 'cleanup', 'title' => 'cleanup', 'declared' => 'cleanup', 'path' => '/internal/cleanup', 'sentence' => CronSchedule::sentence('0 */2 * * *', 'UTC')])
+        ->and($jobs[0])->not->toHaveKey('declared');
+});
+
+test("a declared job's schedule reads in UTC on a server in another zone, while the service's own jobs read on the server's clock", function () {
+    $application = cronEncoreApp('0 3 * * *');
+    $application->forceFill(['cron_jobs' => [['schedule' => '30 6 * * *', 'command' => 'bin/report']]])->save();
+    $application->server->forceFill(['meta' => ['timezone' => 'Europe/London']])->save();
+
+    $jobs = app(CronJobs::class)->describe($application->fresh())['jobs'];
+
+    expect($jobs[1]['sentence'])->toBe('Daily at 3:00 AM UTC')
+        ->and($jobs[0]['sentence'])->toBe('Daily at 6:30 AM London time');
+});
+
+test('on a server in another zone a declared job runs on every local time its UTC schedule can fall on, and checks the UTC time before it records a run', function () {
+    $application = cronEncoreApp('0 3 * * *');
+    $application->server->forceFill(['meta' => ['timezone' => 'Europe/London']])->save();
+    $builder = app(CrontabBuilder::class);
+    $application = $application->fresh();
+
+    expect($builder->build($application))->toContain(cronLine('* * * * *', 0) . "\n" . cronLine('0 * * * *', 1))
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.run'])->toStartWith(CronUtc::guard('0 3 * * *') . "\numask 077\n")
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/0.run'])->toStartWith("umask 077\n");
+});
+
+test('on a server whose clock is UTC a declared job keeps its schedule and needs no check', function () {
+    $application = cronEncoreApp('0 3 * * *');
+
+    expect(app(CrontabBuilder::class)->build($application))->toContain(cronLine('0 3 * * *', 1))
+        ->and(app(CrontabBuilder::class)->scripts($application)['/etc/coresmith/cron/shop/1.run'])->toStartWith("umask 077\n");
+});
+
+test('a declared job with an interval runs on the line that covers its runs, and checks the UTC minute of the day on any server', function (?string $zone, string $line) {
+    $application = cronEncoreApp('0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *', 90);
+
+    if ($zone !== null) {
+        $application->server->forceFill(['meta' => ['timezone' => $zone]])->save();
+    }
+
+    $application = $application->fresh();
+    $builder = app(CrontabBuilder::class);
+
+    expect($builder->build($application))->toContain(cronLine($line, 1))
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.run'])->toStartWith(CronUtc::every(90) . "\numask 077\n");
+})->with([
+    'on UTC' => [null, '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *'],
+    'in Kolkata' => ['Asia/Kolkata', '0,30 * * * *'],
+]);
+
+test('a declared job with an interval reads as that interval on the card', function () {
+    $jobs = app(CronJobs::class)->describe(cronEncoreApp('0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *', 90))['jobs'];
+
+    expect($jobs[1])->toMatchArray(['sentence' => 'Every 90 minutes', 'every' => 90]);
 });

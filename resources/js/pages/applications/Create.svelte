@@ -299,6 +299,8 @@
                 label: `${choice.name}, Redis${choice.server ? ` on ${choice.server}` : ''}`
             }))
     ])
+    const declaredPostgres = $derived(editing ? null : (read?.environment?.encore?.postgres ?? null))
+    const declaredRedis = $derived(editing ? null : (read?.environment?.encore?.redis ?? null))
     const suggestedDatabase = $derived.by(() => {
         if (editing) {
             return 'none'
@@ -358,6 +360,10 @@
         }
 
         const engine = !editing && read?.environment?.database ? ENGINES[read.environment.database] : null
+
+        if (engine && declaredPostgres) {
+            return `The service declares the Postgres database ${declaredPostgres}, so pick a ${engine} database here or set one up yourself before deploying.`
+        }
 
         return engine
             ? `${databaseSource} expects ${engine}, so pick a ${engine} database here or set one up yourself before deploying.`
@@ -1155,6 +1161,10 @@
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground" data-testid="database-files">
                                     {databaseFiles}
                                 </p>
+                            {:else if declaredPostgres && pickedDatabase === null}
+                                <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
+                                    Picked because the service declares the Postgres database {declaredPostgres}.
+                                </p>
                             {:else if !editing && read?.environment?.database && pickedDatabase === null}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
                                     Picked from {databaseSource}.
@@ -1176,7 +1186,11 @@
                                 options={redisOptions}
                                 aria-invalid={errors.redis ? true : undefined}
                             />
-                            {#if !editing && read?.environment?.redis && pickedRedis === null}
+                            {#if declaredRedis && pickedRedis === null}
+                                <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
+                                    Picked because the service declares the Redis database {declaredRedis}.
+                                </p>
+                            {:else if !editing && read?.environment?.redis && pickedRedis === null}
                                 <p class="mt-1.5 mb-0 text-[12px] text-muted-foreground">
                                     Picked because {read.environment.example} uses Redis.
                                 </p>

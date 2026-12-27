@@ -39,6 +39,7 @@
         none: 'bg-muted-foreground/40'
     } as const
 
+    const own = $derived(cron.jobs.filter((job) => !job.declared).length)
     let editing = $state<CronJob | null>(null)
     let editor = $state(false)
     let removing = $state<CronJob | null>(null)
@@ -171,15 +172,13 @@
         </Button>
     {/if}
     {#if canUpdate}
-        <Button variant="outline" size="sm" disabled={cron.jobs.length >= cron.limit} onclick={add}>
-            Add cron job
-        </Button>
+        <Button variant="outline" size="sm" disabled={own >= cron.limit} onclick={add}>Add cron job</Button>
     {/if}
 {/snippet}
 
 {#snippet notes()}
-    {#if canUpdate && cron.jobs.length >= cron.limit}
-        <p class="m-0">{`${cron.jobs.length} of ${cron.limit} jobs. Remove one to add another.`}</p>
+    {#if canUpdate && own >= cron.limit}
+        <p class="m-0">{`${own} of ${cron.limit} jobs. Remove one to add another.`}</p>
     {/if}
     <p class="m-0">
         Times are {cron.zone}, the server's clock. Every job writes to
@@ -209,8 +208,12 @@
                     {job.title}
                 </div>
                 <div class="mt-0.5 truncate text-[12.5px] text-muted-foreground">
-                    {job.sentence ?? 'Custom schedule'} · <span class="font-mono text-[12px]">{job.schedule}</span>
-                    {#if !job.title_is_command}· <span class="font-mono text-[12px]">{job.command_summary}</span>{/if}
+                    {job.sentence ?? 'Custom schedule'}
+                    {#if !job.every}· <span class="font-mono text-[12px]">{job.schedule}</span>{/if}
+                    {#if job.declared}· <span class="font-mono text-[12px]">POST {job.path}</span>
+                    {:else if !job.title_is_command}· <span class="font-mono text-[12px]">
+                            {job.command_summary}
+                        </span>{/if}
                 </div>
                 {#if job.run}
                     <div
@@ -229,7 +232,9 @@
             {#if job.run?.state === 'failed' && canViewLogs && cron.live}
                 <Button variant="outline" size="sm" onclick={() => (open = true)}>Read the log</Button>
             {/if}
-            {#if canUpdate}
+            {#if job.declared}
+                <span class="shrink-0 text-[12.5px] text-muted-foreground">From the service's code</span>
+            {:else if canUpdate}
                 <Button variant="ghost" size="sm" aria-label={`Edit ${job.title}`} onclick={() => edit(job)}>
                     Edit
                 </Button>

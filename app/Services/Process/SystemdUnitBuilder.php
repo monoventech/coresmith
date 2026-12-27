@@ -12,6 +12,7 @@ use App\Enums\AppSize;
 use App\Exceptions\UnsafeNameException;
 use App\Models\Application;
 use App\Services\Deployment\AppAccount;
+use App\Services\Deployment\EncoreInfraConfig;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\StackDefaults;
 use App\Services\Panel\SmartToggles;
@@ -51,6 +52,7 @@ final class SystemdUnitBuilder
         $appRoot = ReleasePaths::ROOT . '/' . $slug;
         $installs = AsdfManager::DATA_DIR;
         $listen = $process === 'web' ? $this->environment($application->type->language()->listenEnvironment($application)) : '';
+        $encore = $process === 'web' && EncoreInfraConfig::declared($application) !== null ? 'LoadCredential=encore-infra.json:' . $paths->encoreConfig() . "\n" . $this->environment(['ENCORE_INFRA_CONFIG_PATH' => '/run/credentials/%n/encore-infra.json']) : '';
         $production = $this->environment([...app(StackDefaults::class)->process($application), ...($application->type->language()->usesFpm() ? ['PHP_INI_SCAN_DIR' => PhpLimits::scanDir($application)] : [])]);
         $command = $process === 'web' ? $command : $this->workerCommand($command);
         $umask = AppAccount::UMASK;
@@ -70,7 +72,7 @@ final class SystemdUnitBuilder
         WorkingDirectory={$workingDirectory}
         Environment="HOME=/home/{$user}"
         Environment="PATH={$path}"
-        {$listen}{$production}EnvironmentFile={$envFile}
+        {$listen}{$encore}{$production}EnvironmentFile={$envFile}
         BindPaths=-/home/{$user}
 
         {$routes}ExecStart={$command}

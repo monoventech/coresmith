@@ -35,7 +35,7 @@ final class CronMonitor
 
     public function evaluate(Server $server, Application $application, int $now, string $timezone): void
     {
-        $entries = collect($this->jobs->entries($application))->keyBy('id');
+        $entries = collect($this->jobs->all($application))->keyBy('id');
         $open = MonitorAlert::query()
             ->where('application_id', $application->getKey())
             ->where('kind', MonitorKind::Cron)
@@ -86,7 +86,7 @@ final class CronMonitor
                 continue;
             }
 
-            $due = CronDue::missed($entry['schedule'], $job, $now, $timezone, $since);
+            $due = CronDue::missed($entry['schedule'], $job, $now, isset($entry['declared']) ? 'UTC' : $timezone, $since, $entry['every'] ?? null);
 
             if ($due !== null) {
                 $this->open($server, $application, $entry, 'missed', $due, null, $timezone, $last);
@@ -118,7 +118,7 @@ final class CronMonitor
 
         $title = $this->jobs->title($entry);
 
-        if (!$this->notify($application, new CronJobNotification($application, $title, $reason, $moment, $exit, $timezone, $last['seconds'] ?? null, $last['started'] ?? null, $entry['schedule']))) {
+        if (!$this->notify($application, new CronJobNotification($application, $title, $reason, $moment, $exit, $timezone, $last['seconds'] ?? null, $last['started'] ?? null, $entry['schedule'], $this->jobs->sentence($entry, $timezone)))) {
             $alert->delete();
 
             return;

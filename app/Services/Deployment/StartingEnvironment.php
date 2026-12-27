@@ -15,6 +15,8 @@ use App\Services\Database\DjangoSqlite;
 use App\Services\Database\RailsDatabases;
 use App\Services\Panel\SmartToggles;
 use App\Services\Runtime\RepositoryFacts;
+use App\Stacks\GoModule;
+use App\Stacks\GoSource;
 
 final readonly class StartingEnvironment
 {
@@ -88,7 +90,7 @@ final readonly class StartingEnvironment
     }
 
     /**
-     * @return array{example: ?string, database: ?string, database_setting: ?string, sqlite: bool, unkept: list<string>, missing: list<string>, redis: bool}
+     * @return array{example: ?string, database: ?string, database_setting: ?string, sqlite: bool, unkept: list<string>, missing: list<string>, redis: bool, encore: array{postgres: ?string, redis: ?string}|null}
      */
     public function suggestion(?RepositoryFacts $facts): array
     {
@@ -99,14 +101,20 @@ final readonly class StartingEnvironment
             [$setting, $database] = [RailsDatabases::FILE, $rails->engine()];
         }
 
+        $redis = $this->wantsRedis($facts);
+        $encore = $facts !== null && GoModule::from($facts)?->requires('sdk.encore.dev/v2') !== null ? GoSource::from($facts)->encoreResources() : null;
+        $postgres = $database === null ? ($encore['postgres'][0] ?? null) : null;
+        $cache = $redis ? null : ($encore['redis'][0] ?? null);
+
         return [
             'example' => $this->example($facts),
-            'database' => $database?->value,
+            'database' => $postgres === null ? $database?->value : DatabaseType::Postgresql->value,
             'database_setting' => $database === null ? null : $setting,
             'sqlite' => $rails?->sqlite() === true || DjangoSqlite::file($facts) !== null,
             'unkept' => $database === null ? ($rails?->unkept() ?? []) : [],
             'missing' => $database === null ? ($rails?->missing() ?? []) : [],
-            'redis' => $this->wantsRedis($facts),
+            'redis' => $redis || $cache !== null,
+            'encore' => $postgres === null && $cache === null ? null : ['postgres' => $postgres, 'redis' => $cache],
         ];
     }
 

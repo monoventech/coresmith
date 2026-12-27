@@ -15,6 +15,7 @@ use App\Models\ServerFrontDoor;
 use App\Services\Address\DomainTwins;
 use App\Services\Panel\Reverb;
 use App\Services\SafeName;
+use App\Stacks\GoFrameworks;
 use App\Stacks\Route;
 
 final class CaddyRouteBuilder
@@ -39,6 +40,8 @@ final class CaddyRouteBuilder
         'Permissions-Policy' => 'camera=(), microphone=(), geolocation=()',
         'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains; preload',
     ];
+
+    private const ENCORE_CRON_HEADERS = ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger']]];
 
     public static function doorRouteId(ServerFrontDoor $frontDoor): string
     {
@@ -294,6 +297,7 @@ final class CaddyRouteBuilder
         return [
             [
                 'handle' => [
+                    ...($application->framework === GoFrameworks::ENCORE ? [self::ENCORE_CRON_HEADERS] : []),
                     ...($route->servesFiles() ? [['handler' => 'vars', 'root' => $this->documentRoot($application)]] : []),
                     ...$this->securityHeaders(),
                     ...(in_array($route, [Route::FileServer, Route::SinglePage], true) ? [self::REVALIDATE_PAGES] : []),

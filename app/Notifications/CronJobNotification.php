@@ -36,6 +36,7 @@ final class CronJobNotification extends Notification implements ShouldQueue
         public readonly ?int $seconds = null,
         public readonly ?int $lastRan = null,
         public readonly ?string $schedule = null,
+        public readonly ?string $sentence = null,
     ) {}
 
     /**
@@ -54,7 +55,7 @@ final class CronJobNotification extends Notification implements ShouldQueue
         $seconds = $this->seconds ?? null;
         $lastRan = $this->lastRan ?? null;
         $schedule = $this->schedule ?? null;
-        $sentence = $schedule === null ? null : CronSchedule::sentence($schedule, $this->timezone);
+        $sentence = $this->sentence ?? ($schedule === null ? null : CronSchedule::sentence($schedule, $this->timezone));
         $server = $application->server?->name ?? 'the server';
 
         $mail = (new CoresmithMail)->trail(Tone::Danger, $application->team?->name, $application->server?->name, $application->name);
