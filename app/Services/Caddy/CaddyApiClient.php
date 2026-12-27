@@ -326,15 +326,15 @@ final class CaddyApiClient
         $path = self::addressPath($application, $kind);
 
         $this->changing($connection, function () use ($connection, $path, $server): void {
-            $current = $this->read($connection, $path);
-
             if ($server === null) {
-                if (is_array($current) && $this->delete($connection, $path)) {
+                if ($this->delete($connection, $path)) {
                     $this->persistConfig($connection);
                 }
 
                 return;
             }
+
+            $current = $this->read($connection, $path);
 
             if (is_array($current) && $current == $server) {
                 return;

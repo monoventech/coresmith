@@ -71,7 +71,7 @@ final readonly class EncoreInfraConfig
      */
     private function services(Application $application, array $encore): array
     {
-        $service = EncoreServices::name($application);
+        $service = $encore['service'] ?? EncoreServices::name($application);
         $hosted = $encore['gateway'] !== null && $service !== null;
         $discovery = [];
         $gateways = [];
@@ -81,7 +81,7 @@ final readonly class EncoreInfraConfig
         }
 
         if ($hosted) {
-            $routes = $this->gateways->routes($application, $encore['gateway']['routes']);
+            $routes = $this->gateways->routes($application, $encore['gateway']['routes'], $service);
 
             foreach ($routes as $route) {
                 $discovery[$route['service']] ??= ['base_url' => EncoreDispatcher::url($application, $route['service'])];

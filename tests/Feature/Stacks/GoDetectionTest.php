@@ -287,7 +287,7 @@ test('an Encore v2 service that imports more of the SDK than its root is refused
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([[
         'field' => 'framework',
-        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, calls to its other services and gateways.",
+        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways and calls to its other services.",
         'fix' => "Deploy this service with Encore, or remove what uses {$package}.",
     ]]);
 })->with([

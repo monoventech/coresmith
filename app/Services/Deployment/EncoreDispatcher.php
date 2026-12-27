@@ -41,7 +41,7 @@ final readonly class EncoreDispatcher
             return null;
         }
 
-        return array_values(array_unique([...$encore['calls'], ...array_column($this->gateways->routes($gateway, $encore['gateway']['routes']), 'service')]));
+        return array_values(array_unique([...$encore['calls'], ...array_column($this->gateways->routes($gateway, $encore['gateway']['routes'], $encore['service'] ?? EncoreServices::name($gateway)), 'service')]));
     }
 
     /**
@@ -74,13 +74,33 @@ final readonly class EncoreDispatcher
     /**
      * @param  array<string, mixed>|null  $stack
      */
-    public function sync(SSHConnection $connection, Application $application, ?array $stack = null): void
+    public function sync(SSHConnection $connection, Application $application): void
     {
-        $server = $this->server($application, $stack);
+        $server = $this->server($application);
 
-        if ($server !== null || ($stack !== null && $this->services($application) !== null)) {
+        if ($server !== null) {
             $this->caddy->syncAddress($connection, $application, self::KIND, $server);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $previous
+     */
+    public function deployed(SSHConnection $connection, Application $application, array $previous): void
+    {
+        $server = $this->server($application);
+
+        if ($server !== null || self::hosted($previous)) {
+            $this->caddy->syncAddress($connection, $application, self::KIND, $server);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $stack
+     */
+    public static function hosted(array $stack): bool
+    {
+        return (GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore['gateway'] ?? null) !== null;
     }
 
     /**

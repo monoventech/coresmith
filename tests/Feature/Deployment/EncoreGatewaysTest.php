@@ -3,11 +3,13 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Jobs\RefreshEncoreCallers;
 use App\Jobs\RefreshEncoreConfig;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Deployment\ApplicationDetacher;
 use App\Services\Deployment\EncoreDispatcher;
+use App\Services\Deployment\EncoreGateways;
 use App\Services\Deployment\EncoreInfraConfig;
 use App\Services\Deployment\EncoreServices;
 use App\Services\Deployment\EnvironmentFile;
@@ -134,12 +136,12 @@ test('a gateway Coresmith cannot run is refused before the build, saying what to
     'gRPC on the gateway' => [
         fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['expose' => [['service' => 'shop', 'grpc' => ['shop.v1.ProductService']]]]]),
         'encore.service.json routes gRPC through the gateway edge, and Coresmith routes only HTTP paths through Encore gateways.',
-        'Deploy the gRPC service as an app of its own, or deploy with Encore.',
+        'Remove the grpc rule, and reach the gRPC service at its own address.',
     ],
     'gRPC exposed by a service' => [
         fn() => encoreGatewaysService(['name' => 'shop', 'api' => ['expose' => [['gateway' => 'edge', 'grpc' => ['shop.v1.ProductService']]]]]),
         'encore.service.json routes gRPC through the gateway edge, and Coresmith routes only HTTP paths through Encore gateways.',
-        'Deploy the gRPC service as an app of its own, or deploy with Encore.',
+        'Remove the grpc rule, and reach the gRPC service at its own address.',
     ],
     'a rule with no path' => [
         fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['expose' => [['service' => 'users']]]]),
@@ -175,6 +177,11 @@ test('a gateway Coresmith cannot run is refused before the build, saying what to
         fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['paths' => ['duplicate_slashes' => 'collapse']]]),
         "encore.service.json's gateway section sets duplicate_slashes under paths to something Encore doesn't take.",
         'Set it to "reject" or "normalize".',
+    ],
+    'an empty header name' => [
+        fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['cors' => ['allow_headers' => ['']]]]),
+        "encore.service.json's gateway section sets allow_headers under cors to something Coresmith can't pass on.",
+        'Set it to a list of up to 100 strings, each 1 to 512 characters long.',
     ],
     'CORS turned off' => [
         fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['cors' => false]]),
@@ -277,7 +284,7 @@ test('a gateway is turned down when it deploys if Coresmith cannot reach a servi
     'a service on another server with no domain' => [
         fn(Server $server) => encoreGatewaysApp(Server::factory()->for($server->team)->create(), 'users'),
         "The gateway routes /users/{id} to users, which runs on another server and has no domain, so the gateway can't reach it.",
-        'Give users a domain, or move it to the same server as the gateway.',
+        "Move users to the gateway's server. Giving it a domain also works, but then all of its endpoints are public, outside the gateway.",
     ],
     'two copies of a service' => [
         function (Server $server) {
@@ -298,7 +305,7 @@ test('a gateway is turned down when it deploys if Coresmith cannot reach a servi
             encoreGatewaysApp($server, 'accounts', ['expose' => [['gateway' => 'edge', 'path' => '/users/{uid}']]]);
         },
         'The gateway has two routes it can\'t tell apart: /users/{id} to users and /users/{uid} to accounts.',
-        'Give one a different public path with "src" and "dst", or remove one.',
+        'Give one a different public path with "src" and "dst", in its gateway section or its service\'s encore.service.json, or remove one.',
     ],
 ]);
 
@@ -361,6 +368,7 @@ test("a gateway's new domain refreshes its own config as well as the services th
     $edge->update(['additional_domains' => ['api.example.com']]);
 
     Queue::assertPushed(RefreshEncoreConfig::class, fn(RefreshEncoreConfig $job): bool => $job->application->is($edge));
+    Queue::assertPushed(RefreshEncoreCallers::class, fn(RefreshEncoreCallers $job): bool => $job->target->is($edge));
 });
 
 test('a gateway reaches its services through a dispatcher on the last port of its block, by service name or by path, keeping the visitor\'s address', function () {
@@ -406,29 +414,46 @@ function encoreGatewaysCaddy(FakeSSHTransport $transport, string $method): array
     return collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, "-X {$method}") && str_contains($command, '-encore'))->values()->all();
 }
 
-test("writing a gateway's config puts its dispatcher, a deploy that drops the gateway takes it away, and other services never ask", function () {
+test("writing a service's settings before its build leaves Caddy alone, so a deploy that stops early changes no dispatcher", function () {
+    $server = Server::factory()->create(['host_key_fingerprint' => null]);
+    $edge = encoreGatewaysEdge($server, [['service' => 'users', 'path' => '/users/{id}']]);
+    encoreGatewaysApp($server, 'users', [], ['base_port' => 4420]);
+
+    try {
+        $transport = encoreGatewaysTransport(null);
+        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($server), $edge);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    expect(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'curl'))->all())->toBe([]);
+});
+
+test("a release going live puts its gateway's dispatcher, one that drops the gateway takes it away, and other services ask nothing", function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null]);
     $edge = encoreGatewaysEdge($server, [['service' => 'users', 'path' => '/users/{id}']]);
     encoreGatewaysApp($server, 'users', [], ['base_port' => 4420]);
     $other = Server::factory()->for($server->team)->create(['host_key_fingerprint' => null]);
     $former = encoreGatewaysEdge($other, attributes: ['slug' => 'plain', 'name' => 'plain']);
-    $dropped = $former->stack;
+    $hosting = $former->stack;
+    $dropped = $hosting;
     $dropped['language_tooling']['encore']['gateway'] = null;
-    $dropped['language_tooling']['encore']['calls'] = ['users'];
+    $former->forceFill(['stack' => $dropped])->save();
     $third = Server::factory()->for($server->team)->create(['host_key_fingerprint' => null]);
     $ordinary = encoreGatewaysApp($third, 'ordinary', ['calls' => ['users']]);
 
     try {
         $transport = encoreGatewaysTransport(null);
-        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($server), $edge);
+        app(EncoreDispatcher::class)->deployed(app(SSHConnectionManager::class)->for($server), $edge, (array) $edge->stack);
         $put = encoreGatewaysCaddy($transport, 'POST');
 
         $transport = encoreGatewaysTransport('{"listen": ["127.0.0.1:4439"]}');
-        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($other), $former, $dropped);
+        app(EncoreDispatcher::class)->deployed(app(SSHConnectionManager::class)->for($other), $former, $hosting);
         $removed = encoreGatewaysCaddy($transport, 'DELETE');
+        $read = encoreGatewaysCaddy($transport, 'GET');
 
         $transport = encoreGatewaysTransport(null);
-        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($third), $ordinary);
+        app(EncoreDispatcher::class)->deployed(app(SSHConnectionManager::class)->for($third), $ordinary, (array) $ordinary->stack);
         $asked = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'curl'))->all();
     } finally {
         SSHConnectionManager::createTransportUsing(null);
@@ -438,38 +463,57 @@ test("writing a gateway's config puts its dispatcher, a deploy that drops the ga
         ->and($put[0])->toContain('/config/apps/http/servers/coresmith-app-edge-encore')
         ->and($removed)->toHaveCount(1)
         ->and($removed[0])->toContain('/config/apps/http/servers/coresmith-app-plain-encore')
+        ->and($read)->toBe([])
         ->and($asked)->toBe([]);
 });
 
-test("a gateway's refresh updates its dispatcher when only a service's address changed, without restarting the gateway", function () {
+test("a gateway's refresh rewrites its dispatcher only when a service's address changed, without restarting the gateway", function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null]);
     $edge = encoreGatewaysEdge($server, [['service' => 'users', 'path' => '/users/{id}']], ['processes' => [['name' => 'web']]]);
-    encoreGatewaysApp($server, 'users', [], ['base_port' => 4420]);
+    $users = encoreGatewaysApp($server, 'users', [], ['base_port' => 4420]);
     $config = json_encode(app(EncoreInfraConfig::class)->for($edge), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES) . "\n";
+    $before = (string) json_encode(app(EncoreDispatcher::class)->server($edge), JSON_UNESCAPED_SLASHES);
+    $users->forceFill(['base_port' => 4450])->save();
+    $after = (string) json_encode(app(EncoreDispatcher::class)->server($edge->fresh()), JSON_UNESCAPED_SLASHES);
 
     try {
-        $transport = encoreGatewaysTransport(null)->respondTo('cat ', $config);
+        $transport = encoreGatewaysTransport($before)->respondTo('cat ', $config);
         app()->call([new RefreshEncoreConfig($edge->fresh()), 'handle']);
+        $changed = encoreGatewaysCaddy($transport, 'POST');
+        $restarts = collect($transport->commands())->filter(fn(string $command): bool => str_starts_with($command, 'systemctl restart'))->all();
+
+        $transport = encoreGatewaysTransport($after)->respondTo('cat ', $config);
+        app()->call([new RefreshEncoreConfig($edge->fresh()), 'handle']);
+        $unchanged = encoreGatewaysCaddy($transport, 'POST');
     } finally {
         SSHConnectionManager::createTransportUsing(null);
     }
 
-    expect(encoreGatewaysCaddy($transport, 'POST'))->toHaveCount(1)
-        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_starts_with($command, 'systemctl restart'))->all())->toBe([]);
+    expect($changed)->toHaveCount(1)
+        ->and($changed[0])->toContain('127.0.0.1:4450')
+        ->and($restarts)->toBe([])
+        ->and($unchanged)->toBe([]);
 });
 
-test('removing a gateway takes its dispatcher away', function () {
+test('removing an app that hosted a gateway takes its dispatcher away, even after its framework changed', function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null]);
-    $edge = encoreGatewaysEdge($server);
+    $edge = encoreGatewaysEdge($server, attributes: ['framework' => 'chi']);
+    $plain = encoreGatewaysApp(Server::factory()->for($server->team)->create(['host_key_fingerprint' => null]), 'plain');
 
     try {
         $transport = encoreGatewaysTransport('{"listen": ["127.0.0.1:4439"]}');
         app(ApplicationDetacher::class)->detach(app(SSHConnectionManager::class)->for($server), $edge);
+        $removed = encoreGatewaysCaddy($transport, 'DELETE');
+
+        $transport = encoreGatewaysTransport('{"listen": ["127.0.0.1:4439"]}');
+        app(ApplicationDetacher::class)->detach(app(SSHConnectionManager::class)->for($plain->server), $plain);
+        $untouched = encoreGatewaysCaddy($transport, 'DELETE');
     } finally {
         SSHConnectionManager::createTransportUsing(null);
     }
 
-    expect(encoreGatewaysCaddy($transport, 'DELETE'))->toHaveCount(1);
+    expect($removed)->toHaveCount(1)
+        ->and($untouched)->toBe([]);
 });
 
 test("a gateway's deploy writes the routes it is deploying with, not the ones saved before", function () {
@@ -493,3 +537,61 @@ test('a service that looks up a gateway Coresmith has not read yet is told its a
     expect(app(EncoreInfraConfig::class)->for($users)['gateways'])->toBe(['edge' => ['origins' => ['https://edge.example.com']]])
         ->and(encoreGatewaysBlockers(encoreGatewaysService(['name' => 'users'], "var edge = env.Gateway(\"edge\").URL\n"), $users))->toBe([]);
 });
+
+test("only services on the gateway's branch add routes to it", function () {
+    $server = Server::factory()->create();
+    $edge = encoreGatewaysEdge($server);
+    encoreGatewaysApp($server, 'users', ['expose' => [['gateway' => 'edge', 'path' => '/users/{id}']]]);
+    encoreGatewaysApp($server, 'accounts', ['expose' => [['gateway' => 'edge', 'path' => '/{*rest}']]], ['repository_branch' => 'feature/accounts']);
+
+    expect(app(EncoreGateways::class)->routes($edge->fresh()))->toBe([['service' => 'users', 'path' => '/users/{id}']]);
+});
+
+test('a service is turned down when it deploys if a path it exposes on a gateway clashes with one the gateway already routes', function () {
+    $server = Server::factory()->create();
+    encoreGatewaysEdge($server, [['service' => 'users', 'path' => '/users/{id}']]);
+    $users = encoreGatewaysApp($server, 'users', ['expose' => [['gateway' => 'edge', 'src' => '/v1/me', 'dst' => '/me']]]);
+    $accounts = encoreGatewaysApp($server, 'accounts');
+    $moving = encoreGatewaysService(['name' => 'users', 'api' => ['expose' => [['gateway' => 'edge', 'src' => '/v1/me', 'dst' => '/profile']]]]);
+
+    expect(encoreGatewaysBlockers(encoreGatewaysService(['name' => 'accounts', 'api' => ['expose' => [['gateway' => 'edge', 'path' => '/users/{uid}']]]]), $accounts))->toBe([[
+        'field' => 'framework',
+        'reason' => 'This service exposes /users/{uid} on the gateway edge, which already routes /users/{id} to users.',
+        'fix' => 'Give it a different public path with "src" and "dst", or remove the rule.',
+    ]])->and(encoreGatewaysBlockers($moving, $users))->toBe([]);
+});
+
+test("a gateway's first deploy takes its name from encore.service.json, even when its folder is named differently", function () {
+    $server = Server::factory()->create();
+    $edge = encoreGatewaysApp($server, 'edge-gw', [], ['directory' => 'services/edge-gw', 'stack' => null, 'domain' => 'edge.example.com', 'base_port' => 4430]);
+    encoreGatewaysApp($server, 'users', ['expose' => [['gateway' => 'edge', 'path' => '/users/{id}']]], ['base_port' => 4420]);
+    $deploying = ['language_tooling' => ['mains' => ['.' => 'edge'], 'web' => '.', 'encore' => ['service' => 'edge', 'gateway' => ['routes' => [], 'settings' => []]]]];
+    $config = app(EncoreInfraConfig::class)->for($edge, $deploying);
+
+    expect($config['hosted_gateways'])->toBe(['edge'])
+        ->and(array_keys($config['gateways']))->toBe(['edge'])
+        ->and($config['gateways']['edge']['routes'])->toBe([['path' => '/users/{id}', 'service' => 'users']])
+        ->and(encoreGatewaysBlockers(encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['expose' => [['service' => 'edge', 'path' => '/me']]]]), $edge))->toBe([['field' => 'framework', 'reason' => 'The gateway routes /me to edge, its own service, which serves only the gateway.', 'fix' => 'Route the path to the service that serves it.']]);
+});
+
+test("a service that looks up a gateway it can't reach, or one two apps host, is turned down when it deploys", function (Closure $make, string $reason, string $fix) {
+    $server = Server::factory()->create();
+    $make($server);
+    $users = encoreGatewaysApp($server, 'users', ['gateways' => ['edge']]);
+
+    expect(encoreGatewaysBlockers(encoreGatewaysService(['name' => 'users'], "var edge = env.Gateway(\"edge\").URL\n"), $users))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
+})->with([
+    'on another server with no domain' => [
+        fn(Server $server) => encoreGatewaysEdge(Server::factory()->for($server->team)->create(), attributes: ['domain' => null]),
+        "This service looks up the gateway edge, which runs on another server and has no domain, so the service can't reach it.",
+        'Give edge a domain, or move it to the same server as this service.',
+    ],
+    'hosted twice' => [
+        function (Server $server) {
+            encoreGatewaysEdge($server);
+            encoreGatewaysEdge($server, attributes: ['slug' => 'edge-copy', 'name' => 'edge-copy'], encore: ['service' => 'edge']);
+        },
+        'This service looks up the gateway edge, and more than one app on this team hosts it from this repository: edge and edge-copy.',
+        'Remove one, or run it from another branch.',
+    ],
+]);

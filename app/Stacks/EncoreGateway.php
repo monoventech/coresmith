@@ -92,7 +92,7 @@ final readonly class EncoreGateway
                 if ($kind === 'grpc') {
                     $through = $names === 'service' ? $gateway : 'the gateway ' . $rule['gateway'];
 
-                    return new Blocker('framework', "encore.service.json routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Deploy the gRPC service as an app of its own, or deploy with Encore.');
+                    return new Blocker('framework', "encore.service.json routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Remove the grpc rule, and reach the gRPC service at its own address.');
                 }
 
                 if ($kind === null) {
@@ -278,8 +278,12 @@ final readonly class EncoreGateway
                     return new Blocker('framework', "encore.service.json's gateway section has {$name} under {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
                 }
 
-                if (($type === 'list' && !self::strings($setting)) || ($type === 'mode' && !in_array($setting, self::MODES, true))) {
-                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Encore doesn't take.", $type === 'mode' ? 'Set it to "reject" or "normalize".' : 'Set it to a list of strings.');
+                if ($type === 'list' && !self::strings($setting)) {
+                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
+                }
+
+                if ($type === 'mode' && !in_array($setting, self::MODES, true)) {
+                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Encore doesn't take.", 'Set it to "reject" or "normalize".');
                 }
             }
         }

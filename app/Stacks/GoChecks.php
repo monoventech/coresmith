@@ -66,7 +66,7 @@ final readonly class GoChecks
 
             return $package === 'sdk.encore.dev/v2/reqctx'
                 ? new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith can't yet stop other apps on the server from faking Request Context.", 'Deploy this service with Encore, or remove what uses Request Context.')
-                : new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, calls to its other services and gateways.", "Deploy this service with Encore, or remove what uses {$package}.");
+                : new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
         }
 
         $gateway = EncoreGateway::from($facts);

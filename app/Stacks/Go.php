@@ -192,13 +192,18 @@ final readonly class Go implements Language
         $gateways = app(EncoreGateways::class);
 
         foreach ($resources['gateways'] as $name) {
-            if ($gateways->host($choice, $name) === null) {
-                return [new Blocker('framework', "This service looks up the gateway {$name}, and no app on this team from this repository hosts it.", "Add the service that hosts {$name} as an app, with Folder set to its folder, then deploy again.")];
+            $blocker = $gateways->lookup($choice, $name);
+
+            if ($blocker !== null) {
+                return [$blocker];
             }
         }
 
-        $gateway = EncoreGateway::from($facts)->gateway();
-        $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes']);
+        $file = EncoreGateway::from($facts);
+        $name = $file->name() ?? EncoreServices::name($choice);
+        $gateway = $file->gateway();
+        $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes'], $name);
+        $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
 
         return $blocker === null ? [] : [$blocker];
     }
@@ -336,11 +341,12 @@ final readonly class Go implements Language
             }
         }
 
-        $gateway = EncoreGateway::from($facts)->gateway();
+        $file = EncoreGateway::from($facts);
+        $gateway = $file->gateway();
 
         if ($gateway !== null && $application->exists) {
-            $name = EncoreServices::name($application);
-            $routes = app(EncoreGateways::class)->routes($application, $gateway['routes']);
+            $name = $file->name() ?? EncoreServices::name($application);
+            $routes = app(EncoreGateways::class)->routes($application, $gateway['routes'], $name);
             $notes[] = $routes === []
                 ? "encore: the gateway {$name} has no routes yet, so it answers every request with 404. Expose paths on it in its gateway section or in its services' encore.service.json."
                 : "encore: the gateway {$name} routes " . collect($routes)->map(fn(array $route): string => "{$route['path']} to {$route['service']}")->join(', ', ' and ') . '.';
