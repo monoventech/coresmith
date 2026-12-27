@@ -315,3 +315,17 @@ test("a declared job with an interval isn't missed at a time its wider cron line
     Notification::assertNothingSentTo($member);
     expect(MonitorAlert::query()->count())->toBe(0);
 });
+
+test("a declared job's missed email names its schedule as the card does, in UTC or as its interval", function (array $job, string $last, string $now, string $schedule) {
+    $this->travelTo(CarbonImmutable::parse($now));
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server, $job), ['started' => CarbonImmutable::parse($last)->getTimestamp(), 'seconds' => 2, 'exit' => 0]);
+
+    app(CronMonitor::class)->evaluate($server->fresh(), $application, now()->getTimestamp(), 'Europe/London');
+
+    Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => array_column($notification->toMail($member)->viewData['facts'], 'value', 'label')['Schedule'] === $schedule);
+})->with([
+    'daily, in UTC on a London server' => [['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *'], '2026-07-14 03:00:01', '2026-07-15 09:00:00', 'Daily at 3:00 AM UTC'],
+    'every 90 minutes' => [['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *', 'every' => 90], '2026-07-15 04:30:01', '2026-07-15 07:05:00', 'Every 90 minutes'],
+]);

@@ -208,8 +208,8 @@
                     {job.title}
                 </div>
                 <div class="mt-0.5 truncate text-[12.5px] text-muted-foreground">
-                    {job.sentence ?? 'Custom schedule'}{#if !job.every}
-                        · <span class="font-mono text-[12px]">{job.schedule}</span>{/if}
+                    {job.sentence ?? 'Custom schedule'}
+                    {#if !job.every}· <span class="font-mono text-[12px]">{job.schedule}</span>{/if}
                     {#if job.declared}· <span class="font-mono text-[12px]">POST {job.path}</span>
                     {:else if !job.title_is_command}· <span class="font-mono text-[12px]">
                             {job.command_summary}

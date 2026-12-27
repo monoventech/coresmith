@@ -9,16 +9,24 @@ test('a UTC schedule needs no local one on a server whose clock is UTC all year'
     expect(CronUtc::local('0 3 * * *', $zone))->toBeNull();
 })->with(['UTC', 'Etc/UTC', 'Africa/Abidjan']);
 
-test('on a server in another zone a UTC schedule widens to every local time it can fall on through the year', function (string $schedule, string $zone, string $local) {
+test('on a server in another zone a UTC schedule widens to every local minute it can fall on through the year, in any hour', function (string $schedule, string $zone, string $local) {
     expect(CronUtc::local($schedule, $zone))->toBe($local);
 })->with([
-    'London, an hour apart in summer' => ['0 3 * * *', 'Europe/London', '0 3,4 * * *'],
-    'Kolkata, half an hour off the hour' => ['0 3 * * *', 'Asia/Kolkata', '30 8 * * *'],
-    "St John's, half an hour off and a summer hour" => ['0 12 * * *', 'America/St_Johns', '30 8,9 * * *'],
+    'London, an hour apart in summer' => ['0 3 * * *', 'Europe/London', '0 * * * *'],
+    'Kolkata, half an hour off the hour' => ['0 3 * * *', 'Asia/Kolkata', '30 * * * *'],
+    "St John's, half an hour off and a summer hour" => ['0 12 * * *', 'America/St_Johns', '30 * * * *'],
+    'Kathmandu, three quarters of an hour off' => ['0 3 * * *', 'Asia/Kathmandu', '45 * * * *'],
     'every quarter hour' => ['*/15 * * * *', 'Europe/London', '0,15,30,45 * * * *'],
     'every minute' => ['* * * * *', 'Asia/Kolkata', '* * * * *'],
-    'a day of the month' => ['0 4 15 * *', 'America/New_York', '0 0,23 * * *'],
+    'a day of the month' => ['0 4 15 * *', 'America/New_York', '0 * * * *'],
+    'every 160 minutes in Chicago' => ['0,20,40 0,2,5,8,10,13,16,18,21 * * *', 'America/Chicago', '0,20,40 * * * *'],
 ]);
+
+test('a widened line never names its hours, so cron neither runs it again for the hour a clock change skips nor holds it back in the hour that repeats', function (string $zone) {
+    foreach (['0 3 * * *', '30 1 * * 1', '0,20,40 0,2,5,8,10,13,16,18,21 * * *', '12,24,36,48,0 0,2,4,7,9,12,14,16,19,21 * * *'] as $schedule) {
+        expect(explode(' ', (string) CronUtc::local($schedule, $zone))[1])->toBe('*');
+    }
+})->with(['Europe/London', 'America/Chicago', 'America/Denver', 'America/Los_Angeles', 'Australia/Sydney', 'Australia/Lord_Howe']);
 
 test("a declared job's UTC check lets it run only when the UTC time matches its schedule", function (string $schedule, string $now, bool $runs) {
     $bin = sys_get_temp_dir() . '/coresmith-date-' . bin2hex(random_bytes(4));

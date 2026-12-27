@@ -710,7 +710,7 @@ test('on a server in another zone a declared job runs on every local time its UT
     $builder = app(CrontabBuilder::class);
     $application = $application->fresh();
 
-    expect($builder->build($application))->toContain(cronLine('* * * * *', 0) . "\n" . cronLine('0 3,4 * * *', 1))
+    expect($builder->build($application))->toContain(cronLine('* * * * *', 0) . "\n" . cronLine('0 * * * *', 1))
         ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.run'])->toStartWith(CronUtc::guard('0 3 * * *') . "\numask 077\n")
         ->and($builder->scripts($application)['/etc/coresmith/cron/shop/0.run'])->toStartWith("umask 077\n");
 });

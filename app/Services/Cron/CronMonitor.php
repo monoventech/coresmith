@@ -118,7 +118,7 @@ final class CronMonitor
 
         $title = $this->jobs->title($entry);
 
-        if (!$this->notify($application, new CronJobNotification($application, $title, $reason, $moment, $exit, $timezone, $last['seconds'] ?? null, $last['started'] ?? null, $entry['schedule']))) {
+        if (!$this->notify($application, new CronJobNotification($application, $title, $reason, $moment, $exit, $timezone, $last['seconds'] ?? null, $last['started'] ?? null, $entry['schedule'], $this->jobs->sentence($entry, $timezone)))) {
             $alert->delete();
 
             return;

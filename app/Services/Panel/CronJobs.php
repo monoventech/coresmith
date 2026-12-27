@@ -364,10 +364,18 @@ final class CronJobs
             'command_summary' => $summary,
             'title' => $title ?? $summary,
             'title_is_command' => $title === null,
-            'sentence' => isset($entry['every']) ? "Every {$entry['every']} minutes" : CronSchedule::sentence($entry['schedule'], isset($entry['declared']) ? 'UTC' : $timezone),
+            'sentence' => $this->sentence($entry, $timezone),
             'preset' => CronSchedule::preset($entry['schedule']),
             'scheduler' => $scheduler,
         ];
+    }
+
+    /**
+     * @param  array{schedule: string, declared?: string, every?: int}  $entry
+     */
+    public function sentence(array $entry, string $timezone): ?string
+    {
+        return isset($entry['every']) ? "Every {$entry['every']} minutes" : CronSchedule::sentence($entry['schedule'], isset($entry['declared']) ? 'UTC' : $timezone);
     }
 
     private static function summary(string $command): string
