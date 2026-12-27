@@ -115,7 +115,7 @@ final readonly class GoChecks
             return new Blocker('framework', "The cron job {$id} has both an Every and a Schedule, and Encore allows only one.", 'Keep the one you mean and remove the other.');
         }
 
-        if (GoSource::encoreSchedule($job['every'], $job['schedule']) !== null) {
+        if (GoSource::encoreSchedule($job['every'], $job['schedule']) !== null || GoSource::encoreEvery($job['every'], $job['schedule']) !== null) {
             return null;
         }
 
@@ -124,7 +124,7 @@ final readonly class GoChecks
         return match (true) {
             $job['schedule'] !== null => new Blocker('framework', "The cron job {$id} has the schedule {$job['schedule']}, which Coresmith can't schedule. " . CronExpression::problem($job['schedule']), 'Change its Schedule, then deploy again.'),
             $seconds !== null && $seconds % 60 !== 0 => new Blocker('framework', "The cron job {$id} runs every {$seconds} seconds, and cron runs a job at most once a minute.", 'Give it an Every of whole minutes, or a Schedule.'),
-            $seconds !== null && $seconds > 0 => new Blocker('framework', "The cron job {$id} runs every " . intdiv($seconds, 60) . " minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every of minutes that divide 60 or hours that divide 24.'),
+            $seconds !== null && $seconds > 0 => new Blocker('framework', "The cron job {$id} runs every " . (intdiv($seconds, 60) % 60 === 0 ? intdiv($seconds, 3600) . ' hours' : intdiv($seconds, 60) . ' minutes') . ", which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'),
             default => new Blocker('framework', "Coresmith couldn't read how often the cron job {$id} runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'),
         };
     }

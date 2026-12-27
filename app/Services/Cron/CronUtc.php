@@ -24,21 +24,33 @@ final class CronUtc
             return null;
         }
 
-        [$minute, $hour] = explode(' ', $schedule);
         $minutes = [];
-        $hours = [];
 
-        foreach (CronExpression::values($hour, 1) as $at) {
-            foreach (CronExpression::values($minute, 0) as $past) {
-                foreach ($offsets as $offset) {
-                    $local = (($at * 60 + $past + $offset) % 1440 + 1440) % 1440;
-                    $hours[intdiv($local, 60)] = true;
-                    $minutes[$local % 60] = true;
-                }
+        foreach (CronExpression::values(explode(' ', $schedule)[0], 0) as $past) {
+            foreach ($offsets as $offset) {
+                $minutes[(($past + $offset) % 60 + 60) % 60] = true;
             }
         }
 
-        return self::field(array_keys($minutes), 60) . ' ' . self::field(array_keys($hours), 24) . ' * * *';
+        return self::field(array_keys($minutes), 60) . ' * * * *';
+    }
+
+    public static function covering(int $minutes): string
+    {
+        $minute = [];
+        $hour = [];
+
+        for ($moment = 0; $moment < 1440; $moment += $minutes) {
+            $minute[$moment % 60] = true;
+            $hour[intdiv($moment, 60)] = true;
+        }
+
+        return self::field(array_keys($minute), 60) . ' ' . self::field(array_keys($hour), 24) . ' * * *';
+    }
+
+    public static function every(int $minutes): string
+    {
+        return "set -- \$(date -u '+%-H %-M')\n[ \$(( (\$1 * 60 + \$2) % {$minutes} )) -eq 0 ] || exit 0";
     }
 
     public static function guard(string $schedule): string

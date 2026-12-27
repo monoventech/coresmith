@@ -243,6 +243,17 @@ final readonly class GoSource
         return $seconds;
     }
 
+    public static function encoreEvery(?string $every, ?string $schedule): ?int
+    {
+        $seconds = self::encoreSeconds($every);
+
+        if ($schedule !== null || $seconds === null || $seconds < 60 || $seconds % 60 !== 0 || self::encoreSchedule($every, null) !== null) {
+            return null;
+        }
+
+        return 1440 % intdiv($seconds, 60) === 0 ? intdiv($seconds, 60) : null;
+    }
+
     public static function encoreSchedule(?string $every, ?string $schedule): ?string
     {
         if ($schedule !== null) {

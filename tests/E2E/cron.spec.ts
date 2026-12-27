@@ -84,11 +84,9 @@ test.describe('cron jobs on the app page', () => {
         await expect(cronCard(page).getByRole('heading', { name: 'Cron jobs' })).toBeVisible()
         await expect(cronRow(page, 'Laravel scheduler')).toContainText('Every minute')
         await expect(cronRow(page, 'Laravel scheduler')).toContainText('php artisan schedule:run')
-        await expect(cronRow(page, 'Nightly backup')).toContainText('Daily at 3:00 AM UTC')
-        await expect(cronRow(page, 'Nightly backup')).toContainText('0 3 * * *')
+        await expect(cronRow(page, 'Nightly backup')).toContainText('Daily at 3:00 AM UTC · 0 3 * * *')
         await expect(cronRow(page, 'php artisan report:weekly')).toContainText('Weekly on Monday at 8:30 AM UTC')
-        await expect(cronRow(page, 'Price sync')).toContainText('Custom schedule')
-        await expect(cronRow(page, 'Price sync')).toContainText('15 9-17 * * 1-5')
+        await expect(cronRow(page, 'Price sync')).toContainText('Custom schedule · 15 9-17 * * 1-5')
         await expect(cronRow(page, 'Price sync')).toContainText('php artisan prices:sync…')
         await expect(cronCard(page)).toContainText("Times are UTC, the server's clock.")
     })
@@ -211,6 +209,37 @@ test.describe('cron jobs on the app page', () => {
         await expect(row).toContainText("From the service's code")
         await expect(row.getByRole('button')).toHaveCount(0)
         await expect(cronCard(page)).toContainText('20 of 20 jobs. Remove one to add another.')
+    })
+
+    test('a declared job with an interval reads as that interval, without the wider cron line that carries it', async ({
+        page
+    }) => {
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            const cron = props.cron as { jobs: Record<string, unknown>[] } | undefined
+
+            cron?.jobs.push({
+                id: '0123456789abcdee',
+                schedule: '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *',
+                command: 'curl -fsS -X POST http://127.0.0.1:8550/internal/sync',
+                command_summary: 'curl -fsS -X POST…',
+                description: 'sync',
+                title: 'sync',
+                title_is_command: false,
+                sentence: 'Every 90 minutes',
+                preset: { kind: 'custom', minute: 0, hour: 0, weekday: 1 },
+                scheduler: false,
+                declared: 'sync',
+                path: '/internal/sync',
+                every: 90,
+                href: '/declared'
+            })
+        })
+        await gotoApplication(page, 'bench-01', 'cron-full')
+
+        const row = cronRow(page, 'sync')
+
+        await expect(row).toContainText('Every 90 minutes · POST /internal/sync')
+        await expect(row).not.toContainText('0,30')
     })
 
     test('cron jobs that did not reach the server say why and can be sent again', async ({ page }, testInfo) => {

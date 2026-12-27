@@ -64,3 +64,19 @@ test('due times follow the server timezone, as cron does', function () {
         ->and(CronDue::missed('0 3 * * *', $state, $now, 'UTC'))->toBe(cronDueAt('2026-07-15 03:00:00', 'UTC'))
         ->and(CronDue::next('0 3 * * *', $now, 'Europe/London'))->toBe(cronDueAt('2026-07-16 03:00:00', 'Europe/London'));
 });
+
+test('an interval counted from midnight UTC is due on its multiples, whatever the cron line that carries it', function () {
+    expect(CronDue::previousEvery(90, cronDueAt('2026-11-15 01:31:00')))->toBe(cronDueAt('2026-11-15 01:30:00'))
+        ->and(CronDue::previousEvery(90, cronDueAt('2026-11-15 01:30:00')))->toBe(cronDueAt('2026-11-15 01:30:00'))
+        ->and(CronDue::nextEvery(90, cronDueAt('2026-11-15 01:30:00')))->toBe(cronDueAt('2026-11-15 03:00:00'))
+        ->and(CronDue::nextEvery(90, cronDueAt('2026-11-15 22:31:00')))->toBe(cronDueAt('2026-11-16 00:00:00'));
+});
+
+test('a job with an interval is judged by its interval, not by the wider line that carries it', function (string $last, string $now, ?string $due) {
+    $state = ['seen' => cronDueAt('2026-11-01 00:00:00'), 'last' => ['started' => cronDueAt($last), 'seconds' => 2, 'exit' => 0], 'running' => null];
+
+    expect(CronDue::missed('0,30 * * * *', $state, cronDueAt($now), 'UTC', every: 90))->toBe($due === null ? null : cronDueAt($due));
+})->with([
+    'ran at its last multiple' => ['2026-11-15 06:00:01', '2026-11-15 07:05:00', null],
+    'missed its last multiple' => ['2026-11-15 04:30:01', '2026-11-15 07:05:00', '2026-11-15 06:00:00'],
+]);

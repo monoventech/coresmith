@@ -86,7 +86,11 @@ final class CrontabBuilder
 
         foreach ($this->entries($application) as $index => $entry) {
             $scripts[$directory . '/' . $index . '.sh'] = 'exec >> ' . $log . " 2>&1\n{\n" . $entry['command'] . "\n} < /dev/null\n";
-            $scripts[$directory . '/' . $index . '.run'] = $this->wrapper($application, $index, $entry['id'], $entry['local'] === null ? null : CronUtc::guard($entry['schedule']));
+            $scripts[$directory . '/' . $index . '.run'] = $this->wrapper($application, $index, $entry['id'], match (true) {
+                $entry['every'] !== null => CronUtc::every($entry['every']),
+                $entry['local'] !== null => CronUtc::guard($entry['schedule']),
+                default => null,
+            });
         }
 
         return $scripts;
@@ -243,7 +247,7 @@ final class CrontabBuilder
     }
 
     /**
-     * @return list<array{id: string, schedule: string, command: string, local: string|null}>
+     * @return list<array{id: string, schedule: string, command: string, local: string|null, every: int|null}>
      */
     private function entries(Application $application): array
     {
@@ -254,6 +258,7 @@ final class CrontabBuilder
             'schedule' => self::assertSchedule($entry['schedule']),
             'command' => $entry['command'],
             'local' => isset($entry['declared']) ? CronUtc::local($entry['schedule'], $timezone) : null,
+            'every' => $entry['every'] ?? null,
         ], $this->cron->all($application));
     }
 }
