@@ -9,6 +9,7 @@ use App\Http\Controllers\ProjectController;
 use App\Jobs\ReadSchedulerLog;
 use App\Models\Application;
 use App\Models\CloudProvider;
+use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\Server;
@@ -27,6 +28,7 @@ use App\Services\Panel\CronJobs;
 use App\Services\Panel\ProjectPresenter;
 use App\Services\Server\SchedulerLogReader;
 use App\Services\Teams\TeamAccess;
+use Database\Factories\GitHubAppFactory;
 use Database\Seeders\E2ESeeder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -53,6 +55,15 @@ function e2eSeedRun(): void
 }
 
 afterEach(fn() => File::deleteDirectory(e2eSeedRoot()));
+
+test("the browser seed's own GitHub App IDs sit below the factory's, so a random one can't take them", function () {
+    e2eSeedRun();
+
+    $ids = GitHubApp::query()->whereIn('slug', ['coresmith-monoven', 'coresmith-paused-works', ...array_map(fn(string $code): string => "coresmith-lab-{$code}", E2ESeeder::PROJECTS)])->pluck('app_id');
+
+    expect($ids)->toHaveCount(7)
+        ->and($ids->reject(fn(string $id): bool => (int) $id < GitHubAppFactory::FIRST_APP_ID)->all())->toBe([]);
+});
 
 test('the browser seed records atlas moving to the monoventech connection, and forge-01 describes it', function () {
     e2eSeedRun();
