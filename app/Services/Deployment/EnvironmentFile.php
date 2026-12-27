@@ -47,13 +47,13 @@ final class EnvironmentFile
 
         if ($config === null) {
             $connection->execute("rm -f {$file}", sudo: true)->throw();
-
-            return;
+        } else {
+            $connection->execute("install -m 600 -o root -g root /dev/null {$file}", sudo: true)->throw();
+            $connection->uploadContent(json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n", $path);
+            $connection->execute("chown root:root {$file} && chmod 600 {$file}", sudo: true)->throw();
         }
 
-        $connection->execute("install -m 600 -o root -g root /dev/null {$file}", sudo: true)->throw();
-        $connection->uploadContent(json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n", $path);
-        $connection->execute("chown root:root {$file} && chmod 600 {$file}", sudo: true)->throw();
+        app(EncoreDispatcher::class)->sync($connection, $application, $stack);
     }
 
     public function refreshEncore(SSHConnection $connection, Application $application): bool

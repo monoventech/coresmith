@@ -15,6 +15,7 @@ use App\Services\Panel\SsrRoutes;
 use App\Services\Process\ProcessManager;
 use App\Services\Server\FirewallManagerFactory;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\GoFrameworks;
 
 final readonly class ApplicationDetacher
 {
@@ -38,6 +39,10 @@ final readonly class ApplicationDetacher
 
         if ($application->tailnet) {
             $this->caddy->removeAddress($connection, $application, 'tailnet');
+        }
+
+        if ($application->framework === GoFrameworks::ENCORE) {
+            $this->caddy->syncAddress($connection, $application, EncoreDispatcher::KIND, null);
         }
 
         if ($application->preview && $this->caddy->removeAddress($connection, $application, 'preview') && !$server->runs_coresmith) {
