@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.8.86 (2026-12-27)
+
+### Added
+- feat: an Encore cron job runs on any Every that divides a day (#450)
+- feat: Encore services' cron jobs run on schedule (#449)
+- feat: Encore services use their Postgres and Redis databases and secrets (#448)
+- feat: Encore v2 Go services deploy, one service per app (#447)
+
+### Fixed
+- fix: SSH connections ask for AES-GCM before ChaCha20-Poly1305, whose tags phpseclib sometimes cuts short (#446)
+
 ## v0.8.85 (2026-12-26)
 
 ### Fixed
