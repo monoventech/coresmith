@@ -57,8 +57,23 @@ final class EncoreServices
         $repository = self::repository($target);
 
         return $this->encoreApps($target)
-            ->filter(fn(Application $caller): bool => $caller->current_release !== null && self::repository($caller) === $repository && in_array($name, GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore['calls'] ?? [], true))
+            ->filter(function (Application $caller) use ($name, $repository): bool {
+                $encore = GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore;
+
+                return $caller->current_release !== null && self::repository($caller) === $repository && $encore !== null
+                    && (in_array($name, $encore['calls'], true) || in_array($name, $encore['gateways'], true) || $encore['gateway'] !== null);
+            })
             ->values();
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    public function siblings(Application $application): Collection
+    {
+        $repository = self::repository($application);
+
+        return $this->encoreApps($application)->filter(fn(Application $other): bool => self::repository($other) === $repository)->values();
     }
 
     public function url(Application $caller, Application $target): ?string

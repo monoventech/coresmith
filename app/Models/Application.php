@@ -15,6 +15,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\PowerState;
 use App\Enums\SourceProviderType;
 use App\Jobs\RefreshEncoreCallers;
+use App\Jobs\RefreshEncoreConfig;
 use App\Jobs\ReleaseDefaultAddress;
 use App\Jobs\RouteTunnelHosts;
 use App\Jobs\SyncServerFrontDoor;
@@ -22,6 +23,7 @@ use App\Models\Concerns\HasHandle;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\EncoreGateways;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\Repository;
 use App\Services\SafeName;
@@ -110,6 +112,10 @@ class Application extends Model
 
             if ($application->framework === GoFrameworks::ENCORE && $application->wasChanged(['domain', 'additional_domains'])) {
                 RefreshEncoreCallers::dispatch($application)->afterCommit();
+
+                if ($application->current_release !== null && (EncoreGateways::encore($application)['gateway'] ?? null) !== null) {
+                    RefreshEncoreConfig::dispatch($application)->afterCommit();
+                }
             }
         });
 

@@ -18,18 +18,18 @@ use Illuminate\Support\Collection;
 
 final readonly class EncoreInfraConfig
 {
-    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services) {}
+    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services, private EncoreGateways $gateways) {}
 
     /**
      * @param  array<string, mixed>|null  $stack
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>}|null
+     * @return array<string, mixed>|null
      */
     public static function declared(Application $application, ?array $stack = null): ?array
     {
         $stack ??= (array) $application->stack;
         $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
 
-        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === []) ? null : $encore;
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === []) ? null : $encore;
     }
 
     /**
@@ -48,7 +48,7 @@ final readonly class EncoreInfraConfig
         $variables = $this->environment->parse($environment ?? (string) $application->env_variables);
         $postgres = $this->connected($application, $databases, DatabaseType::Postgresql, $variables['DATABASE_URL'] ?? null);
         $redis = $this->connected($application, $databases, DatabaseType::Redis, $variables['REDIS_URL'] ?? null);
-        $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production'], ...$this->calls($application, $encore['calls'])];
+        $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production'], ...$this->services($application, $encore)];
 
         if ($encore['postgres'] !== null && $postgres !== null) {
             [$host, $port, $password] = $this->connections->address($application, $postgres);
@@ -66,25 +66,54 @@ final readonly class EncoreInfraConfig
     }
 
     /**
-     * @param  list<string>  $calls
+     * @param  array<string, mixed>  $encore
      * @return array<string, mixed>
      */
-    private function calls(Application $application, array $calls): array
+    private function services(Application $application, array $encore): array
     {
-        if ($calls === []) {
-            return [];
-        }
-
+        $service = $encore['service'] ?? EncoreServices::name($application);
+        $hosted = $encore['gateway'] !== null && $service !== null;
         $discovery = [];
+        $gateways = [];
 
-        foreach ($calls as $name) {
-            $target = $this->services->target($application, $name);
-            $discovery[$name] = ['base_url' => ($target === null ? null : $this->services->url($application, $target)) ?? EncoreServices::UNREACHABLE];
+        foreach ($encore['calls'] as $name) {
+            $discovery[$name] = $hosted ? ['base_url' => EncoreDispatcher::url($application, $name)] : $this->address($application, $name);
         }
 
-        $service = EncoreServices::name($application);
+        if ($hosted) {
+            $routes = $this->gateways->routes($application, $encore['gateway']['routes'], $service);
 
-        return [...($service === null ? [] : ['hosted_services' => [$service]]), 'service_discovery' => $discovery];
+            foreach ($routes as $route) {
+                $discovery[$route['service']] ??= ['base_url' => EncoreDispatcher::url($application, $route['service'])];
+            }
+
+            $gateways[$service] = [
+                'origins' => $this->gateways->origins($application),
+                'routes' => array_map(fn(array $route): array => ['path' => $route['path'], 'service' => $route['service'], ...(isset($route['service_path']) ? ['service_path' => $route['service_path']] : [])], $routes),
+                ...$encore['gateway']['settings'],
+            ];
+        }
+
+        foreach ($encore['gateways'] as $name) {
+            $gateways[$name] ??= ['origins' => $this->gateways->addresses($application, $this->gateways->host($application, $name))];
+        }
+
+        return [
+            ...($service !== null && ($encore['calls'] !== [] || $hosted) ? ['hosted_services' => [$service]] : []),
+            ...($hosted ? ['hosted_gateways' => [$service]] : []),
+            ...($gateways === [] ? [] : ['gateways' => $gateways]),
+            ...($discovery === [] ? [] : ['service_discovery' => $discovery]),
+        ];
+    }
+
+    /**
+     * @return array{base_url: string}
+     */
+    private function address(Application $application, string $name): array
+    {
+        $target = $this->services->target($application, $name);
+
+        return ['base_url' => ($target === null ? null : $this->services->url($application, $target)) ?? EncoreServices::UNREACHABLE];
     }
 
     /**

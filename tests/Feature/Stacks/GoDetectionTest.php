@@ -238,12 +238,12 @@ test('an Encore v2 service records the Postgres and Redis databases and secrets 
         "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
     );
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => []])
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => []])
         ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
 test('an Encore v2 service on the SDK alone records no infrastructure', function () {
-    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => []])
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => []])
         ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
 });
 
@@ -287,14 +287,13 @@ test('an Encore v2 service that imports more of the SDK than its root is refused
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([[
         'field' => 'framework',
-        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs and calls to its other services.",
+        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways and calls to its other services.",
         'fix' => "Deploy this service with Encore, or remove what uses {$package}.",
     ]]);
 })->with([
     'object storage' => ['"sdk.encore.dev/v2/storage/objects"', 'sdk.encore.dev/v2/storage/objects'],
     'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
     'Pub/Sub with a comment' => ['"sdk.encore.dev/v2/pubsub" // events', 'sdk.encore.dev/v2/pubsub'],
-    'Request Context, which only Encore keeps from being forged' => ['"sdk.encore.dev/v2/reqctx"', 'sdk.encore.dev/v2/reqctx'],
 ]);
 
 test('an Encore cron job Coresmith cannot read is refused instead of dropped, naming what to change', function (string $declaration, string $imports, string $reason, string $fix) {
@@ -396,7 +395,7 @@ test('commented-out Encore declarations and a name declared twice count once', f
 test("an Encore service that reaches another service's database by name declares it too", function () {
     $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => []]);
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => []]);
 });
 
 test('an Encore service records the cron jobs it declares, with each interval as a cron schedule', function () {
@@ -459,12 +458,6 @@ test('an Encore service records its own name and the services it calls', functio
 test('an Encore service that needs what Coresmith cannot give it yet is refused at that line', function (string $body, string $imports, string $reason, string $fix) {
     expect(goBlockers(goEncoreCaller($body, $imports), framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
 })->with([
-    'a gateway' => [
-        "var api = env.Gateway(\"api\").URL\n",
-        "\t\"sdk.encore.dev/v2/env\"\n",
-        "main.go line 10 looks up the gateway api, and Coresmith can't run Encore gateways yet.",
-        'Call the services behind it with clients.NewServiceClient, or deploy this service with Encore.',
-    ],
     'a frontend' => [
         "var web = env.Frontend(\"web\").URL\n",
         "\t\"sdk.encore.dev/v2/env\"\n",

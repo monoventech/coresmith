@@ -1,0 +1,312 @@
+<?php
+
+// Copyright 2026 Monoven Ltd. All rights reserved.
+// Licensed under the Elastic License v2 (ELv2).
+// See LICENSE file in the project root.
+
+declare(strict_types=1);
+
+namespace App\Stacks;
+
+use App\Services\Detection\Blocker;
+use App\Services\Runtime\RepositoryFacts;
+
+final readonly class EncoreGateway
+{
+    private const SECTION = ['expose', 'cors', 'csrf', 'paths', 'tags'];
+
+    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'drop', 'auto_expose_headers' => 'drop', 'debug' => 'drop', 'local' => 'drop'];
+
+    private const CSRF = ['trusted_origins' => 'list', 'insecure_bypass_patterns' => 'list'];
+
+    private const PATHS = ['encoded_slashes' => 'mode', 'duplicate_slashes' => 'mode'];
+
+    private const MODES = ['reject', 'normalize'];
+
+    private const MAX_RULES = 200;
+
+    /**
+     * @param  array<mixed>  $service
+     */
+    public function __construct(private array $service) {}
+
+    public static function from(RepositoryFacts $facts): self
+    {
+        return new self($facts->json('encore.service.json'));
+    }
+
+    public function name(): ?string
+    {
+        $name = $this->service['name'] ?? null;
+
+        return is_string($name) && preg_match(GoTooling::ENCORE_NAME, $name) === 1 ? $name : null;
+    }
+
+    public function hosts(): bool
+    {
+        return is_array($this->service['gateway'] ?? null);
+    }
+
+    /**
+     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null
+     */
+    public function gateway(): ?array
+    {
+        if (!$this->hosts()) {
+            return null;
+        }
+
+        $section = (array) $this->service['gateway'];
+
+        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section)];
+    }
+
+    /**
+     * @return list<array{gateway: string, path: string, service_path?: string}>
+     */
+    public function expose(): array
+    {
+        $api = $this->service['api'] ?? null;
+
+        return is_array($api) ? self::routes($api['expose'] ?? [], 'gateway') : [];
+    }
+
+    public function problem(): ?Blocker
+    {
+        $gateway = $this->name() === null ? 'a gateway' : "the gateway {$this->name()}";
+
+        if ($this->hosts() && array_key_exists('api', $this->service)) {
+            return new Blocker('framework', "encore.service.json hosts {$gateway} and also declares an api, and a service that hosts a gateway can't have endpoints of its own.", 'Move the endpoints into another service and expose them on the gateway.');
+        }
+
+        $sides = [['service', $this->hosts() ? (((array) $this->service['gateway'])['expose'] ?? []) : []], ['gateway', is_array($this->service['api'] ?? null) ? ($this->service['api']['expose'] ?? []) : []]];
+
+        foreach ($sides as [$names, $rules]) {
+            if (!is_array($rules) || !array_is_list($rules) || count($rules) > self::MAX_RULES) {
+                return self::unreadable($rules, $names);
+            }
+
+            foreach ($rules as $rule) {
+                $kind = self::kind($rule, $names);
+
+                if ($kind === 'grpc') {
+                    $through = $names === 'service' ? $gateway : 'the gateway ' . $rule['gateway'];
+
+                    return new Blocker('framework', "encore.service.json routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Remove the grpc rule, and reach the gRPC service at its own address.');
+                }
+
+                if ($kind === null) {
+                    return self::unreadable($rule, $names);
+                }
+            }
+        }
+
+        return $this->hosts() ? self::settingsProblem((array) $this->service['gateway']) : null;
+    }
+
+    public static function template(mixed $path): bool
+    {
+        if (!is_string($path) || !str_starts_with($path, '/') || strlen($path) > 512) {
+            return false;
+        }
+
+        $segments = explode('/', substr($path, 1));
+        $names = [];
+
+        foreach ($segments as $index => $segment) {
+            if (preg_match('/^\{(\*?)([A-Za-z_][A-Za-z0-9_]*)\}$/', $segment, $parameter) === 1) {
+                if (($parameter[1] === '*' && $index !== count($segments) - 1) || in_array($parameter[2], $names, true)) {
+                    return false;
+                }
+
+                $names[] = $parameter[2];
+
+                continue;
+            }
+
+            if (preg_match('/^[^{}\s?#]*$/', $segment) !== 1) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function parameters(string $path): array
+    {
+        preg_match_all('/\{\*?([A-Za-z_][A-Za-z0-9_]*)\}/', $path, $matches);
+
+        return $matches[1];
+    }
+
+    public static function shape(string $path): string
+    {
+        return (string) preg_replace(['/\{\*[A-Za-z_][A-Za-z0-9_]*\}/', '/\{[A-Za-z_][A-Za-z0-9_]*\}/'], ['{*}', '{}'], $path);
+    }
+
+    /**
+     * @param  'service'|'gateway'  $names
+     * @return list<array<string, string>>
+     */
+    public static function routes(mixed $rules, string $names): array
+    {
+        if (!is_array($rules) || !array_is_list($rules)) {
+            return [];
+        }
+
+        $routes = [];
+
+        foreach (array_slice($rules, 0, self::MAX_RULES) as $rule) {
+            if (self::kind($rule, $names) !== 'route') {
+                continue;
+            }
+
+            $route = array_key_exists('path', $rule) ? [$names => $rule[$names], 'path' => $rule['path']] : [$names => $rule[$names], 'path' => $rule['src'], 'service_path' => $rule['dst']];
+
+            if (!in_array($route, $routes, true)) {
+                $routes[] = $route;
+            }
+        }
+
+        return $routes;
+    }
+
+    /**
+     * @param  array<mixed>  $section
+     * @return array<string, mixed>
+     */
+    public static function settings(array $section): array
+    {
+        $settings = [];
+
+        foreach (['cors' => self::CORS, 'csrf' => self::CSRF, 'paths' => self::PATHS] as $key => $schema) {
+            $value = $section[$key] ?? null;
+
+            if ($key === 'csrf' && $value === false) {
+                $settings['csrf'] = false;
+
+                continue;
+            }
+
+            if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+                continue;
+            }
+
+            $kept = [];
+
+            foreach ($schema as $name => $type) {
+                $setting = $value[$name] ?? null;
+
+                if (($type === 'list' && self::strings($setting)) || ($type === 'mode' && in_array($setting, self::MODES, true))) {
+                    $kept[$name] = $setting;
+                }
+            }
+
+            if ($kept !== []) {
+                $settings[$key] = $kept;
+            }
+        }
+
+        return $settings;
+    }
+
+    /**
+     * @param  'service'|'gateway'  $names
+     * @return 'route'|'grpc'|null
+     */
+    private static function kind(mixed $rule, string $names): ?string
+    {
+        if (!is_array($rule) || array_is_list($rule) || !is_string($rule[$names] ?? null) || preg_match(GoTooling::ENCORE_NAME, $rule[$names]) !== 1) {
+            return null;
+        }
+
+        $keys = array_values(array_diff(array_keys($rule), [$names]));
+        sort($keys);
+
+        return match ($keys) {
+            ['grpc'] => 'grpc',
+            ['path'] => self::template($rule['path']) ? 'route' : null,
+            ['dst', 'src'] => self::template($rule['src']) && self::template($rule['dst']) && array_diff(self::parameters($rule['dst']), self::parameters($rule['src'])) === [] ? 'route' : null,
+            default => null,
+        };
+    }
+
+    /**
+     * @param  'service'|'gateway'  $names
+     */
+    private static function unreadable(mixed $rule, string $names): Blocker
+    {
+        $example = $names === 'service' ? '{"service": "users", "path": "/users/{id}"}' : '{"gateway": "api", "path": "/products/{id}"}';
+        $json = json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+
+        return new Blocker('framework', 'encore.service.json has an expose rule Coresmith can\'t read: ' . mb_strimwidth((string) $json, 0, 200, '…') . '.', "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
+    }
+
+    /**
+     * @param  array<mixed>  $section
+     */
+    private static function settingsProblem(array $section): ?Blocker
+    {
+        foreach (array_keys($section) as $key) {
+            if (!in_array($key, self::SECTION, true)) {
+                return new Blocker('framework', "encore.service.json's gateway section has {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
+            }
+        }
+
+        if (($section['cors'] ?? null) === false) {
+            return new Blocker('framework', "encore.service.json's gateway section sets \"cors\": false, and the config Coresmith writes for Encore gateways has no setting for that.", 'Remove "cors": false and list the origins and headers the gateway should allow, or deploy with Encore.');
+        }
+
+        foreach (['cors' => self::CORS, 'csrf' => self::CSRF, 'paths' => self::PATHS] as $key => $schema) {
+            if (!array_key_exists($key, $section) || ($key === 'csrf' && $section[$key] === false)) {
+                continue;
+            }
+
+            $value = $section[$key];
+
+            if (!is_array($value) || ($value !== [] && array_is_list($value))) {
+                return new Blocker('framework', "encore.service.json's gateway section sets {$key} to something Encore doesn't take.", $key === 'csrf' ? 'Set it to false, or to an object with trusted_origins or insecure_bypass_patterns.' : "Write it as an object of Encore's {$key} settings.");
+            }
+
+            foreach ($value as $name => $setting) {
+                $type = $schema[$name] ?? null;
+
+                if ($type === null) {
+                    return new Blocker('framework', "encore.service.json's gateway section has {$name} under {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
+                }
+
+                if ($type === 'list' && !self::strings($setting)) {
+                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
+                }
+
+                if ($type === 'mode' && !in_array($setting, self::MODES, true)) {
+                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Encore doesn't take.", 'Set it to "reject" or "normalize".');
+                }
+            }
+        }
+
+        if (in_array('*', (array) ($section['cors']['allow_origins_with_credentials'] ?? []), true)) {
+            return new Blocker('framework', "encore.service.json's gateway section lists * in allow_origins_with_credentials under cors, which Encore refuses.", 'List the origins that may send credentials, like https://app.example.com.');
+        }
+
+        return null;
+    }
+
+    private static function strings(mixed $value): bool
+    {
+        if (!is_array($value) || !array_is_list($value) || count($value) > 100) {
+            return false;
+        }
+
+        foreach ($value as $item) {
+            if (!is_string($item) || $item === '' || strlen($item) > 512) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
