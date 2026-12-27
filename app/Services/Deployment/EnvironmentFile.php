@@ -10,6 +10,7 @@ namespace App\Services\Deployment;
 
 use App\Models\Application;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\GoFrameworks;
 
 final class EnvironmentFile
 {
@@ -28,6 +29,30 @@ final class EnvironmentFile
 
         $connection->execute("mkdir -p {$directory} && chmod 700 {$directory} && install -m 600 -o root -g root /dev/null {$file}", sudo: true)->throw();
         $connection->uploadContent($this->render([...$this->parse((string) $application->env_variables), ...app(ManagedEnvironment::class)->values($application, $stack)]), $path);
+        $connection->execute("chown root:root {$file} && chmod 600 {$file}", sudo: true)->throw();
+
+        if ($application->framework === GoFrameworks::ENCORE) {
+            $this->writeEncore($connection, $application, $stack);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $stack
+     */
+    public function writeEncore(SSHConnection $connection, Application $application, ?array $stack = null): void
+    {
+        $path = (new ReleasePaths($application))->encoreConfig();
+        $file = escapeshellarg($path);
+        $config = app(EncoreInfraConfig::class)->for($application, $stack);
+
+        if ($config === null) {
+            $connection->execute("rm -f {$file}", sudo: true)->throw();
+
+            return;
+        }
+
+        $connection->execute("install -m 600 -o root -g root /dev/null {$file}", sudo: true)->throw();
+        $connection->uploadContent(json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n", $path);
         $connection->execute("chown root:root {$file} && chmod 600 {$file}", sudo: true)->throw();
     }
 

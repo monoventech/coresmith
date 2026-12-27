@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
@@ -135,6 +136,51 @@ test('an Encore v2 service gets gcc for the SDK it links through cgo', function 
         'sdk.encore.dev/v2' => ['gcc'],
     ])
         ->and($tools->find('/var/coresmith/apps/shop/releases/1'))->toContain('sdk\.encore\.dev\/v2');
+});
+
+test("an Encore service's migrations run with golang-migrate against its connected PostgreSQL, and wait until one is connected", function () {
+    $server = Server::factory()->create();
+    $tooling = goDeployTooling(['mains' => ['.' => 'urls'], 'web' => '.', 'encore' => ['postgres' => 'urls', 'migrations' => 'db/migrations', 'redis' => null, 'secrets' => []]]);
+    $application = Application::factory()->for($server->team)->for($server)->create(['type' => ApplicationType::Go, 'framework' => 'encore', 'stack' => ['language_tooling' => $tooling->toArray()]]);
+    $go = ApplicationType::Go->language();
+
+    expect($go->migrations($application, goDeployStack($tooling)))->toBe([]);
+
+    $application->databases()->attach(ManagedDatabase::factory()->for($server)->for($server->team)->postgres()->create()->getKey());
+
+    expect($go->migrations($application->refresh(), goDeployStack($tooling)))->toBe([
+        GO_BIN . " run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1 -path 'db/migrations' -database 'pgx5:///' up",
+    ]);
+});
+
+test('an Encore deploy notes each declared database that has nothing of its kind connected', function () {
+    $server = Server::factory()->create();
+    $application = Application::factory()->for($server->team)->for($server)->create(['type' => ApplicationType::Go, 'framework' => 'encore']);
+    $facts = new RepositoryFacts(['go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n"], markers: ['go.sum'], complete: true, goLines: ['main.go' => [
+        [1, 'package main'], [6, '"sdk.encore.dev/v2/storage/postgres"'], [7, '"sdk.encore.dev/v2/storage/redis"'],
+        [10, 'var db = postgres.NewDatabase("urls", postgres.DatabaseConfig{'], [14, 'var Sessions = redis.NewDatabase("sessions", redis.DatabaseConfig{})'],
+    ]]);
+    $go = ApplicationType::Go->language();
+
+    expect($go->deployNotes($application, $facts))->toBe([
+        "encore: the service declares the Postgres database urls, and no PostgreSQL database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.",
+        "encore: the service declares the Redis database sessions, and no Redis database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.",
+    ]);
+
+    $application->databases()->attach(ManagedDatabase::factory()->for($server)->for($server->team)->postgres()->create()->getKey());
+
+    expect($go->deployNotes($application->refresh(), $facts))->toHaveCount(1);
+});
+
+test('an Encore web unit loads its infrastructure config as a credential, and a worker or a service with none does not', function () {
+    $declaring = goDeployApp(['framework' => 'encore'], goDeployTooling(['mains' => ['.' => 'urls'], 'web' => '.', 'encore' => ['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => null, 'secrets' => []]]));
+    $plain = goDeployApp(['framework' => 'encore'], goDeployTooling(['mains' => ['.' => 'hello'], 'web' => '.']));
+    $builder = app(SystemdUnitBuilder::class);
+    $lines = ["LoadCredential=encore-infra.json:/etc/coresmith/env/shop.encore.json\n", "Environment=\"ENCORE_INFRA_CONFIG_PATH=/run/credentials/%n/encore-infra.json\"\n"];
+
+    expect($builder->build($declaring, 'web', (string) $builder->webCommand($declaring)))->toContain(...$lines)
+        ->and($builder->build($declaring, 'worker', 'sleep infinity'))->not->toContain('LoadCredential=')
+        ->and($builder->build($plain, 'web', (string) $builder->webCommand($plain)))->not->toContain('LoadCredential=');
 });
 
 test('an Encore web unit listens on ENCORE_LISTEN_ADDR on loopback', function () {

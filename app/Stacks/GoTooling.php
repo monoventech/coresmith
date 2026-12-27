@@ -20,6 +20,10 @@ final readonly class GoTooling
 
     public const VERSION = '/^v\d+\.\d+\.\d+(?:-[\w.]+)?\z/';
 
+    public const ENCORE_NAME = '/^[a-z][a-z0-9_-]{0,62}\z/';
+
+    public const ENCORE_SECRET = '/^[A-Za-z][A-Za-z0-9_]{0,127}\z/';
+
     /**
      * @param  array<string, string>  $mains
      * @param  array<string, string>  $listen
@@ -33,6 +37,7 @@ final readonly class GoTooling
         public ?string $flag,
         public bool $grpc,
         public ?string $goose,
+        public ?array $encore = null,
     ) {}
 
     /**
@@ -58,7 +63,27 @@ final readonly class GoTooling
         $templ = is_string($data['templ'] ?? null) && preg_match(self::TEMPL, $data['templ']) === 1 ? $data['templ'] : null;
         $goose = is_string($data['goose'] ?? null) && preg_match(self::VERSION, $data['goose']) === 1 ? $data['goose'] : null;
 
-        return new self($mains, $web, ($data['vendored'] ?? false) === true, $templ, $listen, $flag, ($data['grpc'] ?? false) === true, $goose);
+        return new self($mains, $web, ($data['vendored'] ?? false) === true, $templ, $listen, $flag, ($data['grpc'] ?? false) === true, $goose, self::encore($data['encore'] ?? null));
+    }
+
+    /**
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>}|null
+     */
+    public static function encore(mixed $data): ?array
+    {
+        if (!is_array($data)) {
+            return null;
+        }
+
+        $name = fn(mixed $value): ?string => is_string($value) && preg_match(self::ENCORE_NAME, $value) === 1 ? $value : null;
+        $migrations = $data['migrations'] ?? null;
+
+        return [
+            'postgres' => $name($data['postgres'] ?? null),
+            'migrations' => is_string($migrations) && $migrations !== '.' && preg_match(self::PACKAGE, $migrations) === 1 && !str_contains($migrations, '..') ? $migrations : null,
+            'redis' => $name($data['redis'] ?? null),
+            'secrets' => array_values(array_filter((array) ($data['secrets'] ?? []), fn(mixed $secret): bool => is_string($secret) && preg_match(self::ENCORE_SECRET, $secret) === 1)),
+        ];
     }
 
     /**
@@ -75,6 +100,7 @@ final readonly class GoTooling
             'flag' => $this->flag,
             'grpc' => $this->grpc,
             'goose' => $this->goose,
+            'encore' => $this->encore,
         ];
     }
 

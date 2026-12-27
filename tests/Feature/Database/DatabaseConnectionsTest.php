@@ -82,6 +82,19 @@ test('a Laravel Go app gets a DATABASE_URL and a REDIS_URL, even beside a DB_HOS
         ->and($connections->variables($application, connectionsDatabase($server, 'redis', ['name' => 'jobs', 'port' => 6384])))->toBe(['REDIS_URL' => 'redis://:p%40ss%2Fword@127.0.0.1:6384']);
 });
 
+test('an Encore service gets DATABASE_URL and the PG variables its migrations read, so no password reaches a command line', function () {
+    $server = connectionsServer();
+
+    expect(app(DatabaseConnections::class)->variables(connectionsApp($server, ['type' => ApplicationType::Go, 'framework' => 'encore']), connectionsDatabase($server)))->toBe([
+        'DATABASE_URL' => 'postgresql://shop:p%40ss%2Fword@127.0.0.1:5432/shop',
+        'PGHOST' => '127.0.0.1',
+        'PGPORT' => '5432',
+        'PGUSER' => 'shop',
+        'PGPASSWORD' => 'p@ss/word',
+        'PGDATABASE' => 'shop',
+    ]);
+});
+
 test('a Spring Boot app gets the Spring datasource settings', function () {
     $server = connectionsServer();
 

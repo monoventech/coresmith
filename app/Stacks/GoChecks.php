@@ -66,6 +66,14 @@ final readonly class GoChecks
             return new Blocker('framework', "{$file} line {$number} imports {$package}, which needs the runtime config Encore gives its services, and Coresmith doesn't write one.", 'Deploy this service with Encore. Coresmith deploys Encore services that import only sdk.encore.dev/v2.');
         }
 
+        $resources = $source->encoreResources();
+
+        foreach (['postgres' => 'Postgres', 'redis' => 'Redis'] as $kind => $label) {
+            if (count($resources[$kind]) > 1) {
+                return new Blocker('framework', "This service declares two {$label} databases, {$resources[$kind][0]} and {$resources[$kind][1]}, and Coresmith gives an Encore service one.", 'Keep one in this service and move the other into a service of its own.');
+            }
+        }
+
         if (!$facts->exists('go.sum')) {
             return new Blocker('repository', "There is no go.sum {$facts->at()}, and an Encore service needs its SDK pinned there to build with go build.", "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.");
         }
