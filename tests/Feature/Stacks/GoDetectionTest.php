@@ -237,12 +237,12 @@ test('an Encore v2 service records the Postgres and Redis databases and secrets 
         "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
     );
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret']])
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => []])
         ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
 test('an Encore v2 service on the SDK alone records no infrastructure', function () {
-    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => []])
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => []])
         ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
 });
 
@@ -324,5 +324,29 @@ test('commented-out Encore declarations and a name declared twice count once', f
 test("an Encore service that reaches another service's database by name declares it too", function () {
     $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => []]);
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => []]);
 });
+
+test('an Encore service records the cron jobs it declares, with each interval as a cron schedule', function () {
+    $facts = goEncoreService(
+        "var cleanup = cron.NewJob(\"cleanup\", cron.JobConfig{\n\tTitle: \"Clean up\",\n\tPath:  \"/internal/cleanup\",\n\tEvery: 2 * cron.Hour,\n})\n\nvar digest = cron.NewJob(\"daily-digest\", cron.JobConfig{\n\tPath:     \"/internal/digest\",\n\tSchedule: \"30 6 * * 1-5\",\n})\n\nvar tick = cron.NewJob(\"tick\", cron.JobConfig{Path: \"/internal/tick\", Every: 10 * cron.Minute})\nvar hourly = cron.NewJob(\"hourly\", cron.JobConfig{Path: \"/internal/hourly\", Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['cron'])->toBe([
+        ['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *'],
+        ['id' => 'daily-digest', 'path' => '/internal/digest', 'schedule' => '30 6 * * 1-5'],
+        ['id' => 'tick', 'path' => '/internal/tick', 'schedule' => '*/10 * * * *'],
+        ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
+    ])->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test('an Encore cron job Coresmith cannot schedule is refused, naming it', function (string $config, string $reason, string $fix) {
+    $facts = goEncoreService("var job = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync\", {$config}})\n", "\t\"sdk.encore.dev/v2/cron\"\n");
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
+})->with([
+    'every 90 minutes' => ['Every: 90 * cron.Minute', "The cron job sync runs every 90 minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every that divides an hour or a day evenly.'],
+    'an interval from elsewhere' => ['Every: syncEvery', "Coresmith couldn't read how often the cron job sync runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'],
+    'a schedule that is not five fields' => ['Schedule: "@daily"', "The cron job sync has the schedule @daily, which isn't a five-field cron expression.", 'Write it as five fields, such as "0 4 * * *".'],
+]);

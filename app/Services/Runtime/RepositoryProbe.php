@@ -38,7 +38,7 @@ final class RepositoryProbe
 
     public const GO_GLOBS = ['*.go', '*/*.go', '*/*/*.go'];
 
-    public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:|sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:';
+    public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:|sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:';
 
     public const GO_LINES_PER_FILE = 60;
 

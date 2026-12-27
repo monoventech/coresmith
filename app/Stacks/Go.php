@@ -256,7 +256,9 @@ final readonly class Go implements Language
     {
         $resources = $source->encoreResources();
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets']]);
+        $cron = array_map(fn(array $job): array => ['id' => $job['id'], 'path' => $job['path'], 'schedule' => GoSource::encoreSchedule($job['every'], $job['schedule'])], $resources['cron']);
+
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron]);
     }
 
     /**

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace App\Stacks;
 
+use App\Services\Deployment\CrontabBuilder;
 use App\Services\Runtime\RepositoryFacts;
 
 final readonly class GoSource
@@ -34,7 +35,7 @@ final readonly class GoSource
 
     private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
 
-    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets'];
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron'];
 
     /**
      * @param  array<string, list<array{int, string}>>  $lines
@@ -155,12 +156,14 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>}
+     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{id: string, path: ?string, every: ?string, schedule: ?string}>}
      */
     public function encoreResources(): array
     {
         $aliases = [];
         $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => []];
+        $jobs = [];
+        $job = null;
 
         foreach ($this->encoreLines() as [, , $text]) {
             if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && in_array($matches[2], self::ENCORE_PROVIDED, true)) {
@@ -184,9 +187,56 @@ final readonly class GoSource
             if ($found['migrations'] === null && $declared !== null && $file === $declared[0] && $number >= $declared[1] && preg_match('/\bMigrations:\s*"([^"]+)"/', $text, $matches) === 1) {
                 $found['migrations'] = self::encorePath(dirname($file), $matches[1]);
             }
+
+            if (preg_match('/\b(\w+)\.NewJob\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'cron') {
+                $job = count($jobs);
+                $jobs[$job] = ['file' => $file, 'id' => $matches[2], 'path' => null, 'every' => null, 'schedule' => null];
+            }
+
+            if ($job !== null && $jobs[$job]['file'] === $file) {
+                foreach (['path' => '/\bPath:\s*"([^"]+)"/', 'every' => '/\bEvery:\s*([^,}]+)/', 'schedule' => '/\bSchedule:\s*"([^"]+)"/'] as $field => $pattern) {
+                    if ($jobs[$job][$field] === null && preg_match($pattern, $text, $matches) === 1) {
+                        $jobs[$job][$field] = trim($matches[1]);
+                    }
+                }
+            }
         }
 
-        return ['postgres' => array_values(array_unique($found['postgres'])), 'migrations' => $found['migrations'], 'redis' => array_values(array_unique($found['redis'])), 'secrets' => array_values(array_unique($found['secrets']))];
+        return [
+            'postgres' => array_values(array_unique($found['postgres'])),
+            'migrations' => $found['migrations'],
+            'redis' => array_values(array_unique($found['redis'])),
+            'secrets' => array_values(array_unique($found['secrets'])),
+            'cron' => array_map(fn(array $entry): array => ['id' => $entry['id'], 'path' => $entry['path'], 'every' => $entry['every'], 'schedule' => $entry['schedule']], $jobs),
+        ];
+    }
+
+    public static function encoreMinutes(?string $every): ?int
+    {
+        if ($every === null || preg_match('/^(?:(\d+)\s*\*\s*)?\w+\.(Minute|Hour)(?:\s*\*\s*(\d+))?$/', $every, $matches) !== 1) {
+            return null;
+        }
+
+        $count = (int) (($matches[1] ?? '') !== '' ? $matches[1] : (($matches[3] ?? '') !== '' ? $matches[3] : 1));
+
+        return $count * ($matches[2] === 'Hour' ? 60 : 1);
+    }
+
+    public static function encoreSchedule(?string $every, ?string $schedule): ?string
+    {
+        if ($schedule !== null) {
+            return preg_match(CrontabBuilder::SCHEDULE_PATTERN, $schedule) === 1 ? $schedule : null;
+        }
+
+        $minutes = self::encoreMinutes($every);
+
+        return match (true) {
+            $minutes === null || $minutes < 1 => null,
+            $minutes < 60 && 60 % $minutes === 0 => $minutes === 1 ? '* * * * *' : "*/{$minutes} * * * *",
+            $minutes === 1440 => '0 0 * * *',
+            $minutes % 60 === 0 && $minutes < 1440 && 24 % intdiv($minutes, 60) === 0 => $minutes === 60 ? '0 * * * *' : '0 */' . intdiv($minutes, 60) . ' * * *',
+            default => null,
+        };
     }
 
     private static function encorePath(string $directory, string $path): string

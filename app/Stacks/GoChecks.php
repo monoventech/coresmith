@@ -74,6 +74,20 @@ final readonly class GoChecks
             }
         }
 
+        foreach ($resources['cron'] as $job) {
+            if (GoSource::encoreSchedule($job['every'], $job['schedule']) !== null) {
+                continue;
+            }
+
+            $minutes = GoSource::encoreMinutes($job['every']);
+
+            return match (true) {
+                $job['schedule'] !== null => new Blocker('framework', "The cron job {$job['id']} has the schedule {$job['schedule']}, which isn't a five-field cron expression.", 'Write it as five fields, such as "0 4 * * *".'),
+                $minutes !== null => new Blocker('framework', "The cron job {$job['id']} runs every {$minutes} minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every that divides an hour or a day evenly.'),
+                default => new Blocker('framework', "Coresmith couldn't read how often the cron job {$job['id']} runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'),
+            };
+        }
+
         if (!$facts->exists('go.sum')) {
             return new Blocker('repository', "There is no go.sum {$facts->at()}, and an Encore service needs its SDK pinned there to build with go build.", "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.");
         }
