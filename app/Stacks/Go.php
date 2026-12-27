@@ -81,7 +81,7 @@ final readonly class Go implements Language
         $encore = $tooling?->encore;
 
         if ($encore !== null && $encore['postgres'] !== null && $encore['migrations'] !== null) {
-            return $go === null || !$application->databases()->where('type', DatabaseType::Postgresql->value)->exists() ? [] : ["{$go} run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@" . self::MIGRATE . ' -path ' . escapeshellarg($encore['migrations']) . ' -database "pgx5://${DATABASE_URL#*://}" up'];
+            return $go === null || !$application->databases()->where('type', DatabaseType::Postgresql->value)->exists() ? [] : ["{$go} run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@" . self::MIGRATE . ' -path ' . escapeshellarg($encore['migrations']) . " -database 'pgx5:///' up"];
         }
 
         $environment = (string) $application->env_variables;

@@ -52,7 +52,7 @@ final class SystemdUnitBuilder
         $appRoot = ReleasePaths::ROOT . '/' . $slug;
         $installs = AsdfManager::DATA_DIR;
         $listen = $process === 'web' ? $this->environment($application->type->language()->listenEnvironment($application)) : '';
-        $encore = $process === 'web' && EncoreInfraConfig::declared($application) !== null ? 'LoadCredential=encore-infra.json:' . $paths->encoreConfig() . "\n" . $this->environment(['ENCORE_INFRA_CONFIG_PATH' => '%d/encore-infra.json']) : '';
+        $encore = $process === 'web' && EncoreInfraConfig::declared($application) !== null ? 'LoadCredential=encore-infra.json:' . $paths->encoreConfig() . "\n" . $this->environment(['ENCORE_INFRA_CONFIG_PATH' => '/run/credentials/%n/encore-infra.json']) : '';
         $production = $this->environment([...app(StackDefaults::class)->process($application), ...($application->type->language()->usesFpm() ? ['PHP_INI_SCAN_DIR' => PhpLimits::scanDir($application)] : [])]);
         $command = $process === 'web' ? $command : $this->workerCommand($command);
         $umask = AppAccount::UMASK;

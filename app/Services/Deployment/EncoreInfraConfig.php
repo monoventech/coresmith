@@ -14,6 +14,7 @@ use App\Models\ManagedDatabase;
 use App\Services\Database\DatabaseConnections;
 use App\Stacks\GoFrameworks;
 use App\Stacks\GoTooling;
+use Illuminate\Support\Collection;
 
 final readonly class EncoreInfraConfig
 {
@@ -44,8 +45,9 @@ final readonly class EncoreInfraConfig
         }
 
         $databases = $application->databases()->get();
-        $postgres = $databases->first(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Postgresql);
-        $redis = $databases->first(fn(ManagedDatabase $database): bool => $database->type === DatabaseType::Redis);
+        $variables = $this->environment->parse((string) $application->env_variables);
+        $postgres = $this->connected($application, $databases, DatabaseType::Postgresql, $variables['DATABASE_URL'] ?? null);
+        $redis = $this->connected($application, $databases, DatabaseType::Redis, $variables['REDIS_URL'] ?? null);
         $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production']];
 
         if ($encore['postgres'] !== null && $postgres !== null) {
@@ -58,8 +60,22 @@ final readonly class EncoreInfraConfig
             $config['redis'] = [$encore['redis'] => ['host' => "{$host}:{$port}", 'tls_config' => ['disabled' => true], ...($password === '' ? [] : ['auth' => ['type' => 'auth_string', 'auth_string' => $password]])]];
         }
 
-        $secrets = array_intersect_key($this->environment->parse((string) $application->env_variables), array_flip($encore['secrets']));
+        $secrets = array_intersect_key($variables, array_flip($encore['secrets']));
 
         return $secrets === [] ? $config : [...$config, 'secrets' => $secrets];
+    }
+
+    /**
+     * @param  Collection<int, ManagedDatabase>  $databases
+     */
+    private function connected(Application $application, Collection $databases, DatabaseType $type, ?string $url): ?ManagedDatabase
+    {
+        $candidates = $databases->filter(fn(ManagedDatabase $database): bool => $database->type === $type)->values();
+
+        return $candidates->first(function (ManagedDatabase $database) use ($application, $url): bool {
+            [$host, $port] = $this->connections->address($application, $database);
+
+            return $url !== null && $this->connections->url($database, $host, $port) === $url;
+        }) ?? $candidates->first();
     }
 }

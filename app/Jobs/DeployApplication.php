@@ -93,6 +93,7 @@ use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
 use App\Services\SSH\SSHResult;
+use App\Stacks\GoFrameworks;
 use App\Stacks\Php;
 use Closure;
 use Illuminate\Cache\Lock;
@@ -379,11 +380,15 @@ final class DeployApplication implements ShouldQueue
         $settings = app(AppSettings::class);
         $application = $application->fresh();
 
-        if ($application?->current_release === null || $application->running_env === null || $settings->same($settings->running($application), (string) $application->env_variables)) {
+        if ($application?->current_release === null) {
             return;
         }
 
-        rescue(fn() => app(EnvironmentFile::class)->write($connection, $settings->as($application, $settings->running($application))));
+        if ($application->running_env !== null && !$settings->same($settings->running($application), (string) $application->env_variables)) {
+            rescue(fn() => app(EnvironmentFile::class)->write($connection, $settings->as($application, $settings->running($application))));
+        } elseif ($application->framework === GoFrameworks::ENCORE) {
+            rescue(fn() => app(EnvironmentFile::class)->writeEncore($connection, $application));
+        }
     }
 
     private function holdsLock(): bool

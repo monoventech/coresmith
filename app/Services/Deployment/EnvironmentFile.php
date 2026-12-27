@@ -39,7 +39,7 @@ final class EnvironmentFile
     /**
      * @param  array<string, mixed>|null  $stack
      */
-    private function writeEncore(SSHConnection $connection, Application $application, ?array $stack): void
+    public function writeEncore(SSHConnection $connection, Application $application, ?array $stack = null): void
     {
         $path = (new ReleasePaths($application))->encoreConfig();
         $file = escapeshellarg($path);

@@ -8,6 +8,7 @@ use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Services\Deployment\EncoreInfraConfig;
 use App\Services\Deployment\EnvironmentFile;
+use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\SSH\SSHConnection;
 use Tests\Support\FakeSSHTransport;
 
@@ -93,4 +94,20 @@ test('a deploy writes the config from the stack it is deploying, before the app 
         'metadata' => ['app_id' => 'urls', 'env_name' => 'production', 'env_type' => 'production'],
         'secrets' => ['APIKey' => 's3cret'],
     ]);
+});
+
+test("with two PostgreSQL databases connected, as during a switch, the config follows the one the app's DATABASE_URL names", function () {
+    $server = Server::factory()->create();
+    $old = encoreConfigDatabase($server, 'postgres', ['name' => 'urls_old', 'db_user' => 'old', 'db_password' => 'old-pw']);
+    $new = encoreConfigDatabase($server, 'postgres', ['name' => 'urls_new', 'db_user' => 'new', 'db_password' => 'new-pw']);
+    $application = encoreConfigApp($server, ['postgres' => 'urls', 'migrations' => null, 'redis' => null, 'secrets' => []], ['env_variables' => "DATABASE_URL=postgresql://new:new-pw@127.0.0.1:5432/urls_new\n"]);
+    $application->databases()->attach([$old->getKey(), $new->getKey()]);
+
+    expect(app(EncoreInfraConfig::class)->for($application)['sql_servers'][0]['databases']['urls'])->toBe(['name' => 'urls_new', 'username' => 'new', 'password' => 'new-pw']);
+});
+
+test('removing an app, or clearing it from a server after a move, deletes its Encore config with its settings', function () {
+    $application = encoreConfigApp(Server::factory()->create(), ['postgres' => 'urls', 'migrations' => null, 'redis' => null, 'secrets' => []]);
+
+    expect(RemovedApplicationFolders::command($application))->toContain("'/etc/coresmith/env/urls.env' '/etc/coresmith/env/urls.encore.json'");
 });

@@ -168,17 +168,32 @@ final readonly class GoSource
             }
         }
 
-        foreach ($this->encoreLines() as [, , $text]) {
-            if (preg_match('/\b(\w+)\.NewDatabase\(\s*"([^"]+)"/', $text, $matches) === 1 && in_array($aliases[$matches[1]] ?? null, ['postgres', 'redis'], true)) {
-                $found[$aliases[$matches[1]]][] = $matches[2];
+        $declared = null;
+
+        foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (preg_match('/\b(\w+)\.(NewDatabase|Named)\(\s*"([^"]+)"/', $text, $matches) === 1 && in_array($aliases[$matches[1]] ?? null, ['postgres', 'redis'], true)) {
+                $found[$aliases[$matches[1]]][] = $matches[3];
+
+                if ($aliases[$matches[1]] === 'postgres' && $matches[2] === 'NewDatabase') {
+                    $declared ??= [$file, $number];
+                }
             } elseif (preg_match('/\b(\w+)\.New\[[^\]]+\]\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'secrets') {
                 $found['secrets'][] = $matches[2];
-            } elseif (preg_match('/^Migrations:\s*"([^"]+)"/', $text, $matches) === 1) {
-                $found['migrations'] ??= $matches[1];
+            }
+
+            if ($found['migrations'] === null && $declared !== null && $file === $declared[0] && $number >= $declared[1] && preg_match('/\bMigrations:\s*"([^"]+)"/', $text, $matches) === 1) {
+                $found['migrations'] = self::encorePath(dirname($file), $matches[1]);
             }
         }
 
-        return $found;
+        return ['postgres' => array_values(array_unique($found['postgres'])), 'migrations' => $found['migrations'], 'redis' => array_values(array_unique($found['redis'])), 'secrets' => array_values(array_unique($found['secrets']))];
+    }
+
+    private static function encorePath(string $directory, string $path): string
+    {
+        $path = rtrim((string) preg_replace('~^(?:\./)+~', '', $path), '/');
+
+        return $directory === '.' || $path === '' ? $path : "{$directory}/{$path}";
     }
 
     /**
@@ -194,7 +209,7 @@ final readonly class GoSource
             }
 
             foreach ($package['lines'] as [$file, $number, $text]) {
-                if (!str_ends_with($file, '_test.go')) {
+                if (!str_ends_with($file, '_test.go') && !str_starts_with(trim($text), '//')) {
                     $lines[] = [$file, $number, trim($text)];
                 }
             }

@@ -47,6 +47,7 @@ final readonly class DatabaseConnections
         return match ($style) {
             'laravel' => ['DB_CONNECTION' => $postgres ? 'pgsql' : 'mysql', 'DB_HOST' => $host, 'DB_PORT' => $port, 'DB_DATABASE' => $name, 'DB_USERNAME' => $user, 'DB_PASSWORD' => $password, ...$this->named($application, ['DB_URL', 'DATABASE_URL'], $database, $host, $port)],
             'spring' => ['SPRING_DATASOURCE_URL' => 'jdbc:' . ($postgres ? 'postgresql' : 'mysql') . '://' . $host . ':' . $port . '/' . $name, 'SPRING_DATASOURCE_USERNAME' => $user, 'SPRING_DATASOURCE_PASSWORD' => $password],
+            'encore' => ['DATABASE_URL' => $this->url($database, $host, $port), ...($postgres ? ['PGHOST' => $host, 'PGPORT' => $port, 'PGUSER' => $user, 'PGPASSWORD' => $password, 'PGDATABASE' => $name] : [])],
             default => ['DATABASE_URL' => $this->url($database, $host, $port)],
         };
     }
@@ -185,6 +186,7 @@ final readonly class DatabaseConnections
 
         return match (true) {
             in_array($framework, ['laravel-rust', 'laravel-go'], true) => 'url',
+            $framework === 'encore' => 'encore',
             $framework === 'laravel' || array_intersect(self::LARAVEL_STYLE, $keys) !== [] => 'laravel',
             in_array($framework, ['spring-boot', 'jhipster'], true) || array_intersect(self::SPRING_STYLE, $keys) !== [] => 'spring',
             default => 'url',

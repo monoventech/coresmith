@@ -149,7 +149,7 @@ test("an Encore service's migrations run with golang-migrate against its connect
     $application->databases()->attach(ManagedDatabase::factory()->for($server)->for($server->team)->postgres()->create()->getKey());
 
     expect($go->migrations($application->refresh(), goDeployStack($tooling)))->toBe([
-        GO_BIN . " run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1 -path 'db/migrations' -database \"pgx5://\${DATABASE_URL#*://}\" up",
+        GO_BIN . " run -tags pgx5 github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1 -path 'db/migrations' -database 'pgx5:///' up",
     ]);
 });
 
@@ -176,7 +176,7 @@ test('an Encore web unit loads its infrastructure config as a credential, and a 
     $declaring = goDeployApp(['framework' => 'encore'], goDeployTooling(['mains' => ['.' => 'urls'], 'web' => '.', 'encore' => ['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => null, 'secrets' => []]]));
     $plain = goDeployApp(['framework' => 'encore'], goDeployTooling(['mains' => ['.' => 'hello'], 'web' => '.']));
     $builder = app(SystemdUnitBuilder::class);
-    $lines = ["LoadCredential=encore-infra.json:/etc/coresmith/env/shop.encore.json\n", "Environment=\"ENCORE_INFRA_CONFIG_PATH=%d/encore-infra.json\"\n"];
+    $lines = ["LoadCredential=encore-infra.json:/etc/coresmith/env/shop.encore.json\n", "Environment=\"ENCORE_INFRA_CONFIG_PATH=/run/credentials/%n/encore-infra.json\"\n"];
 
     expect($builder->build($declaring, 'web', (string) $builder->webCommand($declaring)))->toContain(...$lines)
         ->and($builder->build($declaring, 'worker', 'sleep infinity'))->not->toContain('LoadCredential=')

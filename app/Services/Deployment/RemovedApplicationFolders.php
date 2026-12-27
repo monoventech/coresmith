@@ -106,6 +106,7 @@ final class RemovedApplicationFolders
             $paths->base(),
             CrontabBuilder::RECORDS . '/' . $slug,
             $paths->envFile(),
+            $paths->encoreConfig(),
             app(FpmPoolBuilder::class)->poolPath($application),
             PhpLimits::directory($application),
             app(LogRotateBuilder::class)->path($application),
