@@ -101,7 +101,7 @@ final class RepositoryProbe
     if [ -f go.mod ] && [ ! -L go.mod ]; then
       encore=""
       if [ -f encore.service.json ] && [ ! -L encore.service.json ]; then
-        encore=$(grep -rlF --include='*.go' 'sdk.encore.dev/v2' . 2>/dev/null | sed 's|^\./||' | head -n {encorefiles})
+        encore=$(grep -rlF --include='*.go' --exclude-dir=.git --exclude-dir=vendor --exclude-dir=node_modules --exclude-dir=testdata 'sdk.encore.dev/v2' . 2>/dev/null | sed 's|^\./||' | head -n {encorefiles})
       fi
       for f in $(printf '%s\n' {goglobs} $encore | awk '!seen[$0]++'); do
         case "/$f" in */vendor/*|*/testdata/*|*/examples/*|*/example/*|*/_examples/*|*/.*|*_test.go) continue ;; esac
