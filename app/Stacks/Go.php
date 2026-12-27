@@ -195,6 +195,7 @@ final readonly class Go implements Language
             $web === null ? null : $source->flag($web),
             $web !== null && $source->grpcOnly($web),
             $module?->requires('github.com/pressly/goose'),
+            $module?->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source),
         ))->toArray();
     }
 
@@ -235,6 +236,16 @@ final readonly class Go implements Language
         $missing = ProxyTrust::missing(ApplicationType::Go, $application->framework, $facts);
 
         return $missing === null ? [] : ["laravel go: {$missing['file']} trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add {$missing['line']} to its Middleware option, then deploy."];
+    }
+
+    /**
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>}|null
+     */
+    private function encore(GoSource $source): ?array
+    {
+        $resources = $source->encoreResources();
+
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets']]);
     }
 
     private function go(Stack $stack): ?string

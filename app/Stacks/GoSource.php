@@ -32,6 +32,10 @@ final readonly class GoSource
 
     private const LITERAL_PORT = '/"(?:[A-Za-z0-9.\-]*|\[[0-9A-Fa-f:]*\])?:(\d{2,5})"/';
 
+    private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
+
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets'];
+
     /**
      * @param  array<string, list<array{int, string}>>  $lines
      */
@@ -141,19 +145,62 @@ final readonly class GoSource
      */
     public function encoreImport(): ?array
     {
+        foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && !in_array($matches[2], self::ENCORE_PROVIDED, true)) {
+                return [$file, $number, 'sdk.encore.dev/v2/' . $matches[2]];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>}
+     */
+    public function encoreResources(): array
+    {
+        $aliases = [];
+        $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => []];
+
+        foreach ($this->encoreLines() as [, , $text]) {
+            if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && in_array($matches[2], self::ENCORE_PROVIDED, true)) {
+                $aliases[$matches[1] !== '' ? $matches[1] : basename($matches[2])] = basename($matches[2]);
+            }
+        }
+
+        foreach ($this->encoreLines() as [, , $text]) {
+            if (preg_match('/\b(\w+)\.NewDatabase\(\s*"([^"]+)"/', $text, $matches) === 1 && in_array($aliases[$matches[1]] ?? null, ['postgres', 'redis'], true)) {
+                $found[$aliases[$matches[1]]][] = $matches[2];
+            } elseif (preg_match('/\b(\w+)\.New\[[^\]]+\]\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'secrets') {
+                $found['secrets'][] = $matches[2];
+            } elseif (preg_match('/^Migrations:\s*"([^"]+)"/', $text, $matches) === 1) {
+                $found['migrations'] ??= $matches[1];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
+     * @return list<array{string, int, string}>
+     */
+    private function encoreLines(): array
+    {
+        $lines = [];
+
         foreach ($this->packages() as $directory => $package) {
             if ($this->skipped($directory)) {
                 continue;
             }
 
             foreach ($package['lines'] as [$file, $number, $text]) {
-                if (!str_ends_with($file, '_test.go') && preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"(sdk\.encore\.dev/v2/[^"]+)"$~', trim($text), $matches) === 1) {
-                    return [$file, $number, $matches[1]];
+                if (!str_ends_with($file, '_test.go')) {
+                    $lines[] = [$file, $number, trim($text)];
                 }
             }
         }
 
-        return null;
+        return $lines;
     }
 
     public function cgo(): bool
