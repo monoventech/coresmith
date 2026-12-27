@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 namespace App\Stacks;
 
-use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\CronExpression;
 
 final readonly class GoTooling
 {
@@ -92,7 +92,7 @@ final readonly class GoTooling
             'cron' => array_values(array_filter((array) ($data['cron'] ?? []), fn(mixed $job): bool => is_array($job)
                 && is_string($job['id'] ?? null) && preg_match(self::ENCORE_JOB, $job['id']) === 1
                 && is_string($job['path'] ?? null) && preg_match(self::ENCORE_PATH, $job['path']) === 1 && !str_contains($job['path'], '..')
-                && is_string($job['schedule'] ?? null) && preg_match(CrontabBuilder::SCHEDULE_PATTERN, $job['schedule']) === 1)),
+                && is_string($job['schedule'] ?? null) && CronExpression::problem($job['schedule']) === null)),
         ];
     }
 

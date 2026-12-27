@@ -8,7 +8,7 @@ declare(strict_types=1);
 
 namespace App\Stacks;
 
-use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\CronExpression;
 use App\Services\Runtime\RepositoryFacts;
 
 final readonly class GoSource
@@ -156,14 +156,14 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{id: string, path: ?string, every: ?string, schedule: ?string}>}
+     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{file: string, line: int, id: ?string, path: ?string, every: ?string, schedule: ?string}>}
      */
     public function encoreResources(): array
     {
         $aliases = [];
         $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => []];
         $jobs = [];
-        $job = null;
+        $open = null;
 
         foreach ($this->encoreLines() as [, , $text]) {
             if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && in_array($matches[2], self::ENCORE_PROVIDED, true)) {
@@ -188,17 +188,26 @@ final readonly class GoSource
                 $found['migrations'] = self::encorePath(dirname($file), $matches[1]);
             }
 
-            if (preg_match('/\b(\w+)\.NewJob\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'cron') {
-                $job = count($jobs);
-                $jobs[$job] = ['file' => $file, 'id' => $matches[2], 'path' => null, 'every' => null, 'schedule' => null];
+            if (preg_match('/\b(\w+)\.NewJob\(/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'cron') {
+                $text = substr($text, $matches[0][1] + strlen($matches[0][0]));
+                $open = count($jobs);
+                $jobs[$open] = ['file' => $file, 'line' => $number, 'id' => preg_match('/^\s*"([^"]+)"/', $text, $id) === 1 ? $id[1] : null, 'path' => null, 'every' => null, 'schedule' => null];
+            } elseif ($open !== null && ($jobs[$open]['file'] !== $file || $text === '})')) {
+                $open = null;
             }
 
-            if ($job !== null && $jobs[$job]['file'] === $file) {
-                foreach (['path' => '/\bPath:\s*"([^"]+)"/', 'every' => '/\bEvery:\s*([^,}]+)/', 'schedule' => '/\bSchedule:\s*"([^"]+)"/'] as $field => $pattern) {
-                    if ($jobs[$job][$field] === null && preg_match($pattern, $text, $matches) === 1) {
-                        $jobs[$job][$field] = trim($matches[1]);
-                    }
+            if ($open === null) {
+                continue;
+            }
+
+            foreach (['path' => '/\bPath:\s*"([^"]*)"/', 'every' => '/\bEvery:\s*([^,}]+)/', 'schedule' => '/\bSchedule:\s*"([^"]*)"/'] as $field => $pattern) {
+                if ($jobs[$open][$field] === null && preg_match($pattern, $text, $matches) === 1) {
+                    $jobs[$open][$field] = trim($matches[1]);
                 }
+            }
+
+            if (str_contains($text, '})')) {
+                $open = null;
             }
         }
 
@@ -207,31 +216,44 @@ final readonly class GoSource
             'migrations' => $found['migrations'],
             'redis' => array_values(array_unique($found['redis'])),
             'secrets' => array_values(array_unique($found['secrets'])),
-            'cron' => array_map(fn(array $entry): array => ['id' => $entry['id'], 'path' => $entry['path'], 'every' => $entry['every'], 'schedule' => $entry['schedule']], $jobs),
+            'cron' => $jobs,
         ];
     }
 
-    public static function encoreMinutes(?string $every): ?int
+    public static function encoreSeconds(?string $every): ?int
     {
-        if ($every === null || preg_match('/^(?:(\d+)\s*\*\s*)?\w+\.(Minute|Hour)(?:\s*\*\s*(\d+))?$/', $every, $matches) !== 1) {
+        if ($every === null) {
             return null;
         }
 
-        $count = (int) (($matches[1] ?? '') !== '' ? $matches[1] : (($matches[3] ?? '') !== '' ? $matches[3] : 1));
+        $seconds = 0;
 
-        return $count * ($matches[2] === 'Hour' ? 60 : 1);
+        foreach (explode('+', $every) as $term) {
+            $term = trim($term);
+
+            if (preg_match('/^\d+$/', $term) === 1) {
+                $seconds += (int) $term;
+            } elseif (preg_match('/^(?:(\d+)\s*\*\s*)?\w+\.(Minute|Hour)(?:\s*\*\s*(\d+))?$/', $term, $matches) === 1) {
+                $seconds += (int) (($matches[1] ?? '') === '' ? 1 : $matches[1]) * (int) (($matches[3] ?? '') === '' ? 1 : $matches[3]) * ($matches[2] === 'Hour' ? 3600 : 60);
+            } else {
+                return null;
+            }
+        }
+
+        return $seconds;
     }
 
     public static function encoreSchedule(?string $every, ?string $schedule): ?string
     {
         if ($schedule !== null) {
-            return preg_match(CrontabBuilder::SCHEDULE_PATTERN, $schedule) === 1 ? $schedule : null;
+            return CronExpression::problem($schedule) === null ? $schedule : null;
         }
 
-        $minutes = self::encoreMinutes($every);
+        $seconds = self::encoreSeconds($every);
+        $minutes = $seconds === null || $seconds % 60 !== 0 ? 0 : intdiv($seconds, 60);
 
         return match (true) {
-            $minutes === null || $minutes < 1 => null,
+            $minutes < 1 => null,
             $minutes < 60 && 60 % $minutes === 0 => $minutes === 1 ? '* * * * *' : "*/{$minutes} * * * *",
             $minutes === 1440 => '0 0 * * *',
             $minutes % 60 === 0 && $minutes < 1440 && 24 % intdiv($minutes, 60) === 0 => $minutes === 60 ? '0 * * * *' : '0 */' . intdiv($minutes, 60) . ' * * *',
@@ -258,14 +280,63 @@ final readonly class GoSource
                 continue;
             }
 
+            $current = null;
+            $comment = false;
+
             foreach ($package['lines'] as [$file, $number, $text]) {
-                if (!str_ends_with($file, '_test.go') && !str_starts_with(trim($text), '//')) {
-                    $lines[] = [$file, $number, trim($text)];
+                if (str_ends_with($file, '_test.go')) {
+                    continue;
+                }
+
+                if ($file !== $current) {
+                    $current = $file;
+                    $comment = false;
+                }
+
+                $text = trim($text);
+
+                if ($comment || str_starts_with($text, '/*')) {
+                    $end = strpos($text, '*/', $comment ? 0 : 2);
+                    $comment = $end === false;
+                    $text = $end === false ? '' : trim(substr($text, $end + 2));
+                }
+
+                $text = self::code($text);
+
+                if ($text !== '') {
+                    $lines[] = [$file, $number, $text];
                 }
             }
         }
 
         return $lines;
+    }
+
+    private static function code(string $text): string
+    {
+        $quote = null;
+
+        for ($index = 0, $length = strlen($text); $index < $length; $index++) {
+            $character = $text[$index];
+
+            if ($quote !== null) {
+                if ($character === '\\' && $quote !== '`') {
+                    $index++;
+                } elseif ($character === $quote) {
+                    $quote = null;
+                }
+            } elseif ($character === '"' || $character === '`' || $character === "'") {
+                $quote = $character;
+            } elseif ($character === '/' && ($text[$index + 1] ?? '') === '/') {
+                return rtrim(substr($text, 0, $index));
+            } elseif ($character === '/' && ($text[$index + 1] ?? '') === '*') {
+                $end = strpos($text, '*/', $index + 2);
+
+                return rtrim(rtrim(substr($text, 0, $index)) . ($end === false ? '' : ' ' . self::code(trim(substr($text, $end + 2)))));
+            }
+        }
+
+        return $text;
     }
 
     public function cgo(): bool

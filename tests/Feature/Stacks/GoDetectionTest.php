@@ -23,7 +23,7 @@ function goFacts(array $files, array $markers = []): RepositoryFacts
         $goLines[$path] = [];
 
         foreach (preg_split('/\r\n|\n|\r/', $content) ?: [] as $index => $line) {
-            if (preg_match('~' . RepositoryProbe::GO_PATTERN . '~', $line) === 1) {
+            if (preg_match('~' . RepositoryProbe::goPattern($content) . '~', $line) === 1) {
                 $goLines[$path][] = [$index + 1, trim($line)];
             }
         }
@@ -286,12 +286,83 @@ test('an Encore v2 service that imports more of the SDK than its root is refused
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([[
         'field' => 'framework',
-        'reason' => "main.go line 7 imports {$package}, which needs the runtime config Encore gives its services, and Coresmith doesn't write one.",
-        'fix' => 'Deploy this service with Encore. Coresmith deploys Encore services that import only sdk.encore.dev/v2.',
+        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.",
+        'fix' => "Deploy this service with Encore, or remove what uses {$package}.",
     ]]);
 })->with([
     'object storage' => ['"sdk.encore.dev/v2/storage/objects"', 'sdk.encore.dev/v2/storage/objects'],
     'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
+    'Pub/Sub with a comment' => ['"sdk.encore.dev/v2/pubsub" // events', 'sdk.encore.dev/v2/pubsub'],
+    'calls to other services' => ['"sdk.encore.dev/v2/clients"', 'sdk.encore.dev/v2/clients'],
+]);
+
+test('an Encore cron job Coresmith cannot read is refused instead of dropped, naming what to change', function (string $declaration, string $imports, string $reason, string $fix) {
+    expect(goBlockers(goEncoreService($declaration, $imports), framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
+})->with([
+    'an ID on the next line' => [
+        "var job = cron.NewJob(\n\t\"sync\",\n\tcron.JobConfig{Path: \"/internal/sync\", Every: cron.Hour},\n)\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "main.go line 10 declares a cron job, and Coresmith couldn't read its ID there.",
+        'Write the ID on that line, like cron.NewJob("sync", cron.JobConfig{...}).',
+    ],
+    'an ID that is not kebab-case' => [
+        "var job = cron.NewJob(\"send_email\", cron.JobConfig{Path: \"/internal/send\", Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "The cron job send_email has an ID Encore doesn't accept.",
+        'Use lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like send-email.',
+    ],
+    'no path' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{\n\tEvery: cron.Hour,\n})\n\nvar routes = []Route{\n\t{Path: \"/users\"},\n}\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "Coresmith couldn't read the path the cron job sync calls.",
+        'Write its Path as a string that starts with /, like Path: "/internal/sync".',
+    ],
+    'a path from a constant' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{Path: syncPath, Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "Coresmith couldn't read the path the cron job sync calls.",
+        'Write its Path as a string that starts with /, like Path: "/internal/sync".',
+    ],
+    'a path with a query string' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync?full=1\", Every: cron.Hour})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        "Coresmith couldn't read the path the cron job sync calls.",
+        'Write its Path as a string that starts with /, like Path: "/internal/sync".',
+    ],
+    'both Every and Schedule' => [
+        "var job = cron.NewJob(\"sync\", cron.JobConfig{\n\tPath:     \"/internal/sync\",\n\tEvery:    cron.Hour,\n\tSchedule: \"0 4 * * *\",\n})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+        'The cron job sync has both an Every and a Schedule, and Encore allows only one.',
+        'Keep the one you mean and remove the other.',
+    ],
+]);
+
+test("an Encore cron job's fields come only from its own declaration, not from comments or later code", function (string $declaration, array $jobs) {
+    $facts = goEncoreService($declaration, "\t\"sdk.encore.dev/v2/cron\" // scheduled work\n");
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['cron'])->toBe($jobs)
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+})->with([
+    'a Schedule in a later struct' => [
+        "var job = cron.NewJob(\"cleanup\", cron.JobConfig{\n\tPath:  \"/internal/cleanup\",\n\tEvery: 2 * cron.Hour,\n})\n\nvar report = Report{Schedule: \"0 9 * * 1\"}\n",
+        [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *']],
+    ],
+    'a Schedule in a comment' => [
+        "var job = cron.NewJob(\"cleanup\", cron.JobConfig{\n\tPath:  \"/internal/cleanup\", // not Path: \"/old\"\n\tEvery: 2 * cron.Hour, // was Schedule: \"0 4 * * *\"\n})\n",
+        [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *']],
+    ],
+    'a job in a block comment' => [
+        "/*\nvar old = cron.NewJob(\"old\", cron.JobConfig{\n\tPath:  \"/internal/old\",\n\tEvery: cron.Hour,\n})\n*/\n\nvar job = cron.NewJob(\"cleanup\", cron.JobConfig{Path: \"/internal/cleanup\", Every: cron.Hour})\n",
+        [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 * * * *']],
+    ],
+    'an interval as a sum, or with two factors' => [
+        "var a = cron.NewJob(\"half-day\", cron.JobConfig{Path: \"/a\", Every: 2 * cron.Hour * 6})\nvar b = cron.NewJob(\"hour-and-a-half\", cron.JobConfig{Path: \"/b\", Every: cron.Hour + 30*cron.Minute + 30*cron.Minute})\nvar c = cron.NewJob(\"seconds\", cron.JobConfig{Path: \"/c\", Every: 3600})\n",
+        [
+            ['id' => 'half-day', 'path' => '/a', 'schedule' => '0 */12 * * *'],
+            ['id' => 'hour-and-a-half', 'path' => '/b', 'schedule' => '0 */2 * * *'],
+            ['id' => 'seconds', 'path' => '/c', 'schedule' => '0 * * * *'],
+        ],
+    ],
 ]);
 
 test("a port set in Beego's or go-zero's config file is refused with the framework's way to read PORT", function (string $framework, array $files, string $fix) {
@@ -346,7 +417,11 @@ test('an Encore cron job Coresmith cannot schedule is refused, naming it', funct
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
 })->with([
-    'every 90 minutes' => ['Every: 90 * cron.Minute', "The cron job sync runs every 90 minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every that divides an hour or a day evenly.'],
+    'every 90 minutes' => ['Every: 90 * cron.Minute', "The cron job sync runs every 90 minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every of minutes that divide 60 or hours that divide 24.'],
+    'every 90 minutes as a sum' => ['Every: cron.Hour + 30*cron.Minute', "The cron job sync runs every 90 minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every of minutes that divide 60 or hours that divide 24.'],
+    'every 90 seconds' => ['Every: 90', 'The cron job sync runs every 90 seconds, and cron runs a job at most once a minute.', 'Give it an Every of whole minutes, or a Schedule.'],
     'an interval from elsewhere' => ['Every: syncEvery', "Coresmith couldn't read how often the cron job sync runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'],
-    'a schedule that is not five fields' => ['Schedule: "@daily"', "The cron job sync has the schedule @daily, which isn't a five-field cron expression.", 'Write it as five fields, such as "0 4 * * *".'],
+    'a schedule that is not five fields' => ['Schedule: "@daily"', "The cron job sync has the schedule @daily, which Coresmith can't schedule. Write five fields separated by single spaces, using only digits and * / , - in each, such as */5 * * * *.", 'Change its Schedule, then deploy again.'],
+    'an hour past the last' => ['Schedule: "0 24 * * *"', "The cron job sync has the schedule 0 24 * * *, which Coresmith can't schedule. 24 isn't an hour. Hours run from 0 to 23.", 'Change its Schedule, then deploy again.'],
+    'a step with no range' => ['Schedule: "0/15 * * * *"', "The cron job sync has the schedule 0/15 * * * *, which Coresmith can't schedule. 0/15 has a step but no range. Write */15 or 0-59/15 instead.", 'Change its Schedule, then deploy again.'],
 ]);
