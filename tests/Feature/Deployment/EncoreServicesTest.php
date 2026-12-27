@@ -3,11 +3,18 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Enums\PowerState;
+use App\Jobs\RefreshEncoreCallers;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Deployment\EncoreInfraConfig;
 use App\Services\Deployment\EncoreServices;
+use App\Services\Deployment\EnvironmentFile;
 use App\Services\Runtime\RepositoryFacts;
+use App\Services\SSH\SSHConnection;
+use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Support\Facades\Queue;
+use Tests\Support\FakeSSHTransport;
 
 function encoreServicesApp(Server $server, string $slug, ?string $service, array $calls = [], array $attributes = []): Application
 {
@@ -97,3 +104,62 @@ function encoreServicesFacts(): RepositoryFacts
         goLines: ['main.go' => [[1, 'package main'], [6, 'encore "sdk.encore.dev/v2"'], [7, '"sdk.encore.dev/v2/clients"'], [10, 'var billing = clients.NewServiceClient("billing")'], [13, 'encore.Run(http.NewServeMux())']]],
     );
 }
+
+test('the services that call a service are the live ones on its team, from its repository', function () {
+    $server = Server::factory()->create();
+    $billing = encoreServicesApp($server, 'billing', 'billing');
+    $orders = encoreServicesApp($server, 'orders', 'orders', ['billing'], ['current_release' => '20261227-120000']);
+    encoreServicesApp($server, 'stopped', 'stopped', ['billing'], ['current_release' => '20261227-120000', 'power_state' => PowerState::Stopped]);
+    encoreServicesApp($server, 'never-deployed', 'fresh', ['billing'], ['current_release' => null]);
+    encoreServicesApp($server, 'stranger', 'stranger', ['billing'], ['current_release' => '20261227-120000', 'repository_url' => 'https://github.com/acme/elsewhere']);
+    encoreServicesApp($server, 'quiet', 'quiet', ['users'], ['current_release' => '20261227-120000']);
+
+    expect(app(EncoreServices::class)->callers($billing)->map->slug->all())->toBe(['orders']);
+});
+
+test("a caller's config is rewritten only when what it would hold has changed", function () {
+    $server = Server::factory()->create(['host_key_fingerprint' => null]);
+    $orders = encoreServicesApp($server, 'orders', 'orders', ['billing']);
+    encoreServicesApp($server, 'billing', 'billing', [], ['base_port' => 4420]);
+    $current = json_encode(app(EncoreInfraConfig::class)->for($orders), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+    $same = (new FakeSSHTransport)->respondTo("cat '/etc/coresmith/env/orders.encore.json'", $current);
+    $stale = (new FakeSSHTransport)->respondTo("cat '/etc/coresmith/env/orders.encore.json'", "{}\n");
+
+    expect(app(EnvironmentFile::class)->refreshEncore((new SSHConnection($server, $same))->connect(), $orders))->toBeFalse()
+        ->and($same->uploads())->toBe([])
+        ->and(app(EnvironmentFile::class)->refreshEncore((new SSHConnection($server, $stale))->connect(), $orders))->toBeTrue()
+        ->and($stale->uploads()['/etc/coresmith/env/orders.encore.json'] ?? null)->toBe($current);
+});
+
+test('a service that moves or changes its domain has its callers point at its new address, restarting only the ones that changed', function () {
+    Queue::fake();
+    $server = Server::factory()->create(['host_key_fingerprint' => null]);
+    $billing = encoreServicesApp($server, 'billing', 'billing', [], ['base_port' => 4420]);
+    encoreServicesApp($server, 'orders', 'orders', ['billing'], ['current_release' => '20261227-120000', 'processes' => [['name' => 'web']]]);
+    $transport = (new FakeSSHTransport)->respondTo("cat '/etc/coresmith/env/orders.encore.json'", "{}\n");
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app()->call([new RefreshEncoreCallers($billing), 'handle']);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    expect(json_decode($transport->uploads()['/etc/coresmith/env/orders.encore.json'] ?? 'null', true)['service_discovery'] ?? null)->toBe(['billing' => ['base_url' => 'http://127.0.0.1:4420']])
+        ->and(collect($transport->commands())->filter(fn(string $command): bool => str_starts_with($command, 'systemctl restart'))->values()->all())->toBe(["systemctl restart 'coresmith-app-orders-web'"]);
+});
+
+test("an Encore service's new domain or server sends its callers its new address, and other changes or apps don't", function () {
+    Queue::fake();
+    $server = Server::factory()->create();
+    $billing = encoreServicesApp($server, 'billing', 'billing');
+    $plain = Application::factory()->for($server->team)->for($server)->create(['framework' => 'chi', 'domain' => null]);
+
+    $billing->update(['name' => 'Billing service']);
+    $plain->update(['domain' => 'plain.example.com']);
+    Queue::assertNotPushed(RefreshEncoreCallers::class);
+
+    $billing->update(['domain' => 'billing.example.com']);
+    $billing->update(['server_id' => Server::factory()->for($server->team)->create()->getKey()]);
+    Queue::assertPushed(RefreshEncoreCallers::class, 2);
+});

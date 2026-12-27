@@ -14,6 +14,7 @@ use App\Enums\ApplicationType;
 use App\Enums\DeploymentStatus;
 use App\Enums\PowerState;
 use App\Enums\SourceProviderType;
+use App\Jobs\RefreshEncoreCallers;
 use App\Jobs\ReleaseDefaultAddress;
 use App\Jobs\RouteTunnelHosts;
 use App\Jobs\SyncServerFrontDoor;
@@ -25,6 +26,7 @@ use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\Repository;
 use App\Services\SafeName;
 use App\Services\Server\PortAllocator;
+use App\Stacks\GoFrameworks;
 use Carbon\CarbonInterface;
 use Database\Factories\ApplicationFactory;
 use Illuminate\Database\Eloquent\Builder;
@@ -104,6 +106,10 @@ class Application extends Model
             if ($application->wasChanged(['domain', 'additional_domains', 'default_domain', 'twins_off'])) {
                 RouteTunnelHosts::whenCarrying($application->server);
                 SyncServerFrontDoor::whenOpen($application->server);
+            }
+
+            if ($application->framework === GoFrameworks::ENCORE && $application->wasChanged(['domain', 'additional_domains', 'server_id'])) {
+                RefreshEncoreCallers::dispatch($application)->afterCommit();
             }
         });
 

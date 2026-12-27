@@ -56,6 +56,21 @@ final class EnvironmentFile
         $connection->execute("chown root:root {$file} && chmod 600 {$file}", sudo: true)->throw();
     }
 
+    public function refreshEncore(SSHConnection $connection, Application $application): bool
+    {
+        $config = app(EncoreInfraConfig::class)->for($application);
+        $wanted = $config === null ? null : json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        $read = $connection->execute('cat ' . escapeshellarg((new ReleasePaths($application))->encoreConfig()), sudo: true);
+
+        if (($read->successful() ? $read->output : null) === $wanted) {
+            return false;
+        }
+
+        $this->writeEncore($connection, $application);
+
+        return true;
+    }
+
     /**
      * @param  array<string, string>  $variables
      */

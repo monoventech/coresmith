@@ -8,10 +8,12 @@ declare(strict_types=1);
 
 namespace App\Services\Deployment;
 
+use App\Enums\PowerState;
 use App\Models\Application;
 use App\Services\Git\Repository;
 use App\Stacks\GoFrameworks;
 use App\Stacks\GoTooling;
+use Illuminate\Support\Collection;
 
 final class EncoreServices
 {
@@ -36,6 +38,27 @@ final class EncoreServices
             ->whereKeyNot($caller->getKey())
             ->get()
             ->first(fn(Application $candidate): bool => self::name($candidate) === $service && strtolower(Repository::display((string) $candidate->repository_url)) === $repository);
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    public function callers(Application $target): Collection
+    {
+        $name = self::name($target);
+        $repository = strtolower(Repository::display((string) $target->repository_url));
+
+        return Application::query()
+            ->where('team_id', $target->team_id)
+            ->where('framework', GoFrameworks::ENCORE)
+            ->whereKeyNot($target->getKey())
+            ->whereNotNull('current_release')
+            ->where(fn($query) => $query->whereNull('power_state')->orWhere('power_state', '!=', PowerState::Stopped->value))
+            ->with('server')
+            ->orderBy('slug')
+            ->get()
+            ->filter(fn(Application $caller): bool => strtolower(Repository::display((string) $caller->repository_url)) === $repository && in_array($name, GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore['calls'] ?? [], true))
+            ->values();
     }
 
     public function url(Application $caller, Application $target): ?string
