@@ -64,7 +64,24 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+        }
+
+        $gateway = $source->encoreGateway();
+
+        if ($gateway !== null) {
+            [$file, $number, $name] = $gateway;
+
+            return new Blocker('framework', "{$file} line {$number} looks up the gateway {$name}, and Coresmith can't run Encore gateways yet.", 'Call the services behind it with clients.NewServiceClient, or deploy this service with Encore.');
+        }
+
+        $module = GoModule::from($facts);
+        $generated = $module === null ? null : $source->encoreGenerated($module->path);
+
+        if ($generated !== null) {
+            [$file, $number, $package] = $generated;
+
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and the repository has no encore_gen folder, so go build can't find it.", 'Generate the clients with encore and commit the encore_gen folder, or call the service with clients.NewServiceClient.');
         }
 
         $resources = $source->encoreResources();

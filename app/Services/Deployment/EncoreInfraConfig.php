@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
 
 final readonly class EncoreInfraConfig
 {
-    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment) {}
+    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services) {}
 
     /**
      * @param  array<string, mixed>|null  $stack
@@ -29,7 +29,7 @@ final readonly class EncoreInfraConfig
         $stack ??= (array) $application->stack;
         $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
 
-        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === []) ? null : $encore;
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === []) ? null : $encore;
     }
 
     /**
@@ -48,7 +48,7 @@ final readonly class EncoreInfraConfig
         $variables = $this->environment->parse((string) $application->env_variables);
         $postgres = $this->connected($application, $databases, DatabaseType::Postgresql, $variables['DATABASE_URL'] ?? null);
         $redis = $this->connected($application, $databases, DatabaseType::Redis, $variables['REDIS_URL'] ?? null);
-        $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production']];
+        $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production'], ...$this->calls($application, $encore['calls'])];
 
         if ($encore['postgres'] !== null && $postgres !== null) {
             [$host, $port, $password] = $this->connections->address($application, $postgres);
@@ -63,6 +63,28 @@ final readonly class EncoreInfraConfig
         $secrets = array_intersect_key($variables, array_flip($encore['secrets']));
 
         return $secrets === [] ? $config : [...$config, 'secrets' => $secrets];
+    }
+
+    /**
+     * @param  list<string>  $calls
+     * @return array<string, mixed>
+     */
+    private function calls(Application $application, array $calls): array
+    {
+        $discovery = [];
+
+        foreach ($calls as $name) {
+            $target = $this->services->target($application, $name);
+            $url = $target === null ? null : $this->services->url($application, $target);
+
+            if ($url !== null) {
+                $discovery[$name] = ['base_url' => $url];
+            }
+        }
+
+        $service = EncoreServices::name($application);
+
+        return [...($service === null ? [] : ['hosted_services' => [$service]]), ...($discovery === [] ? [] : ['service_discovery' => $discovery])];
     }
 
     /**
