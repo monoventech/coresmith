@@ -171,7 +171,7 @@ final readonly class Go implements Language
 
         $blockers = $this->checks->checks(is_string($main) && $main !== '' ? $main : null, $framework, $facts);
 
-        if ($blockers !== [] || $framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
+        if ($blockers !== [] || !$choice->exists || $framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
             return $blockers;
         }
 
@@ -190,9 +190,11 @@ final readonly class Go implements Language
     {
         $services = app(EncoreServices::class);
         $target = $services->target($caller, $name);
+        $tied = $services->tied($caller, $name);
 
         return match (true) {
             $target === null => new Blocker('framework', "This service calls {$name}, and no app on this team is the {$name} service from this repository.", "Add {$name} as an app from this repository, with Folder set to its folder, then deploy again."),
+            $tied !== [] => new Blocker('framework', "This service calls {$name}, and more than one app on this team is that service from " . ($caller->repository_branch === null ? 'this repository' : "this repository's {$caller->repository_branch} branch") . ': ' . collect($tied)->map->name->join(', ', ' and ') . '.', 'Remove one, or run it from another branch.'),
             $services->url($caller, $target) === null => new Blocker('framework', "This service calls {$name}, which runs on another server and has no domain, so this service can't reach it.", "Give {$target->name} a domain, or move it to the same server as this service."),
             default => null,
         };

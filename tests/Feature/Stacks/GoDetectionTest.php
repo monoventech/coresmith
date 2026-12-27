@@ -465,11 +465,17 @@ test('an Encore service that needs what Coresmith cannot give it yet is refused 
         "main.go line 10 looks up the gateway api, and Coresmith can't run Encore gateways yet.",
         'Call the services behind it with clients.NewServiceClient, or deploy this service with Encore.',
     ],
-    'generated clients that are not in the repository' => [
+    'a frontend' => [
+        "var web = env.Frontend(\"web\").URL\n",
+        "\t\"sdk.encore.dev/v2/env\"\n",
+        "main.go line 10 looks up the frontend web, and Coresmith can't run Encore frontends yet.",
+        'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.',
+    ],
+    'generated clients' => [
         "func charge() {\n\tbillingapi.Charge(nil, nil)\n}\n",
         "\t\"orders/encore_gen/clients/billingapi\"\n",
-        "main.go line 7 imports orders/encore_gen/clients/billingapi, and the repository has no encore_gen folder, so go build can't find it.",
-        'Generate the clients with encore and commit the encore_gen folder, or call the service with clients.NewServiceClient.',
+        "main.go line 7 imports orders/encore_gen/clients/billingapi, a client Encore generates, and Coresmith can't run those yet.",
+        'Call the service with clients.NewServiceClient instead.',
     ],
 ]);
 

@@ -221,15 +221,15 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{string, int, string}|null
+     * @return array{string, int, string, string}|null
      */
-    public function encoreGateway(): ?array
+    public function encoreLookup(): ?array
     {
         $aliases = $this->encoreAliases();
 
         foreach ($this->encoreLines() as [$file, $number, $text]) {
-            if (preg_match('/\b(\w+)\.Gateway\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'env') {
-                return [$file, $number, $matches[2]];
+            if (preg_match('/\b(\w+)\.(Gateway|Frontend)\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'env') {
+                return [$file, $number, strtolower($matches[2]), $matches[3]];
             }
         }
 
@@ -241,12 +241,6 @@ final readonly class GoSource
      */
     public function encoreGenerated(string $module): ?array
     {
-        foreach (array_keys($this->lines) as $file) {
-            if (str_starts_with($file, 'encore_gen/')) {
-                return null;
-            }
-        }
-
         foreach ($this->encoreLines() as [$file, $number, $text]) {
             if (preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"(' . preg_quote($module, '~') . '/encore_gen/[^"]+)"$~', $text, $matches) === 1) {
                 return [$file, $number, $matches[1]];

@@ -36,7 +36,7 @@ final readonly class EncoreInfraConfig
      * @param  array<string, mixed>|null  $stack
      * @return array<string, mixed>|null
      */
-    public function for(Application $application, ?array $stack = null): ?array
+    public function for(Application $application, ?array $stack = null, ?string $environment = null): ?array
     {
         $encore = self::declared($application, $stack);
 
@@ -45,7 +45,7 @@ final readonly class EncoreInfraConfig
         }
 
         $databases = $application->databases()->get();
-        $variables = $this->environment->parse((string) $application->env_variables);
+        $variables = $this->environment->parse($environment ?? (string) $application->env_variables);
         $postgres = $this->connected($application, $databases, DatabaseType::Postgresql, $variables['DATABASE_URL'] ?? null);
         $redis = $this->connected($application, $databases, DatabaseType::Redis, $variables['REDIS_URL'] ?? null);
         $config = ['metadata' => ['app_id' => (string) $application->slug, 'env_name' => 'production', 'env_type' => 'production'], ...$this->calls($application, $encore['calls'])];
@@ -71,20 +71,20 @@ final readonly class EncoreInfraConfig
      */
     private function calls(Application $application, array $calls): array
     {
+        if ($calls === []) {
+            return [];
+        }
+
         $discovery = [];
 
         foreach ($calls as $name) {
             $target = $this->services->target($application, $name);
-            $url = $target === null ? null : $this->services->url($application, $target);
-
-            if ($url !== null) {
-                $discovery[$name] = ['base_url' => $url];
-            }
+            $discovery[$name] = ['base_url' => ($target === null ? null : $this->services->url($application, $target)) ?? EncoreServices::UNREACHABLE];
         }
 
         $service = EncoreServices::name($application);
 
-        return [...($service === null ? [] : ['hosted_services' => [$service]]), ...($discovery === [] ? [] : ['service_discovery' => $discovery])];
+        return [...($service === null ? [] : ['hosted_services' => [$service]]), 'service_discovery' => $discovery];
     }
 
     /**

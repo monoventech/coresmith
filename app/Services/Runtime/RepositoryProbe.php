@@ -40,7 +40,7 @@ final class RepositoryProbe
 
     public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:';
 
-    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|NewServiceClient\\(|\\.Service\\(|\\.Gateway\\(|/encore_gen/|^\\}\\)|^[[:space:]]*/\\*|\\*/';
+    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|NewServiceClient\\(|\\.Service\\(|\\.Gateway\\(|\\.Frontend\\(|/encore_gen/|^\\}\\)|^[[:space:]]*/\\*|\\*/';
 
     public const GO_LINES_PER_FILE = 60;
 

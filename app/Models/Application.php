@@ -108,12 +108,16 @@ class Application extends Model
                 SyncServerFrontDoor::whenOpen($application->server);
             }
 
-            if ($application->framework === GoFrameworks::ENCORE && $application->wasChanged(['domain', 'additional_domains', 'server_id'])) {
+            if ($application->framework === GoFrameworks::ENCORE && $application->wasChanged(['domain', 'additional_domains'])) {
                 RefreshEncoreCallers::dispatch($application)->afterCommit();
             }
         });
 
         static::deleted(function (self $application): void {
+            if ($application->framework === GoFrameworks::ENCORE) {
+                RefreshEncoreCallers::dispatch($application)->afterCommit();
+            }
+
             MonitorAlert::closeAllFor($application);
             RouteTunnelHosts::whenCarrying($application->server);
             SyncServerFrontDoor::whenOpen($application->server);

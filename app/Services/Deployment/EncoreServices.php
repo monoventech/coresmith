@@ -8,15 +8,17 @@ declare(strict_types=1);
 
 namespace App\Services\Deployment;
 
-use App\Enums\PowerState;
 use App\Models\Application;
 use App\Services\Git\Repository;
+use App\Services\Moves\Servers\MoveSnapshot;
 use App\Stacks\GoFrameworks;
 use App\Stacks\GoTooling;
 use Illuminate\Support\Collection;
 
 final class EncoreServices
 {
+    public const UNREACHABLE = 'http://127.0.0.1:9';
+
     public static function name(Application $application): ?string
     {
         $name = GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore['service'] ?? null;
@@ -26,18 +28,24 @@ final class EncoreServices
 
     public function target(Application $caller, string $service): ?Application
     {
-        if (self::name($caller) === $service) {
-            return $caller;
+        return self::name($caller) === $service ? $caller : $this->candidates($caller, $service)->first();
+    }
+
+    /**
+     * @return list<Application>
+     */
+    public function tied(Application $caller, string $service): array
+    {
+        $candidates = $this->candidates($caller, $service);
+        $first = $candidates->first();
+
+        if ($first === null || self::name($caller) === $service) {
+            return [];
         }
 
-        $repository = strtolower(Repository::display((string) $caller->repository_url));
+        $tied = $candidates->filter(fn(Application $candidate): bool => $this->rank($caller, $candidate) === $this->rank($caller, $first))->values()->all();
 
-        return Application::query()
-            ->where('team_id', $caller->team_id)
-            ->where('framework', GoFrameworks::ENCORE)
-            ->whereKeyNot($caller->getKey())
-            ->get()
-            ->first(fn(Application $candidate): bool => self::name($candidate) === $service && strtolower(Repository::display((string) $candidate->repository_url)) === $repository);
+        return count($tied) > 1 ? $tied : [];
     }
 
     /**
@@ -46,29 +54,70 @@ final class EncoreServices
     public function callers(Application $target): Collection
     {
         $name = self::name($target);
-        $repository = strtolower(Repository::display((string) $target->repository_url));
+        $repository = self::repository($target);
 
-        return Application::query()
-            ->where('team_id', $target->team_id)
-            ->where('framework', GoFrameworks::ENCORE)
-            ->whereKeyNot($target->getKey())
-            ->whereNotNull('current_release')
-            ->where(fn($query) => $query->whereNull('power_state')->orWhere('power_state', '!=', PowerState::Stopped->value))
-            ->with('server')
-            ->orderBy('slug')
-            ->get()
-            ->filter(fn(Application $caller): bool => strtolower(Repository::display((string) $caller->repository_url)) === $repository && in_array($name, GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore['calls'] ?? [], true))
+        return $this->encoreApps($target)
+            ->filter(fn(Application $caller): bool => $caller->current_release !== null && self::repository($caller) === $repository && in_array($name, GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore['calls'] ?? [], true))
             ->values();
     }
 
     public function url(Application $caller, Application $target): ?string
     {
-        if ($target->server_id === $caller->server_id) {
-            return 'http://127.0.0.1:' . (int) $target->base_port;
+        $serving = $this->serving($target);
+
+        if ($serving->server_id === $caller->server_id) {
+            return 'http://127.0.0.1:' . (int) $serving->base_port;
         }
 
-        $domain = $target->openableDomain();
+        $domain = $serving->openableDomain();
 
         return $domain === null ? null : "https://{$domain}";
+    }
+
+    private function serving(Application $target): Application
+    {
+        $move = $target->activeMove;
+
+        return $move !== null && $move->deploying() ? MoveSnapshot::side($move, MoveSnapshot::FROM) ?? $target : $target;
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    private function candidates(Application $caller, string $service): Collection
+    {
+        $repository = self::repository($caller);
+
+        return $this->encoreApps($caller)
+            ->filter(fn(Application $candidate): bool => self::name($candidate) === $service && self::repository($candidate) === $repository)
+            ->sortBy(fn(Application $candidate): array => [...$this->rank($caller, $candidate), (string) $candidate->slug])
+            ->values();
+    }
+
+    /**
+     * @return array{int, int}
+     */
+    private function rank(Application $caller, Application $candidate): array
+    {
+        return [$candidate->repository_branch === $caller->repository_branch ? 0 : 1, $candidate->server_id === $caller->server_id ? 0 : 1];
+    }
+
+    /**
+     * @return Collection<int, Application>
+     */
+    private function encoreApps(Application $other): Collection
+    {
+        return Application::query()
+            ->where('team_id', $other->team_id)
+            ->where('framework', GoFrameworks::ENCORE)
+            ->whereKeyNot($other->getKey())
+            ->with(['server', 'activeMove'])
+            ->orderBy('slug')
+            ->get();
+    }
+
+    private static function repository(Application $application): string
+    {
+        return strtolower(Repository::display((string) $application->repository_url));
     }
 }
