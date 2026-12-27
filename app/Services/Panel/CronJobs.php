@@ -73,7 +73,7 @@ final class CronJobs
      * @return array{id: string, schedule: string, command: string, description: string|null}|null
      */
     /**
-     * @return list<array{id: string, schedule: string, command: string, description: string, declared: string}>
+     * @return list<array{id: string, schedule: string, command: string, description: string, declared: string, path: string}>
      */
     public function encore(Application $application): array
     {
@@ -89,7 +89,7 @@ final class CronJobs
                 'command' => 'curl -fsS -m 300 -o /dev/null -X POST -H "X-Encore-Cron-Execution: $(cat /proc/sys/kernel/random/uuid)" -H ' . escapeshellarg('X-Encore-Cron-Trigger: scheduled') . ' ' . escapeshellarg('http://127.0.0.1:' . (int) $application->base_port . $job['path']),
                 'description' => $job['id'],
             ];
-            $entries[] = ['id' => self::id($entry), ...$entry, 'declared' => $job['id']];
+            $entries[] = ['id' => self::id($entry), ...$entry, 'declared' => $job['id'], 'path' => $job['path']];
         }
 
         return $entries;

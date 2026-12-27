@@ -13,7 +13,8 @@ import {
     own,
     test,
     toast,
-    useTheme
+    useTheme,
+    withProps
 } from './support/fixtures'
 
 function cronCard(page: Page) {
@@ -178,6 +179,38 @@ test.describe('cron jobs on the app page', () => {
 
         await expect(cronCard(page)).toContainText('20 of 20 jobs. Remove one to add another.')
         await expect(cronCard(page).getByRole('button', { name: 'Add cron job' })).toBeDisabled()
+    })
+
+    test("an Encore service's declared jobs come from its code, offer no changes, and leave the limit to the app's own jobs", async ({
+        page
+    }) => {
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            const cron = props.cron as { jobs: Record<string, unknown>[] } | undefined
+
+            cron?.jobs.push({
+                id: '0123456789abcdef',
+                schedule: '0 */2 * * *',
+                command: 'curl -fsS -X POST http://127.0.0.1:8550/internal/cleanup',
+                command_summary: 'curl -fsS -X POST…',
+                description: 'cleanup',
+                title: 'cleanup',
+                title_is_command: false,
+                sentence: 'Every 2 hours',
+                preset: { kind: 'custom', minute: 0, hour: 0, weekday: 1 },
+                scheduler: false,
+                declared: 'cleanup',
+                path: '/internal/cleanup',
+                href: '/declared'
+            })
+        })
+        await gotoApplication(page, 'bench-01', 'cron-full')
+
+        const row = cronRow(page, 'cleanup')
+
+        await expect(row).toContainText('POST /internal/cleanup')
+        await expect(row).toContainText("From the service's code")
+        await expect(row.getByRole('button')).toHaveCount(0)
+        await expect(cronCard(page)).toContainText('20 of 20 jobs. Remove one to add another.')
     })
 
     test('cron jobs that did not reach the server say why and can be sent again', async ({ page }, testInfo) => {

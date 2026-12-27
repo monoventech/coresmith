@@ -687,6 +687,6 @@ test("the cron card lists an Encore service's declared jobs after its own, marke
     $jobs = app(CronJobs::class)->describe(cronEncoreApp())['jobs'];
 
     expect($jobs)->toHaveCount(2)
-        ->and($jobs[1])->toMatchArray(['schedule' => '0 */2 * * *', 'description' => 'cleanup', 'title' => 'cleanup', 'declared' => 'cleanup', 'sentence' => CronSchedule::sentence('0 */2 * * *', 'UTC')])
+        ->and($jobs[1])->toMatchArray(['schedule' => '0 */2 * * *', 'description' => 'cleanup', 'title' => 'cleanup', 'declared' => 'cleanup', 'path' => '/internal/cleanup', 'sentence' => CronSchedule::sentence('0 */2 * * *', 'UTC')])
         ->and($jobs[0])->not->toHaveKey('declared');
 });
