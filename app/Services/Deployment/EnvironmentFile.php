@@ -39,11 +39,11 @@ final class EnvironmentFile
     /**
      * @param  array<string, mixed>|null  $stack
      */
-    public function writeEncore(SSHConnection $connection, Application $application, ?array $stack = null): void
+    public function writeEncore(SSHConnection $connection, Application $application, ?array $stack = null, ?string $environment = null): void
     {
         $path = (new ReleasePaths($application))->encoreConfig();
         $file = escapeshellarg($path);
-        $config = app(EncoreInfraConfig::class)->for($application, $stack);
+        $config = app(EncoreInfraConfig::class)->for($application, $stack, $environment);
 
         if ($config === null) {
             $connection->execute("rm -f {$file}", sudo: true)->throw();
@@ -54,6 +54,22 @@ final class EnvironmentFile
         $connection->execute("install -m 600 -o root -g root /dev/null {$file}", sudo: true)->throw();
         $connection->uploadContent(json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n", $path);
         $connection->execute("chown root:root {$file} && chmod 600 {$file}", sudo: true)->throw();
+    }
+
+    public function refreshEncore(SSHConnection $connection, Application $application): bool
+    {
+        $running = app(AppSettings::class)->running($application);
+        $config = app(EncoreInfraConfig::class)->for($application, null, $running);
+        $wanted = $config === null ? null : json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+        $read = $connection->execute('cat ' . escapeshellarg((new ReleasePaths($application))->encoreConfig()), sudo: true);
+
+        if (($read->successful() ? $read->output : null) === $wanted) {
+            return false;
+        }
+
+        $this->writeEncore($connection, $application, null, $running);
+
+        return true;
     }
 
     /**

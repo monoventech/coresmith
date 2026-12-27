@@ -41,7 +41,7 @@ final class CaddyRouteBuilder
         'Strict-Transport-Security' => 'max-age=31536000; includeSubDomains; preload',
     ];
 
-    private const ENCORE_CRON_HEADERS = ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger']]];
+    private const ENCORE_HEADERS = ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger', 'X-Encore-Meta-Ctx-*']]];
 
     public static function doorRouteId(ServerFrontDoor $frontDoor): string
     {
@@ -297,7 +297,7 @@ final class CaddyRouteBuilder
         return [
             [
                 'handle' => [
-                    ...($application->framework === GoFrameworks::ENCORE ? [self::ENCORE_CRON_HEADERS] : []),
+                    ...($application->framework === GoFrameworks::ENCORE ? [self::ENCORE_HEADERS] : []),
                     ...($route->servesFiles() ? [['handler' => 'vars', 'root' => $this->documentRoot($application)]] : []),
                     ...$this->securityHeaders(),
                     ...(in_array($route, [Route::FileServer, Route::SinglePage], true) ? [self::REVALIDATE_PAGES] : []),

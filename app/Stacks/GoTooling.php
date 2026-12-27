@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -94,6 +94,8 @@ final readonly class GoTooling
                 && is_string($job['path'] ?? null) && preg_match(self::ENCORE_PATH, $job['path']) === 1 && !str_contains($job['path'], '..')
                 && is_string($job['schedule'] ?? null) && CronExpression::problem($job['schedule']) === null
                 && (!array_key_exists('every', $job) || (is_int($job['every']) && $job['every'] >= 1 && 1440 % $job['every'] === 0)))),
+            'service' => $name($data['service'] ?? null),
+            'calls' => array_values(array_unique(array_filter((array) ($data['calls'] ?? []), fn(mixed $call): bool => is_string($call) && preg_match(self::ENCORE_NAME, $call) === 1))),
         ];
     }
 

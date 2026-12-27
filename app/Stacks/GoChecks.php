@@ -64,7 +64,26 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+        }
+
+        $lookup = $source->encoreLookup();
+
+        if ($lookup !== null) {
+            [$file, $number, $kind, $name] = $lookup;
+
+            return $kind === 'gateway'
+                ? new Blocker('framework', "{$file} line {$number} looks up the gateway {$name}, and Coresmith can't run Encore gateways yet.", 'Call the services behind it with clients.NewServiceClient, or deploy this service with Encore.')
+                : new Blocker('framework', "{$file} line {$number} looks up the frontend {$name}, and Coresmith can't run Encore frontends yet.", 'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.');
+        }
+
+        $module = GoModule::from($facts);
+        $generated = $module === null ? null : $source->encoreGenerated($module->path);
+
+        if ($generated !== null) {
+            [$file, $number, $package] = $generated;
+
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, a client Encore generates, and Coresmith can't run those yet.", 'Call the service with clients.NewServiceClient instead.');
         }
 
         $resources = $source->encoreResources();

@@ -14,7 +14,9 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Services\Cron\CronUtc;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Deployment\EncoreServices;
 use App\Services\Deployment\ReleasePaths;
+use App\Services\Detection\Blocker;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\NativeGoTools;
 use App\Services\Runtime\NativeTools;
@@ -167,7 +169,35 @@ final readonly class Go implements Language
     {
         $main = $choice->main_package;
 
-        return $this->checks->checks(is_string($main) && $main !== '' ? $main : null, $framework, $facts);
+        $blockers = $this->checks->checks(is_string($main) && $main !== '' ? $main : null, $framework, $facts);
+
+        if ($blockers !== [] || !$choice->exists || $framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
+            return $blockers;
+        }
+
+        foreach (GoSource::from($facts)->encoreResources()['calls'] as $name) {
+            $blocker = $this->call($choice, $name);
+
+            if ($blocker !== null) {
+                return [$blocker];
+            }
+        }
+
+        return [];
+    }
+
+    private function call(Application $caller, string $name): ?Blocker
+    {
+        $services = app(EncoreServices::class);
+        $target = $services->target($caller, $name);
+        $tied = $services->tied($caller, $name);
+
+        return match (true) {
+            $target === null => new Blocker('framework', "This service calls {$name}, and no app on this team is the {$name} service from this repository.", "Add {$name} as an app from this repository, with Folder set to its folder, then deploy again."),
+            $tied !== [] => new Blocker('framework', "This service calls {$name}, and more than one app on this team is that service from " . ($caller->repository_branch === null ? 'this repository' : "this repository's {$caller->repository_branch} branch") . ': ' . collect($tied)->map->name->join(', ', ' and ') . '.', 'Remove one, or run it from another branch.'),
+            $services->url($caller, $target) === null => new Blocker('framework', "This service calls {$name}, which runs on another server and has no domain, so this service can't reach it.", "Give {$target->name} a domain, or move it to the same server as this service."),
+            default => null,
+        };
     }
 
     public function versionDoubt(RepositoryFacts $facts, ?ResolvedRuntime $runtime): ?string
@@ -206,7 +236,7 @@ final readonly class Go implements Language
             $web === null ? null : $source->flag($web),
             $web !== null && $source->grpcOnly($web),
             $module?->requires('github.com/pressly/goose'),
-            $module?->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source),
+            $module?->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source, $facts),
         ))->toArray();
     }
 
@@ -251,9 +281,9 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>}|null
      */
-    private function encore(GoSource $source): ?array
+    private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
         $resources = $source->encoreResources();
 
@@ -263,7 +293,7 @@ final readonly class Go implements Language
             return ['id' => $job['id'], 'path' => $job['path'], 'schedule' => $every === null ? GoSource::encoreSchedule($job['every'], $job['schedule']) : CronUtc::covering($every), ...($every === null ? [] : ['every' => $every])];
         }, $resources['cron']);
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => $resources['calls']]);
     }
 
     /**
