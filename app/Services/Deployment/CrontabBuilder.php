@@ -249,6 +249,6 @@ final class CrontabBuilder
             'id' => $entry['id'],
             'schedule' => self::assertSchedule($entry['schedule']),
             'command' => $entry['command'],
-        ], $this->cron->entries($application));
+        ], [...$this->cron->entries($application), ...$this->cron->encore($application)]);
     }
 }

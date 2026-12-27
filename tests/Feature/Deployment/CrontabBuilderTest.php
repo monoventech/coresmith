@@ -16,6 +16,7 @@ use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\RemovedApplicationFolders;
 use App\Services\Panel\CronJobs;
+use App\Services\Panel\CronSchedule;
 use App\Services\SSH\SSHConnection;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Cache;
@@ -663,4 +664,29 @@ test('a write notes when the crontab was written, so runs due before it are not 
     app(CrontabBuilder::class)->write(cronConnection(new FakeSSHTransport), $application);
 
     expect($application->fresh()->cron_written_at->toDateTimeString())->toBe('2026-11-15 10:00:00');
+});
+
+function cronEncoreApp(): Application
+{
+    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [['id' => 'cleanup', 'path' => '/internal/cleanup', 'schedule' => '0 */2 * * *']]]];
+
+    return scheduledApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'base_port' => 4400, 'stack' => ['language_tooling' => $tooling]]);
+}
+
+test("an Encore service's declared cron jobs run after its own, each posting to its path on loopback with Encore's headers", function () {
+    $application = cronEncoreApp();
+    $builder = app(CrontabBuilder::class);
+    $command = 'curl -fsS -m 300 -o /dev/null -X POST -H "X-Encore-Cron-Execution: $(cat /proc/sys/kernel/random/uuid)" -H \'X-Encore-Cron-Trigger: scheduled\' \'http://127.0.0.1:4400/internal/cleanup\'';
+
+    expect($builder->build($application))->toContain(cronLine('* * * * *', 0) . "\n" . cronLine('0 */2 * * *', 1))
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.sh'])->toContain($command)
+        ->and($builder->scripts($application)['/etc/coresmith/cron/shop/1.run'])->toContain("'/var/lib/coresmith/cron/shop/" . CronJobs::id(['schedule' => '0 */2 * * *', 'command' => $command, 'description' => 'cleanup']) . ".runs'");
+});
+
+test("the cron card lists an Encore service's declared jobs after its own, marked as declared and named by their id", function () {
+    $jobs = app(CronJobs::class)->describe(cronEncoreApp())['jobs'];
+
+    expect($jobs)->toHaveCount(2)
+        ->and($jobs[1])->toMatchArray(['schedule' => '0 */2 * * *', 'description' => 'cleanup', 'title' => 'cleanup', 'declared' => 'cleanup', 'sentence' => CronSchedule::sentence('0 */2 * * *', 'UTC')])
+        ->and($jobs[0])->not->toHaveKey('declared');
 });
