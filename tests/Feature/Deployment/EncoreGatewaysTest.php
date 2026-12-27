@@ -406,12 +406,17 @@ function encoreGatewaysCaddy(FakeSSHTransport $transport, string $method): array
     return collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, "-X {$method}") && str_contains($command, '-encore'))->values()->all();
 }
 
-test("writing a gateway's config puts its dispatcher, and a service that no longer hosts one has it taken away", function () {
+test("writing a gateway's config puts its dispatcher, a deploy that drops the gateway takes it away, and other services never ask", function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null]);
     $edge = encoreGatewaysEdge($server, [['service' => 'users', 'path' => '/users/{id}']]);
     encoreGatewaysApp($server, 'users', [], ['base_port' => 4420]);
     $other = Server::factory()->for($server->team)->create(['host_key_fingerprint' => null]);
-    $plain = encoreGatewaysApp($other, 'plain', ['calls' => ['users']]);
+    $former = encoreGatewaysEdge($other, attributes: ['slug' => 'plain', 'name' => 'plain']);
+    $dropped = $former->stack;
+    $dropped['language_tooling']['encore']['gateway'] = null;
+    $dropped['language_tooling']['encore']['calls'] = ['users'];
+    $third = Server::factory()->for($server->team)->create(['host_key_fingerprint' => null]);
+    $ordinary = encoreGatewaysApp($third, 'ordinary', ['calls' => ['users']]);
 
     try {
         $transport = encoreGatewaysTransport(null);
@@ -419,8 +424,12 @@ test("writing a gateway's config puts its dispatcher, and a service that no long
         $put = encoreGatewaysCaddy($transport, 'POST');
 
         $transport = encoreGatewaysTransport('{"listen": ["127.0.0.1:4439"]}');
-        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($other), $plain);
+        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($other), $former, $dropped);
         $removed = encoreGatewaysCaddy($transport, 'DELETE');
+
+        $transport = encoreGatewaysTransport(null);
+        app(EnvironmentFile::class)->writeEncore(app(SSHConnectionManager::class)->for($third), $ordinary);
+        $asked = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'curl'))->all();
     } finally {
         SSHConnectionManager::createTransportUsing(null);
     }
@@ -428,7 +437,8 @@ test("writing a gateway's config puts its dispatcher, and a service that no long
     expect($put)->toHaveCount(1)
         ->and($put[0])->toContain('/config/apps/http/servers/coresmith-app-edge-encore')
         ->and($removed)->toHaveCount(1)
-        ->and($removed[0])->toContain('/config/apps/http/servers/coresmith-app-plain-encore');
+        ->and($removed[0])->toContain('/config/apps/http/servers/coresmith-app-plain-encore')
+        ->and($asked)->toBe([]);
 });
 
 test("a gateway's refresh updates its dispatcher when only a service's address changed, without restarting the gateway", function () {

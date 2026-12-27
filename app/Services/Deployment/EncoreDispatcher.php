@@ -76,8 +76,10 @@ final readonly class EncoreDispatcher
      */
     public function sync(SSHConnection $connection, Application $application, ?array $stack = null): void
     {
-        if ($application->framework === GoFrameworks::ENCORE) {
-            $this->caddy->syncAddress($connection, $application, self::KIND, $this->server($application, $stack));
+        $server = $this->server($application, $stack);
+
+        if ($server !== null || ($stack !== null && $this->services($application) !== null)) {
+            $this->caddy->syncAddress($connection, $application, self::KIND, $server);
         }
     }
 
