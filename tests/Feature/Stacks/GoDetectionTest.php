@@ -7,6 +7,7 @@ use App\Models\Application;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
+use App\Stacks\GoTooling;
 
 function goFacts(array $files, array $markers = []): RepositoryFacts
 {
@@ -412,13 +413,37 @@ test('an Encore service records the cron jobs it declares, with each interval as
     ])->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
+test('an Encore cron job whose interval divides a day but fits no single cron line keeps its interval, on a line that covers every run', function () {
+    $facts = goEncoreService(
+        "var sync = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync\", Every: cron.Hour + 30*cron.Minute})\nvar pulse = cron.NewJob(\"pulse\", cron.JobConfig{Path: \"/internal/pulse\", Every: 45 * cron.Minute})\n",
+        "\t\"sdk.encore.dev/v2/cron\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['cron'])->toBe([
+        ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *', 'every' => 90],
+        ['id' => 'pulse', 'path' => '/internal/pulse', 'schedule' => '0,15,30,45 * * * *', 'every' => 45],
+    ])->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+test('a stored Encore cron job keeps its interval only when the interval divides a day', function () {
+    expect(GoTooling::encore(['cron' => [
+        ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 * * * *', 'every' => 90],
+        ['id' => 'odd', 'path' => '/internal/odd', 'schedule' => '0 * * * *', 'every' => 7],
+        ['id' => 'text', 'path' => '/internal/text', 'schedule' => '0 * * * *', 'every' => '90'],
+        ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
+    ]])['cron'])->toBe([
+        ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 * * * *', 'every' => 90],
+        ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
+    ]);
+});
+
 test('an Encore cron job Coresmith cannot schedule is refused, naming it', function (string $config, string $reason, string $fix) {
     $facts = goEncoreService("var job = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync\", {$config}})\n", "\t\"sdk.encore.dev/v2/cron\"\n");
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
 })->with([
-    'every 90 minutes' => ['Every: 90 * cron.Minute', "The cron job sync runs every 90 minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every of minutes that divide 60 or hours that divide 24.'],
-    'every 90 minutes as a sum' => ['Every: cron.Hour + 30*cron.Minute', "The cron job sync runs every 90 minutes, which Coresmith can't write as one cron schedule.", 'Give it a Schedule, such as "0 */2 * * *", or an Every of minutes that divide 60 or hours that divide 24.'],
+    'every 7 hours' => ['Every: 7 * cron.Hour', "The cron job sync runs every 7 hours, which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'],
+    'every 50 minutes as a sum' => ['Every: 20*cron.Minute + 30*cron.Minute', "The cron job sync runs every 50 minutes, which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'],
     'every 90 seconds' => ['Every: 90', 'The cron job sync runs every 90 seconds, and cron runs a job at most once a minute.', 'Give it an Every of whole minutes, or a Schedule.'],
     'an interval from elsewhere' => ['Every: syncEvery', "Coresmith couldn't read how often the cron job sync runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'],
     'a schedule that is not five fields' => ['Schedule: "@daily"', "The cron job sync has the schedule @daily, which Coresmith can't schedule. Write five fields separated by single spaces, using only digits and * / , - in each, such as */5 * * * *.", 'Change its Schedule, then deploy again.'],

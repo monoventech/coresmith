@@ -56,3 +56,26 @@ test("a declared job's UTC check lets it run only when the UTC time matches its 
     'a stepped day of the month on another weekday' => ['0 9 */2 * 1', '0 9 3 6 3', false],
     'a stepped day of the month on an even day' => ['0 9 */2 * 1', '0 9 4 5 1', false],
 ]);
+
+test("an interval job's UTC check lets it run only on a multiple of its interval from midnight UTC", function (int $minutes, string $now, bool $runs) {
+    $bin = sys_get_temp_dir() . '/coresmith-date-' . bin2hex(random_bytes(4));
+    mkdir($bin);
+    file_put_contents("{$bin}/date", "#!/bin/sh\nprintf '%s\\n' '{$now}'\n");
+    chmod("{$bin}/date", 0755);
+
+    $check = new Process(['sh', '-c', CronUtc::every($minutes) . "\necho ran"], env: ['PATH' => "{$bin}:/usr/bin:/bin"]);
+    $check->run();
+
+    unlink("{$bin}/date");
+    rmdir($bin);
+
+    expect($check->getExitCode())->toBe(0, $check->getErrorOutput())
+        ->and(trim($check->getOutput()))->toBe($runs ? 'ran' : '');
+})->with([
+    'midnight' => [90, '0 0', true],
+    'an hour and a half in' => [90, '1 30', true],
+    'an hour in' => [90, '1 0', false],
+    'the last run of the day' => [90, '22 30', true],
+    'every 45 minutes, on one' => [45, '2 15', true],
+    'every 45 minutes, between' => [45, '2 30', false],
+]);

@@ -21,6 +21,7 @@ export type CronJob = {
     scheduler: boolean
     declared?: string
     path?: string
+    every?: number
     href: string
     run?: { state: 'succeeded' | 'failed' | 'missed' | 'running' | 'none'; text: string }
 }

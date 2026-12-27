@@ -213,6 +213,37 @@ test.describe('cron jobs on the app page', () => {
         await expect(cronCard(page)).toContainText('20 of 20 jobs. Remove one to add another.')
     })
 
+    test('a declared job with an interval reads as that interval, without the wider cron line that carries it', async ({
+        page
+    }) => {
+        await withProps(page, /\/applications\/[\w.-]+$/, (props) => {
+            const cron = props.cron as { jobs: Record<string, unknown>[] } | undefined
+
+            cron?.jobs.push({
+                id: '0123456789abcdee',
+                schedule: '0,30 0,1,3,4,6,7,9,10,12,13,15,16,18,19,21,22 * * *',
+                command: 'curl -fsS -X POST http://127.0.0.1:8550/internal/sync',
+                command_summary: 'curl -fsS -X POST…',
+                description: 'sync',
+                title: 'sync',
+                title_is_command: false,
+                sentence: 'Every 90 minutes',
+                preset: { kind: 'custom', minute: 0, hour: 0, weekday: 1 },
+                scheduler: false,
+                declared: 'sync',
+                path: '/internal/sync',
+                every: 90,
+                href: '/declared'
+            })
+        })
+        await gotoApplication(page, 'bench-01', 'cron-full')
+
+        const row = cronRow(page, 'sync')
+
+        await expect(row).toContainText('Every 90 minutes · POST /internal/sync')
+        await expect(row).not.toContainText('0,30')
+    })
+
     test('cron jobs that did not reach the server say why and can be sent again', async ({ page }, testInfo) => {
         await gotoApplication(page, 'bench-01', own(testInfo, 'cron-failed'))
 

@@ -66,9 +66,9 @@ function cronMonitorRun(Server $server, Application $application): void
     app(CronMonitor::class)->evaluate($server->fresh(), $application->fresh(), now()->getTimestamp(), 'UTC');
 }
 
-function cronMonitorEncore(Server $server): Application
+function cronMonitorEncore(Server $server, array $job = ['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *']): Application
 {
-    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [['id' => 'nightly', 'path' => '/internal/nightly', 'schedule' => '0 3 * * *']]]];
+    $tooling = ['mains' => ['.' => 'shop'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [$job]]];
     $application = cronMonitorApp($server, ['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'base_port' => 4400, 'cron_jobs' => null, 'stack' => ['language_tooling' => $tooling]]);
 
     return $application->fresh();
@@ -302,4 +302,16 @@ test("a declared job's schedule is read in UTC, as Encore means it, on a server 
     app(CronMonitor::class)->evaluate($server->fresh(), $application, now()->getTimestamp(), 'America/New_York');
 
     Notification::assertSentTo($member, CronJobNotification::class, fn(CronJobNotification $notification): bool => $notification->reason === 'missed' && $notification->moment === now()->setTime(3, 0)->getTimestamp());
+});
+
+test("a declared job with an interval isn't missed at a time its wider cron line covers but its interval doesn't", function () {
+    $this->travelTo(CarbonImmutable::parse('2026-11-15 07:05:00'));
+    $server = cronMonitorServer();
+    $member = cronMonitorMember($server);
+    $application = cronMonitorDeclared(cronMonitorEncore($server, ['id' => 'sync', 'path' => '/internal/sync', 'schedule' => '0,30 * * * *', 'every' => 90]), ['started' => now()->setTime(6, 0, 1)->getTimestamp(), 'seconds' => 2, 'exit' => 0]);
+
+    cronMonitorRun($server, $application);
+
+    Notification::assertNothingSentTo($member);
+    expect(MonitorAlert::query()->count())->toBe(0);
 });

@@ -86,7 +86,7 @@ final class CronMonitor
                 continue;
             }
 
-            $due = CronDue::missed($entry['schedule'], $job, $now, isset($entry['declared']) ? 'UTC' : $timezone, $since);
+            $due = CronDue::missed($entry['schedule'], $job, $now, isset($entry['declared']) ? 'UTC' : $timezone, $since, $entry['every'] ?? null);
 
             if ($due !== null) {
                 $this->open($server, $application, $entry, 'missed', $due, null, $timezone, $last);

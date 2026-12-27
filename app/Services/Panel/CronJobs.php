@@ -70,7 +70,7 @@ final class CronJobs
     }
 
     /**
-     * @return list<array{id: string, schedule: string, command: string, description: string|null, declared?: string, path?: string}>
+     * @return list<array{id: string, schedule: string, command: string, description: string|null, declared?: string, path?: string, every?: int}>
      */
     public function all(Application $application): array
     {
@@ -78,7 +78,7 @@ final class CronJobs
     }
 
     /**
-     * @return list<array{id: string, schedule: string, command: string, description: string, declared: string, path: string}>
+     * @return list<array{id: string, schedule: string, command: string, description: string, declared: string, path: string, every?: int}>
      */
     public function encore(Application $application): array
     {
@@ -94,7 +94,7 @@ final class CronJobs
                 'command' => 'curl -fsS -m 300 -o /dev/null -X POST -H "X-Encore-Cron-Execution: $(cat /proc/sys/kernel/random/uuid)" -H ' . escapeshellarg('X-Encore-Cron-Trigger: scheduled') . ' ' . escapeshellarg('http://127.0.0.1:' . (int) $application->base_port . $job['path']),
                 'description' => $job['id'],
             ];
-            $entries[] = ['id' => self::id($entry), ...$entry, 'declared' => $job['id'], 'path' => $job['path']];
+            $entries[] = ['id' => self::id($entry), ...$entry, 'declared' => $job['id'], 'path' => $job['path'], ...(isset($job['every']) ? ['every' => $job['every']] : [])];
         }
 
         return $entries;
@@ -364,7 +364,7 @@ final class CronJobs
             'command_summary' => $summary,
             'title' => $title ?? $summary,
             'title_is_command' => $title === null,
-            'sentence' => CronSchedule::sentence($entry['schedule'], isset($entry['declared']) ? 'UTC' : $timezone),
+            'sentence' => isset($entry['every']) ? "Every {$entry['every']} minutes" : CronSchedule::sentence($entry['schedule'], isset($entry['declared']) ? 'UTC' : $timezone),
             'preset' => CronSchedule::preset($entry['schedule']),
             'scheduler' => $scheduler,
         ];
