@@ -136,6 +136,26 @@ final readonly class GoSource
         return $this->matching(null, '/(?:Getenv|LookupEnv)\(\s*"[A-Z_]*(?:PORT|ADDR|LISTEN|BIND)[A-Z_]*"|(?:env|envconfig):"[A-Z_]*(?:PORT|ADDR|LISTEN|BIND)[A-Z_]*"|flag\.\w+\((?:&[\w.]+\s*,\s*)?"[\w-]*(?:port|addr|listen|bind)[\w-]*"/i') !== [];
     }
 
+    /**
+     * @return array{string, int, string}|null
+     */
+    public function encoreImport(): ?array
+    {
+        foreach ($this->packages() as $directory => $package) {
+            if ($this->skipped($directory)) {
+                continue;
+            }
+
+            foreach ($package['lines'] as [$file, $number, $text]) {
+                if (!str_ends_with($file, '_test.go') && preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"(sdk\.encore\.dev/v2/[^"]+)"$~', trim($text), $matches) === 1) {
+                    return [$file, $number, $matches[1]];
+                }
+            }
+        }
+
+        return null;
+    }
+
     public function cgo(): bool
     {
         return $this->matching(null, '/^import "C"$|^"C"$/') !== [];
