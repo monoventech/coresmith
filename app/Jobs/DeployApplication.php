@@ -45,6 +45,7 @@ use App\Services\Deployment\DeploymentLog;
 use App\Services\Deployment\DeploymentOutput;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\DeployScript;
+use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\GitFailure;
 use App\Services\Deployment\LiveAnswer;
@@ -701,6 +702,7 @@ final class DeployApplication implements ShouldQueue
         }
 
         $this->checkHealth($connection, $commands, $paths, $release);
+        $previous = (array) $application->stack;
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);
         $toggles = app(SmartToggles::class);
         $processes = app(ProcessManager::class);
@@ -714,9 +716,10 @@ final class DeployApplication implements ShouldQueue
             $this->appendLog('reverb: routing wss://' . $application->openableDomain() . '/app to port ' . app(Reverb::class)->port($application));
         }
 
-        $this->reconnecting($connection, DeploymentPhases::WATCH, function () use ($connection, $processes, $application, $dropped, $phpChanged): void {
+        $this->reconnecting($connection, DeploymentPhases::WATCH, function () use ($connection, $processes, $application, $dropped, $phpChanged, $previous): void {
             $processes->removeUnits($connection, $application, $dropped);
             $processes->install($connection, $application);
+            app(EncoreDispatcher::class)->deployed($connection, $application, $previous);
             $this->startProcesses($connection, $processes, $application, $phpChanged);
             $this->routeTraffic($connection, $application);
             app(CrontabBuilder::class)->write($connection, $application);

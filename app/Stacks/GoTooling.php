@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -96,7 +96,35 @@ final readonly class GoTooling
                 && (!array_key_exists('every', $job) || (is_int($job['every']) && $job['every'] >= 1 && 1440 % $job['every'] === 0)))),
             'service' => $name($data['service'] ?? null),
             'calls' => array_values(array_unique(array_filter((array) ($data['calls'] ?? []), fn(mixed $call): bool => is_string($call) && preg_match(self::ENCORE_NAME, $call) === 1))),
+            'gateway' => self::encoreGateway($data['gateway'] ?? null),
+            'expose' => self::encoreRoutes($data['expose'] ?? [], 'gateway'),
+            'gateways' => array_values(array_unique(array_filter((array) ($data['gateways'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(self::ENCORE_NAME, $name) === 1))),
         ];
+    }
+
+    /**
+     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null
+     */
+    private static function encoreGateway(mixed $gateway): ?array
+    {
+        if (!is_array($gateway)) {
+            return null;
+        }
+
+        $settings = $gateway['settings'] ?? [];
+
+        return ['routes' => self::encoreRoutes($gateway['routes'] ?? [], 'service'), 'settings' => EncoreGateway::settings(is_array($settings) ? $settings : [])];
+    }
+
+    /**
+     * @param  'service'|'gateway'  $names
+     * @return list<array<string, string>>
+     */
+    private static function encoreRoutes(mixed $routes, string $names): array
+    {
+        $rules = array_map(fn(mixed $route): mixed => is_array($route) && is_string($route['path'] ?? null) && array_key_exists('service_path', $route) ? [$names => $route[$names] ?? null, 'src' => $route['path'], 'dst' => $route['service_path']] : $route, is_array($routes) && array_is_list($routes) ? $routes : []);
+
+        return EncoreGateway::routes($rules, $names);
     }
 
     /**

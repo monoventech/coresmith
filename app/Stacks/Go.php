@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Services\Cron\CronUtc;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Deployment\EncoreGateways;
 use App\Services\Deployment\EncoreServices;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Detection\Blocker;
@@ -60,8 +61,10 @@ final readonly class Go implements Language
             default => ["{$go} run github.com/a-h/templ/cmd/templ@{$tooling->templ} generate"],
         };
 
+        $tags = ($tooling->encore['gateway'] ?? null) === null ? '' : ' -tags encore_gateway';
+
         $binaries = array_map(
-            fn(string $package, string $binary): string => "{$go} build -trimpath -o " . self::BIN . "/{$binary} " . escapeshellarg($package === '.' ? '.' : './' . $package),
+            fn(string $package, string $binary): string => "{$go} build{$tags} -trimpath -o " . self::BIN . "/{$binary} " . escapeshellarg($package === '.' ? '.' : './' . $package),
             array_keys($tooling->mains),
             $tooling->mains,
         );
@@ -157,6 +160,7 @@ final readonly class Go implements Language
             'PORT' => $port,
             'HOST' => '127.0.0.1',
             ...array_map(fn(string $kind): string => $values[$kind] ?? $port, $listen),
+            ...(($this->saved($application)?->encore['gateway'] ?? null) === null ? [] : ['ENCORE_GATEWAY_LISTEN' => "tcp:127.0.0.1:{$port}"]),
         ];
     }
 
@@ -175,7 +179,9 @@ final readonly class Go implements Language
             return $blockers;
         }
 
-        foreach (GoSource::from($facts)->encoreResources()['calls'] as $name) {
+        $resources = GoSource::from($facts)->encoreResources();
+
+        foreach ($resources['calls'] as $name) {
             $blocker = $this->call($choice, $name);
 
             if ($blocker !== null) {
@@ -183,7 +189,23 @@ final readonly class Go implements Language
             }
         }
 
-        return [];
+        $gateways = app(EncoreGateways::class);
+
+        foreach ($resources['gateways'] as $name) {
+            $blocker = $gateways->lookup($choice, $name);
+
+            if ($blocker !== null) {
+                return [$blocker];
+            }
+        }
+
+        $file = EncoreGateway::from($facts);
+        $name = $file->name() ?? EncoreServices::name($choice);
+        $gateway = $file->gateway();
+        $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes'], $name);
+        $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
+
+        return $blocker === null ? [] : [$blocker];
     }
 
     private function call(Application $caller, string $name): ?Blocker
@@ -281,7 +303,7 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>}|null
      */
     private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
@@ -293,7 +315,9 @@ final readonly class Go implements Language
             return ['id' => $job['id'], 'path' => $job['path'], 'schedule' => $every === null ? GoSource::encoreSchedule($job['every'], $job['schedule']) : CronUtc::covering($every), ...($every === null ? [] : ['every' => $every])];
         }, $resources['cron']);
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => $resources['calls']]);
+        $file = EncoreGateway::from($facts);
+
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => $resources['calls'], 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways']]);
     }
 
     /**
@@ -315,6 +339,17 @@ final readonly class Go implements Language
             if ($name !== null && !in_array($type, $connected, true)) {
                 $notes[] = "encore: the service declares the {$declared} database {$name}, and no {$engine} database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.";
             }
+        }
+
+        $file = EncoreGateway::from($facts);
+        $gateway = $file->gateway();
+
+        if ($gateway !== null && $application->exists) {
+            $name = $file->name() ?? EncoreServices::name($application);
+            $routes = app(EncoreGateways::class)->routes($application, $gateway['routes'], $name);
+            $notes[] = $routes === []
+                ? "encore: the gateway {$name} has no routes yet, so it answers every request with 404. Expose paths on it in its gateway section or in its services' encore.service.json."
+                : "encore: the gateway {$name} routes " . collect($routes)->map(fn(array $route): string => "{$route['path']} to {$route['service']}")->join(', ', ' and ') . '.';
         }
 
         return $notes;

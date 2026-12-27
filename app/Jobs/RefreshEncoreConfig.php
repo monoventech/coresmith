@@ -10,6 +10,7 @@ namespace App\Jobs;
 
 use App\Enums\PowerState;
 use App\Models\Application;
+use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnectionManager;
@@ -54,6 +55,8 @@ final class RefreshEncoreConfig implements ShouldQueue
             if ($files->refreshEncore($connection, $application) && $application->power_state !== PowerState::Stopped && $application->power_state !== PowerState::Sleeping) {
                 $processes->restart($connection, $application, 'web');
             }
+
+            app(EncoreDispatcher::class)->sync($connection, $application);
         } finally {
             $lock->release();
             $connections->disconnect($application->server);

@@ -64,17 +64,34 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return $package === 'sdk.encore.dev/v2/reqctx'
+                ? new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith can't yet stop other apps on the server from faking Request Context.", 'Deploy this service with Encore, or remove what uses Request Context.')
+                : new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
         }
 
-        $lookup = $source->encoreLookup();
+        $gateway = EncoreGateway::from($facts);
+        $imported = $source->encoreImportOf('gateway');
 
-        if ($lookup !== null) {
-            [$file, $number, $kind, $name] = $lookup;
+        if ($imported !== null && !$gateway->hosts()) {
+            return new Blocker('framework', "{$imported[0]} line {$imported[1]} imports sdk.encore.dev/v2/gateway, and this service's encore.service.json has no gateway section.", 'Add "gateway": {} to encore.service.json so the service hosts the gateway, or remove the import.');
+        }
 
-            return $kind === 'gateway'
-                ? new Blocker('framework', "{$file} line {$number} looks up the gateway {$name}, and Coresmith can't run Encore gateways yet.", 'Call the services behind it with clients.NewServiceClient, or deploy this service with Encore.')
-                : new Blocker('framework', "{$file} line {$number} looks up the frontend {$name}, and Coresmith can't run Encore frontends yet.", 'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.');
+        if ($gateway->hosts() && !$source->encoreServes()) {
+            return new Blocker('framework', 'encore.service.json hosts ' . ($gateway->name() === null ? 'a gateway' : "the gateway {$gateway->name()}") . ', and no Go file here calls gateway.Serve.', "Call gateway.Serve from the service's main, or remove the gateway section.");
+        }
+
+        $problem = $gateway->problem();
+
+        if ($problem !== null) {
+            return $problem;
+        }
+
+        $frontend = $source->encoreFrontend();
+
+        if ($frontend !== null) {
+            [$file, $number, $name] = $frontend;
+
+            return new Blocker('framework', "{$file} line {$number} looks up the frontend {$name}, and Coresmith can't run Encore frontends yet.", 'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.');
         }
 
         $module = GoModule::from($facts);

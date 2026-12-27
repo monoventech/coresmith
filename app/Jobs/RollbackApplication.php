@@ -19,6 +19,7 @@ use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\LogSanitizer;
 use App\Services\Deployment\ReleasePaths;
@@ -31,6 +32,7 @@ use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Stack;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\GoFrameworks;
 use App\Stacks\Php;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -112,6 +114,7 @@ final class RollbackApplication implements ShouldQueue
             $name = basename($target);
             $stack = $this->stackFor($name);
             $before = $this->application->runtimeVersions();
+            $replaced = (array) $this->application->stack;
 
             $this->application->forceFill(['current_release' => $name, ...($stack?->applicationAttributes() ?? [])])->save();
             $reverb = app(Reverb::class);
@@ -132,6 +135,12 @@ final class RollbackApplication implements ShouldQueue
             }
 
             app(EnvironmentFile::class)->write($connection, $settings->as($this->application, $with));
+            app(EncoreDispatcher::class)->deployed($connection, $this->application, $replaced);
+
+            if ($this->application->framework === GoFrameworks::ENCORE) {
+                RefreshEncoreCallers::dispatch($this->application);
+            }
+
             $renewed = $this->renewSettings($connection, $paths->appDirectory($target), $stack);
             app(CrontabBuilder::class)->write($connection, $this->application);
 

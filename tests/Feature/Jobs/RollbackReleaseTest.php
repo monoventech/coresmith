@@ -9,6 +9,7 @@ use App\Enums\PowerState;
 use App\Events\FleetChanged;
 use App\Exceptions\NoPreviousReleaseException;
 use App\Exceptions\ProcessDidNotStart;
+use App\Jobs\RefreshEncoreCallers;
 use App\Jobs\RollbackApplication;
 use App\Models\Application;
 use App\Models\Deployment;
@@ -16,6 +17,7 @@ use App\Services\Deployment\AppSettings;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Spatie\Activitylog\Models\Activity;
 use Tests\Support\FakeSSHTransport;
@@ -468,4 +470,17 @@ test('a rollback points previous at the release it left, so pages opened on it s
 
     expect($commands)->toContain("ln -sfn '/var/coresmith/apps/my-app/releases/{$left}' /var/coresmith/apps/my-app/previous.tmp && mv -Tf /var/coresmith/apps/my-app/previous.tmp /var/coresmith/apps/my-app/previous")
         ->and(strpos($commands, 'previous.tmp'))->toBeGreaterThan(strpos($commands, 'mv -Tf /var/coresmith/apps/my-app/current.tmp'));
+});
+
+test('rolling a gateway back to a release from before it hosted one takes its dispatcher away and refreshes the services that depend on it', function () {
+    Queue::fake();
+    $tooling = fn(?array $gateway): array => ['mains' => ['.' => 'edge'], 'web' => '.', 'encore' => ['service' => 'edge', 'gateway' => $gateway]];
+    $application = rollbackApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'stack' => ['language_tooling' => $tooling(['routes' => [], 'settings' => []])]]);
+    Deployment::factory()->for($application)->create(['release' => '20260912-090000', 'status' => DeploymentStatus::Succeeded, 'stack' => ['runtimes' => [], 'language_tooling' => $tooling(null)]]);
+    $transport = rollbackTransport()->respondTo('coresmith-app-my-app-encore', '{"listen": ["127.0.0.1:8009"]}');
+
+    rollbackRun($application, $transport, '20260912-090000');
+
+    expect(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, '-X DELETE') && str_contains($command, 'coresmith-app-my-app-encore'))->values()->all())->toHaveCount(1);
+    Queue::assertPushed(RefreshEncoreCallers::class, fn(RefreshEncoreCallers $job): bool => $job->target->is($application));
 });
