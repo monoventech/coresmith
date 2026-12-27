@@ -12,6 +12,7 @@ use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
 use App\Models\ManagedDatabase;
+use App\Services\Cron\CronUtc;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Runtime\AsdfManager;
@@ -250,13 +251,17 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>}|null
      */
     private function encore(GoSource $source): ?array
     {
         $resources = $source->encoreResources();
 
-        $cron = array_map(fn(array $job): array => ['id' => $job['id'], 'path' => $job['path'], 'schedule' => GoSource::encoreSchedule($job['every'], $job['schedule'])], $resources['cron']);
+        $cron = array_map(function (array $job): array {
+            $every = GoSource::encoreEvery($job['every'], $job['schedule']);
+
+            return ['id' => $job['id'], 'path' => $job['path'], 'schedule' => $every === null ? GoSource::encoreSchedule($job['every'], $job['schedule']) : CronUtc::covering($every), ...($every === null ? [] : ['every' => $every])];
+        }, $resources['cron']);
 
         return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron]);
     }

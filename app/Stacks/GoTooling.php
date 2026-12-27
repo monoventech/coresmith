@@ -92,7 +92,8 @@ final readonly class GoTooling
             'cron' => array_values(array_filter((array) ($data['cron'] ?? []), fn(mixed $job): bool => is_array($job)
                 && is_string($job['id'] ?? null) && preg_match(self::ENCORE_JOB, $job['id']) === 1
                 && is_string($job['path'] ?? null) && preg_match(self::ENCORE_PATH, $job['path']) === 1 && !str_contains($job['path'], '..')
-                && is_string($job['schedule'] ?? null) && CronExpression::problem($job['schedule']) === null)),
+                && is_string($job['schedule'] ?? null) && CronExpression::problem($job['schedule']) === null
+                && (!array_key_exists('every', $job) || (is_int($job['every']) && $job['every'] >= 1 && 1440 % $job['every'] === 0)))),
         ];
     }
 

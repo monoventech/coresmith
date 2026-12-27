@@ -54,3 +54,9 @@ test('how long a run took reads in plain words', function (int $seconds, string 
     [7199, '119 minutes'],
     [7200, '2 hours'],
 ]);
+
+test('a declared job with an interval names its next multiple from midnight UTC', function () {
+    $line = CronRunLine::for(['schedule' => '0,30 * * * *', 'declared' => 'sync', 'every' => 90], ['last' => null], cronLineAt('2026-11-15 06:05:00'), 'UTC', null, true);
+
+    expect($line['text'])->toBe("Hasn't run yet · first at 7:30 AM");
+});
