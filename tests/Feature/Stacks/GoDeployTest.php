@@ -153,6 +153,25 @@ test("an Encore service's migrations run with golang-migrate against its connect
     ]);
 });
 
+test('an Encore deploy notes each declared database that has nothing of its kind connected', function () {
+    $server = Server::factory()->create();
+    $application = Application::factory()->for($server->team)->for($server)->create(['type' => ApplicationType::Go, 'framework' => 'encore']);
+    $facts = new RepositoryFacts(['go.mod' => "module urls\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n"], markers: ['go.sum'], complete: true, goLines: ['main.go' => [
+        [1, 'package main'], [6, '"sdk.encore.dev/v2/storage/postgres"'], [7, '"sdk.encore.dev/v2/storage/redis"'],
+        [10, 'var db = postgres.NewDatabase("urls", postgres.DatabaseConfig{'], [14, 'var Sessions = redis.NewDatabase("sessions", redis.DatabaseConfig{})'],
+    ]]);
+    $go = ApplicationType::Go->language();
+
+    expect($go->deployNotes($application, $facts))->toBe([
+        "encore: the service declares the Postgres database urls, and no PostgreSQL database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.",
+        "encore: the service declares the Redis database sessions, and no Redis database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.",
+    ]);
+
+    $application->databases()->attach(ManagedDatabase::factory()->for($server)->for($server->team)->postgres()->create()->getKey());
+
+    expect($go->deployNotes($application->refresh(), $facts))->toHaveCount(1);
+});
+
 test('an Encore web unit loads its infrastructure config as a credential, and a worker or a service with none does not', function () {
     $declaring = goDeployApp(['framework' => 'encore'], goDeployTooling(['mains' => ['.' => 'urls'], 'web' => '.', 'encore' => ['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => null, 'secrets' => []]]));
     $plain = goDeployApp(['framework' => 'encore'], goDeployTooling(['mains' => ['.' => 'hello'], 'web' => '.']));

@@ -11,6 +11,7 @@ namespace App\Stacks;
 use App\Enums\ApplicationType;
 use App\Enums\DatabaseType;
 use App\Models\Application;
+use App\Models\ManagedDatabase;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Runtime\AsdfManager;
@@ -243,8 +244,9 @@ final readonly class Go implements Language
     public function deployNotes(Application $application, RepositoryFacts $facts): array
     {
         $missing = ProxyTrust::missing(ApplicationType::Go, $application->framework, $facts);
+        $notes = $missing === null ? [] : ["laravel go: {$missing['file']} trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add {$missing['line']} to its Middleware option, then deploy."];
 
-        return $missing === null ? [] : ["laravel go: {$missing['file']} trusts no proxy, so the app sees every visitor as 127.0.0.1 and builds http:// links. Add {$missing['line']} to its Middleware option, then deploy."];
+        return [...$notes, ...$this->encoreNotes($application, $facts)];
     }
 
     /**
@@ -255,6 +257,30 @@ final readonly class Go implements Language
         $resources = $source->encoreResources();
 
         return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets']]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function encoreNotes(Application $application, RepositoryFacts $facts): array
+    {
+        if ($application->framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
+            return [];
+        }
+
+        $resources = GoSource::from($facts)->encoreResources();
+        $connected = $application->databases()->get()->map(fn(ManagedDatabase $database): ?DatabaseType => $database->type)->all();
+        $notes = [];
+
+        foreach (['postgres' => [DatabaseType::Postgresql, 'Postgres', 'PostgreSQL'], 'redis' => [DatabaseType::Redis, 'Redis', 'Redis']] as $kind => [$type, $declared, $engine]) {
+            $name = $resources[$kind][0] ?? null;
+
+            if ($name !== null && !in_array($type, $connected, true)) {
+                $notes[] = "encore: the service declares the {$declared} database {$name}, and no {$engine} database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.";
+            }
+        }
+
+        return $notes;
     }
 
     private function go(Stack $stack): ?string
