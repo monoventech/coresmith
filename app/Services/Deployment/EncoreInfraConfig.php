@@ -29,7 +29,7 @@ final readonly class EncoreInfraConfig
         $stack ??= (array) $application->stack;
         $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
 
-        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === []) ? null : $encore;
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === []) ? null : $encore;
     }
 
     /**
@@ -58,6 +58,23 @@ final readonly class EncoreInfraConfig
         if ($encore['redis'] !== null && $redis !== null) {
             [$host, $port, $password] = $this->connections->address($application, $redis);
             $config['redis'] = [$encore['redis'] => ['host' => "{$host}:{$port}", 'tls_config' => ['disabled' => true], ...($password === '' ? [] : ['auth' => ['type' => 'auth_string', 'auth_string' => $password]])]];
+        }
+
+        $bucket = $encore['buckets'] === [] ? null : $application->bucket()->first();
+
+        if ($bucket !== null) {
+            $config['object_storage'] = [[
+                'type' => 's3',
+                'region' => (string) $bucket->region,
+                ...($bucket->endpoint === null ? [] : ['endpoint' => (string) $bucket->endpoint]),
+                'access_key_id' => (string) $bucket->access_key_id,
+                'secret_access_key' => (string) $bucket->secret_access_key,
+                'buckets' => array_combine($encore['buckets'], array_map(function (string $declared) use ($application, $bucket): array {
+                    $folder = $bucket->folder($application, $declared);
+
+                    return ['name' => (string) $bucket->bucket, 'key_prefix' => $folder, ...($bucket->public_base_url === null ? [] : ['public_base_url' => rtrim((string) $bucket->public_base_url, '/') . '/' . rtrim($folder, '/')])];
+                }, $encore['buckets'])),
+            ]];
         }
 
         $secrets = array_intersect_key($variables, array_flip($encore['secrets']));
