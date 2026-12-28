@@ -19,7 +19,7 @@ final readonly class EncoreGateway
 
     private const SECTION = ['expose', 'cors', 'csrf', 'paths', 'tags'];
 
-    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'drop', 'auto_expose_headers' => 'drop', 'debug' => 'drop', 'local' => 'drop'];
+    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'flag', 'auto_expose_headers' => 'flag', 'debug' => 'drop', 'local' => 'drop'];
 
     private const CSRF = ['trusted_origins' => 'list', 'insecure_bypass_patterns' => 'list'];
 
@@ -63,7 +63,7 @@ final readonly class EncoreGateway
     }
 
     /**
-     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null
+     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null
      */
     public function gateway(): ?array
     {
@@ -72,8 +72,9 @@ final readonly class EncoreGateway
         }
 
         $section = (array) $this->service['gateway'];
+        $cors = is_array($section['cors'] ?? null) ? $section['cors'] : [];
 
-        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section)];
+        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section), 'auto' => ['allow_headers' => ($cors['auto_allow_headers'] ?? true) !== false, 'expose_headers' => ($cors['auto_expose_headers'] ?? true) !== false]];
     }
 
     /**
@@ -106,17 +107,15 @@ final readonly class EncoreGateway
             }
 
             foreach ($rules as $rule) {
-                $kind = self::kind($rule, $names);
-
-                if ($kind === 'grpc') {
-                    $through = $names === 'service' ? $gateway : 'the gateway ' . $rule['gateway'];
-
-                    return new Blocker('framework', "{$this->file} routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Remove the grpc rule, and reach the gRPC service at its own address.');
-                }
-
-                if ($kind === null) {
+                if (self::kind($rule, $names) === null) {
                     return $this->unreadable($rule, $names);
                 }
+            }
+
+            $count = count(self::routes($rules, $names));
+
+            if ($count > self::MAX_RULES) {
+                return new Blocker('framework', "{$this->file} exposes {$count} routes, and Coresmith routes up to " . self::MAX_RULES . ' through one gateway.', 'Expose fewer routes, or list whole gRPC services instead of each of their methods.');
             }
         }
 
@@ -179,14 +178,22 @@ final readonly class EncoreGateway
         $routes = [];
 
         foreach (array_slice($rules, 0, self::MAX_RULES) as $rule) {
-            if (self::kind($rule, $names) !== 'route') {
+            $kind = self::kind($rule, $names);
+
+            if ($kind === null) {
                 continue;
             }
 
-            $route = array_key_exists('path', $rule) ? [$names => $rule[$names], 'path' => $rule['path']] : [$names => $rule[$names], 'path' => $rule['src'], 'service_path' => $rule['dst']];
+            $found = match (true) {
+                $kind === 'grpc' => array_merge(...array_map(fn(string $name): array => array_map(fn(string $path): array => [$names => $rule[$names], 'path' => $path], self::grpcPaths($name)), $rule['grpc'])),
+                array_key_exists('path', $rule) => [[$names => $rule[$names], 'path' => $rule['path']]],
+                default => [[$names => $rule[$names], 'path' => $rule['src'], 'service_path' => $rule['dst']]],
+            };
 
-            if (!in_array($route, $routes, true)) {
-                $routes[] = $route;
+            foreach ($found as $route) {
+                if (!in_array($route, $routes, true)) {
+                    $routes[] = $route;
+                }
             }
         }
 
@@ -246,7 +253,7 @@ final readonly class EncoreGateway
         sort($keys);
 
         return match ($keys) {
-            ['grpc'] => 'grpc',
+            ['grpc'] => self::grpcNames($rule['grpc']) ? 'grpc' : null,
             ['path'] => self::template($rule['path']) ? 'route' : null,
             ['dst', 'src'] => self::template($rule['src']) && self::template($rule['dst']) && array_diff(self::parameters($rule['dst']), self::parameters($rule['src'])) === [] ? 'route' : null,
             default => null,
@@ -258,10 +265,52 @@ final readonly class EncoreGateway
      */
     private function unreadable(mixed $rule, string $names): Blocker
     {
-        $example = $names === 'service' ? '{"service": "users", "path": "/users/{id}"}' : '{"gateway": "api", "path": "/products/{id}"}';
         $json = json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        $reason = "{$this->file} has an expose rule Coresmith can't read: " . mb_strimwidth((string) $json, 0, 200, '…') . '.';
 
-        return new Blocker('framework', "{$this->file} has an expose rule Coresmith can't read: " . mb_strimwidth((string) $json, 0, 200, '…') . '.', "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
+        if (is_array($rule) && array_key_exists('grpc', $rule)) {
+            $side = $names === 'service' ? '"service": "users"' : '"gateway": "api"';
+
+            return new Blocker('framework', $reason, "Write it like {{$side}, \"grpc\": [\"users.v1.UserService.GetUser\"]}, naming each gRPC service or method in full.");
+        }
+
+        $example = $names === 'service' ? '{"service": "users", "path": "/users/{id}"}' : '{"gateway": "api", "path": "/products/{id}"}';
+
+        return new Blocker('framework', $reason, "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
+    }
+
+    private static function grpcNames(mixed $names): bool
+    {
+        if (!is_array($names) || $names === [] || !array_is_list($names) || count($names) > self::MAX_RULES) {
+            return false;
+        }
+
+        foreach ($names as $name) {
+            if (!is_string($name) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/', $name) !== 1 || strlen($name) > 255) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function grpcPaths(string $name): array
+    {
+        $segments = explode('.', $name);
+        $method = array_pop($segments);
+        $service = (string) end($segments);
+        $packages = array_slice($segments, 0, -1);
+        $plain = array_filter($packages, fn(string $package): bool => !ctype_upper($package[0])) === $packages && ctype_upper($method[0]);
+        $methodPath = '/' . implode('.', $segments) . '/' . $method;
+
+        return match (true) {
+            $plain && ctype_upper($service[0]) => [$methodPath],
+            $plain => ["/{$name}/{*method}"],
+            default => [$methodPath, "/{$name}/{*method}"],
+        };
     }
 
     /**
@@ -301,6 +350,10 @@ final readonly class EncoreGateway
 
                 if ($type === 'list' && !self::strings($setting)) {
                     return new Blocker('framework', "{$where} sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
+                }
+
+                if ($type === 'flag' && !is_bool($setting)) {
+                    return new Blocker('framework', "{$where} sets {$name} under {$key} to something Encore doesn't take.", 'Set it to true or false.');
                 }
 
                 if ($type === 'mode' && !in_array($setting, self::MODES, true)) {

@@ -480,6 +480,8 @@ final class ActivityFeed
             'database_connected' => [$this->mono($application?->name), $this->text(' connected to '), $this->mono((string) ($properties['database'] ?? ''))],
             'database_not_switched' => [$this->mono($application?->name), $this->text(" didn't switch to "), $this->mono((string) ($properties['to'] ?? ''))],
             'database_disconnected' => [$this->mono($application?->name), $this->text(' no longer connected to '), $this->mono((string) ($properties['database'] ?? ''))],
+            'object_storage_connected' => [$this->mono($application?->name), $this->text(' keeps its buckets in '), $this->mono((string) ($properties['bucket'] ?? ''))],
+            'object_storage_disconnected' => [$this->mono($application?->name), $this->text(' no longer keeps its buckets in '), $this->mono((string) ($properties['bucket'] ?? ''))],
             'database_backed_up' => [$this->text('Backup taken of '), $this->mono($database?->name)],
             'database_backup_downloaded' => [$this->text('Backup of '), $this->mono($database->name ?? (string) ($properties['database'] ?? '')), $this->text(' downloaded')],
             'history_turned_on' => [$this->text('Going back in time turned on for ' . ($properties['engine'] ?? 'PostgreSQL') . ' on '), $this->mono($server?->name)],

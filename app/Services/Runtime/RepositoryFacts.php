@@ -108,10 +108,14 @@ final readonly class RepositoryFacts
     {
         $content = $this->files[$file] ?? null;
 
-        if ($content === null) {
-            return [];
-        }
+        return $content === null ? [] : self::decode($content);
+    }
 
+    /**
+     * @return array<string, mixed>
+     */
+    public static function decode(string $content): array
+    {
         $decoded = json_decode($content, true);
 
         if (!is_array($decoded)) {

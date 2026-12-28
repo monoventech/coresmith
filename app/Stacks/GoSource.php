@@ -35,7 +35,7 @@ final readonly class GoSource
 
     private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
 
-    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt'];
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt', 'clients/grpcclient', 'clients/streamclient', 'storage/objects'];
 
     /**
      * @param  array<string, list<array{int, string}>>  $lines
@@ -196,12 +196,12 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{file: string, line: int, id: ?string, path: ?string, every: ?string, schedule: ?string}>, calls: list<string>, gateways: list<string>}
+     * @return array{postgres: list<string>, migrations: ?string, redis: list<string>, secrets: list<string>, cron: list<array{file: string, line: int, id: ?string, path: ?string, every: ?string, schedule: ?string}>, calls: list<string>, gateways: list<string>, buckets: list<string>}
      */
     public function encoreResources(): array
     {
         $aliases = $this->encoreAliases();
-        $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => []];
+        $found = ['postgres' => [], 'migrations' => null, 'redis' => [], 'secrets' => [], 'buckets' => []];
         $jobs = [];
         $calls = [];
         $gateways = [];
@@ -218,6 +218,8 @@ final readonly class GoSource
                 }
             } elseif (preg_match('/\b(\w+)\.New\[[^\]]+\]\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'secrets') {
                 $found['secrets'][] = $matches[2];
+            } elseif (preg_match('/\b(\w+)\.(NewBucket|Named)\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'objects') {
+                $found['buckets'][] = $matches[3];
             }
 
             if ($found['migrations'] === null && $declared !== null && $file === $declared[0] && $number >= $declared[1] && preg_match('/\bMigrations:\s*"([^"]+)"/', $text, $matches) === 1) {
@@ -263,6 +265,7 @@ final readonly class GoSource
             'cron' => $jobs,
             'calls' => array_values(array_unique($calls)),
             'gateways' => array_values(array_unique($gateways)),
+            'buckets' => array_values(array_unique($found['buckets'])),
         ];
     }
 

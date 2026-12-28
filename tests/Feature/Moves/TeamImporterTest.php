@@ -11,6 +11,7 @@ use App\Enums\SourceProviderType;
 use App\Enums\TeamRole;
 use App\Jobs\TakeOverServer;
 use App\Models\Application;
+use App\Models\ApplicationBucket;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
 use App\Models\GitHubApp;
@@ -492,4 +493,18 @@ test('a move code brings a team in once, however the second file came about', fu
     expect(teamImporterRefusal($again, $code, $owner))
         ->toBe('This move code has already been used. Create a new one, then download the file again from the Coresmith the team is leaving.')
         ->and(Team::query()->count())->toBe($teams);
+});
+
+test('an app keeps its object storage connection, keys included, and an older file brings none', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $payload = teamImporterPayload(['application_buckets' => [
+        ['application' => 'a1', 'endpoint' => 'https://s3.example.com', 'region' => 'eu-central-1', 'bucket' => 'acme-files', 'prefix' => 'site-x7k2mq', 'access_key_id' => 'AKIAFILES', 'secret_access_key' => 'files-secret-moves', 'public_base_url' => null],
+        ['application' => 'gone', 'endpoint' => null, 'region' => 'us-east-1', 'bucket' => 'other', 'prefix' => 'x', 'access_key_id' => 'AKIAX', 'secret_access_key' => 'x', 'public_base_url' => null],
+    ]]);
+
+    $team = app(TeamImporter::class)->import($payload, teamImporterCode($owner), $owner);
+    $site = $team->applications()->where('name', 'site')->sole();
+
+    expect($site->bucket?->only(['endpoint', 'region', 'bucket', 'prefix', 'access_key_id', 'secret_access_key']))->toBe(['endpoint' => 'https://s3.example.com', 'region' => 'eu-central-1', 'bucket' => 'acme-files', 'prefix' => 'site-x7k2mq', 'access_key_id' => 'AKIAFILES', 'secret_access_key' => 'files-secret-moves'])
+        ->and(ApplicationBucket::query()->count())->toBe(1);
 });

@@ -13,6 +13,7 @@ enum Route
     case PhpFastcgi;
     case ReverseProxy;
     case ReverseProxyHttp2;
+    case ReverseProxyWithGrpc;
     case FileServer;
     case SinglePage;
 
@@ -23,6 +24,6 @@ enum Route
 
     public function proxies(): bool
     {
-        return $this === self::ReverseProxy || $this === self::ReverseProxyHttp2;
+        return in_array($this, [self::ReverseProxy, self::ReverseProxyHttp2, self::ReverseProxyWithGrpc], true);
     }
 }

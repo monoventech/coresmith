@@ -43,7 +43,7 @@ test('a folder with only encore.gateway.json is an Encore gateway whose program 
         ->and($tooling['encore'])->toMatchArray([
             'service' => 'api',
             'generated' => true,
-            'gateway' => ['routes' => [['service' => 'users', 'path' => '/users/{id}']], 'settings' => ['csrf' => ['trusted_origins' => ['https://partner.example.com']]]],
+            'gateway' => ['routes' => [['service' => 'users', 'path' => '/users/{id}']], 'settings' => ['csrf' => ['trusted_origins' => ['https://partner.example.com']]], 'auto' => ['allow_headers' => true, 'expose_headers' => true]],
         ])
         ->and(encoreCodelessBlockers($facts))->toBe([]);
 });
@@ -81,11 +81,6 @@ test('an encore.gateway.json Coresmith cannot run is refused before the build, s
         ['name' => 'api', 'default' => true],
         "encore.gateway.json has default, which isn't one of Encore's gateway settings.",
         'Remove it, or correct its name.',
-    ],
-    'gRPC' => [
-        ['name' => 'api', 'expose' => [['service' => 'shop', 'grpc' => ['shop.v1.ProductService']]]],
-        'encore.gateway.json routes gRPC through the gateway api, and Coresmith routes only HTTP paths through Encore gateways.',
-        'Remove the grpc rule, and reach the gRPC service at its own address.',
     ],
 ]);
 
@@ -187,4 +182,14 @@ test('a deploy the guard stops gives its reason', function () {
 
     expect(ApplicationType::Go->language()->explain(DeploymentPhases::DEPENDENCIES, "{$clash}\n", $stack))->toBe($clash)
         ->and(ApplicationType::Go->language()->explain(DeploymentPhases::BUILD, "{$clash}\n", $stack))->toBeNull();
+});
+
+test("a gateway file in a service's folder says the gateway doesn't run", function () {
+    $server = Server::factory()->create();
+    $users = Application::factory()->for($server->team)->for($server)->create(['type' => ApplicationType::Go, 'framework' => 'encore', 'slug' => 'users', 'name' => 'users', 'repository_url' => 'https://github.com/acme/shop.git', 'directory' => 'users', 'base_port' => 8010, 'current_release' => '20261228-030000']);
+    $facts = new RepositoryFacts(['go.mod' => "module users\n\ngo 1.27.4\n\nrequire sdk.encore.dev/v2 v2.0.6\n", 'encore.service.json' => '{"name": "users"}', 'encore.gateway.json' => '{"name": "api"}'], complete: true);
+    $note = "encore: the gateway api in encore.gateway.json doesn't run, because Coresmith deploys this folder as the users service. Move encore.gateway.json to a folder of its own, then add that folder as an app.";
+
+    expect(ApplicationType::Go->language()->deployNotes($users, $facts))->toContain($note)
+        ->and(ApplicationType::Go->language()->deployNotes($users, new RepositoryFacts(['go.mod' => "module users\n\ngo 1.27.4\n\nrequire sdk.encore.dev/v2 v2.0.6\n", 'encore.service.json' => '{"name": "users"}'], complete: true)))->not->toContain($note);
 });
