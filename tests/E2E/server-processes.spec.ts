@@ -75,25 +75,38 @@ test.describe("a server's processes", () => {
         await expect(page.getByTestId('logs-processes')).not.toContainText('orderreconciler')
     })
 
-    test("between phone and desktop widths, a busy app's processes fit the card, with memory and start under each state", async ({
-        page
-    }) => {
+    for (const width of [640, 700, 768]) {
+        test(`at ${width} pixels, every process of a busy app fits its card, even a worker with a long name`, async ({
+            page
+        }) => {
+            await page.setViewportSize({ width, height: 1000 })
+
+            for (const app of ['busy-shop', 'busy-orders']) {
+                await gotoApplication(page, 'busy-01', app)
+
+                const card = page.getByTestId('processes-card')
+                await expect(card.getByRole('link', { name: /log/i }).first()).toBeVisible()
+                const edge = await card.boundingBox()
+
+                expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+
+                for (const log of await card.getByRole('link', { name: /log/i }).all()) {
+                    const box = await log.boundingBox()
+
+                    expect(box !== null && edge !== null && box.x + box.width <= edge.x + edge.width).toBe(true)
+                }
+            }
+        })
+    }
+
+    test('below 768 pixels, each running process shows its memory and start under its state', async ({ page }) => {
         await page.setViewportSize({ width: 700, height: 1000 })
         await gotoApplication(page, 'busy-01', 'busy-shop')
 
         const card = page.getByTestId('processes-card')
-        const edge = await card.boundingBox()
-        const logs = await card.getByRole('link', { name: /log/i }).all()
-
-        expect(logs.length).toBeGreaterThan(1)
-
-        for (const log of logs) {
-            const box = await log.boundingBox()
-
-            expect(box !== null && edge !== null && box.x + box.width <= edge.x + edge.width).toBe(true)
-        }
 
         await expect(card.getByTestId('process-web').getByText('100 MB · since')).toBeVisible()
+        await expect(card.getByTestId('toggle-queue_worker').getByText('60 MB · since')).toBeVisible()
     })
 
     for (const theme of ['light', 'dark'] as const) {
