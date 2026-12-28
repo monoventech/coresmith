@@ -19,6 +19,8 @@ use Illuminate\Support\Str;
  */
 class GitHubAppFactory extends Factory
 {
+    public const FIRST_APP_ID = 3000000;
+
     private static ?string $pem = null;
 
     /**
@@ -31,7 +33,7 @@ class GitHubAppFactory extends Factory
         return [
             'id' => strtolower((string) Str::ulid()),
             'team_id' => Team::factory(),
-            'app_id' => (string) fake()->unique()->numberBetween(1000000, 9999999),
+            'app_id' => (string) fake()->unique()->numberBetween(self::FIRST_APP_ID, 9999999),
             'slug' => "coresmith-{$word}",
             'name' => 'Coresmith ' . Str::headline($word),
             'client_id' => 'Iv1.' . bin2hex(random_bytes(8)),

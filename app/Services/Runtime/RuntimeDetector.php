@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Services\Runtime;
 
 use App\Models\Application;
+use App\Stacks\EncoreGateway;
 use App\Stacks\RustManifest;
 
 final class RuntimeDetector
@@ -148,7 +149,7 @@ final class RuntimeDetector
             'deno' => $this->firstLine($facts, '.dvmrc', 'deno'),
             'ruby' => $this->rubyVersion($facts) ?? $this->gemfileRuby($facts),
             'python' => $this->pythonVersion($facts, $notes) ?? $this->requiresPython($facts) ?? $this->poetryPython($facts) ?? $this->runtimeTxt($facts),
-            'go' => $this->goMod($facts),
+            'go' => $this->goMod($facts) ?? $this->encoreGateway($facts),
             'java' => $this->javaVersion($facts),
             'rust' => $this->rustToolchain($facts) ?? $this->cargoRust($facts),
             default => null,
@@ -311,6 +312,11 @@ final class RuntimeDetector
         }
 
         return $go === null ? null : new Requirement('go', '>=' . $go, 'go ' . $go, 'go.mod', 'the go line in go.mod', 'npm');
+    }
+
+    private function encoreGateway(RepositoryFacts $facts): ?Requirement
+    {
+        return EncoreGateway::from($facts)->codeless() ? new Requirement('go', '>=' . EncoreGateway::SDK_GO, 'go ' . EncoreGateway::SDK_GO, 'encore.gateway.json', "Encore's SDK " . EncoreGateway::SDK, 'npm') : null;
     }
 
     /**

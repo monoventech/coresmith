@@ -14,7 +14,10 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Services\Cron\CronUtc;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Deployment\EncoreGateways;
+use App\Services\Deployment\EncoreServices;
 use App\Services\Deployment\ReleasePaths;
+use App\Services\Detection\Blocker;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\NativeGoTools;
 use App\Services\Runtime\NativeTools;
@@ -29,6 +32,10 @@ final readonly class Go implements Language
 
     private const MIGRATE = 'v4.20.1';
 
+    private const GATEWAY_CLASH = 'The folder with encore.gateway.json also has Go code, which would clash with the program Coresmith writes for the gateway. Move encore.gateway.json to a folder with no Go code, or host the gateway in a service.';
+
+    private const GATEWAY_PROGRAM = "package main\n\nimport (\n\t\"log\"\n\n\t\"sdk.encore.dev/v2/gateway\"\n)\n\nfunc main() {\n\tif err := gateway.Serve(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n";
+
     public function __construct(private AsdfManager $asdf, private JsCommands $js, private GoDetection $detection, private GoChecks $checks) {}
 
     public function install(Application $application, Stack $stack): array
@@ -38,6 +45,16 @@ final readonly class Go implements Language
 
         if ($tooling === null || $go === null) {
             return [];
+        }
+
+        if (($tooling->encore['generated'] ?? false) === true) {
+            $name = (string) ($tooling->encore['service'] ?? 'gateway');
+            $minor = implode('.', array_slice(explode('.', (string) ($stack->versions()['go'] ?? '')), 0, 2));
+            $module = "module coresmith.gateway/{$name}\n\ngo {$minor}\n\nrequire sdk.encore.dev/v2 " . EncoreGateway::SDK . "\n";
+            $code = "find . \\( -name '.?*' -o -name '_*' -o -name testdata \\) -prune -o -type f -name '*.go' ! -path ./main.go -print | while IFS= read -r f; do d=\${f%/*}; while [ \"\$d\" != . ] && [ ! -f \"\$d/go.mod\" ]; do d=\${d%/*}; done; [ \"\$d\" = . ] && echo \"\$f\"; done";
+            $guard = "if [ -n \"\$({$code})\" ] || { [ -f main.go ] && [ \"\$(cat main.go)\" != \"\$(printf %s " . escapeshellarg(self::GATEWAY_PROGRAM) . ')" ]; }; then echo ' . escapeshellarg(self::GATEWAY_CLASH) . ' >&2; exit 1; fi';
+
+            return [$guard, 'printf %s ' . escapeshellarg($module) . ' > go.mod', 'printf %s ' . escapeshellarg(self::GATEWAY_PROGRAM) . ' > main.go', "GOWORK=off {$go} mod tidy"];
         }
 
         return [...($tooling->vendored ? [] : ["case \"\$({$go} env GOWORK)\" in ''|off) {$go} mod download ;; esac"]), ...$this->js->install($stack)];
@@ -58,8 +75,11 @@ final readonly class Go implements Language
             default => ["{$go} run github.com/a-h/templ/cmd/templ@{$tooling->templ} generate"],
         };
 
+        $tags = ($tooling->encore['gateway'] ?? null) === null ? '' : ' -tags encore_gateway';
+        $go = ($tooling->encore['generated'] ?? false) === true ? "GOWORK=off {$go}" : $go;
+
         $binaries = array_map(
-            fn(string $package, string $binary): string => "{$go} build -trimpath -o " . self::BIN . "/{$binary} " . escapeshellarg($package === '.' ? '.' : './' . $package),
+            fn(string $package, string $binary): string => "{$go} build{$tags} -trimpath -o " . self::BIN . "/{$binary} " . escapeshellarg($package === '.' ? '.' : './' . $package),
             array_keys($tooling->mains),
             $tooling->mains,
         );
@@ -155,6 +175,7 @@ final readonly class Go implements Language
             'PORT' => $port,
             'HOST' => '127.0.0.1',
             ...array_map(fn(string $kind): string => $values[$kind] ?? $port, $listen),
+            ...(($this->saved($application)?->encore['gateway'] ?? null) === null ? [] : ['ENCORE_GATEWAY_LISTEN' => "tcp:127.0.0.1:{$port}"]),
         ];
     }
 
@@ -167,7 +188,64 @@ final readonly class Go implements Language
     {
         $main = $choice->main_package;
 
-        return $this->checks->checks(is_string($main) && $main !== '' ? $main : null, $framework, $facts);
+        $blockers = $this->checks->checks(is_string($main) && $main !== '' ? $main : null, $framework, $facts);
+
+        if ($blockers !== [] || !$choice->exists || $framework !== GoFrameworks::ENCORE || (GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null && !EncoreGateway::from($facts)->codeless())) {
+            return $blockers;
+        }
+
+        $resources = GoSource::from($facts)->encoreResources();
+
+        foreach (self::encoreCalls($resources, $facts) as $name) {
+            $blocker = $this->call($choice, $name);
+
+            if ($blocker !== null) {
+                return [$blocker];
+            }
+        }
+
+        $gateways = app(EncoreGateways::class);
+
+        foreach ($resources['gateways'] as $name) {
+            $blocker = $gateways->lookup($choice, $name);
+
+            if ($blocker !== null) {
+                return [$blocker];
+            }
+        }
+
+        $file = EncoreGateway::from($facts);
+        $name = $file->name() ?? EncoreServices::name($choice);
+        $gateway = $file->gateway();
+        $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes'], $name);
+        $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
+
+        return $blocker === null ? [] : [$blocker];
+    }
+
+    /**
+     * @param  array{calls: list<string>}  $resources
+     * @return list<string>
+     */
+    private static function encoreCalls(array $resources, RepositoryFacts $facts): array
+    {
+        $clients = array_filter((array) ($facts->json('encore.service.json')['clients'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(GoTooling::ENCORE_NAME, $name) === 1);
+
+        return array_values(array_unique([...$resources['calls'], ...$clients]));
+    }
+
+    private function call(Application $caller, string $name): ?Blocker
+    {
+        $services = app(EncoreServices::class);
+        $target = $services->target($caller, $name);
+        $tied = $services->tied($caller, $name);
+
+        return match (true) {
+            $target === null => new Blocker('framework', "This service calls {$name}, and no app on this team is the {$name} service from this repository.", "Add {$name} as an app from this repository, with Folder set to its folder, then deploy again."),
+            $tied !== [] => new Blocker('framework', "This service calls {$name}, and more than one app on this team is that service from " . ($caller->repository_branch === null ? 'this repository' : "this repository's {$caller->repository_branch} branch") . ': ' . collect($tied)->map->name->join(', ', ' and ') . '.', 'Remove one, or run it from another branch.'),
+            $services->url($caller, $target) === null => new Blocker('framework', "This service calls {$name}, which runs on another server and has no domain, so this service can't reach it.", "Give {$target->name} a domain, or move it to the same server as this service."),
+            default => null,
+        };
     }
 
     public function versionDoubt(RepositoryFacts $facts, ?ResolvedRuntime $runtime): ?string
@@ -185,6 +263,14 @@ final readonly class Go implements Language
 
     public function tooling(Application $application, RepositoryFacts $facts): array
     {
+        $codeless = EncoreGateway::from($facts);
+
+        if ($codeless->codeless()) {
+            $name = $codeless->name() ?? 'gateway';
+
+            return (new GoTooling(['.' => $name], '.', false, null, [], null, false, null, GoTooling::encore(['service' => $codeless->name(), 'gateway' => $codeless->gateway(), 'generated' => true])))->toArray();
+        }
+
         $module = GoModule::from($facts);
         $source = GoSource::from($facts);
         $chosen = is_string($application->main_package) && preg_match(GoTooling::PACKAGE, $application->main_package) === 1 && !str_contains($application->main_package, '..') ? $application->main_package : null;
@@ -206,7 +292,7 @@ final readonly class Go implements Language
             $web === null ? null : $source->flag($web),
             $web !== null && $source->grpcOnly($web),
             $module?->requires('github.com/pressly/goose'),
-            $module?->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source),
+            $module?->requires('sdk.encore.dev/v2') === null ? null : $this->encore($source, $facts),
         ))->toArray();
     }
 
@@ -227,6 +313,14 @@ final readonly class Go implements Language
 
     public function explain(string $phase, string $output, Stack $stack): ?string
     {
+        if ($phase === DeploymentPhases::DEPENDENCIES && str_contains($output, self::GATEWAY_CLASH)) {
+            return self::GATEWAY_CLASH;
+        }
+
+        if ($phase === DeploymentPhases::BUILD && preg_match('~^\.?/?[\w./-]+\.go:\d+:\d+: .*?([\w.-]+(?:/[\w.-]+)*/encore_gen/[\w./-]+?)(?:[\s;(]|$)~m', $output, $generated) === 1) {
+            return "The Go build couldn't find {$generated[1]}, which Encore generates. Run encore gen clients in the service's folder and commit encore_gen, taking it out of .gitignore if it's listed there, then deploy again.";
+        }
+
         if ($phase === DeploymentPhases::BUILD && preg_match('/^\.?\/?([\w.\/-]+\.go):(\d+):\d+: (.+)$/m', $output, $error) === 1) {
             return "The Go build stopped at {$error[1]} line {$error[2]}: {$error[3]}. Fix it, then deploy again.";
         }
@@ -251,9 +345,9 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>}|null
      */
-    private function encore(GoSource $source): ?array
+    private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
         $resources = $source->encoreResources();
 
@@ -263,7 +357,9 @@ final readonly class Go implements Language
             return ['id' => $job['id'], 'path' => $job['path'], 'schedule' => $every === null ? GoSource::encoreSchedule($job['every'], $job['schedule']) : CronUtc::covering($every), ...($every === null ? [] : ['every' => $every])];
         }, $resources['cron']);
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron]);
+        $file = EncoreGateway::from($facts);
+
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways']]);
     }
 
     /**
@@ -271,7 +367,7 @@ final readonly class Go implements Language
      */
     private function encoreNotes(Application $application, RepositoryFacts $facts): array
     {
-        if ($application->framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
+        if ($application->framework !== GoFrameworks::ENCORE || (GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null && !EncoreGateway::from($facts)->codeless())) {
             return [];
         }
 
@@ -285,6 +381,37 @@ final readonly class Go implements Language
             if ($name !== null && !in_array($type, $connected, true)) {
                 $notes[] = "encore: the service declares the {$declared} database {$name}, and no {$engine} database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.";
             }
+        }
+
+        $file = EncoreGateway::from($facts);
+        $gateway = $file->gateway();
+
+        if ($gateway !== null && $application->exists) {
+            $name = $file->name() ?? EncoreServices::name($application);
+            $routes = app(EncoreGateways::class)->routes($application, $gateway['routes'], $name);
+            $notes[] = $routes === []
+                ? "encore: the gateway {$name} has no routes yet, so it answers every request with 404. Expose paths on it in " . ($file->codeless() ? 'encore.gateway.json' : 'its gateway section') . " or in its services' encore.service.json."
+                : "encore: the gateway {$name} routes " . collect($routes)->map(fn(array $route): string => "{$route['path']} to {$route['service']}")->join(', ', ' and ') . '.';
+        }
+
+        if (!$application->exists) {
+            return $notes;
+        }
+
+        $domain = $application->openableDomain();
+        $kind = $gateway === null ? 'service' : 'gateway';
+        $notes[] = "encore: other apps on this server can't open port {$application->base_port}" . ($domain === null ? ", and this {$kind} has no domain. Give it one to reach it from other apps, or test it on the server with sudo." : ". Reach this {$kind} at {$domain}, or test it on the server with sudo.");
+
+        if (GoSource::from($facts)->encoreImportOf('reqctx') === null) {
+            return $notes;
+        }
+
+        $services = app(EncoreServices::class);
+        $targets = [...self::encoreCalls($resources, $facts), ...array_column($gateway === null ? [] : app(EncoreGateways::class)->routes($application, $gateway['routes'], $file->name() ?? EncoreServices::name($application)), 'service')];
+        $elsewhere = collect(array_values(array_unique($targets)))->filter(fn(string $target): bool => ($found = $services->target($application, $target)) !== null && $found->server_id !== $application->server_id)->values();
+
+        if ($elsewhere->isNotEmpty()) {
+            $notes[] = "encore: Request Context doesn't reach " . $elsewhere->join(', ', ' and ') . ($elsewhere->count() === 1 ? ', which runs on another server.' : ', which run on other servers.');
         }
 
         return $notes;

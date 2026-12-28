@@ -318,6 +318,33 @@ final class CaddyApiClient
         return $removed;
     }
 
+    /**
+     * @param  array<string, mixed>|null  $server
+     */
+    public function syncAddress(SSHConnection $connection, Application $application, string $kind, ?array $server): void
+    {
+        $path = self::addressPath($application, $kind);
+
+        $this->changing($connection, function () use ($connection, $path, $server): void {
+            if ($server === null) {
+                if ($this->delete($connection, $path)) {
+                    $this->persistConfig($connection);
+                }
+
+                return;
+            }
+
+            $current = $this->read($connection, $path);
+
+            if (is_array($current) && $current == $server) {
+                return;
+            }
+
+            $this->request($connection, 'POST', $path, $server);
+            $this->persistConfig($connection);
+        });
+    }
+
     public static function addressPath(Application $application, string $kind): string
     {
         return '/config/apps/http/servers/' . CaddyRouteBuilder::addressServerId($application, $kind);

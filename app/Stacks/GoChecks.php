@@ -22,9 +22,18 @@ final readonly class GoChecks
     public function checks(?string $mainPackage, string $framework, RepositoryFacts $facts): array
     {
         $module = GoModule::from($facts);
+        $codeless = EncoreGateway::from($facts);
+
+        if ($codeless->codeless() && $framework !== GoFrameworks::ENCORE) {
+            return [new Blocker('framework', 'encore.gateway.json declares a gateway with no code of its own, which Coresmith runs only as an Encore app.', 'Set Framework to Encore.')];
+        }
+
+        if ($codeless->codeless()) {
+            return array_values(array_filter([$codeless->problem()]));
+        }
 
         if ($module === null && $facts->exists('encore.app.json')) {
-            return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, the one with its encore.service.json and go.mod.")];
+            return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, with its encore.service.json and go.mod, or to a gateway's folder, with its encore.gateway.json.")];
         }
 
         if ($module === null) {
@@ -64,7 +73,34 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return in_array($package, ['sdk.encore.dev/v2/clients/grpcclient', 'sdk.encore.dev/v2/clients/streamclient'], true)
+                ? new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith doesn't carry gRPC or streaming calls between Encore services yet.", 'Call the service through its HTTP client or clients.NewServiceClient, or deploy with Encore.')
+                : new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+        }
+
+        $gateway = EncoreGateway::from($facts);
+        $imported = $source->encoreImportOf('gateway');
+
+        if ($imported !== null && !$gateway->hosts()) {
+            return new Blocker('framework', "{$imported[0]} line {$imported[1]} imports sdk.encore.dev/v2/gateway, and this service's encore.service.json has no gateway section.", 'Add "gateway": {} to encore.service.json so the service hosts the gateway, or remove the import.');
+        }
+
+        if ($gateway->hosts() && !$source->encoreServes()) {
+            return new Blocker('framework', 'encore.service.json hosts ' . ($gateway->name() === null ? 'a gateway' : "the gateway {$gateway->name()}") . ', and no Go file here calls gateway.Serve.', "Call gateway.Serve from the service's main, or remove the gateway section.");
+        }
+
+        $problem = $gateway->problem();
+
+        if ($problem !== null) {
+            return $problem;
+        }
+
+        $frontend = $source->encoreFrontend();
+
+        if ($frontend !== null) {
+            [$file, $number, $name] = $frontend;
+
+            return new Blocker('framework', "{$file} line {$number} looks up the frontend {$name}, and Coresmith can't run Encore frontends yet.", 'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.');
         }
 
         $resources = $source->encoreResources();

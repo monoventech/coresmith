@@ -25,7 +25,7 @@ final class RepositoryProbe
         'astro.config.mjs', 'astro.config.ts', 'astro.config.js', 'vite.config.ts', 'vite.config.js', 'vite.config.mts', 'vite.config.mjs', 'vue.config.js', 'pnpm-workspace.yaml', 'angular.json',
         '.python-version', 'runtime.txt', 'pyproject.toml', 'requirements.txt', 'Pipfile', 'Procfile', 'manage.py',
         'app.py', 'main.py', 'wsgi.py', 'asgi.py', 'server.py', 'application.py', 'run.py', 'api.py', 'tasks.py', 'worker.py', 'celery_app.py',
-        'go.mod', 'go.work', 'conf/app.conf', 'bootstrap/app.go', 'config/database.yml',
+        'go.mod', 'go.work', 'conf/app.conf', 'bootstrap/app.go', 'config/database.yml', 'encore.service.json', 'encore.gateway.json',
         'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'rust-toolchain', 'Rocket.toml', 'Trunk.toml', 'src/app.rs', 'config/production.yaml',
         '.java-version', '.sdkmanrc', 'system.properties', 'pom.xml', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle/libs.versions.toml', '.yo-rc.json',
         '.npmrc', '.yarnrc.yml', 'bunfig.toml', '.gitmodules',
@@ -40,7 +40,7 @@ final class RepositoryProbe
 
     public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:';
 
-    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|^\\}\\)|^[[:space:]]*/\\*|\\*/';
+    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|NewServiceClient\\(|\\.Service\\(|\\.Gateway\\(|\\.Frontend\\(|/encore_gen/|^\\}\\)|^[[:space:]]*/\\*|\\*/';
 
     public const GO_LINES_PER_FILE = 60;
 

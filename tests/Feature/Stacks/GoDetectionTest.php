@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Services\Deployment\DeploymentPhases;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
+use App\Services\Runtime\Stack;
 use App\Stacks\GoTooling;
 
 function goFacts(array $files, array $markers = []): RepositoryFacts
@@ -220,7 +222,7 @@ test("an Encore app's root, which has no go.mod of its own, is pointed at a serv
     expect(goBlockers(goFacts([], ['encore.app.json'])))->toBe([[
         'field' => 'repository',
         'reason' => "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod at the repository's root.",
-        'fix' => "Set Folder to one service's folder, the one with its encore.service.json and go.mod.",
+        'fix' => "Set Folder to one service's folder, with its encore.service.json and go.mod, or to a gateway's folder, with its encore.gateway.json.",
     ]]);
 });
 
@@ -238,12 +240,12 @@ test('an Encore v2 service records the Postgres and Redis databases and secrets 
         "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
     );
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => []])
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false])
         ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
 test('an Encore v2 service on the SDK alone records no infrastructure', function () {
-    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => []])
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false])
         ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
 });
 
@@ -287,14 +289,13 @@ test('an Encore v2 service that imports more of the SDK than its root is refused
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([[
         'field' => 'framework',
-        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets and cron jobs.",
+        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.",
         'fix' => "Deploy this service with Encore, or remove what uses {$package}.",
     ]]);
 })->with([
     'object storage' => ['"sdk.encore.dev/v2/storage/objects"', 'sdk.encore.dev/v2/storage/objects'],
     'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
     'Pub/Sub with a comment' => ['"sdk.encore.dev/v2/pubsub" // events', 'sdk.encore.dev/v2/pubsub'],
-    'calls to other services' => ['"sdk.encore.dev/v2/clients"', 'sdk.encore.dev/v2/clients'],
 ]);
 
 test('an Encore cron job Coresmith cannot read is refused instead of dropped, naming what to change', function (string $declaration, string $imports, string $reason, string $fix) {
@@ -396,7 +397,7 @@ test('commented-out Encore declarations and a name declared twice count once', f
 test("an Encore service that reaches another service's database by name declares it too", function () {
     $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => []]);
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false]);
 });
 
 test('an Encore service records the cron jobs it declares, with each interval as a cron schedule', function () {
@@ -436,6 +437,83 @@ test('a stored Encore cron job keeps its interval only when the interval divides
         ['id' => 'hourly', 'path' => '/internal/hourly', 'schedule' => '0 * * * *'],
     ]);
 });
+
+function goEncoreCaller(string $body, string $imports, array $files = []): RepositoryFacts
+{
+    return goFacts([
+        'go.mod' => "module orders\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n",
+        'encore.service.json' => "{\"name\": \"orders\", \"lang\": \"go\"}\n",
+        'main.go' => "package main\n\nimport (\n\t\"net/http\"\n\n\tencore \"sdk.encore.dev/v2\"\n{$imports})\n\n{$body}\nfunc main() {\n\tencore.Run(http.NewServeMux())\n}\n",
+        ...$files,
+    ], ['go.sum']);
+}
+
+test('an Encore service records its own name and the services it calls', function () {
+    $facts = goEncoreCaller(
+        "var billing = clients.NewServiceClient(\"billing\")\n\nvar users = env.Service(\"users\").URL\nvar again = clients.NewServiceClient(\"billing\")\n",
+        "\t\"sdk.encore.dev/v2/clients\"\n\t\"sdk.encore.dev/v2/env\"\n",
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toMatchArray(['service' => 'orders', 'calls' => ['billing', 'users']]);
+});
+
+test('an Encore service that calls others through the clients Encore generates records those services and has nothing in its way', function () {
+    $facts = goEncoreCaller(
+        "func charge(ctx context.Context) {\n\tbillingopenapi.Charge(ctx)\n}\n",
+        "\t\"orders/encore_gen/clients/billingopenapi\"\n",
+        [
+            'encore.service.json' => "{\"name\": \"orders\", \"lang\": \"go\", \"clients\": [\"billing\", \"users\", \"Not A Name\"]}\n",
+            'encore_gen/clients/billingopenapi/client.go' => "package billingopenapi\n\nimport (\n\t\"context\"\n\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients\"\n)\n\nvar service = clientrt.Service(\"billing\")\n\nfunc Charge(ctx context.Context, opts ...clients.CallOption) ([]byte, error) {\n\treturn clientrt.CallBytes(ctx, service, nil, opts, &clientrt.Request{Method: \"POST\", Path: \"/charge\"})\n}\n",
+        ],
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['calls'])->toBe(['billing', 'users'])
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
+function goGeneratedGrpc(string $main): RepositoryFacts
+{
+    return goEncoreCaller(
+        $main,
+        '',
+        ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"],
+    );
+}
+
+test('a service that reaches another only through a generated client records it from the client code', function () {
+    $facts = goEncoreCaller('', '', ['encore_gen/clients/usersopenapi/client.go' => "package usersopenapi\n\nimport \"sdk.encore.dev/v2/appruntime/clientrt\"\n\nvar service = clientrt.Service(\"users\")\n"]);
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['calls'])->toBe(['users']);
+});
+
+test("a generated client the repository doesn't have is left to the build, which then says how to make it", function () {
+    $facts = goEncoreCaller("func charge() {\n\tbillingapi.Charge(nil, nil)\n}\n", "\t\"orders/encore_gen/clients/billingapi\"\n");
+    $output = "main.go:7:2: package orders/encore_gen/clients/billingapi is not in std (/usr/local/go/src/orders/encore_gen/clients/billingapi)\n";
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([])
+        ->and(ApplicationType::Go->language()->explain(DeploymentPhases::BUILD, $output, new Stack([])))->toBe("The Go build couldn't find orders/encore_gen/clients/billingapi, which Encore generates. Run encore gen clients in the service's folder and commit encore_gen, taking it out of .gitignore if it's listed there, then deploy again.");
+});
+
+test('a generated gRPC client the service never imports is left alone, and one it does import is refused', function () {
+    expect(goBlockers(goGeneratedGrpc(''), framework: 'encore'))->toBe([])
+        ->and(goBlockers(goGeneratedGrpc("func pay() {\n\tbillinggrpc.Pay()\n}\n\nvar _ = \"orders/encore_gen/clients/billinggrpc\"\n"), framework: 'encore'))->toBe([])
+        ->and(goBlockers(goEncoreCaller("func pay() {\n\tbillinggrpc.Pay()\n}\n", "\t\"orders/encore_gen/clients/billinggrpc\"\n", ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"]), framework: 'encore'))->toBe([[
+            'field' => 'framework',
+            'reason' => "encore_gen/clients/billinggrpc/client.go line 5 imports sdk.encore.dev/v2/clients/grpcclient, and Coresmith doesn't carry gRPC or streaming calls between Encore services yet.",
+            'fix' => 'Call the service through its HTTP client or clients.NewServiceClient, or deploy with Encore.',
+        ]]);
+});
+
+test('an Encore service that needs what Coresmith cannot give it yet is refused at that line', function (string $body, string $imports, string $reason, string $fix) {
+    expect(goBlockers(goEncoreCaller($body, $imports), framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
+})->with([
+    'a frontend' => [
+        "var web = env.Frontend(\"web\").URL\n",
+        "\t\"sdk.encore.dev/v2/env\"\n",
+        "main.go line 10 looks up the frontend web, and Coresmith can't run Encore frontends yet.",
+        'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.',
+    ],
+]);
 
 test('an Encore cron job Coresmith cannot schedule is refused, naming it', function (string $config, string $reason, string $fix) {
     $facts = goEncoreService("var job = cron.NewJob(\"sync\", cron.JobConfig{Path: \"/internal/sync\", {$config}})\n", "\t\"sdk.encore.dev/v2/cron\"\n");

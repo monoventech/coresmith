@@ -13,6 +13,7 @@ use App\Events\DeploymentSucceeded;
 use App\Jobs\ClearMovedApplication;
 use App\Jobs\PointDefaultAddress;
 use App\Jobs\QuietMovedApplication;
+use App\Jobs\RefreshEncoreCallers;
 use App\Jobs\SweepApplicationMoves;
 use App\Jobs\SyncServerTunnel;
 use App\Listeners\AdvanceApplicationMove;
@@ -186,4 +187,13 @@ test('a move still copying its data never cuts over, whatever reports a finished
     app(AppMoves::class)->cutOver($move);
 
     expect($move->fresh()->state)->toBe(ApplicationMove::COPYING);
+});
+
+test("an Encore service's cut-over sends the services that call it its new address", function () {
+    $move = cutOverMove(['framework' => 'encore']);
+    Bus::fake();
+
+    app(AppMoves::class)->cutOver($move);
+
+    Bus::assertDispatched(RefreshEncoreCallers::class, fn(RefreshEncoreCallers $job): bool => $job->target->is($move->application));
 });

@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.87 (2026-12-28)
+
+### Added
+- feat: Encore gateways with no code of their own deploy (#457)
+- feat: Encore services can call others through generated clients (#456)
+- feat: Encore services can use Request Context (#455)
+- feat: Encore services can host a gateway (#454)
+- feat: Encore services call their other services on the team (#453)
+
+### Changed
+- test: factory GitHub App IDs never collide with the ones set by hand (#452)
+
 ## v0.8.86 (2026-12-27)
 
 ### Added

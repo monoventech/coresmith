@@ -19,6 +19,8 @@ use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\EncoreDispatcher;
+use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\LogSanitizer;
 use App\Services\Deployment\ReleasePaths;
@@ -31,6 +33,7 @@ use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Stack;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\GoFrameworks;
 use App\Stacks\Php;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -100,6 +103,13 @@ final class RollbackApplication implements ShouldQueue
                 $connection->execute(app(AppShell::class)->run($this->application, $relink, $target), sudo: true)->throw();
             }
 
+            $replaced = (array) $this->application->stack;
+            $restoring = $this->stackFor(basename($target))?->toArray();
+
+            if ($this->application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($replaced)) {
+                app(EncoreGuards::class)->sync($connection, $this->application->server, deploying: $this->application, stack: $restoring);
+            }
+
             $connection->execute("ln -sfn {$target} {$current}.tmp", sudo: true)->throw();
             $connection->execute("mv -Tf {$current}.tmp {$current}", sudo: true)->throw();
 
@@ -132,6 +142,12 @@ final class RollbackApplication implements ShouldQueue
             }
 
             app(EnvironmentFile::class)->write($connection, $settings->as($this->application, $with));
+            app(EncoreDispatcher::class)->deployed($connection, $this->application, $replaced);
+
+            if ($this->application->framework === GoFrameworks::ENCORE) {
+                RefreshEncoreCallers::dispatch($this->application);
+            }
+
             $renewed = $this->renewSettings($connection, $paths->appDirectory($target), $stack);
             app(CrontabBuilder::class)->write($connection, $this->application);
 
