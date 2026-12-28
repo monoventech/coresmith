@@ -40,17 +40,21 @@ test.describe('object storage on an Encore service', () => {
         await expect(toast(page)).toContainText(`Saved. ${app} restarts with the bucket in a few seconds.`)
         await expect(card.getByTestId('object-storage-connected')).toContainText('s3://shop-files')
         await expect(card.getByRole('list', { name: 'Folders' })).toContainText(
-            new RegExp(`avatars\\s*in\\s*${app}/avatars/`)
+            new RegExp(`avatars\\s*in\\s*${app}-[a-z0-9]{6}/avatars/`)
         )
         await expect(card).not.toContainText('AKIAEXAMPLE')
 
         await card.getByRole('button', { name: 'Change' }).click()
         await expect(dialog(page).getByLabel('Bucket', { exact: true })).toHaveValue('shop-files')
         await expect(dialog(page).getByLabel('Secret access key', { exact: true })).toHaveValue('')
-        await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+        await dialog(page).getByLabel('Region', { exact: true }).fill('eu-west-1')
+        await dialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+
+        await expect(toast(page)).toContainText(`Saved. ${app} restarts with the bucket in a few seconds.`)
+        await expect(card.getByTestId('object-storage-connected')).toContainText('eu-west-1')
 
         await card.getByRole('button', { name: 'Disconnect' }).click()
-        await expect(dialog(page)).toContainText(`Its files stay where they are. ${app} restarts`)
+        await expect(dialog(page)).toContainText(`Its files stay where they are, and ${app} can't reach them`)
         await dialog(page).getByRole('button', { name: 'Disconnect' }).click()
 
         await expect(toast(page)).toContainText(`Disconnected. ${app} restarts without the bucket in a few seconds.`)

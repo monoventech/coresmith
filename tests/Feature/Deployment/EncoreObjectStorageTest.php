@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\RefreshEncoreConfig;
 use App\Models\Application;
@@ -12,6 +13,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Services\Deployment\EncoreInfraConfig;
 use App\Services\Detection\Blocker;
+use App\Services\Panel\ActivityFeed;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
 use Illuminate\Support\Facades\DB;
@@ -87,10 +89,10 @@ test('the config puts each declared bucket in a folder of its own on the connect
         'buckets' => $buckets,
     ]]);
 })->with([
-    'no prefix' => [[], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'users/avatars/'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'users/exports/']]],
+    'a folder' => [['prefix' => 'users'], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'users/avatars/'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'users/exports/']]],
     'a prefix' => [['prefix' => 'shop/files'], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'shop/files/avatars/'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'shop/files/exports/']]],
-    'a public address' => [['public_base_url' => 'https://cdn.example.com/'], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'users/avatars/', 'public_base_url' => 'https://cdn.example.com/users/avatars'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'users/exports/', 'public_base_url' => 'https://cdn.example.com/users/exports']]],
-    'Amazon S3, with no endpoint' => [['endpoint' => null], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'users/avatars/'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'users/exports/']]],
+    'a public address' => [['prefix' => 'users', 'public_base_url' => 'https://cdn.example.com/'], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'users/avatars/', 'public_base_url' => 'https://cdn.example.com/users/avatars'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'users/exports/', 'public_base_url' => 'https://cdn.example.com/users/exports']]],
+    'Amazon S3, with no endpoint' => [['prefix' => 'users', 'endpoint' => null], ['avatars' => ['name' => 'shop-files', 'key_prefix' => 'users/avatars/'], 'exports' => ['name' => 'shop-files', 'key_prefix' => 'users/exports/']]],
 ]);
 
 test('a service with buckets and nothing connected gets no object storage, and its deploy says what to do', function (array $buckets, string $note) {
@@ -116,6 +118,7 @@ test('an owner connects a bucket, its keys go into the vault, and the running se
     $bucket = $application->bucket()->firstOrFail();
 
     expect($bucket->only(['endpoint', 'region', 'bucket', 'prefix', 'access_key_id', 'secret_access_key', 'public_base_url']))->toBe(['endpoint' => 'https://s3.example.com', 'region' => 'eu-central-1', 'bucket' => 'shop-files', 'prefix' => 'shop', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key', 'public_base_url' => null])
+        ->and(session('_old_input'))->toBeNull()
         ->and(DB::table('application_buckets')->value('secret_access_key'))->not->toContain('secret/key')
         ->and(DB::table('application_buckets')->value('access_key_id'))->not->toContain('AKIAEXAMPLE');
 
@@ -201,4 +204,98 @@ test('apps that declare no bucket get no object storage on their page', function
     $this->actingAs(encoreObjectStorageMember($team, TeamRole::Owner))
         ->get(route('servers.applications.show', [$application->server, $application]))
         ->assertInertia(fn(Assert $page) => $page->where('application.object_storage', null));
+});
+
+test("a folder left empty becomes one of the app's own, kept even when the app's name changes", function () {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team);
+    $folder = 'users-' . strtolower(substr((string) $application->id, -6));
+
+    $this->actingAs(encoreObjectStorageMember($team, TeamRole::Owner))
+        ->put(encoreObjectStorageUrl($application), ['region' => 'eu-central-1', 'bucket' => 'shop-files', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key'])
+        ->assertSessionHasNoErrors();
+
+    $application->forceFill(['slug' => 'users-2'])->save();
+
+    expect($application->bucket()->firstOrFail()->prefix)->toBe($folder)
+        ->and(app(EncoreInfraConfig::class)->for($application->fresh())['object_storage'][0]['buckets']['avatars']['key_prefix'])->toBe("{$folder}/avatars/");
+});
+
+test('a folder another app of the team already keeps its files in is refused', function () {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team);
+    $other = encoreObjectStorageApp($team, attributes: ['slug' => 'billing', 'name' => 'billing']);
+    encoreObjectStorageConnect($other, ['prefix' => 'shop']);
+
+    $this->actingAs(encoreObjectStorageMember($team, TeamRole::Owner))
+        ->put(encoreObjectStorageUrl($application), ['endpoint' => 'https://s3.example.com', 'region' => 'eu-central-1', 'bucket' => 'shop-files', 'prefix' => '/shop/', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key'])
+        ->assertSessionHasErrors(['prefix' => 'billing already keeps its files in this folder of shop-files. Choose another folder.']);
+
+    expect($application->bucket()->exists())->toBeFalse();
+});
+
+test('a refused form keeps the secret key out of what it sends back', function () {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team);
+
+    $this->actingAs(encoreObjectStorageMember($team, TeamRole::Owner))
+        ->put(encoreObjectStorageUrl($application), ['region' => 'Europe', 'bucket' => 'shop-files', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key'])
+        ->assertSessionHasErrors('region');
+
+    expect(session('_old_input'))->toHaveKey('bucket')->not->toHaveKey('secret_access_key');
+});
+
+test('the server in the address has to be the one the app runs on', function () {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team);
+    $elsewhere = Server::factory()->for($team)->create(['name' => 'web-2']);
+
+    $this->actingAs(encoreObjectStorageMember($team, TeamRole::Owner))
+        ->put(route('servers.applications.bucket.update', [$elsewhere, $application]), ['region' => 'eu-central-1', 'bucket' => 'shop-files', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key'])
+        ->assertNotFound();
+});
+
+test('a save says when the service picks the bucket up', function (array $attributes, array $buckets, bool $refreshed, string $saved, string $disconnected) {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team, $buckets, $attributes);
+    $owner = encoreObjectStorageMember($team, TeamRole::Owner);
+
+    $this->actingAs($owner)
+        ->put(encoreObjectStorageUrl($application), ['region' => 'eu-central-1', 'bucket' => 'shop-files', 'prefix' => 'shop', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key'])
+        ->assertSessionHas('success', $saved);
+    $this->actingAs($owner)
+        ->delete(route('servers.applications.bucket.destroy', [$application->server, $application]))
+        ->assertSessionHas('success', $disconnected);
+
+    $refreshed ? Queue::assertPushed(RefreshEncoreConfig::class, 2) : Queue::assertNotPushed(RefreshEncoreConfig::class);
+})->with([
+    'before its first deploy' => [['current_release' => null], ['avatars'], false, 'Saved. The first deploy gives users the bucket.', 'Disconnected.'],
+    'while it is stopped' => [['power_state' => PowerState::Stopped], ['avatars'], true, 'Saved. users picks up the bucket when it starts again.', "Disconnected. users won't have the bucket when it starts again."],
+    'when the service declares no buckets now' => [[], [], false, 'Saved.', 'Disconnected.'],
+]);
+
+test('a connected app whose service declares no buckets now still shows its bucket, to disconnect', function () {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team, []);
+    encoreObjectStorageConnect($application, ['prefix' => 'shop']);
+
+    $this->actingAs(encoreObjectStorageMember($team, TeamRole::Owner))
+        ->get(route('servers.applications.show', [$application->server, $application]))
+        ->assertInertia(fn(Assert $page) => $page
+            ->where('application.object_storage.declared', [])
+            ->where('application.object_storage.connected.bucket', 'shop-files')
+            ->where('application.object_storage.connected.folders', []));
+});
+
+test("the server's activity says when an app keeps its buckets somewhere, and when it stops", function () {
+    $team = Team::factory()->create();
+    $application = encoreObjectStorageApp($team);
+    $owner = encoreObjectStorageMember($team, TeamRole::Owner);
+
+    $this->actingAs($owner)->put(encoreObjectStorageUrl($application), ['region' => 'eu-central-1', 'bucket' => 'shop-files', 'prefix' => 'shop', 'access_key_id' => 'AKIAEXAMPLE', 'secret_access_key' => 'secret/key']);
+    $this->actingAs($owner)->delete(route('servers.applications.bucket.destroy', [$application->server, $application]));
+
+    $sentences = collect(app(ActivityFeed::class)->forServer($application->server))->map(fn(array $row): string => implode('', array_column($row['parts'], 'text')));
+
+    expect($sentences->all())->toContain('users keeps its buckets in shop-files')->toContain('users no longer keeps its buckets in shop-files');
 });

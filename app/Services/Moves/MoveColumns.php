@@ -59,6 +59,8 @@ final class MoveColumns
 
     public const WEBHOOK_ENDPOINTS = ['secret', 'provider', 'active'];
 
+    public const APPLICATION_BUCKETS = ['endpoint', 'region', 'bucket', 'prefix', 'access_key_id', 'secret_access_key', 'public_base_url'];
+
     public const PACKAGE_CREDENTIALS = ['source', 'target', 'scope', 'username', 'secret'];
 
     /**

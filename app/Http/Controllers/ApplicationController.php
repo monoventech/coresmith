@@ -27,6 +27,7 @@ use App\Jobs\ReservePortBlock;
 use App\Jobs\SyncApplicationRoute;
 use App\Jobs\UnlinkRepository;
 use App\Models\Application;
+use App\Models\ApplicationBucket;
 use App\Models\ApplicationMove;
 use App\Models\DatabaseEngine;
 use App\Models\Deployment;
@@ -426,14 +427,14 @@ final class ApplicationController extends Controller
 
         return [
             'declared' => $declared,
-            'default_folder' => (string) $application->slug,
+            'default_folder' => ApplicationBucket::defaultFolder($application),
             'connected' => $bucket === null ? null : [
                 'endpoint' => $bucket->endpoint,
                 'region' => $bucket->region,
                 'bucket' => $bucket->bucket,
                 'prefix' => $bucket->prefix,
                 'public_base_url' => $bucket->public_base_url,
-                'folders' => array_map(fn(string $declared): string => $bucket->folder((string) $application->slug, $declared), $declared),
+                'folders' => array_map(fn(string $declared): string => $bucket->folder($application, $declared), $declared),
             ],
             'update_href' => $manage ? route('servers.applications.bucket.update', [$server, $application]) : null,
             'destroy_href' => $manage ? route('servers.applications.bucket.destroy', [$server, $application]) : null,

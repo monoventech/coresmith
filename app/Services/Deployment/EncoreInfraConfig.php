@@ -70,7 +70,7 @@ final readonly class EncoreInfraConfig
                 'access_key_id' => (string) $bucket->access_key_id,
                 'secret_access_key' => (string) $bucket->secret_access_key,
                 'buckets' => array_combine($encore['buckets'], array_map(function (string $declared) use ($application, $bucket): array {
-                    $folder = $bucket->folder((string) $application->slug, $declared);
+                    $folder = $bucket->folder($application, $declared);
 
                     return ['name' => (string) $bucket->bucket, 'key_prefix' => $folder, ...($bucket->public_base_url === null ? [] : ['public_base_url' => rtrim((string) $bucket->public_base_url, '/') . '/' . rtrim($folder, '/')])];
                 }, $encore['buckets'])),

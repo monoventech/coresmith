@@ -26,11 +26,16 @@ class ApplicationBucket extends Model
         return $this->belongsTo(Application::class);
     }
 
-    public function folder(string $application, string $declared): string
+    public static function defaultFolder(Application $application): string
+    {
+        return $application->slug . '-' . strtolower(substr((string) $application->getKey(), -6));
+    }
+
+    public function folder(Application $application, string $declared): string
     {
         $prefix = trim((string) $this->prefix, '/');
 
-        return ($prefix === '' ? $application : $prefix) . "/{$declared}/";
+        return ($prefix === '' ? self::defaultFolder($application) : $prefix) . "/{$declared}/";
     }
 
     /**

@@ -45,11 +45,17 @@
             return connected?.endpoint ?? null
         }
     })
-    const declares = $derived(
-        storage.declared.length === 0
-            ? "The service declares no buckets now, so it doesn't use this one."
-            : `The service declares ${storage.declared.length === 1 ? 'the bucket' : 'the buckets'} ${bucketList(storage.declared)}.`
-    )
+    const description = $derived.by(() => {
+        const declares = `The service declares ${storage.declared.length === 1 ? 'the bucket' : 'the buckets'} ${bucketList(storage.declared)}.`
+
+        if (!connected) {
+            return `${declares} Connect an S3 bucket and Coresmith gives each one a folder of its own in it.`
+        }
+
+        return storage.declared.length === 0
+            ? `The service declares no buckets now, so it doesn't use ${connected.bucket}.`
+            : `${declares} Each one has a folder of its own in ${connected.bucket}.`
+    })
 
     function disconnect() {
         if (!storage.destroy_href) {
@@ -79,9 +85,7 @@
     title="Object storage"
     titleId="app-storage"
     level={2}
-    description={connected
-        ? `${declares} Each one has a folder of its own in ${connected.bucket}.`
-        : `${declares} Connect an S3 bucket and Coresmith gives each one a folder of its own in it.`}
+    {description}
     actions={storage.update_href ? actions : undefined}
     testid="object-storage-card"
 >
@@ -254,7 +258,9 @@
             <Dialog.Header>
                 <Dialog.Title>Disconnect {connected?.bucket}?</Dialog.Title>
                 <Dialog.Description>
-                    Its files stay where they are. {name} restarts and can't reach them until you connect a bucket again.
+                    {storage.declared.length === 0
+                        ? 'Its files stay where they are.'
+                        : `Its files stay where they are, and ${name} can't reach them until you connect a bucket again.`}
                 </Dialog.Description>
             </Dialog.Header>
             <Dialog.Footer>
