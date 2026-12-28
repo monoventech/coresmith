@@ -500,7 +500,7 @@ test('a generated gRPC client deploys, whether the service imports it or not', f
         ->and(goBlockers(goEncoreCaller("func pay() {\n\tbillinggrpc.Pay()\n}\n", "\t\"orders/encore_gen/clients/billinggrpc\"\n", ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"]), framework: 'encore'))->toBe([]);
 });
 
-test('an Encore service that looks up a frontend is read, and the frontend is checked at deploy', function () {
+test('an Encore service that looks up a frontend is no longer refused when its code is read', function () {
     expect(goBlockers(goEncoreCaller("var web = env.Frontend(\"web\").URL\n", "\t\"sdk.encore.dev/v2/env\"\n"), framework: 'encore'))->toBe([]);
 });
 

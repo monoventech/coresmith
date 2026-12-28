@@ -32,6 +32,12 @@ final class ManagedEnvironment
             unset($set['APP_URL']);
         }
 
+        foreach ($set as $name => $value) {
+            if (str_contains($name, 'ENCORE_GATEWAY_URL_') && (trim($value) === '' || preg_match('~^[a-z]+://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|[^/:]+\.localhost)(?::\d+)?(?:/|$)~i', trim($value)) === 1)) {
+                unset($set[$name]);
+            }
+        }
+
         return array_diff_key([...self::urlValues($application), ...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack), ...app(EncoreFrontends::class)->variables($application, $stack)], $set);
     }
 

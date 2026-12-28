@@ -135,10 +135,7 @@ final readonly class EncoreInfraConfig
         foreach ($encore['frontends'] as $name) {
             $frontend = $this->frontends->find($application, $name);
             $origins = $frontend === null ? [] : EncoreGateways::urls($frontend);
-
-            if ($origins !== []) {
-                $frontends[$name] = ['origins' => $origins];
-            }
+            $frontends[$name] = ['origins' => $origins === [] ? [EncoreServices::UNREACHABLE] : $origins];
         }
 
         return [

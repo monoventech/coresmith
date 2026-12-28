@@ -125,7 +125,7 @@ class Application extends Model
         });
 
         static::deleted(function (self $application): void {
-            if ($application->framework === GoFrameworks::ENCORE) {
+            if ($application->framework === GoFrameworks::ENCORE || EncoreFrontends::tooling($application) !== null) {
                 RefreshEncoreCallers::dispatch($application)->afterCommit();
             }
 

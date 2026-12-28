@@ -12,6 +12,7 @@ use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Services\Detection\Blocker;
 use App\Stacks\EncoreFrontend;
+use App\Stacks\GoTooling;
 use Illuminate\Support\Collection;
 
 final readonly class EncoreFrontends
@@ -20,15 +21,15 @@ final readonly class EncoreFrontends
 
     /**
      * @param  array<string, mixed>|null  $stack
-     * @return array{name: string, gateways: list<string>}|null
+     * @return array{name: string, gateways: list<string>, fallback: string}|null
      */
     public static function tooling(Application $application, ?array $stack = null): ?array
     {
         $stack ??= (array) $application->stack;
         $frontend = $stack['language_tooling']['encore_frontend'] ?? null;
 
-        return is_array($frontend) && is_string($frontend['name'] ?? null)
-            ? ['name' => $frontend['name'], 'gateways' => array_values(array_filter((array) ($frontend['gateways'] ?? []), 'is_string'))]
+        return is_array($frontend) && is_string($frontend['name'] ?? null) && preg_match(EncoreFrontend::NAME, $frontend['name']) === 1
+            ? ['name' => $frontend['name'], 'gateways' => array_values(array_filter((array) ($frontend['gateways'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(GoTooling::ENCORE_NAME, $name) === 1)), 'fallback' => ($frontend['fallback'] ?? null) === 'index' ? 'index' : 'encore']
             : null;
     }
 
@@ -77,7 +78,7 @@ final readonly class EncoreFrontends
     public function origins(Application $gateway, string $name): array
     {
         return $this->frontends($gateway)
-            ->filter(fn(Application $frontend): bool => $frontend->current_release !== null && in_array($name, self::tooling($frontend)['gateways'] ?? [], true))
+            ->filter(fn(Application $frontend): bool => $frontend->current_release !== null && in_array($name, self::tooling($frontend)['gateways'] ?? [], true) && $this->gateways->host($frontend, $name)?->is($gateway) === true)
             ->flatMap(fn(Application $frontend): array => EncoreGateways::urls($frontend))
             ->unique()
             ->values()

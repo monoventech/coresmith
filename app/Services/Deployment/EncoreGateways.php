@@ -123,7 +123,7 @@ final readonly class EncoreGateways
      */
     public function origins(Application $gateway): array
     {
-        $urls = $this->urls($gateway);
+        $urls = self::urls($gateway);
 
         return [...($urls === [] ? ['http://127.0.0.1:' . (int) $gateway->base_port] : $urls), '*'];
     }
@@ -137,7 +137,7 @@ final readonly class EncoreGateways
             return [EncoreServices::UNREACHABLE];
         }
 
-        $urls = $this->urls($gateway);
+        $urls = self::urls($gateway);
 
         return $urls !== [] ? $urls : [$this->services->url($looker, $gateway) ?? EncoreServices::UNREACHABLE];
     }

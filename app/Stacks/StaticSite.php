@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Stacks;
 
 use App\Models\Application;
+use App\Services\Deployment\EncoreFrontends;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\NativeTools;
@@ -63,7 +64,7 @@ final readonly class StaticSite implements Language
 
     public function route(Application $application): Route
     {
-        return Route::FileServer;
+        return EncoreFrontends::tooling($application) === null ? Route::FileServer : Route::EncoreFrontend;
     }
 
     public function storageSeed(Application $application): StorageSeed
