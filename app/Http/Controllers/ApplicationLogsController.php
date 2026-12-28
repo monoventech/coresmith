@@ -161,7 +161,7 @@ final class ApplicationLogsController extends Controller
         $labels = ['requests' => 'Requests'];
 
         foreach ($logs->unitSources($application) as [$source, $process]) {
-            $labels[$source] = $process === null ? 'PHP errors' : EncoreWorkers::named($application, $process) ?? $process;
+            $labels[$source] = $process === null ? 'PHP errors' : (EncoreWorkers::named($application, $process) ?? $process);
         }
 
         if ($application->framework === 'laravel') {
