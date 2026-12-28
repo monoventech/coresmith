@@ -14,8 +14,8 @@ use App\Services\Deployment\EncoreServices;
 use App\Services\Deployment\ManagedEnvironment;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
-use Illuminate\Support\Facades\Queue;
 use App\Services\Runtime\RepositoryProbe;
+use Illuminate\Support\Facades\Queue;
 
 function encoreFrontendsFacts(array $frontend, array $package = ['scripts' => ['build' => 'vite build'], 'dependencies' => ['react' => '^19.2.0'], 'devDependencies' => ['vite' => '^7.3.0']]): RepositoryFacts
 {
