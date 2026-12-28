@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.8.89 (2026-12-28)
+
+### Added
+- feat: Encore static frontends deploy, with their gateways' addresses and CORS (#466)
+- feat: Encore services publish and subscribe through Pub/Sub on their own server (#463)
+
+### Fixed
+- fix: SQLite transactions take the write lock when they begin (#465)
+
+### Changed
+- chore: league/commonmark 2.12.0, past advisory PKSA-xfng-ksst-nh51 (#468)
+
 ## v0.8.88 (2026-12-28)
 
 ### Added
