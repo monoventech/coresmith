@@ -145,7 +145,7 @@ final class SmartToggles
             }
         }
 
-        return ucfirst($process);
+        return EncoreWorkers::named($application, $process) ?? ucfirst($process);
     }
 
     /**

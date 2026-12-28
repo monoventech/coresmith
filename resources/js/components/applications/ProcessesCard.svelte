@@ -133,7 +133,7 @@
                                     aria-hidden="true"
                                 ></span>
                                 <div class="min-w-0">
-                                    <div class="font-semibold wrap-anywhere" id="process-{row.key}-label">
+                                    <div class="font-semibold wrap-break-word" id="process-{row.key}-label">
                                         {row.label}
                                     </div>
                                     {#if row.description}

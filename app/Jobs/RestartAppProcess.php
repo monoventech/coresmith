@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Models\User;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\EncoreWorkers;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -33,16 +34,9 @@ final class RestartAppProcess implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public static function worker(Application $application, string $process): ?string
+    public static function describe(?string $process, Application $application): string
     {
-        $entry = collect((array) $application->processes)->first(fn(mixed $entry): bool => is_array($entry) && ($entry['name'] ?? null) === $process && is_string($entry['encore_worker'] ?? null));
-
-        return $entry['encore_worker'] ?? null;
-    }
-
-    public static function describe(?string $process, ?Application $application = null): string
-    {
-        $worker = $process === null || $application === null ? null : self::worker($application, $process);
+        $worker = $process === null ? null : EncoreWorkers::named($application, $process);
 
         if ($worker !== null) {
             return "the {$worker} worker";
@@ -78,7 +72,7 @@ final class RestartAppProcess implements ShouldQueue
         }
 
         activity()->performedOn($this->application)->causedBy($this->by)
-            ->withProperties(['process' => self::describe($this->process)])
+            ->withProperties(['process' => self::describe($this->process, $this->application)])
             ->log('process_restarted');
     }
 }

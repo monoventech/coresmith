@@ -60,6 +60,21 @@ test.describe("a server's processes", () => {
         await expect(card).not.toContainText('Orderreconciler')
     })
 
+    test("an Encore worker's log opens a logs page that names the worker as encore.service.json does", async ({
+        page
+    }) => {
+        await gotoApplication(page, 'busy-01', 'busy-orders')
+        await page
+            .getByTestId('processes-card')
+            .getByTestId('process-orderreconciler')
+            .getByRole('link', { name: /log/i })
+            .click()
+        await page.waitForURL(/\/logs/)
+
+        await expect(page.getByTestId('logs-processes')).toContainText('order-reconciler')
+        await expect(page.getByTestId('logs-processes')).not.toContainText('orderreconciler')
+    })
+
     for (const theme of ['light', 'dark'] as const) {
         test(`the server page and an app's processes are accessible in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)

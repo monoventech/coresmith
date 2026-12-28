@@ -13,6 +13,7 @@ use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Process\SystemdUnitBuilder;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\EncoreWorkers;
 use Spatie\Activitylog\Models\Activity;
 
 final class TerminalChanges
@@ -184,7 +185,7 @@ final class TerminalChanges
                 $name = (string) ($process['name'] ?? '');
 
                 if ($name !== '' && rescue(fn(): string => $this->units->unitName($application, $name), '', report: false) === $unit) {
-                    return "{$application->name}'s {$name}";
+                    return "{$application->name}'s " . (EncoreWorkers::named($application, $name) ?? $name);
                 }
             }
 

@@ -407,3 +407,11 @@ test('only a change to what a running app reads counts as new settings', functio
     'one gone, one new' => ["API_URL=https://shop.test\nMODE=fast\n", ['MODE', 'DEBUG'], true],
     'one that is part of the build' => ["API_URL=https://shop.test\nDEBUG=0\nVITE_TITLE=Shop\n", ['VITE_TITLE'], false],
 ]);
+
+test('an Encore worker that stops again after the restart is named as encore.service.json names it', function () {
+    $app = renewApp(['processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+    $transport = renewTransport()->respondToSequence("NRestarts --value 'coresmith-app-shop-orderreconciler'", [["0\n"], ["0\n"], ["0\n"], ["1\n"]])->respondTo('tail -n 20', "panic: no broker\n");
+    renewRestarts($transport);
+
+    expect(renewRun($app, $transport)?->getMessage())->toStartWith('The order-reconciler worker stopped again right after the restart.');
+});

@@ -160,3 +160,14 @@ test('words that only contain oom, and units named after it, are not kills', fun
     'a kill' => ['coresmith-svc-zoom.service: A process of this unit has been killed by the OOM killer.', 1],
     'the result of one' => ["coresmith-svc-zoom.service: Failed with result 'oom-kill'.", 1],
 ]);
+
+test('a killed Encore worker is logged under its own name', function () {
+    $server = Server::factory()->create(['status' => ServerStatus::Active, 'host_key_fingerprint' => null]);
+    Application::factory()->for($server)->create(['slug' => 'orders', 'processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+    $transport = (new FakeSSHTransport)->respondTo('journalctl --since', oomLine('coresmith-app-orders-orderreconciler.service', 'coresmith-app-orders-orderreconciler.service: A process of this unit has been killed by the OOM killer.'));
+    $connection = (new SSHConnection($server, $transport))->connect();
+
+    app(MetricsCollector::class)->recordOomKills($connection);
+
+    expect(Activity::query()->where('description', 'app_oom_killed')->sole()->properties['process'])->toBe('order-reconciler');
+});

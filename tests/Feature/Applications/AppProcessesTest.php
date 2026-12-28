@@ -242,3 +242,19 @@ test("an Encore worker's row and its restart message use the worker's own name, 
         ->assertRedirect()
         ->assertSessionHas('success', 'Restarting the order-reconciler worker.');
 });
+
+test("restarting an Encore worker records the worker's own name", function () {
+    [$team, $server] = appProcessesFleet();
+    $orders = Application::factory()->for($team)->for($server)->create(['name' => 'orders', 'slug' => 'orders', 'type' => ApplicationType::Go, 'framework' => 'encore', 'processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app()->call([new RestartAppProcess($orders, 'orderreconciler', $team->owner), 'handle']);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    expect(implode("\n", $transport->commands()))->toContain("systemctl restart 'coresmith-app-orders-orderreconciler'")
+        ->and(Activity::query()->where('description', 'process_restarted')->sole()->properties->all())->toBe(['process' => 'the order-reconciler worker']);
+});

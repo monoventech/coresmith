@@ -9,12 +9,12 @@ declare(strict_types=1);
 namespace App\Services\Panel;
 
 use App\Enums\PowerState;
-use App\Jobs\RestartAppProcess;
 use App\Models\Application;
 use App\Models\User;
 use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Catalog;
 use App\Services\Teams\RouteKeys;
+use App\Stacks\EncoreWorkers;
 
 final readonly class AppProcesses
 {
@@ -53,7 +53,7 @@ final readonly class AppProcesses
 
         foreach ($live as $process => $reading) {
             if (!in_array($process, $covered, true)) {
-                $worker = RestartAppProcess::worker($application, (string) $process);
+                $worker = EncoreWorkers::named($application, (string) $process);
                 $rows[] = $this->row($application, $user, (string) $process, $worker ?? ucfirst((string) $process), $worker === null ? '' : 'Encore worker', null, (string) $process, $reading, true);
             }
         }
