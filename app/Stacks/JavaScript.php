@@ -143,7 +143,9 @@ final readonly class JavaScript implements Language
 
     public function tooling(Application $application, RepositoryFacts $facts): array
     {
-        return [];
+        $frontend = EncoreFrontend::from($facts)?->tooling();
+
+        return $frontend === null ? [] : ['encore_frontend' => $frontend];
     }
 
     public function pathDirectories(string $appDirectory): array

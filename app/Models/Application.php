@@ -23,6 +23,7 @@ use App\Models\Concerns\HasHandle;
 use App\Models\Concerns\IgnoresJsonKeyOrder;
 use App\Models\Concerns\RecordsWhoAdded;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\EncoreFrontends;
 use App\Services\Deployment\EncoreGateways;
 use App\Services\Git\GitHub\GitHubApps;
 use App\Services\Git\Repository;
@@ -108,6 +109,10 @@ class Application extends Model
             if ($application->wasChanged(['domain', 'additional_domains', 'default_domain', 'twins_off'])) {
                 RouteTunnelHosts::whenCarrying($application->server);
                 SyncServerFrontDoor::whenOpen($application->server);
+            }
+
+            if ($application->framework !== GoFrameworks::ENCORE && EncoreFrontends::tooling($application) !== null && $application->wasChanged(['domain', 'additional_domains'])) {
+                RefreshEncoreCallers::dispatch($application)->afterCommit();
             }
 
             if ($application->framework === GoFrameworks::ENCORE && $application->wasChanged(['domain', 'additional_domains'])) {

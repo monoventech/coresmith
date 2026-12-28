@@ -275,7 +275,7 @@ final readonly class EncoreGateways
     /**
      * @return list<string>
      */
-    private function urls(Application $gateway): array
+    public static function urls(Application $gateway): array
     {
         return array_values(array_map(fn(string $domain): string => "https://{$domain}", array_filter($gateway->allDomains(), fn(string $domain): bool => !str_starts_with($domain, '*.'))));
     }

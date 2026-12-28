@@ -32,7 +32,7 @@ final class ManagedEnvironment
             unset($set['APP_URL']);
         }
 
-        return array_diff_key([...self::urlValues($application), ...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack)], $set);
+        return array_diff_key([...self::urlValues($application), ...$this->reverbValues($application, $stack), ...$this->ssrValues($application, $stack), ...app(EncoreFrontends::class)->variables($application, $stack)], $set);
     }
 
     /**

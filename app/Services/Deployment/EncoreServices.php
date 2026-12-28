@@ -55,6 +55,18 @@ final class EncoreServices
     {
         $name = self::name($target);
         $repository = self::repository($target);
+        $frontend = EncoreFrontends::tooling($target);
+
+        if ($frontend !== null) {
+            return $this->encoreApps($target)
+                ->filter(function (Application $caller) use ($frontend, $repository): bool {
+                    $encore = GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore;
+
+                    return $caller->current_release !== null && self::repository($caller) === $repository && $encore !== null
+                        && (in_array($frontend['name'], $encore['frontends'], true) || ($encore['gateway'] !== null && in_array(self::name($caller), $frontend['gateways'], true)));
+                })
+                ->values();
+        }
 
         return $this->encoreApps($target)
             ->filter(function (Application $caller) use ($name, $repository): bool {
