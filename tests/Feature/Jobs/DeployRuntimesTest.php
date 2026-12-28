@@ -1062,7 +1062,10 @@ test("an Encore gateway's first deploy takes its name from encore.service.json a
         ->and($unit)->toContain('Environment="ENCORE_GATEWAY_LISTEN=tcp:127.0.0.1:8000"')
         ->and($dispatcher)->toBeInt()
         ->and($dispatcher)->toBeGreaterThan($position('mv -Tf'))
-        ->and($dispatcher)->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"));
+        ->and($dispatcher)->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"))
+        ->and($position('coresmith_encore'))->toBeInt()
+        ->and($position('coresmith_encore'))->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"))
+        ->and($commands->first(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toContain("'8000=caddy,");
 });
 
 test('an Encore gateway deploy that stops before going live leaves its dispatcher alone, so a retry finds its ports free', function () {
@@ -1073,4 +1076,39 @@ test('an Encore gateway deploy that stops before going live leaves its dispatche
 
     expect(fn() => stackDeploy($deployment, $transport))->toThrow(SSHCommandFailedException::class)
         ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-app-shop-encore'))->all())->toBe([]);
+});
+
+test("an Encore deploy whose port guards can't load stops before the swap, so the release that runs keeps its unit", function () {
+    Queue::fake();
+    [$application, $transport] = stackEncoreGateway();
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport->respondTo('coresmith_encore', "Coresmith couldn't find the caddy account on this server, so it closed no ports. Check that Caddy is installed there, then try again.\n", 1);
+
+    expect(fn() => stackDeploy($deployment, $transport))->toThrow(SSHCommandFailedException::class);
+
+    $commands = collect($transport->commands());
+
+    expect($commands->search(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toBeInt()
+        ->and($commands->filter(fn(string $command): bool => str_contains($command, 'mv -Tf') || str_contains($command, 'systemctl restart') || str_contains($command, 'coresmith-app-shop-web.service'))->all())->toBe([]);
+});
+
+test('a deploy of an app that stopped being Encore takes its port out of the guards', function () {
+    Queue::fake();
+    $application = stackApp(['type' => ApplicationType::Go, 'framework' => 'chi', 'main_package' => 'cmd/api', 'current_release' => '20250101000000', 'stack' => ['language_tooling' => ['mains' => ['cmd/api' => 'api'], 'web' => 'cmd/api', 'encore' => ['service' => 'shop']]]]);
+    $application->server->forceFill(['os_name' => 'ubuntu'])->save();
+    $deployment = Deployment::factory()->for($application)->create();
+    $probe = ProbeOutput::for(['go.mod' => "module github.com/acme/shop\n\ngo 1.26\n\nrequire github.com/go-chi/chi/v5 v5.2.1\n"])
+        . ProbeOutput::go(['cmd/api/main.go' => "package main\n\nfunc main() {\n\thttp.ListenAndServe(os.Getenv(\"LISTEN_ADDR\"), router())\n}\n"]) . "@@done\n";
+    $transport = (new FakeSSHTransport)
+        ->respondTo('df /', "40\n")
+        ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, $probe)
+        ->respondTo("ls -1 '/opt/asdf-data/installs/go'", "1.27.4\n");
+
+    stackDeploy($deployment, $transport);
+
+    $guard = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith_encore'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($guard)->not->toBeNull()
+        ->and($guard)->not->toContain('8000=');
 });
