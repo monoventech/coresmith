@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Enums\ApplicationType;
 use App\Models\Application;
 use App\Services\Caddy\CaddyRouteBuilder;
+use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
+use App\Stacks\Route;
 
 function encoreGrpcService(array $service, string $imports = '', string $body = ''): RepositoryFacts
 {
@@ -84,7 +86,7 @@ test("an Encore app's domain sends gRPC to it over h2c, before anything can comp
 
     expect($grpc)->toBeInt()->toBeLessThan($encode)
         ->and($subroutes[$grpc])->toBe([
-            'match' => [['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc']]]],
+            'match' => [['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc($|\\+|;)']]]],
             'handle' => [
                 ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger', 'X-Encore-Meta-Ctx-*']]],
                 ['handler' => 'reverse_proxy', 'transport' => ['protocol' => 'http', 'versions' => ['h2c', '2']], 'upstreams' => [['dial' => '127.0.0.1:4440']]],
@@ -92,3 +94,42 @@ test("an Encore app's domain sends gRPC to it over h2c, before anything can comp
             'terminal' => true,
         ])->and($subroutes->last())->toBe(['handle' => [['handler' => 'reverse_proxy', 'upstreams' => [['dial' => '127.0.0.1:4440']]]]]);
 });
+
+test('an Encore app that serves only gRPC keeps h2c for everything, and others get the split', function () {
+    $route = fn(bool $grpc): Route => ApplicationType::Go->language()->route(new Application(['type' => ApplicationType::Go, 'framework' => 'encore', 'stack' => ['language_tooling' => ['mains' => ['.' => 'users'], 'web' => '.', 'grpc' => $grpc, 'encore' => ['service' => 'users']]]]));
+
+    expect($route(true))->toBe(Route::ReverseProxyHttp2)
+        ->and($route(false))->toBe(Route::ReverseProxyWithGrpc);
+});
+
+test('a gRPC name whose casing leaves it unclear routes both ways', function (string $name, array $paths) {
+    $facts = new RepositoryFacts(['encore.gateway.json' => (string) json_encode(['name' => 'api', 'expose' => [['service' => 'users', 'grpc' => [$name]]]])], complete: true);
+
+    expect(array_column(encoreGrpcTooling($facts)['gateway']['routes'], 'path'))->toBe($paths);
+})->with([
+    'a lowercase method' => ['users.v1.UserService.getUser', ['/users.v1.UserService/getUser', '/users.v1.UserService.getUser/{*method}']],
+    'a capitalised package' => ['Acme.Billing.Ledger', ['/Acme.Billing/Ledger', '/Acme.Billing.Ledger/{*method}']],
+    'a plain method' => ['users.v1.UserService.GetUser', ['/users.v1.UserService/GetUser']],
+    'a plain service' => ['billing.v1.Ledger', ['/billing.v1.Ledger/{*method}']],
+]);
+
+test('a gateway that would route more than Coresmith can carry is refused', function () {
+    $names = array_map(fn(int $index): string => "users.v1.UserService.Get{$index}", range(1, 200));
+    $facts = new RepositoryFacts(['encore.gateway.json' => (string) json_encode(['name' => 'api', 'expose' => [['service' => 'users', 'grpc' => $names], ['service' => 'users', 'path' => '/users/{id}']]])], complete: true);
+
+    expect(encoreGrpcBlockers($facts))->toBe([[
+        'field' => 'framework',
+        'reason' => 'encore.gateway.json exposes 201 routes, and Coresmith routes up to 200 through one gateway.',
+        'fix' => 'Expose fewer routes, or list whole gRPC services instead of each of their methods.',
+    ]]);
+});
+
+test('gRPC goes over h2c, and gRPC-Web stays on the usual route', function (string $type, bool $grpc) {
+    expect(preg_match('~' . EncoreDispatcher::GRPC['header_regexp']['Content-Type']['pattern'] . '~', $type))->toBe($grpc ? 1 : 0);
+})->with([
+    'gRPC' => ['application/grpc', true],
+    'gRPC with protobuf' => ['application/grpc+proto', true],
+    'gRPC with a parameter' => ['application/grpc;charset=utf-8', true],
+    'gRPC-Web' => ['application/grpc-web', false],
+    'gRPC-Web text' => ['application/grpc-web-text', false],
+]);

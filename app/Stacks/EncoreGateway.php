@@ -111,6 +111,12 @@ final readonly class EncoreGateway
                     return $this->unreadable($rule, $names);
                 }
             }
+
+            $count = count(self::routes($rules, $names));
+
+            if ($count > self::MAX_RULES) {
+                return new Blocker('framework', "{$this->file} exposes {$count} routes, and Coresmith routes up to " . self::MAX_RULES . ' through one gateway.', 'Expose fewer routes, or list whole gRPC services instead of each of their methods.');
+            }
         }
 
         return $this->hosts() ? $this->settingsProblem((array) $this->service['gateway']) : null;
@@ -179,7 +185,7 @@ final readonly class EncoreGateway
             }
 
             $found = match (true) {
-                $kind === 'grpc' => array_map(fn(string $name): array => [$names => $rule[$names], 'path' => self::grpcPath($name)], $rule['grpc']),
+                $kind === 'grpc' => array_merge(...array_map(fn(string $name): array => array_map(fn(string $path): array => [$names => $rule[$names], 'path' => $path], self::grpcPaths($name)), $rule['grpc'])),
                 array_key_exists('path', $rule) => [[$names => $rule[$names], 'path' => $rule['path']]],
                 default => [[$names => $rule[$names], 'path' => $rule['src'], 'service_path' => $rule['dst']]],
             };
@@ -288,12 +294,23 @@ final readonly class EncoreGateway
         return true;
     }
 
-    private static function grpcPath(string $name): string
+    /**
+     * @return list<string>
+     */
+    private static function grpcPaths(string $name): array
     {
         $segments = explode('.', $name);
         $method = array_pop($segments);
+        $service = (string) end($segments);
+        $packages = array_slice($segments, 0, -1);
+        $plain = array_filter($packages, fn(string $package): bool => !ctype_upper($package[0])) === $packages && ctype_upper($method[0]);
+        $methodPath = '/' . implode('.', $segments) . '/' . $method;
 
-        return ctype_upper($method[0]) && ctype_upper((string) end($segments)[0]) ? '/' . implode('.', $segments) . '/' . $method : "/{$name}/{*method}";
+        return match (true) {
+            $plain && ctype_upper($service[0]) => [$methodPath],
+            $plain => ["/{$name}/{*method}"],
+            default => [$methodPath, "/{$name}/{*method}"],
+        };
     }
 
     /**

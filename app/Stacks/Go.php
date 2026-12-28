@@ -148,8 +148,8 @@ final readonly class Go implements Language
     public function route(Application $application): Route
     {
         return match (true) {
-            $application->framework === GoFrameworks::ENCORE => Route::ReverseProxyWithGrpc,
             $this->saved($application)?->grpc === true => Route::ReverseProxyHttp2,
+            $application->framework === GoFrameworks::ENCORE => Route::ReverseProxyWithGrpc,
             default => Route::ReverseProxy,
         };
     }
@@ -398,7 +398,7 @@ final readonly class Go implements Language
         }
 
         if (($facts->json('encore.service.json')['type'] ?? null) === 'encore-api') {
-            $notes[] = "encore: Coresmith doesn't read the Expose lists in this service's Go code, so gateways don't route those endpoints. List them under api.expose in encore.service.json instead.";
+            $notes[] = "encore: Coresmith doesn't read Expose lists in Go code, so gateways don't route the endpoints they name. If this service has them, list those routes under api.expose in encore.service.json.";
         }
 
         $file = EncoreGateway::from($facts);

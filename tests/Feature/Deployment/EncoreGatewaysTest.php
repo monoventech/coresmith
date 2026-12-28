@@ -371,7 +371,7 @@ test('a gateway reaches its services through a dispatcher on the last port of it
     $gone = ['handler' => 'static_response', 'status_code' => 502, 'body' => "Coresmith can't reach the gone service."];
     $usersGrpc = ['handler' => 'reverse_proxy', 'transport' => ['protocol' => 'http', 'versions' => ['h2c', '2']], 'upstreams' => [['dial' => '127.0.0.1:4420']]];
     $blogGrpc = ['handler' => 'reverse_proxy', 'headers' => ['request' => ['set' => ['Host' => ['blog.example.com']]]], 'transport' => ['protocol' => 'http', 'tls' => ['server_name' => 'blog.example.com'], 'versions' => ['2']], 'upstreams' => [['dial' => 'blog.example.com:443']]];
-    $grpc = ['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc']]];
+    $grpc = ['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc($|\\+|;)']]];
 
     expect(app(EncoreDispatcher::class)->server($edge))->toBe([
         '@id' => 'coresmith-app-edge-encore',
@@ -595,7 +595,7 @@ test("a service that looks up a gateway it can't reach, or one two apps host, is
 test("a service on Encore's API framework says gateways don't route the endpoints its Go code exposes", function () {
     $server = Server::factory()->create();
     $users = encoreGatewaysApp($server, 'users');
-    $note = "encore: Coresmith doesn't read the Expose lists in this service's Go code, so gateways don't route those endpoints. List them under api.expose in encore.service.json instead.";
+    $note = "encore: Coresmith doesn't read Expose lists in Go code, so gateways don't route the endpoints they name. If this service has them, list those routes under api.expose in encore.service.json.";
 
     expect(ApplicationType::Go->language()->deployNotes($users, encoreGatewaysService(['name' => 'users', 'type' => 'encore-api'])))->toContain($note)
         ->and(ApplicationType::Go->language()->deployNotes($users, encoreGatewaysService(['name' => 'users'])))->not->toContain($note);

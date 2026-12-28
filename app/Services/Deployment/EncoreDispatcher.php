@@ -22,7 +22,7 @@ final readonly class EncoreDispatcher
 
     public const OFFSET = 9;
 
-    public const GRPC = ['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc']]];
+    public const GRPC = ['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc($|\\+|;)']]];
 
     public function __construct(private EncoreServices $services, private EncoreGateways $gateways, private CaddyApiClient $caddy) {}
 
