@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.88 (2026-12-28)
+
+### Added
+- feat: Encore services keep their buckets in an S3 bucket you connect (#461)
+- feat: Encore gateways route gRPC, and services use generated gRPC and stream clients (#460)
+- feat: Encore gateways allow the CORS headers their routes' OpenAPI specs declare (#458)
+
+### Fixed
+- fix: seed the object storage apps' deploys older than atlas's (#462)
+
 ## v0.8.87 (2026-12-28)
 
 ### Added
