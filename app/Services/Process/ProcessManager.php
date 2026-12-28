@@ -17,6 +17,7 @@ use App\Services\Deployment\ReleasePaths;
 use App\Services\Php\PhpLimits;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\EncoreWorkers;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -199,7 +200,7 @@ final class ProcessManager
             $log = $unit === $fpm ? '' : trim($this->excerpt($this->sanitizer->sanitize($this->processLog($connection, $application, $unit, self::START_LOG_LINES), $application)));
             $output = $log === '' ? $journal : trim(rtrim($journal) . "\n" . $log);
 
-            throw new ProcessDidNotStart($unit, $state === '' ? 'unknown' : $state, $output, $this->advice->for($application, $output));
+            throw new ProcessDidNotStart($unit, $state === '' ? 'unknown' : $state, $output, $this->advice->for($application, $output), EncoreWorkers::named($application, Str::after($unit, 'coresmith-app-' . $application->slug . '-')));
         }
     }
 

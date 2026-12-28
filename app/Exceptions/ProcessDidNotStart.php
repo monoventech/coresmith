@@ -18,6 +18,7 @@ final class ProcessDidNotStart extends RuntimeException
         public readonly string $state,
         public readonly string $journal,
         public readonly string $advice,
+        public readonly ?string $worker = null,
     ) {
         parent::__construct($this->describe($advice));
     }
@@ -26,6 +27,8 @@ final class ProcessDidNotStart extends RuntimeException
     {
         $process = Str::afterLast($this->unit, '-');
 
-        return 'The ' . ($process === 'fpm' ? 'PHP' : $process) . " process didn't start ({$this->state}). {$advice}";
+        $subject = $this->worker === null ? 'The ' . ($process === 'fpm' ? 'PHP' : $process) . ' process' : "The {$this->worker} worker";
+
+        return "{$subject} didn't start ({$this->state}). {$advice}";
     }
 }

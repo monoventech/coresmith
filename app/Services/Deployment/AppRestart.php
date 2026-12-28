@@ -23,6 +23,7 @@ use App\Services\Process\CrashLoopWatch;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
+use App\Stacks\EncoreWorkers;
 use App\Stacks\Php;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
@@ -157,9 +158,9 @@ final readonly class AppRestart
         $loop = $this->watch->briefly($connection, $application, $steady);
 
         if ($loop !== null) {
-            $process = $this->process($loop->unit);
+            $subject = $this->subject($application, $loop->unit);
 
-            throw new RuntimeException($loop->outOfMemory ? "The {$process} process ran out of memory right after the restart." : "The {$process} process stopped again right after the restart." . $this->logged($application, $loop->output));
+            throw new RuntimeException($loop->outOfMemory ? "{$subject} ran out of memory right after the restart." : "{$subject} stopped again right after the restart." . $this->logged($application, $loop->output));
         }
 
         $ssr = $this->ssr->unit($application);
@@ -235,7 +236,7 @@ final readonly class AppRestart
     private function reason(Application $application, RuntimeException $e): string
     {
         $said = match (true) {
-            $e instanceof ProcessDidNotStart => "The {$this->process($e->unit)} process didn't start." . $this->logged($application, $e->journal),
+            $e instanceof ProcessDidNotStart => "{$this->subject($application, $e->unit)} didn't start." . $this->logged($application, $e->journal),
             $e instanceof SSHCommandFailedException && trim($e->output()) !== '' => $this->sanitizer->sanitize($e->output(), $application),
             default => $this->sanitizer->sanitize($e->getMessage(), $application),
         };
@@ -250,10 +251,15 @@ final readonly class AppRestart
         return $line === null ? ' Its log says why.' : " It logged: {$line}";
     }
 
-    private function process(string $unit): string
+    private function subject(Application $application, string $unit): string
     {
         $process = Str::afterLast($unit, '-');
+        $worker = EncoreWorkers::named($application, $process);
 
-        return $process === 'fpm' ? 'PHP' : $process;
+        return match (true) {
+            $worker !== null => "The {$worker} worker",
+            $process === 'fpm' => 'The PHP process',
+            default => "The {$process} process",
+        };
     }
 }

@@ -262,3 +262,20 @@ test('a search leaves out the deploys that do not match it, like every other sou
         ->assertJsonPath('entries.0.source', 'deploys')
         ->assertJsonPath('entries.0.text', fn(string $text): bool => str_contains($text, 'Fix tax on gift cards'));
 });
+
+test("an Encore worker's logs go by the worker's own name", function () {
+    $team = Team::factory()->create();
+    $application = appLogsPageApp($team);
+    $application->forceFill(['processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]])->save();
+    AppProcess::query()->create(['application_id' => $application->id, 'unit' => 'coresmith-app-shop-orderreconciler', 'process' => 'orderreconciler', 'active_state' => 'active', 'sub_state' => 'running', 'memory_bytes' => 20 * 1048576, 'restarts' => 0, 'restart_times' => [], 'started_at' => now()->subHour(), 'read_at' => now()]);
+    appLogsPageCache($application, [appLogsPageEntry(['source' => 'process:orderreconciler', 'process' => 'orderreconciler', 'text' => 'reconciled 3 orders', 'request' => null])]);
+    $member = appLogsPageMember($team);
+
+    $this->actingAs($member)
+        ->get(route('servers.applications.logs', [$application->server, $application]))
+        ->assertInertia(fn($page) => $page
+            ->where('sources', fn($sources): bool => collect($sources)->firstWhere('key', 'process:orderreconciler')['label'] === 'order-reconciler')
+            ->where('processes.0.process', 'order-reconciler'));
+
+    $this->actingAs($member)->getJson(appLogsPageLines($application))->assertJsonPath('entries.0.process', 'order-reconciler');
+});
