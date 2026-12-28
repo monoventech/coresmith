@@ -1,0 +1,56 @@
+openapi: 3.1.0
+info:
+  title: Users
+  version: 1.0.0
+components:
+  parameters:
+    Tenant:
+      name: X-Tenant
+      in: header
+      schema:
+        type: string
+  headers:
+    Cost:
+      schema:
+        type: integer
+  responses:
+    Limited:
+      description: Too many requests
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+paths:
+  /users/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Tenant'
+    get:
+      operationId: getUser
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: X-Api-Key
+          in: header
+          schema:
+            type: string
+        - name: Bad Header
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The user
+          headers:
+            X-Request-Cost:
+              $ref: '#/components/headers/Cost'
+        "429":
+          $ref: '#/components/responses/Limited'
+  /internal/reindex:
+    post:
+      operationId: reindex
+      responses:
+        "204":
+          description: Reindex started

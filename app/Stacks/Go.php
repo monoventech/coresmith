@@ -345,7 +345,7 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>}|null
      */
     private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
@@ -359,7 +359,7 @@ final readonly class Go implements Language
 
         $file = EncoreGateway::from($facts);
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways']]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers']]);
     }
 
     /**
@@ -383,8 +383,25 @@ final readonly class Go implements Language
             }
         }
 
+        $specs = OpenApiHeaders::service($facts);
+
+        foreach ($specs['unreadable'] as $spec) {
+            $notes[] = "encore: Coresmith couldn't read {$spec} as an OpenAPI 3 document, so gateways won't allow the headers it declares. Check that the file is there, in YAML or JSON and under 256 KB, or list its headers in the gateway's allow_headers and expose_headers.";
+        }
+
+        foreach ($specs['refused'] as $spec) {
+            $notes[] = "encore: Coresmith reads an OpenAPI spec only from a .yaml, .yml or .json file inside the service's folder, with letters, digits, dots, dashes, underscores and slashes in its path, so it skipped {$spec}. Rename or move it, or list its headers in the gateway's allow_headers and expose_headers.";
+        }
+
         $file = EncoreGateway::from($facts);
         $gateway = $file->gateway();
+
+        if ($facts->has('encore.gateway.json') && !$file->codeless()) {
+            $stray = $facts->json('encore.gateway.json')['name'] ?? null;
+            $label = is_string($stray) && preg_match(GoTooling::ENCORE_NAME, $stray) === 1 ? "the gateway {$stray}" : 'the gateway';
+            $service = $file->name() ?? EncoreServices::name($application);
+            $notes[] = "encore: {$label} in encore.gateway.json doesn't run, because Coresmith deploys this folder as the " . ($service === null ? 'service' : "{$service} service") . '. Move encore.gateway.json to a folder of its own, then add that folder as an app.';
+        }
 
         if ($gateway !== null && $application->exists) {
             $name = $file->name() ?? EncoreServices::name($application);

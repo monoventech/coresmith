@@ -1,0 +1,7 @@
+{
+    "name": "users",
+    "api": {
+        "specs": [{"type": "openapi", "spec": "./openapi.yaml"}],
+        "expose": [{"gateway": "api", "path": "/users/{id}"}]
+    }
+}
