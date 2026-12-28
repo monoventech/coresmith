@@ -146,13 +146,53 @@ final readonly class GoSource
      */
     public function encoreImport(): ?array
     {
+        $used = $this->encoreGeneratedInUse();
+
         foreach ($this->encoreLines() as [$file, $number, $text]) {
+            if (str_starts_with($file, 'encore_gen/') && !in_array(dirname($file), $used, true)) {
+                continue;
+            }
+
             if (preg_match(self::ENCORE_IMPORT, $text, $matches) === 1 && !in_array($matches[2], self::ENCORE_PROVIDED, true)) {
                 return [$file, $number, 'sdk.encore.dev/v2/' . $matches[2]];
             }
         }
 
         return null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function encoreGeneratedInUse(): array
+    {
+        $imports = [];
+
+        foreach ($this->encoreLines() as [$file, , $text]) {
+            if (preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"[^"]*?/(encore_gen/[^"]+)"$~', $text, $matches) === 1) {
+                $from = str_starts_with($file, 'encore_gen/') ? dirname($file) : '';
+                $imports[$from][] = rtrim($matches[1], '/');
+            }
+        }
+
+        $used = $imports[''] ?? [];
+
+        for ($next = $used; $next !== [];) {
+            $found = [];
+
+            foreach ($next as $directory) {
+                foreach ($imports[$directory] ?? [] as $imported) {
+                    if (!in_array($imported, $used, true)) {
+                        $used[] = $imported;
+                        $found[] = $imported;
+                    }
+                }
+            }
+
+            $next = $found;
+        }
+
+        return array_values(array_unique($used));
     }
 
     /**
@@ -267,31 +307,6 @@ final readonly class GoSource
         }
 
         return false;
-    }
-
-    public function encoreHas(string $directory): bool
-    {
-        foreach (array_keys($this->lines) as $file) {
-            if (str_starts_with($file, rtrim($directory, '/') . '/')) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * @return array{string, int, string}|null
-     */
-    public function encoreGenerated(string $module): ?array
-    {
-        foreach ($this->encoreLines() as [$file, $number, $text]) {
-            if (preg_match('~^(?:import\s+)?(?:[\w.]+\s+)?"(' . preg_quote($module, '~') . '/encore_gen/[^"]+)"$~', $text, $matches) === 1) {
-                return [$file, $number, $matches[1]];
-            }
-        }
-
-        return null;
     }
 
     /**

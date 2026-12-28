@@ -290,6 +290,10 @@ final readonly class Go implements Language
 
     public function explain(string $phase, string $output, Stack $stack): ?string
     {
+        if ($phase === DeploymentPhases::BUILD && preg_match('~^\.?/?[\w./-]+\.go:\d+:\d+: .*?([\w.-]+(?:/[\w.-]+)*/encore_gen/[\w./-]+?)(?:[\s;(]|$)~m', $output, $generated) === 1) {
+            return "The Go build couldn't find {$generated[1]}, which Encore generates. Run encore gen clients in the service's folder and commit encore_gen, taking it out of .gitignore if it's listed there, then deploy again.";
+        }
+
         if ($phase === DeploymentPhases::BUILD && preg_match('/^\.?\/?([\w.\/-]+\.go):(\d+):\d+: (.+)$/m', $output, $error) === 1) {
             return "The Go build stopped at {$error[1]} line {$error[2]}: {$error[3]}. Fix it, then deploy again.";
         }

@@ -64,7 +64,9 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return in_array($package, ['sdk.encore.dev/v2/clients/grpcclient', 'sdk.encore.dev/v2/clients/streamclient'], true)
+                ? new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith doesn't carry gRPC or streaming calls between Encore services yet.", 'Call the service through its HTTP client or clients.NewServiceClient, or deploy with Encore.')
+                : new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
         }
 
         $gateway = EncoreGateway::from($facts);
@@ -90,15 +92,6 @@ final readonly class GoChecks
             [$file, $number, $name] = $frontend;
 
             return new Blocker('framework', "{$file} line {$number} looks up the frontend {$name}, and Coresmith can't run Encore frontends yet.", 'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.');
-        }
-
-        $module = GoModule::from($facts);
-        $generated = $module === null ? null : $source->encoreGenerated($module->path);
-
-        if ($generated !== null && $module !== null && !$source->encoreHas(substr($generated[2], strlen($module->path) + 1))) {
-            [$file, $number, $package] = $generated;
-
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, which Encore generates, and the repository doesn't have it.", "Run encore gen clients in the service's folder and commit encore_gen, then deploy again.");
         }
 
         $resources = $source->encoreResources();

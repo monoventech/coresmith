@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Services\Deployment\DeploymentPhases;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
+use App\Services\Runtime\Stack;
 use App\Stacks\GoTooling;
 
 function goFacts(array $files, array $markers = []): RepositoryFacts
@@ -469,6 +471,39 @@ test('an Encore service that calls others through the clients Encore generates r
         ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
+function goGeneratedGrpc(string $main): RepositoryFacts
+{
+    return goEncoreCaller(
+        $main,
+        '',
+        ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"],
+    );
+}
+
+test('a service that reaches another only through a generated client records it from the client code', function () {
+    $facts = goEncoreCaller('', '', ['encore_gen/clients/usersopenapi/client.go' => "package usersopenapi\n\nimport \"sdk.encore.dev/v2/appruntime/clientrt\"\n\nvar service = clientrt.Service(\"users\")\n"]);
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['calls'])->toBe(['users']);
+});
+
+test("a generated client the repository doesn't have is left to the build, which then says how to make it", function () {
+    $facts = goEncoreCaller("func charge() {\n\tbillingapi.Charge(nil, nil)\n}\n", "\t\"orders/encore_gen/clients/billingapi\"\n");
+    $output = "main.go:7:2: package orders/encore_gen/clients/billingapi is not in std (/usr/local/go/src/orders/encore_gen/clients/billingapi)\n";
+
+    expect(goBlockers($facts, framework: 'encore'))->toBe([])
+        ->and(ApplicationType::Go->language()->explain(DeploymentPhases::BUILD, $output, new Stack([])))->toBe("The Go build couldn't find orders/encore_gen/clients/billingapi, which Encore generates. Run encore gen clients in the service's folder and commit encore_gen, taking it out of .gitignore if it's listed there, then deploy again.");
+});
+
+test('a generated gRPC client the service never imports is left alone, and one it does import is refused', function () {
+    expect(goBlockers(goGeneratedGrpc(''), framework: 'encore'))->toBe([])
+        ->and(goBlockers(goGeneratedGrpc("func pay() {\n\tbillinggrpc.Pay()\n}\n\nvar _ = \"orders/encore_gen/clients/billinggrpc\"\n"), framework: 'encore'))->toBe([])
+        ->and(goBlockers(goEncoreCaller("func pay() {\n\tbillinggrpc.Pay()\n}\n", "\t\"orders/encore_gen/clients/billinggrpc\"\n", ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"]), framework: 'encore'))->toBe([[
+            'field' => 'framework',
+            'reason' => "encore_gen/clients/billinggrpc/client.go line 5 imports sdk.encore.dev/v2/clients/grpcclient, and Coresmith doesn't carry gRPC or streaming calls between Encore services yet.",
+            'fix' => 'Call the service through its HTTP client or clients.NewServiceClient, or deploy with Encore.',
+        ]]);
+});
+
 test('an Encore service that needs what Coresmith cannot give it yet is refused at that line', function (string $body, string $imports, string $reason, string $fix) {
     expect(goBlockers(goEncoreCaller($body, $imports), framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
 })->with([
@@ -477,12 +512,6 @@ test('an Encore service that needs what Coresmith cannot give it yet is refused 
         "\t\"sdk.encore.dev/v2/env\"\n",
         "main.go line 10 looks up the frontend web, and Coresmith can't run Encore frontends yet.",
         'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.',
-    ],
-    'generated clients that are not in the repository' => [
-        "func charge() {\n\tbillingapi.Charge(nil, nil)\n}\n",
-        "\t\"orders/encore_gen/clients/billingapi\"\n",
-        "main.go line 7 imports orders/encore_gen/clients/billingapi, which Encore generates, and the repository doesn't have it.",
-        "Run encore gen clients in the service's folder and commit encore_gen, then deploy again.",
     ],
 ]);
 
