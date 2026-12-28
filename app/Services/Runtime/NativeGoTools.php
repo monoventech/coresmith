@@ -32,6 +32,7 @@ final class NativeGoTools extends NativeTools
         $sources = implode(' ', array_map(fn(string $glob): string => escapeshellarg($appDirectory) . '/' . $glob, ['*.go', '*/*.go', '*/*/*.go']));
 
         return '{ grep -ohE ' . escapeshellarg($modules) . ' ' . escapeshellarg($appDirectory . '/go.mod') . ' 2>/dev/null; '
+            . '[ -f ' . escapeshellarg($appDirectory . '/encore.gateway.json') . ' ] && [ ! -f ' . escapeshellarg($appDirectory . '/go.mod') . ' ] && echo sdk.encore.dev/v2; '
             . 'grep -lsE ' . escapeshellarg('^import "C"$|^[[:space:]]*"C"$') . " {$sources} 2>/dev/null | head -n 1 | sed 's/.*/cgo/'; } | sort -u";
     }
 

@@ -24,12 +24,16 @@ final readonly class GoChecks
         $module = GoModule::from($facts);
         $codeless = EncoreGateway::from($facts);
 
-        if ($module === null && $codeless->codeless()) {
+        if ($codeless->codeless() && $framework !== GoFrameworks::ENCORE) {
+            return [new Blocker('framework', 'encore.gateway.json declares a gateway with no code of its own, which Coresmith runs only as an Encore app.', 'Set Framework to Encore.')];
+        }
+
+        if ($codeless->codeless()) {
             return array_values(array_filter([$codeless->problem()]));
         }
 
         if ($module === null && $facts->exists('encore.app.json')) {
-            return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, the one with its encore.service.json and go.mod.")];
+            return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, with its encore.service.json and go.mod, or to a gateway's folder, with its encore.gateway.json.")];
         }
 
         if ($module === null) {

@@ -32,7 +32,9 @@ final readonly class Go implements Language
 
     private const MIGRATE = 'v4.20.1';
 
-    private const ENCORE_SDK = 'v2.0.6';
+    private const GATEWAY_CLASH = 'The folder with encore.gateway.json also has Go code, which would clash with the program Coresmith writes for the gateway. Move encore.gateway.json to a folder with no Go code, or host the gateway in a service.';
+
+    private const GATEWAY_PROGRAM = "package main\n\nimport (\n\t\"log\"\n\n\t\"sdk.encore.dev/v2/gateway\"\n)\n\nfunc main() {\n\tif err := gateway.Serve(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n";
 
     public function __construct(private AsdfManager $asdf, private JsCommands $js, private GoDetection $detection, private GoChecks $checks) {}
 
@@ -48,10 +50,11 @@ final readonly class Go implements Language
         if (($tooling->encore['generated'] ?? false) === true) {
             $name = (string) ($tooling->encore['service'] ?? 'gateway');
             $minor = implode('.', array_slice(explode('.', (string) ($stack->versions()['go'] ?? '')), 0, 2));
-            $module = "module coresmith.gateway/{$name}\n\ngo {$minor}\n\nrequire sdk.encore.dev/v2 " . self::ENCORE_SDK . "\n";
-            $program = "package main\n\nimport (\n\t\"log\"\n\n\t\"sdk.encore.dev/v2/gateway\"\n)\n\nfunc main() {\n\tif err := gateway.Serve(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n";
+            $module = "module coresmith.gateway/{$name}\n\ngo {$minor}\n\nrequire sdk.encore.dev/v2 " . EncoreGateway::SDK . "\n";
+            $code = "find . \\( -name '.?*' -o -name '_*' -o -name testdata \\) -prune -o -type f -name '*.go' ! -path ./main.go -print | while IFS= read -r f; do d=\${f%/*}; while [ \"\$d\" != . ] && [ ! -f \"\$d/go.mod\" ]; do d=\${d%/*}; done; [ \"\$d\" = . ] && echo \"\$f\"; done";
+            $guard = "if [ -n \"\$({$code})\" ] || { [ -f main.go ] && [ \"\$(cat main.go)\" != \"\$(printf %s " . escapeshellarg(self::GATEWAY_PROGRAM) . ')" ]; }; then echo ' . escapeshellarg(self::GATEWAY_CLASH) . ' >&2; exit 1; fi';
 
-            return ['printf %s ' . escapeshellarg($module) . ' > go.mod', 'printf %s ' . escapeshellarg($program) . ' > main.go', "{$go} mod tidy"];
+            return [$guard, 'printf %s ' . escapeshellarg($module) . ' > go.mod', 'printf %s ' . escapeshellarg(self::GATEWAY_PROGRAM) . ' > main.go', "GOWORK=off {$go} mod tidy"];
         }
 
         return [...($tooling->vendored ? [] : ["case \"\$({$go} env GOWORK)\" in ''|off) {$go} mod download ;; esac"]), ...$this->js->install($stack)];
@@ -73,6 +76,7 @@ final readonly class Go implements Language
         };
 
         $tags = ($tooling->encore['gateway'] ?? null) === null ? '' : ' -tags encore_gateway';
+        $go = ($tooling->encore['generated'] ?? false) === true ? "GOWORK=off {$go}" : $go;
 
         $binaries = array_map(
             fn(string $package, string $binary): string => "{$go} build{$tags} -trimpath -o " . self::BIN . "/{$binary} " . escapeshellarg($package === '.' ? '.' : './' . $package),
@@ -261,7 +265,7 @@ final readonly class Go implements Language
     {
         $codeless = EncoreGateway::from($facts);
 
-        if ($codeless->codeless() && GoModule::from($facts) === null) {
+        if ($codeless->codeless()) {
             $name = $codeless->name() ?? 'gateway';
 
             return (new GoTooling(['.' => $name], '.', false, null, [], null, false, null, GoTooling::encore(['service' => $codeless->name(), 'gateway' => $codeless->gateway(), 'generated' => true])))->toArray();
@@ -309,6 +313,10 @@ final readonly class Go implements Language
 
     public function explain(string $phase, string $output, Stack $stack): ?string
     {
+        if ($phase === DeploymentPhases::DEPENDENCIES && str_contains($output, self::GATEWAY_CLASH)) {
+            return self::GATEWAY_CLASH;
+        }
+
         if ($phase === DeploymentPhases::BUILD && preg_match('~^\.?/?[\w./-]+\.go:\d+:\d+: .*?([\w.-]+(?:/[\w.-]+)*/encore_gen/[\w./-]+?)(?:[\s;(]|$)~m', $output, $generated) === 1) {
             return "The Go build couldn't find {$generated[1]}, which Encore generates. Run encore gen clients in the service's folder and commit encore_gen, taking it out of .gitignore if it's listed there, then deploy again.";
         }
@@ -382,7 +390,7 @@ final readonly class Go implements Language
             $name = $file->name() ?? EncoreServices::name($application);
             $routes = app(EncoreGateways::class)->routes($application, $gateway['routes'], $name);
             $notes[] = $routes === []
-                ? "encore: the gateway {$name} has no routes yet, so it answers every request with 404. Expose paths on it in its gateway section or in its services' encore.service.json."
+                ? "encore: the gateway {$name} has no routes yet, so it answers every request with 404. Expose paths on it in " . ($file->codeless() ? 'encore.gateway.json' : 'its gateway section') . " or in its services' encore.service.json."
                 : "encore: the gateway {$name} routes " . collect($routes)->map(fn(array $route): string => "{$route['path']} to {$route['service']}")->join(', ', ' and ') . '.';
         }
 
@@ -391,7 +399,8 @@ final readonly class Go implements Language
         }
 
         $domain = $application->openableDomain();
-        $notes[] = "encore: other apps on this server can't open port {$application->base_port}" . ($domain === null ? ', and this service has no domain. Give it one to reach it from other apps, or test it on the server with sudo.' : ". Reach this service at {$domain}, or test it on the server with sudo.");
+        $kind = $gateway === null ? 'service' : 'gateway';
+        $notes[] = "encore: other apps on this server can't open port {$application->base_port}" . ($domain === null ? ", and this {$kind} has no domain. Give it one to reach it from other apps, or test it on the server with sudo." : ". Reach this {$kind} at {$domain}, or test it on the server with sudo.");
 
         if (GoSource::from($facts)->encoreImportOf('reqctx') === null) {
             return $notes;

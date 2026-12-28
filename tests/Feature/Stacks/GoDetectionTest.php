@@ -222,7 +222,7 @@ test("an Encore app's root, which has no go.mod of its own, is pointed at a serv
     expect(goBlockers(goFacts([], ['encore.app.json'])))->toBe([[
         'field' => 'repository',
         'reason' => "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod at the repository's root.",
-        'fix' => "Set Folder to one service's folder, the one with its encore.service.json and go.mod.",
+        'fix' => "Set Folder to one service's folder, with its encore.service.json and go.mod, or to a gateway's folder, with its encore.gateway.json.",
     ]]);
 });
 

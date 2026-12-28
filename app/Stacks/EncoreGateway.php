@@ -13,6 +13,10 @@ use App\Services\Runtime\RepositoryFacts;
 
 final readonly class EncoreGateway
 {
+    public const SDK = 'v2.0.6';
+
+    public const SDK_GO = '1.27.4';
+
     private const SECTION = ['expose', 'cors', 'csrf', 'paths', 'tags'];
 
     private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'drop', 'auto_expose_headers' => 'drop', 'debug' => 'drop', 'local' => 'drop'];
@@ -32,14 +36,13 @@ final readonly class EncoreGateway
 
     public static function from(RepositoryFacts $facts): self
     {
-        $service = $facts->json('encore.service.json');
-        $gateway = $facts->json('encore.gateway.json');
+        if ($facts->has('encore.gateway.json') && !$facts->has('encore.service.json') && !$facts->has('go.mod')) {
+            $gateway = $facts->json('encore.gateway.json');
 
-        if ($service === [] && $gateway !== []) {
             return new self(['name' => $gateway['name'] ?? null, 'gateway' => array_diff_key($gateway, ['name' => true])], 'encore.gateway.json');
         }
 
-        return new self($service);
+        return new self($facts->json('encore.service.json'));
     }
 
     public function codeless(): bool
