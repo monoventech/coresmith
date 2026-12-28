@@ -134,16 +134,6 @@ test('a gateway Coresmith cannot run is refused before the build, saying what to
         "encore.service.json hosts the gateway edge and also declares an api, and a service that hosts a gateway can't have endpoints of its own.",
         'Move the endpoints into another service and expose them on the gateway.',
     ],
-    'gRPC on the gateway' => [
-        fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['expose' => [['service' => 'shop', 'grpc' => ['shop.v1.ProductService']]]]]),
-        'encore.service.json routes gRPC through the gateway edge, and Coresmith routes only HTTP paths through Encore gateways.',
-        'Remove the grpc rule, and reach the gRPC service at its own address.',
-    ],
-    'gRPC exposed by a service' => [
-        fn() => encoreGatewaysService(['name' => 'shop', 'api' => ['expose' => [['gateway' => 'edge', 'grpc' => ['shop.v1.ProductService']]]]]),
-        'encore.service.json routes gRPC through the gateway edge, and Coresmith routes only HTTP paths through Encore gateways.',
-        'Remove the grpc rule, and reach the gRPC service at its own address.',
-    ],
     'a rule with no path' => [
         fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => ['expose' => [['service' => 'users']]]]),
         'encore.service.json has an expose rule Coresmith can\'t read: {"service":"users"}.',
@@ -379,16 +369,26 @@ test('a gateway reaches its services through a dispatcher on the last port of it
     $users = ['handler' => 'reverse_proxy', 'upstreams' => [['dial' => '127.0.0.1:4420']]];
     $blog = ['handler' => 'reverse_proxy', 'headers' => ['request' => ['set' => ['Host' => ['blog.example.com']]]], 'transport' => ['protocol' => 'http', 'tls' => ['server_name' => 'blog.example.com']], 'upstreams' => [['dial' => 'blog.example.com:443']]];
     $gone = ['handler' => 'static_response', 'status_code' => 502, 'body' => "Coresmith can't reach the gone service."];
+    $usersGrpc = ['handler' => 'reverse_proxy', 'transport' => ['protocol' => 'http', 'versions' => ['h2c', '2']], 'upstreams' => [['dial' => '127.0.0.1:4420']]];
+    $blogGrpc = ['handler' => 'reverse_proxy', 'headers' => ['request' => ['set' => ['Host' => ['blog.example.com']]]], 'transport' => ['protocol' => 'http', 'tls' => ['server_name' => 'blog.example.com'], 'versions' => ['2']], 'upstreams' => [['dial' => 'blog.example.com:443']]];
+    $grpc = ['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc($|\\+|;)']]];
 
     expect(app(EncoreDispatcher::class)->server($edge))->toBe([
         '@id' => 'coresmith-app-edge-encore',
         'listen' => ['127.0.0.1:4439'],
+        'protocols' => ['h1', 'h2c'],
         'automatic_https' => ['disable' => true],
         'trusted_proxies' => ['source' => 'static', 'ranges' => ['127.0.0.1/32', '::1/128']],
         'routes' => [
+            ['match' => [['header' => ['X-Encore-Service' => ['users']], ...$grpc]], 'handle' => [$usersGrpc], 'terminal' => true],
+            ['match' => [['header' => ['X-Encore-Service' => ['blog']], ...$grpc]], 'handle' => [$blogGrpc], 'terminal' => true],
+            ['match' => [['header' => ['X-Encore-Service' => ['gone']], ...$grpc]], 'handle' => [$gone], 'terminal' => true],
             ['match' => [['header' => ['X-Encore-Service' => ['users']]]], 'handle' => [$users], 'terminal' => true],
             ['match' => [['header' => ['X-Encore-Service' => ['blog']]]], 'handle' => [$blog], 'terminal' => true],
             ['match' => [['header' => ['X-Encore-Service' => ['gone']]]], 'handle' => [$gone], 'terminal' => true],
+            ['match' => [['path' => ['/users', '/users/*'], ...$grpc]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => '/users'], $usersGrpc], 'terminal' => true],
+            ['match' => [['path' => ['/blog', '/blog/*'], ...$grpc]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => '/blog'], $blogGrpc], 'terminal' => true],
+            ['match' => [['path' => ['/gone', '/gone/*'], ...$grpc]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => '/gone'], $gone], 'terminal' => true],
             ['match' => [['path' => ['/users', '/users/*']]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => '/users'], $users], 'terminal' => true],
             ['match' => [['path' => ['/blog', '/blog/*']]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => '/blog'], $blog], 'terminal' => true],
             ['match' => [['path' => ['/gone', '/gone/*']]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => '/gone'], $gone], 'terminal' => true],
@@ -591,3 +591,12 @@ test("a service that looks up a gateway it can't reach, or one two apps host, is
         'Remove one, or run it from another branch.',
     ],
 ]);
+
+test("a service on Encore's API framework says gateways don't route the endpoints its Go code exposes", function () {
+    $server = Server::factory()->create();
+    $users = encoreGatewaysApp($server, 'users');
+    $note = "encore: Coresmith doesn't read Expose lists in Go code, so gateways don't route the endpoints they name. If this service has them, list those routes under api.expose in encore.service.json.";
+
+    expect(ApplicationType::Go->language()->deployNotes($users, encoreGatewaysService(['name' => 'users', 'type' => 'encore-api'])))->toContain($note)
+        ->and(ApplicationType::Go->language()->deployNotes($users, encoreGatewaysService(['name' => 'users'])))->not->toContain($note);
+});

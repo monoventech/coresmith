@@ -73,9 +73,7 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return in_array($package, ['sdk.encore.dev/v2/clients/grpcclient', 'sdk.encore.dev/v2/clients/streamclient'], true)
-                ? new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith doesn't carry gRPC or streaming calls between Encore services yet.", 'Call the service through its HTTP client or clients.NewServiceClient, or deploy with Encore.')
-                : new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
         }
 
         $gateway = EncoreGateway::from($facts);

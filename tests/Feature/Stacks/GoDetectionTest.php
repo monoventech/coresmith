@@ -494,14 +494,10 @@ test("a generated client the repository doesn't have is left to the build, which
         ->and(ApplicationType::Go->language()->explain(DeploymentPhases::BUILD, $output, new Stack([])))->toBe("The Go build couldn't find orders/encore_gen/clients/billingapi, which Encore generates. Run encore gen clients in the service's folder and commit encore_gen, taking it out of .gitignore if it's listed there, then deploy again.");
 });
 
-test('a generated gRPC client the service never imports is left alone, and one it does import is refused', function () {
+test('a generated gRPC client deploys, whether the service imports it or not', function () {
     expect(goBlockers(goGeneratedGrpc(''), framework: 'encore'))->toBe([])
         ->and(goBlockers(goGeneratedGrpc("func pay() {\n\tbillinggrpc.Pay()\n}\n\nvar _ = \"orders/encore_gen/clients/billinggrpc\"\n"), framework: 'encore'))->toBe([])
-        ->and(goBlockers(goEncoreCaller("func pay() {\n\tbillinggrpc.Pay()\n}\n", "\t\"orders/encore_gen/clients/billinggrpc\"\n", ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"]), framework: 'encore'))->toBe([[
-            'field' => 'framework',
-            'reason' => "encore_gen/clients/billinggrpc/client.go line 5 imports sdk.encore.dev/v2/clients/grpcclient, and Coresmith doesn't carry gRPC or streaming calls between Encore services yet.",
-            'fix' => 'Call the service through its HTTP client or clients.NewServiceClient, or deploy with Encore.',
-        ]]);
+        ->and(goBlockers(goEncoreCaller("func pay() {\n\tbillinggrpc.Pay()\n}\n", "\t\"orders/encore_gen/clients/billinggrpc\"\n", ['encore_gen/clients/billinggrpc/client.go' => "package billinggrpc\n\nimport (\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients/grpcclient\"\n)\n\nvar service = clientrt.Service(\"billing\")\nvar conn = grpcclient.Dial\n"]), framework: 'encore'))->toBe([]);
 });
 
 test('an Encore service that needs what Coresmith cannot give it yet is refused at that line', function (string $body, string $imports, string $reason, string $fix) {
