@@ -1112,3 +1112,31 @@ test('a deploy of an app that stopped being Encore takes its port out of the gua
         ->and($guard)->not->toBeNull()
         ->and($guard)->not->toContain('8000=');
 });
+
+test("an Encore deploy with topics starts its app's Pub/Sub before the release goes live and points the config at it", function () {
+    Queue::fake();
+    $application = stackApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'go_version' => '1.27.4', 'repository_branch' => 'main', 'system_user' => 'coresmith-app-shop']);
+    $application->server->forceFill(['os_name' => 'ubuntu'])->save();
+    $deployment = Deployment::factory()->for($application)->create();
+    $probe = ProbeOutput::for(['go.mod' => "module shop\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n", 'encore.service.json' => '{"name": "shop"}'], markers: ['go.sum'])
+        . ProbeOutput::go(['main.go' => "package main\n\nimport (\n\tencore \"sdk.encore.dev/v2\"\n\t\"sdk.encore.dev/v2/pubsub\"\n)\n\nvar Signups = pubsub.NewTopic[*Signup](\"signups\", pubsub.TopicConfig{})\n\nvar _ = pubsub.NewSubscription(\n\tSignups, \"send-welcome\",\n\tpubsub.SubscriptionConfig[*Signup]{Handler: welcome},\n)\n\nfunc main() {\n\tencore.Run(nil)\n}\n"]) . "@@done\n";
+    $transport = (new FakeSSHTransport)
+        ->respondTo('df /', "40\n")
+        ->respondTo(RepositoryProbe::DIRECTORY_VARIABLE, $probe)
+        ->respondTo("ls -1 '/opt/asdf-data/installs/go'", "1.27.4\n")
+        ->respondTo('/ping', "OK\n");
+
+    stackDeploy($deployment, $transport);
+
+    $commands = collect($transport->commands());
+    $position = fn(string $needle): int|false => $commands->search(fn(string $command): bool => str_contains($command, $needle));
+    $config = json_decode($transport->uploads()['/etc/coresmith/env/shop.encore.json'] ?? 'null', true);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($config['pubsub'] ?? null)->toBe([['type' => 'nsq', 'hosts' => ['127.0.0.1:14150'], 'topics' => ['signups' => ['name' => 'signups', 'subscriptions' => ['send-welcome' => ['name' => 'send-welcome']]]]]])
+        ->and($position('coresmith-nsqd-14150'))->toBeInt()
+        ->and($commands->first(fn(string $command): bool => str_contains($command, 'coresmith-nsqd-14150')))->toContain("go='/opt/asdf-data/installs/go/1.27.4/bin/go'")
+        ->and($position('coresmith-nsqd-14150'))->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"))
+        ->and($commands->first(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toContain("'14150=coresmith-app-shop'")
+        ->and((string) $deployment->fresh()->log)->toContain("encore: started Pub/Sub for this app on {$application->server->name}.");
+});

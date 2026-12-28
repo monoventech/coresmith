@@ -486,3 +486,23 @@ test('rolling a gateway back to a release from before it hosted one takes its di
         ->and(collect($transport->commands())->search(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toBeLessThan(collect($transport->commands())->search(fn(string $command): bool => str_starts_with($command, 'ln -sfn')));
     Queue::assertPushed(RefreshEncoreCallers::class, fn(RefreshEncoreCallers $job): bool => $job->target->is($application));
 });
+
+test('rolling back to a release with topics starts its Pub/Sub again before the config is written', function () {
+    Queue::fake();
+    $tooling = fn(array $topics): array => ['mains' => ['.' => 'users'], 'web' => '.', 'encore' => ['service' => 'users', 'pubsub' => ['topics' => $topics, 'subscriptions' => []]]];
+    $application = rollbackApp(['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null, 'go_version' => '1.27.4', 'repository_url' => 'https://github.com/acme/shop.git', 'repository_branch' => 'main', 'stack' => ['language_tooling' => $tooling([])]]);
+    Deployment::factory()->for($application)->create(['release' => '20260912-090000', 'status' => DeploymentStatus::Succeeded, 'stack' => ['runtimes' => ['go' => ['runtime' => 'go', 'version' => '1.27.4', 'source' => 'go.mod', 'detail' => null]], 'language_tooling' => $tooling(['signups'])]]);
+    $transport = rollbackTransport()->respondTo('/ping', "OK\n");
+
+    rollbackRun($application, $transport, '20260912-090000');
+
+    $commands = collect($transport->commands());
+    $broker = $commands->search(fn(string $command): bool => str_contains($command, 'coresmith-nsqd-14150'));
+    $config = $commands->search(fn(string $command): bool => str_contains($command, 'my-app.encore.json'));
+
+    expect($broker)->toBeInt()
+        ->and($commands[$broker])->toContain("go='/opt/asdf-data/installs/go/1.27.4/bin/go'")
+        ->and($config)->toBeGreaterThan($broker)
+        ->and($broker)->toBeLessThan($commands->search(fn(string $command): bool => str_starts_with($command, 'ln -sfn')))
+        ->and(json_decode($transport->uploads()['/etc/coresmith/env/my-app.encore.json'] ?? 'null', true)['pubsub'][0]['hosts'] ?? null)->toBe(['127.0.0.1:14150']);
+});

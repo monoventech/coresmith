@@ -19,6 +19,7 @@ use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
+use App\Models\EncoreBroker;
 use App\Models\ManagedDatabase;
 use App\Models\PackageCredential;
 use App\Models\Project;
@@ -68,6 +69,7 @@ final class TeamExporter
                 'tags' => $server->tags,
                 ...MoveColumns::read($server, MoveColumns::SERVERS),
                 'engines' => DatabaseEngine::query()->where('server_id', $server->id)->orderBy('type')->get()->map(fn(DatabaseEngine $engine): array => $this->engine($engine))->all(),
+                'encore_brokers' => EncoreBroker::query()->where('server_id', $server->id)->orderBy('port')->get()->map(fn(EncoreBroker $broker): array => MoveColumns::read($broker, MoveColumns::ENCORE_BROKERS))->all(),
                 ...($server->runs_coresmith && $machineAddress !== null ? ['ip_address' => $machineAddress, 'meta' => [...(array) $server->meta, 'runtime_user' => AsdfManager::CORESMITH_HOST_USER]] : []),
             ])->values()->all(),
             'source_providers' => $providers->map(fn(SourceProvider $provider): array => [

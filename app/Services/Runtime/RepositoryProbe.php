@@ -41,7 +41,7 @@ final class RepositoryProbe
 
     public const GO_PATTERN = '^package |^//go:build |^import "C"|^[[:space:]]*"C"$|ListenAndServe|Getenv\\(|LookupEnv\\(|flag\\.|Flags\\(\\)|\\.Run\\(|\\.Start\\(|\\.Listen\\(|\\.Serve\\(|env:"|envconfig:"|AutomaticEnv|BindEnv|grpc\\.NewServer|WithHostPorts|Addr:';
 
-    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|NewBucket\\(|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|NewServiceClient\\(|\\.Service\\(|\\.Gateway\\(|\\.Frontend\\(|/encore_gen/|^\\}\\)|^[[:space:]]*/\\*|\\*/';
+    public const ENCORE_PATTERN = 'sdk\\.encore\\.dev/v2/|NewDatabase\\(|NewBucket\\(|NewTopic\\[|NewOrderedTopic\\[|\\.Named\\[|\\.NamedOrdered\\[|NewSubscription[\\[(]|SubscriptionConfig\\[|^[[:space:]]*[A-Za-z_][A-Za-z0-9_.]*(\\(\\))?,[[:space:]]*"[a-z0-9-]*"|(Filter|Worker|MaxAttempts|MaxConcurrency|AckDeadline|MessageRetention|MinBackoff|MaxBackoff|ExactlyOnce)[[:space:]]*:|^[[:space:]]*\\)[[:space:]]*$|\\.Named\\(|\\.New\\[|Migrations:|NewJob\\(|Path:|Every:|Schedule:|NewServiceClient\\(|\\.Service\\(|\\.Gateway\\(|\\.Frontend\\(|/encore_gen/|^\\}\\)|^[[:space:]]*/\\*|\\*/';
 
     public const GO_LINES_PER_FILE = 60;
 
