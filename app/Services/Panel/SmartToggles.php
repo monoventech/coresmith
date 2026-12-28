@@ -531,9 +531,6 @@ final class SmartToggles
     }
 
     /**
-     * @param  array{name: string, command: string}|null  $replacement
-     */
-    /**
      * @return list<string>
      */
     private function syncEncoreWorkers(Application $application): array
@@ -567,6 +564,9 @@ final class SmartToggles
         return $dropped;
     }
 
+    /**
+     * @param  array{name: string, command: string, encore_worker?: string}|null  $replacement
+     */
     private function replaceProcess(Application $application, string $name, ?array $replacement = null): void
     {
         $processes = array_values(array_filter((array) $application->processes, fn(mixed $process): bool => is_array($process) && ($process['name'] ?? null) !== $name));

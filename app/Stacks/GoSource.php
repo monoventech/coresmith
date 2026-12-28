@@ -645,6 +645,11 @@ final readonly class GoSource
 
     private function skipped(string $directory): bool
     {
+        return self::skippedFolder($directory);
+    }
+
+    public static function skippedFolder(string $directory): bool
+    {
         if ($directory === '.') {
             return false;
         }

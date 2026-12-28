@@ -23,6 +23,7 @@ use App\Services\Runtime\AsdfManager;
 use App\Services\SafeName;
 use App\Stacks\EncoreWorkers;
 use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
 
 final class SystemdUnitBuilder
 {
@@ -55,9 +56,9 @@ final class SystemdUnitBuilder
         $appRoot = ReleasePaths::ROOT . '/' . $slug;
         $installs = AsdfManager::DATA_DIR;
         $listen = $process === 'web' ? $this->environment($application->type->language()->listenEnvironment($application)) : '';
-        $worker = $process === 'web' ? null : collect(EncoreInfraConfig::declared($application)['workers'] ?? [])->first(fn(array $worker): bool => EncoreWorkers::process($worker['name']) === $process);
+        $worker = $process === 'web' || $application->framework !== GoFrameworks::ENCORE ? null : collect(GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore['workers'] ?? [])->first(fn(array $worker): bool => EncoreWorkers::process($worker['name']) === $process);
         $encore = ($process === 'web' || $worker !== null) && EncoreInfraConfig::declared($application) !== null ? 'LoadCredential=encore-infra.json:' . $paths->encoreConfig() . "\n" . $this->environment(['ENCORE_INFRA_CONFIG_PATH' => '/run/credentials/%n/encore-infra.json']) : '';
-        $stop = isset($worker['stop']) ? "TimeoutStopSec={$worker['stop']}\n" : '';
+        $stop = isset($worker['stop']) ? 'TimeoutStopSec=' . ($worker['stop'] + 5) . "\n" : '';
         $production = $this->environment([...app(StackDefaults::class)->process($application), ...($application->type->language()->usesFpm() ? ['PHP_INI_SCAN_DIR' => PhpLimits::scanDir($application)] : [])]);
         $command = $process === 'web' ? $command : $this->workerCommand($command);
         $umask = AppAccount::UMASK;
