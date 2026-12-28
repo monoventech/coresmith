@@ -14,6 +14,7 @@ use App\Services\Deployment\StartingEnvironment;
 use App\Services\Detection\LaravelSchedule;
 use App\Services\SSH\SSHConnection;
 use App\Stacks\JsPresets\ServerPreset;
+use App\Stacks\OpenApiHeaders;
 
 final class RepositoryProbe
 {
@@ -78,6 +79,13 @@ final class RepositoryProbe
     for f in {globs}; do
       if [ -f "$f" ] && [ ! -L "$f" ]; then printf '@@file %s ' "$f"; head -c {bytes} "$f" | base64 | tr -d '\n'; printf '\n'; fi
     done
+    if [ -f encore.service.json ] && [ ! -L encore.service.json ]; then
+      grep -o '"spec"[[:space:]]*:[[:space:]]*"[^"]*"' encore.service.json | sed -e 's/^"spec"[[:space:]]*:[[:space:]]*"//' -e 's/"$//' | head -n {specs} | while IFS= read -r f; do
+        f=${f#./}
+        case "$f" in ''|/*|*..*) continue ;; *.[Yy][Aa][Mm][Ll]|*.[Yy][Mm][Ll]|*.[Jj][Ss][Oo][Nn]) ;; *) continue ;; esac
+        if [ -f "$f" ] && [ ! -L "$f" ]; then printf '@@file %s ' "$f"; head -c {bytes} "$f" | base64 | tr -d '\n'; printf '\n'; fi
+      done
+    fi
     for f in {lockfiles}; do
       if [ -f "$f" ]; then printf '@@lock %s\n' "$f"; fi
     done
@@ -146,6 +154,7 @@ final class RepositoryProbe
             '{markers}' => implode(' ', self::MARKERS),
             '{secrets}' => implode(' ', self::ENV_SECRETS),
             '{bytes}' => (string) self::MAX_BYTES,
+            '{specs}' => (string) OpenApiHeaders::MAX_SPECS,
             '{lockbytes}' => (string) self::COMPOSER_LOCK_MAX_BYTES,
             '{goglobs}' => implode(' ', self::GO_GLOBS),
             '{gopattern}' => escapeshellarg(self::GO_PATTERN),
@@ -186,7 +195,7 @@ final class RepositoryProbe
         $complete = false;
 
         foreach (preg_split('/\r\n|\n|\r/', $output) ?: [] as $line) {
-            if (preg_match('~^@@file (\S+) ([A-Za-z0-9+/=]*)$~', $line, $matches) === 1 && (in_array($matches[1], [...self::FILES, self::COMPOSER_LOCK], true) || self::globbed($matches[1]))) {
+            if (preg_match('~^@@file (\S+) ([A-Za-z0-9+/=]*)$~', $line, $matches) === 1 && (in_array($matches[1], [...self::FILES, self::COMPOSER_LOCK], true) || self::globbed($matches[1]) || self::spec($matches[1], $files))) {
                 $content = base64_decode($matches[2], true);
 
                 if ($content !== false) {
@@ -222,6 +231,16 @@ final class RepositoryProbe
         }
 
         return new RepositoryFacts($files, array_values(array_unique($lockfiles)), $locked, array_values(array_unique($markers)), array_values(array_unique($envKeys)), $complete, $folder, $goLines, $rustLines);
+    }
+
+    /**
+     * @param  array<string, string>  $files
+     */
+    private static function spec(string $path, array $files): bool
+    {
+        $service = json_decode($files['encore.service.json'] ?? 'null', true);
+
+        return is_array($service) && in_array($path, OpenApiHeaders::specs($service), true);
     }
 
     public static function globbed(string $path): bool

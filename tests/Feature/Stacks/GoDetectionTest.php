@@ -240,12 +240,12 @@ test('an Encore v2 service records the Postgres and Redis databases and secrets 
         "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
     );
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false])
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => []])
         ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
 test('an Encore v2 service on the SDK alone records no infrastructure', function () {
-    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false])
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => []])
         ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
 });
 
@@ -397,7 +397,7 @@ test('commented-out Encore declarations and a name declared twice count once', f
 test("an Encore service that reaches another service's database by name declares it too", function () {
     $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false]);
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => []]);
 });
 
 test('an Encore service records the cron jobs it declares, with each interval as a cron schedule', function () {

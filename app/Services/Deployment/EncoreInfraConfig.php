@@ -90,7 +90,7 @@ final readonly class EncoreInfraConfig
             $gateways[$service] = [
                 'origins' => $this->gateways->origins($application),
                 'routes' => array_map(fn(array $route): array => ['path' => $route['path'], 'service' => $route['service'], ...(isset($route['service_path']) ? ['service_path' => $route['service_path']] : [])], $routes),
-                ...$encore['gateway']['settings'],
+                ...$this->gateways->settings($application, $encore['gateway']['settings'], $routes),
             ];
         }
 

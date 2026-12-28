@@ -90,7 +90,7 @@ test('a service that hosts a gateway records its routes and settings, rewrites i
                 ['service' => 'blog', 'path' => '/blog/{*rest}', 'service_path' => '/{*rest}'],
             ],
             'settings' => [
-                'cors' => ['allow_origins_without_credentials' => ['*']],
+                'cors' => ['allow_origins_without_credentials' => ['*'], 'auto_allow_headers' => false],
                 'csrf' => ['trusted_origins' => ['https://partner.example.com']],
                 'paths' => ['duplicate_slashes' => 'normalize'],
             ],

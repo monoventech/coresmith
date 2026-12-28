@@ -19,7 +19,7 @@ final readonly class EncoreGateway
 
     private const SECTION = ['expose', 'cors', 'csrf', 'paths', 'tags'];
 
-    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'drop', 'auto_expose_headers' => 'drop', 'debug' => 'drop', 'local' => 'drop'];
+    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'flag', 'auto_expose_headers' => 'flag', 'debug' => 'drop', 'local' => 'drop'];
 
     private const CSRF = ['trusted_origins' => 'list', 'insecure_bypass_patterns' => 'list'];
 
@@ -219,7 +219,7 @@ final readonly class EncoreGateway
             foreach ($schema as $name => $type) {
                 $setting = $value[$name] ?? null;
 
-                if (($type === 'list' && self::strings($setting)) || ($type === 'mode' && in_array($setting, self::MODES, true))) {
+                if (($type === 'list' && self::strings($setting)) || ($type === 'mode' && in_array($setting, self::MODES, true)) || ($type === 'flag' && is_bool($setting))) {
                     $kept[$name] = $setting;
                 }
             }
@@ -301,6 +301,10 @@ final readonly class EncoreGateway
 
                 if ($type === 'list' && !self::strings($setting)) {
                     return new Blocker('framework', "{$where} sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
+                }
+
+                if ($type === 'flag' && !is_bool($setting)) {
+                    return new Blocker('framework', "{$where} sets {$name} under {$key} to something Encore doesn't take.", 'Set it to true or false.');
                 }
 
                 if ($type === 'mode' && !in_array($setting, self::MODES, true)) {

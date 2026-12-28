@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -100,7 +100,31 @@ final readonly class GoTooling
             'expose' => self::encoreRoutes($data['expose'] ?? [], 'gateway'),
             'gateways' => array_values(array_unique(array_filter((array) ($data['gateways'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(self::ENCORE_NAME, $name) === 1))),
             'generated' => ($data['generated'] ?? false) === true,
+            'headers' => self::encoreHeaders($data['headers'] ?? []),
         ];
+    }
+
+    /**
+     * @return list<array{path: string, request: list<string>, response: list<string>}>
+     */
+    private static function encoreHeaders(mixed $headers): array
+    {
+        $kept = [];
+
+        foreach (is_array($headers) && array_is_list($headers) ? array_slice($headers, 0, 200) : [] as $entry) {
+            if (!is_array($entry) || !is_string($entry['path'] ?? null) || preg_match('~^/\S{0,511}$~', $entry['path']) !== 1) {
+                continue;
+            }
+
+            $request = OpenApiHeaders::names($entry['request'] ?? []);
+            $response = OpenApiHeaders::names($entry['response'] ?? []);
+
+            if ($request !== [] || $response !== []) {
+                $kept[] = ['path' => $entry['path'], 'request' => $request, 'response' => $response];
+            }
+        }
+
+        return $kept;
     }
 
     /**

@@ -12,6 +12,7 @@ use App\Models\Application;
 use App\Services\Detection\Blocker;
 use App\Stacks\EncoreGateway;
 use App\Stacks\GoTooling;
+use App\Stacks\OpenApiHeaders;
 
 final readonly class EncoreGateways
 {
@@ -137,6 +138,48 @@ final readonly class EncoreGateways
         $urls = $this->urls($gateway);
 
         return $urls !== [] ? $urls : [$this->services->url($looker, $gateway) ?? EncoreServices::UNREACHABLE];
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     * @param  list<array{service: string, path: string, service_path?: string}>  $routes
+     * @return array<string, mixed>
+     */
+    public function settings(Application $gateway, array $settings, array $routes): array
+    {
+        $cors = is_array($settings['cors'] ?? null) ? $settings['cors'] : [];
+        $request = [];
+        $response = [];
+
+        foreach ($routes as $route) {
+            $target = $this->services->target($gateway, $route['service']);
+
+            foreach ($target === null ? [] : (self::encore($target)['headers'] ?? []) as $endpoint) {
+                if (OpenApiHeaders::covers($route['service_path'] ?? $route['path'], $endpoint['path'])) {
+                    $request = [...$request, ...$endpoint['request']];
+                    $response = [...$response, ...$endpoint['response']];
+                }
+            }
+        }
+
+        $merged = array_diff_key($cors, ['auto_allow_headers' => true, 'auto_expose_headers' => true]);
+
+        foreach (['allow_headers' => [$request, 'auto_allow_headers'], 'expose_headers' => [$response, 'auto_expose_headers']] as $key => [$found, $flag]) {
+            $own = is_array($cors[$key] ?? null) ? $cors[$key] : [];
+            $taken = array_map(strtolower(...), $own);
+            $added = ($cors[$flag] ?? true) === false ? [] : array_values(array_filter(OpenApiHeaders::names($found, 100), fn(string $name): bool => !in_array($name, $taken, true)));
+            $all = array_slice([...$own, ...$added], 0, 100);
+
+            if ($all === []) {
+                unset($merged[$key]);
+            } else {
+                $merged[$key] = $all;
+            }
+        }
+
+        $kept = array_diff_key($settings, ['cors' => true]);
+
+        return $merged === [] ? $kept : [...$settings, 'cors' => $merged];
     }
 
     /**
