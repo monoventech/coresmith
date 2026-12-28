@@ -270,7 +270,7 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>, ordered: list<array{string, int, string, bool}>, unresolved: list<array{string, int, string, string}>, unreadable: list<array{string, int, string}>}
+     * @return array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>, ordered: list<array{string, int, string, bool}>, unresolved: list<array{string, int, string, string}>, unreadable: list<array{string, int, string}>, settings: list<array{string, int, string, string, string}>}
      */
     public function encorePubSub(): array
     {
@@ -281,13 +281,20 @@ final readonly class GoSource
         $ordered = [];
         $pending = [];
         $unreadable = [];
+        $settings = [];
+        $open = null;
 
         foreach ($lines as $index => [$file, $number, $text]) {
+            if ($open !== null && ($open[0] !== $file || $text === ')' || str_starts_with($text, '})'))) {
+                $open = null;
+            }
+
             if (preg_match('/\b(\w+)\.(NewTopic|NewOrderedTopic|Named|NamedOrdered)\b/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'pubsub') {
                 $arguments = self::callArguments(substr($text, $matches[0][1] + strlen($matches[0][0])));
+                $open = null;
 
                 if ($arguments === null || preg_match('/^\s*"([^"]*)"/', $arguments, $name) !== 1) {
-                    $unreadable[] = [$file, $number, 'topic'];
+                    $unreadable[] = [$file, $number, $matches[2][0]];
 
                     continue;
                 }
@@ -301,23 +308,41 @@ final readonly class GoSource
                 if (str_contains($matches[2][0], 'Ordered')) {
                     $ordered[] = [$file, $number, $name[1], $matches[2][0] === 'NewOrderedTopic'];
                 }
-            }
 
-            if (preg_match('/\b(\w+)\.NewSubscription\b/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'pubsub') {
+                if (str_starts_with($matches[2][0], 'New')) {
+                    $open = [$file, 'topic', $name[1]];
+                }
+            } elseif (preg_match('/\b(\w+)\.NewSubscription\b/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'pubsub') {
                 $arguments = self::callArguments(substr($text, $matches[0][1] + strlen($matches[0][0])));
                 $next = $lines[$index + 1] ?? null;
+                $open = null;
 
                 if ($arguments === '' && $next !== null && $next[0] === $file && $next[1] === $number + 1) {
                     $arguments = $next[2];
                 }
 
                 if ($arguments === null || preg_match('/^\s*([^,]+?)\s*,\s*"([^"]*)"/', $arguments, $subscription) !== 1) {
-                    $unreadable[] = [$file, $number, 'subscription'];
+                    $unreadable[] = [$file, $number, 'NewSubscription'];
 
                     continue;
                 }
 
                 $pending[] = [$file, $number, $subscription[2], $subscription[1]];
+                $open = [$file, 'subscription', $subscription[2]];
+            }
+
+            if ($open === null) {
+                continue;
+            }
+
+            $pattern = $open[1] === 'topic' ? '/\b(ExactlyOnce)\s*:\s*true\b/' : '/\b(Filter|Worker|MaxAttempts|MaxConcurrency|AckDeadline|MessageRetention|MinBackoff|MaxBackoff)\s*:/';
+
+            if (preg_match($pattern, $text, $field) === 1) {
+                $settings[] = [$file, $number, $open[1], $open[2], $field[1]];
+            }
+
+            if (str_ends_with($text, '})') || str_ends_with($text, ')') && !str_ends_with($text, '(')) {
+                $open = null;
             }
         }
 
@@ -334,7 +359,7 @@ final readonly class GoSource
             }
         }
 
-        return ['topics' => array_values(array_unique($topics)), 'subscriptions' => array_values($subscriptions), 'ordered' => $ordered, 'unresolved' => $unresolved, 'unreadable' => $unreadable];
+        return ['topics' => array_values(array_unique($topics)), 'subscriptions' => array_values($subscriptions), 'ordered' => $ordered, 'unresolved' => $unresolved, 'unreadable' => $unreadable, 'settings' => $settings];
     }
 
     private static function callArguments(string $text): ?string

@@ -107,6 +107,10 @@ final class RollbackApplication implements ShouldQueue
             $replaced = (array) $this->application->stack;
             $restoring = $this->stackFor(basename($target))?->toArray();
 
+            if ($restoring !== null) {
+                app(EncoreBrokers::class)->prepare($connection, $this->application, $restoring);
+            }
+
             if ($this->application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($replaced)) {
                 app(EncoreGuards::class)->sync($connection, $this->application->server, deploying: $this->application, stack: $restoring);
             }
@@ -142,7 +146,6 @@ final class RollbackApplication implements ShouldQueue
                 $processes->install($connection, $this->application);
             }
 
-            app(EncoreBrokers::class)->prepare($connection, $this->application, (array) $this->application->stack);
             app(EnvironmentFile::class)->write($connection, $settings->as($this->application, $with));
             app(EncoreDispatcher::class)->deployed($connection, $this->application, $replaced);
 

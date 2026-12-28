@@ -125,6 +125,21 @@ test("a returning server brings back the Pub/Sub ports its Encore apps' brokers 
     expect(EncoreBroker::query()->where('server_id', $new->id)->orderBy('port')->get(['repository', 'port'])->toArray())->toBe([['repository' => 'github.com/acme/shop', 'port' => 14150], ['repository' => 'github.com/acme/docs', 'port' => 14152]]);
 });
 
+test('a returning server leaves behind a Pub/Sub port for an app the new server already has a broker for', function () {
+    $team = Team::factory()->create();
+    $old = returningMachine($team);
+    EncoreBroker::query()->create(['server_id' => $old->id, 'repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14150]);
+    $old->delete();
+
+    $new = returningAgain($team);
+    EncoreBroker::query()->create(['server_id' => $new->id, 'repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14154]);
+    returningCheck($new);
+    app(ReturningServer::class)->bringBack($new);
+
+    expect(EncoreBroker::query()->where('server_id', $new->id)->pluck('port')->all())->toBe([14154])
+        ->and(EncoreBroker::query()->where('server_id', $old->id)->pluck('port')->all())->toBe([14150]);
+});
+
 test('what the new server was given wins over what the old one had', function () {
     $team = Team::factory()->create();
     $owner = User::factory()->create();

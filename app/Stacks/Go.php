@@ -435,7 +435,7 @@ final readonly class Go implements Language
         $elsewhere = $application->exists && $application->activeMove !== null ? $this->topicElsewhere($application, GoSource::from($facts)->encorePubSub()['topics']) : null;
 
         if ($elsewhere !== null) {
-            $notes[] = "encore: {$elsewhere[0]->name} also uses the topic {$elsewhere[1]} and runs on {$elsewhere[0]->server->name}, so messages between the two won't arrive until both run on one server.";
+            $notes[] = "encore: {$elsewhere[0]->name} also uses the topic {$elsewhere[1]} and runs on {$elsewhere[0]->server->name}. Until both run on one server, messages between the two are lost.";
         }
 
         if (($facts->json('encore.service.json')['type'] ?? null) === 'encore-api') {

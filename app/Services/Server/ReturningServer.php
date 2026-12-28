@@ -25,7 +25,7 @@ final class ReturningServer
         'applications' => ['server_id' => ['slug']],
         'databases' => ['server_id' => ['type', 'name']],
         'database_engines' => ['server_id' => ['type']],
-        'encore_brokers' => ['server_id' => ['port']],
+        'encore_brokers' => ['server_id' => [['port'], ['repository', 'branch']]],
         'database_histories' => ['server_id' => []],
         'database_replicas' => ['server_id' => ['type'], 'replica_server_id' => ['type']],
         'services' => ['server_id' => ['slug']],
@@ -154,6 +154,9 @@ final class ReturningServer
     /**
      * @param  list<string>|null  $once
      */
+    /**
+     * @param  list<string>|list<list<string>>|null  $once
+     */
     private function follow(string $table, string $column, ?array $once, string $from, string $to): void
     {
         if ($once === null) {
@@ -162,9 +165,11 @@ final class ReturningServer
             return;
         }
 
-        $name = fn(object $row): string => implode('|', array_map(fn(string $each): string => (string) $row->{$each}, $once));
-        $held = DB::table($table)->where($column, $to)->get(['id', ...$once])->map($name);
-        $free = DB::table($table)->where($column, $from)->get(['id', ...$once])->unique($name)->reject(fn(object $row): bool => $held->contains($name($row)));
+        $keys = is_array($once[0] ?? null) ? $once : [$once];
+        $columns = array_values(array_unique(array_merge(...$keys)));
+        $names = fn(object $row): array => array_map(fn(array $key): string => implode('|', array_map(fn(string $each): string => (string) $row->{$each}, $key)), $keys);
+        $held = DB::table($table)->where($column, $to)->get(['id', ...$columns])->flatMap($names);
+        $free = DB::table($table)->where($column, $from)->get(['id', ...$columns])->unique(fn(object $row): string => implode('#', $names($row)))->reject(fn(object $row): bool => array_intersect($names($row), $held->all()) !== []);
 
         DB::table($table)->whereIn('id', $free->pluck('id'))->update([$column => $to]);
     }

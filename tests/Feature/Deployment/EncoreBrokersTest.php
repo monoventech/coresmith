@@ -3,7 +3,10 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Enums\DeploymentStatus;
+use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
+use App\Models\Deployment;
 use App\Models\EncoreBroker;
 use App\Models\Server;
 use App\Services\Deployment\ApplicationDetacher;
@@ -69,7 +72,7 @@ test("an app's first Pub/Sub service gets a broker on the first free port, its o
         ->and($brokers->for(encoreBrokersApp(Server::factory()->create(), 'users')))->toBeNull();
 });
 
-test('a broker port another program holds is skipped, and a full range says so', function () {
+test('a broker port Coresmith already gave out is skipped, and a full range says so', function () {
     $server = Server::factory()->create();
     EncoreBroker::query()->create(['server_id' => $server->getKey(), 'repository' => 'github.com/acme/old', 'branch' => 'main', 'port' => 14150]);
     $users = encoreBrokersApp($server, 'users');
@@ -144,7 +147,8 @@ test('the broker script builds nsqd once from the checksum-verified module, runs
         ->and($unit)->toContain("ExecStart=/usr/bin/env {$paths['binary']} -tcp-address=127.0.0.1:14150 -http-address=127.0.0.1:14151 -broadcast-address=127.0.0.1 -data-path={$paths['data']}/14150 -log-level=warn")
         ->and($unit)->toContain("User=coresmith-nsqd-14150\nGroup=coresmith-nsqd-14150")
         ->and($unit)->toContain("NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=true\nPrivateTmp=true\nPrivateDevices=true")
-        ->and($unit)->toContain("ReadWritePaths={$paths['data']}/14150");
+        ->and($unit)->toContain("ReadWritePaths={$paths['data']}/14150")
+        ->and($unit)->toContain('ExecStartPre=+/usr/sbin/nft -f ' . EncoreGuards::FILE . "\n");
 
     $run(true);
 
@@ -157,7 +161,7 @@ test("a broker that doesn't answer fails the script with what it logged", functi
     $result = Process::env(['PATH' => $tools['bin'] . ':/usr/bin:/bin'])->input(app(EncoreBrokers::class)->script(new EncoreBroker(['port' => 14150]), 'go', true, $paths))->run('bash -s');
 
     expect($result->failed())->toBeTrue()
-        ->and($result->errorOutput())->toContain("Pub/Sub on port 14150 didn't start.")
+        ->and($result->errorOutput())->toContain("Pub/Sub didn't start on port 14150. These are its last lines, so fix what they name, then deploy again:")
         ->and($result->errorOutput())->toContain('nsqd: bind: address already in use');
 });
 
@@ -214,4 +218,36 @@ test("removing an app's last Pub/Sub service from a server removes its broker, a
 
     expect(EncoreBroker::query()->count())->toBe(0)
         ->and(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'userdel')))->toContain("user='coresmith-nsqd-14150'");
+});
+
+test('a port another program on the server listens on is never given to a broker, and a broker that never started is forgotten', function () {
+    $server = Server::factory()->create();
+    $users = encoreBrokersApp($server, 'users');
+    $listening = "LISTEN 0 4096 127.0.0.1:14150 0.0.0.0:* users:((\"nsqd\",pid=812,fd=7))\nLISTEN 0 4096 0.0.0.0:14153 0.0.0.0:* users:((\"other\",pid=90,fd=3))\n";
+
+    encoreBrokersWith(function () use ($server, $users): void {
+        expect(app(EncoreBrokers::class)->ensure(app(SSHConnectionManager::class)->for($server), $users, '/usr/bin/go')->port)->toBe(14154);
+    }, (new FakeSSHTransport)->respondTo('ss -tlnpH', $listening)->respondTo('/ping', "OK\n"));
+
+    $blog = encoreBrokersApp($server, 'blog', attributes: ['repository_url' => 'https://github.com/acme/blog.git']);
+
+    encoreBrokersWith(function () use ($server, $blog): void {
+        expect(fn() => app(EncoreBrokers::class)->ensure(app(SSHConnectionManager::class)->for($server), $blog, '/usr/bin/go'))->toThrow(SSHCommandFailedException::class);
+    }, (new FakeSSHTransport)->respondTo('coresmith-nsqd-', "Pub/Sub didn't start on port 14150.\n", 1));
+
+    expect(EncoreBroker::query()->pluck('port')->all())->toBe([14154]);
+});
+
+test("a broker another app's first deploy just started isn't swept by a deploy finishing beside it", function () {
+    $server = Server::factory()->create();
+    $users = encoreBrokersApp($server, 'users', attributes: ['current_release' => null]);
+    Deployment::factory()->for($users)->create(['status' => DeploymentStatus::Running]);
+    $blog = encoreBrokersApp($server, 'blog', [], ['repository_url' => 'https://github.com/acme/blog.git']);
+    Deployment::factory()->for($blog)->create(['status' => DeploymentStatus::Running]);
+    EncoreBroker::query()->create(['server_id' => $server->getKey(), 'repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14150]);
+    EncoreBroker::query()->create(['server_id' => $server->getKey(), 'repository' => 'github.com/acme/blog', 'branch' => 'main', 'port' => 14152]);
+
+    encoreBrokersWith(fn() => app(EncoreBrokers::class)->sweep(app(SSHConnectionManager::class)->for($server), $server, deploying: $blog, stack: (array) $blog->stack));
+
+    expect(EncoreBroker::query()->orderBy('port')->pluck('port')->all())->toBe([14150]);
 });

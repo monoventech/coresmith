@@ -8,17 +8,21 @@ declare(strict_types=1);
 
 namespace App\Services\Deployment;
 
+use App\Enums\DeploymentStatus;
 use App\Models\Application;
 use App\Models\EncoreBroker;
 use App\Models\Server;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\Stack;
+use App\Services\Server\PortScanner;
 use App\Services\Server\Selinux;
 use App\Services\SSH\SSHConnection;
 use App\Stacks\GoFrameworks;
 use App\Stacks\GoTooling;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
+use Throwable;
 
 final readonly class EncoreBrokers
 {
@@ -52,7 +56,7 @@ final readonly class EncoreBrokers
                 export GOPATH="$work/go" GOMODCACHE="$work/mod" GOCACHE="$work/cache" GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GONOSUMDB= GONOPROXY= GOPRIVATE= GOINSECURE= GOFLAGS= GOWORK=off GOTOOLCHAIN=local CGO_ENABLED=0
                 cd "$work"
                 source=$("$go" mod download -json {module} | sed -n 's/^[[:space:]]*"Dir": "\(.*\)",*$/\1/p')
-                [ -n "$source" ] || { echo "Coresmith couldn't download {module}." >&2; exit 1; }
+                [ -n "$source" ] || { echo "Coresmith couldn't download Pub/Sub for this server. Check that the server can reach proxy.golang.org, then deploy again." >&2; exit 1; }
                 cd "$source"
                 "$go" build -trimpath -o "$work/nsqd" ./apps/nsqd
             )
@@ -81,6 +85,7 @@ final readonly class EncoreBrokers
         Type=simple
         User=$user
         Group=$user
+        ExecStartPre=+/usr/sbin/nft -f {guards}
         ExecStart={start} $binary -tcp-address=127.0.0.1:$port -http-address=127.0.0.1:$http -broadcast-address=127.0.0.1 -data-path=$data/$port -log-level=warn
         Restart=always
         RestartSec=2
@@ -120,7 +125,7 @@ final readonly class EncoreBrokers
             fi
             sleep 1
         done
-        echo "Pub/Sub on port $port didn't start. It logged:" >&2
+        echo "Pub/Sub didn't start on port $port. These are its last lines, so fix what they name, then deploy again:" >&2
         journalctl -u "$unit" -n 20 --no-pager >&2 || true
         exit 1
         BASH;
@@ -137,7 +142,7 @@ final readonly class EncoreBrokers
         userdel "$user" >/dev/null 2>&1 || true
         BASH;
 
-    public function __construct(private EncoreGuards $guards, private AsdfManager $asdf, private int $wait = 660) {}
+    public function __construct(private EncoreGuards $guards, private AsdfManager $asdf, private PortScanner $ports, private int $wait = 660) {}
 
     public static function user(int $port): string
     {
@@ -192,10 +197,18 @@ final readonly class EncoreBrokers
         return Cache::lock('encore-brokers:' . $server->getKey(), 900)->block($this->wait, function () use ($connection, $application, $server, $go, $stack): EncoreBroker {
             $broker = $this->for($application);
             $fresh = $broker === null;
-            $broker ??= EncoreBroker::query()->create(['server_id' => $server->getKey(), ...EncoreServices::scope($application), 'port' => $this->free($server)]);
+            $broker ??= EncoreBroker::query()->create(['server_id' => $server->getKey(), ...EncoreServices::scope($application), 'port' => $this->free($server, array_keys($this->ports->listeners($connection)))]);
 
-            $this->guards->sync($connection, $server, deploying: $application, stack: $stack);
-            $connection->execute($this->script($broker, $go, $fresh), sudo: true, timeout: 600)->throw();
+            try {
+                $this->guards->sync($connection, $server, deploying: $application, stack: $stack);
+                $connection->execute($this->script($broker, $go, $fresh), sudo: true, timeout: 600)->throw();
+            } catch (Throwable $failed) {
+                if ($fresh) {
+                    $broker->delete();
+                }
+
+                throw $failed;
+            }
 
             return $broker;
         });
@@ -207,8 +220,15 @@ final readonly class EncoreBrokers
     public function sweep(SSHConnection $connection, Server $server, ?Application $without = null, ?Application $deploying = null, ?array $stack = null): void
     {
         Cache::lock('encore-brokers:' . $server->getKey(), 900)->block($this->wait, function () use ($connection, $server, $without, $deploying, $stack): void {
+            $busy = Application::query()
+                ->where('server_id', $server->getKey())
+                ->where('framework', GoFrameworks::ENCORE)
+                ->whereKeyNot(array_filter([$without?->getKey(), $deploying?->getKey()]))
+                ->whereHas('deployments', fn(Builder $query) => $query->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value]))
+                ->get();
             $used = $this->guards->apps($server, $without, $deploying, $stack)
                 ->filter(fn(Application $application): bool => self::uses($application))
+                ->concat($busy)
                 ->map(fn(Application $application): string => json_encode(EncoreServices::scope($application), JSON_THROW_ON_ERROR))
                 ->unique();
 
@@ -245,15 +265,19 @@ final readonly class EncoreBrokers
             '{go}' => escapeshellarg($go),
             '{module}' => escapeshellarg(self::MODULE),
             '{start}' => Selinux::START_UNCONFINED,
+            '{guards}' => EncoreGuards::FILE,
         ]);
     }
 
-    private function free(Server $server): int
+    /**
+     * @param  list<int>  $listening
+     */
+    private function free(Server $server, array $listening): int
     {
-        $taken = EncoreBroker::query()->where('server_id', $server->getKey())->pluck('port')->map(fn(mixed $port): int => (int) $port)->all();
+        $taken = [...EncoreBroker::query()->where('server_id', $server->getKey())->pluck('port')->map(fn(mixed $port): int => (int) $port)->all(), ...$listening];
 
         foreach (range(self::FIRST_PORT, self::LAST_PORT, 2) as $port) {
-            if (!in_array($port, $taken, true)) {
+            if (!in_array($port, $taken, true) && !in_array($port + 1, $taken, true)) {
                 return $port;
             }
         }

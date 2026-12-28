@@ -503,5 +503,6 @@ test('rolling back to a release with topics starts its Pub/Sub again before the 
     expect($broker)->toBeInt()
         ->and($commands[$broker])->toContain("go='/opt/asdf-data/installs/go/1.27.4/bin/go'")
         ->and($config)->toBeGreaterThan($broker)
+        ->and($broker)->toBeLessThan($commands->search(fn(string $command): bool => str_starts_with($command, 'ln -sfn')))
         ->and(json_decode($transport->uploads()['/etc/coresmith/env/my-app.encore.json'] ?? 'null', true)['pubsub'][0]['hosts'] ?? null)->toBe(['127.0.0.1:14150']);
 });

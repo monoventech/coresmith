@@ -86,7 +86,7 @@ test('Pub/Sub that Coresmith cannot run is refused, saying what to change', func
     'a reference to an ordered topic' => [
         "var Ledger = pubsub.NamedOrdered[*Entry](\"ledger\")\n",
         "main.go line 11 uses the ordered topic ledger, and Coresmith can't keep a topic's messages in order yet.",
-        "Declare it with pubsub.NewTopic if the order doesn't matter, or deploy this service with Encore.",
+        'Reference it with pubsub.Named once its declaration uses pubsub.NewTopic, or deploy this service with Encore.',
     ],
     'a subscription to a function call' => [
         "var _ = pubsub.NewSubscription(shared.Topic(), \"audit\", pubsub.SubscriptionConfig[*Entry]{Handler: audit})\n",
@@ -101,7 +101,12 @@ test('Pub/Sub that Coresmith cannot run is refused, saying what to change', func
     'a topic name on another line' => [
         "var Signups = pubsub.NewTopic[*SignupEvent](\n\t\"signups\",\n\tpubsub.TopicConfig{},\n)\n",
         "main.go line 11 declares a topic, and Coresmith couldn't read its name there.",
-        'Write the name on that line, like pubsub.NewTopic[*SignupEvent]("signups", pubsub.TopicConfig{}).',
+        'Write the name as a string on that line, like pubsub.NewTopic[*SignupEvent]("signups", pubsub.TopicConfig{}).',
+    ],
+    'a topic reference named by a constant' => [
+        "var Signups = pubsub.Named[*SignupEvent](SignupsTopic)\n",
+        "main.go line 11 uses a topic, and Coresmith couldn't read its name there.",
+        'Write the name as a string on that line, like pubsub.Named[*SignupEvent]("signups").',
     ],
     'a subscription spread over three lines' => [
         "var Signups = pubsub.NewTopic[*SignupEvent](\"signups\", pubsub.TopicConfig{})\n\nvar _ = pubsub.NewSubscription(\n\tSignups,\n\t\"send-welcome\",\n\tpubsub.SubscriptionConfig[*SignupEvent]{Handler: sendWelcome},\n)\n",
@@ -111,12 +116,32 @@ test('Pub/Sub that Coresmith cannot run is refused, saying what to change', func
     'a topic name Encore refuses' => [
         "var Signups = pubsub.NewTopic[*SignupEvent](\"New_Signups\", pubsub.TopicConfig{})\n",
         "The topic New_Signups has a name Encore doesn't accept.",
-        'Use lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like new-signups.',
+        'Use at most 63 lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like new-signups.',
+    ],
+    'a topic name too long for Encore' => [
+        'var Signups = pubsub.NewTopic[*SignupEvent]("' . str_repeat('signups-', 8) . "x\", pubsub.TopicConfig{})\n",
+        'The topic ' . str_repeat('signups-', 8) . "x has a name Encore doesn't accept.",
+        'Use at most 63 lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like signups.',
+    ],
+    'a subscription setting Coresmith would ignore' => [
+        "var Signups = pubsub.NewTopic[*SignupEvent](\"signups\", pubsub.TopicConfig{})\n\nvar _ = pubsub.NewSubscription(\n\tSignups, \"send-welcome\",\n\tpubsub.SubscriptionConfig[*SignupEvent]{\n\t\tHandler:     sendWelcome,\n\t\tMaxAttempts: 1,\n\t},\n)\n",
+        "main.go line 17 sets MaxAttempts on the subscription send-welcome, and Coresmith runs every subscription with Encore's default settings, so it would have no effect.",
+        'Remove MaxAttempts, or deploy this service with Encore.',
+    ],
+    'a filter on the same line' => [
+        "var Signups = pubsub.NewTopic[*SignupEvent](\"signups\", pubsub.TopicConfig{})\n\nvar _ = pubsub.NewSubscription(Signups, \"eu-only\", pubsub.SubscriptionConfig[*SignupEvent]{Handler: h, Filter: `attrs.region == \"eu\"`})\n",
+        "main.go line 13 sets Filter on the subscription eu-only, and Coresmith runs every subscription with Encore's default settings, so it would have no effect.",
+        'Remove Filter, or deploy this service with Encore.',
+    ],
+    'exactly-once delivery' => [
+        "var Signups = pubsub.NewTopic[*SignupEvent](\"signups\", pubsub.TopicConfig{\n\tExactlyOnce: true,\n})\n",
+        'main.go line 12 turns on exactly-once delivery for the topic signups, and Coresmith delivers each message at least once.',
+        'Remove ExactlyOnce and make the handlers that receive it safe to run twice, or deploy this service with Encore.',
     ],
     'a subscription name Encore refuses' => [
         "var Signups = pubsub.NewTopic[*SignupEvent](\"signups\", pubsub.TopicConfig{})\n\nvar _ = pubsub.NewSubscription(Signups, \"send-welcome-\", pubsub.SubscriptionConfig[*SignupEvent]{Handler: sendWelcome})\n",
         "The subscription send-welcome- has a name Encore doesn't accept.",
-        'Use lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like send-welcome.',
+        'Use at most 63 lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like send-welcome.',
     ],
 ]);
 
@@ -178,5 +203,14 @@ test("a service moving to another server ahead of the rest of its app isn't refu
     $facts = encorePubSubFacts(['main.go' => "var Signups = pubsub.Named[*SignupEvent](\"signups\")\n"]);
 
     expect(ApplicationType::Go->language()->checks($choice->fresh(), 'encore', $facts, 'x86_64'))->toBe([])
-        ->and(ApplicationType::Go->language()->deployNotes($choice->fresh(), $facts))->toContain("encore: users also uses the topic signups and runs on web-2, so messages between the two won't arrive until both run on one server.");
+        ->and(ApplicationType::Go->language()->deployNotes($choice->fresh(), $facts))->toContain('encore: users also uses the topic signups and runs on web-2. Until both run on one server, messages between the two are lost.');
+});
+
+test("Encore's other gofmt layouts for a subscription are read, and settings that change nothing are allowed", function () {
+    $facts = encorePubSubFacts([
+        'main.go' => "var Signups = pubsub.NewTopic[*SignupEvent](\"signups\", pubsub.TopicConfig{\n\tTags: map[string]string{\"data\": \"pii\"},\n})\n\nvar _ = pubsub.NewSubscription(\n\tSignups, \"send-welcome\", pubsub.SubscriptionConfig[*SignupEvent]{\n\t\tHandler: sendWelcome,\n\t},\n)\n\nvar _ = pubsub.NewSubscription(\n\tSignups, \"audit\", // keeps a record\n\tpubsub.SubscriptionConfig[*SignupEvent]{Handler: audit},\n)\n\nvar retries = backoff.Config{MaxAttempts: 3, Filter: \"all\"}\n",
+    ]);
+
+    expect(encorePubSubTooling($facts))->toBe(['topics' => ['signups'], 'subscriptions' => [['topic' => 'signups', 'name' => 'send-welcome'], ['topic' => 'signups', 'name' => 'audit']]])
+        ->and(encorePubSubBlockers($facts))->toBe([]);
 });
