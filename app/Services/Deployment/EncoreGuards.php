@@ -9,10 +9,15 @@ declare(strict_types=1);
 namespace App\Services\Deployment;
 
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\Server;
+use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\SafeName;
 use App\Services\SSH\SSHConnection;
 use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 final readonly class EncoreGuards
 {
@@ -35,7 +40,7 @@ final readonly class EncoreGuards
                 if uid=$(id -u "$user" 2>/dev/null); then
                     allowed="$allowed, $port . $uid"
                 elif [ "$user" = caddy ]; then
-                    echo "Coresmith couldn't find the caddy account, so it can't let the web server through to Encore services. Reinstall Caddy, then deploy again." >&2
+                    echo "Coresmith couldn't find the caddy account on this server, so it closed no ports. Check that Caddy is installed there, then try again." >&2
                     exit 1
                 fi
             done
@@ -55,7 +60,9 @@ final readonly class EncoreGuards
             fi
         fi
         mkdir -p "$(dirname "$file")"
-        cat > "$file.tmp" <<NFT
+        tmp=$(mktemp "$file.XXXXXX")
+        trap 'rm -f "$tmp"' EXIT
+        cat > "$tmp" <<NFT
         table inet coresmith_encore
         delete table inet coresmith_encore
         table inet coresmith_encore {
@@ -73,30 +80,31 @@ final readonly class EncoreGuards
             }
         }
         NFT
-        chmod 644 "$file.tmp"
-        mv "$file.tmp" "$file"
+        nft -c -f "$tmp"
+        chmod 644 "$tmp"
+        mv "$tmp" "$file"
         nft -f "$file"
         BASH;
 
+    public function __construct(private EncoreServices $services, private int $wait = 90) {}
+
     /**
+     * @param  array<string, mixed>|null  $stack
      * @return array<int, list<string>>
      */
-    public function rules(Server $server, ?Application $without = null): array
+    public function rules(Server $server, ?Application $without = null, ?Application $deploying = null, ?array $stack = null): array
     {
-        $apps = $server->applications()
-            ->where('framework', GoFrameworks::ENCORE)
-            ->whereNotNull('current_release')
-            ->whereNotNull('system_user')
-            ->when($without, fn($query, Application $leaving) => $query->whereKeyNot($leaving->getKey()))
-            ->orderBy('base_port')
-            ->get();
+        $apps = $this->apps($server, $without, $deploying, $stack);
         $rules = [];
 
         foreach ($apps as $application) {
-            $siblings = $apps->filter(fn(Application $other): bool => EncoreServices::sameRepository($other, $application))->map(fn(Application $other): string => SafeName::assertSystemUser((string) $other->system_user))->values()->all();
-            $rules[(int) $application->base_port] = ['caddy', ...$siblings];
+            $name = EncoreServices::name($application);
+            $callers = $apps
+                ->filter(fn(Application $other): bool => $other !== $application && $name !== null && EncoreServices::sameRepository($other, $application) && in_array($name, self::encore($other)['calls'] ?? [], true) && $this->services->target($other, $name)?->is($application) === true)
+                ->map(fn(Application $other): string => SafeName::assertSystemUser((string) $other->system_user));
+            $rules[(int) $application->base_port] = array_values(array_unique(['caddy', SafeName::assertSystemUser((string) $application->system_user), ...$callers]));
 
-            if (EncoreDispatcher::hosted((array) $application->stack)) {
+            if ((self::encore($application)['gateway'] ?? null) !== null) {
                 $rules[(int) $application->base_port + EncoreDispatcher::OFFSET] = [SafeName::assertSystemUser((string) $application->system_user)];
             }
         }
@@ -117,8 +125,69 @@ final readonly class EncoreGuards
         ]);
     }
 
-    public function sync(SSHConnection $connection, Server $server, ?Application $without = null): void
+    /**
+     * @param  array<string, mixed>|null  $stack
+     */
+    public function sync(SSHConnection $connection, Server $server, ?Application $without = null, ?Application $deploying = null, ?array $stack = null): void
     {
-        $connection->execute($this->script($this->rules($server, $without)), sudo: true)->throw();
+        Cache::lock('encore-guards:' . $server->getKey(), 120)->block($this->wait, function () use ($connection, $server, $without, $deploying, $stack): void {
+            $connection->execute($this->script($this->rules($server, $without, $deploying, $stack)), sudo: true)->throw();
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $stack
+     */
+    public static function encoreStack(array $stack): bool
+    {
+        return GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore !== null;
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $stack
+     * @return Collection<int, Application>
+     */
+    private function apps(Server $server, ?Application $without, ?Application $deploying, ?array $stack): Collection
+    {
+        $apps = $server->applications()
+            ->where('framework', GoFrameworks::ENCORE)
+            ->whereNotNull('current_release')
+            ->whereNotNull('system_user')
+            ->get()
+            ->keyBy(fn(Application $application): string => 'app:' . $application->getKey());
+
+        $moves = ApplicationMove::query()->where('from_server_id', $server->getKey())->whereIn('state', ApplicationMove::ACTIVE)->with(['application', 'fromServer', 'toServer'])->get();
+
+        foreach ($moves as $move) {
+            $copy = MoveSnapshot::side($move, MoveSnapshot::FROM);
+
+            if ($copy !== null && $copy->framework === GoFrameworks::ENCORE && $copy->system_user !== null && $copy->current_release !== null) {
+                $apps->put('move:' . $move->getKey(), $copy);
+            }
+        }
+
+        if ($deploying !== null && $deploying->server_id === $server->getKey()) {
+            $copy = clone $deploying;
+
+            if ($stack !== null) {
+                $copy->stack = $stack;
+            }
+
+            $apps->forget('app:' . $deploying->getKey());
+
+            if ($copy->framework === GoFrameworks::ENCORE && $copy->system_user !== null) {
+                $apps->put('app:' . $deploying->getKey(), $copy);
+            }
+        }
+
+        return $apps->reject(fn(Application $application, string $key): bool => $without !== null && $key === 'app:' . $without->getKey() || ($without !== null && str_starts_with($key, 'move:') && $without->is($application) && $without->system_user === $application->system_user))->sortBy('base_port')->values();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private static function encore(Application $application): ?array
+    {
+        return GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore;
     }
 }

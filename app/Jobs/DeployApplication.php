@@ -704,6 +704,11 @@ final class DeployApplication implements ShouldQueue
 
         $this->checkHealth($connection, $commands, $paths, $release);
         $previous = (array) $application->stack;
+
+        if ($application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($previous)) {
+            app(EncoreGuards::class)->sync($connection, $application->server, deploying: $application, stack: $stack->toArray());
+        }
+
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);
         $toggles = app(SmartToggles::class);
         $processes = app(ProcessManager::class);
@@ -721,11 +726,6 @@ final class DeployApplication implements ShouldQueue
             $processes->removeUnits($connection, $application, $dropped);
             $processes->install($connection, $application);
             app(EncoreDispatcher::class)->deployed($connection, $application, $previous);
-
-            if ($application->framework === GoFrameworks::ENCORE) {
-                app(EncoreGuards::class)->sync($connection, $application->server);
-            }
-
             $this->startProcesses($connection, $processes, $application, $phpChanged);
             $this->routeTraffic($connection, $application);
             app(CrontabBuilder::class)->write($connection, $application);

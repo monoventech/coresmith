@@ -4,14 +4,18 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\Server;
 use App\Services\Deployment\ApplicationDetacher;
 use App\Services\Deployment\EncoreGuards;
+use App\Services\Deployment\EncoreServices;
 use App\Services\Process\SystemdUnitBuilder;
 use App\Services\Runtime\RepositoryFacts;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\SSH\SSHConnectionManager;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Tests\Support\FakeSSHTransport;
@@ -51,24 +55,62 @@ function encoreGuardsRun(array $rules, array $tools, array $env = []): ProcessRe
     return Process::env(['PATH' => $tools['bin'] . ':/usr/bin:/bin', ...$env])->input(app(EncoreGuards::class)->script($rules, $tools['file']))->run('bash -s');
 }
 
-test("each deployed Encore app's port lets in only the web server, its own user and its repository's apps on the server, and a gateway's dispatcher only the gateway", function () {
+test("each deployed Encore app's port lets in the web server, its own account and the apps that call it there, and a gateway's dispatcher only the gateway", function () {
     $server = Server::factory()->create();
-    encoreGuardsApp($server, 'users', [], ['base_port' => 8010]);
+    $users = encoreGuardsApp($server, 'users', [], ['base_port' => 8010]);
+    encoreGuardsApp($server, 'orders', ['calls' => ['users']], ['base_port' => 8020]);
     encoreGuardsApp($server, 'edge', ['gateway' => ['routes' => [], 'settings' => []]], ['base_port' => 8000]);
-    encoreGuardsApp($server, 'other', [], ['base_port' => 8020, 'repository_url' => 'https://github.com/acme/elsewhere.git']);
-    encoreGuardsApp($server, 'fresh', [], ['base_port' => 8030, 'current_release' => null]);
-    Application::factory()->for($server->team)->for($server)->create(['type' => ApplicationType::Php, 'framework' => 'laravel', 'base_port' => 8040]);
-    encoreGuardsApp(Server::factory()->for($server->team)->create(), 'far', [], ['base_port' => 8050]);
+    encoreGuardsApp($server, 'feature-orders', ['service' => 'orders', 'calls' => ['users']], ['base_port' => 8030, 'repository_branch' => 'feature/x']);
+    encoreGuardsApp($server, 'feature-users', ['service' => 'users'], ['base_port' => 8040, 'repository_branch' => 'feature/x']);
+    encoreGuardsApp($server, 'other', ['calls' => ['users']], ['base_port' => 8050, 'repository_url' => 'https://github.com/acme/elsewhere.git']);
+    encoreGuardsApp($server, 'fresh', [], ['base_port' => 8060, 'current_release' => null]);
+    Application::factory()->for($server->team)->for($server)->create(['type' => ApplicationType::Php, 'framework' => 'laravel', 'base_port' => 8070]);
+    encoreGuardsApp(Server::factory()->for($server->team)->create(), 'far', ['calls' => ['users']], ['base_port' => 8080]);
 
     expect(app(EncoreGuards::class)->rules($server))->toBe([
-        8000 => ['caddy', 'coresmith-app-edge', 'coresmith-app-users'],
+        8000 => ['caddy', 'coresmith-app-edge'],
         8009 => ['coresmith-app-edge'],
-        8010 => ['caddy', 'coresmith-app-edge', 'coresmith-app-users'],
-        8020 => ['caddy', 'coresmith-app-other'],
-    ])->and(app(EncoreGuards::class)->rules($server, Application::query()->where('slug', 'edge')->sole()))->toBe([
-        8010 => ['caddy', 'coresmith-app-users'],
-        8020 => ['caddy', 'coresmith-app-other'],
+        8010 => ['caddy', 'coresmith-app-users', 'coresmith-app-orders'],
+        8020 => ['caddy', 'coresmith-app-orders'],
+        8030 => ['caddy', 'coresmith-app-feature-orders'],
+        8040 => ['caddy', 'coresmith-app-feature-users', 'coresmith-app-feature-orders'],
+        8050 => ['caddy', 'coresmith-app-other'],
+    ])->and(app(EncoreGuards::class)->rules($server, $users)[8020])->toBe(['caddy', 'coresmith-app-orders'])
+        ->and(app(EncoreGuards::class)->rules($server, $users))->not->toHaveKey(8010);
+});
+
+test('an app that is moving away stays guarded on its old server, with its callers there let in, until the move is cleared', function () {
+    $from = Server::factory()->create();
+    $to = Server::factory()->for($from->team)->create();
+    encoreGuardsApp($from, 'billing', ['calls' => ['users']], ['base_port' => 8010]);
+    $users = encoreGuardsApp($to, 'users', [], ['base_port' => 8200, 'system_user' => 'coresmith-app-users-2']);
+    $snapshot = ['server_id' => $from->getKey(), 'slug' => 'users', 'system_user' => 'coresmith-app-users', 'base_port' => 8020, 'ssr_port' => null, 'current_release' => '20261227-120000', 'tailnet' => false, 'tailnet_ip' => null, 'preview' => false, 'former_route_id' => null, 'domains' => []];
+    $move = ApplicationMove::factory()->for($users)->create(['team_id' => $from->team_id, 'from_server_id' => $from->getKey(), 'to_server_id' => $to->getKey(), 'state' => ApplicationMove::CUT_OVER, 'snapshot' => $snapshot]);
+
+    expect(app(EncoreGuards::class)->rules($from))->toBe([
+        8010 => ['caddy', 'coresmith-app-billing'],
+        8020 => ['caddy', 'coresmith-app-users', 'coresmith-app-billing'],
     ]);
+
+    $move->forceFill(['state' => ApplicationMove::FINISHED])->save();
+
+    expect(app(EncoreGuards::class)->rules($from))->toBe([8010 => ['caddy', 'coresmith-app-billing']]);
+});
+
+test('two guard syncs on one server take turns, so neither writes over the other', function () {
+    $server = Server::factory()->create(['host_key_fingerprint' => null]);
+    $lock = Cache::lock('encore-guards:' . $server->getKey(), 60);
+    $lock->get();
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        expect(fn() => (new EncoreGuards(app(EncoreServices::class), 0))->sync(app(SSHConnectionManager::class)->for($server), $server))->toThrow(LockTimeoutException::class)
+            ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith_encore'))->all())->toBe([]);
+    } finally {
+        $lock->release();
+        SSHConnectionManager::createTransportUsing(null);
+    }
 });
 
 test('the guard script resolves each user, lets root and the account Coresmith signs in as through, and loads the table', function () {
@@ -77,7 +119,9 @@ test('the guard script resolves each user, lets root and the account Coresmith s
     $result = encoreGuardsRun([8000 => ['caddy', 'coresmith-app-edge', 'coresmith-app-users', 'coresmith-app-gone'], 8009 => ['coresmith-app-edge']], $tools, ['SUDO_UID' => '1500']);
 
     expect($result->successful())->toBeTrue($result->errorOutput())
-        ->and(File::get($tools['log']))->toBe("nft -f {$tools['file']}\n")
+        ->and(File::get($tools['log']))->toStartWith('nft -c -f ' . $tools['file'] . '.')
+        ->and(File::get($tools['log']))->toEndWith("nft -f {$tools['file']}\n")
+        ->and(glob($tools['file'] . '.*'))->toBe([])
         ->and(File::get($tools['loaded']))->toBe(<<<'NFT'
         table inet coresmith_encore
         delete table inet coresmith_encore
@@ -108,7 +152,7 @@ test('the guard script refuses to close ports when the web server has no account
     $empty = encoreGuardsRun([], $tools);
 
     expect($missing->successful())->toBeFalse()
-        ->and($missing->errorOutput())->toContain("Coresmith couldn't find the caddy account")
+        ->and($missing->errorOutput())->toContain("Coresmith couldn't find the caddy account on this server, so it closed no ports. Check that Caddy is installed there, then try again.")
         ->and(File::exists($tools['loaded']))->toBeFalse()
         ->and($empty->successful())->toBeTrue()
         ->and(File::exists($tools['file']))->toBeFalse()
@@ -125,24 +169,32 @@ test("an Encore service's web unit loads the guards before it starts, and fails 
         ->and($builder->build($plain, 'web', (string) $builder->webCommand($plain)))->not->toContain('encore-guards');
 });
 
-test('removing an Encore app takes its port out of the guards', function () {
+test('removing an Encore app takes its port out of the guards, and a guard failure there leaves the rest of the removal done', function () {
     $server = Server::factory()->create(['host_key_fingerprint' => null]);
-    $edge = encoreGuardsApp($server, 'edge', [], ['base_port' => 8000]);
+    $edge = encoreGuardsApp($server, 'edge', [], ['base_port' => 8000, 'domain' => 'edge.example.com']);
     encoreGuardsApp($server, 'users', [], ['base_port' => 8010]);
     $transport = new FakeSSHTransport;
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
 
     try {
         app(ApplicationDetacher::class)->detach(app(SSHConnectionManager::class)->for($server), $edge);
+        $script = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith_encore'));
+
+        $failing = (new FakeSSHTransport)->respondTo('coresmith_encore', "nft failed\n", 1);
+        SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $failing);
+        app(SSHConnectionManager::class)->disconnect($server);
+        app(ApplicationDetacher::class)->detach(app(SSHConnectionManager::class)->for($server), $edge);
     } finally {
         SSHConnectionManager::createTransportUsing(null);
     }
 
-    $script = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith_encore'));
+    $guard = collect($failing->commands())->search(fn(string $command): bool => str_contains($command, 'coresmith_encore'));
+    $site = collect($failing->commands())->search(fn(string $command): bool => str_contains($command, '-X DELETE'));
 
-    expect($script)->not->toBeNull()
-        ->and($script)->toContain("'8010=caddy,coresmith-app-users'")
-        ->and($script)->not->toContain('8000=');
+    expect($script)->toContain("'8010=caddy,coresmith-app-users'")
+        ->and($script)->not->toContain('8000=')
+        ->and($site)->toBeInt()
+        ->and($guard)->toBeGreaterThan($site);
 });
 
 function encoreGuardsFacts(string $body, string $imports): RepositoryFacts
@@ -174,9 +226,9 @@ test("an Encore deploy says who can open the service's port, and that Request Co
     $reading = encoreGuardsFacts("var CurrentUser = reqctx.NewField[string](\"user\", reqctx.FieldConfig{})\nvar billing = clients.NewServiceClient(\"billing\")\nvar audit = clients.NewServiceClient(\"audit\")\n", "\t\"sdk.encore.dev/v2/clients\"\n\t\"sdk.encore.dev/v2/reqctx\"\n");
 
     expect(ApplicationType::Go->language()->deployNotes($users, $reading))->toContain(
-        'encore: only this repository\'s services on this server can open port 8010 directly, so other apps reach this service at users.example.com.',
+        'encore: other apps on this server can\'t open port 8010. Reach this service at users.example.com, or test it on the server with sudo.',
         "encore: Request Context doesn't reach billing, which runs on another server.",
     )->and(ApplicationType::Go->language()->deployNotes($quiet, encoreGuardsFacts('', '')))->toContain(
-        'encore: only this repository\'s services on this server can open port 8030 directly, and this service has no domain, so other apps can\'t reach it.',
+        'encore: other apps on this server can\'t open port 8030, and this service has no domain. Give it one to reach it from other apps, or test it on the server with sudo.',
     );
 });

@@ -103,6 +103,13 @@ final class RollbackApplication implements ShouldQueue
                 $connection->execute(app(AppShell::class)->run($this->application, $relink, $target), sudo: true)->throw();
             }
 
+            $replaced = (array) $this->application->stack;
+            $restoring = $this->stackFor(basename($target))?->toArray();
+
+            if ($this->application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($replaced)) {
+                app(EncoreGuards::class)->sync($connection, $this->application->server, deploying: $this->application, stack: $restoring);
+            }
+
             $connection->execute("ln -sfn {$target} {$current}.tmp", sudo: true)->throw();
             $connection->execute("mv -Tf {$current}.tmp {$current}", sudo: true)->throw();
 
@@ -115,7 +122,6 @@ final class RollbackApplication implements ShouldQueue
             $name = basename($target);
             $stack = $this->stackFor($name);
             $before = $this->application->runtimeVersions();
-            $replaced = (array) $this->application->stack;
 
             $this->application->forceFill(['current_release' => $name, ...($stack?->applicationAttributes() ?? [])])->save();
             $reverb = app(Reverb::class);
@@ -139,7 +145,6 @@ final class RollbackApplication implements ShouldQueue
             app(EncoreDispatcher::class)->deployed($connection, $this->application, $replaced);
 
             if ($this->application->framework === GoFrameworks::ENCORE) {
-                app(EncoreGuards::class)->sync($connection, $this->application->server);
                 RefreshEncoreCallers::dispatch($this->application);
             }
 

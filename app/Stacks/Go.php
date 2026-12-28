@@ -357,7 +357,7 @@ final readonly class Go implements Language
         }
 
         $domain = $application->openableDomain();
-        $notes[] = "encore: only this repository's services on this server can open port {$application->base_port} directly, " . ($domain === null ? "and this service has no domain, so other apps can't reach it." : "so other apps reach this service at {$domain}.");
+        $notes[] = "encore: other apps on this server can't open port {$application->base_port}" . ($domain === null ? ', and this service has no domain. Give it one to reach it from other apps, or test it on the server with sudo.' : ". Reach this service at {$domain}, or test it on the server with sudo.");
 
         if (GoSource::from($facts)->encoreImportOf('reqctx') === null) {
             return $notes;

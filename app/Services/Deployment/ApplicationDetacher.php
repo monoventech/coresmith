@@ -32,10 +32,6 @@ final readonly class ApplicationDetacher
             $this->routes->sync($connection, $server, $application);
         }
 
-        if ($application->framework === GoFrameworks::ENCORE) {
-            app(EncoreGuards::class)->sync($connection, $server, $application);
-        }
-
         if ($application->allDomains() !== []) {
             $this->caddy->removeSite($connection, $application);
             $this->caddy->persistConfig($connection);
@@ -51,6 +47,10 @@ final readonly class ApplicationDetacher
 
         if ($application->preview && $this->caddy->removeAddress($connection, $application, 'preview') && !$server->runs_coresmith) {
             $connection->execute(FirewallManagerFactory::for($server)->remove($application->addressPort()), sudo: true);
+        }
+
+        if ($application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack((array) $application->stack)) {
+            rescue(fn() => app(EncoreGuards::class)->sync($connection, $server, $application));
         }
     }
 
