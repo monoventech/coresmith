@@ -19,6 +19,7 @@ use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\EncoreBrokers;
 use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
@@ -141,6 +142,7 @@ final class RollbackApplication implements ShouldQueue
                 $processes->install($connection, $this->application);
             }
 
+            app(EncoreBrokers::class)->prepare($connection, $this->application, (array) $this->application->stack);
             app(EnvironmentFile::class)->write($connection, $settings->as($this->application, $with));
             app(EncoreDispatcher::class)->deployed($connection, $this->application, $replaced);
 

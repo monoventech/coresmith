@@ -223,8 +223,31 @@ final readonly class Go implements Language
         $gateway = $file->gateway();
         $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes'], $name);
         $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
+        $blocker ??= $this->topicsElsewhere($choice, GoSource::from($facts)->encorePubSub()['topics']);
 
         return $blocker === null ? [] : [$blocker];
+    }
+
+    /**
+     * @param  list<string>  $topics
+     */
+    private function topicsElsewhere(Application $choice, array $topics): ?Blocker
+    {
+        if ($topics === []) {
+            return null;
+        }
+
+        $scope = EncoreServices::scope($choice);
+
+        foreach (app(EncoreServices::class)->siblings($choice) as $other) {
+            $shared = array_values(array_intersect($topics, GoTooling::fromArray(((array) $other->stack)['language_tooling'] ?? null)?->encore['pubsub']['topics'] ?? []));
+
+            if ($shared !== [] && $other->current_release !== null && $other->server_id !== $choice->server_id && EncoreServices::scope($other) === $scope) {
+                return new Blocker('framework', "{$other->name} also uses the topic {$shared[0]} and runs on {$other->server->name}. Topics stay on the server they run on, so messages between the two would never arrive.", "Run both on one server: move {$other->name} to {$choice->server->name}, or move this app to {$other->server->name}.");
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -349,7 +372,7 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>, pubsub: array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>}}|null
      */
     private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
@@ -362,8 +385,9 @@ final readonly class Go implements Language
         }, $resources['cron']);
 
         $file = EncoreGateway::from($facts);
+        $pubsub = $source->encorePubSub();
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets']]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets'], 'pubsub' => ['topics' => $pubsub['topics'], 'subscriptions' => $pubsub['subscriptions']]]);
     }
 
     /**

@@ -10,6 +10,7 @@ namespace App\Services\Deployment;
 
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Models\EncoreBroker;
 use App\Models\Server;
 use App\Services\Moves\Servers\MoveSnapshot;
 use App\Services\SafeName;
@@ -109,6 +110,15 @@ final readonly class EncoreGuards
             }
         }
 
+        foreach (EncoreBroker::query()->where('server_id', $server->getKey())->orderBy('port')->get() as $broker) {
+            $scope = ['repository' => $broker->repository, 'branch' => $broker->branch];
+            $users = $apps->filter(fn(Application $application): bool => EncoreBrokers::uses($application) && EncoreServices::scope($application) === $scope)
+                ->map(fn(Application $application): string => SafeName::assertSystemUser((string) $application->system_user))
+                ->unique()->sort()->values()->all();
+            $rules[(int) $broker->port] = $users;
+            $rules[(int) $broker->port + 1] = $users;
+        }
+
         ksort($rules);
 
         return $rules;
@@ -147,7 +157,7 @@ final readonly class EncoreGuards
      * @param  array<string, mixed>|null  $stack
      * @return Collection<int, Application>
      */
-    private function apps(Server $server, ?Application $without, ?Application $deploying, ?array $stack): Collection
+    public function apps(Server $server, ?Application $without, ?Application $deploying, ?array $stack): Collection
     {
         $apps = $server->applications()
             ->where('framework', GoFrameworks::ENCORE)

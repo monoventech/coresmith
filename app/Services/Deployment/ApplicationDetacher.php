@@ -51,6 +51,7 @@ final readonly class ApplicationDetacher
 
         if ($application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack((array) $application->stack)) {
             rescue(fn() => app(EncoreGuards::class)->sync($connection, $server, $application));
+            rescue(fn() => app(EncoreBrokers::class)->sweep($connection, $server, $application));
         }
     }
 

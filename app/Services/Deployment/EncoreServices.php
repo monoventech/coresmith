@@ -131,6 +131,14 @@ final class EncoreServices
             ->get();
     }
 
+    /**
+     * @return array{repository: string, branch: string}
+     */
+    public static function scope(Application $application): array
+    {
+        return ['repository' => self::repository($application), 'branch' => (string) $application->repository_branch];
+    }
+
     public static function sameRepository(Application $one, Application $other): bool
     {
         return $one->team_id === $other->team_id && self::repository($one) === self::repository($other);
