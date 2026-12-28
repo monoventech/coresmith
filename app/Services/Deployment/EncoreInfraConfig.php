@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
 
 final readonly class EncoreInfraConfig
 {
-    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services, private EncoreGateways $gateways) {}
+    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services, private EncoreGateways $gateways, private EncoreBrokers $brokers) {}
 
     /**
      * @param  array<string, mixed>|null  $stack
@@ -29,7 +29,7 @@ final readonly class EncoreInfraConfig
         $stack ??= (array) $application->stack;
         $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
 
-        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === []) ? null : $encore;
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === [] && $encore['pubsub']['topics'] === []) ? null : $encore;
     }
 
     /**
@@ -74,6 +74,21 @@ final readonly class EncoreInfraConfig
 
                     return ['name' => (string) $bucket->bucket, 'key_prefix' => $folder, ...($bucket->public_base_url === null ? [] : ['public_base_url' => rtrim((string) $bucket->public_base_url, '/') . '/' . rtrim($folder, '/')])];
                 }, $encore['buckets'])),
+            ]];
+        }
+
+        $broker = $encore['pubsub']['topics'] === [] ? null : $this->brokers->for($application);
+
+        if ($broker !== null) {
+            $subscriptions = fn(string $topic): object => (object) collect($encore['pubsub']['subscriptions'])
+                ->where('topic', $topic)
+                ->mapWithKeys(fn(array $subscription): array => [$subscription['name'] => ['name' => $subscription['name']]])
+                ->all();
+
+            $config['pubsub'] = [[
+                'type' => 'nsq',
+                'hosts' => ['127.0.0.1:' . $broker->port],
+                'topics' => array_combine($encore['pubsub']['topics'], array_map(fn(string $topic): array => ['name' => $topic, 'subscriptions' => $subscriptions($topic)], $encore['pubsub']['topics'])),
             ]];
         }
 

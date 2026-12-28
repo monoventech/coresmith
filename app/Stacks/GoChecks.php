@@ -73,7 +73,7 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, object storage, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, object storage, Pub/Sub, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
         }
 
         $gateway = EncoreGateway::from($facts);
@@ -115,6 +115,12 @@ final readonly class GoChecks
             if ($blocker !== null) {
                 return $blocker;
             }
+        }
+
+        $blocker = $this->pubSub($source->encorePubSub());
+
+        if ($blocker !== null) {
+            return $blocker;
         }
 
         if (!$facts->exists('go.sum')) {
@@ -161,6 +167,54 @@ final readonly class GoChecks
             $seconds !== null && $seconds > 0 => new Blocker('framework', "The cron job {$id} runs every " . (intdiv($seconds, 60) % 60 === 0 ? intdiv($seconds, 3600) . ' hours' : intdiv($seconds, 60) . ' minutes') . ", which doesn't divide 24 hours, and Encore needs it to.", 'Give it an Every that divides 24 hours, such as 6 * cron.Hour, or a Schedule.'),
             default => new Blocker('framework', "Coresmith couldn't read how often the cron job {$id} runs.", 'Write its Every as a number times cron.Minute or cron.Hour, or give it a Schedule.'),
         };
+    }
+
+    /**
+     * @param  array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>, ordered: list<array{string, int, string, bool}>, unresolved: list<array{string, int, string, string}>, unreadable: list<array{string, int, string}>, settings: list<array{string, int, string, string, string}>}  $pubsub
+     */
+    private function pubSub(array $pubsub): ?Blocker
+    {
+        if ($pubsub['unreadable'] !== []) {
+            [$file, $number, $call] = $pubsub['unreadable'][0];
+
+            return match ($call) {
+                'NewSubscription' => new Blocker('framework', "{$file} line {$number} declares a subscription, and Coresmith couldn't read its topic and name there.", 'Write the topic and the name together on that line or the next, like pubsub.NewSubscription(Signups, "send-welcome", ...).'),
+                'Named', 'NamedOrdered' => new Blocker('framework', "{$file} line {$number} uses a topic, and Coresmith couldn't read its name there.", 'Write the name as a string on that line, like pubsub.Named[*SignupEvent]("signups").'),
+                default => new Blocker('framework', "{$file} line {$number} declares a topic, and Coresmith couldn't read its name there.", 'Write the name as a string on that line, like pubsub.NewTopic[*SignupEvent]("signups", pubsub.TopicConfig{}).'),
+            };
+        }
+
+        if ($pubsub['ordered'] !== []) {
+            [$file, $number, $name, $declared] = $pubsub['ordered'][0];
+
+            return new Blocker('framework', "{$file} line {$number} " . ($declared ? 'declares' : 'uses') . " the ordered topic {$name}, and Coresmith can't keep a topic's messages in order yet.", $declared ? "Declare it with pubsub.NewTopic if the order doesn't matter, or deploy this service with Encore." : 'Reference it with pubsub.Named once its declaration uses pubsub.NewTopic, or deploy this service with Encore.');
+        }
+
+        if ($pubsub['unresolved'] !== []) {
+            [$file, $number, $name, $expression] = $pubsub['unresolved'][0];
+
+            return new Blocker('framework', "{$file} line {$number} subscribes {$name} to {$expression}, and Coresmith couldn't tell which topic that is.", 'Subscribe to a topic variable from this service, or reference the topic here with pubsub.Named, like var Signups = pubsub.Named[*SignupEvent]("signups").');
+        }
+
+        if ($pubsub['settings'] !== []) {
+            [$file, $number, $kind, $name, $field] = $pubsub['settings'][0];
+
+            return $kind === 'topic'
+                ? new Blocker('framework', "{$file} line {$number} turns on exactly-once delivery for the topic {$name}, and Coresmith delivers each message at least once.", 'Remove ExactlyOnce and make the handlers that receive it safe to run twice, or deploy this service with Encore.')
+                : new Blocker('framework', "{$file} line {$number} sets {$field} on the subscription {$name}, and Coresmith runs every subscription with Encore's default settings, so it would have no effect.", "Remove {$field}, or deploy this service with Encore.");
+        }
+
+        $names = [...array_map(fn(string $topic): array => ['topic', $topic, 'signups'], $pubsub['topics']), ...array_map(fn(array $subscription): array => ['subscription', $subscription['name'], 'send-welcome'], $pubsub['subscriptions'])];
+
+        foreach ($names as [$kind, $name, $example]) {
+            if (preg_match(GoTooling::ENCORE_JOB, $name) !== 1) {
+                $suggestion = trim((string) preg_replace('/[^a-z0-9]+/', '-', strtolower($name)), '-');
+
+                return new Blocker('framework', "The {$kind} {$name} has a name Encore doesn't accept.", 'Use at most 63 lowercase letters, digits and dashes, starting with a letter and ending with a letter or digit, like ' . (preg_match(GoTooling::ENCORE_JOB, $suggestion) === 1 ? $suggestion : $example) . '.');
+            }
+        }
+
+        return null;
     }
 
     private function hardcoded(GoSource $source, string $web, string $framework): ?Blocker

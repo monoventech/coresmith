@@ -24,6 +24,7 @@ use App\Models\DatabaseEngine;
 use App\Models\DatabasePool;
 use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
+use App\Models\EncoreBroker;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
 use App\Models\PackageCredential;
@@ -37,6 +38,7 @@ use App\Models\User;
 use App\Models\WebhookEndpoint;
 use App\Services\Billing\PlanGate;
 use App\Services\Caddy\CaddyRouteBuilder;
+use App\Services\Deployment\EncoreBrokers;
 use App\Services\Projects\AppTags;
 use App\Services\Teams\TeamInvitations;
 use App\Services\Teams\TeamSlug;
@@ -157,6 +159,8 @@ final class TeamImporter
                 $upgrade = is_array($engine['upgrade'] ?? null) ? MoveColumns::pick($engine['upgrade'], MoveColumns::ENGINE_UPGRADE) : null;
                 (new DatabaseEngine)->forceFill(['server_id' => $server->getKey(), ...MoveColumns::pick($engine, MoveColumns::DATABASE_ENGINES), 'upgrade' => $upgrade])->save();
             }
+
+            $this->brokers($server, (array) ($record['encore_brokers'] ?? []));
         }
 
         foreach ($this->records($payload, 'replicas') as $record) {
@@ -421,5 +425,30 @@ final class TeamImporter
     private function refuse(string $message): never
     {
         throw ValidationException::withMessages(['file' => $message]);
+    }
+
+    /**
+     * @param  array<mixed>  $records
+     */
+    private function brokers(Server $server, array $records): void
+    {
+        $taken = [];
+
+        foreach ($records as $record) {
+            $port = is_array($record) ? $record['port'] ?? null : null;
+
+            if (!is_int($port) || $port < EncoreBrokers::FIRST_PORT || $port > EncoreBrokers::LAST_PORT || ($port - EncoreBrokers::FIRST_PORT) % 2 !== 0 || !is_string($record['repository'] ?? null) || !is_string($record['branch'] ?? null)) {
+                continue;
+            }
+
+            $scope = $record['repository'] . '#' . $record['branch'];
+
+            if (isset($taken[$port]) || in_array($scope, $taken, true)) {
+                continue;
+            }
+
+            $taken[$port] = $scope;
+            EncoreBroker::query()->create(['server_id' => $server->getKey(), 'repository' => $record['repository'], 'branch' => $record['branch'], 'port' => $port]);
+        }
     }
 }
