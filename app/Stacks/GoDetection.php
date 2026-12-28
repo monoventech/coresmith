@@ -20,7 +20,9 @@ final readonly class GoDetection
         $module = GoModule::from($facts);
 
         if ($module === null) {
-            return null;
+            return EncoreGateway::from($facts)->codeless()
+                ? Proposal::make('go', GoFrameworks::ENCORE, null, null, ['type' => 'From encore.gateway.json', 'framework' => 'encore.gateway.json declares a gateway with no code of its own'], [], ['main_package' => '.'], ['main_package' => ['.']])
+                : null;
         }
 
         $source = GoSource::from($facts);
