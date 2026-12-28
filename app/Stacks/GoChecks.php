@@ -115,6 +115,12 @@ final readonly class GoChecks
             return $blocker;
         }
 
+        $worker = EncoreWorkers::problem($facts, $source->mains());
+
+        if ($worker !== null) {
+            return $worker;
+        }
+
         if (!$facts->exists('go.sum')) {
             return new Blocker('repository', "There is no go.sum {$facts->at()}, and an Encore service needs its SDK pinned there to build with go build.", "In the service's folder, run go get sdk.encore.dev/v2@latest and go mod tidy, then commit go.mod and go.sum.");
         }

@@ -21,7 +21,9 @@ use App\Services\Panel\SsrRoutes;
 use App\Services\Php\PhpLimits;
 use App\Services\Runtime\AsdfManager;
 use App\Services\SafeName;
+use App\Stacks\EncoreWorkers;
 use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
 
 final class SystemdUnitBuilder
 {
@@ -54,7 +56,9 @@ final class SystemdUnitBuilder
         $appRoot = ReleasePaths::ROOT . '/' . $slug;
         $installs = AsdfManager::DATA_DIR;
         $listen = $process === 'web' ? $this->environment($application->type->language()->listenEnvironment($application)) : '';
-        $encore = $process === 'web' && EncoreInfraConfig::declared($application) !== null ? 'LoadCredential=encore-infra.json:' . $paths->encoreConfig() . "\n" . $this->environment(['ENCORE_INFRA_CONFIG_PATH' => '/run/credentials/%n/encore-infra.json']) : '';
+        $worker = $process === 'web' || $application->framework !== GoFrameworks::ENCORE ? null : collect(GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore['workers'] ?? [])->first(fn(array $worker): bool => EncoreWorkers::process($worker['name']) === $process);
+        $encore = ($process === 'web' || $worker !== null) && EncoreInfraConfig::declared($application) !== null ? 'LoadCredential=encore-infra.json:' . $paths->encoreConfig() . "\n" . $this->environment(['ENCORE_INFRA_CONFIG_PATH' => '/run/credentials/%n/encore-infra.json']) : '';
+        $stop = isset($worker['stop']) ? 'TimeoutStopSec=' . ($worker['stop'] + 5) . "\n" : '';
         $production = $this->environment([...app(StackDefaults::class)->process($application), ...($application->type->language()->usesFpm() ? ['PHP_INI_SCAN_DIR' => PhpLimits::scanDir($application)] : [])]);
         $command = $process === 'web' ? $command : $this->workerCommand($command);
         $umask = AppAccount::UMASK;
@@ -82,7 +86,7 @@ final class SystemdUnitBuilder
 
         Restart=always
         RestartSec=5
-        StandardOutput=append:{$logFile}
+        {$stop}StandardOutput=append:{$logFile}
         StandardError=append:{$logFile}
 
         MemoryMax={$memoryMax}M
