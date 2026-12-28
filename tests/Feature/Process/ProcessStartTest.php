@@ -438,3 +438,17 @@ test('php-fpm is explained from its journal alone, since it has no log file of i
 
     expect(implode("\n", $transport->commands()))->not->toContain('tail -n');
 });
+
+test('an Encore worker that does not start is named as encore.service.json names it', function () {
+    $application = startApp(['processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+    $transport = (new FakeSSHTransport)->respondTo('systemctl is-active', "failed\n");
+
+    try {
+        startManager()->verifyStarted(startConnection($transport), $application, ['coresmith-app-shop-orderreconciler']);
+        $message = null;
+    } catch (ProcessDidNotStart $e) {
+        $message = $e->getMessage();
+    }
+
+    expect($message)->toStartWith("The order-reconciler worker didn't start (failed).");
+});

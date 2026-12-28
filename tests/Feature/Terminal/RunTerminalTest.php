@@ -508,3 +508,12 @@ test('a session during which Coresmith removed a process itself ends without bla
     expect($session->fresh()->changes)->toBe([])
         ->and(Activity::query()->where('description', 'terminal_changed')->exists())->toBeFalse();
 });
+
+test('an Encore worker that stopped during a session is named as encore.service.json names it', function () {
+    $server = runTerminalSession()->server;
+    Application::factory()->for($server)->create(['name' => 'orders', 'slug' => 'orders', 'processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+
+    $changes = app(TerminalChanges::class)->between($server->fresh(), ['processes' => 'coresmith-app-orders-orderreconciler'], ['processes' => '']);
+
+    expect(collect($changes)->firstWhere('key', 'processes')['detail'] ?? null)->toBe("These stopped: orders's order-reconciler. Start them again from each app's page.");
+});

@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Catalog;
 use App\Services\Teams\RouteKeys;
+use App\Stacks\EncoreWorkers;
 
 final readonly class AppProcesses
 {
@@ -52,7 +53,8 @@ final readonly class AppProcesses
 
         foreach ($live as $process => $reading) {
             if (!in_array($process, $covered, true)) {
-                $rows[] = $this->row($application, $user, (string) $process, ucfirst((string) $process), '', null, (string) $process, $reading, true);
+                $worker = EncoreWorkers::named($application, (string) $process);
+                $rows[] = $this->row($application, $user, (string) $process, $worker ?? ucfirst((string) $process), $worker === null ? '' : 'Encore worker', null, (string) $process, $reading, true);
             }
         }
 

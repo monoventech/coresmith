@@ -254,6 +254,19 @@ test('a connection that breaks partway is opened again once, and the prune clear
     Sleep::assertSleptTimes(1);
 });
 
+test('the oldest removal is cleared first, whatever order the apps were added in', function () {
+    Sleep::fake();
+    $server = Server::factory()->create();
+    $newer = removedAppsApp($server, 'newer-app', 8);
+    $older = removedAppsApp($server, 'older-app', 20);
+    $transport = (new FakeSSHTransport)->corruptPacketOn("rm -rf '/var/coresmith/apps/newer-app'", times: 2);
+
+    expect(fn() => removedAppsRun($server, transport: $transport))->toThrow(ConnectionClosedException::class);
+
+    expect($older->fresh()->folder_removed_at)->not->toBeNull()
+        ->and($newer->fresh()->folder_removed_at)->toBeNull();
+});
+
 test('a connection that breaks again on the retry stops the prune, and the app left waits for the next one', function () {
     Sleep::fake();
     $server = Server::factory()->create();

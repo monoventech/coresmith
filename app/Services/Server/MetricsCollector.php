@@ -23,6 +23,7 @@ use App\Services\Monitors\ReadingMonitor;
 use App\Services\Services\ServiceTrouble;
 use App\Services\SSH\SSHConnection;
 use App\Services\Tunnel\EdgeRedirects;
+use App\Stacks\EncoreWorkers;
 use Carbon\CarbonImmutable;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
@@ -194,6 +195,7 @@ final class MetricsCollector
                 ->exists();
 
             $process = Str::after($kill['unit'], 'coresmith-app-' . $application->slug . '-');
+            $process = EncoreWorkers::named($application, $process) ?? $process;
             $limitMb = (AppSize::tryFrom((string) $application->app_size) ?? AppSize::Small)->memoryMaxMb();
 
             if ($firstToday && !$this->alert($server, Preferences::SERVER_ALERTS, new ApplicationOomKilledNotification($application, $process, $limitMb, $kill['at']))) {

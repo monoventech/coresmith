@@ -29,6 +29,13 @@ final class EncoreWorkers
         return str_replace('-', '', $name);
     }
 
+    public static function named(Application $application, string $process): ?string
+    {
+        $entry = collect((array) $application->processes)->first(fn(mixed $entry): bool => is_array($entry) && ($entry['name'] ?? null) === $process && is_string($entry['encore_worker'] ?? null));
+
+        return is_array($entry) ? $entry['encore_worker'] : null;
+    }
+
     /**
      * @param  array<string, string>  $binaries
      * @return list<array{name: string, binary: string, args: list<string>, stop: ?int}>

@@ -20,6 +20,7 @@ use App\Services\Panel\AiPresenter;
 use App\Services\Panel\CronJobs;
 use App\Services\Panel\Formats;
 use App\Services\Panel\ServerProcesses;
+use App\Stacks\EncoreWorkers;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -59,7 +60,7 @@ final class ApplicationLogsController extends Controller
                 'lines_href' => route('servers.applications.logs.lines', [$server, $application]),
             ],
             'sources' => $this->sources($application, $logs, []),
-            'processes' => $processes->ofApplication($application),
+            'processes' => self::processes($processes, $application),
             'windows' => array_map(fn(string $key, string $label): array => ['key' => $key, 'label' => $label], array_keys(self::WINDOWS), self::WINDOWS),
             'filters' => ['window' => $query->window, 'q' => $query->search, 'sources' => $query->sources, 'level' => $query->level, 'around' => $query->around],
             'ai' => $this->ai($request, $server, $application),
@@ -96,7 +97,7 @@ final class ApplicationLogsController extends Controller
                 'capped' => false,
                 'sources' => $this->sources($application, $logs, []),
                 'stats' => null,
-                'processes' => $processes->ofApplication($application),
+                'processes' => self::processes($processes, $application),
             ], 202);
         }
 
@@ -107,12 +108,29 @@ final class ApplicationLogsController extends Controller
             'pending' => false,
             'error' => $cached['error'] ?? null,
             'read_at' => CarbonImmutable::createFromTimestamp((int) ($cached['read_at'] ?? 0))->toIso8601String(),
-            'entries' => array_map(self::present(...), array_slice($shown, -self::SHOWN)),
+            'entries' => array_map(fn(array $entry): array => self::named($application, self::present($entry)), array_slice($shown, -self::SHOWN)),
             'capped' => AppLogs::leftOut($cached, $query) || count($shown) > self::SHOWN,
             'sources' => $this->sources($application, $logs, $entries),
             'stats' => $cached['stats'] ?? null,
-            'processes' => $processes->ofApplication($application),
+            'processes' => self::processes($processes, $application),
         ]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private static function processes(ServerProcesses $processes, Application $application): array
+    {
+        return array_map(fn(array $row): array => [...$row, 'process' => EncoreWorkers::named($application, (string) $row['process']) ?? $row['process']], $processes->ofApplication($application));
+    }
+
+    /**
+     * @param  array<string, mixed>  $entry
+     * @return array<string, mixed>
+     */
+    private static function named(Application $application, array $entry): array
+    {
+        return is_string($entry['process'] ?? null) ? [...$entry, 'process' => EncoreWorkers::named($application, $entry['process']) ?? $entry['process']] : $entry;
     }
 
     /**
@@ -143,7 +161,7 @@ final class ApplicationLogsController extends Controller
         $labels = ['requests' => 'Requests'];
 
         foreach ($logs->unitSources($application) as [$source, $process]) {
-            $labels[$source] = $process ?? 'PHP errors';
+            $labels[$source] = $process === null ? 'PHP errors' : (EncoreWorkers::named($application, $process) ?? $process);
         }
 
         if ($application->framework === 'laravel') {
