@@ -25,6 +25,7 @@ final class ReturningServer
         'applications' => ['server_id' => ['slug']],
         'databases' => ['server_id' => ['type', 'name']],
         'database_engines' => ['server_id' => ['type']],
+        'encore_brokers' => ['server_id' => ['port']],
         'database_histories' => ['server_id' => []],
         'database_replicas' => ['server_id' => ['type'], 'replica_server_id' => ['type']],
         'services' => ['server_id' => ['slug']],

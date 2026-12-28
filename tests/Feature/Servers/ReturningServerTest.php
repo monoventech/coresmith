@@ -8,6 +8,7 @@ use App\Jobs\AuditServer;
 use App\Jobs\ProvisionServer;
 use App\Models\Application;
 use App\Models\Deployment;
+use App\Models\EncoreBroker;
 use App\Models\ManagedDatabase;
 use App\Models\Server;
 use App\Models\ServerLink;
@@ -107,6 +108,21 @@ test('a server the team detached comes back with its apps, databases and service
     $row = app(ActivityFeed::class)->forServer($new)[0];
 
     expect(implode('', array_column($row['parts'], 'text')))->toBe('forge-01 is back with 2 apps, 1 database and 1 service');
+});
+
+test("a returning server brings back the Pub/Sub ports its Encore apps' brokers still listen on, unless the new server holds that port", function () {
+    $team = Team::factory()->create();
+    $old = returningMachine($team);
+    EncoreBroker::query()->create(['server_id' => $old->id, 'repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14150]);
+    EncoreBroker::query()->create(['server_id' => $old->id, 'repository' => 'github.com/acme/blog', 'branch' => 'main', 'port' => 14152]);
+    $old->delete();
+
+    $new = returningAgain($team);
+    EncoreBroker::query()->create(['server_id' => $new->id, 'repository' => 'github.com/acme/docs', 'branch' => 'main', 'port' => 14152]);
+    returningCheck($new);
+    app(ReturningServer::class)->bringBack($new);
+
+    expect(EncoreBroker::query()->where('server_id', $new->id)->orderBy('port')->get(['repository', 'port'])->toArray())->toBe([['repository' => 'github.com/acme/shop', 'port' => 14150], ['repository' => 'github.com/acme/docs', 'port' => 14152]]);
 });
 
 test('what the new server was given wins over what the old one had', function () {
