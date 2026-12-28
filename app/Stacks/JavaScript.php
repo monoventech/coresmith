@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Stacks;
 
 use App\Models\Application;
+use App\Services\Deployment\EncoreFrontends;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\JsTooling;
@@ -86,7 +87,11 @@ final readonly class JavaScript implements Language
 
     public function route(Application $application): Route
     {
-        return $this->servesFiles($application) ? Route::SinglePage : Route::ReverseProxy;
+        return match (true) {
+            !$this->servesFiles($application) => Route::ReverseProxy,
+            EncoreFrontends::tooling($application) !== null => Route::EncoreFrontend,
+            default => Route::SinglePage,
+        };
     }
 
     public function storageSeed(Application $application): StorageSeed
@@ -143,7 +148,9 @@ final readonly class JavaScript implements Language
 
     public function tooling(Application $application, RepositoryFacts $facts): array
     {
-        return [];
+        $frontend = $this->servesFiles($application) && $application->js_runtime !== 'deno' ? EncoreFrontend::from($facts)?->tooling() : null;
+
+        return $frontend === null ? [] : ['encore_frontend' => $frontend];
     }
 
     public function pathDirectories(string $appDirectory): array

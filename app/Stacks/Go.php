@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\ManagedDatabase;
 use App\Services\Cron\CronUtc;
 use App\Services\Deployment\DeploymentPhases;
+use App\Services\Deployment\EncoreFrontends;
 use App\Services\Deployment\EncoreGateways;
 use App\Services\Deployment\EncoreServices;
 use App\Services\Deployment\ReleasePaths;
@@ -218,13 +219,46 @@ final readonly class Go implements Language
             }
         }
 
+        foreach (GoSource::from($facts)->encoreFrontends() as $frontend) {
+            $blocker = app(EncoreFrontends::class)->lookup($choice, $frontend);
+
+            if ($blocker !== null) {
+                return [$blocker];
+            }
+        }
+
         $file = EncoreGateway::from($facts);
         $name = $file->name() ?? EncoreServices::name($choice);
         $gateway = $file->gateway();
         $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes'], $name);
         $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
+        $elsewhere = $choice->activeMove === null ? $this->topicElsewhere($choice, GoSource::from($facts)->encorePubSub()['topics']) : null;
+        $blocker ??= $elsewhere === null ? null : new Blocker('framework', "{$elsewhere[0]->name} also uses the topic {$elsewhere[1]} and runs on {$elsewhere[0]->server->name}. Each server keeps its own topics, so messages between the two would never arrive.", "Run both on one server: move {$elsewhere[0]->name} to {$choice->server->name}, or move this app to {$elsewhere[0]->server->name}.");
 
         return $blocker === null ? [] : [$blocker];
+    }
+
+    /**
+     * @param  list<string>  $topics
+     * @return array{Application, string}|null
+     */
+    private function topicElsewhere(Application $choice, array $topics): ?array
+    {
+        if ($topics === []) {
+            return null;
+        }
+
+        $scope = EncoreServices::scope($choice);
+
+        foreach (app(EncoreServices::class)->siblings($choice) as $other) {
+            $shared = array_values(array_intersect($topics, GoTooling::fromArray(((array) $other->stack)['language_tooling'] ?? null)?->encore['pubsub']['topics'] ?? []));
+
+            if ($shared !== [] && $other->current_release !== null && $other->server_id !== $choice->server_id && EncoreServices::scope($other) === $scope) {
+                return [$other, $shared[0]];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -349,7 +383,7 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>, pubsub: array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>}, frontends: list<string>}|null
      */
     private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
@@ -362,8 +396,9 @@ final readonly class Go implements Language
         }, $resources['cron']);
 
         $file = EncoreGateway::from($facts);
+        $pubsub = $source->encorePubSub();
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets']]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets'], 'pubsub' => ['topics' => $pubsub['topics'], 'subscriptions' => $pubsub['subscriptions']], 'frontends' => $source->encoreFrontends()]);
     }
 
     /**
@@ -404,6 +439,12 @@ final readonly class Go implements Language
 
         foreach ($specs['refused'] as $spec) {
             $notes[] = "encore: Coresmith reads an OpenAPI spec only from a .yaml, .yml or .json file inside the service's folder, with letters, digits, dots, dashes, underscores and slashes in its path, so it skipped {$spec}. Rename or move it, or list its headers in the gateway's allow_headers and expose_headers.";
+        }
+
+        $elsewhere = $application->exists && $application->activeMove !== null ? $this->topicElsewhere($application, GoSource::from($facts)->encorePubSub()['topics']) : null;
+
+        if ($elsewhere !== null) {
+            $notes[] = "encore: {$elsewhere[0]->name} also uses the topic {$elsewhere[1]} and runs on {$elsewhere[0]->server->name}. Until both run on one server, messages between the two are lost.";
         }
 
         if (($facts->json('encore.service.json')['type'] ?? null) === 'encore-api') {

@@ -55,6 +55,18 @@ final class EncoreServices
     {
         $name = self::name($target);
         $repository = self::repository($target);
+        $frontend = EncoreFrontends::tooling($target);
+
+        if ($frontend !== null) {
+            return $this->encoreApps($target)
+                ->filter(function (Application $caller) use ($frontend, $repository): bool {
+                    $encore = GoTooling::fromArray(((array) $caller->stack)['language_tooling'] ?? null)?->encore;
+
+                    return $caller->current_release !== null && self::repository($caller) === $repository && $encore !== null
+                        && (in_array($frontend['name'], $encore['frontends'], true) || $encore['gateway'] !== null);
+                })
+                ->values();
+        }
 
         return $this->encoreApps($target)
             ->filter(function (Application $caller) use ($name, $repository): bool {
@@ -129,6 +141,14 @@ final class EncoreServices
             ->with(['server', 'activeMove'])
             ->orderBy('slug')
             ->get();
+    }
+
+    /**
+     * @return array{repository: string, branch: string}
+     */
+    public static function scope(Application $application): array
+    {
+        return ['repository' => self::repository($application), 'branch' => (string) $application->repository_branch];
     }
 
     public static function sameRepository(Application $one, Application $other): bool

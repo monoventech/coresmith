@@ -10,6 +10,7 @@ namespace App\Listeners;
 
 use App\Events\DeploymentSucceeded;
 use App\Jobs\RefreshEncoreCallers;
+use App\Services\Deployment\EncoreFrontends;
 use App\Stacks\GoFrameworks;
 
 final class RefreshEncoreCallersAfterDeploy
@@ -18,7 +19,7 @@ final class RefreshEncoreCallersAfterDeploy
     {
         $application = $event->deployment->application;
 
-        if ($application?->framework === GoFrameworks::ENCORE) {
+        if ($application !== null && ($application->framework === GoFrameworks::ENCORE || EncoreFrontends::tooling($application) !== null)) {
             RefreshEncoreCallers::dispatch($application);
         }
     }

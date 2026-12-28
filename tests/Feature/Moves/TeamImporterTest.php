@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\ApplicationBucket;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
+use App\Models\EncoreBroker;
 use App\Models\GitHubApp;
 use App\Models\ManagedDatabase;
 use App\Models\MoveCode;
@@ -266,6 +267,21 @@ test('what is known about a database engine comes along, so an old version it ke
         ->and($engine->server->team_id)->toBe($team->id)
         ->and($engine->only(['type', 'memory_mb', 'max_connections', 'suggested', 'version', 'restarts_itself', 'isolated', 'trouble']))->toBe(['type' => DatabaseType::Postgresql, 'memory_mb' => 2048, 'max_connections' => 200, 'suggested' => false, 'version' => '18.1', 'restarts_itself' => true, 'isolated' => true, 'trouble' => null])
         ->and($engine->upgrade)->toEqual(['state' => 'done', 'from' => 17, 'to' => 18, 'kept' => 17, 'kept_until' => '2026-12-24T10:00:00+00:00']);
+});
+
+test("a server's Pub/Sub ports come back with it, and any Coresmith wouldn't give out are left behind", function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $payload = teamImporterPayload();
+    $payload['servers'][1]['encore_brokers'] = [
+        ['repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14152],
+        ['repository' => 'github.com/acme/shop', 'branch' => 'staging', 'port' => 14153],
+        ['repository' => 'github.com/acme/blog', 'branch' => 'main', 'port' => 22],
+        ['repository' => ['github.com/acme/x'], 'branch' => 'main', 'port' => 14154],
+    ];
+
+    app(TeamImporter::class)->import($payload, teamImporterCode($owner), $owner);
+
+    expect(EncoreBroker::query()->with('server')->get()->map(fn(EncoreBroker $broker): array => [$broker->server->name, $broker->repository, $broker->branch, $broker->port])->all())->toBe([['db-01', 'github.com/acme/shop', 'main', 14152]]);
 });
 
 test('teammates are invited with their roles and the importer is not', function () {

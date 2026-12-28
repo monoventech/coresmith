@@ -18,6 +18,7 @@ use App\Models\DatabasePool;
 use App\Models\DatabaseReplica;
 use App\Models\DatabaseUser;
 use App\Models\Deployment;
+use App\Models\EncoreBroker;
 use App\Models\ManagedDatabase;
 use App\Models\PackageCredential;
 use App\Models\Project;
@@ -105,6 +106,15 @@ test('the export carries which apps use a database, and the private address othe
 
     expect($payload['databases'][0]['applications'])->toBe([$application->id])
         ->and(collect($payload['servers'])->firstWhere('ref', $database->server_id))->toMatchArray(['link_address' => '10.206.0.7', 'link_key' => 'LINKKEY=']);
+});
+
+test('each server takes the Pub/Sub ports its Encore apps use with it, so the next deploy finds the same broker', function () {
+    $team = teamExporterTeam();
+    $server = $team->databases()->sole()->server;
+    EncoreBroker::query()->create(['server_id' => $server->getKey(), 'repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14152]);
+    EncoreBroker::query()->create(['server_id' => Server::factory()->create()->getKey(), 'repository' => 'github.com/acme/other', 'branch' => 'main', 'port' => 14150]);
+
+    expect(collect(app(TeamExporter::class)->payload($team, $team->owner)['servers'])->firstWhere('ref', $server->id)['encore_brokers'])->toBe([['repository' => 'github.com/acme/shop', 'branch' => 'main', 'port' => 14152]]);
 });
 
 test('the export carries what is known about each engine, and the old version a server still keeps', function (?array $upgrade, ?array $carried) {

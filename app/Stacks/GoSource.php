@@ -35,7 +35,7 @@ final readonly class GoSource
 
     private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
 
-    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt', 'clients/grpcclient', 'clients/streamclient', 'storage/objects'];
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt', 'clients/grpcclient', 'clients/streamclient', 'storage/objects', 'pubsub'];
 
     /**
      * @param  array<string, list<array{int, string}>>  $lines
@@ -270,19 +270,136 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{string, int, string}|null
+     * @return array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>, ordered: list<array{string, int, string, bool}>, unresolved: list<array{string, int, string, string}>, unreadable: list<array{string, int, string}>, settings: list<array{string, int, string, string, string}>}
      */
-    public function encoreFrontend(): ?array
+    public function encorePubSub(): array
     {
         $aliases = $this->encoreAliases();
+        $lines = $this->encoreLines();
+        $topics = [];
+        $variables = [];
+        $ordered = [];
+        $pending = [];
+        $unreadable = [];
+        $settings = [];
+        $open = null;
 
-        foreach ($this->encoreLines() as [$file, $number, $text]) {
-            if (preg_match('/\b(\w+)\.Frontend\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'env') {
-                return [$file, $number, $matches[2]];
+        foreach ($lines as $index => [$file, $number, $text]) {
+            if ($open !== null && ($open[0] !== $file || $text === ')' || str_starts_with($text, '})'))) {
+                $open = null;
+            }
+
+            if (preg_match('/\b(\w+)\.(NewTopic|NewOrderedTopic|Named|NamedOrdered)\b/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'pubsub') {
+                $arguments = self::callArguments(substr($text, $matches[0][1] + strlen($matches[0][0])));
+                $open = null;
+
+                if ($arguments === null || preg_match('/^\s*"([^"]*)"/', $arguments, $name) !== 1) {
+                    $unreadable[] = [$file, $number, $matches[2][0]];
+
+                    continue;
+                }
+
+                $topics[] = $name[1];
+
+                if (preg_match('/^(?:var\s+)?(\w+)\b[^=]*=$/', rtrim(substr($text, 0, $matches[0][1])), $variable) === 1) {
+                    $variables[$variable[1]][] = $name[1];
+                }
+
+                if (str_contains($matches[2][0], 'Ordered')) {
+                    $ordered[] = [$file, $number, $name[1], $matches[2][0] === 'NewOrderedTopic'];
+                }
+
+                if (str_starts_with($matches[2][0], 'New')) {
+                    $open = [$file, 'topic', $name[1]];
+                }
+            } elseif (preg_match('/\b(\w+)\.NewSubscription\b/', $text, $matches, PREG_OFFSET_CAPTURE) === 1 && ($aliases[$matches[1][0]] ?? null) === 'pubsub') {
+                $arguments = self::callArguments(substr($text, $matches[0][1] + strlen($matches[0][0])));
+                $next = $lines[$index + 1] ?? null;
+                $open = null;
+
+                if ($arguments === '' && $next !== null && $next[0] === $file && $next[1] === $number + 1) {
+                    $arguments = $next[2];
+                }
+
+                if ($arguments === null || preg_match('/^\s*([^,]+?)\s*,\s*"([^"]*)"/', $arguments, $subscription) !== 1) {
+                    $unreadable[] = [$file, $number, 'NewSubscription'];
+
+                    continue;
+                }
+
+                $pending[] = [$file, $number, $subscription[2], $subscription[1]];
+                $open = [$file, 'subscription', $subscription[2]];
+            }
+
+            if ($open === null) {
+                continue;
+            }
+
+            $pattern = $open[1] === 'topic' ? '/\b(ExactlyOnce)\s*:\s*true\b/' : '/\b(Filter|Worker|MaxAttempts|MaxConcurrency|AckDeadline|MessageRetention|MinBackoff|MaxBackoff)\s*:/';
+
+            if (preg_match($pattern, $text, $field) === 1) {
+                $settings[] = [$file, $number, $open[1], $open[2], $field[1]];
+            }
+
+            if (str_ends_with($text, '})') || str_ends_with($text, ')') && !str_ends_with($text, '(')) {
+                $open = null;
             }
         }
 
-        return null;
+        $subscriptions = [];
+        $unresolved = [];
+
+        foreach ($pending as [$file, $number, $name, $expression]) {
+            $candidates = preg_match('/^(?:\w+\.)?(\w+)$/', $expression, $variable) === 1 ? array_values(array_unique($variables[$variable[1]] ?? [])) : [];
+
+            if (count($candidates) === 1) {
+                $subscriptions[$candidates[0] . '/' . $name] = ['topic' => $candidates[0], 'name' => $name];
+            } else {
+                $unresolved[] = [$file, $number, $name, $expression];
+            }
+        }
+
+        return ['topics' => array_values(array_unique($topics)), 'subscriptions' => array_values($subscriptions), 'ordered' => $ordered, 'unresolved' => $unresolved, 'unreadable' => $unreadable, 'settings' => $settings];
+    }
+
+    private static function callArguments(string $text): ?string
+    {
+        if (str_starts_with($text, '[')) {
+            $depth = 0;
+
+            for ($index = 0, $length = strlen($text); $index < $length; $index++) {
+                $depth += match ($text[$index]) {
+                    '[' => 1,
+                    ']' => -1,
+                    default => 0,
+                };
+
+                if ($depth === 0) {
+                    break;
+                }
+            }
+
+            $text = $depth === 0 ? substr($text, $index + 1) : '';
+        }
+
+        return str_starts_with($text, '(') ? trim(substr($text, 1)) : null;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function encoreFrontends(): array
+    {
+        $aliases = $this->encoreAliases();
+        $names = [];
+
+        foreach ($this->encoreLines() as [, , $text]) {
+            if (preg_match('/\b(\w+)\.Frontend\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'env') {
+                $names[] = $matches[2];
+            }
+        }
+
+        return array_values(array_unique($names));
     }
 
     /**

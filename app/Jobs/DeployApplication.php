@@ -45,6 +45,7 @@ use App\Services\Deployment\DeploymentLog;
 use App\Services\Deployment\DeploymentOutput;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\DeployScript;
+use App\Services\Deployment\EncoreBrokers;
 use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
@@ -685,6 +686,18 @@ final class DeployApplication implements ShouldQueue
 
     private function finish(SSHConnection $connection, DeploymentCommands $commands, ReleasePaths $paths, string $release, Application $application, Stack $stack): void
     {
+        if (EncoreBrokers::uses($application, $stack->toArray())) {
+            $this->reconnecting($connection, DeploymentPhases::DEPENDENCIES, function () use ($connection, $application, $stack): void {
+                $broker = app(EncoreBrokers::class)->prepare($connection, $application, $stack->toArray());
+
+                if ($broker?->wasRecentlyCreated === true) {
+                    $this->appendLog("encore: started Pub/Sub for this app on {$application->server->name}.");
+                }
+
+                app(EnvironmentFile::class)->writeEncore($connection, $application, $stack->toArray());
+            });
+        }
+
         if ($this->hasCustomBlueprint($application)) {
             $this->checkpoint();
             $this->pastCancelPoint = true;
@@ -707,6 +720,7 @@ final class DeployApplication implements ShouldQueue
 
         if ($application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($previous)) {
             app(EncoreGuards::class)->sync($connection, $application->server, deploying: $application, stack: $stack->toArray());
+            rescue(fn() => app(EncoreBrokers::class)->sweep($connection, $application->server, deploying: $application, stack: $stack->toArray()));
         }
 
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);

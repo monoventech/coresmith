@@ -14,6 +14,7 @@ use App\Models\Application;
 use App\Models\ServerFrontDoor;
 use App\Services\Address\DomainTwins;
 use App\Services\Deployment\EncoreDispatcher;
+use App\Services\Deployment\EncoreFrontends;
 use App\Services\Panel\Reverb;
 use App\Services\SafeName;
 use App\Stacks\GoFrameworks;
@@ -302,7 +303,7 @@ final class CaddyRouteBuilder
                     ...($application->framework === GoFrameworks::ENCORE ? [self::ENCORE_HEADERS] : []),
                     ...($route->servesFiles() ? [['handler' => 'vars', 'root' => $this->documentRoot($application)]] : []),
                     ...$this->securityHeaders(),
-                    ...(in_array($route, [Route::FileServer, Route::SinglePage], true) ? [self::REVALIDATE_PAGES] : []),
+                    ...(in_array($route, [Route::FileServer, Route::SinglePage, Route::EncoreFrontend], true) ? [self::REVALIDATE_PAGES] : []),
                     ['handler' => 'encode', 'encodings' => ['gzip' => (object) [], 'zstd' => (object) []], 'prefer' => ['gzip', 'zstd']],
                 ],
             ],
@@ -413,6 +414,28 @@ final class CaddyRouteBuilder
                 [
                     'match' => [['file' => ['try_files' => ['{http.request.uri.path}', '{http.request.uri.path}/', '/index.html']]]],
                     'handle' => [['handler' => 'rewrite', 'uri' => '{http.matchers.file.relative}']],
+                ],
+                ['handle' => [['handler' => 'file_server']]],
+            ],
+            Route::EncoreFrontend => [
+                ['match' => [['path_regexp' => ['pattern' => '/\\.'], 'not' => [['path' => ['/.well-known/*']]]]], 'handle' => [['handler' => 'static_response', 'status_code' => 404]], 'terminal' => true],
+                $this->previousFiles($application),
+                [
+                    'match' => [['file' => ['try_files' => ['{http.request.uri.path}', '{http.request.uri.path}.html', '{http.request.uri.path}/index.html']]]],
+                    'handle' => [['handler' => 'rewrite', 'uri' => '{http.matchers.file.relative}'], ['handler' => 'file_server']],
+                    'terminal' => true,
+                ],
+                ...(EncoreFrontends::tooling($application)['fallback'] ?? null) === 'index' ? [] : [
+                    [
+                        'match' => [['file' => ['try_files' => ['/404.html']]]],
+                        'handle' => [['handler' => 'rewrite', 'uri' => '/404.html'], ['handler' => 'file_server', 'status_code' => 404]],
+                        'terminal' => true,
+                    ],
+                ],
+                [
+                    'match' => [['not' => [['path' => (EncoreFrontends::tooling($application)['fallback'] ?? null) === 'index' ? ['/.well-known/*'] : ['/assets/*', '/.well-known/*']]]]],
+                    'handle' => [['handler' => 'rewrite', 'uri' => '/index.html'], ['handler' => 'file_server']],
+                    'terminal' => true,
                 ],
                 ['handle' => [['handler' => 'file_server']]],
             ],

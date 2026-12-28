@@ -19,6 +19,7 @@ use App\Services\AutoDeploy\AutoDeploy;
 use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
+use App\Services\Deployment\EncoreBrokers;
 use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
@@ -105,6 +106,10 @@ final class RollbackApplication implements ShouldQueue
 
             $replaced = (array) $this->application->stack;
             $restoring = $this->stackFor(basename($target))?->toArray();
+
+            if ($restoring !== null) {
+                app(EncoreBrokers::class)->prepare($connection, $this->application, $restoring);
+            }
 
             if ($this->application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($replaced)) {
                 app(EncoreGuards::class)->sync($connection, $this->application->server, deploying: $this->application, stack: $restoring);

@@ -83,6 +83,12 @@ final readonly class JavaScriptChecks
         }
 
         $web = trim((string) $choice->web_directory, '/');
+        $frontend = EncoreFrontend::from($facts);
+
+        if ($frontend !== null) {
+            return $frontend->blockers($choice, $web);
+        }
+
         $output = $preset->staticOutput($facts);
 
         return $output !== null && $output !== '/' . $web
