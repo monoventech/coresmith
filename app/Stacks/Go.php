@@ -393,6 +393,10 @@ final readonly class Go implements Language
             $notes[] = "encore: Coresmith reads an OpenAPI spec only from a .yaml, .yml or .json file inside the service's folder, with letters, digits, dots, dashes, underscores and slashes in its path, so it skipped {$spec}. Rename or move it, or list its headers in the gateway's allow_headers and expose_headers.";
         }
 
+        if (($facts->json('encore.service.json')['type'] ?? null) === 'encore-api') {
+            $notes[] = "encore: Coresmith doesn't read the Expose lists in this service's Go code, so gateways don't route those endpoints. List them under api.expose in encore.service.json instead.";
+        }
+
         $file = EncoreGateway::from($facts);
         $gateway = $file->gateway();
 

@@ -591,3 +591,12 @@ test("a service that looks up a gateway it can't reach, or one two apps host, is
         'Remove one, or run it from another branch.',
     ],
 ]);
+
+test("a service on Encore's API framework says gateways don't route the endpoints its Go code exposes", function () {
+    $server = Server::factory()->create();
+    $users = encoreGatewaysApp($server, 'users');
+    $note = "encore: Coresmith doesn't read the Expose lists in this service's Go code, so gateways don't route those endpoints. List them under api.expose in encore.service.json instead.";
+
+    expect(ApplicationType::Go->language()->deployNotes($users, encoreGatewaysService(['name' => 'users', 'type' => 'encore-api'])))->toContain($note)
+        ->and(ApplicationType::Go->language()->deployNotes($users, encoreGatewaysService(['name' => 'users'])))->not->toContain($note);
+});
