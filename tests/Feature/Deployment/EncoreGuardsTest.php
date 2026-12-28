@@ -232,3 +232,13 @@ test("an Encore deploy says who can open the service's port, and that Request Co
         'encore: other apps on this server can\'t open port 8030, and this service has no domain. Give it one to reach it from other apps, or test it on the server with sudo.',
     );
 });
+
+test('the note that Request Context stops at another server counts the services a generated client reaches', function () {
+    $server = Server::factory()->create();
+    $users = encoreGuardsApp($server, 'users', ['calls' => ['billing']], ['base_port' => 8010]);
+    encoreGuardsApp(Server::factory()->for($server->team)->create(), 'billing', [], ['domain' => 'billing.example.com']);
+    $facts = encoreGuardsFacts("var CurrentUser = reqctx.NewField[string](\"user\", reqctx.FieldConfig{})\n", "\t\"sdk.encore.dev/v2/reqctx\"\n");
+    $facts = new RepositoryFacts([...$facts->files, 'encore.service.json' => '{"name": "users", "clients": ["billing"]}'], markers: ['go.sum'], complete: true, goLines: $facts->goLines);
+
+    expect(ApplicationType::Go->language()->deployNotes($users, $facts))->toContain("encore: Request Context doesn't reach billing, which runs on another server.");
+});
