@@ -15,6 +15,7 @@ use App\Services\Panel\SsrRoutes;
 use App\Services\Process\ProcessManager;
 use App\Services\Server\FirewallManagerFactory;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\GoFrameworks;
 
 final readonly class ApplicationDetacher
 {
@@ -46,6 +47,10 @@ final readonly class ApplicationDetacher
 
         if ($application->preview && $this->caddy->removeAddress($connection, $application, 'preview') && !$server->runs_coresmith) {
             $connection->execute(FirewallManagerFactory::for($server)->remove($application->addressPort()), sudo: true);
+        }
+
+        if ($application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack((array) $application->stack)) {
+            rescue(fn() => app(EncoreGuards::class)->sync($connection, $server, $application));
         }
     }
 

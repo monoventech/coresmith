@@ -12,6 +12,7 @@ use App\Enums\AppSize;
 use App\Exceptions\UnsafeNameException;
 use App\Models\Application;
 use App\Services\Deployment\AppAccount;
+use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EncoreInfraConfig;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Deployment\StackDefaults;
@@ -20,6 +21,7 @@ use App\Services\Panel\SsrRoutes;
 use App\Services\Php\PhpLimits;
 use App\Services\Runtime\AsdfManager;
 use App\Services\SafeName;
+use App\Stacks\GoFrameworks;
 
 final class SystemdUnitBuilder
 {
@@ -58,6 +60,7 @@ final class SystemdUnitBuilder
         $umask = AppAccount::UMASK;
         $sandbox = implode('', array_map(fn(string $property): string => $property . "\n", AppSandbox::properties($application->server)));
         $routes = $process === 'web' && $application->ssr_port !== null && app(SmartToggles::class)->laravelRustSsr($application) ? 'ExecStartPre=-+/usr/sbin/nft -f ' . SsrRoutes::FILE . "\n" : '';
+        $routes .= $process === 'web' && $application->framework === GoFrameworks::ENCORE ? 'ExecStartPre=+/usr/sbin/nft -f ' . EncoreGuards::FILE . "\n" : '';
 
         return <<<UNIT
         [Unit]

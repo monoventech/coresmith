@@ -131,6 +131,11 @@ final class EncoreServices
             ->get();
     }
 
+    public static function sameRepository(Application $one, Application $other): bool
+    {
+        return $one->team_id === $other->team_id && self::repository($one) === self::repository($other);
+    }
+
     private static function repository(Application $application): string
     {
         return strtolower(Repository::display((string) $application->repository_url));

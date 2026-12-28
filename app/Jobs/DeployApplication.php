@@ -46,6 +46,7 @@ use App\Services\Deployment\DeploymentOutput;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\DeployScript;
 use App\Services\Deployment\EncoreDispatcher;
+use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\GitFailure;
 use App\Services\Deployment\LiveAnswer;
@@ -703,6 +704,11 @@ final class DeployApplication implements ShouldQueue
 
         $this->checkHealth($connection, $commands, $paths, $release);
         $previous = (array) $application->stack;
+
+        if ($application->framework === GoFrameworks::ENCORE || EncoreGuards::encoreStack($previous)) {
+            app(EncoreGuards::class)->sync($connection, $application->server, deploying: $application, stack: $stack->toArray());
+        }
+
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);
         $toggles = app(SmartToggles::class);
         $processes = app(ProcessManager::class);

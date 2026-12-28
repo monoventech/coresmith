@@ -193,11 +193,6 @@ test('a gateway Coresmith cannot run is refused before the build, saying what to
         "encore.service.json's gateway section lists * in allow_origins_with_credentials under cors, which Encore refuses.",
         'List the origins that may send credentials, like https://app.example.com.',
     ],
-    'Request Context' => [
-        fn() => encoreGatewaysFacts(['name' => 'edge', 'gateway' => []], "\t\"sdk.encore.dev/v2/gateway\"\n\t\"sdk.encore.dev/v2/reqctx\"\n"),
-        "main.go line 5 imports sdk.encore.dev/v2/reqctx, and Coresmith can't yet stop other apps on the server from faking Request Context.",
-        'Deploy this service with Encore, or remove what uses Request Context.',
-    ],
 ]);
 
 test('a service that hosts a gateway builds with the gateway runtime and serves it on its port, and other services build as before', function () {

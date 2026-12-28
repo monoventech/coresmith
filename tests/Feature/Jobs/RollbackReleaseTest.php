@@ -481,6 +481,8 @@ test('rolling a gateway back to a release from before it hosted one takes its di
 
     rollbackRun($application, $transport, '20260912-090000');
 
-    expect(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, '-X DELETE') && str_contains($command, 'coresmith-app-my-app-encore'))->values()->all())->toHaveCount(1);
+    expect(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, '-X DELETE') && str_contains($command, 'coresmith-app-my-app-encore'))->values()->all())->toHaveCount(1)
+        ->and(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toContain("=caddy,coresmith-app-abcd'")
+        ->and(collect($transport->commands())->search(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toBeLessThan(collect($transport->commands())->search(fn(string $command): bool => str_starts_with($command, 'ln -sfn')));
     Queue::assertPushed(RefreshEncoreCallers::class, fn(RefreshEncoreCallers $job): bool => $job->target->is($application));
 });
