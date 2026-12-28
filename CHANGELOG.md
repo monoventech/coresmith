@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.8.90 (2026-12-28)
+
+### Added
+- feat: an Encore worker goes by its own name wherever Coresmith names it (#471)
+- feat: Encore workers run as processes of their service (#467)
+
+### Fixed
+- fix: the processes card fits between phone and desktop widths (#472)
+- fix: moved apps no longer go to sleep every half hour (#470)
+
+### Changed
+- chore: egulias/email-validator 4.0.7 and nette/utils 4.1.7, past three advisories (#473)
+
 ## v0.8.89 (2026-12-28)
 
 ### Added
