@@ -54,6 +54,8 @@ class Application extends Model
 
     protected $guarded = ['id'];
 
+    protected $attributes = ['idle_timeout_minutes' => 0];
+
     protected $hidden = ['env_variables', 'running_env', 'deploy_key_private'];
 
     protected static function booted(): void

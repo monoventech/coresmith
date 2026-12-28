@@ -58,7 +58,7 @@ final class DatabaseNumbers
 
         Cache::put($key, $slot, self::EVERY_SECONDS * 2);
 
-        $databases = ManagedDatabase::query()->where('server_id', $server->getKey())->where('status', ManagedDatabase::READY)->get();
+        $databases = ManagedDatabase::query()->where('server_id', $server->getKey())->where('status', ManagedDatabase::READY)->orderBy('id')->get();
         $rows = [];
 
         foreach ($databases->groupBy(fn(ManagedDatabase $database): string => $database->type->value) as $type => $group) {

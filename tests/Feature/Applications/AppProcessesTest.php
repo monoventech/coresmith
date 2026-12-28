@@ -223,3 +223,38 @@ test('the app page sends its processes, its runtimes and its last three deploys'
             ->has('recent_deploys', 3)
             ->where('recent_deploys.0.href', fn(string $href): bool => str_contains($href, '/deployments/')));
 });
+
+test("an Encore worker's row and its restart message use the worker's own name, not its process name", function () {
+    [$team, $server] = appProcessesFleet();
+    $orders = Application::factory()->for($team)->for($server)->create(['name' => 'orders', 'slug' => 'orders', 'type' => ApplicationType::Go, 'framework' => 'encore', 'processes' => [['name' => 'orderreconciler', 'command' => '/var/coresmith/apps/orders/current/.coresmith/bin/reconciler', 'encore_worker' => 'order-reconciler'], ['name' => 'mailer', 'command' => 'bin/mailer']]]);
+    appProcessesLive($orders, 'orderreconciler');
+    appProcessesLive($orders, 'mailer');
+
+    $rows = collect(app(AppProcesses::class)->rows($orders, $team->owner))->keyBy('key');
+
+    expect($rows['orderreconciler']['label'] ?? null)->toBe('order-reconciler')
+        ->and($rows['orderreconciler']['description'] ?? null)->toBe('Encore worker')
+        ->and($rows['mailer']['label'] ?? null)->toBe('Mailer')
+        ->and($rows['mailer']['description'] ?? null)->toBe('');
+
+    $this->actingAs($team->owner)
+        ->post(route('servers.applications.processes.restart', [$server, $orders, 'orderreconciler']))
+        ->assertRedirect()
+        ->assertSessionHas('success', 'Restarting the order-reconciler worker.');
+});
+
+test("restarting an Encore worker records the worker's own name", function () {
+    [$team, $server] = appProcessesFleet();
+    $orders = Application::factory()->for($team)->for($server)->create(['name' => 'orders', 'slug' => 'orders', 'type' => ApplicationType::Go, 'framework' => 'encore', 'processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        app()->call([new RestartAppProcess($orders, 'orderreconciler', $team->owner), 'handle']);
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    expect(implode("\n", $transport->commands()))->toContain("systemctl restart 'coresmith-app-orders-orderreconciler'")
+        ->and(Activity::query()->where('description', 'process_restarted')->sole()->properties->all())->toBe(['process' => 'the order-reconciler worker']);
+});

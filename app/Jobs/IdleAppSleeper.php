@@ -8,9 +8,11 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\DeploymentStatus;
 use App\Enums\PowerState;
 use App\Enums\ServerStatus;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Services\Cloud\Tasks\CloudTask;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnectionManager;
@@ -51,5 +53,15 @@ final class IdleAppSleeper implements ShouldQueue
                     $connections->disconnect($application->server);
                 }
             });
+
+        Application::query()
+            ->where('power_state', PowerState::Sleeping->value)
+            ->where('idle_timeout_minutes', 0)
+            ->whereHas('server', fn(Builder $server): Builder => $server->where('status', ServerStatus::Active->value)->whereNull('unreachable_since')->whereNull('pending_host_key_fingerprint'))
+            ->whereDoesntHave('deployments', fn(Builder $deployment): Builder => $deployment->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value]))
+            ->whereDoesntHave('moves', fn(Builder $move): Builder => $move->whereIn('state', ApplicationMove::ACTIVE))
+            ->get()
+            ->reject(fn(Application $application): bool => CloudTask::running($application->server))
+            ->each(fn(Application $application) => WakeApplication::dispatch($application));
     }
 }

@@ -529,3 +529,9 @@ test('Laravel and Laravel Rust stop a running schedule:run with their own interr
         ->and($toggles->interruptCommand(togglesApp(['type' => ApplicationType::Rust, 'framework' => 'axum', 'php_version' => null, 'main_package' => 'shop'])))->toBeNull()
         ->and($toggles->interruptCommand(togglesApp(['framework' => 'symfony'])))->toBeNull();
 });
+
+test('an Encore worker that did not start is named as encore.service.json names it', function () {
+    $application = new Application(['slug' => 'orders', 'type' => ApplicationType::Go, 'framework' => 'encore', 'go_version' => '1.27.4', 'processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
+
+    expect(togglesService()->failedWorker($application, 'coresmith-app-orders-orderreconciler'))->toBe('order-reconciler');
+});

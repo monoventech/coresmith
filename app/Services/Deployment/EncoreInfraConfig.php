@@ -29,7 +29,7 @@ final readonly class EncoreInfraConfig
         $stack ??= (array) $application->stack;
         $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
 
-        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === [] && $encore['pubsub']['topics'] === [] && $encore['frontends'] === []) ? null : $encore;
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === [] && $encore['pubsub']['topics'] === [] && $encore['frontends'] === [] && $encore['workers'] === []) ? null : $encore;
     }
 
     /**
@@ -90,6 +90,12 @@ final readonly class EncoreInfraConfig
                 'hosts' => ['127.0.0.1:' . $broker->port],
                 'topics' => array_combine($encore['pubsub']['topics'], array_map(fn(string $topic): array => ['name' => $topic, 'subscriptions' => $subscriptions($topic)], $encore['pubsub']['topics'])),
             ]];
+        }
+
+        $stops = array_filter(array_column($encore['workers'], 'stop'));
+
+        if ($stops !== []) {
+            $config['graceful_shutdown'] = ['total' => max($stops)];
         }
 
         $secrets = array_intersect_key($variables, array_flip($encore['secrets']));

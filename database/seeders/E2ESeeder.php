@@ -712,6 +712,8 @@ final class E2ESeeder extends Seeder
         $this->application('busy-shop', 9700, ['processes' => $queue, 'toggles' => ['reverb' => true]], $server);
         $this->application('busy-api', 9720, ['processes' => $queue], $server);
         $this->application('busy-blog', 9710, ['power_state' => PowerState::Sleeping], $server);
+        $orders = new Stack(['go' => new ResolvedRuntime('go', '1.27.4', 'go.mod', '>=1.27.4', true)], languageTooling: ['mains' => ['.' => 'orders', 'cmd/reconciler' => 'reconciler', 'cmd/nightly' => 'nightly'], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['service' => 'orders', 'workers' => [['name' => 'order-reconciler', 'binary' => 'reconciler', 'args' => [], 'stop' => null], ['name' => 'nightlyreconciliationofallorders', 'binary' => 'nightly', 'args' => [], 'stop' => null]]]]);
+        $this->application('busy-orders', 9730, ['type' => ApplicationType::Go, 'framework' => 'encore', ...$orders->applicationAttributes(), 'env_variables' => null, 'processes' => [['name' => 'orderreconciler', 'command' => '/var/coresmith/apps/busy-orders/current/.coresmith/bin/reconciler', 'encore_worker' => 'order-reconciler'], ['name' => 'nightlyreconciliationofallorders', 'command' => '/var/coresmith/apps/busy-orders/current/.coresmith/bin/nightly', 'encore_worker' => 'nightlyreconciliationofallorders']]], $server);
         $started = '@' . now()->subHours(3)->getTimestamp();
         $reading = fn(int $restarts): array => ProcessStates::parse(implode("\n\n", [
             "Id=coresmith-app-busy-shop-fpm.service\nActiveState=active\nSubState=running\nNRestarts=0\nMemoryCurrent=104857600\nActiveEnterTimestamp={$started}",
@@ -720,6 +722,9 @@ final class E2ESeeder extends Seeder
             "Id=coresmith-app-busy-api-fpm.service\nActiveState=active\nSubState=running\nNRestarts=0\nMemoryCurrent=83886080\nActiveEnterTimestamp={$started}",
             "Id=coresmith-app-busy-api-queue.service\nActiveState=active\nSubState=running\nNRestarts=0\nMemoryCurrent=52428800\nActiveEnterTimestamp={$started}",
             "Id=coresmith-app-busy-blog-fpm.service\nActiveState=inactive\nSubState=dead\nNRestarts=0\nMemoryCurrent=[not set]\nActiveEnterTimestamp=",
+            "Id=coresmith-app-busy-orders-web.service\nActiveState=active\nSubState=running\nNRestarts=0\nMemoryCurrent=31457280\nActiveEnterTimestamp={$started}",
+            "Id=coresmith-app-busy-orders-orderreconciler.service\nActiveState=active\nSubState=running\nNRestarts=0\nMemoryCurrent=20971520\nActiveEnterTimestamp={$started}",
+            "Id=coresmith-app-busy-orders-nightlyreconciliationofallorders.service\nActiveState=active\nSubState=running\nNRestarts=0\nMemoryCurrent=12582912\nActiveEnterTimestamp={$started}",
         ]));
 
         app(ProcessStates::class)->record($server, $reading(0));

@@ -219,6 +219,12 @@ final readonly class Go implements Language
             }
         }
 
+        $clash = EncoreWorkers::clash($choice, $facts);
+
+        if ($clash !== null) {
+            return [$clash];
+        }
+
         foreach (GoSource::from($facts)->encoreFrontends() as $frontend) {
             $blocker = app(EncoreFrontends::class)->lookup($choice, $frontend);
 
@@ -383,7 +389,7 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>, pubsub: array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>}, frontends: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>, pubsub: array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>}, frontends: list<string>, workers: list<array{name: string, binary: string, args: list<string>, stop: ?int}>}|null
      */
     private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
@@ -398,7 +404,7 @@ final readonly class Go implements Language
         $file = EncoreGateway::from($facts);
         $pubsub = $source->encorePubSub();
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets'], 'pubsub' => ['topics' => $pubsub['topics'], 'subscriptions' => $pubsub['subscriptions']], 'frontends' => $source->encoreFrontends()]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets'], 'pubsub' => ['topics' => $pubsub['topics'], 'subscriptions' => $pubsub['subscriptions']], 'frontends' => $source->encoreFrontends(), 'workers' => EncoreWorkers::tooling($facts, GoTooling::binaries($source->mains(), GoModule::from($facts)?->name() ?? 'app'))]);
     }
 
     /**
