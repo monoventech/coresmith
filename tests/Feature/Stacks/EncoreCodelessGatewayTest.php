@@ -43,7 +43,7 @@ test('a folder with only encore.gateway.json is an Encore gateway whose program 
         ->and($tooling['encore'])->toMatchArray([
             'service' => 'api',
             'generated' => true,
-            'gateway' => ['routes' => [['service' => 'users', 'path' => '/users/{id}']], 'settings' => ['csrf' => ['trusted_origins' => ['https://partner.example.com']]]],
+            'gateway' => ['routes' => [['service' => 'users', 'path' => '/users/{id}']], 'settings' => ['csrf' => ['trusted_origins' => ['https://partner.example.com']]], 'auto' => ['allow_headers' => true, 'expose_headers' => true]],
         ])
         ->and(encoreCodelessBlockers($facts))->toBe([]);
 });

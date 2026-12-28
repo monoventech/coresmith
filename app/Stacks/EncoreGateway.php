@@ -63,7 +63,7 @@ final readonly class EncoreGateway
     }
 
     /**
-     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null
+     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null
      */
     public function gateway(): ?array
     {
@@ -72,8 +72,9 @@ final readonly class EncoreGateway
         }
 
         $section = (array) $this->service['gateway'];
+        $cors = is_array($section['cors'] ?? null) ? $section['cors'] : [];
 
-        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section)];
+        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section), 'auto' => ['allow_headers' => ($cors['auto_allow_headers'] ?? true) !== false, 'expose_headers' => ($cors['auto_expose_headers'] ?? true) !== false]];
     }
 
     /**
@@ -219,7 +220,7 @@ final readonly class EncoreGateway
             foreach ($schema as $name => $type) {
                 $setting = $value[$name] ?? null;
 
-                if (($type === 'list' && self::strings($setting)) || ($type === 'mode' && in_array($setting, self::MODES, true)) || ($type === 'flag' && is_bool($setting))) {
+                if (($type === 'list' && self::strings($setting)) || ($type === 'mode' && in_array($setting, self::MODES, true))) {
                     $kept[$name] = $setting;
                 }
             }

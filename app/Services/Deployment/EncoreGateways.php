@@ -16,6 +16,8 @@ use App\Stacks\OpenApiHeaders;
 
 final readonly class EncoreGateways
 {
+    private const MAX_HEADERS = 100;
+
     public function __construct(private EncoreServices $services) {}
 
     /**
@@ -143,43 +145,38 @@ final readonly class EncoreGateways
     /**
      * @param  array<string, mixed>  $settings
      * @param  list<array{service: string, path: string, service_path?: string}>  $routes
+     * @param  array{allow_headers: bool, expose_headers: bool}  $auto
      * @return array<string, mixed>
      */
-    public function settings(Application $gateway, array $settings, array $routes): array
+    public function settings(Application $gateway, array $settings, array $routes, array $auto): array
     {
-        $cors = is_array($settings['cors'] ?? null) ? $settings['cors'] : [];
         $request = [];
         $response = [];
 
-        foreach ($routes as $route) {
+        foreach ($auto['allow_headers'] || $auto['expose_headers'] ? $routes : [] as $route) {
             $target = $this->services->target($gateway, $route['service']);
 
             foreach ($target === null ? [] : (self::encore($target)['headers'] ?? []) as $endpoint) {
                 if (OpenApiHeaders::covers($route['service_path'] ?? $route['path'], $endpoint['path'])) {
-                    $request = [...$request, ...$endpoint['request']];
-                    $response = [...$response, ...$endpoint['response']];
+                    OpenApiHeaders::collect($request, $endpoint['request'], self::MAX_HEADERS);
+                    OpenApiHeaders::collect($response, $endpoint['response'], self::MAX_HEADERS);
                 }
             }
         }
 
-        $merged = array_diff_key($cors, ['auto_allow_headers' => true, 'auto_expose_headers' => true]);
+        $cors = is_array($settings['cors'] ?? null) ? $settings['cors'] : [];
 
-        foreach (['allow_headers' => [$request, 'auto_allow_headers'], 'expose_headers' => [$response, 'auto_expose_headers']] as $key => [$found, $flag]) {
+        foreach (['allow_headers' => $auto['allow_headers'] ? $request : [], 'expose_headers' => $auto['expose_headers'] ? $response : []] as $key => $found) {
             $own = is_array($cors[$key] ?? null) ? $cors[$key] : [];
-            $taken = array_map(strtolower(...), $own);
-            $added = ($cors[$flag] ?? true) === false ? [] : array_values(array_filter(OpenApiHeaders::names($found, 100), fn(string $name): bool => !in_array($name, $taken, true)));
-            $all = array_slice([...$own, ...$added], 0, 100);
+            $taken = array_map(fn(mixed $name): string => strtolower((string) $name), $own);
+            $added = array_values(array_filter(array_map(strval(...), array_keys($found)), fn(string $name): bool => !in_array($name, $taken, true)));
 
-            if ($all === []) {
-                unset($merged[$key]);
-            } else {
-                $merged[$key] = $all;
+            if ($added !== []) {
+                $cors[$key] = array_slice([...$own, ...$added], 0, self::MAX_HEADERS);
             }
         }
 
-        $kept = array_diff_key($settings, ['cors' => true]);
-
-        return $merged === [] ? $kept : [...$settings, 'cors' => $merged];
+        return $cors === [] ? $settings : [...$settings, 'cors' => $cors];
     }
 
     /**

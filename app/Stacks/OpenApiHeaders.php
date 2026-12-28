@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Stacks;
 
 use App\Services\Runtime\RepositoryFacts;
+use App\Services\Runtime\RepositoryProbe;
 use JsonException;
 use Symfony\Component\Yaml\Exception\ParseException;
 use Symfony\Component\Yaml\Yaml;
@@ -17,15 +18,23 @@ final class OpenApiHeaders
 {
     public const MAX_SPECS = 8;
 
+    public const PATH = '~^\w[\w./-]*\.(ya?ml|json)$~i';
+
     private const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
     private const MAX_PATHS = 500;
 
     private const MAX_ENTRIES = 200;
 
-    private const MAX_PARAMETERS = 100;
+    private const MAX_ITEMS = 100;
+
+    private const MAX_NAMES = 50;
 
     private const MAX_REFS = 5;
+
+    private const MAX_REF_LENGTH = 512;
+
+    private const BUDGET = 50000;
 
     private const TOKEN = "/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/";
 
@@ -35,26 +44,32 @@ final class OpenApiHeaders
      */
     public static function specs(array $service): array
     {
-        return array_values(array_filter(self::named($service), fn(string $path): bool => preg_match('~^[\w-][\w./-]*\.(ya?ml|json)$~i', $path) === 1 && !str_contains($path, '..')));
+        return array_values(array_filter(self::named($service), fn(string $path): bool => preg_match(self::PATH, $path) === 1 && !str_contains($path, '..')));
     }
 
     /**
-     * @return array{headers: list<array{path: string, request: list<string>, response: list<string>}>, unreadable: list<string>}
+     * @return array{headers: list<array{path: string, request: list<string>, response: list<string>}>, unreadable: list<string>, refused: list<string>}
      */
     public static function service(RepositoryFacts $facts): array
     {
         $headers = [];
         $unreadable = [];
-
+        $refused = [];
         $service = $facts->json('encore.service.json');
         $readable = self::specs($service);
 
         foreach (self::named($service) as $path) {
-            $content = in_array($path, $readable, true) ? $facts->file($path) : null;
+            if (!in_array($path, $readable, true)) {
+                $refused[] = mb_strimwidth($path, 0, 120, '…');
+
+                continue;
+            }
+
+            $content = $facts->file($path);
             $read = $content === null ? null : self::read($content, $path);
 
             if ($read === null) {
-                $unreadable[] = mb_strimwidth($path, 0, 120, '…');
+                $unreadable[] = $path;
 
                 continue;
             }
@@ -62,7 +77,7 @@ final class OpenApiHeaders
             $headers = [...$headers, ...$read];
         }
 
-        return ['headers' => array_slice($headers, 0, self::MAX_ENTRIES), 'unreadable' => $unreadable];
+        return ['headers' => array_slice($headers, 0, self::MAX_ENTRIES), 'unreadable' => $unreadable, 'refused' => $refused];
     }
 
     /**
@@ -70,6 +85,10 @@ final class OpenApiHeaders
      */
     public static function read(string $content, string $path): ?array
     {
+        if (strlen($content) >= RepositoryProbe::MAX_BYTES) {
+            return null;
+        }
+
         try {
             $document = str_ends_with(strtolower($path), '.json') ? json_decode($content, true, 64, JSON_THROW_ON_ERROR) : Yaml::parse($content);
         } catch (JsonException | ParseException) {
@@ -82,10 +101,11 @@ final class OpenApiHeaders
             return null;
         }
 
+        $budget = self::BUDGET;
         $entries = [];
 
         foreach (is_array($document['paths'] ?? null) ? array_slice($document['paths'], 0, self::MAX_PATHS, true) : [] as $template => $item) {
-            $item = self::resolve($document, $item);
+            $item = self::resolve($document, $item, $budget);
 
             if (!is_string($template) || !str_starts_with($template, '/') || !is_array($item)) {
                 continue;
@@ -93,6 +113,7 @@ final class OpenApiHeaders
 
             $request = [];
             $response = [];
+            $shared = self::parameters($document, $item['parameters'] ?? [], $budget);
 
             foreach (self::METHODS as $method) {
                 $operation = $item[$method] ?? null;
@@ -101,19 +122,26 @@ final class OpenApiHeaders
                     continue;
                 }
 
-                $request = [...$request, ...self::parameters($document, $item['parameters'] ?? []), ...self::parameters($document, $operation['parameters'] ?? [])];
+                self::collect($request, [...$shared, ...self::parameters($document, $operation['parameters'] ?? [], $budget)]);
 
-                foreach (is_array($operation['responses'] ?? null) ? array_slice($operation['responses'], 0, self::MAX_PARAMETERS, true) : [] as $reply) {
-                    $reply = self::resolve($document, $reply);
-                    $response = [...$response, ...(is_array($reply) && is_array($reply['headers'] ?? null) ? array_slice(array_keys($reply['headers']), 0, self::MAX_PARAMETERS) : [])];
+                foreach (is_array($operation['responses'] ?? null) ? array_slice($operation['responses'], 0, self::MAX_ITEMS, true) : [] as $reply) {
+                    if ($budget <= 0) {
+                        return null;
+                    }
+
+                    $reply = self::resolve($document, $reply, $budget);
+                    $names = is_array($reply) && is_array($reply['headers'] ?? null) ? array_slice(array_keys($reply['headers']), 0, self::MAX_ITEMS) : [];
+                    $budget -= count($names);
+                    self::collect($response, $names);
                 }
             }
 
-            $request = self::names($request);
-            $response = self::names($response);
+            if ($budget <= 0) {
+                return null;
+            }
 
             if ($request !== [] || $response !== []) {
-                $entries[] = ['path' => $template, 'request' => $request, 'response' => $response];
+                $entries[] = ['path' => $template, 'request' => array_map(strval(...), array_keys($request)), 'response' => array_map(strval(...), array_keys($response))];
             }
         }
 
@@ -143,17 +171,29 @@ final class OpenApiHeaders
     /**
      * @return list<string>
      */
-    public static function names(mixed $names, int $limit = 50): array
+    public static function names(mixed $names, int $limit = self::MAX_NAMES): array
     {
         $kept = [];
+        self::collect($kept, is_array($names) ? $names : [], $limit);
 
-        foreach (is_array($names) ? $names : [] as $name) {
+        return array_map(strval(...), array_keys($kept));
+    }
+
+    /**
+     * @param  array<string, true>  $set
+     * @param  array<mixed>  $names
+     */
+    public static function collect(array &$set, array $names, int $limit = self::MAX_NAMES): void
+    {
+        foreach ($names as $name) {
+            if (count($set) >= $limit) {
+                return;
+            }
+
             if (is_string($name) && preg_match(self::TOKEN, $name) === 1) {
-                $kept[strtolower($name)] = true;
+                $set[strtolower($name)] = true;
             }
         }
-
-        return array_slice(array_map(strval(...), array_keys($kept)), 0, $limit);
     }
 
     /**
@@ -178,12 +218,13 @@ final class OpenApiHeaders
      * @param  array<mixed>  $document
      * @return list<string>
      */
-    private static function parameters(array $document, mixed $parameters): array
+    private static function parameters(array $document, mixed $parameters, int &$budget): array
     {
         $names = [];
 
-        foreach (is_array($parameters) ? array_slice($parameters, 0, self::MAX_PARAMETERS) : [] as $parameter) {
-            $parameter = self::resolve($document, $parameter);
+        foreach (is_array($parameters) ? array_slice($parameters, 0, self::MAX_ITEMS) : [] as $parameter) {
+            $budget--;
+            $parameter = self::resolve($document, $parameter, $budget);
 
             if (is_array($parameter) && ($parameter['in'] ?? null) === 'header' && is_string($parameter['name'] ?? null)) {
                 $names[] = $parameter['name'];
@@ -196,12 +237,13 @@ final class OpenApiHeaders
     /**
      * @param  array<mixed>  $document
      */
-    private static function resolve(array $document, mixed $value): mixed
+    private static function resolve(array $document, mixed $value, int &$budget): mixed
     {
         for ($hops = 0; is_array($value) && is_string($value['$ref'] ?? null); $hops++) {
             $ref = $value['$ref'];
+            $budget--;
 
-            if ($hops === self::MAX_REFS || !str_starts_with($ref, '#/')) {
+            if ($hops === self::MAX_REFS || $budget <= 0 || strlen($ref) > self::MAX_REF_LENGTH || !str_starts_with($ref, '#/')) {
                 return null;
             }
 
@@ -209,7 +251,12 @@ final class OpenApiHeaders
 
             foreach (explode('/', substr($ref, 2)) as $key) {
                 $key = str_replace(['~1', '~0'], ['/', '~'], $key);
-                $value = is_array($value) && array_key_exists($key, $value) ? $value[$key] : null;
+
+                if (!is_array($value) || !array_key_exists($key, $value)) {
+                    return null;
+                }
+
+                $value = $value[$key];
             }
         }
 

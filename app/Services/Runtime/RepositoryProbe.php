@@ -80,9 +80,9 @@ final class RepositoryProbe
       if [ -f "$f" ] && [ ! -L "$f" ]; then printf '@@file %s ' "$f"; head -c {bytes} "$f" | base64 | tr -d '\n'; printf '\n'; fi
     done
     if [ -f encore.service.json ] && [ ! -L encore.service.json ]; then
-      grep -o '"spec"[[:space:]]*:[[:space:]]*"[^"]*"' encore.service.json | sed -e 's/^"spec"[[:space:]]*:[[:space:]]*"//' -e 's/"$//' | head -n {specs} | while IFS= read -r f; do
+      grep -o '"spec"[[:space:]]*:[[:space:]]*"[^"]*"' encore.service.json | sed -e 's/^"spec"[[:space:]]*:[[:space:]]*"//' -e 's/"$//' -e 's#\\/#/#g' | head -n {specs} | while IFS= read -r f; do
         f=${f#./}
-        case "$f" in ''|/*|*..*) continue ;; *.[Yy][Aa][Mm][Ll]|*.[Yy][Mm][Ll]|*.[Jj][Ss][Oo][Nn]) ;; *) continue ;; esac
+        case "$f" in ''|/*|-*|*..*) continue ;; *.[Yy][Aa][Mm][Ll]|*.[Yy][Mm][Ll]|*.[Jj][Ss][Oo][Nn]) ;; *) continue ;; esac
         if [ -f "$f" ] && [ ! -L "$f" ]; then printf '@@file %s ' "$f"; head -c {bytes} "$f" | base64 | tr -d '\n'; printf '\n'; fi
       done
     fi
@@ -238,9 +238,7 @@ final class RepositoryProbe
      */
     private static function spec(string $path, array $files): bool
     {
-        $service = json_decode($files['encore.service.json'] ?? 'null', true);
-
-        return is_array($service) && in_array($path, OpenApiHeaders::specs($service), true);
+        return in_array($path, OpenApiHeaders::specs(RepositoryFacts::decode($files['encore.service.json'] ?? '')), true);
     }
 
     public static function globbed(string $path): bool

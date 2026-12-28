@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -128,7 +128,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null
+     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null
      */
     private static function encoreGateway(mixed $gateway): ?array
     {
@@ -137,8 +137,9 @@ final readonly class GoTooling
         }
 
         $settings = $gateway['settings'] ?? [];
+        $auto = is_array($gateway['auto'] ?? null) ? $gateway['auto'] : [];
 
-        return ['routes' => self::encoreRoutes($gateway['routes'] ?? [], 'service'), 'settings' => EncoreGateway::settings(is_array($settings) ? $settings : [])];
+        return ['routes' => self::encoreRoutes($gateway['routes'] ?? [], 'service'), 'settings' => EncoreGateway::settings(is_array($settings) ? $settings : []), 'auto' => ['allow_headers' => ($auto['allow_headers'] ?? false) === true, 'expose_headers' => ($auto['expose_headers'] ?? false) === true]];
     }
 
     /**
