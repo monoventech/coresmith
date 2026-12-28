@@ -386,6 +386,13 @@ final readonly class Go implements Language
         $file = EncoreGateway::from($facts);
         $gateway = $file->gateway();
 
+        if ($facts->has('encore.gateway.json') && !$file->codeless()) {
+            $stray = $facts->json('encore.gateway.json')['name'] ?? null;
+            $label = is_string($stray) && preg_match(GoTooling::ENCORE_NAME, $stray) === 1 ? "the gateway {$stray}" : 'the gateway';
+            $service = $file->name() ?? EncoreServices::name($application);
+            $notes[] = "encore: {$label} in encore.gateway.json doesn't run, because Coresmith deploys this folder as the " . ($service === null ? 'service' : "{$service} service") . '. Move encore.gateway.json to a folder of its own, then add that folder as an app.';
+        }
+
         if ($gateway !== null && $application->exists) {
             $name = $file->name() ?? EncoreServices::name($application);
             $routes = app(EncoreGateways::class)->routes($application, $gateway['routes'], $name);
