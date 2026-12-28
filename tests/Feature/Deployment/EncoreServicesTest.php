@@ -250,3 +250,19 @@ test("an Encore service's new domain, its removal, or a deploy sends its callers
     $billing->delete();
     Queue::assertPushed(RefreshEncoreCallers::class, 3);
 });
+
+test('a service it reaches only through a generated client is checked when it deploys, like one it calls in code', function () {
+    $orders = encoreServicesApp(Server::factory()->create(), 'orders', 'orders', ['users']);
+    $facts = new RepositoryFacts(
+        ['go.mod' => "module orders\n\ngo 1.27.0\n\nrequire sdk.encore.dev/v2 v2.0.6\n", 'encore.service.json' => "{\"name\": \"orders\", \"lang\": \"go\", \"clients\": [\"users\"]}\n"],
+        markers: ['go.sum'],
+        complete: true,
+        goLines: ['main.go' => [[1, 'package main'], [6, 'encore "sdk.encore.dev/v2"'], [13, 'encore.Run(http.NewServeMux())']]],
+    );
+
+    expect(collect(ApplicationType::Go->language()->checks($orders, 'encore', $facts, 'x86_64'))->map->toArray()->all())->toBe([[
+        'field' => 'framework',
+        'reason' => 'This service calls users, and no app on this team is the users service from this repository.',
+        'fix' => 'Add users as an app from this repository, with Folder set to its folder, then deploy again.',
+    ]]);
+});
