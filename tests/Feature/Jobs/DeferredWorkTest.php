@@ -13,6 +13,7 @@ use App\Jobs\ManageFirewallRule;
 use App\Jobs\RollbackApplication;
 use App\Jobs\WakeApplication;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\CloudProvider;
 use App\Models\Deployment;
 use App\Models\Server;
@@ -192,6 +193,23 @@ test('an app asleep that may not sleep is woken without waiting for a visit', fu
     });
 
     expect($app->fresh()->power_state)->toBe(PowerState::Active);
+});
+
+test('an app asleep with a deploy or a move to another server under way is left for it to finish', function () {
+    $deploying = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $deploying->server->forceFill(['status' => ServerStatus::Active])->save();
+    Deployment::factory()->create(['application_id' => $deploying->id, 'status' => DeploymentStatus::Running]);
+    $moving = cronApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $moving->server->forceFill(['status' => ServerStatus::Active])->save();
+    ApplicationMove::factory()->create(['application_id' => $moving->id, 'state' => ApplicationMove::DEPLOYING]);
+    $transport = new FakeSSHTransport;
+
+    withTransport($transport, function (): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect(collect([$deploying, $moving])->reject(fn(Application $app): bool => $app->fresh()->power_state === PowerState::Sleeping)->pluck('slug')->all())->toBe([])
+        ->and($transport->connected())->toBeFalse();
 });
 
 test('an app asleep that may sleep waits for its next visit, and one on a server that is moving, being resized, not answering, waiting on a host key check or disconnected is left alone', function () {

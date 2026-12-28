@@ -89,6 +89,7 @@ final class TeamExporter
                 'project' => $application->project_id,
                 'tags' => $application->tags,
                 ...MoveColumns::read($application, MoveColumns::APPLICATIONS),
+                'idle_timeout_minutes' => 0,
             ])->values()->all(),
             'webhook_endpoints' => WebhookEndpoint::query()->whereIn('application_id', $applications->pluck('id'))->orderBy('id')->get()
                 ->map(fn(WebhookEndpoint $endpoint): array => ['application' => $endpoint->application_id, ...MoveColumns::read($endpoint, MoveColumns::WEBHOOK_ENDPOINTS)])->values()->all(),

@@ -86,6 +86,12 @@ function teamExporterTeam(): Team
     return $team->fresh();
 }
 
+test('each exported app says it never sleeps, so a Coresmith from before the fix does not give it 30 idle minutes', function () {
+    $team = teamExporterTeam();
+
+    expect(collect(app(TeamExporter::class)->payload($team, $team->owner)['applications'])->pluck('idle_timeout_minutes')->all())->toBe([0, 0]);
+});
+
 test("the export carries a Redis's memory limit and what it holds", function () {
     $team = teamExporterTeam();
     ManagedDatabase::factory()->redis()->create(['team_id' => $team->id, 'server_id' => $team->servers()->first()->id, 'name' => 'acme_cache', 'port' => 6380, 'redis_role' => RedisRole::Cache, 'max_memory_mb' => 300]);
