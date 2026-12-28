@@ -26,7 +26,7 @@ final class MoveColumns
         'repository_provider', 'custom_blueprint', 'env_variables', 'system_user', 'base_port', 'php_version',
         'node_version', 'ruby_version', 'bun_version', 'deno_version', 'python_version', 'go_version', 'rust_version', 'main_package', 'java_version', 'directory', 'web_directory',
         'database_type', 'run_migrations', 'max_upload_size_mb', 'status', 'quick_deploy', 'power_state',
-        'app_size', 'idle_timeout_minutes', 'ssr_port', 'toggles', 'processes', 'cron_jobs',
+        'app_size', 'ssr_port', 'toggles', 'processes', 'cron_jobs',
         'additional_domains', 'deploy_key_private', 'deploy_key_public', 'current_release', 'runtime_pins',
         'stack', 'repository_id', 'repository_head', 'repository_head_source', 'repository_head_at',
         'repository_pushed_at', 'running_env', 'dead_settings', 'settings_at',
