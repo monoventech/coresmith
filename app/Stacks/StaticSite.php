@@ -9,6 +9,7 @@ declare(strict_types=1);
 namespace App\Stacks;
 
 use App\Models\Application;
+use App\Services\Deployment\EncoreFrontends;
 use App\Services\Deployment\ReleasePaths;
 use App\Services\Detection\Blocker;
 use App\Services\Runtime\NativeTools;
@@ -63,7 +64,7 @@ final readonly class StaticSite implements Language
 
     public function route(Application $application): Route
     {
-        return Route::FileServer;
+        return EncoreFrontends::tooling($application) === null ? Route::FileServer : Route::EncoreFrontend;
     }
 
     public function storageSeed(Application $application): StorageSeed
@@ -106,6 +107,13 @@ final readonly class StaticSite implements Language
     public function checks(Application $choice, string $framework, RepositoryFacts $facts, ?string $arch): array
     {
         $web = trim((string) $choice->web_directory, '/');
+        $frontend = EncoreFrontend::from($facts);
+
+        if ($frontend !== null) {
+            return $facts->script('build')
+                ? $frontend->blockers($choice, $web)
+                : [new Blocker('repository', 'There is no build script in package.json, so there would be no files to serve.', 'Add a build script to package.json, for example "build": "vite build".')];
+        }
 
         if ($facts->script('build')) {
             $output = $this->presets->staticOutput($facts);
@@ -142,7 +150,9 @@ final readonly class StaticSite implements Language
 
     public function tooling(Application $application, RepositoryFacts $facts): array
     {
-        return [];
+        $frontend = EncoreFrontend::from($facts)?->tooling();
+
+        return $frontend === null ? [] : ['encore_frontend' => $frontend];
     }
 
     public function pathDirectories(string $appDirectory): array
