@@ -13,6 +13,8 @@
     import MoveDialog from '@/components/applications/MoveDialog.svelte'
     import type { PhpLimits } from '@/components/applications/PhpLimitsCard.svelte'
     import PhpLimitsCard from '@/components/applications/PhpLimitsCard.svelte'
+    import type { ObjectStorage } from '@/components/applications/ObjectStorageCard.svelte'
+    import ObjectStorageCard from '@/components/applications/ObjectStorageCard.svelte'
     import ProcessesCard from '@/components/applications/ProcessesCard.svelte'
     import RepositoryCheckBanner from '@/components/applications/RepositoryCheckBanner.svelte'
     import RuntimeCard from '@/components/applications/RuntimeCard.svelte'
@@ -183,6 +185,7 @@
             sqlite: { href: string; last: string | null; failing: boolean } | null
             expected_databases: ExpectedDatabase[]
             databases_href: string
+            object_storage: ObjectStorage | null
             env: string | null
             settings: AppSettings | null
             restarts: boolean
@@ -243,6 +246,7 @@
         { id: 'domains', label: 'Domains' },
         { id: 'deploys', label: 'Deploys' },
         { id: 'environment', label: 'Environment', phone: false },
+        ...(application.object_storage ? [{ id: 'storage', label: 'Storage', phone: false }] : []),
         { id: 'schedule', label: 'Schedule', phone: false },
         ...(can.update || can.delete || can.move ? [{ id: 'danger', label: 'Danger zone' }] : [])
     ])
@@ -1689,6 +1693,12 @@
             </div>
         </SectionCard>
     </section>
+
+    {#if application.object_storage}
+        <section id="storage" aria-labelledby="app-storage" class="max-sm:hidden">
+            <ObjectStorageCard storage={application.object_storage} name={application.name} />
+        </section>
+    {/if}
 
     <section id="schedule" aria-labelledby="app-schedule" class="max-sm:hidden">
         <h2 id="app-schedule" class="sr-only">Schedule</h2>

@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -101,6 +101,7 @@ final readonly class GoTooling
             'gateways' => array_values(array_unique(array_filter((array) ($data['gateways'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(self::ENCORE_NAME, $name) === 1))),
             'generated' => ($data['generated'] ?? false) === true,
             'headers' => self::encoreHeaders($data['headers'] ?? []),
+            'buckets' => array_values(array_unique(array_filter((array) ($data['buckets'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(self::ENCORE_NAME, $name) === 1))),
         ];
     }
 

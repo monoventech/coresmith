@@ -86,6 +86,8 @@ use App\Services\Server\PortAllocator;
 use App\Services\SlugGenerator;
 use App\Services\SSH\HostKeyFingerprint;
 use App\Services\Teams\TeamAccess;
+use App\Stacks\GoFrameworks;
+use App\Stacks\GoTooling;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\RedirectResponse;
@@ -311,6 +313,7 @@ final class ApplicationController extends Controller
                 'sqlite' => $this->sqlite($user, $server, $application),
                 'expected_databases' => app(ExpectedDatabases::class)->banners($application, $request->user()),
                 'databases_href' => route('servers.applications.databases.store', [$server, $application]),
+                'object_storage' => $this->objectStorage($server, $application, $canManageEnvironment),
                 'env' => $canManageEnvironment ? (string) $application->env_variables : null,
                 'settings' => $settings->state($application),
                 'restarts' => $settings->restarts($application) && $user->can('update', $application),
@@ -407,6 +410,34 @@ final class ApplicationController extends Controller
                     'href' => route('servers.applications.deployments.show', [$server, $application, $deployment, 'from' => 'app']),
                 ])->values()->all(),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function objectStorage(Server $server, Application $application, bool $manage): ?array
+    {
+        $declared = $application->framework === GoFrameworks::ENCORE ? (GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore['buckets'] ?? []) : [];
+        $bucket = $application->bucket()->first();
+
+        if ($declared === [] && $bucket === null) {
+            return null;
+        }
+
+        return [
+            'declared' => $declared,
+            'default_folder' => (string) $application->slug,
+            'connected' => $bucket === null ? null : [
+                'endpoint' => $bucket->endpoint,
+                'region' => $bucket->region,
+                'bucket' => $bucket->bucket,
+                'prefix' => $bucket->prefix,
+                'public_base_url' => $bucket->public_base_url,
+                'folders' => array_map(fn(string $declared): string => $bucket->folder((string) $application->slug, $declared), $declared),
+            ],
+            'update_href' => $manage ? route('servers.applications.bucket.update', [$server, $application]) : null,
+            'destroy_href' => $manage ? route('servers.applications.bucket.destroy', [$server, $application]) : null,
+        ];
     }
 
     /**

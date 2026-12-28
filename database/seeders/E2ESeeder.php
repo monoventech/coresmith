@@ -67,6 +67,8 @@ use App\Services\Panel\ProjectPresenter;
 use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessStartAdvice;
 use App\Services\Runtime\JsTooling;
+use App\Services\Runtime\ResolvedRuntime;
+use App\Services\Runtime\Stack;
 use App\Services\Server\Audit\PreProvisioningAudit;
 use App\Services\Server\CertificateCheck;
 use App\Services\Server\PortAllocator;
@@ -356,6 +358,7 @@ final class E2ESeeder extends Seeder
 
         $this->otherTeams($tenant->owner, $password);
         $this->connectionWithoutItsApp($tenant->owner);
+        $this->encoreStorage();
 
         activity()
             ->withProperties(['from' => '0.1.0', 'to' => '0.1.1', 'trigger' => 'auto', 'duration_seconds' => 94, 'signature' => 'unchecked'])
@@ -1228,7 +1231,7 @@ final class E2ESeeder extends Seeder
         ApplicationMove::create(['application_id' => $hull->getKey(), 'team_id' => $harbor->getKey(), 'from_server_id' => $dock->getKey(), 'to_server_id' => $pier->getKey(), 'deployment_id' => $failed->getKey(), 'state' => ApplicationMove::FAILED, 'snapshot' => MoveSnapshot::take($hull->fresh()), 'failure' => $failed->failure_reason, 'finished_at' => now()->subMinutes(30)]);
 
         foreach (array_values(self::PROJECTS) as $index => $code) {
-            $app($dock, "skiff-{$code}", 8600 + $index * 10, ['status' => ApplicationStatus::Pending]);
+            $app($dock, "skiff-{$code}", 8750 + $index * 10, ['status' => ApplicationStatus::Pending]);
 
             $raft = $app($dock, "raft-{$code}", 8800 + $index * 10, ['status' => ApplicationStatus::Pending, 'env_variables' => "APP_ENV=production\nDB_CONNECTION=pgsql\nDB_HOST=127.0.0.1\nDB_DATABASE=raft_{$code}"]);
             $raft->databases()->attach(ManagedDatabase::factory()->postgres()->for($harbor)->for($dock)->create(['name' => "raft_{$code}", 'db_user' => "raft_{$code}"]));
@@ -2046,6 +2049,17 @@ final class E2ESeeder extends Seeder
             'finished_at' => $started->addSeconds(6),
             'created_at' => $started,
         ]);
+    }
+
+    private function encoreStorage(): void
+    {
+        foreach (['chr', 'ffx', 'wbk'] as $index => $browser) {
+            $name = "storage-{$browser}";
+            $tooling = ['mains' => ['.' => $name], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['service' => $name, 'buckets' => ['avatars', 'exports']]];
+            $stack = new Stack(['go' => new ResolvedRuntime('go', '1.27.4', 'go.mod', '>=1.27.4', true)], languageTooling: $tooling);
+            $application = $this->application($name, 8750 + $index * 10, ['type' => ApplicationType::Go, 'framework' => 'encore', ...$stack->applicationAttributes(), 'env_variables' => null]);
+            $this->succeeded($application, 30, 'v1.0.0');
+        }
     }
 
     private function succeeded(Application $application, int $minutesAgo, string $tag): string

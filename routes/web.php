@@ -4,6 +4,7 @@ use App\Http\Controllers\AddApplicationController;
 use App\Http\Controllers\AddServiceController;
 use App\Http\Controllers\AiRequestController;
 use App\Http\Controllers\ApplicationAddressController;
+use App\Http\Controllers\ApplicationBucketController;
 use App\Http\Controllers\ApplicationController;
 use App\Http\Controllers\ApplicationCronJobController;
 use App\Http\Controllers\ApplicationDatabaseController;
@@ -366,6 +367,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::put('servers/{server}/applications/{application}/toggles/{toggle}', [ApplicationToggleController::class, 'update'])
         ->where('toggle', '[a-z_]+')
         ->name('servers.applications.toggles.update');
+    Route::put('servers/{server}/applications/{application}/bucket', [ApplicationBucketController::class, 'update'])
+        ->name('servers.applications.bucket.update');
+    Route::delete('servers/{server}/applications/{application}/bucket', [ApplicationBucketController::class, 'destroy'])
+        ->name('servers.applications.bucket.destroy');
     Route::post('servers/{server}/applications/{application}/cron-jobs', [ApplicationCronJobController::class, 'store'])
         ->name('servers.applications.cron-jobs.store');
     Route::post('servers/{server}/applications/{application}/cron-jobs/sync', [ApplicationCronJobController::class, 'sync'])
