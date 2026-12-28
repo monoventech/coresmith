@@ -35,7 +35,7 @@ final readonly class GoSource
 
     private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
 
-    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx'];
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt'];
 
     /**
      * @param  array<string, list<array{int, string}>>  $lines
@@ -184,7 +184,7 @@ final readonly class GoSource
                 $found['migrations'] = self::encorePath(dirname($file), $matches[1]);
             }
 
-            if (preg_match('/\b(\w+)\.(NewServiceClient|Service)\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === ($matches[2] === 'Service' ? 'env' : 'clients')) {
+            if (preg_match('/\b(\w+)\.(NewServiceClient|Service)\(\s*"([^"]+)"/', $text, $matches) === 1 && in_array($aliases[$matches[1]] ?? null, $matches[2] === 'Service' ? ['env', 'clientrt'] : ['clients'], true)) {
                 $calls[] = $matches[3];
             }
 
@@ -262,6 +262,17 @@ final readonly class GoSource
 
         foreach ($this->encoreLines() as [, , $text]) {
             if (preg_match('/\b(\w+)\.Serve\(/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'gateway') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public function encoreHas(string $directory): bool
+    {
+        foreach (array_keys($this->lines) as $file) {
+            if (str_starts_with($file, rtrim($directory, '/') . '/')) {
                 return true;
             }
         }

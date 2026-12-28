@@ -181,7 +181,7 @@ final readonly class Go implements Language
 
         $resources = GoSource::from($facts)->encoreResources();
 
-        foreach ($resources['calls'] as $name) {
+        foreach (self::encoreCalls($resources, $facts) as $name) {
             $blocker = $this->call($choice, $name);
 
             if ($blocker !== null) {
@@ -206,6 +206,17 @@ final readonly class Go implements Language
         $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
 
         return $blocker === null ? [] : [$blocker];
+    }
+
+    /**
+     * @param  array{calls: list<string>}  $resources
+     * @return list<string>
+     */
+    private static function encoreCalls(array $resources, RepositoryFacts $facts): array
+    {
+        $clients = array_filter((array) ($facts->json('encore.service.json')['clients'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(GoTooling::ENCORE_NAME, $name) === 1);
+
+        return array_values(array_unique([...$resources['calls'], ...$clients]));
     }
 
     private function call(Application $caller, string $name): ?Blocker
@@ -317,7 +328,7 @@ final readonly class Go implements Language
 
         $file = EncoreGateway::from($facts);
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => $resources['calls'], 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways']]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways']]);
     }
 
     /**
@@ -364,7 +375,7 @@ final readonly class Go implements Language
         }
 
         $services = app(EncoreServices::class);
-        $targets = [...$resources['calls'], ...array_column($gateway === null ? [] : app(EncoreGateways::class)->routes($application, $gateway['routes'], $file->name() ?? EncoreServices::name($application)), 'service')];
+        $targets = [...self::encoreCalls($resources, $facts), ...array_column($gateway === null ? [] : app(EncoreGateways::class)->routes($application, $gateway['routes'], $file->name() ?? EncoreServices::name($application)), 'service')];
         $elsewhere = collect(array_values(array_unique($targets)))->filter(fn(string $target): bool => ($found = $services->target($application, $target)) !== null && $found->server_id !== $application->server_id)->values();
 
         if ($elsewhere->isNotEmpty()) {

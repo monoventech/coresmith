@@ -455,6 +455,20 @@ test('an Encore service records its own name and the services it calls', functio
     expect(goToolingFor($facts, framework: 'encore')['encore'])->toMatchArray(['service' => 'orders', 'calls' => ['billing', 'users']]);
 });
 
+test('an Encore service that calls others through the clients Encore generates records those services and has nothing in its way', function () {
+    $facts = goEncoreCaller(
+        "func charge(ctx context.Context) {\n\tbillingopenapi.Charge(ctx)\n}\n",
+        "\t\"orders/encore_gen/clients/billingopenapi\"\n",
+        [
+            'encore.service.json' => "{\"name\": \"orders\", \"lang\": \"go\", \"clients\": [\"billing\", \"users\", \"Not A Name\"]}\n",
+            'encore_gen/clients/billingopenapi/client.go' => "package billingopenapi\n\nimport (\n\t\"context\"\n\n\t\"sdk.encore.dev/v2/appruntime/clientrt\"\n\t\"sdk.encore.dev/v2/clients\"\n)\n\nvar service = clientrt.Service(\"billing\")\n\nfunc Charge(ctx context.Context, opts ...clients.CallOption) ([]byte, error) {\n\treturn clientrt.CallBytes(ctx, service, nil, opts, &clientrt.Request{Method: \"POST\", Path: \"/charge\"})\n}\n",
+        ],
+    );
+
+    expect(goToolingFor($facts, framework: 'encore')['encore']['calls'])->toBe(['billing', 'users'])
+        ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
+});
+
 test('an Encore service that needs what Coresmith cannot give it yet is refused at that line', function (string $body, string $imports, string $reason, string $fix) {
     expect(goBlockers(goEncoreCaller($body, $imports), framework: 'encore'))->toBe([['field' => 'framework', 'reason' => $reason, 'fix' => $fix]]);
 })->with([
@@ -464,11 +478,11 @@ test('an Encore service that needs what Coresmith cannot give it yet is refused 
         "main.go line 10 looks up the frontend web, and Coresmith can't run Encore frontends yet.",
         'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.',
     ],
-    'generated clients' => [
+    'generated clients that are not in the repository' => [
         "func charge() {\n\tbillingapi.Charge(nil, nil)\n}\n",
         "\t\"orders/encore_gen/clients/billingapi\"\n",
-        "main.go line 7 imports orders/encore_gen/clients/billingapi, a client Encore generates, and Coresmith can't run those yet.",
-        'Call the service with clients.NewServiceClient instead.',
+        "main.go line 7 imports orders/encore_gen/clients/billingapi, which Encore generates, and the repository doesn't have it.",
+        "Run encore gen clients in the service's folder and commit encore_gen, then deploy again.",
     ],
 ]);
 

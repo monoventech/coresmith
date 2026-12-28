@@ -95,10 +95,10 @@ final readonly class GoChecks
         $module = GoModule::from($facts);
         $generated = $module === null ? null : $source->encoreGenerated($module->path);
 
-        if ($generated !== null) {
+        if ($generated !== null && $module !== null && !$source->encoreHas(substr($generated[2], strlen($module->path) + 1))) {
             [$file, $number, $package] = $generated;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, a client Encore generates, and Coresmith can't run those yet.", 'Call the service with clients.NewServiceClient instead.');
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, which Encore generates, and the repository doesn't have it.", "Run encore gen clients in the service's folder and commit encore_gen, then deploy again.");
         }
 
         $resources = $source->encoreResources();
