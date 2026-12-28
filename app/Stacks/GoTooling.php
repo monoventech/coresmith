@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>, pubsub: array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>}, frontends: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>, pubsub: array{topics: list<string>, subscriptions: list<array{topic: string, name: string}>}, frontends: list<string>, workers: list<array{name: string, binary: string, args: list<string>, stop: ?int}>}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -104,6 +104,9 @@ final readonly class GoTooling
             'buckets' => array_values(array_unique(array_filter((array) ($data['buckets'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(self::ENCORE_NAME, $name) === 1))),
             'pubsub' => self::encorePubSub($data['pubsub'] ?? null),
             'frontends' => array_values(array_unique(array_filter((array) ($data['frontends'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(EncoreFrontend::NAME, $name) === 1))),
+            'workers' => array_values(array_filter(array_map(fn(mixed $worker): ?array => is_array($worker) && is_string($worker['name'] ?? null) && preg_match(self::ENCORE_JOB, $worker['name']) === 1 && is_string($worker['binary'] ?? null) && preg_match(self::BINARY, $worker['binary']) === 1
+                ? ['name' => $worker['name'], 'binary' => $worker['binary'], 'args' => array_values(array_filter((array) ($worker['args'] ?? []), 'is_string')), 'stop' => is_int($worker['stop'] ?? null) && $worker['stop'] > 0 ? $worker['stop'] : null]
+                : null, (array) ($data['workers'] ?? [])))),
         ];
     }
 

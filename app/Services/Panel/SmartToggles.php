@@ -19,9 +19,12 @@ use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\AutoDeploy\AutoDeployStatus;
 use App\Services\Deployment\EnvironmentFile;
+use App\Services\Deployment\ReleasePaths;
 use App\Services\Process\ProcessManager;
 use App\Services\Runtime\Stack;
 use App\Services\Server\PortAllocator;
+use App\Stacks\EncoreWorkers;
+use App\Stacks\Go;
 use App\Stacks\GoFrameworks;
 use App\Stacks\GoTooling;
 use App\Stacks\Python;
@@ -367,6 +370,8 @@ final class SmartToggles
             $dropped = $wanted === null ? [...$dropped, 'reverb'] : $dropped;
         }
 
+        $dropped = [...$dropped, ...$this->syncEncoreWorkers($application)];
+
         foreach ([self::CELERY, self::CELERY_BEAT] as $key) {
             $name = self::WORKERS[$key][0];
             $wanted = $this->celeryCommand($application, $key);
@@ -528,6 +533,40 @@ final class SmartToggles
     /**
      * @param  array{name: string, command: string}|null  $replacement
      */
+    /**
+     * @return list<string>
+     */
+    private function syncEncoreWorkers(Application $application): array
+    {
+        $workers = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray(((array) $application->stack)['language_tooling'] ?? null)?->encore['workers'] ?? [] : [];
+        $paths = new ReleasePaths($application);
+        $wanted = [];
+
+        foreach ($workers as $worker) {
+            $process = EncoreWorkers::process($worker['name']);
+            $wanted[$process] = ['name' => $process, 'command' => trim($paths->appDirectory($paths->current()) . '/' . Go::BIN . '/' . $worker['binary'] . ' ' . implode(' ', $worker['args'])), 'encore_worker' => $worker['name']];
+        }
+
+        $dropped = [];
+
+        foreach ((array) $application->processes as $process) {
+            if (is_array($process) && isset($process['encore_worker']) && !isset($wanted[$process['name'] ?? ''])) {
+                $this->replaceProcess($application, (string) $process['name']);
+                $dropped[] = (string) $process['name'];
+            }
+        }
+
+        foreach ($wanted as $name => $definition) {
+            $running = collect((array) $application->processes)->first(fn(mixed $process): bool => is_array($process) && ($process['name'] ?? null) === $name);
+
+            if ($running !== $definition) {
+                $this->replaceProcess($application, $name, $definition);
+            }
+        }
+
+        return $dropped;
+    }
+
     private function replaceProcess(Application $application, string $name, ?array $replacement = null): void
     {
         $processes = array_values(array_filter((array) $application->processes, fn(mixed $process): bool => is_array($process) && ($process['name'] ?? null) !== $name));
