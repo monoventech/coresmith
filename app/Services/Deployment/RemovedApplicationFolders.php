@@ -34,7 +34,7 @@ final class RemovedApplicationFolders
      */
     public function due(Server $server): Collection
     {
-        return $this->pick(Application::withTrashed()->where('server_id', $server->getKey())->get());
+        return $this->pick(Application::withTrashed()->where('server_id', $server->getKey())->orderBy('deleted_at')->orderBy('id')->get());
     }
 
     /**
