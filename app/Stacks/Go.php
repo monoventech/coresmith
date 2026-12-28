@@ -223,15 +223,17 @@ final readonly class Go implements Language
         $gateway = $file->gateway();
         $blocker = $gateway === null ? null : $gateways->problem($choice, $gateway['routes'], $name);
         $blocker ??= $name === null ? null : $gateways->clashes($choice, $file->expose(), $name);
-        $blocker ??= $this->topicsElsewhere($choice, GoSource::from($facts)->encorePubSub()['topics']);
+        $elsewhere = $choice->activeMove === null ? $this->topicElsewhere($choice, GoSource::from($facts)->encorePubSub()['topics']) : null;
+        $blocker ??= $elsewhere === null ? null : new Blocker('framework', "{$elsewhere[0]->name} also uses the topic {$elsewhere[1]} and runs on {$elsewhere[0]->server->name}. Each server keeps its own topics, so messages between the two would never arrive.", "Run both on one server: move {$elsewhere[0]->name} to {$choice->server->name}, or move this app to {$elsewhere[0]->server->name}.");
 
         return $blocker === null ? [] : [$blocker];
     }
 
     /**
      * @param  list<string>  $topics
+     * @return array{Application, string}|null
      */
-    private function topicsElsewhere(Application $choice, array $topics): ?Blocker
+    private function topicElsewhere(Application $choice, array $topics): ?array
     {
         if ($topics === []) {
             return null;
@@ -243,7 +245,7 @@ final readonly class Go implements Language
             $shared = array_values(array_intersect($topics, GoTooling::fromArray(((array) $other->stack)['language_tooling'] ?? null)?->encore['pubsub']['topics'] ?? []));
 
             if ($shared !== [] && $other->current_release !== null && $other->server_id !== $choice->server_id && EncoreServices::scope($other) === $scope) {
-                return new Blocker('framework', "{$other->name} also uses the topic {$shared[0]} and runs on {$other->server->name}. Topics stay on the server they run on, so messages between the two would never arrive.", "Run both on one server: move {$other->name} to {$choice->server->name}, or move this app to {$other->server->name}.");
+                return [$other, $shared[0]];
             }
         }
 
@@ -428,6 +430,12 @@ final readonly class Go implements Language
 
         foreach ($specs['refused'] as $spec) {
             $notes[] = "encore: Coresmith reads an OpenAPI spec only from a .yaml, .yml or .json file inside the service's folder, with letters, digits, dots, dashes, underscores and slashes in its path, so it skipped {$spec}. Rename or move it, or list its headers in the gateway's allow_headers and expose_headers.";
+        }
+
+        $elsewhere = $application->exists && $application->activeMove !== null ? $this->topicElsewhere($application, GoSource::from($facts)->encorePubSub()['topics']) : null;
+
+        if ($elsewhere !== null) {
+            $notes[] = "encore: {$elsewhere[0]->name} also uses the topic {$elsewhere[1]} and runs on {$elsewhere[0]->server->name}, so messages between the two won't arrive until both run on one server.";
         }
 
         if (($facts->json('encore.service.json')['type'] ?? null) === 'encore-api') {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Models\EncoreBroker;
 use App\Models\Server;
 use App\Services\Deployment\EncoreInfraConfig;
@@ -161,9 +162,21 @@ test('a service that shares a topic with a service of its app on another server 
     $facts = encorePubSubFacts(['main.go' => "var Signups = pubsub.Named[*SignupEvent](\"signups\")\n\nvar _ = pubsub.NewSubscription(Signups, \"bill\", pubsub.SubscriptionConfig[*SignupEvent]{Handler: bill})\n"]);
     $blockers = fn(): array => array_map(fn(Blocker $blocker): array => $blocker->toArray(), ApplicationType::Go->language()->checks($choice, 'encore', $facts, 'x86_64'));
 
-    expect($blockers())->toBe([['field' => 'framework', 'reason' => 'users also uses the topic signups and runs on web-2. Topics stay on the server they run on, so messages between the two would never arrive.', 'fix' => 'Run both on one server: move users to web-1, or move this app to web-2.']]);
+    expect($blockers())->toBe([['field' => 'framework', 'reason' => 'users also uses the topic signups and runs on web-2. Each server keeps its own topics, so messages between the two would never arrive.', 'fix' => 'Run both on one server: move users to web-1, or move this app to web-2.']]);
 
     Application::query()->where('slug', 'users')->update(['repository_branch' => 'staging']);
 
     expect($blockers())->toBe([]);
+});
+
+test("a service moving to another server ahead of the rest of its app isn't refused, and its deploy says messages wait for the others", function () {
+    $server = Server::factory()->create(['name' => 'web-1']);
+    $other = Server::factory()->for($server->team)->create(['name' => 'web-2']);
+    $choice = encorePubSubApp($server, ['topics' => ['signups'], 'subscriptions' => []], ['slug' => 'billing', 'name' => 'billing']);
+    encorePubSubApp($other, ['topics' => ['signups'], 'subscriptions' => []], ['team_id' => $server->team_id]);
+    ApplicationMove::factory()->create(['application_id' => $choice->id, 'from_server_id' => $other->id, 'to_server_id' => $server->id]);
+    $facts = encorePubSubFacts(['main.go' => "var Signups = pubsub.Named[*SignupEvent](\"signups\")\n"]);
+
+    expect(ApplicationType::Go->language()->checks($choice->fresh(), 'encore', $facts, 'x86_64'))->toBe([])
+        ->and(ApplicationType::Go->language()->deployNotes($choice->fresh(), $facts))->toContain("encore: users also uses the topic signups and runs on web-2, so messages between the two won't arrive until both run on one server.");
 });
