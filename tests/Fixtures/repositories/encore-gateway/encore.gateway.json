@@ -1,0 +1,4 @@
+{
+    "name": "api",
+    "expose": [{"service": "users", "path": "/users/{id}"}]
+}
