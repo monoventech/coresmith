@@ -147,7 +147,11 @@ final readonly class Go implements Language
 
     public function route(Application $application): Route
     {
-        return $this->saved($application)?->grpc === true ? Route::ReverseProxyHttp2 : Route::ReverseProxy;
+        return match (true) {
+            $this->saved($application)?->grpc === true => Route::ReverseProxyHttp2,
+            $application->framework === GoFrameworks::ENCORE => Route::ReverseProxyWithGrpc,
+            default => Route::ReverseProxy,
+        };
     }
 
     public function storageSeed(Application $application): StorageSeed
@@ -391,6 +395,10 @@ final readonly class Go implements Language
 
         foreach ($specs['refused'] as $spec) {
             $notes[] = "encore: Coresmith reads an OpenAPI spec only from a .yaml, .yml or .json file inside the service's folder, with letters, digits, dots, dashes, underscores and slashes in its path, so it skipped {$spec}. Rename or move it, or list its headers in the gateway's allow_headers and expose_headers.";
+        }
+
+        if (($facts->json('encore.service.json')['type'] ?? null) === 'encore-api') {
+            $notes[] = "encore: Coresmith doesn't read Expose lists in Go code, so gateways don't route the endpoints they name. If this service has them, list those routes under api.expose in encore.service.json.";
         }
 
         $file = EncoreGateway::from($facts);

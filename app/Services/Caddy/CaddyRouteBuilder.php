@@ -13,6 +13,7 @@ use App\Exceptions\InvalidRouteConfigException;
 use App\Models\Application;
 use App\Models\ServerFrontDoor;
 use App\Services\Address\DomainTwins;
+use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Panel\Reverb;
 use App\Services\SafeName;
 use App\Stacks\GoFrameworks;
@@ -295,6 +296,7 @@ final class CaddyRouteBuilder
         $route = $application->type->language()->route($application);
 
         return [
+            ...($route === Route::ReverseProxyWithGrpc ? [['match' => [EncoreDispatcher::GRPC], 'handle' => [self::ENCORE_HEADERS, ['handler' => 'reverse_proxy', 'transport' => ['protocol' => 'http', 'versions' => ['h2c', '2']], 'upstreams' => [['dial' => '127.0.0.1:' . $application->base_port]]]], 'terminal' => true]] : []),
             [
                 'handle' => [
                     ...($application->framework === GoFrameworks::ENCORE ? [self::ENCORE_HEADERS] : []),
@@ -414,7 +416,7 @@ final class CaddyRouteBuilder
                 ],
                 ['handle' => [['handler' => 'file_server']]],
             ],
-            Route::ReverseProxy => [
+            Route::ReverseProxy, Route::ReverseProxyWithGrpc => [
                 ['handle' => [[
                     'handler' => 'reverse_proxy',
                     'upstreams' => [['dial' => '127.0.0.1:' . $application->base_port]],

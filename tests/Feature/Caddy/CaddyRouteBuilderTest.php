@@ -275,7 +275,8 @@ test('an app that answers from its own server keeps serving its own files', func
 test("an Encore app's route deletes Encore's cron and Request Context headers from every request, as Encore's gateway does, and other apps' routes leave headers alone", function () {
     $requestHeaders = fn(Application $application): array => collect(builtHandlers((new CaddyRouteBuilder)->build($application)))->filter(fn(array $handler): bool => isset($handler['request']))->values()->all();
 
-    expect($requestHeaders(phpApp(['type' => ApplicationType::Go, 'framework' => 'encore'])))->toBe([
-        ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger', 'X-Encore-Meta-Ctx-*']]],
-    ])->and($requestHeaders(phpApp()))->toBe([]);
+    $encore = ['handler' => 'headers', 'request' => ['delete' => ['X-Encore-Cron-Execution', 'X-Encore-Cron-Trigger', 'X-Encore-Meta-Ctx-*']]];
+
+    expect($requestHeaders(phpApp(['type' => ApplicationType::Go, 'framework' => 'encore'])))->toBe([$encore, $encore])
+        ->and($requestHeaders(phpApp()))->toBe([]);
 });
