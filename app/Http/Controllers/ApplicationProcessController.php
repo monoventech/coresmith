@@ -31,7 +31,7 @@ final class ApplicationProcessController extends Controller
 
         RestartAppProcess::dispatch($application, $process, $request->user());
 
-        return back()->with('success', 'Restarting ' . RestartAppProcess::describe($process) . '.');
+        return back()->with('success', 'Restarting ' . RestartAppProcess::describe($process, $application) . '.');
     }
 
     public function restartAll(Request $request, Server $server, Application $application, ProcessManager $processes, AppSettings $settings): RedirectResponse

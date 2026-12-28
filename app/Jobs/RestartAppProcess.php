@@ -33,8 +33,21 @@ final class RestartAppProcess implements ShouldQueue
         $this->onQueue('server-tasks');
     }
 
-    public static function describe(?string $process): string
+    public static function worker(Application $application, string $process): ?string
     {
+        $entry = collect((array) $application->processes)->first(fn(mixed $entry): bool => is_array($entry) && ($entry['name'] ?? null) === $process && is_string($entry['encore_worker'] ?? null));
+
+        return $entry['encore_worker'] ?? null;
+    }
+
+    public static function describe(?string $process, ?Application $application = null): string
+    {
+        $worker = $process === null || $application === null ? null : self::worker($application, $process);
+
+        if ($worker !== null) {
+            return "the {$worker} worker";
+        }
+
         return match ($process) {
             null => 'every process',
             'php', 'web' => 'the web process',

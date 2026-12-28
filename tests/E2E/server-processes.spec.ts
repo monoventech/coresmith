@@ -1,4 +1,4 @@
-import { applicationRow, blockingViolations, expect, gotoServer, isMobile, test, useTheme } from './support/fixtures'
+import { applicationRow, blockingViolations, expect, gotoApplication, gotoServer, isMobile, test, useTheme } from './support/fixtures'
 
 test.describe("a server's processes", () => {
     test("each app's row sums up its processes, naming trouble before counting what runs", async ({
@@ -35,6 +35,20 @@ test.describe("a server's processes", () => {
         )
     })
 
+    test("an Encore worker's row shows the name encore.service.json gives it, and its restart button says so", async ({
+        page
+    }) => {
+        await gotoApplication(page, 'busy-01', 'busy-orders')
+
+        const card = page.getByTestId('processes-card')
+        const row = card.getByTestId('process-orderreconciler')
+
+        await expect(row).toContainText('order-reconciler')
+        await expect(row).toContainText('Encore worker')
+        await expect(row.getByRole('button', { name: 'Restart order-reconciler' })).toBeVisible()
+        await expect(card).not.toContainText('Orderreconciler')
+    })
+
     for (const theme of ['light', 'dark'] as const) {
         test(`the server page and an app's processes are accessible in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)
@@ -45,6 +59,14 @@ test.describe("a server's processes", () => {
 
             await applicationRow(page, 'busy-shop').click()
             await expect(page.getByTestId('processes-card').getByTestId('toggle-reverb')).toContainText('Failed')
+
+            expect(await blockingViolations(page)).toEqual([])
+        })
+
+        test(`an Encore worker's process row is accessible in ${theme}`, async ({ page }) => {
+            await useTheme(page, theme)
+            await gotoApplication(page, 'busy-01', 'busy-orders')
+            await expect(page.getByTestId('processes-card').getByTestId('process-orderreconciler')).toContainText('Encore worker')
 
             expect(await blockingViolations(page)).toEqual([])
         })
