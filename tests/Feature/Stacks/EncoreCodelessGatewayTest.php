@@ -82,11 +82,6 @@ test('an encore.gateway.json Coresmith cannot run is refused before the build, s
         "encore.gateway.json has default, which isn't one of Encore's gateway settings.",
         'Remove it, or correct its name.',
     ],
-    'gRPC' => [
-        ['name' => 'api', 'expose' => [['service' => 'shop', 'grpc' => ['shop.v1.ProductService']]]],
-        'encore.gateway.json routes gRPC through the gateway api, and Coresmith routes only HTTP paths through Encore gateways.',
-        'Remove the grpc rule, and reach the gRPC service at its own address.',
-    ],
 ]);
 
 test('a folder with neither go.mod nor encore.gateway.json is still not a Go app', function () {

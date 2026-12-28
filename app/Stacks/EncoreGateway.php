@@ -107,15 +107,7 @@ final readonly class EncoreGateway
             }
 
             foreach ($rules as $rule) {
-                $kind = self::kind($rule, $names);
-
-                if ($kind === 'grpc') {
-                    $through = $names === 'service' ? $gateway : 'the gateway ' . $rule['gateway'];
-
-                    return new Blocker('framework', "{$this->file} routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Remove the grpc rule, and reach the gRPC service at its own address.');
-                }
-
-                if ($kind === null) {
+                if (self::kind($rule, $names) === null) {
                     return $this->unreadable($rule, $names);
                 }
             }
@@ -180,14 +172,22 @@ final readonly class EncoreGateway
         $routes = [];
 
         foreach (array_slice($rules, 0, self::MAX_RULES) as $rule) {
-            if (self::kind($rule, $names) !== 'route') {
+            $kind = self::kind($rule, $names);
+
+            if ($kind === null) {
                 continue;
             }
 
-            $route = array_key_exists('path', $rule) ? [$names => $rule[$names], 'path' => $rule['path']] : [$names => $rule[$names], 'path' => $rule['src'], 'service_path' => $rule['dst']];
+            $found = match (true) {
+                $kind === 'grpc' => array_map(fn(string $name): array => [$names => $rule[$names], 'path' => self::grpcPath($name)], $rule['grpc']),
+                array_key_exists('path', $rule) => [[$names => $rule[$names], 'path' => $rule['path']]],
+                default => [[$names => $rule[$names], 'path' => $rule['src'], 'service_path' => $rule['dst']]],
+            };
 
-            if (!in_array($route, $routes, true)) {
-                $routes[] = $route;
+            foreach ($found as $route) {
+                if (!in_array($route, $routes, true)) {
+                    $routes[] = $route;
+                }
             }
         }
 
@@ -247,7 +247,7 @@ final readonly class EncoreGateway
         sort($keys);
 
         return match ($keys) {
-            ['grpc'] => 'grpc',
+            ['grpc'] => self::grpcNames($rule['grpc']) ? 'grpc' : null,
             ['path'] => self::template($rule['path']) ? 'route' : null,
             ['dst', 'src'] => self::template($rule['src']) && self::template($rule['dst']) && array_diff(self::parameters($rule['dst']), self::parameters($rule['src'])) === [] ? 'route' : null,
             default => null,
@@ -259,10 +259,41 @@ final readonly class EncoreGateway
      */
     private function unreadable(mixed $rule, string $names): Blocker
     {
-        $example = $names === 'service' ? '{"service": "users", "path": "/users/{id}"}' : '{"gateway": "api", "path": "/products/{id}"}';
         $json = json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        $reason = "{$this->file} has an expose rule Coresmith can't read: " . mb_strimwidth((string) $json, 0, 200, '…') . '.';
 
-        return new Blocker('framework', "{$this->file} has an expose rule Coresmith can't read: " . mb_strimwidth((string) $json, 0, 200, '…') . '.', "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
+        if (is_array($rule) && array_key_exists('grpc', $rule)) {
+            $side = $names === 'service' ? '"service": "users"' : '"gateway": "api"';
+
+            return new Blocker('framework', $reason, "Write it like {{$side}, \"grpc\": [\"users.v1.UserService.GetUser\"]}, naming each gRPC service or method in full.");
+        }
+
+        $example = $names === 'service' ? '{"service": "users", "path": "/users/{id}"}' : '{"gateway": "api", "path": "/products/{id}"}';
+
+        return new Blocker('framework', $reason, "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
+    }
+
+    private static function grpcNames(mixed $names): bool
+    {
+        if (!is_array($names) || $names === [] || !array_is_list($names) || count($names) > self::MAX_RULES) {
+            return false;
+        }
+
+        foreach ($names as $name) {
+            if (!is_string($name) || preg_match('/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/', $name) !== 1 || strlen($name) > 255) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function grpcPath(string $name): string
+    {
+        $segments = explode('.', $name);
+        $method = array_pop($segments);
+
+        return ctype_upper($method[0]) && ctype_upper((string) end($segments)[0]) ? '/' . implode('.', $segments) . '/' . $method : "/{$name}/{*method}";
     }
 
     /**

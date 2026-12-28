@@ -147,7 +147,11 @@ final readonly class Go implements Language
 
     public function route(Application $application): Route
     {
-        return $this->saved($application)?->grpc === true ? Route::ReverseProxyHttp2 : Route::ReverseProxy;
+        return match (true) {
+            $application->framework === GoFrameworks::ENCORE => Route::ReverseProxyWithGrpc,
+            $this->saved($application)?->grpc === true => Route::ReverseProxyHttp2,
+            default => Route::ReverseProxy,
+        };
     }
 
     public function storageSeed(Application $application): StorageSeed

@@ -35,7 +35,7 @@ final readonly class GoSource
 
     private const ENCORE_IMPORT = '~^(?:import\s+)?(?:([\w.]+)\s+)?"sdk\.encore\.dev/v2/([^"]+)"$~';
 
-    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt'];
+    private const ENCORE_PROVIDED = ['storage/postgres', 'storage/redis', 'secrets', 'cron', 'clients', 'env', 'gateway', 'reqctx', 'appruntime/clientrt', 'clients/grpcclient', 'clients/streamclient'];
 
     /**
      * @param  array<string, list<array{int, string}>>  $lines

@@ -22,6 +22,8 @@ final readonly class EncoreDispatcher
 
     public const OFFSET = 9;
 
+    public const GRPC = ['header_regexp' => ['Content-Type' => ['pattern' => '^application/grpc']]];
+
     public function __construct(private EncoreServices $services, private EncoreGateways $gateways, private CaddyApiClient $caddy) {}
 
     public static function url(Application $gateway, string $service): string
@@ -54,16 +56,22 @@ final readonly class EncoreDispatcher
             return null;
         }
 
-        $handlers = array_map(fn(string $name): array => $this->handler($gateway, $name), $names);
+        $handlers = array_map(fn(string $name): array => $this->handler($gateway, $name, false), $names);
+        $grpc = array_map(fn(string $name): array => $this->handler($gateway, $name, true), $names);
+        $byHeader = fn(string $name, bool $grpc): array => [['header' => ['X-Encore-Service' => [$name]], ...($grpc ? self::GRPC : [])]];
+        $byPath = fn(string $name, bool $grpc): array => [['path' => ["/{$name}", "/{$name}/*"], ...($grpc ? self::GRPC : [])]];
 
         return [
             '@id' => CaddyRouteBuilder::addressServerId($gateway, self::KIND),
             'listen' => ['127.0.0.1:' . ((int) $gateway->base_port + self::OFFSET)],
+            'protocols' => ['h1', 'h2c'],
             'automatic_https' => ['disable' => true],
             'trusted_proxies' => ['source' => 'static', 'ranges' => ['127.0.0.1/32', '::1/128']],
             'routes' => [
-                ...array_map(fn(string $name, array $handler): array => ['match' => [['header' => ['X-Encore-Service' => [$name]]]], 'handle' => [$handler], 'terminal' => true], $names, $handlers),
-                ...array_map(fn(string $name, array $handler): array => ['match' => [['path' => ["/{$name}", "/{$name}/*"]]], 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => "/{$name}"], $handler], 'terminal' => true], $names, $handlers),
+                ...array_map(fn(string $name, array $handler): array => ['match' => $byHeader($name, true), 'handle' => [$handler], 'terminal' => true], $names, $grpc),
+                ...array_map(fn(string $name, array $handler): array => ['match' => $byHeader($name, false), 'handle' => [$handler], 'terminal' => true], $names, $handlers),
+                ...array_map(fn(string $name, array $handler): array => ['match' => $byPath($name, true), 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => "/{$name}"], $handler], 'terminal' => true], $names, $grpc),
+                ...array_map(fn(string $name, array $handler): array => ['match' => $byPath($name, false), 'handle' => [['handler' => 'rewrite', 'strip_path_prefix' => "/{$name}"], $handler], 'terminal' => true], $names, $handlers),
                 ['handle' => [['handler' => 'static_response', 'status_code' => 404]]],
             ],
         ];
@@ -104,7 +112,7 @@ final readonly class EncoreDispatcher
     /**
      * @return array<string, mixed>
      */
-    private function handler(Application $gateway, string $name): array
+    private function handler(Application $gateway, string $name, bool $grpc): array
     {
         $target = $this->services->target($gateway, $name);
         $address = $target === null ? null : $this->services->url($gateway, $target);
@@ -114,11 +122,11 @@ final readonly class EncoreDispatcher
         }
 
         if (str_starts_with($address, 'http://127.0.0.1:')) {
-            return ['handler' => 'reverse_proxy', 'upstreams' => [['dial' => substr($address, strlen('http://'))]]];
+            return ['handler' => 'reverse_proxy', ...($grpc ? ['transport' => ['protocol' => 'http', 'versions' => ['h2c', '2']]] : []), 'upstreams' => [['dial' => substr($address, strlen('http://'))]]];
         }
 
         $domain = SafeName::assertDomain(substr($address, strlen('https://')));
 
-        return ['handler' => 'reverse_proxy', 'headers' => ['request' => ['set' => ['Host' => [$domain]]]], 'transport' => ['protocol' => 'http', 'tls' => ['server_name' => $domain]], 'upstreams' => [['dial' => "{$domain}:443"]]];
+        return ['handler' => 'reverse_proxy', 'headers' => ['request' => ['set' => ['Host' => [$domain]]]], 'transport' => ['protocol' => 'http', 'tls' => ['server_name' => $domain], ...($grpc ? ['versions' => ['2']] : [])], 'upstreams' => [['dial' => "{$domain}:443"]]];
     }
 }
