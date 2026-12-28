@@ -20,6 +20,7 @@ use App\Services\Deployment\AppSettings;
 use App\Services\Deployment\AppShell;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Deployment\EncoreDispatcher;
+use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\LogSanitizer;
 use App\Services\Deployment\ReleasePaths;
@@ -138,6 +139,7 @@ final class RollbackApplication implements ShouldQueue
             app(EncoreDispatcher::class)->deployed($connection, $this->application, $replaced);
 
             if ($this->application->framework === GoFrameworks::ENCORE) {
+                app(EncoreGuards::class)->sync($connection, $this->application->server);
                 RefreshEncoreCallers::dispatch($this->application);
             }
 

@@ -46,6 +46,7 @@ use App\Services\Deployment\DeploymentOutput;
 use App\Services\Deployment\DeploymentPhases;
 use App\Services\Deployment\DeployScript;
 use App\Services\Deployment\EncoreDispatcher;
+use App\Services\Deployment\EncoreGuards;
 use App\Services\Deployment\EnvironmentFile;
 use App\Services\Deployment\GitFailure;
 use App\Services\Deployment\LiveAnswer;
@@ -720,6 +721,11 @@ final class DeployApplication implements ShouldQueue
             $processes->removeUnits($connection, $application, $dropped);
             $processes->install($connection, $application);
             app(EncoreDispatcher::class)->deployed($connection, $application, $previous);
+
+            if ($application->framework === GoFrameworks::ENCORE) {
+                app(EncoreGuards::class)->sync($connection, $application->server);
+            }
+
             $this->startProcesses($connection, $processes, $application, $phpChanged);
             $this->routeTraffic($connection, $application);
             app(CrontabBuilder::class)->write($connection, $application);

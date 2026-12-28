@@ -161,15 +161,16 @@ test('an Encore deploy notes each declared database that has nothing of its kind
         [10, 'var db = postgres.NewDatabase("urls", postgres.DatabaseConfig{'], [14, 'var Sessions = redis.NewDatabase("sessions", redis.DatabaseConfig{})'],
     ]]);
     $go = ApplicationType::Go->language();
+    $declared = fn(Application $application): array => array_values(array_filter($go->deployNotes($application, $facts), fn(string $note): bool => str_contains($note, ' declares ')));
 
-    expect($go->deployNotes($application, $facts))->toBe([
+    expect($declared($application))->toBe([
         "encore: the service declares the Postgres database urls, and no PostgreSQL database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.",
         "encore: the service declares the Redis database sessions, and no Redis database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.",
     ]);
 
     $application->databases()->attach(ManagedDatabase::factory()->for($server)->for($server->team)->postgres()->create()->getKey());
 
-    expect($go->deployNotes($application->refresh(), $facts))->toHaveCount(1);
+    expect($declared($application->refresh()))->toHaveCount(1);
 });
 
 test('an Encore web unit loads its infrastructure config as a credential, and a worker or a service with none does not', function () {

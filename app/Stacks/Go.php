@@ -352,6 +352,25 @@ final readonly class Go implements Language
                 : "encore: the gateway {$name} routes " . collect($routes)->map(fn(array $route): string => "{$route['path']} to {$route['service']}")->join(', ', ' and ') . '.';
         }
 
+        if (!$application->exists) {
+            return $notes;
+        }
+
+        $domain = $application->openableDomain();
+        $notes[] = "encore: only this repository's services on this server can open port {$application->base_port} directly, " . ($domain === null ? "and this service has no domain, so other apps can't reach it." : "so other apps reach this service at {$domain}.");
+
+        if (GoSource::from($facts)->encoreImportOf('reqctx') === null) {
+            return $notes;
+        }
+
+        $services = app(EncoreServices::class);
+        $targets = [...$resources['calls'], ...array_column($gateway === null ? [] : app(EncoreGateways::class)->routes($application, $gateway['routes'], $file->name() ?? EncoreServices::name($application)), 'service')];
+        $elsewhere = collect(array_values(array_unique($targets)))->filter(fn(string $target): bool => ($found = $services->target($application, $target)) !== null && $found->server_id !== $application->server_id)->values();
+
+        if ($elsewhere->isNotEmpty()) {
+            $notes[] = "encore: Request Context doesn't reach " . $elsewhere->join(', ', ' and ') . ($elsewhere->count() === 1 ? ', which runs on another server.' : ', which run on other servers.');
+        }
+
         return $notes;
     }
 

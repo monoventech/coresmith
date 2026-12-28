@@ -15,6 +15,7 @@ use App\Services\Panel\SsrRoutes;
 use App\Services\Process\ProcessManager;
 use App\Services\Server\FirewallManagerFactory;
 use App\Services\SSH\SSHConnection;
+use App\Stacks\GoFrameworks;
 
 final readonly class ApplicationDetacher
 {
@@ -29,6 +30,10 @@ final readonly class ApplicationDetacher
 
         if ($application->ssr_port !== null && $this->toggles->laravelRustSsr($application)) {
             $this->routes->sync($connection, $server, $application);
+        }
+
+        if ($application->framework === GoFrameworks::ENCORE) {
+            app(EncoreGuards::class)->sync($connection, $server, $application);
         }
 
         if ($application->allDomains() !== []) {

@@ -1062,7 +1062,10 @@ test("an Encore gateway's first deploy takes its name from encore.service.json a
         ->and($unit)->toContain('Environment="ENCORE_GATEWAY_LISTEN=tcp:127.0.0.1:8000"')
         ->and($dispatcher)->toBeInt()
         ->and($dispatcher)->toBeGreaterThan($position('mv -Tf'))
-        ->and($dispatcher)->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"));
+        ->and($dispatcher)->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"))
+        ->and($position('coresmith_encore'))->toBeInt()
+        ->and($position('coresmith_encore'))->toBeLessThan($position("systemctl restart 'coresmith-app-shop-web'"))
+        ->and($commands->first(fn(string $command): bool => str_contains($command, 'coresmith_encore')))->toContain("'8000=caddy,");
 });
 
 test('an Encore gateway deploy that stops before going live leaves its dispatcher alone, so a retry finds its ports free', function () {
