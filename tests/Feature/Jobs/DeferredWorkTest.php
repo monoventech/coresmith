@@ -172,6 +172,53 @@ test('an app with sleeping disabled never sleeps', function () {
     expect($app->fresh()->power_state)->toBe(PowerState::Active);
 });
 
+test('a new app never sleeps on its own', function () {
+    $app = cronApp(['power_state' => PowerState::Active, 'last_request_at' => now()->subDays(30)]);
+
+    withTransport(new FakeSSHTransport, function (): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect($app->fresh()->idle_timeout_minutes)->toBe(0)
+        ->and($app->fresh()->power_state)->toBe(PowerState::Active);
+});
+
+test('an app asleep that may not sleep is woken without waiting for a visit', function () {
+    $app = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $app->server->forceFill(['status' => ServerStatus::Active])->save();
+
+    withTransport(new FakeSSHTransport, function (): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect($app->fresh()->power_state)->toBe(PowerState::Active);
+});
+
+test('an app asleep that may sleep waits for its next visit, and one on a server that is moving, being resized, not answering, waiting on a host key check or disconnected is left alone', function () {
+    $sleepy = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
+    $sleepy->server->forceFill(['status' => ServerStatus::Active])->save();
+    $moving = cronApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $moving->server->forceFill(['status' => ServerStatus::Moving])->save();
+    $resized = cronApp(['slug' => 'resized-app', 'system_user' => 'coresmith-app-ijkl', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $server = $resized->server;
+    $server->forceFill(['status' => ServerStatus::Active, 'cloud_provider_id' => CloudProvider::factory()->for($server->team)->create()->getKey(), 'provider_server_id' => '4711'])->save();
+    CloudTask::start($server, CloudTask::RESIZE, 'wait_off', ['from' => 'cx22', 'to' => 'cx32', 'power_cycle' => true]);
+    $offline = cronApp(['slug' => 'offline-app', 'system_user' => 'coresmith-app-mnop', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $offline->server->forceFill(['status' => ServerStatus::Active, 'unreachable_since' => now()->subHour()])->save();
+    $checking = cronApp(['slug' => 'checking-app', 'system_user' => 'coresmith-app-qrst', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $checking->server->forceFill(['status' => ServerStatus::Active, 'pending_host_key_fingerprint' => 'SHA256:NewNewNewNewNewNewNewNewNewNewNewNewNewNewNew'])->save();
+    $disconnected = cronApp(['slug' => 'disconnected-app', 'system_user' => 'coresmith-app-uvwx', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $disconnected->server->forceFill(['status' => ServerStatus::Disconnected])->save();
+    $transport = new FakeSSHTransport;
+
+    withTransport($transport, function (): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect(collect([$sleepy, $moving, $resized, $offline, $checking, $disconnected])->reject(fn(Application $app): bool => $app->fresh()->power_state === PowerState::Sleeping)->pluck('slug')->all())->toBe([])
+        ->and($transport->connected())->toBeFalse();
+});
+
 test('waking a sleeping app starts it', function () {
     $app = cronApp(['power_state' => PowerState::Sleeping]);
 

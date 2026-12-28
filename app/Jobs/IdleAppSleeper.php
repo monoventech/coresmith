@@ -51,5 +51,13 @@ final class IdleAppSleeper implements ShouldQueue
                     $connections->disconnect($application->server);
                 }
             });
+
+        Application::query()
+            ->where('power_state', PowerState::Sleeping->value)
+            ->where('idle_timeout_minutes', 0)
+            ->whereHas('server', fn(Builder $server): Builder => $server->where('status', ServerStatus::Active->value)->whereNull('unreachable_since')->whereNull('pending_host_key_fingerprint'))
+            ->get()
+            ->reject(fn(Application $application): bool => CloudTask::running($application->server))
+            ->each(fn(Application $application) => WakeApplication::dispatch($application));
     }
 }
