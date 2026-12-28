@@ -349,7 +349,7 @@ final readonly class Go implements Language
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, headers: list<array{path: string, request: list<string>, response: list<string>}>, buckets: list<string>}|null
      */
     private function encore(GoSource $source, RepositoryFacts $facts): ?array
     {
@@ -363,7 +363,7 @@ final readonly class Go implements Language
 
         $file = EncoreGateway::from($facts);
 
-        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers']]);
+        return GoTooling::encore(['postgres' => $resources['postgres'][0] ?? null, 'migrations' => $resources['migrations'], 'redis' => $resources['redis'][0] ?? null, 'secrets' => $resources['secrets'], 'cron' => $cron, 'service' => $facts->json('encore.service.json')['name'] ?? null, 'calls' => self::encoreCalls($resources, $facts), 'gateway' => $file->gateway(), 'expose' => $file->expose(), 'gateways' => $resources['gateways'], 'headers' => OpenApiHeaders::service($facts)['headers'], 'buckets' => $resources['buckets']]);
     }
 
     /**
@@ -385,6 +385,15 @@ final readonly class Go implements Language
             if ($name !== null && !in_array($type, $connected, true)) {
                 $notes[] = "encore: the service declares the {$declared} database {$name}, and no {$engine} database is connected to the app, so the service can't reach it. Connect one on the app's page, then deploy again.";
             }
+        }
+
+        $buckets = array_values(array_unique($resources['buckets']));
+
+        if ($buckets !== [] && $application->exists && !$application->bucket()->exists()) {
+            $names = collect($buckets)->join(', ', ' and ');
+            $notes[] = count($buckets) === 1
+                ? "encore: the service declares the bucket {$names}, and no object storage is connected to the app, so the service can't reach it. Connect a bucket on the app's page, then deploy again."
+                : "encore: the service declares the buckets {$names}, and no object storage is connected to the app, so the service can't reach them. Connect a bucket on the app's page, then deploy again.";
         }
 
         $specs = OpenApiHeaders::service($facts);

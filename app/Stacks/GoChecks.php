@@ -73,7 +73,7 @@ final readonly class GoChecks
         if ($import !== null) {
             [$file, $number, $package] = $import;
 
-            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
+            return new Blocker('framework', "{$file} line {$number} imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, object storage, secrets, cron jobs, gateways, Request Context and calls to its other services.", "Deploy this service with Encore, or remove what uses {$package}.");
         }
 
         $gateway = EncoreGateway::from($facts);

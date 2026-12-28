@@ -240,12 +240,12 @@ test('an Encore v2 service records the Postgres and Redis databases and secrets 
         "\t\"sdk.encore.dev/v2/secrets\"\n\t\"sdk.encore.dev/v2/storage/postgres\"\n\tcache \"sdk.encore.dev/v2/storage/redis\"\n",
     );
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => []])
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'urls', 'migrations' => 'migrations', 'redis' => 'sessions', 'secrets' => ['APIKey', 'WebhookSecret'], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => [], 'buckets' => []])
         ->and(goBlockers($facts, framework: 'encore'))->toBe([]);
 });
 
 test('an Encore v2 service on the SDK alone records no infrastructure', function () {
-    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => []])
+    expect(goToolingFor(goEncoreService('', ''), framework: 'encore')['encore'])->toBe(['postgres' => null, 'migrations' => null, 'redis' => null, 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => [], 'buckets' => []])
         ->and(goToolingFor(goFacts(['go.mod' => goMod(), 'main.go' => goMain('')]))['encore'])->toBeNull();
 });
 
@@ -289,11 +289,11 @@ test('an Encore v2 service that imports more of the SDK than its root is refused
 
     expect(goBlockers($facts, framework: 'encore'))->toBe([[
         'field' => 'framework',
-        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, secrets, cron jobs, gateways, Request Context and calls to its other services.",
+        'reason' => "main.go line 7 imports {$package}, and Coresmith gives an Encore service only Postgres, Redis, object storage, secrets, cron jobs, gateways, Request Context and calls to its other services.",
         'fix' => "Deploy this service with Encore, or remove what uses {$package}.",
     ]]);
 })->with([
-    'object storage' => ['"sdk.encore.dev/v2/storage/objects"', 'sdk.encore.dev/v2/storage/objects'],
+    'ClickHouse' => ['"sdk.encore.dev/v2/storage/clickhouse"', 'sdk.encore.dev/v2/storage/clickhouse'],
     'Pub/Sub under another name' => ['ps "sdk.encore.dev/v2/pubsub"', 'sdk.encore.dev/v2/pubsub'],
     'Pub/Sub with a comment' => ['"sdk.encore.dev/v2/pubsub" // events', 'sdk.encore.dev/v2/pubsub'],
 ]);
@@ -397,7 +397,7 @@ test('commented-out Encore declarations and a name declared twice count once', f
 test("an Encore service that reaches another service's database by name declares it too", function () {
     $facts = goEncoreService("var todo = postgres.Named(\"todo\")\nvar cache = redis.Named(\"sessions\")\n", "\t\"sdk.encore.dev/v2/storage/postgres\"\n\t\"sdk.encore.dev/v2/storage/redis\"\n");
 
-    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => []]);
+    expect(goToolingFor($facts, framework: 'encore')['encore'])->toBe(['postgres' => 'todo', 'migrations' => null, 'redis' => 'sessions', 'secrets' => [], 'cron' => [], 'service' => null, 'calls' => [], 'gateway' => null, 'expose' => [], 'gateways' => [], 'generated' => false, 'headers' => [], 'buckets' => []]);
 });
 
 test('an Encore service records the cron jobs it declares, with each interval as a cron schedule', function () {

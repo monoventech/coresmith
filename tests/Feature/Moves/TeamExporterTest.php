@@ -235,7 +235,7 @@ test('the export leaves billing, history and sign-in settings behind', function 
 
     expect($json)->not->toContain('cus_never_moves')
         ->and($json)->not->toContain('history stays behind')
-        ->and(array_keys(app(TeamExporter::class)->payload($team, $team->owner)))->toBe(['id', 'made_at', 'from', 'edition', 'team', 'members', 'cloud_providers', 'servers', 'source_providers', 'projects', 'applications', 'webhook_endpoints', 'databases', 'replicas', 'services', 'backup_destination', 'package_credentials']);
+        ->and(array_keys(app(TeamExporter::class)->payload($team, $team->owner)))->toBe(['id', 'made_at', 'from', 'edition', 'team', 'members', 'cloud_providers', 'servers', 'source_providers', 'projects', 'applications', 'webhook_endpoints', 'application_buckets', 'databases', 'replicas', 'services', 'backup_destination', 'package_credentials']);
 });
 
 test('a server that is not ready stops the export', function (ServerStatus $status) {
@@ -312,4 +312,21 @@ test('the export says which Coresmith sent it', function () {
 
     expect($selfHosted['edition'])->toBe('self-hosted')
         ->and(app(TeamExporter::class)->payload($team, $team->owner)['edition'])->toBe('cloud');
+});
+
+test("the export carries each app's object storage connection, keys included", function () {
+    $team = teamExporterTeam();
+    $application = $team->applications()->orderBy('id')->firstOrFail();
+    $application->bucket()->create(['endpoint' => 'https://s3.example.com', 'region' => 'eu-central-1', 'bucket' => 'acme-files', 'prefix' => 'site-x7k2mq', 'access_key_id' => 'AKIAFILES', 'secret_access_key' => 'files-secret', 'public_base_url' => 'https://cdn.example.com']);
+
+    expect(app(TeamExporter::class)->payload($team, $team->owner)['application_buckets'])->toBe([[
+        'application' => $application->id,
+        'endpoint' => 'https://s3.example.com',
+        'region' => 'eu-central-1',
+        'bucket' => 'acme-files',
+        'prefix' => 'site-x7k2mq',
+        'access_key_id' => 'AKIAFILES',
+        'secret_access_key' => 'files-secret',
+        'public_base_url' => 'https://cdn.example.com',
+    ]]);
 });

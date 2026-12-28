@@ -237,6 +237,11 @@ class Application extends Model
             ->whereDoesntHave('deployments', fn(Builder $deployments) => $deployments->whereColumn('deployments.release', 'applications.current_release')->where('status', DeploymentStatus::Succeeded)->where('started_at', '>=', $moment));
     }
 
+    public function bucket(): HasOne
+    {
+        return $this->hasOne(ApplicationBucket::class);
+    }
+
     public function databases(): BelongsToMany
     {
         return $this->belongsToMany(ManagedDatabase::class, 'application_database', 'application_id', 'database_id')->withTimestamps()->wherePivotNull('left_at');

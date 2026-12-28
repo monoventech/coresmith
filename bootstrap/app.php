@@ -76,7 +76,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['api_token', 'token', 'variables', 'data_from']);
+        $exceptions->dontFlash(['api_token', 'token', 'variables', 'data_from', 'secret_access_key']);
         $exceptions->dontReport([PlanRefusal::class]);
         $exceptions->shouldRenderJsonWhen(fn(Request $request): bool => $request->is('api/*') || $request->expectsJson());
         $exceptions->render(fn(NotFoundHttpException $e, Request $request) => $request->is('api/v1/*') && ($e->getMessage() === '' || str_starts_with($e->getMessage(), 'No query results')) ? response()->json(['message' => "There's nothing with that ID that this token can see."], 404) : null);

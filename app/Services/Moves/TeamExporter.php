@@ -13,6 +13,7 @@ use App\Enums\Edition;
 use App\Enums\ServerStatus;
 use App\Enums\ServiceStatus;
 use App\Models\Application;
+use App\Models\ApplicationBucket;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
 use App\Models\DatabaseReplica;
@@ -89,6 +90,8 @@ final class TeamExporter
             ])->values()->all(),
             'webhook_endpoints' => WebhookEndpoint::query()->whereIn('application_id', $applications->pluck('id'))->orderBy('id')->get()
                 ->map(fn(WebhookEndpoint $endpoint): array => ['application' => $endpoint->application_id, ...MoveColumns::read($endpoint, MoveColumns::WEBHOOK_ENDPOINTS)])->values()->all(),
+            'application_buckets' => ApplicationBucket::query()->whereIn('application_id', $applications->pluck('id'))->orderBy('id')->get()
+                ->map(fn(ApplicationBucket $bucket): array => ['application' => $bucket->application_id, ...MoveColumns::read($bucket, MoveColumns::APPLICATION_BUCKETS)])->values()->all(),
             'databases' => $team->databases()->with(['extraUsers', 'savedQueries', 'pool', 'applications'])->orderBy('id')->get()
                 ->map(fn(ManagedDatabase $database): array => ['ref' => $database->id, 'server' => $database->server_id, 'project' => $database->project_id, ...MoveColumns::read($database, MoveColumns::DATABASES), 'branch' => $database->branch, 'applications' => $database->applications->modelKeys(), 'users' => $database->extraUsers->map(fn(DatabaseUser $user): array => MoveColumns::read($user, MoveColumns::DATABASE_USERS))->all(), 'queries' => $database->savedQueries->map(fn(SavedQuery $query): array => MoveColumns::read($query, MoveColumns::SAVED_QUERIES))->all(), 'pool' => $database->pool?->running() ? MoveColumns::read($database->pool, MoveColumns::DATABASE_POOL) : null])->values()->all(),
             'replicas' => DatabaseReplica::query()->whereIn('server_id', $servers->modelKeys())->whereIn('replica_server_id', $servers->modelKeys())->orderBy('id')->get()

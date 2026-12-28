@@ -17,6 +17,7 @@ use App\Enums\TeamRole;
 use App\Jobs\LinkRepository;
 use App\Jobs\TakeOverServer;
 use App\Models\Application;
+use App\Models\ApplicationBucket;
 use App\Models\BackupDestination;
 use App\Models\CloudProvider;
 use App\Models\DatabaseEngine;
@@ -233,6 +234,12 @@ final class TeamImporter
         foreach ($this->records($payload, 'webhook_endpoints') as $record) {
             if (isset($applications[(string) ($record['application'] ?? '')])) {
                 (new WebhookEndpoint)->forceFill(['application_id' => $applications[(string) $record['application']], ...MoveColumns::pick($record, MoveColumns::WEBHOOK_ENDPOINTS)])->save();
+            }
+        }
+
+        foreach ($this->records($payload, 'application_buckets') as $record) {
+            if (isset($applications[(string) ($record['application'] ?? '')])) {
+                (new ApplicationBucket)->forceFill(['application_id' => $applications[(string) $record['application']], ...MoveColumns::pick($record, MoveColumns::APPLICATION_BUCKETS)])->save();
             }
         }
 
