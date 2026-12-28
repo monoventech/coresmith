@@ -511,6 +511,16 @@ test('a move code brings a team in once, however the second file came about', fu
         ->and(Team::query()->count())->toBe($teams);
 });
 
+test('a moved app never sleeps on its own, even from a Coresmith that gave every app a 30 minute timeout', function () {
+    $owner = User::factory()->create(['email' => 'owner@acme.test']);
+    $payload = teamImporterPayload();
+    $payload['applications'][0] += ['idle_timeout_minutes' => 30, 'power_state' => 'active'];
+
+    $team = app(TeamImporter::class)->import($payload, teamImporterCode($owner), $owner);
+
+    expect($team->applications()->where('name', 'site')->sole()->idle_timeout_minutes)->toBe(0);
+});
+
 test('an app keeps its object storage connection, keys included, and an older file brings none', function () {
     $owner = User::factory()->create(['email' => 'owner@acme.test']);
     $payload = teamImporterPayload(['application_buckets' => [
