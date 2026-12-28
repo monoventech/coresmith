@@ -1,4 +1,13 @@
-import { applicationRow, blockingViolations, expect, gotoApplication, gotoServer, isMobile, test, useTheme } from './support/fixtures'
+import {
+    applicationRow,
+    blockingViolations,
+    expect,
+    gotoApplication,
+    gotoServer,
+    isMobile,
+    test,
+    useTheme
+} from './support/fixtures'
 
 test.describe("a server's processes", () => {
     test("each app's row sums up its processes, naming trouble before counting what runs", async ({
@@ -8,7 +17,9 @@ test.describe("a server's processes", () => {
 
         await gotoServer(page, 'busy-01')
 
-        await expect(applicationRow(page, 'busy-shop').getByTestId('app-processes')).toHaveText('1 failed, 1 keeps restarting')
+        await expect(applicationRow(page, 'busy-shop').getByTestId('app-processes')).toHaveText(
+            '1 failed, 1 keeps restarting'
+        )
         await expect(applicationRow(page, 'busy-api').getByTestId('app-processes')).toHaveText('2 running')
         await expect(applicationRow(page, 'busy-blog').getByTestId('app-processes')).toHaveText('Sleeping')
     })
@@ -66,7 +77,9 @@ test.describe("a server's processes", () => {
         test(`an Encore worker's process row is accessible in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)
             await gotoApplication(page, 'busy-01', 'busy-orders')
-            await expect(page.getByTestId('processes-card').getByTestId('process-orderreconciler')).toContainText('Encore worker')
+            await expect(page.getByTestId('processes-card').getByTestId('process-orderreconciler')).toContainText(
+                'Encore worker'
+            )
 
             expect(await blockingViolations(page)).toEqual([])
         })
