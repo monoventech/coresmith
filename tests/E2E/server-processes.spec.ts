@@ -75,6 +75,27 @@ test.describe("a server's processes", () => {
         await expect(page.getByTestId('logs-processes')).not.toContainText('orderreconciler')
     })
 
+    test("between phone and desktop widths, a busy app's processes fit the card, with memory and start under each state", async ({
+        page
+    }) => {
+        await page.setViewportSize({ width: 700, height: 1000 })
+        await gotoApplication(page, 'busy-01', 'busy-shop')
+
+        const card = page.getByTestId('processes-card')
+        const edge = await card.boundingBox()
+        const logs = await card.getByRole('link', { name: /log/i }).all()
+
+        expect(logs.length).toBeGreaterThan(1)
+
+        for (const log of logs) {
+            const box = await log.boundingBox()
+
+            expect(box !== null && edge !== null && box.x + box.width <= edge.x + edge.width).toBe(true)
+        }
+
+        await expect(card.getByTestId('process-web').getByText('100 MB · since')).toBeVisible()
+    })
+
     for (const theme of ['light', 'dark'] as const) {
         test(`the server page and an app's processes are accessible in ${theme}`, async ({ page }) => {
             await useTheme(page, theme)

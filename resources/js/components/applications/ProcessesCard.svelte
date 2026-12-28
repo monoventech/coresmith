@@ -46,6 +46,10 @@
         default: 'text-muted-foreground'
     }
 
+    function facts(row: ProcessRow): string {
+        return [row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')
+    }
+
     function toggleFor(key: string | null): T | null {
         return key === null ? null : (toggles.find((toggle) => toggle.key === key) ?? null)
     }
@@ -108,8 +112,8 @@
                     <th scope="col" class="py-2 pr-3 pl-5.5 font-medium">Process</th>
                     <th scope="col" class="px-3 py-2 font-medium">On</th>
                     <th scope="col" class="px-3 py-2 font-medium">State</th>
-                    <th scope="col" class="px-3 py-2 font-medium">Memory</th>
-                    <th scope="col" class="px-3 py-2 font-medium">Started</th>
+                    <th scope="col" class="px-3 py-2 font-medium max-md:hidden">Memory</th>
+                    <th scope="col" class="px-3 py-2 font-medium max-md:hidden">Started</th>
                     <th scope="col" class="py-2 pr-5.5 pl-3"><span class="sr-only">Actions</span></th>
                 </tr>
             </thead>
@@ -138,7 +142,7 @@
                                     </div>
                                     {#if row.description}
                                         <div
-                                            class="text-[12.5px] wrap-anywhere text-muted-foreground"
+                                            class="text-[12.5px] wrap-break-word text-muted-foreground"
                                             id="process-{row.key}-description"
                                         >
                                             {row.description}
@@ -163,17 +167,17 @@
                         <td class="px-3 py-3 max-sm:col-span-2 max-sm:p-0 max-sm:pl-4.5">
                             <span class={cn('text-[13px]', words[now.tone] ?? words.default)}>{now.label}</span>
                             {#if row.memory || row.since}
-                                <span class="text-[12px] text-muted-foreground sm:hidden">
-                                    {` · ${[row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')}`}
+                                <span class="text-[12px] text-muted-foreground sm:block md:hidden">
+                                    <span class="sm:hidden">{' · '}</span>{facts(row)}
                                 </span>
                             {/if}
                         </td>
                         <td
-                            class="px-3 py-3 font-mono text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden"
+                            class="px-3 py-3 font-mono text-[12.5px] whitespace-nowrap text-muted-foreground max-md:hidden"
                         >
                             {row.memory ?? ''}
                         </td>
-                        <td class="px-3 py-3 text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden">
+                        <td class="px-3 py-3 text-[12.5px] whitespace-nowrap text-muted-foreground max-md:hidden">
                             {row.since ?? ''}
                         </td>
                         <td
