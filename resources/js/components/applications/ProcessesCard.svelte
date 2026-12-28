@@ -167,8 +167,9 @@
                         <td class="px-3 py-3 max-sm:col-span-2 max-sm:p-0 max-sm:pl-4.5">
                             <span class={cn('text-[13px]', words[now.tone] ?? words.default)}>{now.label}</span>
                             {#if row.memory || row.since}
-                                <span class="text-[12px] text-muted-foreground sm:block md:hidden">
-                                    <span class="sm:hidden">{' · '}</span>{facts(row)}
+                                <span class="text-[12px] text-muted-foreground sm:hidden">{` · ${facts(row)}`}</span>
+                                <span class="block text-[12px] text-muted-foreground max-sm:hidden md:hidden">
+                                    {facts(row)}
                                 </span>
                             {/if}
                         </td>

@@ -105,8 +105,12 @@ test.describe("a server's processes", () => {
 
         const card = page.getByTestId('processes-card')
 
-        await expect(card.getByTestId('process-web').getByText('100 MB · since')).toBeVisible()
-        await expect(card.getByTestId('toggle-queue_worker').getByText('60 MB · since')).toBeVisible()
+        await expect(card.getByTestId('process-web').getByText('100 MB · since').filter({ visible: true })).toHaveCount(
+            1
+        )
+        await expect(
+            card.getByTestId('toggle-queue_worker').getByText('60 MB · since').filter({ visible: true })
+        ).toHaveCount(1)
     })
 
     for (const theme of ['light', 'dark'] as const) {
