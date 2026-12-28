@@ -16,6 +16,7 @@ enum Route
     case ReverseProxyWithGrpc;
     case FileServer;
     case SinglePage;
+    case EncoreFrontend;
 
     public function servesFiles(): bool
     {

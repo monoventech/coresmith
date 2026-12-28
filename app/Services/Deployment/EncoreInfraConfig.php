@@ -18,7 +18,7 @@ use Illuminate\Support\Collection;
 
 final readonly class EncoreInfraConfig
 {
-    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services, private EncoreGateways $gateways, private EncoreBrokers $brokers) {}
+    public function __construct(private DatabaseConnections $connections, private EnvironmentFile $environment, private EncoreServices $services, private EncoreGateways $gateways, private EncoreBrokers $brokers, private EncoreFrontends $frontends) {}
 
     /**
      * @param  array<string, mixed>|null  $stack
@@ -29,7 +29,7 @@ final readonly class EncoreInfraConfig
         $stack ??= (array) $application->stack;
         $encore = $application->framework === GoFrameworks::ENCORE ? GoTooling::fromArray($stack['language_tooling'] ?? null)?->encore : null;
 
-        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === [] && $encore['pubsub']['topics'] === []) ? null : $encore;
+        return $encore === null || ($encore['postgres'] === null && $encore['redis'] === null && $encore['secrets'] === [] && $encore['calls'] === [] && $encore['gateway'] === null && $encore['gateways'] === [] && $encore['buckets'] === [] && $encore['pubsub']['topics'] === [] && $encore['frontends'] === []) ? null : $encore;
     }
 
     /**
@@ -122,7 +122,7 @@ final readonly class EncoreInfraConfig
             $gateways[$service] = [
                 'origins' => $this->gateways->origins($application),
                 'routes' => array_map(fn(array $route): array => ['path' => $route['path'], 'service' => $route['service'], ...(isset($route['service_path']) ? ['service_path' => $route['service_path']] : [])], $routes),
-                ...$this->gateways->settings($application, $encore['gateway']['settings'], $routes, $encore['gateway']['auto']),
+                ...$this->credentialed($this->gateways->settings($application, $encore['gateway']['settings'], $routes, $encore['gateway']['auto']), $this->frontends->origins($application, $service)),
             ];
         }
 
@@ -130,12 +130,38 @@ final readonly class EncoreInfraConfig
             $gateways[$name] ??= ['origins' => $this->gateways->addresses($application, $this->gateways->host($application, $name))];
         }
 
+        $frontends = [];
+
+        foreach ($encore['frontends'] as $name) {
+            $frontend = $this->frontends->find($application, $name);
+            $origins = $frontend === null ? [] : EncoreGateways::urls($frontend);
+            $frontends[$name] = ['origins' => $origins === [] ? [EncoreServices::UNREACHABLE] : $origins];
+        }
+
         return [
+            ...($frontends === [] ? [] : ['frontends' => $frontends]),
             ...($service !== null && ($encore['calls'] !== [] || $hosted) ? ['hosted_services' => [$service]] : []),
             ...($hosted ? ['hosted_gateways' => [$service]] : []),
             ...($gateways === [] ? [] : ['gateways' => $gateways]),
             ...($discovery === [] ? [] : ['service_discovery' => $discovery]),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     * @param  list<string>  $origins
+     * @return array<string, mixed>
+     */
+    private function credentialed(array $settings, array $origins): array
+    {
+        if ($origins === []) {
+            return $settings;
+        }
+
+        $cors = is_array($settings['cors'] ?? null) ? $settings['cors'] : [];
+        $own = is_array($cors['allow_origins_with_credentials'] ?? null) ? $cors['allow_origins_with_credentials'] : [];
+
+        return [...$settings, 'cors' => [...$cors, 'allow_origins_with_credentials' => array_values(array_unique([...$own, ...$origins]))]];
     }
 
     /**

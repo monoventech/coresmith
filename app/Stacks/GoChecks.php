@@ -93,14 +93,6 @@ final readonly class GoChecks
             return $problem;
         }
 
-        $frontend = $source->encoreFrontend();
-
-        if ($frontend !== null) {
-            [$file, $number, $name] = $frontend;
-
-            return new Blocker('framework', "{$file} line {$number} looks up the frontend {$name}, and Coresmith can't run Encore frontends yet.", 'Deploy the frontend as an app of its own and give this service its address in a variable, or deploy this service with Encore.');
-        }
-
         $resources = $source->encoreResources();
 
         foreach (['postgres' => 'Postgres', 'redis' => 'Redis'] as $kind => $label) {

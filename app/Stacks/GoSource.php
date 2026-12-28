@@ -386,19 +386,20 @@ final readonly class GoSource
     }
 
     /**
-     * @return array{string, int, string}|null
+     * @return list<string>
      */
-    public function encoreFrontend(): ?array
+    public function encoreFrontends(): array
     {
         $aliases = $this->encoreAliases();
+        $names = [];
 
-        foreach ($this->encoreLines() as [$file, $number, $text]) {
+        foreach ($this->encoreLines() as [, , $text]) {
             if (preg_match('/\b(\w+)\.Frontend\(\s*"([^"]+)"/', $text, $matches) === 1 && ($aliases[$matches[1]] ?? null) === 'env') {
-                return [$file, $number, $matches[2]];
+                $names[] = $matches[2];
             }
         }
 
-        return null;
+        return array_values(array_unique($names));
     }
 
     /**

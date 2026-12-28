@@ -129,6 +129,10 @@ final readonly class StartingEnvironment
             : [];
 
         foreach (array_diff_key($this->exampleVariables($facts), array_flip([...self::CONNECTION, ...self::MODES, ...self::MANAGED, ...$this->stackKeys($type, $framework)])) as $name => $value) {
+            if (str_contains($name, 'ENCORE_GATEWAY_URL_')) {
+                continue;
+            }
+
             $variables[$name] = preg_match(self::SECRET, $name) === 1 ? '' : $value;
         }
 
