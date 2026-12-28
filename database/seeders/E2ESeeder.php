@@ -2058,7 +2058,7 @@ final class E2ESeeder extends Seeder
             $tooling = ['mains' => ['.' => $name], 'web' => '.', 'vendored' => false, 'templ' => null, 'listen' => [], 'flag' => null, 'grpc' => false, 'goose' => null, 'encore' => ['service' => $name, 'buckets' => ['avatars', 'exports']]];
             $stack = new Stack(['go' => new ResolvedRuntime('go', '1.27.4', 'go.mod', '>=1.27.4', true)], languageTooling: $tooling);
             $application = $this->application($name, 8750 + $index * 10, ['type' => ApplicationType::Go, 'framework' => 'encore', ...$stack->applicationAttributes(), 'env_variables' => null]);
-            $this->succeeded($application, 30, 'v1.0.0');
+            $this->succeeded($application, 4 * 60, 'v1.0.0');
         }
     }
 
