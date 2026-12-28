@@ -73,7 +73,7 @@ final readonly class GoTooling
     }
 
     /**
-     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>}|null
+     * @return array{postgres: ?string, migrations: ?string, redis: ?string, secrets: list<string>, cron: list<array{id: string, path: string, schedule: string, every?: int}>, service: ?string, calls: list<string>, gateway: array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null, expose: list<array{gateway: string, path: string, service_path?: string}>, gateways: list<string>, generated: bool}|null
      */
     public static function encore(mixed $data): ?array
     {
@@ -99,6 +99,7 @@ final readonly class GoTooling
             'gateway' => self::encoreGateway($data['gateway'] ?? null),
             'expose' => self::encoreRoutes($data['expose'] ?? [], 'gateway'),
             'gateways' => array_values(array_unique(array_filter((array) ($data['gateways'] ?? []), fn(mixed $name): bool => is_string($name) && preg_match(self::ENCORE_NAME, $name) === 1))),
+            'generated' => ($data['generated'] ?? false) === true,
         ];
     }
 

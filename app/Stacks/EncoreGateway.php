@@ -28,11 +28,23 @@ final readonly class EncoreGateway
     /**
      * @param  array<mixed>  $service
      */
-    public function __construct(private array $service) {}
+    public function __construct(private array $service, private string $file = 'encore.service.json') {}
 
     public static function from(RepositoryFacts $facts): self
     {
-        return new self($facts->json('encore.service.json'));
+        $service = $facts->json('encore.service.json');
+        $gateway = $facts->json('encore.gateway.json');
+
+        if ($service === [] && $gateway !== []) {
+            return new self(['name' => $gateway['name'] ?? null, 'gateway' => array_diff_key($gateway, ['name' => true])], 'encore.gateway.json');
+        }
+
+        return new self($service);
+    }
+
+    public function codeless(): bool
+    {
+        return $this->file === 'encore.gateway.json';
     }
 
     public function name(): ?string
@@ -75,6 +87,10 @@ final readonly class EncoreGateway
     {
         $gateway = $this->name() === null ? 'a gateway' : "the gateway {$this->name()}";
 
+        if ($this->codeless() && $this->name() === null) {
+            return new Blocker('framework', "encore.gateway.json doesn't give the gateway a name Coresmith can use.", 'Give it a "name" of lowercase letters, digits and dashes that starts with a letter, like "api".');
+        }
+
         if ($this->hosts() && array_key_exists('api', $this->service)) {
             return new Blocker('framework', "encore.service.json hosts {$gateway} and also declares an api, and a service that hosts a gateway can't have endpoints of its own.", 'Move the endpoints into another service and expose them on the gateway.');
         }
@@ -83,7 +99,7 @@ final readonly class EncoreGateway
 
         foreach ($sides as [$names, $rules]) {
             if (!is_array($rules) || !array_is_list($rules) || count($rules) > self::MAX_RULES) {
-                return self::unreadable($rules, $names);
+                return $this->unreadable($rules, $names);
             }
 
             foreach ($rules as $rule) {
@@ -92,16 +108,16 @@ final readonly class EncoreGateway
                 if ($kind === 'grpc') {
                     $through = $names === 'service' ? $gateway : 'the gateway ' . $rule['gateway'];
 
-                    return new Blocker('framework', "encore.service.json routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Remove the grpc rule, and reach the gRPC service at its own address.');
+                    return new Blocker('framework', "{$this->file} routes gRPC through {$through}, and Coresmith routes only HTTP paths through Encore gateways.", 'Remove the grpc rule, and reach the gRPC service at its own address.');
                 }
 
                 if ($kind === null) {
-                    return self::unreadable($rule, $names);
+                    return $this->unreadable($rule, $names);
                 }
             }
         }
 
-        return $this->hosts() ? self::settingsProblem((array) $this->service['gateway']) : null;
+        return $this->hosts() ? $this->settingsProblem((array) $this->service['gateway']) : null;
     }
 
     public static function template(mixed $path): bool
@@ -237,27 +253,29 @@ final readonly class EncoreGateway
     /**
      * @param  'service'|'gateway'  $names
      */
-    private static function unreadable(mixed $rule, string $names): Blocker
+    private function unreadable(mixed $rule, string $names): Blocker
     {
         $example = $names === 'service' ? '{"service": "users", "path": "/users/{id}"}' : '{"gateway": "api", "path": "/products/{id}"}';
         $json = json_encode($rule, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR);
 
-        return new Blocker('framework', 'encore.service.json has an expose rule Coresmith can\'t read: ' . mb_strimwidth((string) $json, 0, 200, '…') . '.', "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
+        return new Blocker('framework', "{$this->file} has an expose rule Coresmith can't read: " . mb_strimwidth((string) $json, 0, 200, '…') . '.', "Write it like {$example}, or with \"src\" and \"dst\" to rewrite the path.");
     }
 
     /**
      * @param  array<mixed>  $section
      */
-    private static function settingsProblem(array $section): ?Blocker
+    private function settingsProblem(array $section): ?Blocker
     {
+        $where = $this->codeless() ? 'encore.gateway.json' : "encore.service.json's gateway section";
+
         foreach (array_keys($section) as $key) {
             if (!in_array($key, self::SECTION, true)) {
-                return new Blocker('framework', "encore.service.json's gateway section has {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
+                return new Blocker('framework', "{$where} has {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
             }
         }
 
         if (($section['cors'] ?? null) === false) {
-            return new Blocker('framework', "encore.service.json's gateway section sets \"cors\": false, and the config Coresmith writes for Encore gateways has no setting for that.", 'Remove "cors": false and list the origins and headers the gateway should allow, or deploy with Encore.');
+            return new Blocker('framework', "{$where} sets \"cors\": false, and the config Coresmith writes for Encore gateways has no setting for that.", 'Remove "cors": false and list the origins and headers the gateway should allow, or deploy with Encore.');
         }
 
         foreach (['cors' => self::CORS, 'csrf' => self::CSRF, 'paths' => self::PATHS] as $key => $schema) {
@@ -268,28 +286,28 @@ final readonly class EncoreGateway
             $value = $section[$key];
 
             if (!is_array($value) || ($value !== [] && array_is_list($value))) {
-                return new Blocker('framework', "encore.service.json's gateway section sets {$key} to something Encore doesn't take.", $key === 'csrf' ? 'Set it to false, or to an object with trusted_origins or insecure_bypass_patterns.' : "Write it as an object of Encore's {$key} settings.");
+                return new Blocker('framework', "{$where} sets {$key} to something Encore doesn't take.", $key === 'csrf' ? 'Set it to false, or to an object with trusted_origins or insecure_bypass_patterns.' : "Write it as an object of Encore's {$key} settings.");
             }
 
             foreach ($value as $name => $setting) {
                 $type = $schema[$name] ?? null;
 
                 if ($type === null) {
-                    return new Blocker('framework', "encore.service.json's gateway section has {$name} under {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
+                    return new Blocker('framework', "{$where} has {$name} under {$key}, which isn't one of Encore's gateway settings.", 'Remove it, or correct its name.');
                 }
 
                 if ($type === 'list' && !self::strings($setting)) {
-                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
+                    return new Blocker('framework', "{$where} sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
                 }
 
                 if ($type === 'mode' && !in_array($setting, self::MODES, true)) {
-                    return new Blocker('framework', "encore.service.json's gateway section sets {$name} under {$key} to something Encore doesn't take.", 'Set it to "reject" or "normalize".');
+                    return new Blocker('framework', "{$where} sets {$name} under {$key} to something Encore doesn't take.", 'Set it to "reject" or "normalize".');
                 }
             }
         }
 
         if (in_array('*', (array) ($section['cors']['allow_origins_with_credentials'] ?? []), true)) {
-            return new Blocker('framework', "encore.service.json's gateway section lists * in allow_origins_with_credentials under cors, which Encore refuses.", 'List the origins that may send credentials, like https://app.example.com.');
+            return new Blocker('framework', "{$where} lists * in allow_origins_with_credentials under cors, which Encore refuses.", 'List the origins that may send credentials, like https://app.example.com.');
         }
 
         return null;

@@ -22,6 +22,11 @@ final readonly class GoChecks
     public function checks(?string $mainPackage, string $framework, RepositoryFacts $facts): array
     {
         $module = GoModule::from($facts);
+        $codeless = EncoreGateway::from($facts);
+
+        if ($module === null && $codeless->codeless()) {
+            return array_values(array_filter([$codeless->problem()]));
+        }
 
         if ($module === null && $facts->exists('encore.app.json')) {
             return [new Blocker('repository', "This is an Encore app, and each of its services is a Go module in its own folder, so there is no go.mod {$facts->at()}.", "Set Folder to one service's folder, the one with its encore.service.json and go.mod.")];

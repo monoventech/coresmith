@@ -32,6 +32,8 @@ final readonly class Go implements Language
 
     private const MIGRATE = 'v4.20.1';
 
+    private const ENCORE_SDK = 'v2.0.6';
+
     public function __construct(private AsdfManager $asdf, private JsCommands $js, private GoDetection $detection, private GoChecks $checks) {}
 
     public function install(Application $application, Stack $stack): array
@@ -41,6 +43,15 @@ final readonly class Go implements Language
 
         if ($tooling === null || $go === null) {
             return [];
+        }
+
+        if (($tooling->encore['generated'] ?? false) === true) {
+            $name = (string) ($tooling->encore['service'] ?? 'gateway');
+            $minor = implode('.', array_slice(explode('.', (string) ($stack->versions()['go'] ?? '')), 0, 2));
+            $module = "module coresmith.gateway/{$name}\n\ngo {$minor}\n\nrequire sdk.encore.dev/v2 " . self::ENCORE_SDK . "\n";
+            $program = "package main\n\nimport (\n\t\"log\"\n\n\t\"sdk.encore.dev/v2/gateway\"\n)\n\nfunc main() {\n\tif err := gateway.Serve(); err != nil {\n\t\tlog.Fatal(err)\n\t}\n}\n";
+
+            return ['printf %s ' . escapeshellarg($module) . ' > go.mod', 'printf %s ' . escapeshellarg($program) . ' > main.go', "{$go} mod tidy"];
         }
 
         return [...($tooling->vendored ? [] : ["case \"\$({$go} env GOWORK)\" in ''|off) {$go} mod download ;; esac"]), ...$this->js->install($stack)];
@@ -175,7 +186,7 @@ final readonly class Go implements Language
 
         $blockers = $this->checks->checks(is_string($main) && $main !== '' ? $main : null, $framework, $facts);
 
-        if ($blockers !== [] || !$choice->exists || $framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
+        if ($blockers !== [] || !$choice->exists || $framework !== GoFrameworks::ENCORE || (GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null && !EncoreGateway::from($facts)->codeless())) {
             return $blockers;
         }
 
@@ -248,6 +259,14 @@ final readonly class Go implements Language
 
     public function tooling(Application $application, RepositoryFacts $facts): array
     {
+        $codeless = EncoreGateway::from($facts);
+
+        if ($codeless->codeless() && GoModule::from($facts) === null) {
+            $name = $codeless->name() ?? 'gateway';
+
+            return (new GoTooling(['.' => $name], '.', false, null, [], null, false, null, GoTooling::encore(['service' => $codeless->name(), 'gateway' => $codeless->gateway(), 'generated' => true])))->toArray();
+        }
+
         $module = GoModule::from($facts);
         $source = GoSource::from($facts);
         $chosen = is_string($application->main_package) && preg_match(GoTooling::PACKAGE, $application->main_package) === 1 && !str_contains($application->main_package, '..') ? $application->main_package : null;
@@ -340,7 +359,7 @@ final readonly class Go implements Language
      */
     private function encoreNotes(Application $application, RepositoryFacts $facts): array
     {
-        if ($application->framework !== GoFrameworks::ENCORE || GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null) {
+        if ($application->framework !== GoFrameworks::ENCORE || (GoModule::from($facts)?->requires('sdk.encore.dev/v2') === null && !EncoreGateway::from($facts)->codeless())) {
             return [];
         }
 
