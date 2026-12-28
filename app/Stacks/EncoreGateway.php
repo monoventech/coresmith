@@ -19,7 +19,7 @@ final readonly class EncoreGateway
 
     private const SECTION = ['expose', 'cors', 'csrf', 'paths', 'tags'];
 
-    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'drop', 'auto_expose_headers' => 'drop', 'debug' => 'drop', 'local' => 'drop'];
+    private const CORS = ['allow_origins_with_credentials' => 'list', 'allow_origins_without_credentials' => 'list', 'allow_headers' => 'list', 'expose_headers' => 'list', 'auto_allow_headers' => 'flag', 'auto_expose_headers' => 'flag', 'debug' => 'drop', 'local' => 'drop'];
 
     private const CSRF = ['trusted_origins' => 'list', 'insecure_bypass_patterns' => 'list'];
 
@@ -63,7 +63,7 @@ final readonly class EncoreGateway
     }
 
     /**
-     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>}|null
+     * @return array{routes: list<array{service: string, path: string, service_path?: string}>, settings: array<string, mixed>, auto: array{allow_headers: bool, expose_headers: bool}}|null
      */
     public function gateway(): ?array
     {
@@ -72,8 +72,9 @@ final readonly class EncoreGateway
         }
 
         $section = (array) $this->service['gateway'];
+        $cors = is_array($section['cors'] ?? null) ? $section['cors'] : [];
 
-        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section)];
+        return ['routes' => self::routes($section['expose'] ?? [], 'service'), 'settings' => self::settings($section), 'auto' => ['allow_headers' => ($cors['auto_allow_headers'] ?? true) !== false, 'expose_headers' => ($cors['auto_expose_headers'] ?? true) !== false]];
     }
 
     /**
@@ -301,6 +302,10 @@ final readonly class EncoreGateway
 
                 if ($type === 'list' && !self::strings($setting)) {
                     return new Blocker('framework', "{$where} sets {$name} under {$key} to something Coresmith can't pass on.", 'Set it to a list of up to 100 strings, each 1 to 512 characters long.');
+                }
+
+                if ($type === 'flag' && !is_bool($setting)) {
+                    return new Blocker('framework', "{$where} sets {$name} under {$key} to something Encore doesn't take.", 'Set it to true or false.');
                 }
 
                 if ($type === 'mode' && !in_array($setting, self::MODES, true)) {

@@ -12,9 +12,12 @@ use App\Models\Application;
 use App\Services\Detection\Blocker;
 use App\Stacks\EncoreGateway;
 use App\Stacks\GoTooling;
+use App\Stacks\OpenApiHeaders;
 
 final readonly class EncoreGateways
 {
+    private const MAX_HEADERS = 100;
+
     public function __construct(private EncoreServices $services) {}
 
     /**
@@ -137,6 +140,43 @@ final readonly class EncoreGateways
         $urls = $this->urls($gateway);
 
         return $urls !== [] ? $urls : [$this->services->url($looker, $gateway) ?? EncoreServices::UNREACHABLE];
+    }
+
+    /**
+     * @param  array<string, mixed>  $settings
+     * @param  list<array{service: string, path: string, service_path?: string}>  $routes
+     * @param  array{allow_headers: bool, expose_headers: bool}  $auto
+     * @return array<string, mixed>
+     */
+    public function settings(Application $gateway, array $settings, array $routes, array $auto): array
+    {
+        $request = [];
+        $response = [];
+
+        foreach ($auto['allow_headers'] || $auto['expose_headers'] ? $routes : [] as $route) {
+            $target = $this->services->target($gateway, $route['service']);
+
+            foreach ($target === null ? [] : (self::encore($target)['headers'] ?? []) as $endpoint) {
+                if (OpenApiHeaders::covers($route['service_path'] ?? $route['path'], $endpoint['path'])) {
+                    OpenApiHeaders::collect($request, $endpoint['request'], self::MAX_HEADERS);
+                    OpenApiHeaders::collect($response, $endpoint['response'], self::MAX_HEADERS);
+                }
+            }
+        }
+
+        $cors = is_array($settings['cors'] ?? null) ? $settings['cors'] : [];
+
+        foreach (['allow_headers' => $auto['allow_headers'] ? $request : [], 'expose_headers' => $auto['expose_headers'] ? $response : []] as $key => $found) {
+            $own = is_array($cors[$key] ?? null) ? $cors[$key] : [];
+            $taken = array_map(fn(mixed $name): string => strtolower((string) $name), $own);
+            $added = array_values(array_filter(array_map(strval(...), array_keys($found)), fn(string $name): bool => !in_array($name, $taken, true)));
+
+            if ($added !== []) {
+                $cors[$key] = array_slice([...$own, ...$added], 0, self::MAX_HEADERS);
+            }
+        }
+
+        return $cors === [] ? $settings : [...$settings, 'cors' => $cors];
     }
 
     /**

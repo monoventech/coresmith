@@ -94,6 +94,7 @@ test('a service that hosts a gateway records its routes and settings, rewrites i
                 'csrf' => ['trusted_origins' => ['https://partner.example.com']],
                 'paths' => ['duplicate_slashes' => 'normalize'],
             ],
+            'auto' => ['allow_headers' => false, 'expose_headers' => true],
         ],
         'expose' => [],
     ])->and(encoreGatewaysBlockers($facts))->toBe([]);
