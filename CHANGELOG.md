@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.92 (2026-12-29)
+
+### Fixed
+- fix: Coresmith's backups no longer fail once its database outgrows PHP's memory limit (#481)
+- fix: an app removed after its release goes live ends the deploy as cancelled, not as a failure (#479)
+
+### Changed
+- test: the audit log and address check browser tests no longer depend on earlier tests or the network (#480)
+
 ## v0.8.91 (2026-12-29)
 
 ### Added
