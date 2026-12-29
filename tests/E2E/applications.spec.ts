@@ -444,6 +444,27 @@ test.describe('changing an application', () => {
         await expect(toggle(page, 'Queue worker')).not.toBeChecked()
     })
 
+    test('a switch keeps keyboard focus while it saves, on a setting and on a process', async ({ page }, testInfo) => {
+        await gotoApplication(page, 'bench-01', own(testInfo, 'scratch'))
+
+        for (const name of ['Maintenance page', 'Queue worker']) {
+            const flipped = toggle(page, name)
+
+            await flipped.focus()
+            await page.keyboard.press('Space')
+
+            await expect(flipped).toBeChecked()
+            await expect(flipped).not.toHaveAttribute('aria-busy')
+            await expect(flipped).toBeFocused()
+
+            await page.keyboard.press('Space')
+
+            await expect(flipped).not.toBeChecked()
+            await expect(flipped).not.toHaveAttribute('aria-busy')
+            await expect(flipped).toBeFocused()
+        }
+    })
+
     test('a process the server keeps running stays switched on', async ({ page }) => {
         await gotoApplication(page, 'forge-01', 'atlas')
 
