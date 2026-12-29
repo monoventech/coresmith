@@ -728,6 +728,16 @@ final class DeployApplication implements ShouldQueue
         }
 
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);
+        $application->refresh();
+
+        if ($application->trashed()) {
+            $this->appendLog('The app was removed while it deployed.');
+            $this->deployment->forceFill(['status' => DeploymentStatus::Cancelled, 'finished_at' => now()])->save();
+            DeploymentUpdated::dispatch($this->deployment);
+
+            return;
+        }
+
         $toggles = app(SmartToggles::class);
         $processes = app(ProcessManager::class);
         $dropped = $toggles->syncDeployTimeProcesses($application);
@@ -744,6 +754,7 @@ final class DeployApplication implements ShouldQueue
             $processes->removeUnits($connection, $application, $dropped);
             $processes->install($connection, $application);
             app(EncoreDispatcher::class)->deployed($connection, $application, $previous);
+            $this->readPowerState($application);
             $this->startProcesses($connection, $processes, $application, $phpChanged);
             $this->routeTraffic($connection, $application);
             app(CrontabBuilder::class)->write($connection, $application);
@@ -1319,6 +1330,12 @@ final class DeployApplication implements ShouldQueue
         return $php !== null && $php !== ($application->runtimeVersions()['php'] ?? null);
     }
 
+    private function readPowerState(Application $application): void
+    {
+        $application->setAttribute('power_state', $application->newQuery()->whereKey($application->getKey())->value('power_state') ?? $application->power_state);
+        $application->syncOriginalAttribute('power_state');
+    }
+
     private function startProcesses(SSHConnection $connection, ProcessManager $processes, Application $application, bool $restart): void
     {
         if (in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
@@ -1417,6 +1434,14 @@ final class DeployApplication implements ShouldQueue
 
         if ($loop === null) {
             $this->appendLog('watch: every process stayed up');
+
+            return;
+        }
+
+        $this->readPowerState($application);
+
+        if (in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
+            $this->appendLog('watch: ' . Str::squish($application->name) . ' was ' . $application->power_state->value . ' while Coresmith watched it, so it was not a crash');
 
             return;
         }

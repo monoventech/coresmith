@@ -717,6 +717,20 @@ test('a release that crash loops after the swap fails the deploy and says to rol
         ->and($deployment->application->fresh()->status)->toBe(ApplicationStatus::Failed);
 });
 
+test('an app its owner stops while the deploy watches it is not a crash, and the deploy succeeds', function () {
+    $deployment = Deployment::factory()->for(deployableApp(['current_release' => '20260101-000000']))->create();
+    $application = $deployment->application;
+    $transport = healthyDeployTransport()
+        ->onCommand("systemctl is-active 'coresmith-app-my-app-fpm'", fn() => Application::query()->whereKey($application->getKey())->update(['power_state' => PowerState::Stopped->value]))
+        ->respondToSequence("systemctl is-active 'coresmith-app-my-app-fpm'", [["active\n", 0], ["inactive\n", 3]]);
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->failure_reason)->toBeNull()
+        ->and($deployment->fresh()->log)->toContain("watch: {$application->name} was stopped while Coresmith watched it, so it was not a crash");
+});
+
 test('a healthy release is watched for a minute before it counts as deployed', function () {
     $deployment = Deployment::factory()->for(deployableApp())->create();
 
