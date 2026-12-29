@@ -44,6 +44,8 @@ test.describe('the audit log', () => {
         page
     }) => {
         await gotoAuditLog(page)
+        await page.getByLabel('What', { exact: true }).selectOption('team')
+        await page.waitForURL((url) => url.searchParams.get('what') === 'team')
 
         const token = events(page).filter({ hasText: 'API token created' }).first()
 
