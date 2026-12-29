@@ -731,9 +731,7 @@ final class DeployApplication implements ShouldQueue
         $application->refresh();
 
         if ($application->trashed()) {
-            $this->appendLog('The app was removed while it deployed.');
-            $this->deployment->forceFill(['status' => DeploymentStatus::Cancelled, 'finished_at' => now()])->save();
-            DeploymentUpdated::dispatch($this->deployment);
+            $this->endAsRemoved();
 
             return;
         }
@@ -762,6 +760,13 @@ final class DeployApplication implements ShouldQueue
         $this->interruptScheduler($connection, $application, $stack);
         $this->reconnecting($connection, DeploymentPhases::WATCH, fn() => $this->pruneOldReleases($connection, $application));
         $this->reconnecting($connection, DeploymentPhases::WATCH, fn() => $this->watchProcesses($connection, $processes, $application));
+
+        if ($this->removed($application)) {
+            $this->endAsRemoved();
+
+            return;
+        }
+
         $this->recordLiveAnswer($connection, $application);
 
         if (DeploymentCancellation::requested($this->deployment)) {
@@ -1330,6 +1335,18 @@ final class DeployApplication implements ShouldQueue
         return $php !== null && $php !== ($application->runtimeVersions()['php'] ?? null);
     }
 
+    private function removed(Application $application): bool
+    {
+        return $application->newQuery()->withTrashed()->whereKey($application->getKey())->value('deleted_at') !== null;
+    }
+
+    private function endAsRemoved(): void
+    {
+        $this->appendLog('The app was removed while it deployed.');
+        $this->deployment->forceFill(['status' => DeploymentStatus::Cancelled, 'finished_at' => now()])->save();
+        DeploymentUpdated::dispatch($this->deployment);
+    }
+
     private function readPowerState(Application $application): void
     {
         $application->setAttribute('power_state', $application->newQuery()->whereKey($application->getKey())->value('power_state') ?? $application->power_state);
@@ -1435,6 +1452,10 @@ final class DeployApplication implements ShouldQueue
         if ($loop === null) {
             $this->appendLog('watch: every process stayed up');
 
+            return;
+        }
+
+        if ($this->removed($application)) {
             return;
         }
 
