@@ -101,7 +101,7 @@ test("Coresmith's own tunnel check isn't read as a visit, so it never wakes a sl
     $process->run();
     unlink($log);
 
-    expect(trim($process->getOutput()))->toBe('other.example.com');
+    expect(array_slice(explode("\n", trim($process->getOutput())), 1))->toBe(['other.example.com']);
 });
 
 test('traffic to a sleeping app queues a wake', function () {
@@ -219,3 +219,55 @@ test('the schedule registers metric collection, sleeping and stale detection', f
 
     expect($names)->toContain($name);
 })->with(['coresmith:collect-metrics', 'coresmith:sleep-idle-apps', 'coresmith:detect-stale-deployments']);
+
+function metricsTrafficLine(string $host): string
+{
+    return json_encode(['request' => ['host' => $host, 'headers' => ['User-Agent' => ['Mozilla/5.0']]]]) . "\n";
+}
+
+/**
+ * @return list<string>
+ */
+function metricsTrafficPass(FakeSSHTransport $transport, SSHConnection $connection, string $log): array
+{
+    $transport->onCommand(MetricsCollector::ACCESS_LOG, function () use ($transport, $log): void {
+        $command = (string) collect($transport->commands())->last();
+        $process = Process::fromShellCommandline(str_replace(escapeshellarg(MetricsCollector::ACCESS_LOG), escapeshellarg($log), $command));
+        $process->run();
+        $transport->respondTo(MetricsCollector::ACCESS_LOG, $process->getOutput());
+    });
+
+    return (new MetricsCollector)->recentHosts($connection);
+}
+
+test('each traffic pass reads the access log from where the last one stopped, and from the start once it was rotated', function () {
+    $transport = new FakeSSHTransport;
+    $connection = metricsConnection($transport);
+    $log = tempnam(sys_get_temp_dir(), 'coresmith-access');
+    file_put_contents($log, metricsTrafficLine('first.example.com') . metricsTrafficLine('also.example.com'));
+
+    $first = metricsTrafficPass($transport, $connection, $log);
+    file_put_contents($log, metricsTrafficLine('second.example.com'), FILE_APPEND);
+    $second = metricsTrafficPass($transport, $connection, $log);
+    $quiet = metricsTrafficPass($transport, $connection, $log);
+    file_put_contents($log, metricsTrafficLine('truncated.example.com'));
+    $truncated = metricsTrafficPass($transport, $connection, $log);
+    unlink($log);
+    file_put_contents($log, metricsTrafficLine('replaced.example.com') . str_repeat(metricsTrafficLine('filler.example.com'), 20));
+    $replaced = metricsTrafficPass($transport, $connection, $log);
+    unlink($log);
+
+    expect([$first, $second, $quiet, $truncated, $replaced])->toBe([['also.example.com', 'first.example.com'], ['second.example.com'], [], ['truncated.example.com'], ['filler.example.com', 'replaced.example.com']]);
+});
+
+test('a visit to an app that may sleep starts its idle clock again, and an app that may not sleep keeps none', function () {
+    $transport = (new FakeSSHTransport)->respondTo('access.log', "7 500 0\nsleepy.example.com\nawake.example.com\n");
+    $connection = metricsConnection($transport);
+    $sleepy = Application::factory()->for($connection->server())->for($connection->server()->team)->create(['domain' => 'sleepy.example.com', 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(20)]);
+    $awake = Application::factory()->for($connection->server())->for($connection->server()->team)->create(['domain' => 'awake.example.com', 'power_state' => PowerState::Active]);
+
+    (new MetricsCollector)->recordTraffic($connection);
+
+    expect($sleepy->fresh()->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5)
+        ->and($awake->fresh()->last_request_at)->toBeNull();
+});
