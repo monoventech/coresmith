@@ -235,11 +235,11 @@ test('a disk pressure email names the server, the level and what pruning keeps',
 });
 
 test('an app change shows the switches as they are after it', function () {
-    $application = Application::factory()->create(['name' => 'Shop', 'framework' => 'laravel', 'quick_deploy' => true]);
+    $application = Application::factory()->create(['name' => 'Shop', 'framework' => 'laravel', 'quick_deploy' => true, 'domain' => 'shop.example.com']);
 
     $mail = (new ApplicationToggledNotification($application, 'Auto deploy turned on', 'Ada Lovelace'))->toMail(new User);
 
-    expect(array_column(array_map(fn(Step $step): array => [$step->label, $step->status], $mail->viewData['steps']), 1, 0))->toBe(['App' => 'On', 'Queue worker' => 'Off', 'Scheduler' => 'Off', 'Maintenance page' => 'Off', 'Auto deploy' => 'On']);
+    expect(array_column(array_map(fn(Step $step): array => [$step->label, $step->status], $mail->viewData['steps']), 1, 0))->toBe(['App' => 'On', 'Queue worker' => 'Off', 'Scheduler' => 'Off', 'Sleep when idle' => 'Off', 'Maintenance page' => 'Off', 'Auto deploy' => 'On']);
 });
 
 test('a toggle email says what changed, who changed it and links to the application', function (?string $actor, string $line) {

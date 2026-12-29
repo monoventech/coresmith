@@ -19,12 +19,14 @@ use App\Notifications\ApplicationOomKilledNotification;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\Cron\CronRuns;
+use App\Services\Monitors\AppAnswers;
 use App\Services\Monitors\ReadingMonitor;
 use App\Services\Services\ServiceTrouble;
 use App\Services\SSH\SSHConnection;
 use App\Services\Tunnel\EdgeRedirects;
 use App\Stacks\EncoreWorkers;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -36,6 +38,10 @@ final class MetricsCollector
     public const ACCESS_LOG = '/var/log/caddy/access.log';
 
     public const PROBE_SECONDS = 20;
+
+    public const TRAFFIC_BYTES = 4194304;
+
+    public const TRAFFIC_FIRST_BYTES = 65536;
 
     public function __construct(private readonly HardwareFacts $facts = new HardwareFacts) {}
 
@@ -95,21 +101,27 @@ final class MetricsCollector
 
     public function recordTraffic(SSHConnection $connection): void
     {
-        $server = $connection->server();
-        $sleeping = $server->applications()
-            ->where('power_state', PowerState::Sleeping->value)
+        $watched = $connection->server()->applications()
+            ->where(fn(Builder $query): Builder => $query->where('power_state', PowerState::Sleeping->value)->orWhere(fn(Builder $query): Builder => $query->where('power_state', PowerState::Active->value)->where('idle_timeout_minutes', '>', 0)))
             ->get();
 
-        if ($sleeping->isEmpty()) {
+        if ($watched->isEmpty()) {
             return;
         }
 
         $hosts = $this->recentHosts($connection);
+        $visited = $watched->filter(fn(Application $application): bool => $this->wasRequested($application, $hosts));
 
-        foreach ($sleeping as $application) {
-            if ($this->wasRequested($application, $hosts)) {
+        foreach ($visited as $application) {
+            if ($application->power_state === PowerState::Sleeping) {
                 WakeApplication::dispatch($application);
             }
+        }
+
+        $awake = $visited->reject(fn(Application $application): bool => $application->power_state === PowerState::Sleeping)->modelKeys();
+
+        if ($awake !== []) {
+            Application::query()->whereKey($awake)->update(['last_request_at' => now()]);
         }
     }
 
@@ -118,13 +130,30 @@ final class MetricsCollector
      */
     public function recentHosts(SSHConnection $connection): array
     {
+        $key = 'traffic-cursor:' . $connection->server()->getKey();
+        $cursor = explode(' ', (string) Cache::get($key, ''));
+        $inode = isset($cursor[1]) ? (int) $cursor[0] : 0;
+        $offset = isset($cursor[1]) ? (int) $cursor[1] : -1;
         $log = escapeshellarg(self::ACCESS_LOG);
+        $first = self::TRAFFIC_FIRST_BYTES;
+        $cap = self::TRAFFIC_BYTES;
         $result = $connection->execute(
-            "test -f {$log} && tail -n 500 {$log} | grep -vF " . escapeshellarg(EdgeRedirects::AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
+            "test -f {$log} || exit 0; inode=\$(ls -i {$log} | awk '{print \$1}'); size=\$(wc -c < {$log} | tr -d ' '); start={$offset}; "
+                . "if [ \"\$start\" -lt 0 ]; then start=\$(( size > {$first} ? size - {$first} : 0 )); elif [ \"\$inode\" != '{$inode}' ] || [ \"\$start\" -gt \"\$size\" ]; then start=0; fi; "
+                . "if [ \$(( size - start )) -gt {$cap} ]; then start=\$(( size - {$cap} )); fi; "
+                . 'echo "$inode $size"; '
+                . "tail -c +\$(( start + 1 )) {$log} | head -c {$cap} | grep -vF -e " . escapeshellarg(EdgeRedirects::AGENT) . ' -e ' . escapeshellarg(AppAnswers::USER_AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
+            sudo: true,
             timeout: self::PROBE_SECONDS,
         );
+        $lines = array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\n|\r/', $result->output) ?: [])));
 
-        return array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\n|\r/', $result->output) ?: [])));
+        if ($lines !== [] && preg_match('/^(\d+) (\d+)$/', $lines[0], $read) === 1) {
+            Cache::forever($key, $read[1] . ' ' . $read[2]);
+            array_shift($lines);
+        }
+
+        return $lines;
     }
 
     /**
@@ -132,8 +161,25 @@ final class MetricsCollector
      */
     private function wasRequested(Application $application, array $hosts): bool
     {
-        foreach ($application->allDomains() as $domain) {
-            if (in_array($domain, $hosts, true)) {
+        $domains = $application->allDomains();
+        $port = $application->tailnet || $application->preview ? ':' . $application->addressPort() : null;
+
+        foreach ($hosts as $host) {
+            if (in_array($host, $domains, true) || ($port !== null && str_ends_with($host, $port)) || $this->underWildcard($host, $domains)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<string>  $domains
+     */
+    private function underWildcard(string $host, array $domains): bool
+    {
+        foreach ($domains as $domain) {
+            if (str_starts_with($domain, '*.') && str_ends_with($host, substr($domain, 1)) && !str_contains(substr($host, 0, -strlen($domain) + 1), '.')) {
                 return true;
             }
         }

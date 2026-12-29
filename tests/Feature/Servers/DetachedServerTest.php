@@ -118,9 +118,9 @@ test('a push to an app on a detached server deploys nothing', function () {
 
 test('putting idle apps to sleep carries on past one on a detached server', function () {
     $team = Team::factory()->create();
-    $idle = ['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)];
-    $gone = Application::factory()->for($team)->for(detachedServer($team))->create($idle);
-    $kept = Application::factory()->for($team)->for(detachedServer($team, 'forge-02'))->create($idle);
+    $idle = ['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45), 'current_release' => '20261228120000'];
+    $gone = Application::factory()->for($team)->for(detachedServer($team))->create([...$idle, 'domain' => 'gone.example.com']);
+    $kept = Application::factory()->for($team)->for(detachedServer($team, 'forge-02'))->create([...$idle, 'domain' => 'kept.example.com']);
     $gone->server->delete();
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => new FakeSSHTransport);
 

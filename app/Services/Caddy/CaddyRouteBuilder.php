@@ -19,6 +19,7 @@ use App\Services\Panel\Reverb;
 use App\Services\SafeName;
 use App\Stacks\GoFrameworks;
 use App\Stacks\Route;
+use stdClass;
 
 final class CaddyRouteBuilder
 {
@@ -142,6 +143,7 @@ final class CaddyRouteBuilder
             'listen' => [$listen],
             'automatic_https' => ['disable' => true],
             'routes' => [['handle' => $this->handle($application), 'terminal' => true]],
+            'logs' => new stdClass,
         ];
     }
 
@@ -156,12 +158,14 @@ final class CaddyRouteBuilder
                 'handler' => 'subroute',
                 'routes' => [
                     ...$this->redirectTwins($twins),
-                    ...($this->offline($application)
-                        ? [$this->serveMaintenancePage($application)]
-                        : [
+                    ...match (true) {
+                        $this->offline($application) => [$this->serveMaintenancePage($application)],
+                        $application->power_state === PowerState::Sleeping => [$this->serveStartingPage($application)],
+                        default => [
                             $this->blockSensitivePaths(),
                             ...$this->serveApplication($application),
-                        ]),
+                        ],
+                    },
                 ],
             ],
         ];
@@ -224,6 +228,26 @@ final class CaddyRouteBuilder
      */
     private function serveMaintenancePage(Application $application): array
     {
+        $message = $application->power_state === PowerState::Stopped
+            ? 'Its owner has stopped it for now.'
+            : 'It is down for maintenance and will be back shortly.';
+
+        return $this->holdingPage('300', $this->holdingBody($application, 'is unavailable', $message, false));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serveStartingPage(Application $application): array
+    {
+        return $this->holdingPage('5', $this->holdingBody($application, 'is starting', 'It was idle and is starting up. This page reloads by itself in a few seconds.', true));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function holdingPage(string $retryAfter, string $body): array
+    {
         return [
             'handle' => [
                 ...$this->securityHeaders(),
@@ -232,25 +256,22 @@ final class CaddyRouteBuilder
                     'response' => ['set' => [
                         'Content-Type' => ['text/html; charset=utf-8'],
                         'Cache-Control' => ['no-store'],
-                        'Retry-After' => ['300'],
+                        'Retry-After' => [$retryAfter],
                     ]],
                 ],
                 [
                     'handler' => 'static_response',
                     'status_code' => 503,
-                    'body' => $this->maintenanceBody($application),
+                    'body' => $body,
                 ],
             ],
         ];
     }
 
-    private function maintenanceBody(Application $application): string
+    private function holdingBody(Application $application, string $state, string $message, bool $reloads): string
     {
         $name = htmlspecialchars($application->name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-
-        $message = $application->power_state === PowerState::Stopped
-            ? 'Its owner has stopped it for now.'
-            : 'It is down for maintenance and will be back shortly.';
+        $refresh = $reloads ? "\n<meta http-equiv=\"refresh\" content=\"5\">" : '';
 
         return <<<HTML
             <!doctype html>
@@ -258,8 +279,8 @@ final class CaddyRouteBuilder
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta name="robots" content="noindex">
-            <title>{$name} is unavailable</title>
+            <meta name="robots" content="noindex">{$refresh}
+            <title>{$name} {$state}</title>
             <style>
             :root{color-scheme:light dark}
             body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0c;color:#e8e8ea;font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -269,7 +290,7 @@ final class CaddyRouteBuilder
             @media(prefers-color-scheme:light){body{background:#fafafa;color:#18181b}p{color:#52525b}}
             </style>
             </head>
-            <body><main><h1>{$name} is unavailable</h1><p>{$message}</p></main></body>
+            <body><main><h1>{$name} {$state}</h1><p>{$message}</p></main></body>
             </html>
             HTML;
     }
