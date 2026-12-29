@@ -34,6 +34,7 @@ function togglesApp(array $attributes = []): Application
         'type' => ApplicationType::Php,
         'framework' => 'laravel',
         'php_version' => '8.5.5',
+        'domain' => ($attributes['slug'] ?? 'shop') . '.example.com',
     ], $attributes));
 }
 
@@ -64,7 +65,7 @@ function togglesDescribed(Application $application, string $key): array
 }
 
 test('each framework is offered the toggles it can use', function (array $attributes, array $expected) {
-    expect(togglesService()->available(new Application($attributes)))->toBe($expected);
+    expect(togglesService()->available(new Application(['domain' => 'shop.example.com', ...$attributes])))->toBe($expected);
 })->with([
     'laravel' => [['type' => ApplicationType::Php, 'framework' => 'laravel'], ['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode']],
     'laravel in capitals' => [['type' => ApplicationType::Php, 'framework' => 'Laravel'], ['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode']],
@@ -79,8 +80,11 @@ test('each framework is offered the toggles it can use', function (array $attrib
     'sveltekit' => [['type' => ApplicationType::Js, 'framework' => 'sveltekit'], ['sleep_when_idle', 'maintenance_mode']],
     'plain php' => [['type' => ApplicationType::Php, 'framework' => null], ['sleep_when_idle', 'maintenance_mode']],
     'static site' => [['type' => ApplicationType::Static, 'framework' => null], ['maintenance_mode']],
-    'plain go' => [['type' => ApplicationType::Go, 'framework' => null], ['sleep_when_idle', 'maintenance_mode']],
     'encore, whose services call each other directly' => [['type' => ApplicationType::Go, 'framework' => 'encore'], ['maintenance_mode']],
+    'react, whose built files need no process' => [['type' => ApplicationType::Js, 'framework' => 'react'], ['maintenance_mode']],
+    'an app nobody can visit, with no domain or address' => [['type' => ApplicationType::Php, 'framework' => null, 'domain' => null], ['maintenance_mode']],
+    'an app reached only at its preview address' => [['type' => ApplicationType::Php, 'framework' => null, 'domain' => null, 'preview' => true], ['sleep_when_idle', 'maintenance_mode']],
+    'an app on a wildcard domain' => [['type' => ApplicationType::Php, 'framework' => null, 'domain' => '*.example.com'], ['sleep_when_idle', 'maintenance_mode']],
 ]);
 
 test('a toggle reads as on from what the application actually runs', function () {
@@ -119,7 +123,7 @@ test('the description of each toggle names what it runs, not how Coresmith runs 
     $described = collect(togglesService()->describe(togglesApp(['slug' => 'shop'])))->keyBy('key');
 
     expect($described->keys()->all())->toBe(['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode', 'auto_deploy'])
-        ->and($described['sleep_when_idle']['description'])->toBe('Stops the app after 30 minutes without a visit. The next visit starts it again, and visitors see a starting page for about a minute.')
+        ->and($described['sleep_when_idle']['description'])->toBe('Stops the app and its workers after 30 minutes without a visit. The next visit starts it again, and visitors see a starting page for about a minute.')
         ->and($described['queue_worker'])->toMatchArray(['label' => 'Queue worker', 'on' => false, 'disabled' => false])
         ->and($described['queue_worker']['description'])->toBe('php artisan queue:work')
         ->and($described['scheduler']['label'])->toBe('Scheduler')
@@ -542,7 +546,7 @@ test('an Encore worker that did not start is named as encore.service.json names 
 });
 
 test('an app sleeps when idle only once someone turns it on, and then gets 30 minutes from that moment', function () {
-    $application = togglesApp(['power_state' => PowerState::Active]);
+    $application = togglesApp(['power_state' => PowerState::Active, 'last_request_at' => now()->subHours(2)]);
 
     expect(togglesService()->isOn($application, SmartToggles::SLEEP))->toBeFalse()
         ->and(togglesDescribed($application, SmartToggles::SLEEP))->toMatchArray(['label' => 'Sleep when idle', 'on' => false, 'disabled' => false]);

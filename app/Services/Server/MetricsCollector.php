@@ -19,6 +19,7 @@ use App\Notifications\ApplicationOomKilledNotification;
 use App\Notifications\Preferences;
 use App\Notifications\TeamNotifier;
 use App\Services\Cron\CronRuns;
+use App\Services\Monitors\AppAnswers;
 use App\Services\Monitors\ReadingMonitor;
 use App\Services\Services\ServiceTrouble;
 use App\Services\SSH\SSHConnection;
@@ -141,7 +142,8 @@ final class MetricsCollector
                 . "if [ \"\$start\" -lt 0 ]; then start=\$(( size > {$first} ? size - {$first} : 0 )); elif [ \"\$inode\" != '{$inode}' ] || [ \"\$start\" -gt \"\$size\" ]; then start=0; fi; "
                 . "if [ \$(( size - start )) -gt {$cap} ]; then start=\$(( size - {$cap} )); fi; "
                 . 'echo "$inode $size"; '
-                . "tail -c +\$(( start + 1 )) {$log} | head -c {$cap} | grep -vF " . escapeshellarg(EdgeRedirects::AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
+                . "tail -c +\$(( start + 1 )) {$log} | head -c {$cap} | grep -vF -e " . escapeshellarg(EdgeRedirects::AGENT) . ' -e ' . escapeshellarg(AppAnswers::USER_AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
+            sudo: true,
             timeout: self::PROBE_SECONDS,
         );
         $lines = array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\n|\r/', $result->output) ?: [])));
@@ -163,7 +165,21 @@ final class MetricsCollector
         $port = $application->tailnet || $application->preview ? ':' . $application->addressPort() : null;
 
         foreach ($hosts as $host) {
-            if (in_array($host, $domains, true) || ($port !== null && str_ends_with($host, $port))) {
+            if (in_array($host, $domains, true) || ($port !== null && str_ends_with($host, $port)) || $this->underWildcard($host, $domains)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  list<string>  $domains
+     */
+    private function underWildcard(string $host, array $domains): bool
+    {
+        foreach ($domains as $domain) {
+            if (str_starts_with($domain, '*.') && str_ends_with($host, substr($domain, 1)) && !str_contains(substr($host, 0, -strlen($domain) + 1), '.')) {
                 return true;
             }
         }

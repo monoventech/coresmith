@@ -52,7 +52,7 @@ final class ApplicationPowerController extends Controller
             return back()->with('success', 'That app is already running.');
         }
 
-        $application->forceFill(['power_state' => PowerState::Active])->save();
+        $application->forceFill(['power_state' => PowerState::Active, 'last_request_at' => now()])->save();
 
         StartApplication::dispatch($application);
         SyncApplicationRoute::dispatch($application);

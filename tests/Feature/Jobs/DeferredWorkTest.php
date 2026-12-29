@@ -42,6 +42,14 @@ function cronApp(array $attributes = []): Application
     ], $attributes));
 }
 
+function sleeperApp(array $attributes = []): Application
+{
+    $application = cronApp(['domain' => ($attributes['slug'] ?? 'my-app') . '.example.com', 'current_release' => '20261228120000', ...$attributes]);
+    $application->server->forceFill(['status' => ServerStatus::Active])->save();
+
+    return $application;
+}
+
 function withTransport(FakeSSHTransport $transport, callable $work): void
 {
     SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
@@ -117,7 +125,7 @@ test('rolling back with only one release refuses rather than breaking the symlin
 })->throws(NoPreviousReleaseException::class);
 
 test('an app idle past its timeout is put to sleep', function () {
-    $app = cronApp([
+    $app = sleeperApp([
         'power_state' => PowerState::Active,
         'idle_timeout_minutes' => 30,
         'last_request_at' => now()->subMinutes(45),
@@ -131,7 +139,7 @@ test('an app idle past its timeout is put to sleep', function () {
 });
 
 test('an idle app on a server that is moving between panels is left alone', function () {
-    $app = cronApp([
+    $app = sleeperApp([
         'power_state' => PowerState::Active,
         'idle_timeout_minutes' => 30,
         'last_request_at' => now()->subMinutes(45),
@@ -148,7 +156,7 @@ test('an idle app on a server that is moving between panels is left alone', func
 });
 
 test('an app inside its idle window keeps running', function () {
-    $app = cronApp([
+    $app = sleeperApp([
         'power_state' => PowerState::Active,
         'idle_timeout_minutes' => 30,
         'last_request_at' => now()->subMinutes(5),
@@ -162,7 +170,7 @@ test('an app inside its idle window keeps running', function () {
 });
 
 test('an app with sleeping disabled never sleeps', function () {
-    $app = cronApp([
+    $app = sleeperApp([
         'power_state' => PowerState::Active,
         'idle_timeout_minutes' => 0,
         'last_request_at' => now()->subDays(30),
@@ -176,7 +184,7 @@ test('an app with sleeping disabled never sleeps', function () {
 });
 
 test('a new app never sleeps on its own', function () {
-    $app = cronApp(['power_state' => PowerState::Active, 'last_request_at' => now()->subDays(30)]);
+    $app = sleeperApp(['power_state' => PowerState::Active, 'last_request_at' => now()->subDays(30)]);
 
     withTransport(new FakeSSHTransport, function (): void {
         (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
@@ -187,7 +195,7 @@ test('a new app never sleeps on its own', function () {
 });
 
 test('an app asleep that may not sleep is woken without waiting for a visit', function () {
-    $app = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $app = sleeperApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $app->server->forceFill(['status' => ServerStatus::Active])->save();
 
     withTransport(new FakeSSHTransport, function (): void {
@@ -198,10 +206,10 @@ test('an app asleep that may not sleep is woken without waiting for a visit', fu
 });
 
 test('an app asleep with a deploy or a move to another server under way is left for it to finish', function () {
-    $deploying = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $deploying = sleeperApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $deploying->server->forceFill(['status' => ServerStatus::Active])->save();
     Deployment::factory()->create(['application_id' => $deploying->id, 'status' => DeploymentStatus::Running]);
-    $moving = cronApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $moving = sleeperApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $moving->server->forceFill(['status' => ServerStatus::Active])->save();
     ApplicationMove::factory()->create(['application_id' => $moving->id, 'state' => ApplicationMove::DEPLOYING]);
     $transport = new FakeSSHTransport;
@@ -215,19 +223,19 @@ test('an app asleep with a deploy or a move to another server under way is left 
 });
 
 test('an app asleep that may sleep waits for its next visit, and one on a server that is moving, being resized, not answering, waiting on a host key check or disconnected is left alone', function () {
-    $sleepy = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
+    $sleepy = sleeperApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
     $sleepy->server->forceFill(['status' => ServerStatus::Active])->save();
-    $moving = cronApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $moving = sleeperApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $moving->server->forceFill(['status' => ServerStatus::Moving])->save();
-    $resized = cronApp(['slug' => 'resized-app', 'system_user' => 'coresmith-app-ijkl', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $resized = sleeperApp(['slug' => 'resized-app', 'system_user' => 'coresmith-app-ijkl', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $server = $resized->server;
     $server->forceFill(['status' => ServerStatus::Active, 'cloud_provider_id' => CloudProvider::factory()->for($server->team)->create()->getKey(), 'provider_server_id' => '4711'])->save();
     CloudTask::start($server, CloudTask::RESIZE, 'wait_off', ['from' => 'cx22', 'to' => 'cx32', 'power_cycle' => true]);
-    $offline = cronApp(['slug' => 'offline-app', 'system_user' => 'coresmith-app-mnop', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $offline = sleeperApp(['slug' => 'offline-app', 'system_user' => 'coresmith-app-mnop', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $offline->server->forceFill(['status' => ServerStatus::Active, 'unreachable_since' => now()->subHour()])->save();
-    $checking = cronApp(['slug' => 'checking-app', 'system_user' => 'coresmith-app-qrst', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $checking = sleeperApp(['slug' => 'checking-app', 'system_user' => 'coresmith-app-qrst', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $checking->server->forceFill(['status' => ServerStatus::Active, 'pending_host_key_fingerprint' => 'SHA256:NewNewNewNewNewNewNewNewNewNewNewNewNewNewNew'])->save();
-    $disconnected = cronApp(['slug' => 'disconnected-app', 'system_user' => 'coresmith-app-uvwx', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $disconnected = sleeperApp(['slug' => 'disconnected-app', 'system_user' => 'coresmith-app-uvwx', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
     $disconnected->server->forceFill(['status' => ServerStatus::Disconnected])->save();
     $transport = new FakeSSHTransport;
 
@@ -240,7 +248,7 @@ test('an app asleep that may sleep waits for its next visit, and one on a server
 });
 
 test('waking a sleeping app starts it', function () {
-    $app = cronApp(['power_state' => PowerState::Sleeping]);
+    $app = sleeperApp(['power_state' => PowerState::Sleeping]);
 
     withTransport(new FakeSSHTransport, function () use ($app): void {
         (new WakeApplication($app))->handle(app(SSHConnectionManager::class), processes());
@@ -250,7 +258,7 @@ test('waking a sleeping app starts it', function () {
 });
 
 test('waking a stopped app does nothing, since stopping was deliberate', function () {
-    $app = cronApp(['power_state' => PowerState::Stopped]);
+    $app = sleeperApp(['power_state' => PowerState::Stopped]);
     $transport = new FakeSSHTransport;
 
     withTransport($transport, function () use ($app): void {
@@ -317,8 +325,8 @@ test('the audit rules watch every sensitive path from the spec', function (strin
 })->with(['/etc/sudoers', '/etc/ssh/sshd_config', '/etc/shadow', '/etc/coresmith/', '/etc/crontab']);
 
 test('idle apps on a server being resized are left alone', function () {
-    $app = cronApp(['idle_timeout_minutes' => 15, 'last_request_at' => now()->subMinutes(20), 'power_state' => PowerState::Active]);
-    $other = cronApp(['slug' => 'other-app', 'system_user' => 'coresmith-app-efgh', 'idle_timeout_minutes' => 15, 'last_request_at' => now()->subMinutes(20), 'power_state' => PowerState::Active]);
+    $app = sleeperApp(['idle_timeout_minutes' => 15, 'last_request_at' => now()->subMinutes(20), 'power_state' => PowerState::Active]);
+    $other = sleeperApp(['slug' => 'other-app', 'system_user' => 'coresmith-app-efgh', 'idle_timeout_minutes' => 15, 'last_request_at' => now()->subMinutes(20), 'power_state' => PowerState::Active]);
     $server = $app->server;
     $server->forceFill(['cloud_provider_id' => CloudProvider::factory()->for($server->team)->create()->getKey(), 'provider_server_id' => '4711'])->save();
     CloudTask::start($server, CloudTask::RESIZE, 'wait_off', ['from' => 'cx22', 'to' => 'cx32', 'power_cycle' => true]);
@@ -335,7 +343,7 @@ test('idle apps on a server being resized are left alone', function () {
 
 test('an app put to sleep and woken again gets its route rebuilt each time, so visitors see the starting page and then the app', function () {
     Queue::fake();
-    $app = cronApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)]);
+    $app = sleeperApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)]);
 
     withTransport(new FakeSSHTransport, function () use ($app): void {
         (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
@@ -348,8 +356,8 @@ test('an app put to sleep and woken again gets its route rebuilt each time, so v
 
 test('an app reached at its tailnet or preview address gets those rebuilt when it sleeps and wakes, and an app without one gets no address work', function () {
     Queue::fake();
-    $app = cronApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45), 'tailnet' => true]);
-    cronApp(['slug' => 'plain-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)]);
+    $app = sleeperApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45), 'tailnet' => true]);
+    sleeperApp(['slug' => 'plain-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)]);
 
     withTransport(new FakeSSHTransport, function () use ($app): void {
         (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
@@ -363,13 +371,13 @@ test('an app reached at its tailnet or preview address gets those rebuilt when i
 
 test('an idle app is left awake while it deploys or moves, and for its idle window after a deploy finishes', function () {
     $idle = ['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)];
-    $deploying = cronApp($idle);
+    $deploying = sleeperApp($idle);
     Deployment::factory()->create(['application_id' => $deploying->id, 'status' => DeploymentStatus::Running, 'finished_at' => null]);
-    $deployed = cronApp(['slug' => 'deployed-app', 'system_user' => 'coresmith-app-efgh', ...$idle]);
+    $deployed = sleeperApp(['slug' => 'deployed-app', 'system_user' => 'coresmith-app-efgh', ...$idle]);
     Deployment::factory()->succeeded()->create(['application_id' => $deployed->id, 'started_at' => now()->subMinutes(12), 'finished_at' => now()->subMinutes(10)]);
-    $moving = cronApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-ijkl', ...$idle]);
+    $moving = sleeperApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-ijkl', ...$idle]);
     ApplicationMove::factory()->create(['application_id' => $moving->id, 'state' => ApplicationMove::DEPLOYING]);
-    $stale = cronApp(['slug' => 'stale-app', 'system_user' => 'coresmith-app-mnop', ...$idle]);
+    $stale = sleeperApp(['slug' => 'stale-app', 'system_user' => 'coresmith-app-mnop', ...$idle]);
     Deployment::factory()->succeeded()->create(['application_id' => $stale->id, 'started_at' => now()->subMinutes(42), 'finished_at' => now()->subMinutes(40)]);
 
     withTransport(new FakeSSHTransport, function (): void {
@@ -381,7 +389,7 @@ test('an idle app is left awake while it deploys or moves, and for its idle wind
 });
 
 test('an app that no longer offers Sleep when idle is never put to sleep, even with its old timeout', function (array $attributes) {
-    $app = cronApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45), ...$attributes]);
+    $app = sleeperApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45), ...$attributes]);
 
     withTransport(new FakeSSHTransport, function (): void {
         (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
@@ -394,7 +402,7 @@ test('an app that no longer offers Sleep when idle is never put to sleep, even w
 ]);
 
 test('an app asleep that no longer offers Sleep when idle is woken, even with its old timeout', function (array $attributes) {
-    $app = cronApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30, ...$attributes]);
+    $app = sleeperApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30, ...$attributes]);
     $app->server->forceFill(['status' => ServerStatus::Active])->save();
 
     withTransport(new FakeSSHTransport, function (): void {
@@ -406,3 +414,79 @@ test('an app asleep that no longer offers Sleep when idle is woken, even with it
     'a static site' => [['type' => ApplicationType::Static, 'php_version' => null]],
     'an encore app' => [['type' => ApplicationType::Go, 'framework' => 'encore', 'php_version' => null]],
 ]);
+
+test('an app that fails to stop is reported and skipped, so the other idle apps still sleep and asleep ones still wake', function () {
+    $idle = ['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45), 'current_release' => '20261228120000'];
+    $failing = sleeperApp($idle);
+    $sleepy = sleeperApp(['slug' => 'sleepy-app', 'system_user' => 'coresmith-app-efgh', ...$idle]);
+    $resting = sleeperApp(['slug' => 'resting-app', 'system_user' => 'coresmith-app-ijkl', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 0]);
+    $resting->server->forceFill(['status' => ServerStatus::Active])->save();
+    $transport = (new FakeSSHTransport)->respondTo("systemctl stop 'coresmith-app-my-app-fpm'", 'Unit coresmith-app-my-app-fpm.service not loaded.', 5);
+
+    withTransport($transport, function (): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect([$failing->fresh()->power_state, $sleepy->fresh()->power_state, $resting->fresh()->power_state])->toBe([PowerState::Active, PowerState::Sleeping, PowerState::Active]);
+});
+
+test('an app that never deployed, or whose server is not answering, is not put to sleep', function () {
+    $idle = ['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)];
+    $new = sleeperApp(['current_release' => null, ...$idle]);
+    $unreachable = sleeperApp(['slug' => 'far-app', 'system_user' => 'coresmith-app-efgh', 'current_release' => '20261228120000', ...$idle]);
+    $unreachable->server->forceFill(['unreachable_since' => now()->subMinutes(10)])->save();
+    $transport = new FakeSSHTransport;
+
+    withTransport($transport, function (): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect([$new->fresh()->power_state, $unreachable->fresh()->power_state])->toBe([PowerState::Active, PowerState::Active])
+        ->and($transport->connected())->toBeFalse();
+});
+
+test('starting an app starts its idle clock again, so it is not put straight back to sleep', function () {
+    $app = sleeperApp(['power_state' => PowerState::Stopped, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subDay(), 'current_release' => '20261228120000']);
+
+    withTransport(new FakeSSHTransport, function () use ($app): void {
+        $connection = app(SSHConnectionManager::class)->for($app->server);
+        processes()->start($connection, $app);
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect($app->fresh()->power_state)->toBe(PowerState::Active)
+        ->and($app->fresh()->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5);
+});
+
+test('a visit to a sleeping app that is deploying or moving waits for that to finish, so the deploy starts the new release itself', function () {
+    $deploying = sleeperApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
+    Deployment::factory()->create(['application_id' => $deploying->id, 'status' => DeploymentStatus::Running]);
+    $moving = sleeperApp(['slug' => 'moving-app', 'system_user' => 'coresmith-app-efgh', 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
+    ApplicationMove::factory()->create(['application_id' => $moving->id, 'state' => ApplicationMove::DEPLOYING]);
+    $transport = new FakeSSHTransport;
+
+    withTransport($transport, function () use ($deploying, $moving): void {
+        (new WakeApplication($deploying))->handle(app(SSHConnectionManager::class), processes());
+        (new WakeApplication($moving))->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    expect([$deploying->fresh()->power_state, $moving->fresh()->power_state])->toBe([PowerState::Sleeping, PowerState::Sleeping])
+        ->and($transport->connected())->toBeFalse();
+});
+
+test("waking an app waits up to 20 seconds for its web process to answer before visitors are sent to it, and an app without one doesn't wait", function () {
+    $web = sleeperApp(['type' => ApplicationType::Js, 'framework' => 'sveltekit', 'js_runtime' => 'node', 'node_version' => '24.1.0', 'php_version' => null, 'base_port' => 8090, 'power_state' => PowerState::Sleeping]);
+    $fpm = sleeperApp(['slug' => 'fpm-app', 'system_user' => 'coresmith-app-efgh', 'base_port' => 8100, 'power_state' => PowerState::Sleeping]);
+    $transport = new FakeSSHTransport;
+
+    withTransport($transport, function () use ($web, $fpm): void {
+        (new WakeApplication($web))->handle(app(SSHConnectionManager::class), processes());
+        (new WakeApplication($fpm))->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    $waits = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, '/dev/tcp/127.0.0.1/'))->values();
+
+    expect($waits)->toHaveCount(1)
+        ->and($waits[0])->toContain('/dev/tcp/127.0.0.1/8090')
+        ->and($waits[0])->toStartWith('timeout 20 ');
+});

@@ -235,7 +235,7 @@ test('a disk pressure email names the server, the level and what pruning keeps',
 });
 
 test('an app change shows the switches as they are after it', function () {
-    $application = Application::factory()->create(['name' => 'Shop', 'framework' => 'laravel', 'quick_deploy' => true]);
+    $application = Application::factory()->create(['name' => 'Shop', 'framework' => 'laravel', 'quick_deploy' => true, 'domain' => 'shop.example.com']);
 
     $mail = (new ApplicationToggledNotification($application, 'Auto deploy turned on', 'Ada Lovelace'))->toMail(new User);
 

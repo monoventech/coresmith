@@ -30,6 +30,8 @@ final class ProcessManager
 
     public const START_LOG_LINES = 200;
 
+    public const WAKE_SECONDS = 20;
+
     private const NAMED_ERROR = '/\b[A-Z][A-Za-z0-9_]*(?:Error|Exception)\b|\bErrno::E[A-Z]+\b|(?i:cannot load such file|fatal error|fatal:|permission denied|address already in use)/';
 
     private const ERROR_WORD = '/error|exception|cannot|failed|fatal|not found|denied/i';
@@ -114,7 +116,12 @@ final class ProcessManager
             $connection->execute('systemctl enable --now ' . escapeshellarg($unit), sudo: true)->throw();
         }
 
-        $application->forceFill(['power_state' => PowerState::Active])->save();
+        $application->forceFill(['power_state' => PowerState::Active, 'last_request_at' => now()])->save();
+    }
+
+    public function servesRequests(Application $application): bool
+    {
+        return $application->type->language()->usesFpm() || $this->units->webCommand($application) !== null;
     }
 
     public function stop(SSHConnection $connection, Application $application, PowerState $state = PowerState::Stopped): void
@@ -260,9 +267,18 @@ final class ProcessManager
     public function wake(SSHConnection $connection, Application $application): void
     {
         $this->start($connection, $application);
-
-        $application->forceFill(['last_request_at' => now()])->save();
+        $this->answering($connection, $application);
         $this->reroute($application);
+    }
+
+    private function answering(SSHConnection $connection, Application $application): void
+    {
+        if ($application->base_port === null || $this->units->webCommand($application) === null) {
+            return;
+        }
+
+        $probe = 'until (exec 3<>/dev/tcp/127.0.0.1/' . (int) $application->base_port . ') 2>/dev/null; do sleep 0.5; done';
+        $connection->execute('timeout ' . self::WAKE_SECONDS . ' bash -c ' . escapeshellarg($probe) . ' || true', timeout: self::WAKE_SECONDS + 5);
     }
 
     private function reroute(Application $application): void

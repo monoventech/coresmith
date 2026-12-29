@@ -212,6 +212,7 @@ test('a cloud server task shows the step it stopped at', function (string $type,
 test('an app shows its switches as they are now', function () {
     $application = Application::factory()->create([
         'framework' => 'laravel',
+        'domain' => 'shop.example.com',
         'repository_url' => 'https://github.com/northwind/shop',
         'quick_deploy' => true,
         'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']],
@@ -227,6 +228,7 @@ test('an app shows its switches as they are now', function () {
 test('a stopped app shows itself stopped, and its switches without green', function () {
     $application = Application::factory()->create([
         'framework' => 'laravel',
+        'domain' => 'shop.example.com',
         'repository_url' => null,
         'power_state' => PowerState::Stopped,
         'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']],
@@ -241,6 +243,7 @@ test('a stopped app shows itself stopped, and its switches without green', funct
 test('a sleeping app shows itself sleeping, not on', function () {
     $application = Application::factory()->create([
         'framework' => 'laravel',
+        'domain' => 'shop.example.com',
         'repository_url' => null,
         'power_state' => PowerState::Sleeping,
         'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']],

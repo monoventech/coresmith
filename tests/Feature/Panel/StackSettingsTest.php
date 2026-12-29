@@ -9,7 +9,7 @@ use App\Services\Panel\SmartToggles;
 
 function stackSettingsApp(array $attributes): Application
 {
-    return new Application(['name' => 'demo', 'slug' => 'demo', 'repository_url' => 'https://github.com/acme/demo', 'framework' => null, 'stack' => [], ...$attributes]);
+    return new Application(['name' => 'demo', 'slug' => 'demo', 'domain' => 'demo.example.com', 'repository_url' => 'https://github.com/acme/demo', 'framework' => null, 'stack' => [], ...$attributes]);
 }
 
 test('each stack is offered only the smart toggles that apply to it', function (array $attributes, array $toggles) {
@@ -39,8 +39,8 @@ test('each stack is offered only the smart toggles that apply to it', function (
     'Django with Celery' => [['type' => ApplicationType::Python, 'framework' => 'django', 'stack' => ['language_tooling' => ['manager' => 'pip', 'server' => 'gunicorn', 'module' => 'shop.wsgi:application', 'celery' => 'shop']]], ['celery_worker', 'celery_beat', 'sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
     'FastAPI with Celery' => [['type' => ApplicationType::Python, 'framework' => 'fastapi', 'stack' => ['language_tooling' => ['manager' => 'uv', 'server' => 'uvicorn', 'module' => 'app.main:app', 'celery' => 'worker:app']]], ['celery_worker', 'celery_beat', 'sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
     'Go' => [['type' => ApplicationType::Go, 'framework' => 'gin', 'stack' => ['language_tooling' => ['mains' => ['.' => 'shop', 'cmd/worker' => 'worker'], 'web' => '.']]], ['sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
-    'Spring Boot' => [['type' => ApplicationType::Java, 'framework' => 'spring-boot', 'stack' => ['language_tooling' => ['build' => 'maven', 'wrapper' => true]]], ['sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
-    'JHipster' => [['type' => ApplicationType::Java, 'framework' => 'jhipster', 'stack' => ['language_tooling' => ['build' => 'gradle', 'wrapper' => true, 'production' => true]]], ['sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
+    'Spring Boot' => [['type' => ApplicationType::Java, 'framework' => 'spring-boot', 'java_version' => '25', 'stack' => ['language_tooling' => ['build' => 'maven', 'wrapper' => true]]], ['sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
+    'JHipster' => [['type' => ApplicationType::Java, 'framework' => 'jhipster', 'java_version' => '25', 'stack' => ['language_tooling' => ['build' => 'gradle', 'wrapper' => true, 'production' => true]]], ['sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
     'Python still running a Celery worker it no longer has' => [['type' => ApplicationType::Python, 'framework' => 'flask', 'processes' => [['name' => 'celery', 'command' => 'celery -A shop worker --loglevel=INFO --concurrency=2']], 'stack' => ['language_tooling' => ['manager' => 'pip', 'server' => 'gunicorn', 'module' => 'app:app']]], ['celery_worker', 'sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
     'Rails with a celery entry somehow' => [['type' => ApplicationType::Ruby, 'framework' => 'rails', 'stack' => ['language_tooling' => ['celery' => 'shop']]], ['sleep_when_idle', 'maintenance_mode', 'auto_deploy']],
 ]);

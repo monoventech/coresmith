@@ -33,6 +33,7 @@ function toggleRouteApp(Team $team, array $attributes = []): Application
         'type' => ApplicationType::Php,
         'framework' => 'laravel',
         'php_version' => '8.5.5',
+        'domain' => 'shop.example.com',
     ], $attributes));
 }
 

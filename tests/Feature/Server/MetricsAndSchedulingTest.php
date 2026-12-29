@@ -13,6 +13,7 @@ use App\Models\Application;
 use App\Models\Deployment;
 use App\Models\Server;
 use App\Models\ServerMetric;
+use App\Services\Monitors\AppAnswers;
 use App\Services\Server\MetricsCollector;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -90,12 +91,12 @@ test('a probe that returns nothing still records zeroes rather than failing', fu
     expect((new MetricsCollector)->collect($connection)->cpu_percent)->toBe(0.0);
 });
 
-test("Coresmith's own tunnel check isn't read as a visit, so it never wakes a sleeping app", function () {
+test("Coresmith's own tunnel and uptime checks aren't read as visits, so they never wake an app or keep it awake", function () {
     $transport = new FakeSSHTransport;
     (new MetricsCollector)->recentHosts(metricsConnection($transport));
     $command = (string) collect($transport->commands())->first(fn(string $command): bool => str_contains($command, MetricsCollector::ACCESS_LOG));
     $log = tempnam(sys_get_temp_dir(), 'coresmith-access');
-    file_put_contents($log, json_encode(['request' => ['host' => 'app.example.com', 'headers' => ['User-Agent' => [EdgeRedirects::AGENT]]]]) . "\n" . json_encode(['request' => ['host' => 'other.example.com', 'headers' => ['User-Agent' => ['Mozilla/5.0']]]]) . "\n");
+    file_put_contents($log, json_encode(['request' => ['host' => 'app.example.com', 'headers' => ['User-Agent' => [EdgeRedirects::AGENT]]]]) . "\n" . json_encode(['request' => ['host' => 'checked.example.com', 'headers' => ['User-Agent' => [AppAnswers::USER_AGENT]]]]) . "\n" . json_encode(['request' => ['host' => 'other.example.com', 'headers' => ['User-Agent' => ['Mozilla/5.0']]]]) . "\n");
 
     $process = Process::fromShellCommandline(str_replace(escapeshellarg(MetricsCollector::ACCESS_LOG), escapeshellarg($log), $command));
     $process->run();
@@ -252,10 +253,11 @@ test('each traffic pass reads the access log from where the last one stopped, an
     $quiet = metricsTrafficPass($transport, $connection, $log);
     file_put_contents($log, metricsTrafficLine('truncated.example.com'));
     $truncated = metricsTrafficPass($transport, $connection, $log);
-    unlink($log);
+    rename($log, "{$log}.1");
     file_put_contents($log, metricsTrafficLine('replaced.example.com') . str_repeat(metricsTrafficLine('filler.example.com'), 20));
     $replaced = metricsTrafficPass($transport, $connection, $log);
     unlink($log);
+    unlink("{$log}.1");
 
     expect([$first, $second, $quiet, $truncated, $replaced])->toBe([['also.example.com', 'first.example.com'], ['second.example.com'], [], ['truncated.example.com'], ['filler.example.com', 'replaced.example.com']]);
 });
@@ -302,4 +304,28 @@ test("a visit through an app's tailnet or preview address counts, and the same p
     Queue::assertPushed(WakeApplication::class, 1);
     expect($preview->fresh()->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5)
         ->and($plain->fresh()->last_request_at?->diffInMinutes(now(), true))->toBeGreaterThan(19);
+});
+
+test('the access log is read with sudo, since it belongs to the web server and a server may be reached as another user', function () {
+    $transport = new FakeSSHTransport;
+
+    (new MetricsCollector)->recentHosts(metricsConnection($transport, ['ssh_user' => 'deploy']));
+
+    expect(collect($transport->commands())->first(fn(string $command): bool => str_contains($command, MetricsCollector::ACCESS_LOG)))->toStartWith('sudo ');
+});
+
+test("a visit to one of a wildcard domain's names counts for its app, and a deeper or unrelated name doesn't", function () {
+    Queue::fake();
+    $transport = (new FakeSSHTransport)->respondTo('access.log', "7 500\ntenant.example.com\n");
+    $connection = metricsConnection($transport);
+    $make = fn(string $domain): Application => Application::factory()->for($connection->server())->for($connection->server()->team)->create(['domain' => $domain, 'additional_domains' => null, 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(20)]);
+    $wildcard = $make('*.example.com');
+    $deeper = $make('*.deep.example.com');
+    $other = $make('*.example.org');
+
+    (new MetricsCollector)->recordTraffic($connection);
+
+    expect($wildcard->fresh()->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5)
+        ->and($deeper->fresh()->last_request_at?->diffInMinutes(now(), true))->toBeGreaterThan(19)
+        ->and($other->fresh()->last_request_at?->diffInMinutes(now(), true))->toBeGreaterThan(19);
 });

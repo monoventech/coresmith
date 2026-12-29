@@ -90,6 +90,7 @@ test('the application page carries the toggles and what the application runs', f
     $team = Team::factory()->create();
     $server = Server::factory()->for($team)->create();
     $application = Application::factory()->for($team)->for($server)->create([
+        'domain' => 'shop.example.com',
         'power_state' => PowerState::Stopped,
         'toggles' => ['maintenance_mode' => true],
         'processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']],

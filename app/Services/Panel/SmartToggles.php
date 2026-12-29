@@ -235,7 +235,7 @@ final class SmartToggles
             self::SLEEP => [
                 'key' => $key,
                 'label' => 'Sleep when idle',
-                'description' => 'Stops the app after ' . self::IDLE_MINUTES . ' minutes without a visit. The next visit starts it again, and visitors see a starting page for about a minute.',
+                'description' => 'Stops the app and its workers after ' . self::IDLE_MINUTES . ' minutes without a visit. The next visit starts it again, and visitors see a starting page for about a minute.',
                 'busy_on' => 'Turning on sleep when idle…',
                 'busy_off' => 'Keeping the app awake…',
                 'on' => $this->isOn($application, $key),
@@ -495,7 +495,10 @@ final class SmartToggles
 
     public static function canSleep(Application $application): bool
     {
-        return $application->type !== ApplicationType::Static && $application->framework !== GoFrameworks::ENCORE;
+        return $application->type !== ApplicationType::Static
+            && $application->framework !== GoFrameworks::ENCORE
+            && ($application->allDomains() !== [] || $application->tailnet || $application->preview)
+            && app(ProcessManager::class)->servesRequests($application);
     }
 
     private function sleep(Application $application, bool $on): void
