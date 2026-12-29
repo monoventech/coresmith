@@ -18,39 +18,54 @@ final class BackupArchive
 {
     public const SCRATCH = '.scratch-';
 
+    public const PART = '.part';
+
     private const CHUNK = 1048576;
 
-    public static function pack(string $directory, string $archive): void
+    public static function pack(string $directory, string $archive, string $scratch): void
     {
-        $tar = self::scratch($archive);
+        $part = $archive . self::PART;
 
-        try {
-            $builder = new PharData($tar);
-            $builder->buildFromDirectory($directory);
-            unset($builder);
-            self::gzip($tar, $archive);
-        } finally {
-            @unlink($tar);
-        }
+        self::privately($scratch, function () use ($directory, $archive, $scratch, $part): void {
+            $tar = self::scratch($scratch);
 
-        chmod($archive, 0600);
+            try {
+                $builder = new PharData($tar);
+                $builder->buildFromDirectory($directory);
+                unset($builder);
+                self::gzip($tar, $part);
+
+                if (self::entries($part, $scratch) === []) {
+                    throw new RuntimeException('The backup came out empty, so Coresmith kept nothing from it.');
+                }
+
+                if (!rename($part, $archive)) {
+                    throw new RuntimeException("Coresmith couldn't put the backup at {$archive}.");
+                }
+            } finally {
+                @unlink($tar);
+                @unlink($part);
+            }
+        });
     }
 
     /**
      * @return list<string>
      */
-    public static function entries(string $archive): array
+    public static function entries(string $archive, string $scratch): array
     {
-        return self::reading($archive, fn(PharData $phar): array => array_map(fn(PharFileInfo $file): string => $file->getFilename(), iterator_to_array(new RecursiveIteratorIterator($phar), false)));
+        return self::reading($archive, $scratch, fn(PharData $phar): array => array_map(fn(PharFileInfo $file): string => $file->getFilename(), iterator_to_array(new RecursiveIteratorIterator($phar), false)));
     }
 
-    public static function extract(string $archive, string $entry, string $directory): void
+    public static function extract(string $archive, string $entry, string $directory, string $scratch): void
     {
-        if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
-            throw new RuntimeException("Coresmith couldn't make {$directory} to unpack the backup into.");
-        }
+        self::privately($scratch, function () use ($archive, $entry, $directory, $scratch): void {
+            if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+                throw new RuntimeException("Coresmith couldn't make {$directory} to unpack the backup into.");
+            }
 
-        self::reading($archive, fn(PharData $phar): bool => $phar->extractTo($directory, $entry, true));
+            self::reading($archive, $scratch, fn(PharData $phar): bool => $phar->extractTo($directory, $entry, true));
+        });
     }
 
     /**
@@ -59,23 +74,46 @@ final class BackupArchive
      * @param  Closure(PharData): T  $use
      * @return T
      */
-    private static function reading(string $archive, Closure $use): mixed
+    private static function reading(string $archive, string $scratch, Closure $use): mixed
     {
-        $tar = self::scratch($archive);
+        return self::privately($scratch, function () use ($archive, $scratch, $use): mixed {
+            $tar = self::scratch($scratch);
+
+            try {
+                self::gunzip($archive, $tar);
+
+                return $use(new PharData($tar));
+            } finally {
+                @unlink($tar);
+            }
+        });
+    }
+
+    /**
+     * @template T
+     *
+     * @param  Closure(): T  $work
+     * @return T
+     */
+    private static function privately(string $scratch, Closure $work): mixed
+    {
+        $mask = umask(0077);
 
         try {
-            self::gunzip($archive, $tar);
+            if (!is_dir($scratch) && !mkdir($scratch, 0700, true) && !is_dir($scratch)) {
+                throw new RuntimeException("Coresmith couldn't make {$scratch} to work on the backup in.");
+            }
 
-            return $use(new PharData($tar));
+            return $work();
         } finally {
-            @unlink($tar);
+            umask($mask);
         }
     }
 
     private static function gzip(string $source, string $target): void
     {
-        $from = fopen($source, 'rb');
-        $to = gzopen($target, 'wb6');
+        $from = @fopen($source, 'rb');
+        $to = @gzopen($target, 'wb6');
 
         if ($from === false || $to === false) {
             is_resource($from) && fclose($from);
@@ -100,8 +138,8 @@ final class BackupArchive
 
     private static function gunzip(string $source, string $target): void
     {
-        $from = gzopen($source, 'rb');
-        $to = fopen($target, 'wb');
+        $from = @gzopen($source, 'rb');
+        $to = @fopen($target, 'wb');
 
         if ($from === false || $to === false) {
             is_resource($from) && gzclose($from);
@@ -124,8 +162,8 @@ final class BackupArchive
         }
     }
 
-    private static function scratch(string $archive): string
+    private static function scratch(string $directory): string
     {
-        return dirname($archive) . '/' . self::SCRATCH . bin2hex(random_bytes(6)) . '.tar';
+        return rtrim($directory, '/') . '/' . self::SCRATCH . bin2hex(random_bytes(6)) . '.tar';
     }
 }

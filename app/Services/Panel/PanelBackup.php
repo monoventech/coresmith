@@ -11,6 +11,7 @@ namespace App\Services\Panel;
 use App\Jobs\CopyCoresmithBackup;
 use App\Models\BackupDestination;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -24,7 +25,9 @@ final class PanelBackup
 
     public const PREFIX = 'coresmith-';
 
-    private const LEFTOVER = '/^(?:coresmith-\d{8}-\d{6}(?:\.tar)?|\.scratch-[0-9a-f]{12}\.tar)$/';
+    private const LEFTOVER = '/^(?:coresmith-\d{8}-\d{6}(?:\.tar|\.tar\.gz\.part)?|\.scratch-[0-9a-f]{12}\.tar|copy-[a-z0-9]{12}(?:\.tar\.gz(?:\.part)?)?)$/';
+
+    private const STAMPED = '/^coresmith-\d{8}-\d{6}(?:\.tar)?$/';
 
     public function directory(): string
     {
@@ -51,7 +54,7 @@ final class PanelBackup
             }
 
             $archive = $work . '.tar.gz';
-            BackupArchive::pack($work, $archive);
+            BackupArchive::pack($work, $archive, $this->directory());
 
             $this->prune();
 
@@ -88,11 +91,15 @@ final class PanelBackup
 
     public function verify(string $path): bool
     {
-        try {
-            return BackupArchive::entries($path) !== [];
-        } catch (Throwable) {
-            return false;
-        }
+        $key = 'panel-backup-verified:' . sha1($path . '|' . (int) @filesize($path) . '|' . (int) @filemtime($path));
+
+        return Cache::remember($key, now()->addDays(30), function () use ($path): string {
+            try {
+                return BackupArchive::entries($path, $this->directory()) !== [] ? '1' : '0';
+            } catch (Throwable) {
+                return '0';
+            }
+        }) === '1';
     }
 
     public function prune(): void
@@ -119,7 +126,7 @@ final class PanelBackup
         }
 
         try {
-            $entries = BackupArchive::entries($archive);
+            $entries = BackupArchive::entries($archive, $this->directory());
         } catch (Throwable) {
             throw $unreadable;
         }
@@ -143,7 +150,7 @@ final class PanelBackup
         File::ensureDirectoryExists($work, 0700);
 
         try {
-            BackupArchive::extract($archive, 'database.sqlite', $work);
+            BackupArchive::extract($archive, 'database.sqlite', $work, $this->directory());
 
             if (!@rename($work . '/database.sqlite', $live)) {
                 throw new RuntimeException("Coresmith couldn't put the restored database at {$live}.");
@@ -168,7 +175,7 @@ final class PanelBackup
         File::ensureDirectoryExists($work, 0700);
 
         try {
-            BackupArchive::extract($archive, 'database.sql', $work);
+            BackupArchive::extract($archive, 'database.sql', $work, $this->directory());
             $file = $work . '/database.sql';
             $database = (string) $config['database'];
 
@@ -215,18 +222,23 @@ final class PanelBackup
     private function clearDeadRuns(): void
     {
         $stale = now()->subHour()->getTimestamp();
-        $left = [...(glob($this->directory() . '/' . self::PREFIX . '*') ?: []), ...(glob($this->directory() . '/' . BackupArchive::SCRATCH . '*') ?: [])];
+        $left = [...(glob($this->directory() . '/' . self::PREFIX . '*') ?: []), ...(glob($this->directory() . '/' . BackupArchive::SCRATCH . '*') ?: []), ...(glob($this->directory() . '/copy-*') ?: [])];
 
         foreach ($left as $path) {
-            if (preg_match(self::LEFTOVER, basename($path)) !== 1 || filemtime($path) >= $stale) {
+            $changed = @filemtime($path);
+
+            if (preg_match(self::LEFTOVER, basename($path)) !== 1 || $changed === false || $changed >= $stale) {
                 continue;
             }
 
-            $archive = (is_dir($path) ? $path : substr($path, 0, -4)) . '.tar.gz';
             is_dir($path) ? File::deleteDirectory($path) : File::delete($path);
 
-            if (is_file($archive) && !$this->verify($archive)) {
-                File::delete($archive);
+            if (preg_match(self::STAMPED, basename($path)) === 1) {
+                $archive = preg_replace('/\.tar$/', '', $path) . '.tar.gz';
+
+                if (is_file($archive) && !$this->verify($archive)) {
+                    File::delete($archive);
+                }
             }
         }
     }

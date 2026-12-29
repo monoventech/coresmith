@@ -87,16 +87,16 @@ final class CopyCoresmithBackup implements ShouldQueue
         File::ensureDirectoryExists($work, 0700);
 
         try {
-            $entries = BackupArchive::entries($this->archive);
+            $entries = BackupArchive::entries($this->archive, dirname($this->archive));
 
             foreach (self::DATABASE_ENTRIES as $entry) {
                 if (in_array($entry, $entries, true)) {
-                    BackupArchive::extract($this->archive, $entry, $work);
+                    BackupArchive::extract($this->archive, $entry, $work, dirname($this->archive));
                 }
             }
 
             $copy = $work . '.tar.gz';
-            BackupArchive::pack($work, $copy);
+            BackupArchive::pack($work, $copy, dirname($this->archive));
 
             return $copy;
         } finally {
