@@ -212,6 +212,81 @@ test("a deploy of an app that is asleep or stopped asks it nothing, since its ad
         ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'curl -sk')))->toBeFalse();
 })->with([PowerState::Sleeping, PowerState::Stopped]);
 
+test('a deploy starts and routes the app by the power state it has by then, when its owner starts or stops it during the build', function (PowerState $before, PowerState $during, bool $started, string $page) {
+    $application = stackDeployApp(['power_state' => $before]);
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['power_state' => $during->value]));
+
+    stackDeployRun($deployment, $transport);
+
+    $routes = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'curl -fsS') && str_contains($command, 'app.example.com'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and(str_contains((string) $deployment->fresh()->log, 'so the new release starts when the app does'))->toBe(!$started)
+        ->and($routes)->not->toBeEmpty()
+        ->and($routes->contains(fn(string $command): bool => str_contains($command, 'is starting') || str_contains($command, 'is unavailable')))->toBe($page !== 'app')
+        ->and($page === 'app' || $routes->contains(fn(string $command): bool => str_contains($command, $page)))->toBeTrue();
+})->with([
+    'asleep, then started' => [PowerState::Sleeping, PowerState::Active, true, 'app'],
+    'stopped, then started' => [PowerState::Stopped, PowerState::Active, true, 'app'],
+    'running, then stopped' => [PowerState::Active, PowerState::Stopped, false, 'is unavailable'],
+]);
+
+test('a maintenance page turned on during the build stays up once the deploy writes the route', function () {
+    $application = stackDeployApp();
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['toggles' => json_encode(['maintenance_mode' => true])]));
+
+    stackDeployRun($deployment, $transport);
+
+    $routes = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'curl -fsS') && str_contains($command, 'app.example.com'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($routes)->not->toBeEmpty()
+        ->and($routes->every(fn(string $command): bool => str_contains($command, 'is unavailable')))->toBeTrue();
+});
+
+test('a domain added during the build is routed by the deploy', function () {
+    $application = stackDeployApp();
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['additional_domains' => json_encode(['www.example.com'])]));
+
+    stackDeployRun($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->toContain('caddy: route for app.example.com, www.example.com is in place');
+});
+
+test('an app removed during its build is not started or routed again, and its deploy ends as cancelled', function () {
+    $application = stackDeployApp();
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['deleted_at' => now()]));
+
+    stackDeployRun($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Cancelled)
+        ->and($deployment->fresh()->log)->toContain('The app was removed while it deployed.')
+        ->and($deployment->fresh()->log)->not->toContain('caddy: route for')
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'curl -fsS') && str_contains($command, 'app.example.com')))->toBeFalse();
+});
+
+test('a worker switched off during the build is not installed again by the deploy', function () {
+    $application = stackDeployApp(['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]]);
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['processes' => json_encode([])]));
+
+    stackDeployRun($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and(collect(array_keys($transport->uploads()))->contains(fn(string $path): bool => str_contains($path, 'coresmith-app-my-app-queue')))->toBeFalse()
+        ->and($application->fresh()->processes)->toBe([]);
+});
+
 test('a Laravel app installs its dependencies with the starter kit setup deferred, and the log shows the plain command', function () {
     $deployment = Deployment::factory()->for(stackDeployApp())->create();
     $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"));
