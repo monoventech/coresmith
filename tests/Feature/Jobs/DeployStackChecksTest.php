@@ -212,6 +212,22 @@ test("a deploy of an app that is asleep or stopped asks it nothing, since its ad
         ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'curl -sk')))->toBeFalse();
 })->with([PowerState::Sleeping, PowerState::Stopped]);
 
+test('an app started by hand during its deploy runs the new release and keeps its route, since the deploy reads the state it has by then', function (PowerState $before) {
+    $application = stackDeployApp(['power_state' => $before]);
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['power_state' => PowerState::Active->value]));
+
+    stackDeployRun($deployment, $transport);
+
+    $routes = collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'curl -fsS') && str_contains($command, 'app.example.com'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->not->toContain('so the new release starts when the app does')
+        ->and($routes)->not->toBeEmpty()
+        ->and($routes->contains(fn(string $command): bool => str_contains($command, 'is starting') || str_contains($command, 'is unavailable')))->toBeFalse();
+})->with([PowerState::Sleeping, PowerState::Stopped]);
+
 test('a Laravel app installs its dependencies with the starter kit setup deferred, and the log shows the plain command', function () {
     $deployment = Deployment::factory()->for(stackDeployApp())->create();
     $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"));

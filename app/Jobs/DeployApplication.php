@@ -744,6 +744,7 @@ final class DeployApplication implements ShouldQueue
             $processes->removeUnits($connection, $application, $dropped);
             $processes->install($connection, $application);
             app(EncoreDispatcher::class)->deployed($connection, $application, $previous);
+            $this->readPowerState($application);
             $this->startProcesses($connection, $processes, $application, $phpChanged);
             $this->routeTraffic($connection, $application);
             app(CrontabBuilder::class)->write($connection, $application);
@@ -1317,6 +1318,12 @@ final class DeployApplication implements ShouldQueue
         $this->appendLog('symlink: current → releases/' . $this->timestamp . ' (atomic swap)');
 
         return $php !== null && $php !== ($application->runtimeVersions()['php'] ?? null);
+    }
+
+    private function readPowerState(Application $application): void
+    {
+        $application->setAttribute('power_state', $application->newQuery()->whereKey($application->getKey())->value('power_state') ?? $application->power_state);
+        $application->syncOriginalAttribute('power_state');
     }
 
     private function startProcesses(SSHConnection $connection, ProcessManager $processes, Application $application, bool $restart): void
