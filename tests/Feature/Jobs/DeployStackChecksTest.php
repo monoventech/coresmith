@@ -248,6 +248,18 @@ test('a maintenance page turned on during the build stays up once the deploy wri
         ->and($routes->every(fn(string $command): bool => str_contains($command, 'is unavailable')))->toBeTrue();
 });
 
+test('a domain added during the build is routed by the deploy', function () {
+    $application = stackDeployApp();
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['additional_domains' => json_encode(['www.example.com'])]));
+
+    stackDeployRun($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->toContain('caddy: route for app.example.com, www.example.com is in place');
+});
+
 test('a worker switched off during the build is not installed again by the deploy', function () {
     $application = stackDeployApp(['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]]);
     $deployment = Deployment::factory()->for($application)->create();
