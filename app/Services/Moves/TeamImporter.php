@@ -39,6 +39,7 @@ use App\Models\WebhookEndpoint;
 use App\Services\Billing\PlanGate;
 use App\Services\Caddy\CaddyRouteBuilder;
 use App\Services\Deployment\EncoreBrokers;
+use App\Services\Panel\SmartToggles;
 use App\Services\Projects\AppTags;
 use App\Services\Teams\TeamInvitations;
 use App\Services\Teams\TeamSlug;
@@ -230,6 +231,7 @@ final class TeamImporter
                 ...MoveColumns::pick($record, MoveColumns::APPLICATIONS),
                 'former_route_id' => is_string($record['ref'] ?? null) && preg_match(self::APPLICATION_ID, $record['ref']) === 1 ? CaddyRouteBuilder::routeIdFor($record['ref']) : null,
                 'repository_link_error' => isset($relink[(string) ($record['source_provider'] ?? '')]) && filled($record['repository_id'] ?? null) ? self::movedLink(...$relink[(string) $record['source_provider']]) : null,
+                'idle_timeout_minutes' => ($record['sleeps_when_idle'] ?? false) === true ? SmartToggles::IDLE_MINUTES : 0,
                 'last_request_at' => now(),
             ])->save();
             $applications[(string) $record['ref']] = $application->id;
