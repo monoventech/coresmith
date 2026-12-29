@@ -8,8 +8,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\DeploymentStatus;
 use App\Enums\PowerState;
 use App\Models\Application;
+use App\Models\ApplicationMove;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -23,7 +25,7 @@ final class WakeApplication implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $timeout = 30;
+    public int $timeout = 60;
 
     public function __construct(private readonly Application $application)
     {
@@ -32,7 +34,7 @@ final class WakeApplication implements ShouldQueue
 
     public function handle(SSHConnectionManager $connections, ProcessManager $processes): void
     {
-        if ($this->application->power_state !== PowerState::Sleeping) {
+        if ($this->application->power_state !== PowerState::Sleeping || $this->busy()) {
             return;
         }
 
@@ -43,5 +45,11 @@ final class WakeApplication implements ShouldQueue
         } finally {
             $connections->disconnect($this->application->server);
         }
+    }
+
+    private function busy(): bool
+    {
+        return $this->application->deployments()->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])->exists()
+            || $this->application->moves()->whereIn('state', ApplicationMove::ACTIVE)->exists();
     }
 }

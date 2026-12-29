@@ -71,10 +71,28 @@ test('maintenance mode serves the page while the processes keep running', functi
         ->and($static['body'])->toContain('down for maintenance');
 });
 
-test('a sleeping application still serves the site so a request can wake it', function () {
-    $route = routeFor(maintenanceApp(['power_state' => PowerState::Sleeping]));
+test('a sleeping application serves a page that says it is starting and reloads itself, while the visit wakes it', function () {
+    $route = routeFor(maintenanceApp(['power_state' => PowerState::Sleeping, 'name' => 'Shop']));
+    $encoded = json_encode($route, JSON_THROW_ON_ERROR);
+    $handlers = collect(handlers($route)[0]['handle']);
+    $static = $handlers->firstWhere('handler', 'static_response');
+    $headers = $handlers->first(fn(array $handler): bool => $handler['handler'] === 'headers' && isset($handler['response']['set']['Retry-After']));
 
-    expect(json_encode($route, JSON_THROW_ON_ERROR))->toContain('"protocol":"fastcgi"');
+    expect(handlers($route))->toHaveCount(1)
+        ->and($encoded)->not->toContain('fastcgi')
+        ->and($encoded)->not->toContain('reverse_proxy')
+        ->and($static['status_code'])->toBe(503)
+        ->and($static['body'])->toContain('Shop is starting')
+        ->and($static['body'])->toContain('<meta http-equiv="refresh" content="5">')
+        ->and($headers['response']['set']['Retry-After'])->toBe(['5'])
+        ->and($headers['response']['set']['Cache-Control'])->toBe(['no-store']);
+});
+
+test('a sleeping application in maintenance mode shows the maintenance page', function () {
+    $static = collect(handlers(routeFor(maintenanceApp(['power_state' => PowerState::Sleeping, 'toggles' => ['maintenance_mode' => true]])))[0]['handle'])->firstWhere('handler', 'static_response');
+
+    expect($static['body'])->toContain('down for maintenance')
+        ->and($static['body'])->not->toContain('is starting');
 });
 
 test('the maintenance page tells crawlers not to index it and browsers not to cache it', function () {

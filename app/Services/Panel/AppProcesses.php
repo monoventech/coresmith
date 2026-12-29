@@ -18,7 +18,7 @@ use App\Stacks\EncoreWorkers;
 
 final readonly class AppProcesses
 {
-    private const SETTINGS = [SmartToggles::AUTO_DEPLOY, SmartToggles::MAINTENANCE];
+    private const SETTINGS = [SmartToggles::AUTO_DEPLOY, SmartToggles::MAINTENANCE, SmartToggles::SLEEP];
 
     public function __construct(private SmartToggles $toggles, private ServerProcesses $live, private ProcessManager $processes, private Catalog $catalog) {}
 
