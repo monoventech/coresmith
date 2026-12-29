@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.91 (2026-12-29)
+
+### Added
+- feat: apps can sleep when idle and start again on the next visit (#475)
+
+### Fixed
+- fix: a deploy acts on the app as it is by then, not as it was when the deploy began (#477)
+- fix: a switch keeps keyboard focus while it saves (#476)
+
 ## v0.8.90 (2026-12-28)
 
 ### Added

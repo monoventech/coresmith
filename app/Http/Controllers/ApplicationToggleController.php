@@ -49,6 +49,8 @@ final class ApplicationToggleController extends Controller
             return back()->with('error', $problem);
         }
 
+        $asleep = $application->power_state === PowerState::Sleeping;
+
         try {
             $toggles->apply($application, $toggle, $on);
         } catch (CronListRefused $e) {
@@ -63,6 +65,9 @@ final class ApplicationToggleController extends Controller
             $toggle === SmartToggles::AUTO_DEPLOY && $on && !$application->deployedBefore() => "Auto deploy is on. It starts after the app's first deploy.",
             $toggle === SmartToggles::AUTO_DEPLOY && $on => "Auto deploy is on, {$application->repository_branch} deploys whenever it changes.",
             $toggle === SmartToggles::AUTO_DEPLOY => 'Auto deploy is off. Deploy from this page when you\'re ready.',
+            $toggle === SmartToggles::SLEEP && $on => 'Sleep when idle is on. The app stops after ' . SmartToggles::IDLE_MINUTES . ' minutes without a visit.',
+            $toggle === SmartToggles::SLEEP && $asleep => 'Sleep when idle is off. The app is starting and stays awake.',
+            $toggle === SmartToggles::SLEEP => 'Sleep when idle is off. The app stays awake.',
             in_array($toggle, [SmartToggles::REVERB, SmartToggles::INERTIA_SSR], true) && $on => "{$label} starts with the next deploy.",
             $toggle === SmartToggles::SCHEDULER && $on && $application->current_release === null => 'It runs after the first deploy.',
             $toggle === SmartToggles::SCHEDULER && $on && $application->power_state === PowerState::Stopped => 'It runs once you start the app.',

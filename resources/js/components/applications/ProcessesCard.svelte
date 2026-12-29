@@ -1,8 +1,9 @@
-<script lang="ts" generics="T extends Switchable">
+<script lang="ts" generics="T extends Switchable & { label: string; description: string }">
     // Copyright 2026 Monoven Ltd. All rights reserved.
     // Licensed under the Elastic License v2 (ELv2).
     // See LICENSE file in the project root.
-    import SectionCard from '@/components/SectionCard.svelte'
+    import SectionCard, { bandX } from '@/components/SectionCard.svelte'
+    import ToggleRow from '@/components/ToggleRow.svelte'
     import { Button, buttonVariants } from '@/components/ui/button'
     import { Switch } from '@/components/ui/switch'
     import type { ProcessRow, Switchable } from '@/lib/app-page'
@@ -49,6 +50,8 @@
     function facts(row: ProcessRow): string {
         return [row.memory, row.since && `since ${row.since}`].filter(Boolean).join(' · ')
     }
+
+    const sleep = $derived(toggleFor('sleep_when_idle'))
 
     function toggleFor(key: string | null): T | null {
         return key === null ? null : (toggles.find((toggle) => toggle.key === key) ?? null)
@@ -156,7 +159,7 @@
                                 <Switch
                                     bind:checked={() => toggle.on, (value) => onflip(toggle, value)}
                                     busy={busy[toggle.key]}
-                                    disabled={!canUpdate || toggle.disabled || busy[toggle.key]}
+                                    disabled={!canUpdate || toggle.disabled}
                                     aria-labelledby="process-{row.key}-label"
                                     aria-describedby={row.description ? `process-${row.key}-description` : undefined}
                                 />
@@ -216,5 +219,19 @@
                 {/each}
             </tbody>
         </table>
+    {/if}
+    {#if sleep}
+        {const toggle = $derived(sleep)}
+        <ToggleRow
+            label={toggle.label}
+            description={toggle.description}
+            checked={toggle.on}
+            busy={busy[toggle.key]}
+            busyDescription={toggle.on ? toggle.busy_off : toggle.busy_on}
+            disabled={!canUpdate || toggle.disabled}
+            onchange={(on) => onflip(toggle, on)}
+            class={bandX}
+            testid="toggle-{toggle.key}"
+        />
     {/if}
 </SectionCard>

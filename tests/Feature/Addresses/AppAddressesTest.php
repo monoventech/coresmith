@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Enums\PowerState;
 use App\Enums\TeamRole;
 use App\Jobs\DetachApplication;
 use App\Jobs\SyncApplicationAddresses;
@@ -38,6 +39,16 @@ test('an address without a domain is a plain HTTP server of its own that serves 
         ->and($server['automatic_https'])->toBe(['disable' => true])
         ->and($server['routes'])->toEqual([['handle' => $builder->build($application)['handle'], 'terminal' => true]])
         ->and(CaddyRouteBuilder::addressServerId($application, 'tailnet'))->toBe('coresmith-app-notes-tailnet');
+});
+
+test('an address writes its visits to the access log, so they count toward Sleep when idle, and shows the starting page while the app sleeps', function () {
+    $application = Application::factory()->make(['name' => 'notes', 'slug' => 'notes', 'type' => ApplicationType::Js, 'base_port' => 8090, 'domain' => null, 'power_state' => PowerState::Sleeping]);
+
+    $server = (new CaddyRouteBuilder)->addressServer($application, ':20009', 'preview');
+    $bodies = collect($server['routes'][0]['handle'][0]['routes'])->flatMap(fn(array $route): array => $route['handle'])->where('handler', 'static_response')->pluck('body');
+
+    expect($server)->toHaveKey('logs')
+        ->and($bodies->implode(''))->toContain('notes is starting');
 });
 
 test('an app with no domain at all gets its address server, which is what the address is for', function (ApplicationType $type, array $attributes) {

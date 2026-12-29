@@ -86,10 +86,14 @@ function teamExporterTeam(): Team
     return $team->fresh();
 }
 
-test('each exported app says it never sleeps, so a Coresmith from before the fix does not give it 30 idle minutes', function () {
+test('each exported app tells an older Coresmith it never sleeps, and says on its own whether it sleeps when idle', function () {
     $team = teamExporterTeam();
+    $team->applications()->where('name', 'site')->update(['idle_timeout_minutes' => 30]);
 
-    expect(collect(app(TeamExporter::class)->payload($team, $team->owner)['applications'])->pluck('idle_timeout_minutes')->all())->toBe([0, 0]);
+    $applications = collect(app(TeamExporter::class)->payload($team, $team->owner)['applications'])->keyBy('name');
+
+    expect($applications->pluck('idle_timeout_minutes')->all())->toBe([0, 0])
+        ->and([$applications['site']['sleeps_when_idle'], $applications['docs']['sleeps_when_idle']])->toBe([true, false]);
 });
 
 test("the export carries a Redis's memory limit and what it holds", function () {
