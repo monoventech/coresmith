@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Jobs\BackUpPanel;
+use App\Services\Panel\BackupArchive;
 use App\Services\Panel\NightlyRun;
 use App\Services\Panel\PanelBackup;
 use Carbon\CarbonImmutable;
@@ -101,6 +102,60 @@ test('a backup writes a private compressed archive of the database and cleans up
         ->and(is_dir(backupDirectory() . '/coresmith-20260913-140509'))->toBeFalse()
         ->and(app(PanelBackup::class)->verify($expected))->toBeTrue()
         ->and(backupEntries($expected))->toContain('database.sqlite');
+});
+
+test("a backup bigger than PHP's memory limit is packed and read back without holding it in memory", function () {
+    $work = $this->backupRoot . '/big';
+    File::ensureDirectoryExists($work);
+    $file = fopen($work . '/database.sqlite', 'w');
+    ftruncate($file, 48 * 1048576);
+    fclose($file);
+    file_put_contents($work . '/.env', "APP_KEY=base64:probe\n");
+    $probe = $this->backupRoot . '/probe.php';
+    file_put_contents($probe, <<<'PHP'
+        <?php
+        require $argv[1] . '/vendor/autoload.php';
+        App\Services\Panel\BackupArchive::pack($argv[2], $argv[3]);
+        $entries = App\Services\Panel\BackupArchive::entries($argv[3]);
+        sort($entries);
+        App\Services\Panel\BackupArchive::extract($argv[3], 'database.sqlite', $argv[4]);
+        echo implode(',', $entries), ' ', filesize($argv[4] . '/database.sqlite');
+        PHP);
+
+    $process = new Symfony\Component\Process\Process([PHP_BINARY, '-d', 'memory_limit=32M', $probe, base_path(), $work, $this->backupRoot . '/big.tar.gz', $this->backupRoot . '/out']);
+    $process->run();
+
+    expect($process->getExitCode())->toBe(0)
+        ->and(trim($process->getOutput()))->toBe('.env,database.sqlite ' . 48 * 1048576)
+        ->and(glob($this->backupRoot . '/*.tar'))->toBe([]);
+});
+
+test('what a backup that died left behind is cleared by the next one, and one still being written is left alone', function () {
+    backupUseProbeDatabase($this->backupRoot);
+    $directory = backupDirectory();
+    $dead = $directory . '/' . PanelBackup::PREFIX . '20260912-040002';
+    $finished = $directory . '/' . PanelBackup::PREFIX . '20260911-040002';
+    $writing = $directory . '/' . PanelBackup::PREFIX . '20260913-140500';
+    File::ensureDirectoryExists($dead);
+    file_put_contents($dead . '/database.sqlite', 'partial');
+    file_put_contents($dead . '.tar', 'partial');
+    file_put_contents($dead . '.tar.gz', 'truncated');
+    File::ensureDirectoryExists($finished);
+    file_put_contents($finished . '/database.sqlite', 'whole');
+    BackupArchive::pack($finished, $finished . '.tar.gz');
+    file_put_contents($finished . '.tar', 'whole');
+    foreach ([$dead, $dead . '.tar', $dead . '.tar.gz', $finished, $finished . '.tar', $finished . '.tar.gz'] as $path) {
+        touch($path, now()->subHours(10)->getTimestamp());
+    }
+    File::ensureDirectoryExists($writing);
+    file_put_contents($writing . '.tar', 'still being written');
+
+    $backup = app(PanelBackup::class)->run();
+
+    expect([file_exists($dead), file_exists($dead . '.tar'), file_exists($dead . '.tar.gz')])->toBe([false, false, false])
+        ->and([file_exists($finished), file_exists($finished . '.tar'), file_exists($finished . '.tar.gz')])->toBe([false, false, true])
+        ->and([is_dir($writing), file_exists($writing . '.tar')])->toBe([true, true])
+        ->and(is_file($backup['path']))->toBeTrue();
 });
 
 test('the environment file is archived alongside the database when there is one', function () {

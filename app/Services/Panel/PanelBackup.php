@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
-use PharData;
 use RuntimeException;
 use Throwable;
 
@@ -24,6 +23,8 @@ final class PanelBackup
     public const KEEP = 14;
 
     public const PREFIX = 'coresmith-';
+
+    private const LEFTOVER = '/^(?:coresmith-\d{8}-\d{6}(?:\.tar)?|\.scratch-[0-9a-f]{12}\.tar)$/';
 
     public function directory(): string
     {
@@ -36,6 +37,7 @@ final class PanelBackup
     public function run(): array
     {
         File::ensureDirectoryExists($this->directory(), 0700);
+        $this->clearDeadRuns();
 
         $stamp = now()->format('Ymd-His');
         $work = $this->directory() . '/' . self::PREFIX . $stamp;
@@ -48,22 +50,16 @@ final class PanelBackup
                 File::copy(base_path('.env'), $work . '/.env');
             }
 
-            $tar = $work . '.tar';
-            $archive = new PharData($tar);
-            $archive->buildFromDirectory($work);
-            $archive->compress(\Phar::GZ);
-
-            unset($archive);
-            File::delete($tar);
-            chmod($tar . '.gz', 0600);
+            $archive = $work . '.tar.gz';
+            BackupArchive::pack($work, $archive);
 
             $this->prune();
 
             if (rescue(fn(): ?BackupDestination => BackupDestination::forCoresmith(), null, report: false) instanceof BackupDestination) {
-                CopyCoresmithBackup::dispatch($tar . '.gz');
+                CopyCoresmithBackup::dispatch($archive);
             }
 
-            return ['path' => $tar . '.gz', 'bytes' => (int) filesize($tar . '.gz')];
+            return ['path' => $archive, 'bytes' => (int) filesize($archive)];
         } finally {
             File::deleteDirectory($work);
         }
@@ -93,9 +89,7 @@ final class PanelBackup
     public function verify(string $path): bool
     {
         try {
-            $entries = iterator_to_array(new \RecursiveIteratorIterator(new PharData($path)), false);
-
-            return count($entries) > 0;
+            return BackupArchive::entries($path) !== [];
         } catch (Throwable) {
             return false;
         }
@@ -125,8 +119,7 @@ final class PanelBackup
         }
 
         try {
-            $phar = new PharData($archive);
-            $entries = array_map(fn(\PharFileInfo $file): string => $file->getFilename(), iterator_to_array(new \RecursiveIteratorIterator($phar), false));
+            $entries = BackupArchive::entries($archive);
         } catch (Throwable) {
             throw $unreadable;
         }
@@ -136,13 +129,13 @@ final class PanelBackup
         }
 
         match ($driver) {
-            'sqlite' => $this->restoreSqlite($phar, (string) $config['database']),
-            'pgsql', 'mysql', 'mariadb' => $this->restoreExternal($phar, $driver, $config, $archive),
+            'sqlite' => $this->restoreSqlite($archive, (string) $config['database']),
+            'pgsql', 'mysql', 'mariadb' => $this->restoreExternal($archive, $driver, $config),
             default => throw new RuntimeException('Backups support Coresmith on SQLite, PostgreSQL and MySQL.'),
         };
     }
 
-    private function restoreSqlite(PharData $phar, string $live): void
+    private function restoreSqlite(string $archive, string $live): void
     {
         DB::disconnect();
 
@@ -150,7 +143,7 @@ final class PanelBackup
         File::ensureDirectoryExists($work, 0700);
 
         try {
-            $phar->extractTo($work, 'database.sqlite', true);
+            BackupArchive::extract($archive, 'database.sqlite', $work);
 
             if (!@rename($work . '/database.sqlite', $live)) {
                 throw new RuntimeException("Coresmith couldn't put the restored database at {$live}.");
@@ -169,13 +162,13 @@ final class PanelBackup
     /**
      * @param  array<string, mixed>  $config
      */
-    private function restoreExternal(PharData $phar, string $driver, array $config, string $archive): void
+    private function restoreExternal(string $archive, string $driver, array $config): void
     {
         $work = storage_path('app/private/restore-' . Str::random(12));
         File::ensureDirectoryExists($work, 0700);
 
         try {
-            $phar->extractTo($work, 'database.sql', true);
+            BackupArchive::extract($archive, 'database.sql', $work);
             $file = $work . '/database.sql';
             $database = (string) $config['database'];
 
@@ -216,6 +209,25 @@ final class PanelBackup
 
         if ($result->failed()) {
             throw new RuntimeException('Restoring the database failed: ' . trim($result->errorOutput()));
+        }
+    }
+
+    private function clearDeadRuns(): void
+    {
+        $stale = now()->subHour()->getTimestamp();
+        $left = [...(glob($this->directory() . '/' . self::PREFIX . '*') ?: []), ...(glob($this->directory() . '/' . BackupArchive::SCRATCH . '*') ?: [])];
+
+        foreach ($left as $path) {
+            if (preg_match(self::LEFTOVER, basename($path)) !== 1 || filemtime($path) >= $stale) {
+                continue;
+            }
+
+            $archive = (is_dir($path) ? $path : substr($path, 0, -4)) . '.tar.gz';
+            is_dir($path) ? File::deleteDirectory($path) : File::delete($path);
+
+            if (is_file($archive) && !$this->verify($archive)) {
+                File::delete($archive);
+            }
         }
     }
 

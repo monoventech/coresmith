@@ -12,6 +12,7 @@ use App\Models\BackupDestination;
 use App\Services\Database\OffsiteBackups;
 use App\Services\Database\OffsiteRetention;
 use App\Services\Network\OutboundAddress;
+use App\Services\Panel\BackupArchive;
 use App\Services\Panel\BackupCopy;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -19,8 +20,6 @@ use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
-use Phar;
-use PharData;
 use RuntimeException;
 use Throwable;
 
@@ -88,23 +87,18 @@ final class CopyCoresmithBackup implements ShouldQueue
         File::ensureDirectoryExists($work, 0700);
 
         try {
-            $phar = new PharData($this->archive);
+            $entries = BackupArchive::entries($this->archive);
 
             foreach (self::DATABASE_ENTRIES as $entry) {
-                if (isset($phar[$entry])) {
-                    $phar->extractTo($work, $entry);
+                if (in_array($entry, $entries, true)) {
+                    BackupArchive::extract($this->archive, $entry, $work);
                 }
             }
 
-            $tar = $work . '.tar';
-            $copy = new PharData($tar);
-            $copy->buildFromDirectory($work);
-            $copy->compress(Phar::GZ);
-            unset($copy);
-            File::delete($tar);
-            chmod($tar . '.gz', 0600);
+            $copy = $work . '.tar.gz';
+            BackupArchive::pack($work, $copy);
 
-            return $tar . '.gz';
+            return $copy;
         } finally {
             File::deleteDirectory($work);
         }
