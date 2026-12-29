@@ -260,8 +260,24 @@ test('each traffic pass reads the access log from where the last one stopped, an
     expect([$first, $second, $quiet, $truncated, $replaced])->toBe([['also.example.com', 'first.example.com'], ['second.example.com'], [], ['truncated.example.com'], ['filler.example.com', 'replaced.example.com']]);
 });
 
+test('a traffic pass that finds more new log than it reads skips to the newest part', function () {
+    $transport = new FakeSSHTransport;
+    $connection = metricsConnection($transport);
+    $log = tempnam(sys_get_temp_dir(), 'coresmith-access');
+    file_put_contents($log, metricsTrafficLine('first.example.com'));
+
+    metricsTrafficPass($transport, $connection, $log);
+    $filler = metricsTrafficLine('filler.example.com');
+    file_put_contents($log, metricsTrafficLine('stale.example.com') . str_repeat($filler, intdiv(MetricsCollector::TRAFFIC_BYTES, strlen($filler)) + 10) . metricsTrafficLine('fresh.example.com'), FILE_APPEND);
+    $behind = metricsTrafficPass($transport, $connection, $log);
+    $caught = metricsTrafficPass($transport, $connection, $log);
+    unlink($log);
+
+    expect([$behind, $caught])->toBe([['filler.example.com', 'fresh.example.com'], []]);
+});
+
 test('a visit to an app that may sleep starts its idle clock again, and an app that may not sleep keeps none', function () {
-    $transport = (new FakeSSHTransport)->respondTo('access.log', "7 500 0\nsleepy.example.com\nawake.example.com\n");
+    $transport = (new FakeSSHTransport)->respondTo('access.log', "7 500\nsleepy.example.com\nawake.example.com\n");
     $connection = metricsConnection($transport);
     $sleepy = Application::factory()->for($connection->server())->for($connection->server()->team)->create(['domain' => 'sleepy.example.com', 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(20)]);
     $awake = Application::factory()->for($connection->server())->for($connection->server()->team)->create(['domain' => 'awake.example.com', 'power_state' => PowerState::Active]);

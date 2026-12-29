@@ -135,17 +135,19 @@ final class MetricsCollector
         $offset = isset($cursor[1]) ? (int) $cursor[1] : -1;
         $log = escapeshellarg(self::ACCESS_LOG);
         $first = self::TRAFFIC_FIRST_BYTES;
+        $cap = self::TRAFFIC_BYTES;
         $result = $connection->execute(
             "test -f {$log} || exit 0; inode=\$(ls -i {$log} | awk '{print \$1}'); size=\$(wc -c < {$log} | tr -d ' '); start={$offset}; "
                 . "if [ \"\$start\" -lt 0 ]; then start=\$(( size > {$first} ? size - {$first} : 0 )); elif [ \"\$inode\" != '{$inode}' ] || [ \"\$start\" -gt \"\$size\" ]; then start=0; fi; "
-                . 'echo "$inode $size $start"; '
-                . "tail -c +\$(( start + 1 )) {$log} | head -c " . self::TRAFFIC_BYTES . ' | grep -vF ' . escapeshellarg(EdgeRedirects::AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
+                . "if [ \$(( size - start )) -gt {$cap} ]; then start=\$(( size - {$cap} )); fi; "
+                . 'echo "$inode $size"; '
+                . "tail -c +\$(( start + 1 )) {$log} | head -c {$cap} | grep -vF " . escapeshellarg(EdgeRedirects::AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
             timeout: self::PROBE_SECONDS,
         );
         $lines = array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\n|\r/', $result->output) ?: [])));
 
-        if ($lines !== [] && preg_match('/^(\d+) (\d+) (\d+)$/', $lines[0], $read) === 1) {
-            Cache::forever($key, $read[1] . ' ' . min((int) $read[2], (int) $read[3] + self::TRAFFIC_BYTES));
+        if ($lines !== [] && preg_match('/^(\d+) (\d+)$/', $lines[0], $read) === 1) {
+            Cache::forever($key, $read[1] . ' ' . $read[2]);
             array_shift($lines);
         }
 
