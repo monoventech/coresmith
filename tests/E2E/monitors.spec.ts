@@ -153,6 +153,56 @@ test.describe('Monitors in Settings, Notifications', () => {
         await expect(toggle).toBeChecked()
     })
 
+    test('a monitor switch keeps keyboard focus while it saves', async ({ page }, testInfo) => {
+        const monitor = mine(testInfo)
+
+        await gotoSettings(page, 'Notifications')
+
+        const toggle = page.getByTestId(`monitor-${monitor.kind}`).getByRole('switch')
+
+        await toggle.focus()
+        await page.keyboard.press('Space')
+
+        await expect(toggle).not.toBeChecked()
+        await expect(toggle).not.toHaveAttribute('aria-busy')
+        await expect(toggle).toBeFocused()
+
+        await page.keyboard.press('Space')
+
+        await expect(toggle).toBeChecked()
+        await expect(toggle).toBeFocused()
+    })
+
+    test('a second press on a monitor switch while it saves is ignored', async ({ page }, testInfo) => {
+        const monitor = mine(testInfo)
+        let sent = 0
+
+        await gotoSettings(page, 'Notifications')
+        await page.route(/\/settings\/monitors\/[a-z]+$/, async (route) => {
+            if (route.request().method() !== 'GET') {
+                sent += 1
+                await new Promise((resolve) => setTimeout(resolve, 1000))
+            }
+
+            await route.continue()
+        })
+
+        const toggle = page.getByTestId(`monitor-${monitor.kind}`).getByRole('switch')
+
+        await toggle.focus()
+        await page.keyboard.press('Space')
+        await expect(toggle).toHaveAttribute('aria-busy', 'true')
+        await page.keyboard.press('Space')
+
+        await expect(toggle).not.toHaveAttribute('aria-busy')
+        await expect(toggle).not.toBeChecked()
+        expect(sent).toBe(1)
+
+        await page.unrouteAll({ behavior: 'wait' })
+        await toggle.click()
+        await expect(toggle).toBeChecked()
+    })
+
     test('a monitor the server keeps on stays on', async ({ page }, testInfo) => {
         const monitor = mine(testInfo)
 

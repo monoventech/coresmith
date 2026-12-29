@@ -50,7 +50,7 @@
     <Switch
         bind:checked={() => checked, onchange}
         {busy}
-        disabled={disabled || busy}
+        {disabled}
         aria-labelledby="{id}-label"
         aria-describedby="{id}-description"
     />
