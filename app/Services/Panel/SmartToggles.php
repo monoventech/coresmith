@@ -12,6 +12,7 @@ use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Jobs\SyncApplicationProcesses;
 use App\Jobs\SyncApplicationRoute;
+use App\Jobs\WakeApplication;
 use App\Models\Application;
 use App\Models\User;
 use App\Notifications\ApplicationToggledNotification;
@@ -37,6 +38,10 @@ use Spatie\Activitylog\Models\Activity;
 final class SmartToggles
 {
     public const MAINTENANCE = 'maintenance_mode';
+
+    public const SLEEP = 'sleep_when_idle';
+
+    public const IDLE_MINUTES = 30;
 
     public const QUEUE = 'queue_worker';
 
@@ -115,6 +120,7 @@ final class SmartToggles
             $rails && $this->offers($application, self::SOLID_QUEUE) ? self::SOLID_QUEUE : null,
             $this->offersCelery($application, self::CELERY) ? self::CELERY : null,
             $this->offersCelery($application, self::CELERY_BEAT) ? self::CELERY_BEAT : null,
+            $application->type === ApplicationType::Static ? null : self::SLEEP,
             self::MAINTENANCE,
             filled($application->repository_url) ? self::AUTO_DEPLOY : null,
         ]));
@@ -225,6 +231,15 @@ final class SmartToggles
                 'on' => $this->isOn($application, $key),
                 'disabled' => !$this->isOn($application, $key) && app(Reverb::class)->problem($application) !== null,
             ],
+            self::SLEEP => [
+                'key' => $key,
+                'label' => 'Sleep when idle',
+                'description' => 'Stops the app after ' . self::IDLE_MINUTES . ' minutes without a visit. The next visit starts it again, and visitors see a starting page for up to a minute.',
+                'busy_on' => 'Turning on sleep when idle…',
+                'busy_off' => 'Keeping the app awake…',
+                'on' => $this->isOn($application, $key),
+                'disabled' => false,
+            ],
             self::AUTO_DEPLOY => [
                 'key' => $key,
                 'label' => 'Auto deploy',
@@ -253,6 +268,7 @@ final class SmartToggles
             self::QUEUE, self::SIDEKIQ, self::SOLID_QUEUE, self::CELERY, self::CELERY_BEAT => $this->hasProcess($application, self::WORKERS[$key][0]),
             self::SCHEDULER => app(CronJobs::class)->hasScheduler($application),
             self::AUTO_DEPLOY => (bool) $application->quick_deploy,
+            self::SLEEP => (int) $application->idle_timeout_minutes > 0,
             self::REVERB => app(Reverb::class)->on($application),
             self::INERTIA_SSR => $this->ssrOn($application),
             default => false,
@@ -269,6 +285,7 @@ final class SmartToggles
             self::CELERY => 'Celery worker',
             self::CELERY_BEAT => 'Celery beat',
             self::AUTO_DEPLOY => 'Auto deploy',
+            self::SLEEP => 'Sleep when idle',
             self::REVERB => 'Reverb websockets',
             self::INERTIA_SSR => 'Inertia SSR',
             default => 'Maintenance page',
@@ -459,6 +476,7 @@ final class SmartToggles
             self::QUEUE, self::SIDEKIQ, self::SOLID_QUEUE, self::CELERY, self::CELERY_BEAT => $this->worker($application, $key, $on),
             self::SCHEDULER => $this->scheduler($application, $on),
             self::AUTO_DEPLOY => $this->autoDeploy($application, $on),
+            self::SLEEP => $this->sleep($application, $on),
             self::REVERB => $this->reverb($application, $on),
             self::INERTIA_SSR => $this->ssr($application, $on),
         };
@@ -472,6 +490,15 @@ final class SmartToggles
             $actor instanceof User ? $actor : null,
             $application,
         );
+    }
+
+    private function sleep(Application $application, bool $on): void
+    {
+        $application->forceFill(['idle_timeout_minutes' => $on ? self::IDLE_MINUTES : 0, ...($on ? ['last_request_at' => now()] : [])])->save();
+
+        if (!$on && $application->power_state === PowerState::Sleeping) {
+            WakeApplication::dispatch($application);
+        }
     }
 
     public function preset(Application $application, string $key): void

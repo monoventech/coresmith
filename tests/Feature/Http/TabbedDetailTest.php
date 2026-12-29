@@ -104,13 +104,15 @@ test('the application page carries the toggles and what the application runs', f
             ->where('application.stopped', true)
             ->where('application.maintenance', true)
             ->has('application.processes', 1)
-            ->has('toggles', 4)
+            ->has('toggles', 5)
             ->where('toggles.0.key', 'queue_worker')
             ->where('toggles.0.on', true)
-            ->where('toggles.2.key', 'maintenance_mode')
-            ->where('toggles.2.on', true)
-            ->where('toggles.2.disabled', true)
-            ->where('toggles.2.href', route('servers.applications.toggles.update', [$server, $application, 'maintenance_mode']))
+            ->where('toggles.2.key', 'sleep_when_idle')
+            ->where('toggles.2.on', false)
+            ->where('toggles.3.key', 'maintenance_mode')
+            ->where('toggles.3.on', true)
+            ->where('toggles.3.disabled', true)
+            ->where('toggles.3.href', route('servers.applications.toggles.update', [$server, $application, 'maintenance_mode']))
             ->where('can.update', false));
 });
 

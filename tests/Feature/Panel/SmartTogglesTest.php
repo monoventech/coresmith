@@ -8,6 +8,7 @@ use App\Enums\TeamRole;
 use App\Jobs\SyncApplicationCron;
 use App\Jobs\SyncApplicationProcesses;
 use App\Jobs\SyncApplicationRoute;
+use App\Jobs\WakeApplication;
 use App\Models\Application;
 use App\Models\Team;
 use App\Models\User;
@@ -64,18 +65,18 @@ function togglesDescribed(Application $application, string $key): array
 test('each framework is offered the toggles it can use', function (array $attributes, array $expected) {
     expect(togglesService()->available(new Application($attributes)))->toBe($expected);
 })->with([
-    'laravel' => [['type' => ApplicationType::Php, 'framework' => 'laravel'], ['queue_worker', 'scheduler', 'maintenance_mode']],
-    'laravel in capitals' => [['type' => ApplicationType::Php, 'framework' => 'Laravel'], ['queue_worker', 'scheduler', 'maintenance_mode']],
-    'rails probed before its gems were recorded' => [['type' => ApplicationType::Ruby, 'framework' => 'rails'], ['maintenance_mode']],
-    'rails locking sidekiq' => [togglesRails(['sidekiq' => true, 'solid_queue' => false]), ['sidekiq', 'maintenance_mode']],
-    'rails locking solid queue' => [togglesRails(['sidekiq' => false, 'solid_queue' => true]), ['solid_queue', 'maintenance_mode']],
-    'rails locking both' => [togglesRails(['sidekiq' => true, 'solid_queue' => true]), ['sidekiq', 'solid_queue', 'maintenance_mode']],
-    'rails locking neither' => [togglesRails(['sidekiq' => false, 'solid_queue' => false]), ['maintenance_mode']],
-    'rails still running a sidekiq it no longer locks, so it can be turned off' => [togglesRails(['sidekiq' => false, 'solid_queue' => true], ['processes' => [['name' => 'sidekiq', 'command' => 'bundle exec sidekiq']]]), ['sidekiq', 'solid_queue', 'maintenance_mode']],
-    'rails named on a javascript app' => [togglesRails(['sidekiq' => true, 'solid_queue' => true], ['type' => ApplicationType::Js]), ['maintenance_mode']],
-    'sinatra locking sidekiq' => [togglesRails(['sidekiq' => true, 'solid_queue' => false], ['framework' => 'sinatra']), ['maintenance_mode']],
-    'sveltekit' => [['type' => ApplicationType::Js, 'framework' => 'sveltekit'], ['maintenance_mode']],
-    'plain php' => [['type' => ApplicationType::Php, 'framework' => null], ['maintenance_mode']],
+    'laravel' => [['type' => ApplicationType::Php, 'framework' => 'laravel'], ['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode']],
+    'laravel in capitals' => [['type' => ApplicationType::Php, 'framework' => 'Laravel'], ['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode']],
+    'rails probed before its gems were recorded' => [['type' => ApplicationType::Ruby, 'framework' => 'rails'], ['sleep_when_idle', 'maintenance_mode']],
+    'rails locking sidekiq' => [togglesRails(['sidekiq' => true, 'solid_queue' => false]), ['sidekiq', 'sleep_when_idle', 'maintenance_mode']],
+    'rails locking solid queue' => [togglesRails(['sidekiq' => false, 'solid_queue' => true]), ['solid_queue', 'sleep_when_idle', 'maintenance_mode']],
+    'rails locking both' => [togglesRails(['sidekiq' => true, 'solid_queue' => true]), ['sidekiq', 'solid_queue', 'sleep_when_idle', 'maintenance_mode']],
+    'rails locking neither' => [togglesRails(['sidekiq' => false, 'solid_queue' => false]), ['sleep_when_idle', 'maintenance_mode']],
+    'rails still running a sidekiq it no longer locks, so it can be turned off' => [togglesRails(['sidekiq' => false, 'solid_queue' => true], ['processes' => [['name' => 'sidekiq', 'command' => 'bundle exec sidekiq']]]), ['sidekiq', 'solid_queue', 'sleep_when_idle', 'maintenance_mode']],
+    'rails named on a javascript app' => [togglesRails(['sidekiq' => true, 'solid_queue' => true], ['type' => ApplicationType::Js]), ['sleep_when_idle', 'maintenance_mode']],
+    'sinatra locking sidekiq' => [togglesRails(['sidekiq' => true, 'solid_queue' => false], ['framework' => 'sinatra']), ['sleep_when_idle', 'maintenance_mode']],
+    'sveltekit' => [['type' => ApplicationType::Js, 'framework' => 'sveltekit'], ['sleep_when_idle', 'maintenance_mode']],
+    'plain php' => [['type' => ApplicationType::Php, 'framework' => null], ['sleep_when_idle', 'maintenance_mode']],
     'static site' => [['type' => ApplicationType::Static, 'framework' => null], ['maintenance_mode']],
 ]);
 
@@ -114,7 +115,8 @@ test('a toggle reads as off when nothing matching is configured', function () {
 test('the description of each toggle names what it runs, not how Coresmith runs it', function () {
     $described = collect(togglesService()->describe(togglesApp(['slug' => 'shop'])))->keyBy('key');
 
-    expect($described->keys()->all())->toBe(['queue_worker', 'scheduler', 'maintenance_mode', 'auto_deploy'])
+    expect($described->keys()->all())->toBe(['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode', 'auto_deploy'])
+        ->and($described['sleep_when_idle']['description'])->toBe('Stops the app after 30 minutes without a visit. The next visit starts it again, and visitors see a starting page for up to a minute.')
         ->and($described['queue_worker'])->toMatchArray(['label' => 'Queue worker', 'on' => false, 'disabled' => false])
         ->and($described['queue_worker']['description'])->toBe('php artisan queue:work')
         ->and($described['scheduler']['label'])->toBe('Scheduler')
@@ -534,4 +536,29 @@ test('an Encore worker that did not start is named as encore.service.json names 
     $application = new Application(['slug' => 'orders', 'type' => ApplicationType::Go, 'framework' => 'encore', 'go_version' => '1.27.4', 'processes' => [['name' => 'orderreconciler', 'command' => 'bin/orderreconciler', 'encore_worker' => 'order-reconciler']]]);
 
     expect(togglesService()->failedWorker($application, 'coresmith-app-orders-orderreconciler'))->toBe('order-reconciler');
+});
+
+test('an app sleeps when idle only once someone turns it on, and then gets 30 minutes from that moment', function () {
+    $application = togglesApp(['power_state' => PowerState::Active]);
+
+    expect(togglesService()->isOn($application, SmartToggles::SLEEP))->toBeFalse()
+        ->and(togglesDescribed($application, SmartToggles::SLEEP))->toMatchArray(['label' => 'Sleep when idle', 'on' => false, 'disabled' => false]);
+
+    togglesService()->apply($application, SmartToggles::SLEEP, true);
+    $application->refresh();
+
+    expect($application->idle_timeout_minutes)->toBe(30)
+        ->and($application->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5)
+        ->and(togglesService()->isOn($application, SmartToggles::SLEEP))->toBeTrue();
+});
+
+test('turning sleep off keeps the app awake, and wakes it if it was asleep', function () {
+    Queue::fake();
+    $application = togglesApp(['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
+
+    togglesService()->apply($application, SmartToggles::SLEEP, false);
+
+    expect($application->fresh()->idle_timeout_minutes)->toBe(0)
+        ->and(togglesService()->isOn($application->fresh(), SmartToggles::SLEEP))->toBeFalse();
+    Queue::assertPushed(WakeApplication::class);
 });

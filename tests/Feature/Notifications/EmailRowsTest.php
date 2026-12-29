@@ -220,8 +220,8 @@ test('an app shows its switches as they are now', function () {
 
     $steps = Switches::of($application);
 
-    expect(emailRowsWords($steps))->toBe(['App: On', 'Queue worker: On', 'Scheduler: Off', 'Maintenance page: On', 'Auto deploy: On'])
-        ->and(emailRowsStepFills($steps))->toBe('2 success, 1 empty, 1 warning, 1 success');
+    expect(emailRowsWords($steps))->toBe(['App: On', 'Queue worker: On', 'Scheduler: Off', 'Sleep when idle: Off', 'Maintenance page: On', 'Auto deploy: On'])
+        ->and(emailRowsStepFills($steps))->toBe('2 success, 2 empty, 1 warning, 1 success');
 });
 
 test('a stopped app shows itself stopped, and its switches without green', function () {
@@ -234,8 +234,8 @@ test('a stopped app shows itself stopped, and its switches without green', funct
 
     $steps = Switches::of($application);
 
-    expect(emailRowsWords($steps))->toBe(['App: Stopped', 'Queue worker: On', 'Scheduler: Off', 'Maintenance page: Off'])
-        ->and(emailRowsStepFills($steps))->toBe('1 empty, 1 used, 2 empty');
+    expect(emailRowsWords($steps))->toBe(['App: Stopped', 'Queue worker: On', 'Scheduler: Off', 'Sleep when idle: Off', 'Maintenance page: Off'])
+        ->and(emailRowsStepFills($steps))->toBe('1 empty, 1 used, 3 empty');
 });
 
 test('a sleeping app shows itself sleeping, not on', function () {
@@ -248,8 +248,8 @@ test('a sleeping app shows itself sleeping, not on', function () {
 
     $steps = Switches::of($application);
 
-    expect(emailRowsWords($steps))->toBe(['App: Sleeping', 'Queue worker: On', 'Scheduler: Off', 'Maintenance page: Off'])
-        ->and(emailRowsStepFills($steps))->toBe('2 used, 2 empty');
+    expect(emailRowsWords($steps))->toBe(['App: Sleeping', 'Queue worker: On', 'Scheduler: Off', 'Sleep when idle: Off', 'Maintenance page: Off'])
+        ->and(emailRowsStepFills($steps))->toBe('2 used, 3 empty');
 });
 
 test('an app shows the 30 days its own page shows', function () {
