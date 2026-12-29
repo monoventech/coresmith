@@ -728,6 +728,7 @@ final class DeployApplication implements ShouldQueue
         }
 
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);
+        $application->refresh();
         $toggles = app(SmartToggles::class);
         $processes = app(ProcessManager::class);
         $dropped = $toggles->syncDeployTimeProcesses($application);
@@ -1424,6 +1425,14 @@ final class DeployApplication implements ShouldQueue
 
         if ($loop === null) {
             $this->appendLog('watch: every process stayed up');
+
+            return;
+        }
+
+        $this->readPowerState($application);
+
+        if (in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
+            $this->appendLog('watch: ' . Str::squish($application->name) . ' was ' . $application->power_state->value . ' while Coresmith watched it, so it was not a crash');
 
             return;
         }
