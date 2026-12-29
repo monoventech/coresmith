@@ -192,7 +192,7 @@
                 <Switch
                     bind:checked={() => monitor.enabled, (on) => flip(monitor, on)}
                     busy={busy[monitor.kind]}
-                    disabled={!monitors.canChange || busy[monitor.kind]}
+                    disabled={!monitors.canChange}
                     aria-labelledby="monitor-{monitor.kind}-label"
                     aria-describedby="monitor-{monitor.kind}-rule"
                 />

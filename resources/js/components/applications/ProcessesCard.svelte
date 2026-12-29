@@ -156,7 +156,7 @@
                                 <Switch
                                     bind:checked={() => toggle.on, (value) => onflip(toggle, value)}
                                     busy={busy[toggle.key]}
-                                    disabled={!canUpdate || toggle.disabled || busy[toggle.key]}
+                                    disabled={!canUpdate || toggle.disabled}
                                     aria-labelledby="process-{row.key}-label"
                                     aria-describedby={row.description ? `process-${row.key}-description` : undefined}
                                 />
