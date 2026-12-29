@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\ApplicationType;
 use App\Enums\DeploymentStatus;
+use App\Enums\PowerState;
 use App\Jobs\CheckDomainReach;
 use App\Jobs\DeployApplication;
 use App\Models\Application;
@@ -199,6 +200,17 @@ test('an app Coresmith could not ask records nothing, and the deploy still succe
     expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
         ->and($deployment->fresh()->live_status)->toBeNull();
 });
+
+test("a deploy of an app that is asleep or stopped asks it nothing, since its address shows Coresmith's own page", function (PowerState $state) {
+    $deployment = Deployment::factory()->for(stackDeployApp(['power_state' => $state]))->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))->respondTo('curl -sk', '503');
+
+    stackDeployRun($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->live_status)->toBeNull()
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'curl -sk')))->toBeFalse();
+})->with([PowerState::Sleeping, PowerState::Stopped]);
 
 test('a Laravel app installs its dependencies with the starter kit setup deferred, and the log shows the plain command', function () {
     $deployment = Deployment::factory()->for(stackDeployApp())->create();

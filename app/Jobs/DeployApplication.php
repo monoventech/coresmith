@@ -602,6 +602,10 @@ final class DeployApplication implements ShouldQueue
 
     private function recordLiveAnswer(SSHConnection $connection, Application $application): void
     {
+        if (in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
+            return;
+        }
+
         $answer = rescue(fn(): ?LiveAnswer => app(LiveCheck::class)->ask($connection, $application), report: false);
 
         if (!$answer instanceof LiveAnswer) {
