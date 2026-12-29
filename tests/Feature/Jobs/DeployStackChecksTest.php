@@ -260,6 +260,20 @@ test('a domain added during the build is routed by the deploy', function () {
         ->and($deployment->fresh()->log)->toContain('caddy: route for app.example.com, www.example.com is in place');
 });
 
+test('an app removed during its build is not started or routed again, and its deploy ends as cancelled', function () {
+    $application = stackDeployApp();
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = stackDeployTransport(stackDeployProbe('laravel-13', "@@envkey APP_KEY\n"))
+        ->onCommand('composer install', fn() => Application::query()->whereKey($application->getKey())->update(['deleted_at' => now()]));
+
+    stackDeployRun($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Cancelled)
+        ->and($deployment->fresh()->log)->toContain('The app was removed while it deployed.')
+        ->and($deployment->fresh()->log)->not->toContain('caddy: route for')
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'curl -fsS') && str_contains($command, 'app.example.com')))->toBeFalse();
+});
+
 test('a worker switched off during the build is not installed again by the deploy', function () {
     $application = stackDeployApp(['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]]);
     $deployment = Deployment::factory()->for($application)->create();

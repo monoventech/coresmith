@@ -729,6 +729,15 @@ final class DeployApplication implements ShouldQueue
 
         $phpChanged = $this->swapSymlink($connection, $paths, $release, $stack);
         $application->refresh();
+
+        if ($application->trashed()) {
+            $this->appendLog('The app was removed while it deployed.');
+            $this->deployment->forceFill(['status' => DeploymentStatus::Cancelled, 'finished_at' => now()])->save();
+            DeploymentUpdated::dispatch($this->deployment);
+
+            return;
+        }
+
         $toggles = app(SmartToggles::class);
         $processes = app(ProcessManager::class);
         $dropped = $toggles->syncDeployTimeProcesses($application);
