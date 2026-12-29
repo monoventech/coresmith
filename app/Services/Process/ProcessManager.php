@@ -10,6 +10,7 @@ namespace App\Services\Process;
 
 use App\Enums\PowerState;
 use App\Exceptions\ProcessDidNotStart;
+use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\LogSanitizer;
@@ -252,6 +253,8 @@ final class ProcessManager
     public function sleep(SSHConnection $connection, Application $application): void
     {
         $this->stop($connection, $application, PowerState::Sleeping);
+
+        SyncApplicationRoute::dispatch($application);
     }
 
     public function wake(SSHConnection $connection, Application $application): void
@@ -259,6 +262,8 @@ final class ProcessManager
         $this->start($connection, $application);
 
         $application->forceFill(['last_request_at' => now()])->save();
+
+        SyncApplicationRoute::dispatch($application);
     }
 
     /**

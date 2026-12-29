@@ -11,6 +11,7 @@ use App\Exceptions\UnsafeNameException;
 use App\Jobs\IdleAppSleeper;
 use App\Jobs\ManageFirewallRule;
 use App\Jobs\RollbackApplication;
+use App\Jobs\SyncApplicationRoute;
 use App\Jobs\WakeApplication;
 use App\Models\Application;
 use App\Models\ApplicationMove;
@@ -329,4 +330,17 @@ test('idle apps on a server being resized are left alone', function () {
     expect($app->fresh()->power_state)->toBe(PowerState::Active)
         ->and($other->fresh()->power_state)->toBe(PowerState::Sleeping)
         ->and(collect($transport->commands())->filter(fn(string $command): bool => str_contains($command, 'coresmith-app-my-app'))->all())->toBe([]);
+});
+
+test('an app put to sleep and woken again gets its route rebuilt each time, so visitors see the starting page and then the app', function () {
+    Queue::fake();
+    $app = cronApp(['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(45)]);
+
+    withTransport(new FakeSSHTransport, function () use ($app): void {
+        (new IdleAppSleeper)->handle(app(SSHConnectionManager::class), processes());
+        Queue::assertPushed(SyncApplicationRoute::class, 1);
+        (new WakeApplication($app->fresh()))->handle(app(SSHConnectionManager::class), processes());
+    });
+
+    Queue::assertPushed(SyncApplicationRoute::class, 2);
 });
