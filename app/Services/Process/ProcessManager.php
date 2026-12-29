@@ -10,6 +10,7 @@ namespace App\Services\Process;
 
 use App\Enums\PowerState;
 use App\Exceptions\ProcessDidNotStart;
+use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
 use App\Services\Deployment\AppAccount;
@@ -253,8 +254,7 @@ final class ProcessManager
     public function sleep(SSHConnection $connection, Application $application): void
     {
         $this->stop($connection, $application, PowerState::Sleeping);
-
-        SyncApplicationRoute::dispatch($application);
+        $this->reroute($application);
     }
 
     public function wake(SSHConnection $connection, Application $application): void
@@ -262,8 +262,16 @@ final class ProcessManager
         $this->start($connection, $application);
 
         $application->forceFill(['last_request_at' => now()])->save();
+        $this->reroute($application);
+    }
 
+    private function reroute(Application $application): void
+    {
         SyncApplicationRoute::dispatch($application);
+
+        if ($application->tailnet || $application->preview) {
+            SyncApplicationAddresses::dispatch($application);
+        }
     }
 
     /**

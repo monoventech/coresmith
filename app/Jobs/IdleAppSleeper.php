@@ -14,8 +14,10 @@ use App\Enums\ServerStatus;
 use App\Models\Application;
 use App\Models\ApplicationMove;
 use App\Services\Cloud\Tasks\CloudTask;
+use App\Services\Panel\SmartToggles;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnectionManager;
+use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
@@ -40,10 +42,13 @@ final class IdleAppSleeper implements ShouldQueue
             ->where('idle_timeout_minutes', '>', 0)
             ->whereNotNull('last_request_at')
             ->whereHas('server', fn(Builder $server): Builder => $server->where('status', '!=', ServerStatus::Moving->value))
+            ->whereDoesntHave('deployments', fn(Builder $deployment): Builder => $deployment->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value]))
+            ->whereDoesntHave('moves', fn(Builder $move): Builder => $move->whereIn('state', ApplicationMove::ACTIVE))
+            ->withMax('deployments', 'finished_at')
             ->get()
-            ->filter(fn(Application $application): bool => $application->last_request_at
-                ->addMinutes((int) $application->idle_timeout_minutes)
-                ->isPast() && !CloudTask::running($application->server))
+            ->filter(fn(Application $application): bool => SmartToggles::canSleep($application)
+                && $this->lastActive($application)->addMinutes((int) $application->idle_timeout_minutes)->isPast()
+                && !CloudTask::running($application->server))
             ->each(function (Application $application) use ($connections, $processes): void {
                 $connection = $connections->for($application->server);
 
@@ -56,12 +61,20 @@ final class IdleAppSleeper implements ShouldQueue
 
         Application::query()
             ->where('power_state', PowerState::Sleeping->value)
-            ->where('idle_timeout_minutes', 0)
             ->whereHas('server', fn(Builder $server): Builder => $server->where('status', ServerStatus::Active->value)->whereNull('unreachable_since')->whereNull('pending_host_key_fingerprint'))
             ->whereDoesntHave('deployments', fn(Builder $deployment): Builder => $deployment->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value]))
             ->whereDoesntHave('moves', fn(Builder $move): Builder => $move->whereIn('state', ApplicationMove::ACTIVE))
             ->get()
+            ->filter(fn(Application $application): bool => (int) $application->idle_timeout_minutes === 0 || !SmartToggles::canSleep($application))
             ->reject(fn(Application $application): bool => CloudTask::running($application->server))
             ->each(fn(Application $application) => WakeApplication::dispatch($application));
+    }
+
+    private function lastActive(Application $application): CarbonImmutable
+    {
+        $deployed = $application->getAttribute('deployments_max_finished_at');
+        $visited = CarbonImmutable::instance($application->last_request_at);
+
+        return $deployed === null ? $visited : $visited->max(CarbonImmutable::parse($deployed));
     }
 }

@@ -10,6 +10,7 @@ namespace App\Services\Panel;
 
 use App\Enums\ApplicationType;
 use App\Enums\PowerState;
+use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncApplicationProcesses;
 use App\Jobs\SyncApplicationRoute;
 use App\Jobs\WakeApplication;
@@ -120,7 +121,7 @@ final class SmartToggles
             $rails && $this->offers($application, self::SOLID_QUEUE) ? self::SOLID_QUEUE : null,
             $this->offersCelery($application, self::CELERY) ? self::CELERY : null,
             $this->offersCelery($application, self::CELERY_BEAT) ? self::CELERY_BEAT : null,
-            $application->type === ApplicationType::Static ? null : self::SLEEP,
+            self::canSleep($application) ? self::SLEEP : null,
             self::MAINTENANCE,
             filled($application->repository_url) ? self::AUTO_DEPLOY : null,
         ]));
@@ -492,9 +493,18 @@ final class SmartToggles
         );
     }
 
+    public static function canSleep(Application $application): bool
+    {
+        return $application->type !== ApplicationType::Static && $application->framework !== GoFrameworks::ENCORE;
+    }
+
     private function sleep(Application $application, bool $on): void
     {
         $application->forceFill(['idle_timeout_minutes' => $on ? self::IDLE_MINUTES : 0, ...($on ? ['last_request_at' => now()] : [])])->save();
+
+        if ($on && ($application->tailnet || $application->preview)) {
+            SyncApplicationAddresses::dispatch($application);
+        }
 
         if (!$on && $application->power_state === PowerState::Sleeping) {
             WakeApplication::dispatch($application);

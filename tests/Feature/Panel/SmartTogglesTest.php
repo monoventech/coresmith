@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Enums\TeamRole;
+use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncApplicationCron;
 use App\Jobs\SyncApplicationProcesses;
 use App\Jobs\SyncApplicationRoute;
@@ -78,6 +79,8 @@ test('each framework is offered the toggles it can use', function (array $attrib
     'sveltekit' => [['type' => ApplicationType::Js, 'framework' => 'sveltekit'], ['sleep_when_idle', 'maintenance_mode']],
     'plain php' => [['type' => ApplicationType::Php, 'framework' => null], ['sleep_when_idle', 'maintenance_mode']],
     'static site' => [['type' => ApplicationType::Static, 'framework' => null], ['maintenance_mode']],
+    'plain go' => [['type' => ApplicationType::Go, 'framework' => null], ['sleep_when_idle', 'maintenance_mode']],
+    'encore, whose services call each other directly' => [['type' => ApplicationType::Go, 'framework' => 'encore'], ['maintenance_mode']],
 ]);
 
 test('a toggle reads as on from what the application actually runs', function () {
@@ -561,4 +564,16 @@ test('turning sleep off keeps the app awake, and wakes it if it was asleep', fun
     expect($application->fresh()->idle_timeout_minutes)->toBe(0)
         ->and(togglesService()->isOn($application->fresh(), SmartToggles::SLEEP))->toBeFalse();
     Queue::assertPushed(WakeApplication::class);
+});
+
+test('turning sleep on for an app reached at its tailnet or preview address rebuilds those addresses, so visits there count', function () {
+    Queue::fake();
+    $reached = togglesApp(['power_state' => PowerState::Active, 'preview' => true]);
+    $plain = togglesApp(['slug' => 'plain', 'power_state' => PowerState::Active]);
+
+    togglesService()->apply($reached, SmartToggles::SLEEP, true);
+    togglesService()->apply($plain, SmartToggles::SLEEP, true);
+
+    Queue::assertPushed(SyncApplicationAddresses::class, 1);
+    Queue::assertPushed(SyncApplicationAddresses::class, fn(SyncApplicationAddresses $job): bool => $job->application->is($reached));
 });

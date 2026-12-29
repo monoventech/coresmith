@@ -287,3 +287,19 @@ test('a visit to an app that may sleep starts its idle clock again, and an app t
     expect($sleepy->fresh()->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5)
         ->and($awake->fresh()->last_request_at)->toBeNull();
 });
+
+test("a visit through an app's tailnet or preview address counts, and the same port counts for nothing on an app without one", function () {
+    Queue::fake();
+    $transport = (new FakeSSHTransport)->respondTo('access.log', "7 500\n100.101.102.103:20009\n192.0.2.10:20010\n192.0.2.10:20011\n");
+    $connection = metricsConnection($transport);
+    $make = fn(array $attributes): Application => Application::factory()->for($connection->server())->for($connection->server()->team)->create(['domain' => null, 'additional_domains' => null, ...$attributes]);
+    $make(['base_port' => 8090, 'tailnet' => true, 'power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30]);
+    $preview = $make(['base_port' => 8100, 'preview' => true, 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(20)]);
+    $plain = $make(['base_port' => 8110, 'power_state' => PowerState::Active, 'idle_timeout_minutes' => 30, 'last_request_at' => now()->subMinutes(20)]);
+
+    (new MetricsCollector)->recordTraffic($connection);
+
+    Queue::assertPushed(WakeApplication::class, 1);
+    expect($preview->fresh()->last_request_at?->diffInSeconds(now(), true))->toBeLessThan(5)
+        ->and($plain->fresh()->last_request_at?->diffInMinutes(now(), true))->toBeGreaterThan(19);
+});

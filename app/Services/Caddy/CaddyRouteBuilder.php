@@ -19,6 +19,7 @@ use App\Services\Panel\Reverb;
 use App\Services\SafeName;
 use App\Stacks\GoFrameworks;
 use App\Stacks\Route;
+use stdClass;
 
 final class CaddyRouteBuilder
 {
@@ -142,6 +143,7 @@ final class CaddyRouteBuilder
             'listen' => [$listen],
             'automatic_https' => ['disable' => true],
             'routes' => [['handle' => $this->handle($application), 'terminal' => true]],
+            'logs' => new stdClass,
         ];
     }
 

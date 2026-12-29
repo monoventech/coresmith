@@ -159,8 +159,11 @@ final class MetricsCollector
      */
     private function wasRequested(Application $application, array $hosts): bool
     {
-        foreach ($application->allDomains() as $domain) {
-            if (in_array($domain, $hosts, true)) {
+        $domains = $application->allDomains();
+        $port = $application->tailnet || $application->preview ? ':' . $application->addressPort() : null;
+
+        foreach ($hosts as $host) {
+            if (in_array($host, $domains, true) || ($port !== null && str_ends_with($host, $port))) {
                 return true;
             }
         }
