@@ -731,6 +731,51 @@ test('an app its owner stops while the deploy watches it is not a crash, and the
         ->and($deployment->fresh()->log)->toContain("watch: {$application->name} was stopped while Coresmith watched it, so it was not a crash");
 });
 
+test('an app removed while the deploy watches it ends the deploy as cancelled, not as a crash', function () {
+    $deployment = Deployment::factory()->for(deployableApp(['current_release' => '20260101-000000']))->create();
+    $application = $deployment->application;
+    $transport = healthyDeployTransport()
+        ->onCommand("systemctl show -p NRestarts --value 'coresmith-app-my-app-fpm'", fn() => Application::query()->whereKey($application->getKey())->update(['deleted_at' => now(), 'power_state' => PowerState::Stopped->value]))
+        ->respondToSequence("systemctl is-active 'coresmith-app-my-app-fpm'", [["active\n", 0], ["inactive\n", 3]]);
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Cancelled)
+        ->and($deployment->fresh()->failure_reason)->toBeNull()
+        ->and($deployment->fresh()->log)->toContain('The app was removed while it deployed.')
+        ->and($deployment->fresh()->log)->not->toContain('previous release kept for instant rollback');
+});
+
+test('an app removed while its processes start ends the deploy as cancelled, and no failure goes out', function () {
+    Event::fake([DeploymentFailed::class]);
+    $deployment = Deployment::factory()->for(deployableApp(['current_release' => '20260101-000000']))->create();
+    $application = $deployment->application;
+    $transport = healthyDeployTransport()
+        ->onCommand("systemctl is-active 'coresmith-app-my-app-fpm'", fn() => Application::query()->whereKey($application->getKey())->update(['deleted_at' => now(), 'power_state' => PowerState::Stopped->value]))
+        ->respondTo("systemctl is-active 'coresmith-app-my-app-fpm'", "inactive\n", 3);
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Cancelled)
+        ->and($deployment->fresh()->failure_reason)->toBeNull()
+        ->and($deployment->fresh()->log)->toContain('The app was removed while it deployed.');
+    Event::assertNotDispatched(DeploymentFailed::class);
+});
+
+test('an app removed just before its processes start is neither started nor routed', function () {
+    $deployment = Deployment::factory()->for(deployableApp(['current_release' => '20260101-000000']))->create();
+    $application = $deployment->application;
+    $transport = healthyDeployTransport()
+        ->onCommand('systemctl daemon-reload', fn() => Application::query()->whereKey($application->getKey())->update(['deleted_at' => now(), 'power_state' => PowerState::Stopped->value]));
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Cancelled)
+        ->and($deployment->fresh()->log)->toContain('The app was removed while it deployed.')
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'curl -fsS') && str_contains($command, 'app.example.com')))->toBeFalse()
+        ->and(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, "systemctl is-active 'coresmith-app-my-app-fpm'")))->toBeFalse();
+});
+
 test('a healthy release is watched for a minute before it counts as deployed', function () {
     $deployment = Deployment::factory()->for(deployableApp())->create();
 
