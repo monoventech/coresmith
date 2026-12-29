@@ -109,6 +109,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use phpseclib3\Exception\ConnectionClosedException;
+use RuntimeException;
 use Throwable;
 
 final class DeployApplication implements ShouldQueue
@@ -237,6 +238,12 @@ final class DeployApplication implements ShouldQueue
                 $cancellation = app(DeploymentCancellation::class);
                 $cancellation->note($this->deployment);
                 $cancellation->finish($this->deployment);
+
+                return;
+            }
+
+            if ($this->swapped && $this->removed($application)) {
+                $this->endAsRemoved();
 
                 return;
             }
@@ -752,6 +759,11 @@ final class DeployApplication implements ShouldQueue
             $processes->removeUnits($connection, $application, $dropped);
             $processes->install($connection, $application);
             app(EncoreDispatcher::class)->deployed($connection, $application, $previous);
+
+            if ($this->removed($application)) {
+                throw new RuntimeException('The app was removed while it deployed.');
+            }
+
             $this->readPowerState($application);
             $this->startProcesses($connection, $processes, $application, $phpChanged);
             $this->routeTraffic($connection, $application);
