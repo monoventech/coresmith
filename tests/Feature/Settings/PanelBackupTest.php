@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Jobs\BackUpPanel;
+use App\Services\Panel\BackupArchive;
 use App\Services\Panel\NightlyRun;
 use App\Services\Panel\PanelBackup;
 use Carbon\CarbonImmutable;
@@ -102,6 +103,105 @@ test('a backup writes a private compressed archive of the database and cleans up
         ->and(app(PanelBackup::class)->verify($expected))->toBeTrue()
         ->and(backupEntries($expected))->toContain('database.sqlite');
 });
+
+test("a backup bigger than PHP's memory limit is packed and read back without holding it in memory", function () {
+    $work = $this->backupRoot . '/big';
+    File::ensureDirectoryExists($work);
+    $file = fopen($work . '/database.sqlite', 'w');
+    ftruncate($file, 48 * 1048576);
+    fclose($file);
+    file_put_contents($work . '/.env', "APP_KEY=base64:probe\n");
+    $probe = $this->backupRoot . '/probe.php';
+    file_put_contents($probe, <<<'PHP'
+        <?php
+        require $argv[1] . '/vendor/autoload.php';
+        App\Services\Panel\BackupArchive::pack($argv[2], $argv[3], $argv[5]);
+        $entries = App\Services\Panel\BackupArchive::entries($argv[3], $argv[5]);
+        sort($entries);
+        App\Services\Panel\BackupArchive::extract($argv[3], 'database.sqlite', $argv[4], $argv[5]);
+        echo implode(',', $entries), ' ', filesize($argv[4] . '/database.sqlite');
+        PHP);
+
+    $process = new Symfony\Component\Process\Process([PHP_BINARY, '-d', 'memory_limit=32M', $probe, base_path(), $work, $this->backupRoot . '/big.tar.gz', $this->backupRoot . '/out', $this->backupRoot . '/scratch']);
+    $process->run();
+
+    expect($process->getExitCode())->toBe(0)
+        ->and(trim($process->getOutput()))->toBe('.env,database.sqlite ' . 48 * 1048576)
+        ->and(glob($this->backupRoot . '/scratch/' . BackupArchive::SCRATCH . '*'))->toBe([])
+        ->and(glob($this->backupRoot . '/*' . BackupArchive::PART))->toBe([]);
+});
+
+test('what a backup that died left behind is cleared by the next one, and one still being written is left alone', function () {
+    backupUseProbeDatabase($this->backupRoot);
+    $directory = backupDirectory();
+    $dead = $directory . '/' . PanelBackup::PREFIX . '20260912-040002';
+    $finished = $directory . '/' . PanelBackup::PREFIX . '20260911-040002';
+    $writing = $directory . '/' . PanelBackup::PREFIX . '20260913-140500';
+    $copy = $directory . '/copy-abcdefghijkl';
+    File::ensureDirectoryExists($finished);
+    file_put_contents($finished . '/database.sqlite', str_repeat('whole ', 50000));
+    BackupArchive::pack($finished, $finished . '.tar.gz', $directory);
+    file_put_contents($finished . '.tar', 'whole');
+    File::ensureDirectoryExists($dead);
+    file_put_contents($dead . '/database.sqlite', 'partial');
+    file_put_contents($dead . '.tar', 'partial');
+    $whole = (string) file_get_contents($finished . '.tar.gz');
+    file_put_contents($dead . '.tar.gz', substr($whole, 0, intdiv(strlen($whole), 2)));
+    File::ensureDirectoryExists($copy);
+    file_put_contents($copy . '/database.sqlite', 'copied');
+    foreach ([$dead, $dead . '.tar', $dead . '.tar.gz', $finished, $finished . '.tar', $finished . '.tar.gz', $copy] as $path) {
+        touch($path, now()->subHours(10)->getTimestamp());
+    }
+    File::ensureDirectoryExists($writing);
+    file_put_contents($writing . '.tar', 'still being written');
+    foreach ([$writing, $writing . '.tar'] as $path) {
+        touch($path, now()->subMinutes(59)->getTimestamp());
+    }
+
+    $backup = app(PanelBackup::class)->run();
+
+    expect([file_exists($dead), file_exists($dead . '.tar'), file_exists($dead . '.tar.gz')])->toBe([false, false, false])
+        ->and([file_exists($finished), file_exists($finished . '.tar'), file_exists($finished . '.tar.gz')])->toBe([false, false, true])
+        ->and([is_dir($writing), file_exists($writing . '.tar')])->toBe([true, true])
+        ->and(file_exists($copy))->toBeFalse()
+        ->and(is_file($backup['path']))->toBeTrue();
+});
+
+test('an archive is kept only once it reads back, so a failed one leaves nothing that looks like a backup', function () {
+    $empty = $this->backupRoot . '/empty';
+    File::ensureDirectoryExists($empty);
+    $archive = $this->backupRoot . '/empty.tar.gz';
+
+    expect(fn() => BackupArchive::pack($empty, $archive, $this->backupRoot . '/scratch'))->toThrow(RuntimeException::class)
+        ->and(file_exists($archive))->toBeFalse()
+        ->and(file_exists($archive . BackupArchive::PART))->toBeFalse()
+        ->and(glob($this->backupRoot . '/scratch/' . BackupArchive::SCRATCH . '*'))->toBe([]);
+});
+
+test('a backup restores from a folder Coresmith can read but not write', function () {
+    backupUseProbeDatabase($this->backupRoot);
+    $backup = app(PanelBackup::class)->run();
+    DB::connection('backup_probe')->table('probe')->insert(['note' => 'after']);
+    $readOnly = $this->backupRoot . '/download';
+    File::ensureDirectoryExists($readOnly);
+    copy($backup['path'], $readOnly . '/backup.tar.gz');
+    chmod($readOnly, 0555);
+
+    try {
+        app(PanelBackup::class)->restore($readOnly . '/backup.tar.gz');
+    } finally {
+        chmod($readOnly, 0755);
+    }
+
+    $notes = (new PDO('sqlite:' . $this->backupRoot . '/panel.sqlite'))->query('select note from probe')->fetchAll(PDO::FETCH_COLUMN);
+
+    expect($notes)->toBe(['still here'])
+        ->and(glob($readOnly . '/' . BackupArchive::SCRATCH . '*'))->toBe([]);
+});
+
+arch("Coresmith's backups read and write archives only through BackupArchive, so no archive is held in memory")
+    ->expect(['App\Services\Panel\PanelBackup', 'App\Jobs\CopyCoresmithBackup'])
+    ->not->toUse(['PharData', 'Phar']);
 
 test('the environment file is archived alongside the database when there is one', function () {
     backupUseProbeDatabase($this->backupRoot);
