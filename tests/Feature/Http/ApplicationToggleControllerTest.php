@@ -293,3 +293,19 @@ test('turning the scheduler on says when it runs, as the cron list does', functi
     'an app that is stopped' => [['power_state' => PowerState::Stopped], 'Saved. It runs once you start the app.'],
     'an app with nothing live yet' => [['current_release' => null], 'Saved. It runs after the first deploy.'],
 ]);
+
+test('sleep when idle says what it does as it turns on and off', function (array $attributes, bool $on, string $message) {
+    Queue::fake();
+    $team = Team::factory()->create();
+    $application = toggleRouteApp($team, $attributes);
+
+    $this->actingAs(toggleRouteMember($team, TeamRole::Admin))
+        ->put(toggleRouteUrl($application, 'sleep_when_idle'), ['on' => $on])
+        ->assertSessionHas('success', $message);
+
+    expect($application->fresh()->idle_timeout_minutes)->toBe($on ? 30 : 0);
+})->with([
+    'on' => [['power_state' => PowerState::Active], true, 'Saved. Sleep when idle is on. The app stops after 30 minutes without a visit.'],
+    'off' => [['power_state' => PowerState::Active, 'idle_timeout_minutes' => 30], false, 'Saved. Sleep when idle is off. The app stays awake.'],
+    'off while asleep' => [['power_state' => PowerState::Sleeping, 'idle_timeout_minutes' => 30], false, 'Saved. Sleep when idle is off. The app is starting and stays awake.'],
+]);

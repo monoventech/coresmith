@@ -5,7 +5,9 @@ import {
     gotoApplication,
     gotoServer,
     isMobile,
+    own,
     test,
+    toast,
     useTheme
 } from './support/fixtures'
 
@@ -111,6 +113,29 @@ test.describe("a server's processes", () => {
         await expect(
             card.getByTestId('toggle-queue_worker').getByText('60 MB · since').filter({ visible: true })
         ).toHaveCount(1)
+    })
+
+    test("an app's Sleep when idle switch says what it does, and turns on and off", async ({ page }, testInfo) => {
+        await gotoApplication(page, 'bench-01', own(testInfo, 'setup'))
+
+        const row = page.getByTestId('processes-card').getByTestId('toggle-sleep_when_idle')
+        const toggle = row.getByRole('switch')
+
+        await expect(row).toContainText('Sleep when idle')
+        await expect(row).toContainText('Stops the app after 30 minutes without a visit.')
+        await expect(toggle).not.toBeChecked()
+
+        await toggle.click()
+
+        await expect(toast(page)).toContainText(
+            'Saved. Sleep when idle is on. The app stops after 30 minutes without a visit.'
+        )
+        await expect(toggle).toBeChecked()
+
+        await toggle.click()
+
+        await expect(toast(page)).toContainText('Saved. Sleep when idle is off. The app stays awake.')
+        await expect(toggle).not.toBeChecked()
     })
 
     for (const theme of ['light', 'dark'] as const) {
