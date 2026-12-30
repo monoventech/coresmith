@@ -826,6 +826,26 @@ test('an app whose name has a line break is named on one line when its processes
         ->and($deployment->fresh()->log)->toContain("\nprocesses: Shop [99:99:99] clone: fetching is stopped, so the new release starts when the app does\n");
 });
 
+test('a deploy of a sleeping app stops anything a visit started and arms it for the new release', function () {
+    $application = cancelApp(['name' => 'Shop', 'power_state' => PowerState::Sleeping]);
+    $deployment = Deployment::factory()->for($application)->create();
+    $transport = cancelTransport();
+
+    cancelRun($deployment, $transport);
+    $commands = collect($transport->commands());
+    $swapped = $commands->search(fn(string $command): bool => str_starts_with($command, 'mv -Tf '));
+    $stopped = $commands->search(fn(string $command): bool => $command === "systemctl stop 'coresmith-app-cancel-me-fpm'");
+    $armed = $commands->keys()->last(fn(int $at): bool => str_contains($commands[$at], 'coresmith-wake'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->toContain("\nprocesses: Shop is sleeping, so the new release starts when the app does\n")
+        ->and($swapped)->not->toBeFalse()
+        ->and($stopped)->toBeGreaterThan($swapped)
+        ->and($armed)->toBeGreaterThan($stopped)
+        ->and($commands->contains(fn(string $command): bool => str_contains($command, "enable --now 'coresmith-app-") || str_contains($command, "systemctl restart 'coresmith-app-")))->toBeFalse()
+        ->and($application->fresh()->power_state)->toBe(PowerState::Sleeping);
+});
+
 test('the rail shows where it stopped', function () {
     $deployment = new Deployment(['status' => DeploymentStatus::Cancelled, 'log' => implode("\n", [
         '[12:00:00] clone: fetching over https',

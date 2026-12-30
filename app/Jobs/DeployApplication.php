@@ -1368,6 +1368,10 @@ final class DeployApplication implements ShouldQueue
     private function startProcesses(SSHConnection $connection, ProcessManager $processes, Application $application, bool $restart): void
     {
         if (in_array($application->power_state, [PowerState::Stopped, PowerState::Sleeping], true)) {
+            if ($application->power_state === PowerState::Sleeping) {
+                $processes->rest($connection, $application);
+            }
+
             $this->appendLog('processes: ' . Str::squish($application->name) . ' is ' . $application->power_state->value . ', so the new release starts when the app does');
 
             return;
