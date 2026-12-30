@@ -25,7 +25,7 @@ function wakeScriptVisit(?string $header, int $wait = 2, int $filler = 0): Proce
     $root = test()->root;
     $request = "GET / HTTP/1.1\r\nHost: shop.example.com\r\nUser-Agent: Mozilla/5.0\r\n" . ($header === null ? '' : "{$header}\r\n") . str_repeat("X-Filler: 1\r\n", $filler) . "\r\n";
 
-    return Process::input($request)->env(['PATH' => "{$root}/bin:" . getenv('PATH')])->timeout(30)->run(['bash', '-c', WakeOnVisit::SCRIPT, 'wake-app', "{$root}/armed", (string) $wait]);
+    return Process::input($request)->env(['PATH' => "{$root}/bin:" . getenv('PATH')])->timeout(30)->run(['bash', '-c', WakeOnVisit::SCRIPT, 'wake-app', "{$root}/armed", (string) $wait, $root]);
 }
 
 function wakeScriptArm(string $file): void
@@ -113,6 +113,24 @@ test("only the app's own units are started", function () {
     expect(wakeScriptVisit('X-Coresmith-Wake: shop')->output())->toStartWith("HTTP/1.1 200 OK\r\n")
         ->and(wakeScriptStarted())->toBe("start --no-block -- coresmith-app-shop-web\n");
 });
+
+test("a unit with more after the app's process name is ignored, since a process name is one word", function () {
+    wakeScriptArm("unit coresmith-app-shop-api-web\nunit coresmith-app-shop-web\n");
+
+    wakeScriptVisit('X-Coresmith-Wake: shop');
+
+    expect(wakeScriptStarted())->toBe("start --no-block -- coresmith-app-shop-web\n");
+});
+
+test("a socket that isn't this app's own in the PHP socket folder is ignored", function (string $socket) {
+    wakeScriptArm("unit coresmith-app-shop-fpm\nsocket {$socket}\n");
+
+    expect(wakeScriptVisit('X-Coresmith-Wake: shop', wait: 1)->output())->toStartWith("HTTP/1.1 200 OK\r\n");
+})->with([
+    'elsewhere' => ['/tmp/coresmith-app-shop-fpm.sock'],
+    'a way out of the folder' => ['/etc/../tmp/anything.sock'],
+    "another app's" => ['/var/run/php/coresmith-app-other-fpm.sock'],
+]);
 
 test('a flood of header lines is cut off', function () {
     wakeScriptArm("unit coresmith-app-shop-web\n");

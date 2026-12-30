@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\Caddy\CaddyRouteBuilder;
 use App\Services\Deployment\CrontabBuilder;
 use App\Services\Process\WakeOnVisit;
 use App\Services\SSH\SSHConnection;
@@ -38,13 +39,17 @@ test('the socket lets only Caddy connect and starts the helper once per visit', 
 
 test('the helper runs unconfined, quietly and briefly', function () {
     expect((new WakeOnVisit)->serviceUnit())
-        ->toContain("ExecStart=/usr/bin/env bash /usr/local/libexec/coresmith/wake-app /var/lib/coresmith-wake 25\n")
+        ->toContain("ExecStart=/usr/bin/env bash /usr/local/libexec/coresmith/wake-app /var/lib/coresmith-wake 25 /var/run/php\n")
         ->toContain("StandardInput=socket\n")
         ->toContain("StandardOutput=socket\n")
         ->toContain("StandardError=journal\n")
         ->toContain("LogLevelMax=warning\n")
         ->toContain("RuntimeMaxSec=60\n")
         ->toContain("CollectMode=inactive-or-failed\n");
+});
+
+test('the helper looks for PHP-FPM sockets in the folder the routes send PHP to', function () {
+    expect(dirname((new CaddyRouteBuilder)->fpmSocket(wakeOnVisitApp())))->toBe(WakeOnVisit::PHP_SOCKETS);
 });
 
 test('the arm file names each unit and what to wait for', function () {
@@ -140,6 +145,18 @@ describe('the installer', function () {
             ->and(file_get_contents("{$this->root}/armed/shop"))->toBe("unit coresmith-app-shop-web\nport 8000\n")
             ->and(decoct(fileperms("{$this->root}/armed/shop") & 0o777))->toBe('644')
             ->and(glob("{$this->root}/{libexec,units,armed}/*.next", GLOB_BRACE))->toBe([]);
+    });
+
+    test('it restarts a socket it already had when the socket unit changes, so new settings take effect', function () {
+        touch("{$this->root}/active");
+        wakeOnVisitInstall();
+        wakeOnVisitCalls();
+        $script = str_replace(['/usr/local/libexec/coresmith', '/etc/systemd/system', '/var/lib/coresmith-wake'], ["{$this->root}/libexec", "{$this->root}/units", "{$this->root}/armed"], WakeOnVisit::INSTALL);
+        $changed = str_replace('MaxConnections=64', 'MaxConnections=32', (new WakeOnVisit)->socketUnit());
+        Process::env(['PATH' => "{$this->root}/bin:" . getenv('PATH')])->run(['bash', '-c', $script, 'coresmith-wake', base64_encode(WakeOnVisit::SCRIPT), base64_encode($changed), base64_encode((new WakeOnVisit)->serviceUnit()), 'shop', base64_encode("unit coresmith-app-shop-web\n")])->throw();
+
+        expect(wakeOnVisitCalls())->toBe("daemon-reload\nenable --quiet --now coresmith-wake.socket\nreset-failed coresmith-wake.socket\nrestart coresmith-wake.socket\n")
+            ->and(file_get_contents("{$this->root}/units/coresmith-wake.socket"))->toContain('MaxConnections=32');
     });
 
     test('it refuses a name that is not a slug', function () {

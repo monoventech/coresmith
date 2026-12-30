@@ -21,13 +21,15 @@ final class WakeOnVisit
 
     public const SCRIPT_PATH = '/usr/local/libexec/coresmith/wake-app';
 
+    public const PHP_SOCKETS = '/var/run/php';
+
     public const HEADER = 'X-Coresmith-Wake';
 
     public const WAIT_SECONDS = 25;
 
     public const SCRIPT = <<<'BASH'
         set -u
-        dir=$1 wait=$2 slug= lines=0
+        dir=$1 wait=$2 sockets=$3 slug= lines=0
         reply() {
           printf 'HTTP/1.1 %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n' "$1"
           exit 0
@@ -49,9 +51,9 @@ final class WakeOnVisit
         units=() port= socket=
         while read -r kind value; do
           case $kind in
-            unit) if [[ $value == coresmith-app-$slug-* && $value =~ ^[a-z0-9-]+$ ]]; then units+=("$value"); fi ;;
+            unit) if [[ $value =~ ^coresmith-app-${slug}-[a-z0-9]{1,32}$ ]]; then units+=("$value"); fi ;;
             port) if [[ $value =~ ^[0-9]{1,5}$ ]]; then port=$value; fi ;;
-            socket) if [[ $value =~ ^/[A-Za-z0-9/._-]+\.sock$ ]]; then socket=$value; fi ;;
+            socket) if [ "$value" = "$sockets/coresmith-app-$slug-fpm.sock" ]; then socket=$value; fi ;;
           esac
         done < "$file"
         if [ ${#units[@]} -gt 0 ]; then systemctl start --no-block -- "${units[@]}" > /dev/null 2>&1; fi
@@ -78,14 +80,18 @@ final class WakeOnVisit
         put() {
           printf '%s' "$2" | base64 -d > "$1.next"
           chmod "$3" "$1.next"
-          if cmp -s "$1.next" "$1"; then rm -f "$1.next"; chmod "$3" "$1"; else mv -f "$1.next" "$1"; changed=1; fi
+          if cmp -s "$1.next" "$1"; then rm -f "$1.next"; chmod "$3" "$1"; return 1; fi
+          mv -f "$1.next" "$1"
+          changed=1
         }
-        put "$script" "$1" 0755
-        put "$units/coresmith-wake.socket" "$2" 0644
-        put "$units/coresmith-wake@.service" "$3" 0644
+        existed=0 listen=0
+        [ ! -e "$units/coresmith-wake.socket" ] || existed=1
+        put "$script" "$1" 0755 || true
+        put "$units/coresmith-wake.socket" "$2" 0644 && listen=$existed || true
+        put "$units/coresmith-wake@.service" "$3" 0644 || true
         [ "$changed" = 0 ] || systemctl daemon-reload
         systemctl enable --quiet --now coresmith-wake.socket
-        systemctl is-active --quiet coresmith-wake.socket || { systemctl reset-failed coresmith-wake.socket; systemctl restart coresmith-wake.socket; }
+        if [ "$listen" = 1 ] || ! systemctl is-active --quiet coresmith-wake.socket; then systemctl reset-failed coresmith-wake.socket; systemctl restart coresmith-wake.socket; fi
         printf '%s' "$5" | base64 -d > "$armed/$4.next"
         chmod 0644 "$armed/$4.next"
         mv -f "$armed/$4.next" "$armed/$4"
@@ -116,7 +122,7 @@ final class WakeOnVisit
 
     public function serviceUnit(): string
     {
-        $start = Selinux::START_UNCONFINED . ' bash ' . self::SCRIPT_PATH . ' ' . self::DIRECTORY . ' ' . self::WAIT_SECONDS;
+        $start = Selinux::START_UNCONFINED . ' bash ' . self::SCRIPT_PATH . ' ' . self::DIRECTORY . ' ' . self::WAIT_SECONDS . ' ' . self::PHP_SOCKETS;
 
         return <<<UNIT
             [Unit]
