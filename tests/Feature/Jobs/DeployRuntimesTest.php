@@ -22,6 +22,7 @@ use App\Services\Runtime\NativePythonTools;
 use App\Services\Runtime\RepositoryProbe;
 use App\Services\Runtime\ResolvedRuntime;
 use App\Services\Runtime\Stack;
+use App\Services\Server\Selinux;
 use App\Services\SSH\SSHConnectionManager;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Model;
@@ -431,7 +432,7 @@ test('a server with no runtimes installs them before any unit is written or star
     Queue::assertPushed(InstallRuntimes::class);
 
     expect(array_values(array_filter(array_keys($transport->uploads()), fn(string $path): bool => str_starts_with($path, '/etc/systemd') || str_starts_with($path, '/etc/php-fpm.d'))))->toBe([])
-        ->and(implode("\n", $transport->commands()))->not->toContain('systemctl');
+        ->and(collect($transport->commands())->reject(fn(string $command): bool => str_contains($command, Selinux::CLEAR_TMP_FILE))->implode("\n"))->not->toContain('systemctl');
 });
 
 test('a resumed deploy skips the clone, confirms the runtimes and finishes', function () {

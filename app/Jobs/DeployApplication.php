@@ -92,6 +92,7 @@ use App\Services\Runtime\Stack;
 use App\Services\Runtime\StackResolver;
 use App\Services\SafeName;
 use App\Services\Server\PortBlockGuard;
+use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -931,6 +932,7 @@ final class DeployApplication implements ShouldQueue
             });
 
             $account->ensure($connection, $application);
+            $this->letSystemdClearTmp($connection);
             $this->writeSettings($connection, $application);
 
             if ($token !== null) {
@@ -1636,6 +1638,15 @@ final class DeployApplication implements ShouldQueue
             if ($properties !== []) {
                 rescue(fn() => $packages->remove($connection, $unit), report: false);
             }
+        }
+    }
+
+    private function letSystemdClearTmp(SSHConnection $connection): void
+    {
+        $result = rescue(fn(): SSHResult => $connection->execute(Selinux::letSystemdClearTmp(), sudo: true, timeout: Selinux::CLEAR_TMP_SECONDS), report: false);
+
+        if (!$result instanceof SSHResult || !$result->successful()) {
+            $this->appendLog('selinux: could not add the rule that lets the server delete what builds leave in /tmp, going ahead. The next deploy tries again.');
         }
     }
 
