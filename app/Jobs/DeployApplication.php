@@ -92,6 +92,7 @@ use App\Services\Runtime\Stack;
 use App\Services\Runtime\StackResolver;
 use App\Services\SafeName;
 use App\Services\Server\PortBlockGuard;
+use App\Services\Server\Selinux;
 use App\Services\SSH\Contracts\SSHTransport;
 use App\Services\SSH\SSHConnection;
 use App\Services\SSH\SSHConnectionManager;
@@ -931,6 +932,7 @@ final class DeployApplication implements ShouldQueue
             });
 
             $account->ensure($connection, $application);
+            $connection->execute(Selinux::whereOn(Selinux::letSystemdClearTmp()), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS);
             $this->writeSettings($connection, $application);
 
             if ($token !== null) {

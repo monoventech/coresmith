@@ -24,6 +24,7 @@ use App\Services\Deployment\DeploymentPhases;
 use App\Services\Process\CrashLoopWatch;
 use App\Services\Runtime\AsdfManager;
 use App\Services\Runtime\RepositoryProbe;
+use App\Services\Server\Selinux;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
@@ -798,7 +799,7 @@ test('a static site is never told it was watched, because it has nothing to watc
 
     expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
         ->and($deployment->fresh()->log)->not->toContain('watch:')
-        ->and(implode("\n", $transport->commands()))->not->toContain('is-active');
+        ->and(collect($transport->commands())->reject(fn(string $command): bool => str_contains($command, Selinux::CLEAR_TMP_FILE))->implode("\n"))->not->toContain('is-active');
 });
 
 test('a first deploy moves off a port block another process already holds', function () {
