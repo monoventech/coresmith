@@ -11,6 +11,7 @@ namespace App\Services\Caddy;
 use App\Exceptions\InvalidRouteConfigException;
 use App\Models\Application;
 use App\Services\Address\DomainTwins;
+use App\Services\Process\WakeOnVisit;
 use App\Services\Server\PortAllocator;
 
 final class RouteConfigValidator
@@ -65,7 +66,7 @@ final class RouteConfigValidator
                 $dial = (string) (is_array($upstream) ? ($upstream['dial'] ?? '') : '');
 
                 if (str_starts_with($dial, 'unix/')) {
-                    if ($dial !== $expectedSocket) {
+                    if ($dial !== $expectedSocket && $dial !== 'unix/' . WakeOnVisit::SOCKET) {
                         throw InvalidRouteConfigException::socket($dial);
                     }
 
@@ -113,6 +114,10 @@ final class RouteConfigValidator
 
         foreach ($this->collect($config, 'root') as $root) {
             $root = (string) $root;
+
+            if ($root === WakeOnVisit::DIRECTORY) {
+                continue;
+            }
 
             if (!str_starts_with($root, $allowed) || str_contains($root, '..')) {
                 throw InvalidRouteConfigException::root($root);

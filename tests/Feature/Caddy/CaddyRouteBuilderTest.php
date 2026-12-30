@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ApplicationType;
+use App\Enums\PowerState;
 use App\Exceptions\InvalidRouteConfigException;
 use App\Models\Application;
 use App\Services\Caddy\CaddyRouteBuilder;
@@ -145,6 +146,8 @@ test('a generated route passes validation', function (array $attributes) {
     'ruby' => [['type' => ApplicationType::Ruby]],
     'static' => [['type' => ApplicationType::Static]],
     'maintenance page' => [['toggles' => ['maintenance_mode' => true]]],
+    'sleeping' => [['power_state' => PowerState::Sleeping]],
+    'sleeping on a web process' => [['type' => ApplicationType::Js, 'power_state' => PowerState::Sleeping]],
 ])->throwsNoExceptions();
 
 test('an upstream pointing off box is refused', function () {
@@ -197,6 +200,26 @@ test('serving a root outside the app directory is refused', function (string $ro
     '/etc/coresmith/env',
     '/var/coresmith/apps/victim/current/public',
     '/var/coresmith/apps/my-app/current/../../victim/current',
+])->throws(InvalidRouteConfigException::class);
+
+test("the wake helper's socket and folder are allowed exactly, and nothing near them", function (string $key, string $value) {
+    $app = phpApp(['power_state' => PowerState::Sleeping]);
+    $config = (new CaddyRouteBuilder)->build($app);
+    $inner = &$config['handle'][0]['routes'][0]['handle'][0];
+
+    if ($key === 'dial') {
+        $inner['routes'][1]['handle'][0]['upstreams'] = [['dial' => $value]];
+    } else {
+        $inner['routes'][1]['match'][0]['file']['root'] = $value;
+    }
+
+    (new RouteConfigValidator)->validate($config, $app);
+})->with([
+    'another socket' => ['dial', 'unix//run/coresmith-wake.sock.evil'],
+    'a socket elsewhere' => ['dial', 'unix//tmp/coresmith-wake.sock'],
+    'a folder above' => ['root', '/var/lib/coresmith'],
+    'a folder beside' => ['root', '/var/lib/coresmith/wakeful'],
+    'a way out' => ['root', '/var/lib/coresmith/wake/../../../etc'],
 ])->throws(InvalidRouteConfigException::class);
 
 test('an app with no domain cannot be routed', function () {
