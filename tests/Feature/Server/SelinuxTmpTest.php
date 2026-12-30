@@ -11,18 +11,29 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Tests\Support\FakeSSHTransport;
 
-const SELINUX_TMP_RUNNING = 'coresmith-build-shop-20261230-120000.service';
+const SELINUX_TMP_OLD_BUILD = 'coresmith-build-shop-20261229-090000.service';
 
 beforeEach(function () {
     $this->root = sys_get_temp_dir() . '/selinux-tmp-' . Str::lower(Str::random(8));
 
-    foreach (['bin', 'etc', 'tmp', 'vartmp'] as $folder) {
+    foreach (['bin', 'tmp', 'vartmp', 'elsewhere'] as $folder) {
         mkdir("{$this->root}/{$folder}", 0o700, true);
     }
 
+    $states = [
+        'coresmith-build-shop-20261230-120000.service' => 'active',
+        'coresmith-app-shop-web.service' => 'activating',
+        'coresmith-app-shop-worker.service' => 'deactivating',
+        'coresmith-migrate-shop-20261229-090000.service' => 'failed',
+    ];
+    $cases = implode("\n", array_map(fn(string $unit, string $state): string => "    {$unit}) echo {$state} ;;", array_keys($states), $states));
+    $log = "echo \"\$(basename \"\$0\") \$*\" >> {$this->root}/calls";
+
     $stubs = [
-        'semodule' => "echo \"semodule \$*\" >> {$this->root}/calls\nif [ \"\$1\" = -l ]; then [ ! -e {$this->root}/loaded ] || echo coresmith_tmp; exit 0; fi\n[ ! -e {$this->root}/refuse ] && touch {$this->root}/loaded",
-        'systemctl' => "echo \"systemctl \$*\" >> {$this->root}/calls\n[ \"\$*\" = 'is-active --quiet " . SELINUX_TMP_RUNNING . "' ]",
+        'getenforce' => "cat {$this->root}/mode 2>/dev/null || echo Enforcing",
+        'semodule' => "{$log}\nif [ \"\$1\" = -l ]; then [ ! -e {$this->root}/loaded ] || echo coresmith_tmp; exit 0; fi\n[ ! -e {$this->root}/refuse ] && touch {$this->root}/loaded",
+        'flock' => "{$log}\n[ ! -e {$this->root}/busy ] || exit 1\n[ ! -e {$this->root}/beaten ] || { install -d {$this->root}/etc && printf '%s\\n' " . implode(' ', array_map(escapeshellarg(...), Selinux::CLEAR_TMP_RULES)) . " > {$this->root}/etc/coresmith_tmp.cil && touch {$this->root}/loaded; }",
+        'systemctl' => "{$log}\ncase \$2 in\n{$cases}\n    *) echo inactive; exit 3 ;;\nesac",
     ];
 
     foreach ($stubs as $name => $body) {
@@ -37,8 +48,8 @@ function selinuxTmpRun(): ProcessResult
 {
     $root = test()->root;
     $script = str_replace(
-        [dirname(Selinux::CLEAR_TMP_FILE), '/var/tmp/systemd-private-', '/tmp/systemd-private-'],
-        ["{$root}/etc", "{$root}/vartmp/systemd-private-", "{$root}/tmp/systemd-private-"],
+        [dirname(Selinux::CLEAR_TMP_FILE), Selinux::CLEAR_TMP_LOCK, '/var/tmp/systemd-private-', '/tmp/systemd-private-'],
+        ["{$root}/etc", "{$root}/lock", "{$root}/vartmp/systemd-private-", "{$root}/tmp/systemd-private-"],
         Selinux::letSystemdClearTmp(),
     );
 
@@ -63,44 +74,82 @@ function selinuxTmpCalls(): string
     return $calls;
 }
 
+function selinuxTmpLeftovers(): array
+{
+    $folder = test()->root . '/etc';
+
+    return is_dir($folder) ? array_values(array_diff(scandir($folder) ?: [], ['.', '..', 'coresmith_tmp.cil'])) : [];
+}
+
 test('the module lets systemd remove temporary files and nothing more', function () {
     expect(Selinux::CLEAR_TMP_RULES)->toBe([
         '(allow init_t tmp_t (lnk_file (getattr unlink)))',
+        '(allow init_t tmp_t (sock_file (getattr unlink)))',
+        '(allow init_t tmp_t (fifo_file (getattr unlink)))',
         '(allow init_t initrc_tmp_t (file (getattr unlink)))',
         '(allow init_t initrc_tmp_t (lnk_file (getattr unlink)))',
+        '(allow init_t initrc_tmp_t (sock_file (getattr unlink)))',
+        '(allow init_t initrc_tmp_t (fifo_file (getattr unlink)))',
         '(allow init_t initrc_tmp_t (dir (getattr open read search write remove_name rmdir)))',
     ])
-        ->and(Selinux::CLEAR_TMP_FILE)->toBe('/etc/coresmith/selinux/coresmith_tmp.cil');
+        ->and(Selinux::CLEAR_TMP_FILE)->toBe('/etc/coresmith/selinux/coresmith_tmp.cil')
+        ->and(Selinux::letSystemdClearTmp())->toStartWith('bash -c ');
 });
 
-test('it only runs where SELinux is on', function () {
-    expect(Selinux::whereOn(Selinux::letSystemdClearTmp()))->toStartWith('if command -v getenforce >/dev/null 2>&1 && [ "$(getenforce)" != Disabled ]; then')
-        ->toContain('semodule -i');
-});
+test('it does nothing where SELinux is off or its tools are missing', function (string $mode, ?string $missing) {
+    file_put_contents("{$this->root}/mode", "{$mode}\n");
+    $orphan = selinuxTmpFolder('tmp', SELINUX_TMP_OLD_BUILD);
 
-test('on its first run it installs the module and clears the build folders no running build owns', function () {
-    $orphan = selinuxTmpFolder('tmp', 'coresmith-build-shop-20261229-090000.service');
-    $orphanTwin = selinuxTmpFolder('vartmp', 'coresmith-build-shop-20261229-090000.service');
-    $running = selinuxTmpFolder('tmp', SELINUX_TMP_RUNNING);
-    $app = selinuxTmpFolder('tmp', 'coresmith-app-shop-web.service');
-    $other = selinuxTmpFolder('tmp', 'chronyd.service');
+    if ($missing !== null) {
+        unlink("{$this->root}/bin/{$missing}");
+    }
+
+    expect(selinuxTmpRun()->successful())->toBeTrue()
+        ->and(selinuxTmpCalls())->toBe('')
+        ->and(is_dir("{$this->root}/etc"))->toBeFalse()
+        ->and(is_dir($orphan))->toBeTrue();
+})->with([
+    'disabled' => ['Disabled', null],
+    'no getenforce' => ['Enforcing', 'getenforce'],
+    'no semodule' => ['Enforcing', 'semodule'],
+]);
+
+test('on its first run it installs the module and clears what stopped Coresmith units left in /tmp', function () {
+    $gone = [
+        selinuxTmpFolder('tmp', SELINUX_TMP_OLD_BUILD),
+        selinuxTmpFolder('vartmp', SELINUX_TMP_OLD_BUILD),
+        selinuxTmpFolder('tmp', 'coresmith-migrate-shop-20261229-090000.service'),
+        selinuxTmpFolder('tmp', 'coresmith-blueprint-shop-20261229-090000.service'),
+        selinuxTmpFolder('tmp', 'coresmith-app-blog-web.service'),
+    ];
+    $kept = [
+        selinuxTmpFolder('tmp', 'coresmith-build-shop-20261230-120000.service'),
+        selinuxTmpFolder('tmp', 'coresmith-app-shop-web.service'),
+        selinuxTmpFolder('tmp', 'coresmith-app-shop-worker.service'),
+        selinuxTmpFolder('tmp', 'chronyd.service'),
+        selinuxTmpFolder('tmp', 'backup-coresmith-copy.service'),
+    ];
+    $target = selinuxTmpFolder('elsewhere', 'coresmith-build-x-20261229-090000.service');
+    $link = "{$this->root}/tmp/" . basename($target);
+    symlink($target, $link);
 
     $result = selinuxTmpRun();
+    $calls = selinuxTmpCalls();
 
     expect($result->successful())->toBeTrue()
         ->and(file_get_contents("{$this->root}/etc/coresmith_tmp.cil"))->toBe(implode("\n", Selinux::CLEAR_TMP_RULES) . "\n")
-        ->and(selinuxTmpCalls())->toContain("semodule -i {$this->root}/etc/coresmith_tmp.cil\n")
-        ->and(is_dir($orphan))->toBeFalse()
-        ->and(is_dir($orphanTwin))->toBeFalse()
-        ->and(is_dir($running))->toBeTrue()
-        ->and(is_dir($app))->toBeTrue()
-        ->and(is_dir($other))->toBeTrue();
+        ->and(selinuxTmpLeftovers())->toBe([])
+        ->and($calls)->toMatch('#^flock -n 9\nsemodule -i ' . preg_quote("{$this->root}/etc/", '#') . '[^\n]+/coresmith_tmp\.cil\n#')
+        ->and(collect($gone)->filter(fn(string $path): bool => is_dir($path))->all())->toBe([])
+        ->and(collect($kept)->reject(fn(string $path): bool => is_dir($path))->all())->toBe([])
+        ->and(is_link($link))->toBeTrue()
+        ->and(is_file("{$target}/tmp/node-compile-cache/v26"))->toBeTrue();
 });
 
-test('once the module is in, later runs change nothing', function () {
+test('once the module is in, later runs only check it', function () {
     selinuxTmpRun();
     selinuxTmpCalls();
-    $orphan = selinuxTmpFolder('tmp', 'coresmith-build-shop-20261229-090000.service');
+    $orphan = selinuxTmpFolder('tmp', SELINUX_TMP_OLD_BUILD);
 
     expect(selinuxTmpRun()->successful())->toBeTrue()
         ->and(selinuxTmpCalls())->toBe("semodule -l\n")
@@ -113,24 +162,38 @@ test('a module someone removed is put back at the next run, even though its file
     unlink("{$this->root}/loaded");
 
     expect(selinuxTmpRun()->successful())->toBeTrue()
-        ->and(selinuxTmpCalls())->toContain("semodule -i {$this->root}/etc/coresmith_tmp.cil\n")
+        ->and(selinuxTmpCalls())->toContain("\nsemodule -i ")
         ->and(is_file("{$this->root}/loaded"))->toBeTrue();
 });
 
-test('a module the server refuses leaves nothing behind, so the next deploy tries again', function () {
+test('a module the server refuses leaves no file behind, so the next run tries again', function () {
     touch("{$this->root}/refuse");
-    $orphan = selinuxTmpFolder('tmp', 'coresmith-build-shop-20261229-090000.service');
+    $orphan = selinuxTmpFolder('tmp', SELINUX_TMP_OLD_BUILD);
 
     expect(selinuxTmpRun()->successful())->toBeFalse()
         ->and(is_file("{$this->root}/etc/coresmith_tmp.cil"))->toBeFalse()
+        ->and(selinuxTmpLeftovers())->toBe([])
         ->and(is_dir($orphan))->toBeTrue();
 });
 
-test('a new server gets the module with its folders, and a server that refuses it is still set up', function (int $exit) {
-    $transport = (new FakeSSHTransport)->respondTo('coresmith_tmp', '', $exit);
+test('a run that finds another one installing the module leaves it to that one', function (string $marker, string $calls) {
+    touch("{$this->root}/{$marker}");
+    $orphan = selinuxTmpFolder('tmp', SELINUX_TMP_OLD_BUILD);
+
+    expect(selinuxTmpRun()->successful())->toBeTrue()
+        ->and(selinuxTmpCalls())->toBe($calls)
+        ->and(is_dir($orphan))->toBeTrue();
+})->with([
+    'still installing' => ['busy', "flock -n 9\n"],
+    'finished first' => ['beaten', "flock -n 9\nsemodule -l\n"],
+]);
+
+test('a new server gets the module with its folders, and one that refuses it or takes too long is still set up', function (string $outcome) {
+    $transport = new FakeSSHTransport;
+    $outcome === 'timed out' ? $transport->timeOutOn('coresmith_tmp') : $transport->respondTo('coresmith_tmp', '', $outcome === 'refused' ? 1 : 0);
     $server = Server::factory()->create(['host_key_fingerprint' => null, 'os_name' => 'rocky']);
 
     (new DirectoryStructure)->create((new SSHConnection($server, $transport))->connect());
 
-    expect(collect($transport->commands())->contains(fn(string $command): bool => str_contains($command, 'coresmith_tmp.cil') && str_contains($command, 'getenforce')))->toBeTrue();
-})->with(['installed' => [0], 'refused' => [1]]);
+    expect($transport->budgetFor('coresmith_tmp'))->toBe(Selinux::CLEAR_TMP_SECONDS);
+})->with(['installed', 'refused', 'timed out']);

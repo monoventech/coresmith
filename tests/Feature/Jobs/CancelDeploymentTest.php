@@ -846,22 +846,6 @@ test('a deploy of a sleeping app stops anything a visit started and arms it for 
         ->and($application->fresh()->power_state)->toBe(PowerState::Sleeping);
 });
 
-test("a deploy lets a SELinux server clear the temporary files its builds leave, before it builds, and a refusal doesn't stop the deploy", function (int $exit) {
-    $application = cancelApp();
-    $deployment = Deployment::factory()->for($application)->create();
-    $transport = cancelTransport()->respondTo('coresmith_tmp', '', $exit);
-
-    cancelRun($deployment, $transport);
-    $commands = collect($transport->commands());
-    $module = $commands->search(fn(string $command): bool => str_contains($command, 'coresmith_tmp.cil'));
-    $build = $commands->search(fn(string $command): bool => str_contains($command, '--unit=coresmith-build-'));
-
-    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
-        ->and($module)->not->toBeFalse()
-        ->and($build)->not->toBeFalse()
-        ->and($module)->toBeLessThan($build);
-})->with(['installed' => [0], 'refused' => [1]]);
-
 test('the rail shows where it stopped', function () {
     $deployment = new Deployment(['status' => DeploymentStatus::Cancelled, 'log' => implode("\n", [
         '[12:00:00] clone: fetching over https',

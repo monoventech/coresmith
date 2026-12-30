@@ -802,6 +802,34 @@ test('a static site is never told it was watched, because it has nothing to watc
         ->and(collect($transport->commands())->reject(fn(string $command): bool => str_contains($command, Selinux::CLEAR_TMP_FILE))->implode("\n"))->not->toContain('is-active');
 });
 
+test('a deploy lets a SELinux server delete what its builds leave in /tmp, before it builds', function () {
+    $deployment = Deployment::factory()->for(deployableApp())->create();
+    $transport = healthyDeployTransport();
+
+    deploy($deployment, $transport);
+    $commands = collect($transport->commands());
+    $module = $commands->search(fn(string $command): bool => str_contains($command, Selinux::CLEAR_TMP_FILE));
+    $build = $commands->search(fn(string $command): bool => str_contains($command, '--unit=coresmith-build-'));
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($module)->toBeInt()
+        ->and($build)->toBeInt()
+        ->and($module)->toBeLessThan($build)
+        ->and($transport->budgetFor(Selinux::CLEAR_TMP_FILE))->toBe(Selinux::CLEAR_TMP_SECONDS)
+        ->and($deployment->fresh()->log)->not->toContain('selinux:');
+});
+
+test('a deploy goes ahead, and says so, when the server refuses the temp-file rule or takes too long over it', function (string $outcome) {
+    $deployment = Deployment::factory()->for(deployableApp())->create();
+    $transport = healthyDeployTransport();
+    $outcome === 'timed out' ? $transport->timeOutOn(Selinux::CLEAR_TMP_FILE) : $transport->respondTo(Selinux::CLEAR_TMP_FILE, "libsemanage.semanage_commit_sandbox: Error while renaming\n", 1);
+
+    deploy($deployment, $transport);
+
+    expect($deployment->fresh()->status)->toBe(DeploymentStatus::Succeeded)
+        ->and($deployment->fresh()->log)->toContain('selinux: could not add the rule that lets the server delete what builds leave in /tmp, going ahead. The next deploy tries again.');
+})->with(['refused', 'timed out']);
+
 test('a first deploy moves off a port block another process already holds', function () {
     $application = deployableApp(['current_release' => null, 'base_port' => 8000, 'type' => ApplicationType::Js, 'framework' => 'sveltekit', 'php_version' => null, 'node_version' => '22.1.0', 'js_runtime' => 'node']);
     $deployment = Deployment::factory()->for($application)->create();

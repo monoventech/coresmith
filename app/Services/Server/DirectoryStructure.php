@@ -46,6 +46,6 @@ final class DirectoryStructure
         }
 
         $connection->execute(Selinux::whereOn(Selinux::LET_APPS_LOG), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS)->throw();
-        $connection->execute(Selinux::whereOn(Selinux::letSystemdClearTmp()), sudo: true, timeout: SSHTransport::PACKAGE_SECONDS);
+        rescue(fn() => $connection->execute(Selinux::letSystemdClearTmp(), sudo: true, timeout: Selinux::CLEAR_TMP_SECONDS), report: false);
     }
 }
