@@ -235,7 +235,7 @@ final class SmartToggles
             self::SLEEP => [
                 'key' => $key,
                 'label' => 'Sleep when idle',
-                'description' => 'Stops the app and its workers after ' . self::IDLE_MINUTES . ' minutes without a visit. The next visit starts it again, and visitors see a starting page for about a minute.',
+                'description' => 'Stops the app and its workers after ' . self::IDLE_MINUTES . ' minutes without a visit. The next visit wakes it and waits while it starts, usually a few seconds.',
                 'busy_on' => 'Turning on sleep when idle…',
                 'busy_off' => 'Keeping the app awake…',
                 'on' => $this->isOn($application, $key),

@@ -68,6 +68,22 @@ test('a removed process has its unit disabled and deleted before the others are 
         ->and($transport->uploads())->not->toHaveKey('/etc/systemd/system/coresmith-app-shop-queue.service');
 });
 
+test("a sleeping app's removed process goes while the app is disarmed, so a visit cannot start it halfway, and the app is armed again after", function () {
+    $application = processJobsApp(['power_state' => PowerState::Sleeping, 'processes' => [['name' => 'horizon', 'command' => 'php artisan horizon']]]);
+    $transport = new FakeSSHTransport;
+
+    processJobsRun(new SyncApplicationProcesses($application, ['queue']), $transport);
+
+    $commands = $transport->commands();
+    $disarm = array_search("rm -f '/var/lib/coresmith-wake/shop'", $commands, true);
+    $disable = array_search("systemctl disable --now 'coresmith-app-shop-queue' || true", $commands, true);
+    $arm = collect($commands)->search(fn(string $command): bool => str_contains($command, 'coresmith-wake') && str_starts_with($command, 'bash -c '));
+
+    expect($disarm)->not->toBeFalse()
+        ->and($disarm)->toBeLessThan($disable)
+        ->and($arm)->toBeGreaterThan($disable);
+});
+
 test('an active application has its remaining units started', function () {
     $application = processJobsApp([
         'power_state' => PowerState::Active,
@@ -271,7 +287,8 @@ test('detaching disables and deletes every unit of the app and its php-fpm pool,
 
     $commands = implode("\n", $transport->commands());
 
-    expect(array_slice($transport->commands(), 0, 7))->toBe([
+    expect(array_slice($transport->commands(), 0, 8))->toBe([
+        "rm -f '/var/lib/coresmith-wake/shop'",
         ...detachUnitCommands('shop', ['fpm', 'queue']),
         "rm -f '/etc/php-fpm.d/coresmith-app-shop.conf'",
         "rm -rf '/etc/coresmith-php/shop'",
@@ -322,7 +339,7 @@ test('detaching a rails app removes its web and worker units, and it has no php-
 
     processJobsRun(new DetachApplication($application), $transport);
 
-    expect(array_slice($transport->commands(), 0, 7))->toBe([...detachUnitCommands('shop', ['web', 'sidekiq', 'jobs']), 'systemctl daemon-reload'])
+    expect(array_slice($transport->commands(), 0, 8))->toBe(["rm -f '/var/lib/coresmith-wake/shop'", ...detachUnitCommands('shop', ['web', 'sidekiq', 'jobs']), 'systemctl daemon-reload'])
         ->and(implode("\n", $transport->commands()))->not->toContain('php-fpm');
 });
 
@@ -333,7 +350,8 @@ test('a unit systemd no longer knows does not stop the rest of the app from bein
 
     processJobsRun(new DetachApplication($application), $transport);
 
-    expect(array_slice($transport->commands(), 0, 7))->toBe([
+    expect(array_slice($transport->commands(), 0, 8))->toBe([
+        "rm -f '/var/lib/coresmith-wake/shop'",
         ...detachUnitCommands('shop', ['fpm', 'queue']),
         "rm -f '/etc/php-fpm.d/coresmith-app-shop.conf'",
         "rm -rf '/etc/coresmith-php/shop'",

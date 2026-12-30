@@ -50,6 +50,10 @@ final class SyncApplicationProcesses implements ShouldQueue
         $connection = $connections->for($application->server);
 
         try {
+            if ($this->removed !== [] && $application->power_state === PowerState::Sleeping) {
+                $processes->disarm($connection, $application);
+            }
+
             foreach ($this->removed as $process) {
                 $this->remove($connection, $units, $application, $process);
             }

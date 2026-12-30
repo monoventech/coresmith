@@ -123,7 +123,7 @@ test('the description of each toggle names what it runs, not how Coresmith runs 
     $described = collect(togglesService()->describe(togglesApp(['slug' => 'shop'])))->keyBy('key');
 
     expect($described->keys()->all())->toBe(['queue_worker', 'scheduler', 'sleep_when_idle', 'maintenance_mode', 'auto_deploy'])
-        ->and($described['sleep_when_idle']['description'])->toBe('Stops the app and its workers after 30 minutes without a visit. The next visit starts it again, and visitors see a starting page for about a minute.')
+        ->and($described['sleep_when_idle']['description'])->toBe('Stops the app and its workers after 30 minutes without a visit. The next visit wakes it and waits while it starts, usually a few seconds.')
         ->and($described['queue_worker'])->toMatchArray(['label' => 'Queue worker', 'on' => false, 'disabled' => false])
         ->and($described['queue_worker']['description'])->toBe('php artisan queue:work')
         ->and($described['scheduler']['label'])->toBe('Scheduler')
