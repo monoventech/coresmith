@@ -510,6 +510,18 @@ test('holding a sleeping app disarms it, then stops whatever a visit started, an
         ->and($app->fresh()->power_state)->toBe(PowerState::Sleeping);
 });
 
+test('removing units from a sleeping app disarms it first, so a visit cannot start a unit that is going', function (PowerState $state, bool $disarms) {
+    $transport = new FakeSSHTransport;
+
+    processManager()->removeUnits(processConnection($transport), managedApp(['power_state' => $state]), ['queue']);
+
+    expect($transport->commands()[0] === "rm -f '/var/lib/coresmith-wake/my-app'")->toBe($disarms)
+        ->and($transport->commands())->toContain("systemctl disable --now 'coresmith-app-my-app-queue' || true");
+})->with([
+    'sleeping' => [PowerState::Sleeping, true],
+    'awake' => [PowerState::Active, false],
+]);
+
 test('installing arms a sleeping app again and leaves an awake one alone', function (PowerState $state, bool $arms) {
     $transport = new FakeSSHTransport;
 

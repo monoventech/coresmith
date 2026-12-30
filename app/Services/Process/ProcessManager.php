@@ -176,6 +176,10 @@ final class ProcessManager
             return;
         }
 
+        if ($application->power_state === PowerState::Sleeping) {
+            $this->waker->disarm($connection, $application);
+        }
+
         foreach ($names as $name) {
             $connection->execute('systemctl disable --now ' . escapeshellarg($this->units->unitName($application, $name)) . ' || true', sudo: true);
             $connection->execute('rm -f ' . escapeshellarg($this->units->unitPath($application, $name)), sudo: true);
