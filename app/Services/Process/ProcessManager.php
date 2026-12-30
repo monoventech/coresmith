@@ -118,14 +118,10 @@ final class ProcessManager
 
     public function start(SSHConnection $connection, Application $application): void
     {
-        $armed = $application->power_state === PowerState::Sleeping;
+        $this->waker->disarm($connection, $application);
 
         foreach ($this->unitNames($application) as $unit) {
             $connection->execute('systemctl enable --now ' . escapeshellarg($unit), sudo: true)->throw();
-        }
-
-        if ($armed) {
-            $this->waker->disarm($connection, $application);
         }
 
         $application->forceFill(['power_state' => PowerState::Active, 'last_request_at' => now()])->save();
@@ -138,14 +134,12 @@ final class ProcessManager
 
     public function stop(SSHConnection $connection, Application $application, PowerState $state = PowerState::Stopped): void
     {
-        $armed = $application->power_state === PowerState::Sleeping && $state !== PowerState::Sleeping;
+        if ($state !== PowerState::Sleeping) {
+            $this->waker->disarm($connection, $application);
+        }
 
         foreach ($this->unitNames($application) as $unit) {
             $connection->execute('systemctl stop ' . escapeshellarg($unit), sudo: true)->throw();
-        }
-
-        if ($armed) {
-            $this->waker->disarm($connection, $application);
         }
 
         $application->forceFill(['power_state' => $state])->save();
@@ -153,6 +147,8 @@ final class ProcessManager
 
     public function uninstall(SSHConnection $connection, Application $application, bool $record = true): void
     {
+        $this->waker->disarm($connection, $application);
+
         foreach ($this->unitNames($application) as $unit) {
             $connection->execute('systemctl disable --now ' . escapeshellarg($unit) . ' || true', sudo: true);
             $connection->execute('rm -f ' . escapeshellarg(SystemdUnitBuilder::UNIT_DIR . '/' . $unit . '.service'), sudo: true)->throw();
@@ -165,7 +161,6 @@ final class ProcessManager
 
         $connection->execute('systemctl daemon-reload', sudo: true)->throw();
         $this->rotation->remove($connection, $application);
-        $this->waker->disarm($connection, $application);
 
         if ($record) {
             $application->forceFill(['power_state' => PowerState::Stopped])->save();
@@ -279,19 +274,39 @@ final class ProcessManager
 
     public function sleep(SSHConnection $connection, Application $application): void
     {
-        $this->rest($connection, $application);
+        $this->quiet($connection, $application);
         $this->reroute($application);
+        $this->arm($connection, $application);
     }
 
     public function rest(SSHConnection $connection, Application $application): void
     {
+        $this->quiet($connection, $application);
+        $this->arm($connection, $application);
+    }
+
+    public function hold(SSHConnection $connection, Application $application): void
+    {
+        $this->waker->disarm($connection, $application);
+        $this->stop($connection, $application, PowerState::Sleeping);
+    }
+
+    public function disarm(SSHConnection $connection, Application $application): void
+    {
+        $this->waker->disarm($connection, $application);
+    }
+
+    private function quiet(SSHConnection $connection, Application $application): void
+    {
+        if ($application->power_state === PowerState::Sleeping) {
+            $this->waker->disarm($connection, $application);
+        }
+
         $this->stop($connection, $application, PowerState::Sleeping);
 
         if ($application->type->language()->usesFpm()) {
-            $connection->execute('rm -f ' . escapeshellarg((new CaddyRouteBuilder)->fpmSocket($application)), sudo: true);
+            $connection->execute('systemctl is-active --quiet ' . escapeshellarg($this->fpm->unitName($application)) . ' || rm -f ' . escapeshellarg((new CaddyRouteBuilder)->fpmSocket($application)), sudo: true);
         }
-
-        $this->arm($connection, $application);
     }
 
     private function arm(SSHConnection $connection, Application $application): void
