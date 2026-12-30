@@ -15,8 +15,11 @@ use App\Models\ServerFrontDoor;
 use App\Services\Address\DomainTwins;
 use App\Services\Deployment\EncoreDispatcher;
 use App\Services\Deployment\EncoreFrontends;
+use App\Services\Monitors\AppAnswers;
 use App\Services\Panel\Reverb;
+use App\Services\Process\WakeOnVisit;
 use App\Services\SafeName;
+use App\Services\Tunnel\EdgeRedirects;
 use App\Stacks\GoFrameworks;
 use App\Stacks\Route;
 use stdClass;
@@ -160,7 +163,7 @@ final class CaddyRouteBuilder
                     ...$this->redirectTwins($twins),
                     ...match (true) {
                         $this->offline($application) => [$this->serveMaintenancePage($application)],
-                        $application->power_state === PowerState::Sleeping => [$this->serveStartingPage($application)],
+                        $application->power_state === PowerState::Sleeping => [$this->wakeOnVisit($application)],
                         default => [
                             $this->blockSensitivePaths(),
                             ...$this->serveApplication($application),
@@ -241,6 +244,52 @@ final class CaddyRouteBuilder
     private function serveStartingPage(Application $application): array
     {
         return $this->holdingPage('5', $this->holdingBody($application, 'is starting', 'It was idle and is starting up. This page reloads by itself in a few seconds.', true));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function wakeOnVisit(Application $application): array
+    {
+        $armed = ['root' => WakeOnVisit::DIRECTORY, 'try_files' => ['/' . SafeName::assertSlug($application->slug)]];
+
+        return [
+            'handle' => [[
+                'handler' => 'subroute',
+                'routes' => [
+                    [
+                        'match' => [['file' => $armed, 'header' => ['User-Agent' => [AppAnswers::USER_AGENT, EdgeRedirects::AGENT]]]],
+                        ...$this->serveStartingPage($application),
+                        'terminal' => true,
+                    ],
+                    ['match' => [['file' => $armed]], 'handle' => [$this->wakeCall($application)]],
+                    $this->blockSensitivePaths(),
+                    ...$this->serveApplication($application),
+                ],
+                'errors' => ['routes' => [$this->serveStartingPage($application)]],
+            ]],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function wakeCall(Application $application): array
+    {
+        return [
+            'handler' => 'reverse_proxy',
+            'rewrite' => ['method' => 'GET', 'uri' => '/'],
+            'headers' => ['request' => [
+                'set' => [WakeOnVisit::HEADER => [SafeName::assertSlug($application->slug)]],
+                'delete' => ['Cookie', 'Authorization', 'Upgrade'],
+            ]],
+            'transport' => ['protocol' => 'http', 'response_header_timeout' => '30s'],
+            'upstreams' => [['dial' => 'unix/' . WakeOnVisit::SOCKET]],
+            'handle_response' => [
+                ['match' => ['status_code' => [2]], 'routes' => [['handle' => [['handler' => 'headers', 'request' => ['delete' => [WakeOnVisit::HEADER]]]]]]],
+                ['routes' => [$this->serveStartingPage($application)]],
+            ],
+        ];
     }
 
     /**

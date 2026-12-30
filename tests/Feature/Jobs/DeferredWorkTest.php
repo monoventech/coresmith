@@ -68,6 +68,10 @@ function processes(): ProcessManager
     return new ProcessManager(new SystemdUnitBuilder($asdf), new FpmPoolBuilder($asdf));
 }
 
+test('the idle sleeper has time to rest and arm several apps over a slow link, and still finishes long before its next run', function () {
+    expect((new IdleAppSleeper)->timeout)->toBe(120);
+});
+
 test('a crontab points at the current symlink so it follows deployments', function () {
     $app = cronApp(['cron_jobs' => [['schedule' => '* * * * *', 'command' => 'php artisan schedule:run']]]);
     $crontab = app(CrontabBuilder::class)->build($app);

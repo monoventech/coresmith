@@ -299,6 +299,19 @@ test('a stopped app gets its new settings and stays stopped', function () {
         ->and(Activity::query()->where('description', 'application_renewed')->sole()->getProperty('started'))->toBeFalse();
 });
 
+test('a sleeping app gets its new settings, stays asleep and is armed again', function () {
+    $app = renewApp(['power_state' => PowerState::Sleeping, 'base_port' => 8000]);
+    $transport = renewTransport();
+
+    expect(renewRun($app, $transport))->toBeNull()
+        ->and(implode("\n", $transport->uploads()))->toContain('https://new.test')
+        ->and(renewRan($transport, "systemctl restart 'coresmith-app-"))->toBe(0)
+        ->and(renewRan($transport, "systemctl stop 'coresmith-app-shop-web'"))->toBeGreaterThan(0)
+        ->and(collect($transport->commands())->last(fn(string $command): bool => str_contains($command, 'coresmith-wake') || str_starts_with($command, 'systemctl stop ')))->toContain('coresmith-wake')
+        ->and($app->refresh()->running_env)->toBe(RENEW_NEW)
+        ->and($app->power_state)->toBe(PowerState::Sleeping);
+});
+
 test('an app that is stopped during its restart stays stopped', function (string $when) {
     $app = renewApp();
     $transport = renewTransport()->respondToSequence('systemctl is-active', [["inactive\n"]]);

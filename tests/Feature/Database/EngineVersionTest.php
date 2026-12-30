@@ -16,6 +16,7 @@ use App\Models\Server;
 use App\Models\Team;
 use App\Models\User;
 use App\Notifications\EngineUpgradeNotification;
+use App\Services\Database\AppPause;
 use App\Services\Database\DatabaseManager;
 use App\Services\Database\EngineUpgrade;
 use App\Services\Database\EngineWatch;
@@ -185,6 +186,33 @@ test('the upgrade installs, backs up, stops apps, switches and starts them again
         ->and($app->refresh()->power_state)->toBe(PowerState::Active)
         ->and(Activity::query()->where('description', 'engine_upgraded')->sole()->causer_id)->toBe($owner->id);
     Notification::assertSentTo($owner, EngineUpgradeNotification::class, fn(EngineUpgradeNotification $notification): bool => $notification->toMail($owner)->subject === 'PostgreSQL on forge-01 now runs 19.0' || $notification->toMail($owner)->subject === 'PostgreSQL on forge-01 now runs 19');
+});
+
+test('an engine change keeps sleeping apps that use its databases asleep until it is done, even with no running app to stop', function () {
+    Notification::fake();
+    $server = versionedServer();
+    $database = versionedDatabase($server);
+    $sleeper = Application::factory()->for($server)->for($server->team)->create(['name' => 'sleeper', 'power_state' => PowerState::Sleeping, 'current_release' => '20261216-090000']);
+    $sleeper->databases()->attach($database->getKey());
+    $owner = versionedOwner($server);
+    $engine = versionedEngine($server);
+    EngineUpgrade::claim($engine, 16, 19, false, (string) $owner->id);
+    $transport = versionedTransport((new FakeSSHTransport)->respondTo('pg_upgradecluster', "coresmith-upgrade: done 19.0\n")->respondTo('engine postgresql', "engine postgresql up 2 100 19.0\n"));
+
+    ChangeEngineVersion::dispatchSync($engine->refresh(), 16, 19, false, []);
+
+    $commands = collect($transport->commands());
+    $disarmed = $commands->search("rm -f '/var/lib/coresmith-wake/{$sleeper->slug}'");
+    $switched = $commands->search(fn(string $command): bool => str_contains($command, 'pg_upgradecluster'));
+    $armed = $commands->keys()->last(fn(int $at): bool => str_starts_with($commands[$at], 'bash -c ') && str_contains($commands[$at], 'coresmith-wake'));
+
+    expect($disarmed)->not->toBeFalse()
+        ->and($disarmed)->toBeLessThan($switched)
+        ->and($armed)->toBeGreaterThan($switched)
+        ->and($engine->refresh()->upgrade)->toMatchArray(['state' => 'done', 'error' => null])
+        ->and(array_keys($engine->upgrade['steps']))->not->toContain('stopping')
+        ->and(AppPause::holds($sleeper))->toBeFalse()
+        ->and($sleeper->fresh()->power_state)->toBe(PowerState::Sleeping);
 });
 
 test('an upgrade that is refused says why, and nothing after it runs', function (string $output, string $error) {

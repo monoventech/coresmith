@@ -60,7 +60,7 @@ final class ChangeEngineVersion implements ShouldQueue
         $type = $this->engine->type;
         $upgrade = $upgraders->for($type);
         $progress = new EngineUpgrade($this->engine);
-        $pause = AppPause::of($server?->getKey(), $this->stop);
+        $pause = AppPause::of($server?->getKey(), $this->stop, $this->databases()->map(fn(ManagedDatabase $database): string => (string) $database->getKey())->all());
         $history = DatabaseHistory::query()->where('server_id', $server?->getKey())->where('type', $type)->where('state', DatabaseHistory::ON)->first();
         $held = null;
         $error = null;
@@ -78,8 +78,9 @@ final class ChangeEngineVersion implements ShouldQueue
 
             if (!$pause->isEmpty()) {
                 $progress->step('stopping');
-                $pause->stop();
             }
+
+            $pause->stop();
 
             $progress->step('switching');
             $held = $history;
@@ -114,6 +115,8 @@ final class ChangeEngineVersion implements ShouldQueue
                 $error = trim("{$error} " . RestoreDatabase::APP_STAYED_DOWN);
             }
         }
+
+        $pause->release();
 
         $this->databases()->each(function (ManagedDatabase $database): void {
             app(DatabaseHealth::class)->forget($database);

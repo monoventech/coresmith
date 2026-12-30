@@ -23,6 +23,7 @@ use App\Models\Team;
 use App\Models\User;
 use App\Notifications\DatabaseRestoreNotification;
 use App\Services\Billing\PlanChangeGuard;
+use App\Services\Database\AppPause;
 use App\Services\Database\DataColumn;
 use App\Services\Database\DataTable;
 use App\Services\Database\History\HistoryBucket;
@@ -247,6 +248,29 @@ test("a refresh keeps the copy's name, users and password, stops and starts its 
         ->and(implode("\n", $transport->commands()))->toContain('DROP DATABASE')
         ->and($app->refresh()->power_state)->toBe(PowerState::Active)
         ->and(Activity::query()->where('description', 'database_test_refreshed')->sole()->properties->all())->toBe(['of' => 'shop', 'hides' => 1]);
+});
+
+test('a sleeping staging app on the copy stays asleep through the refresh, out of reach of visits, and is armed again after', function () {
+    $source = testCopySource(testCopyServer());
+    $copy = testCopyOf($source);
+    $sleeper = Application::factory()->for($source->server)->for($source->team)->create(['name' => 'staging', 'power_state' => PowerState::Sleeping, 'current_release' => '20261215-090000']);
+    $sleeper->databases()->attach($copy->getKey());
+    $owner = testCopyOwner($source->team);
+
+    $transport = testCopyTransport();
+    app()->call([new RefreshTestCopy($copy->fresh(), 'newest', TEST_COPY_STAMP, [], (string) $owner->id), 'handle']);
+    $commands = collect($transport->commands());
+    $disarmed = $commands->search("rm -f '/var/lib/coresmith-wake/{$sleeper->slug}'");
+    $dropped = $commands->search(fn(string $command): bool => str_contains($command, 'DROP DATABASE'));
+    $armed = $commands->keys()->last(fn(int $at): bool => str_starts_with($commands[$at], 'bash -c ') && str_contains($commands[$at], "'{$sleeper->slug}'"));
+
+    expect($copy->refresh()->restore)->toMatchArray(['state' => 'done', 'error' => null])
+        ->and(array_keys($copy->restore['steps']))->not->toContain('stopping')
+        ->and($disarmed)->not->toBeFalse()
+        ->and($disarmed)->toBeLessThan($dropped)
+        ->and($armed)->toBeGreaterThan($dropped)
+        ->and(AppPause::holds($sleeper))->toBeFalse()
+        ->and($sleeper->fresh()->power_state)->toBe(PowerState::Sleeping);
 });
 
 test("a refresh needs the copy's name typed, waits for one already running, and stops when the source is gone", function () {

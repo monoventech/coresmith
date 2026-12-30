@@ -12,6 +12,7 @@ use App\Enums\DeploymentStatus;
 use App\Enums\PowerState;
 use App\Models\Application;
 use App\Models\ApplicationMove;
+use App\Services\Database\AppPause;
 use App\Services\Process\ProcessManager;
 use App\Services\SSH\SSHConnectionManager;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -49,7 +50,8 @@ final class WakeApplication implements ShouldQueue
 
     private function busy(): bool
     {
-        return $this->application->deployments()->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])->exists()
+        return AppPause::holds($this->application)
+            || $this->application->deployments()->whereIn('status', [DeploymentStatus::Pending->value, DeploymentStatus::Running->value])->exists()
             || $this->application->moves()->whereIn('state', ApplicationMove::ACTIVE)->exists();
     }
 }

@@ -65,7 +65,7 @@ final class RefreshTestCopy implements ShouldQueue
         $server = $this->copy->server;
         $elsewhere = !$server?->is($source->server);
         $working = DatabaseManager::BACKUP_ROOT . "/{$name}/.restore-{$this->stamp}.sql.gz";
-        $pause = AppPause::of($this->copy->server_id, $this->stop);
+        $pause = AppPause::of($this->copy->server_id, $this->stop, [(string) $this->copy->getKey()]);
 
         try {
             if ($this->from === TestCopies::NOW) {
@@ -107,6 +107,8 @@ final class RefreshTestCopy implements ShouldQueue
                 $error = trim("{$error} " . RestoreDatabase::APP_STAYED_DOWN);
             }
         }
+
+        $pause->release();
 
         if ($error === null) {
             activity()->performedOn($this->copy)->causedBy(User::query()->find($this->by))->withProperties(['of' => $source->name, 'hides' => count($copies->hides($this->copy))])->log('database_test_refreshed');

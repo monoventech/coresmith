@@ -146,6 +146,28 @@ test('a stopped app gets its file, and its processes take it when it starts', fu
         ->and(implode("\n", $transport->commands()))->not->toContain('reload-or-restart');
 });
 
+test('a sleeping app gets its file, and anything a visit started is stopped so the next visit starts with the new limits', function () {
+    $application = phpSavingApp(['power_state' => PowerState::Sleeping]);
+    $transport = new FakeSSHTransport;
+    SSHConnectionManager::createTransportUsing(fn(): FakeSSHTransport => $transport);
+
+    try {
+        (new ApplyPhpLimits($application))->handle(app(SSHConnectionManager::class), app(ProcessManager::class));
+    } finally {
+        SSHConnectionManager::createTransportUsing(null);
+    }
+
+    $commands = collect($transport->commands());
+    $stopped = $commands->search(fn(string $command): bool => $command === "systemctl stop 'coresmith-app-shop-fpm'");
+    $armed = $commands->keys()->last(fn(int $at): bool => str_starts_with($commands[$at], 'bash -c ') && str_contains($commands[$at], 'coresmith-wake'));
+
+    expect($transport->uploads())->toHaveKey('/etc/coresmith-php/shop/coresmith.ini')
+        ->and($stopped)->not->toBeFalse()
+        ->and($armed)->toBeGreaterThan($stopped)
+        ->and($commands->implode("\n"))->not->toContain('reload-or-restart')
+        ->and($application->fresh()->power_state)->toBe(PowerState::Sleeping);
+});
+
 test('a write that fails is logged with what the server said', function () {
     $application = phpSavingApp();
     $transport = (new FakeSSHTransport)->respondTo("install -d -m 0755 '/etc/coresmith-php' '/etc/coresmith-php/shop'", 'install: cannot create directory: Read-only file system', 1);
