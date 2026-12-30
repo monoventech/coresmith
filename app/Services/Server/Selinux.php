@@ -29,7 +29,7 @@ final class Selinux
         $rules = implode(' ', array_map(escapeshellarg(...), self::CLEAR_TMP_RULES));
         $orphans = 'for d in /tmp/systemd-private-*-coresmith-build-*.service-* /var/tmp/systemd-private-*-coresmith-build-*.service-*; do [ -d "$d" ] || continue; u=${d##*/}; u=${u#systemd-private-*-}; u=${u%-*}; systemctl is-active --quiet "$u" || rm -rf -- "$d"; done';
 
-        return "{ want=\$(printf '%s\\n' {$rules}); [ \"\$(cat {$file} 2>/dev/null)\" = \"\$want\" ] || { install -d -m 0755 " . escapeshellarg(dirname(self::CLEAR_TMP_FILE)) . " && printf '%s\\n' \"\$want\" > {$file} && { semodule -i {$file} || { rm -f {$file}; false; }; } && {$orphans}; }; }";
+        return "{ want=\$(printf '%s\\n' {$rules}); [ \"\$(cat {$file} 2>/dev/null)\" = \"\$want\" ] && semodule -l 2>/dev/null | grep -qx coresmith_tmp || { install -d -m 0755 " . escapeshellarg(dirname(self::CLEAR_TMP_FILE)) . " && printf '%s\\n' \"\$want\" > {$file} && { semodule -i {$file} || { rm -f {$file}; false; }; } && {$orphans}; }; }";
     }
 
     public static function whereOn(string $command): string

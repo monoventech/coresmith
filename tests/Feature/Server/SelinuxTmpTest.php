@@ -21,7 +21,7 @@ beforeEach(function () {
     }
 
     $stubs = [
-        'semodule' => "echo \"semodule \$*\" >> {$this->root}/calls\n[ ! -e {$this->root}/refuse ]",
+        'semodule' => "echo \"semodule \$*\" >> {$this->root}/calls\nif [ \"\$1\" = -l ]; then [ ! -e {$this->root}/loaded ] || echo coresmith_tmp; exit 0; fi\n[ ! -e {$this->root}/refuse ] && touch {$this->root}/loaded",
         'systemctl' => "echo \"systemctl \$*\" >> {$this->root}/calls\n[ \"\$*\" = 'is-active --quiet " . SELINUX_TMP_RUNNING . "' ]",
     ];
 
@@ -103,8 +103,18 @@ test('once the module is in, later runs change nothing', function () {
     $orphan = selinuxTmpFolder('tmp', 'coresmith-build-shop-20261229-090000.service');
 
     expect(selinuxTmpRun()->successful())->toBeTrue()
-        ->and(selinuxTmpCalls())->toBe('')
+        ->and(selinuxTmpCalls())->toBe("semodule -l\n")
         ->and(is_dir($orphan))->toBeTrue();
+});
+
+test('a module someone removed is put back at the next run, even though its file is still there', function () {
+    selinuxTmpRun();
+    selinuxTmpCalls();
+    unlink("{$this->root}/loaded");
+
+    expect(selinuxTmpRun()->successful())->toBeTrue()
+        ->and(selinuxTmpCalls())->toContain("semodule -i {$this->root}/etc/coresmith_tmp.cil\n")
+        ->and(is_file("{$this->root}/loaded"))->toBeTrue();
 });
 
 test('a module the server refuses leaves nothing behind, so the next deploy tries again', function () {
