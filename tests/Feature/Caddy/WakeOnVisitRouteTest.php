@@ -48,7 +48,7 @@ test("a sleeping app's visit wakes it through the helper, then reaches the app",
     $call = wakeRouteCall($inner);
 
     expect($inner['handler'])->toBe('subroute')
-        ->and($inner['routes'][1]['match'])->toBe([['file' => ['root' => '/var/lib/coresmith/wake', 'try_files' => ['/shop']]]])
+        ->and($inner['routes'][1]['match'])->toBe([['file' => ['root' => '/var/lib/coresmith-wake', 'try_files' => ['/shop']]]])
         ->and($call['handler'])->toBe('reverse_proxy')
         ->and($call['upstreams'])->toBe([['dial' => 'unix//run/coresmith-wake.sock']])
         ->and($call['rewrite'])->toBe(['method' => 'GET', 'uri' => '/'])
@@ -72,7 +72,7 @@ test("Coresmith's own checks never wake a sleeping app", function () {
     $first = wakeRouteInner((new CaddyRouteBuilder)->build(wakeRouteApp())['handle'])['routes'][0];
 
     expect($first['match'])->toBe([[
-        'file' => ['root' => '/var/lib/coresmith/wake', 'try_files' => ['/shop']],
+        'file' => ['root' => '/var/lib/coresmith-wake', 'try_files' => ['/shop']],
         'header' => ['User-Agent' => [AppAnswers::USER_AGENT, EdgeRedirects::AGENT]],
     ]])
         ->and($first['terminal'])->toBeTrue()

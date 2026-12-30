@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Exceptions\SSHCommandFailedException;
 use App\Models\Application;
 use App\Models\Server;
+use App\Services\Deployment\CrontabBuilder;
 use App\Services\Process\WakeOnVisit;
 use App\Services\SSH\SSHConnection;
 use Illuminate\Process\ProcessResult;
@@ -37,7 +38,7 @@ test('the socket lets only Caddy connect and starts the helper once per visit', 
 
 test('the helper runs unconfined, quietly and briefly', function () {
     expect((new WakeOnVisit)->serviceUnit())
-        ->toContain("ExecStart=/usr/bin/env bash /usr/local/libexec/coresmith/wake-app /var/lib/coresmith/wake 25\n")
+        ->toContain("ExecStart=/usr/bin/env bash /usr/local/libexec/coresmith/wake-app /var/lib/coresmith-wake 25\n")
         ->toContain("StandardInput=socket\n")
         ->toContain("StandardOutput=socket\n")
         ->toContain("StandardError=journal\n")
@@ -75,20 +76,25 @@ test('a server that refuses the helper leaves the app unarmed', function () {
         ->toThrow(SSHCommandFailedException::class);
 });
 
+test('the arm files sit outside the folder the cron wrapper can leave private, so Caddy can always see them', function () {
+    expect(WakeOnVisit::DIRECTORY)->toBe('/var/lib/coresmith-wake')
+        ->and(str_starts_with(WakeOnVisit::DIRECTORY . '/', dirname(CrontabBuilder::RECORDS) . '/'))->toBeFalse();
+});
+
 test('disarming removes the arm file', function () {
     $transport = new FakeSSHTransport;
 
     (new WakeOnVisit)->disarm(wakeOnVisitConnection($transport), wakeOnVisitApp());
 
-    expect($transport->commands())->toBe(["rm -f '/var/lib/coresmith/wake/shop'"])
-        ->and(WakeOnVisit::path(wakeOnVisitApp()))->toBe('/var/lib/coresmith/wake/shop');
+    expect($transport->commands())->toBe(["rm -f '/var/lib/coresmith-wake/shop'"])
+        ->and(WakeOnVisit::path(wakeOnVisitApp()))->toBe('/var/lib/coresmith-wake/shop');
 });
 
 function wakeOnVisitInstall(string $slug = 'shop', string $file = "unit coresmith-app-shop-web\nport 8000\n"): ProcessResult
 {
     $root = test()->root;
     $waker = new WakeOnVisit;
-    $script = str_replace(['/usr/local/libexec/coresmith', '/etc/systemd/system', '/var/lib/coresmith/wake'], ["{$root}/libexec", "{$root}/units", "{$root}/armed"], WakeOnVisit::INSTALL);
+    $script = str_replace(['/usr/local/libexec/coresmith', '/etc/systemd/system', '/var/lib/coresmith-wake'], ["{$root}/libexec", "{$root}/units", "{$root}/armed"], WakeOnVisit::INSTALL);
 
     return Process::env(['PATH' => "{$root}/bin:" . getenv('PATH')])->timeout(30)->run(['bash', '-c', $script, 'coresmith-wake', base64_encode(WakeOnVisit::SCRIPT), base64_encode($waker->socketUnit()), base64_encode($waker->serviceUnit()), $slug, base64_encode($file)]);
 }

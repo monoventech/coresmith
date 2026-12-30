@@ -218,8 +218,8 @@ test("the wake helper's socket and folder are allowed exactly, and nothing near 
     'another socket' => ['dial', 'unix//run/coresmith-wake.sock.evil'],
     'a socket elsewhere' => ['dial', 'unix//tmp/coresmith-wake.sock'],
     'a folder above' => ['root', '/var/lib/coresmith'],
-    'a folder beside' => ['root', '/var/lib/coresmith/wakeful'],
-    'a way out' => ['root', '/var/lib/coresmith/wake/../../../etc'],
+    'a folder beside' => ['root', '/var/lib/coresmith-wakeful'],
+    'a way out' => ['root', '/var/lib/coresmith-wake/../../../etc'],
 ])->throws(InvalidRouteConfigException::class);
 
 test('an app with no domain cannot be routed', function () {

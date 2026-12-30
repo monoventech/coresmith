@@ -17,7 +17,7 @@ final class WakeOnVisit
 {
     public const SOCKET = '/run/coresmith-wake.sock';
 
-    public const DIRECTORY = '/var/lib/coresmith/wake';
+    public const DIRECTORY = '/var/lib/coresmith-wake';
 
     public const SCRIPT_PATH = '/usr/local/libexec/coresmith/wake-app';
 
@@ -73,7 +73,7 @@ final class WakeOnVisit
     public const INSTALL = <<<'BASH'
         set -eu
         [[ $4 =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || exit 2
-        script=/usr/local/libexec/coresmith/wake-app units=/etc/systemd/system armed=/var/lib/coresmith/wake changed=0
+        script=/usr/local/libexec/coresmith/wake-app units=/etc/systemd/system armed=/var/lib/coresmith-wake changed=0
         install -d -m 0755 "${script%/*}" "$armed"
         put() {
           printf '%s' "$2" | base64 -d > "$1.next"

@@ -391,7 +391,7 @@ test('uninstalling disables and deletes each unit by its name, deletes the php-f
         "rm -rf '/etc/coresmith-php/my-app'",
         'systemctl daemon-reload',
         "rm -f '/etc/logrotate.d/coresmith-app-my-app'",
-        "rm -f '/var/lib/coresmith/wake/my-app'",
+        "rm -f '/var/lib/coresmith-wake/my-app'",
     ])
         ->and($app->fresh()->power_state)->toBe(PowerState::Stopped);
 });
@@ -465,7 +465,7 @@ test('starting a sleeping app disarms it, and starting an awake one adds nothing
 
     expect($transport->commands())->toBe([
         "systemctl enable --now 'coresmith-app-my-app-fpm'",
-        ...($disarms ? ["rm -f '/var/lib/coresmith/wake/my-app'"] : []),
+        ...($disarms ? ["rm -f '/var/lib/coresmith-wake/my-app'"] : []),
     ]);
 })->with([
     'sleeping' => [PowerState::Sleeping, true],
@@ -478,7 +478,7 @@ test('stopping a sleeping app for good disarms it', function (PowerState $from, 
 
     processManager()->stop(processConnection($transport), managedApp(['power_state' => $from]), $to);
 
-    expect(in_array("rm -f '/var/lib/coresmith/wake/my-app'", $transport->commands(), true))->toBe($disarms);
+    expect(in_array("rm -f '/var/lib/coresmith-wake/my-app'", $transport->commands(), true))->toBe($disarms);
 })->with([
     'sleeping, then stopped' => [PowerState::Sleeping, PowerState::Stopped, true],
     'awake, then stopped' => [PowerState::Active, PowerState::Stopped, false],
