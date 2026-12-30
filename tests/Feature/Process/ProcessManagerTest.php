@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\ApplicationType;
 use App\Enums\PowerState;
 use App\Exceptions\UnsafeNameException;
+use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
 use App\Models\Server;
 use App\Services\Deployment\AppAccount;
@@ -14,6 +15,7 @@ use App\Services\Process\ProcessManager;
 use App\Services\Process\SystemdUnitBuilder;
 use App\Services\Runtime\AsdfManager;
 use App\Services\SSH\SSHConnection;
+use Illuminate\Support\Facades\Queue;
 use Tests\Support\FakeSSHTransport;
 
 function processManager(): ProcessManager
@@ -389,9 +391,110 @@ test('uninstalling disables and deletes each unit by its name, deletes the php-f
         "rm -rf '/etc/coresmith-php/my-app'",
         'systemctl daemon-reload',
         "rm -f '/etc/logrotate.d/coresmith-app-my-app'",
+        "rm -f '/var/lib/coresmith/wake/my-app'",
     ])
         ->and($app->fresh()->power_state)->toBe(PowerState::Stopped);
 });
+
+function processArmFile(FakeSSHTransport $transport): ?string
+{
+    $command = collect($transport->commands())->first(fn(string $command): bool => str_contains($command, 'coresmith-wake'));
+
+    return $command !== null && preg_match("/'([A-Za-z0-9+\/=]+)'\z/", $command, $found) === 1 ? base64_decode($found[1], true) : null;
+}
+
+function processArmIndex(FakeSSHTransport $transport): int|false
+{
+    return collect($transport->commands())->search(fn(string $command): bool => str_contains($command, 'coresmith-wake'));
+}
+
+test('resting stops every unit, clears a leftover php-fpm socket and arms the app, in that order', function () {
+    $transport = new FakeSSHTransport;
+    $app = managedApp(['processes' => [['name' => 'queue', 'command' => 'php artisan queue:work']]]);
+
+    processManager()->rest(processConnection($transport), $app);
+    $commands = $transport->commands();
+
+    expect(array_slice($commands, 0, 3))->toBe([
+        "systemctl stop 'coresmith-app-my-app-fpm'",
+        "systemctl stop 'coresmith-app-my-app-queue'",
+        "rm -f '/var/run/php/coresmith-app-my-app-fpm.sock'",
+    ])
+        ->and(processArmIndex($transport))->toBe(3)
+        ->and(processArmFile($transport))->toBe("unit coresmith-app-my-app-fpm\nunit coresmith-app-my-app-queue\nsocket /var/run/php/coresmith-app-my-app-fpm.sock\n")
+        ->and($app->fresh()->power_state)->toBe(PowerState::Sleeping);
+});
+
+test('sleeping rests the app, then reroutes it', function () {
+    Queue::fake();
+    $transport = new FakeSSHTransport;
+    $app = managedApp();
+
+    processManager()->sleep(processConnection($transport), $app);
+
+    expect(processArmIndex($transport))->not->toBeFalse()
+        ->and($app->fresh()->power_state)->toBe(PowerState::Sleeping);
+    Queue::assertPushed(SyncApplicationRoute::class);
+});
+
+test('a sleep that cannot arm the app still sleeps', function () {
+    Queue::fake();
+    $transport = (new FakeSSHTransport)->respondTo('coresmith-wake', "no group caddy\n", 1);
+    $app = managedApp();
+
+    processManager()->sleep(processConnection($transport), $app);
+
+    expect($app->fresh()->power_state)->toBe(PowerState::Sleeping);
+    Queue::assertPushed(SyncApplicationRoute::class);
+});
+
+test('the arm file waits for the web port of a web process', function () {
+    $transport = new FakeSSHTransport;
+
+    processManager()->rest(processConnection($transport), rubyApp());
+
+    expect(processArmFile($transport))->toContain("unit coresmith-app-my-app-web\n")
+        ->toContain("port 8000\n")
+        ->not->toContain('socket ');
+});
+
+test('starting a sleeping app disarms it, and starting an awake one adds nothing', function (PowerState $state, bool $disarms) {
+    $transport = new FakeSSHTransport;
+
+    processManager()->start(processConnection($transport), managedApp(['power_state' => $state]));
+
+    expect($transport->commands())->toBe([
+        "systemctl enable --now 'coresmith-app-my-app-fpm'",
+        ...($disarms ? ["rm -f '/var/lib/coresmith/wake/my-app'"] : []),
+    ]);
+})->with([
+    'sleeping' => [PowerState::Sleeping, true],
+    'awake' => [PowerState::Active, false],
+    'stopped' => [PowerState::Stopped, false],
+]);
+
+test('stopping a sleeping app for good disarms it', function (PowerState $from, PowerState $to, bool $disarms) {
+    $transport = new FakeSSHTransport;
+
+    processManager()->stop(processConnection($transport), managedApp(['power_state' => $from]), $to);
+
+    expect(in_array("rm -f '/var/lib/coresmith/wake/my-app'", $transport->commands(), true))->toBe($disarms);
+})->with([
+    'sleeping, then stopped' => [PowerState::Sleeping, PowerState::Stopped, true],
+    'awake, then stopped' => [PowerState::Active, PowerState::Stopped, false],
+    'sleeping again' => [PowerState::Sleeping, PowerState::Sleeping, false],
+]);
+
+test('installing arms a sleeping app again and leaves an awake one alone', function (PowerState $state, bool $arms) {
+    $transport = new FakeSSHTransport;
+
+    processManager()->install(processConnection($transport), managedApp(['power_state' => $state]));
+
+    expect(processArmIndex($transport) !== false)->toBe($arms);
+})->with([
+    'sleeping' => [PowerState::Sleeping, true],
+    'awake' => [PowerState::Active, false],
+]);
 
 test('stopping is distinct from sleeping', function () {
     $transport = new FakeSSHTransport;

@@ -13,6 +13,7 @@ use App\Exceptions\ProcessDidNotStart;
 use App\Jobs\SyncApplicationAddresses;
 use App\Jobs\SyncApplicationRoute;
 use App\Models\Application;
+use App\Services\Caddy\CaddyRouteBuilder;
 use App\Services\Deployment\AppAccount;
 use App\Services\Deployment\LogSanitizer;
 use App\Services\Deployment\ReleasePaths;
@@ -59,6 +60,7 @@ final class ProcessManager
         private readonly LogSanitizer $sanitizer = new LogSanitizer,
         private readonly AppAccount $account = new AppAccount,
         private readonly LogRotateBuilder $rotation = new LogRotateBuilder,
+        private readonly WakeOnVisit $waker = new WakeOnVisit,
     ) {}
 
     public function install(SSHConnection $connection, Application $application): void
@@ -108,12 +110,22 @@ final class ProcessManager
         if ($application->type->language()->usesFpm()) {
             $application->forceFill(['php_written_at' => now()])->save();
         }
+
+        if ($application->power_state === PowerState::Sleeping) {
+            $this->arm($connection, $application);
+        }
     }
 
     public function start(SSHConnection $connection, Application $application): void
     {
+        $armed = $application->power_state === PowerState::Sleeping;
+
         foreach ($this->unitNames($application) as $unit) {
             $connection->execute('systemctl enable --now ' . escapeshellarg($unit), sudo: true)->throw();
+        }
+
+        if ($armed) {
+            $this->waker->disarm($connection, $application);
         }
 
         $application->forceFill(['power_state' => PowerState::Active, 'last_request_at' => now()])->save();
@@ -126,8 +138,14 @@ final class ProcessManager
 
     public function stop(SSHConnection $connection, Application $application, PowerState $state = PowerState::Stopped): void
     {
+        $armed = $application->power_state === PowerState::Sleeping && $state !== PowerState::Sleeping;
+
         foreach ($this->unitNames($application) as $unit) {
             $connection->execute('systemctl stop ' . escapeshellarg($unit), sudo: true)->throw();
+        }
+
+        if ($armed) {
+            $this->waker->disarm($connection, $application);
         }
 
         $application->forceFill(['power_state' => $state])->save();
@@ -147,6 +165,7 @@ final class ProcessManager
 
         $connection->execute('systemctl daemon-reload', sudo: true)->throw();
         $this->rotation->remove($connection, $application);
+        $this->waker->disarm($connection, $application);
 
         if ($record) {
             $application->forceFill(['power_state' => PowerState::Stopped])->save();
@@ -260,8 +279,27 @@ final class ProcessManager
 
     public function sleep(SSHConnection $connection, Application $application): void
     {
-        $this->stop($connection, $application, PowerState::Sleeping);
+        $this->rest($connection, $application);
         $this->reroute($application);
+    }
+
+    public function rest(SSHConnection $connection, Application $application): void
+    {
+        $this->stop($connection, $application, PowerState::Sleeping);
+
+        if ($application->type->language()->usesFpm()) {
+            $connection->execute('rm -f ' . escapeshellarg((new CaddyRouteBuilder)->fpmSocket($application)), sudo: true);
+        }
+
+        $this->arm($connection, $application);
+    }
+
+    private function arm(SSHConnection $connection, Application $application): void
+    {
+        $port = $application->base_port === null || $this->units->webCommand($application) === null ? null : (int) $application->base_port;
+        $socket = $application->type->language()->usesFpm() ? (new CaddyRouteBuilder)->fpmSocket($application) : null;
+
+        rescue(fn() => $this->waker->arm($connection, $application, $this->unitNames($application), $port, $socket));
     }
 
     public function wake(SSHConnection $connection, Application $application): void
