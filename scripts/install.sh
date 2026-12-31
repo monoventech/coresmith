@@ -951,6 +951,12 @@ ensure_env_secret() {
     esac
 }
 
+use_daily_logs() {
+    case "$(env_value LOG_STACK)" in
+    '' | single) update_env LOG_STACK "daily" ;;
+    esac
+}
+
 update_env() {
     local key="$1" value="$2" file="$SHARED_DIR/.env" tmp
 
@@ -1037,6 +1043,7 @@ configure_environment() {
     update_env CORESMITH_CADDY_SITE "$CADDY_SITE"
     update_env CORESMITH_CADDY_ADMIN_SOCKET "$CADDY_ADMIN_SOCKET"
     update_env APP_TIMEZONE "UTC"
+    use_daily_logs
 
     update_env DB_CONNECTION "$DB_DRIVER"
     case "$DB_DRIVER" in

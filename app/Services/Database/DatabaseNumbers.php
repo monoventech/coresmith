@@ -139,7 +139,7 @@ final class DatabaseNumbers
             SELECT 'numbers ' || json_build_object('name', d.datname, 'bytes', pg_database_size(d.oid), 'open', s.numbackends, 'count', s.xact_commit + s.xact_rollback, 'hits', s.blks_hit, 'misses', s.blks_read)
             FROM pg_database d JOIN pg_stat_database s ON s.datid = d.oid WHERE d.datname IN ({$names})
             SQL;
-        $output = $connection->execute($this->postgres->reader() . ' -Atq -c ' . escapeshellarg("SET statement_timeout = '15s'") . ' -c ' . escapeshellarg($query), sudo: true, timeout: self::READ_SECONDS)->output;
+        $output = $connection->execute($this->postgres->reader() . ' -Atq -c ' . escapeshellarg("SET statement_timeout = '15s'") . ' -c ' . escapeshellarg($query), sudo: true, timeout: self::READ_SECONDS, record: false)->output;
         preg_match_all('/^numbers (\{.+\})$/m', $output, $lines);
         $read = collect($lines[1])->map(fn(string $line): mixed => json_decode($line, true))->filter(fn(mixed $row): bool => is_array($row) && isset($row['name']))->keyBy('name');
 
@@ -172,7 +172,7 @@ final class DatabaseNumbers
             SELECT 'open', db, COUNT(*) FROM information_schema.processlist WHERE db IN ({$names}) GROUP BY db;
             {$measure}
             SQL;
-        $output = $connection->execute($this->mysql->client() . ' -NB -e ' . escapeshellarg($query), sudo: true, timeout: self::READ_SECONDS)->output;
+        $output = $connection->execute($this->mysql->client() . ' -NB -e ' . escapeshellarg($query), sudo: true, timeout: self::READ_SECONDS, record: false)->output;
         $engine = [];
         $read = ['open' => [], 'bytes' => []];
 
@@ -208,7 +208,7 @@ final class DatabaseNumbers
     private function redis(SSHConnection $connection, Collection $databases): array
     {
         $asked = $databases->unique('port')->map(fn(ManagedDatabase $database): string => (int) $database->port . ' ' . ($database->onSharedRedis() ? '' : (string) $database->db_password))->implode("\n") . "\n";
-        $output = $connection->executeWithInput('bash -c ' . escapeshellarg(self::REDIS), $asked, self::READ_SECONDS, sudo: true)->output;
+        $output = $connection->executeWithInput('bash -c ' . escapeshellarg(self::REDIS), $asked, self::READ_SECONDS, sudo: true, record: false)->output;
         preg_match_all('/^numbers (\d+) (\w+) (\d+)$/m', $output, $lines, PREG_SET_ORDER);
         $read = [];
 

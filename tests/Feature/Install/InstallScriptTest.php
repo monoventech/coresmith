@@ -855,7 +855,7 @@ function installScriptFunctions(string ...$names): string
 function runInstallScriptFunctions(string $directory, string $body): Process
 {
     $script = 'set -euo pipefail' . "\n" . 'SHARED_DIR=' . escapeshellarg($directory) . "\nlog() { :; }\n"
-        . installScriptFunctions('env_value', 'vault_key_is_valid', 'refuse_link', 'ensure_env_secret', 'update_env', 'adopt_existing_install', 'ensure_database_password')
+        . installScriptFunctions('env_value', 'vault_key_is_valid', 'refuse_link', 'ensure_env_secret', 'update_env', 'adopt_existing_install', 'ensure_database_password', 'use_daily_logs')
         . "\n" . $body;
 
     $process = new Process(['bash', '-c', $script]);
@@ -2098,3 +2098,22 @@ test('Composer and Bun are found where sudo leaves /usr/local/bin out', function
         ->and(installScriptBody())->toContain('export PATH="$PATH:/usr/local/bin"')
         ->and(installScriptBody())->not->toMatch('/sudo -u coresmith (composer|bun) /');
 });
+
+test("Coresmith's own log starts a new file each day instead of growing for good, unless the owner chose another way", function (string $env, string $stack) {
+    $directory = sys_get_temp_dir() . '/coresmith-daily-logs-' . getmypid();
+    @mkdir($directory, 0700, true);
+    file_put_contents($directory . '/.env', $env);
+
+    $process = runInstallScriptFunctions($directory, 'use_daily_logs; env_value LOG_STACK');
+
+    @unlink($directory . '/.env');
+    @rmdir($directory);
+
+    expect($process->getExitCode())->toBe(0, $process->getErrorOutput())
+        ->and($process->getOutput())->toBe($stack . "\n")
+        ->and(installScriptFunctions('configure_environment'))->toContain("\n    use_daily_logs\n");
+})->with([
+    'the one file every install started with' => ["APP_NAME=Coresmith\nLOG_STACK=single\nLOG_LEVEL=debug\n", 'daily'],
+    'no choice made' => ["APP_NAME=Coresmith\n", 'daily'],
+    "the owner's own" => ["APP_NAME=Coresmith\nLOG_STACK=stderr,daily\n", 'stderr,daily'],
+]);

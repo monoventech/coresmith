@@ -36,7 +36,7 @@ final class HardwareFacts
      */
     public function read(SSHConnection $connection): array
     {
-        return $this->parse($connection->execute(self::COMMAND, sudo: true)->output);
+        return $this->parse($connection->execute(self::COMMAND, sudo: true, record: false)->output);
     }
 
     /**

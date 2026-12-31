@@ -189,7 +189,7 @@ final class CheckRemoteHeads implements ShouldBeUnique, ShouldQueue
     private function lsRemote(SSHConnection $connection, LsRemote $lsRemote, Application $application, string $command): array
     {
         try {
-            $result = $connection->execute($command, sudo: true, timeout: self::CHECK_SECONDS);
+            $result = $connection->execute($command, sudo: true, timeout: self::CHECK_SECONDS, record: false);
         } catch (RuntimeException) {
             $this->connectionLost = true;
 

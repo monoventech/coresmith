@@ -47,7 +47,7 @@ final class MetricsCollector
 
     public function collect(SSHConnection $connection): ServerMetric
     {
-        $output = $connection->execute($this->probe(), timeout: self::PROBE_SECONDS)->throw()->output;
+        $output = $connection->execute($this->probe(), timeout: self::PROBE_SECONDS, record: false)->throw()->output;
         $values = $this->parse($output);
         $server = $connection->server();
 
@@ -145,6 +145,7 @@ final class MetricsCollector
                 . "tail -c +\$(( start + 1 )) {$log} | head -c {$cap} | grep -vF -e " . escapeshellarg(EdgeRedirects::AGENT) . ' -e ' . escapeshellarg(AppAnswers::USER_AGENT) . " | grep -o '\"host\":\"[^\"]*\"' | cut -d'\"' -f4 | sort -u || true",
             sudo: true,
             timeout: self::PROBE_SECONDS,
+            record: false,
         );
         $lines = array_values(array_filter(array_map(trim(...), preg_split('/\r\n|\n|\r/', $result->output) ?: [])));
 

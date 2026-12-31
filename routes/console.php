@@ -289,6 +289,8 @@ Schedule::command('coresmith:watch-check-ins')->everyMinute()->name('coresmith:w
 Schedule::command('coresmith:prune-metrics')->weeklyOn(0, '03:15')->name('coresmith:prune-metrics')->withoutOverlapping();
 Schedule::command('coresmith:prune-activity')->dailyAt('03:30')->name('coresmith:prune-activity')->withoutOverlapping();
 
+Schedule::command('queue:prune-failed', ['--hours' => 168])->dailyAt('03:35')->name('coresmith:prune-failed-jobs')->withoutOverlapping();
+
 Schedule::command('model:prune', ['--model' => [StripeEvent::class]])->dailyAt('05:00')->name('coresmith:prune-stripe-events');
 
 Schedule::command('model:prune', ['--model' => [MoveCode::class]])->dailyAt('05:10')->name('coresmith:prune-move-codes');

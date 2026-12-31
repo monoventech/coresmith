@@ -162,7 +162,7 @@ final class PoolServer
 
     public function runs(SSHConnection $connection): ?bool
     {
-        $output = $this->run($connection, self::LOOK, self::LOOK_SECONDS, (string) DatabasePool::PORT)->output;
+        $output = $connection->execute($this->script(self::LOOK, (string) DatabasePool::PORT), sudo: true, timeout: self::LOOK_SECONDS, record: false)->output;
 
         return match (true) {
             str_contains($output, self::SAYS . ' up') => true,
@@ -199,7 +199,12 @@ final class PoolServer
 
     private function run(SSHConnection $connection, string $script, int $seconds, string ...$arguments): SSHResult
     {
-        return $connection->execute('bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN . $script, 'pool', ...$arguments])), sudo: true, timeout: $seconds);
+        return $connection->execute($this->script($script, ...$arguments), sudo: true, timeout: $seconds);
+    }
+
+    private function script(string $script, string ...$arguments): string
+    {
+        return 'bash -c ' . implode(' ', array_map(escapeshellarg(...), [self::BEGIN . $script, 'pool', ...$arguments]));
     }
 
     private function reason(SSHConnection $connection, string $output): string

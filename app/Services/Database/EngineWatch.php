@@ -73,7 +73,7 @@ final class EngineWatch
             return;
         }
 
-        $output = $connection->execute("cd /\n" . implode("\n", array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS)->output;
+        $output = $connection->execute("cd /\n" . implode("\n", array_map(fn(DatabaseType $type): string => self::ASK[$type->value], $types)), sudo: true, timeout: self::SECONDS, record: false)->output;
 
         foreach ($types as $type) {
             if (preg_match('/^engine ' . $type->value . ' (up|full|down)(?: (\d+) (\d+)(?: ([\d.]+)\S*)?)?\s*$/m', $output, $said) === 1) {
